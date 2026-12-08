@@ -445,8 +445,8 @@ check("no assets/js file bails when the worker URL is the empty same origin",
  *
  * Alerts were sold as "real-time", "the moment something material changes"
  * and "the second yours hits 1.3". Rules are evaluated by scanAlertRules on a
- * Cron Trigger, so a rule fires on the next pass after the condition becomes
- * true. The cadence below is read from the dispatch in worker/index.js and
+ * Cron Trigger, so a rule can fire no sooner than a pass that reads it, and a
+ * pass is capped (see below). The cadence below is read from the dispatch in worker/index.js and
  * must be one wrangler.jsonc actually schedules.
  * ------------------------------------------------------------------------- */
 {
@@ -459,49 +459,111 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   check("the alert cron is a fixed every-N-minutes schedule", every > 0, alertCron);
 
   // Every surface that talks about alerts. Split into sentences, with block
-  // tags as boundaries so a table row does not run into the next paragraph,
-  // and flag any sentence that is about alerts and promises immediacy.
+  // tags as boundaries so a table row does not run into the next paragraph.
+  //
+  // api.md is not in this list: main's copy still sells webhooks as
+  // "real-time", and that line is being removed on the API docs branch. Add
+  // it here once that lands.
   const ALERT_SURFACES = [
     "index.html", "_config.yml", "_data/footer.yml", "pricing/index.html",
     "dashboard/alerts.html", "assets/js/onboarding.js",
   ];
   const sentences = (s) => s
     .replace(/<\/(p|li|td|th|tr|h\d|div|ul)>/gi, " . ").replace(/<[^>]+>/g, " ")
+    .replace(/\\'/g, "'")
     .replace(/\s+/g, " ").split(/[.!?;](?:\s|$)|"\s*[,}]/);
-  const immediate = /real[- ]?time|the moment|the second\b|instant|immediate|as soon as/i;
+
   // A sentence is alert copy if it names any delivery channel, not only the
   // word "alert": the landing card once read "Get an email the moment your
   // score drops", which says neither "alert" nor "email you".
-  const alertSubject = /alert|e-?mail|telegram|notif|message|rule/i;
+  const alertSubject = /alert|e-?mail|telegram|notif|message|\brules?\b|\bping|\bwarn/i;
+  // Words that promise delivery faster than, or tied to, one cron pass.
+  const immediate = new RegExp([
+    "real[- ]?time", "the moment", "the second\\b", "the minute\\b", "instant", "immediate",
+    "as soon as", "right away", "straight away", "without delay", "in no time",
+    "within (?:\\d+|an?|one|a few|\\w+) (?:min|sec|minute|second)",
+    "(?:very |the )?(?:next|following) (?:\\d+-minute )?(?:check|pass|scan|run|tick|cycle)",
+  ].join("|"), "i");
+  // Anything that speaks to timing at all. A sentence that is about alerts
+  // and does this is a cadence sentence, and must use an approved phrasing.
+  const cadenceWord = /\bminutes?\b|\bmins?\b|\bhourly\b|\bschedule\b|\bcron\b|(?<!last )\bpass(?:es)?\b|\bticks?\b|\bcycles?\b|\bevery\b|\bnext (?:check|pass|scan|run)|\bperiodic/i;
   // The cron's cadence is fixed, but what one pass covers is not: it reads at
   // most MAX_RULES_PER_RUN rules, live reads share one fetch budget across all
   // wallets (makeBudget), and past that budget a rule is judged against the
-  // last persisted snapshot. Copy may state the schedule, but must not promise
-  // that every rule is checked, or that an email goes out, on the next pass.
-  const perPass = /every (?:alert )?rule every|(?:on|at) the next (?:\d+-minute )?(?:check|pass|scan|run)/i;
+  // last persisted snapshot. So copy may state the SCHEDULE, in one of these
+  // phrasings built from the cron, and nothing about what a given pass does
+  // for a given rule. Paraphrase is not tested against a deny-list; it fails
+  // because it is not on the allow-list.
+  const approved = new RegExp(
+    `\\b(?:alert rules|rules|alerts)(?: \\([^)]*\\))?,? \\(?(?:are )?evaluated on an? ${every}-minute schedule\\b`, "gi");
+  const perRule = /\b(?:every|each|all)\b(?: of)?(?: your| the)? (?:alert )?rules?\b/i;
+  const judge = (sen) => {
+    if (!alertSubject.test(sen)) return null;
+    if (immediate.test(sen)) return "promises immediacy";
+    if (!cadenceWord.test(sen)) return null;
+    if (perRule.test(sen)) return "promises every rule is covered";
+    if (cadenceWord.test(sen.replace(approved, " "))) return "cadence not in an approved phrasing";
+    return null;
+  };
+
+  // The reviewer's paraphrases, which the previous word-list check passed.
+  // If this list stops failing, the judge has been loosened.
+  for (const bad of [
+    "We check each rule every 5 minutes and email you when one fires.",
+    "Every rule is re-evaluated each 5-minute pass and we email you.",
+    "Alerts go out on the very next check.",
+    "We'll email you on the following 5-minute pass.",
+    "Get an email within 5 minutes when your health factor drops.",
+    "We email you right away when your score drops.",
+    "Telegram ping the minute your HF drops.",
+    "On Pro and Plus, your rules are checked every 5 minutes.",
+    "We check alert rules every 5 minutes.",
+    "Every alert rule is evaluated on a 5-minute schedule.",
+  ]) {
+    check(`the cadence judge rejects "${bad}"`, sentences(bad).some((s) => judge(s)), bad);
+  }
+  for (const good of [
+    `Alert rules are evaluated on a ${every}-minute schedule.`,
+    `Rules are evaluated on a ${every}-minute schedule, and we email you when one fires.`,
+    `<li><strong>Alerts</strong> (email + Telegram), evaluated on a ${every}-minute schedule</li>`,
+    `<th>Email alerts (evaluated on a ${every}-minute schedule)</th>`,
+  ]) {
+    check(`the cadence judge accepts "${good}"`, !sentences(good).some((s) => judge(s)), good);
+  }
+
   const offenders = [];
-  const everyPass = [];
   for (const f of ALERT_SURFACES) {
     for (const sen of sentences(read(f))) {
-      if (alertSubject.test(sen) && immediate.test(sen)) offenders.push(`${f}: ${sen.trim().slice(0, 90)}`);
-      if (perPass.test(sen)) everyPass.push(`${f}: ${sen.trim().slice(0, 90)}`);
+      const why = judge(sen);
+      if (why) offenders.push(`${f}: ${why}: ${sen.trim().slice(0, 100)}`);
     }
   }
-  check("no alert copy promises immediate delivery from a scheduled scan",
+  check("every alert cadence sentence uses an approved phrasing and promises no immediacy",
     offenders.length === 0, offenders);
-  check("no alert copy promises every rule is evaluated, or fires, on the next pass",
-    everyPass.length === 0, everyPass);
 
-  // ...and the places that sell alerts say what the cadence is.
-  const cadence = new RegExp(`every ${every} minutes`, "i");
+  // ...and the places that sell alerts say what the cadence is, in the same
+  // words, so the landing page, its HowTo JSON-LD and onboarding cannot drift
+  // apart again.
+  const states = (text) => sentences(text).some((s) => new RegExp(approved.source, "i").test(s));
   const alertCard = (landing.match(/<h3>[^<]*Alerts<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || "";
+  const ld = [...landing.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => JSON.parse(m[1]));
+  const howTo = ld.find((b) => b["@type"] === "HowTo");
+  const ldMonitor = ((howTo && howTo.step) || []).find((s) => s.name === "Monitor");
+  const visibleMonitor = (landing.match(/<h3>Monitor<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || "";
   for (const [where, text] of [
     ["landing alerts card", alertCard],
+    ["landing Monitor step", visibleMonitor],
+    ["HowTo JSON-LD Monitor step", (ldMonitor && ldMonitor.text) || ""],
     ["pricing page", pricing],
     ["dashboard alerts page", read("dashboard/alerts.html")],
+    ["onboarding", read("assets/js/onboarding.js")],
   ]) {
-    check(`the ${where} states the ${every}-minute alert cadence`, cadence.test(text), where);
+    check(`the ${where} states the ${every}-minute alert schedule`, states(text), where);
   }
+  check("the visible Monitor step and its HowTo JSON-LD say the same thing",
+    !!ldMonitor && visibleMonitor.replace(/\s+/g, " ").trim() === ldMonitor.text,
+    { visible: visibleMonitor, ld: ldMonitor && ldMonitor.text });
 }
 
 /* ---------------------------------------------------------------------------

@@ -277,7 +277,7 @@
       '<h2 class="defi-ob__title">Stay protected</h2>' +
       '<p class="defi-ob__desc">' +
         'Borrowers get liquidated when their health factor drops below 1.0 — usually within minutes of a price move. ' +
-        'We check alert rules every 5 minutes and can email you when yours drops below 1.3, giving you time to top up collateral or repay.' +
+        'Alert rules are evaluated on a 5-minute schedule, and we can email you when yours drops below 1.3, giving you time to top up collateral or repay.' +
       '</p>' +
       '<div class="defi-ob__alert-preview">' +
         '<strong>Suggested rule:</strong> Alert me when <code>health_factor &lt; 1.3</code>' +
@@ -289,7 +289,7 @@
       (!isPaid ?
         '<div class="defi-ob__upsell">' +
           '<h4>Alerts unlock with Pro ($15/mo)</h4>' +
-          '<ul><li>Email + Telegram alerts, checked every 5 minutes</li>' +
+          '<ul><li>Email + Telegram alerts, evaluated on a 5-minute schedule</li>' +
               '<li>Up to 25 active rules</li>' +
               '<li>30-day score history</li></ul>' +
         '</div>' : '') +
