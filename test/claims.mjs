@@ -469,14 +469,28 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     .replace(/<\/(p|li|td|th|tr|h\d|div|ul)>/gi, " . ").replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ").split(/[.!?;](?:\s|$)|"\s*[,}]/);
   const immediate = /real[- ]?time|the moment|the second\b|instant|immediate|as soon as/i;
+  // A sentence is alert copy if it names any delivery channel, not only the
+  // word "alert": the landing card once read "Get an email the moment your
+  // score drops", which says neither "alert" nor "email you".
+  const alertSubject = /alert|e-?mail|telegram|notif|message|rule/i;
+  // The cron's cadence is fixed, but what one pass covers is not: it reads at
+  // most MAX_RULES_PER_RUN rules, live reads share one fetch budget across all
+  // wallets (makeBudget), and past that budget a rule is judged against the
+  // last persisted snapshot. Copy may state the schedule, but must not promise
+  // that every rule is checked, or that an email goes out, on the next pass.
+  const perPass = /every (?:alert )?rule every|(?:on|at) the next (?:\d+-minute )?(?:check|pass|scan|run)/i;
   const offenders = [];
+  const everyPass = [];
   for (const f of ALERT_SURFACES) {
     for (const sen of sentences(read(f))) {
-      if (/alert|email you|notif/i.test(sen) && immediate.test(sen)) offenders.push(`${f}: ${sen.trim().slice(0, 90)}`);
+      if (alertSubject.test(sen) && immediate.test(sen)) offenders.push(`${f}: ${sen.trim().slice(0, 90)}`);
+      if (perPass.test(sen)) everyPass.push(`${f}: ${sen.trim().slice(0, 90)}`);
     }
   }
   check("no alert copy promises immediate delivery from a scheduled scan",
     offenders.length === 0, offenders);
+  check("no alert copy promises every rule is evaluated, or fires, on the next pass",
+    everyPass.length === 0, everyPass);
 
   // ...and the places that sell alerts say what the cadence is.
   const cadence = new RegExp(`every ${every} minutes`, "i");

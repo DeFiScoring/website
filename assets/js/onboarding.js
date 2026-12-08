@@ -352,7 +352,7 @@
       btn.disabled = false; btn.textContent = "Create rule →";
       return;
     }
-    resultEl.innerHTML = '<div style="color:var(--defi-good);font-size:13px">✓ Rule active. We\'ll email you on the next 5-minute check after HF drops below 1.3.</div>';
+    resultEl.innerHTML = '<div style="color:var(--defi-good);font-size:13px">✓ Rule active. Rules are evaluated on a 5-minute schedule, and we\'ll email you when this one sees HF below 1.3.</div>';
     setTimeout(function () { renderStep(4); }, 1100);
   }
 
