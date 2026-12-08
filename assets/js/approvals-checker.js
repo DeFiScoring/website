@@ -2,7 +2,7 @@
  *
  * Scans the connected wallet for ERC-20 approvals on the wallet's CURRENT
  * network, flags unlimited allowances and high-risk spenders, and links
- * each row to revoke.cash for one-click revocation.
+ * each row to revoke.cash, where the user signs the revocation themselves.
  *
  * Design:
  *   - Coverage comes from `eth_getLogs` over the wallet's recent history

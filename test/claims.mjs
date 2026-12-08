@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
 import { CHAINS } from "../worker/lib/chains.js";
+import { PILLAR_WEIGHTS } from "../worker/lib/score.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -359,6 +360,164 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
   check("no click handler opens a blocking dialog without yielding a frame first",
     offenders.length === 0, offenders);
+}
+
+/* ---------------------------------------------------------------------------
+ * The landing page names the scoring pillars three times, and they must agree.
+ *
+ * The hero said "loan reliability, portfolio health, liquidity provision,
+ * account age, governance", which is the engine. The feature card and the FAQ
+ * JSON-LD said "payment history, utilization, account age, activity
+ * diversity, and sybil signals", which is a FICO pitch: there is no sybil
+ * pillar, no diversity pillar, and the JSON-LD copy is the one Google
+ * republishes as a rich result. Derive the names from PILLAR_WEIGHTS and
+ * require every surface to list exactly those five, in the engine's order.
+ * ------------------------------------------------------------------------- */
+{
+  const PILLAR_NAMES = Object.keys(PILLAR_WEIGHTS).map((k) => k.replace(/_/g, " "));
+  const flat = (s) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").toLowerCase();
+  // The order the names appear in, so a surface that drops one, adds a stale
+  // one alongside, or shuffles them reads differently from the engine.
+  const sequence = (text) => PILLAR_NAMES
+    .map((n) => [flat(text).indexOf(n), n]).filter(([i]) => i >= 0)
+    .sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+
+  const ld = [...landing.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => JSON.parse(m[1]));
+  const faq = ld.find((b) => b["@type"] === "FAQPage");
+  const whatIs = faq && faq.mainEntity.find((q) => /what is an on-chain credit score/i.test(q.name));
+  const surfaces = [
+    ["hero", (landing.match(/<p class="ds-hero__sub">([\s\S]*?)<\/p>/) || [])[1] || ""],
+    ["score feature card", (landing.match(/<h3>Credit Score 300–850<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || ""],
+    ["FAQ JSON-LD", (whatIs && whatIs.acceptedAnswer.text) || ""],
+  ];
+  for (const [where, text] of surfaces) {
+    check(`the ${where} still describes the score`, text.length > 0, where);
+    const seq = sequence(text);
+    check(`the ${where} names the five PILLAR_WEIGHTS pillars in engine order`,
+      seq.join("|") === PILLAR_NAMES.join("|"), { found: seq, engine: PILLAR_NAMES });
+  }
+  // The stale list named factors no pillar measures. Catch them returning
+  // next to the right five, which the sequence check alone would allow.
+  for (const [where, text] of surfaces) {
+    check(`the ${where} names no factor the engine does not weigh`,
+      !/payment history|activity diversity|sybil/i.test(text), flat(text));
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * No "simulator" is sold until a page for it exists.
+ *
+ * The landing page carried a "What-if Simulator" card ("model a new borrow,
+ * supply, or repayment and see your projected score and health factor") for
+ * a feature with no dashboard page, no nav entry, no route and no handler.
+ * The only trace of it is the simulator.runs.day quota in tiers.js, which
+ * nothing consumes. The predicate is a real route: a nav.yml entry and the
+ * dashboard page whose permalink it points at.
+ * ------------------------------------------------------------------------- */
+{
+  const nav = read("_data/nav.yml");
+  const simPath = (nav.match(/path:\s*(\/dashboard\/[^,\s}]*simulat[^,\s}]*)/i) || [])[1];
+  const dashFiles = fs.readdirSync(path.join(root, "dashboard")).filter((f) => f.endsWith(".html"));
+  const simShipped = !!simPath &&
+    dashFiles.some((f) => read(`dashboard/${f}`).includes(`permalink: ${simPath}`));
+
+  const stripCode = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const surfaces = [
+    "index.html", "pricing/index.html", "_config.yml",
+    ...fs.readdirSync(path.join(root, "_data")).filter((f) => /\.ya?ml$/.test(f)).map((f) => `_data/${f}`),
+    ...dashFiles.map((f) => `dashboard/${f}`),
+    ...fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`),
+  ];
+  // The quota KEY is plumbing, not a claim; quota-widget.js maps it to a label
+  // it never features. Anything else naming a simulator is copy.
+  const selling = surfaces.filter((f) => {
+    let s = read(f);
+    if (f.endsWith(".js")) s = stripCode(s);
+    return /simulat|what-if/i.test(s.replace(/simulator\.runs\.day/g, ""));
+  });
+  check("no page sells a simulator while no dashboard route for one exists",
+    simShipped || selling.length === 0, { selling, simPath: simPath || null });
+}
+
+/* ---------------------------------------------------------------------------
+ * Alert copy states the cadence the cron actually runs at.
+ *
+ * Alerts were sold as "real-time", "the moment something material changes"
+ * and "the second yours hits 1.3". Rules are evaluated by scanAlertRules on a
+ * Cron Trigger, so a rule fires on the next pass after the condition becomes
+ * true. The cadence below is read from the dispatch in worker/index.js and
+ * must be one wrangler.jsonc actually schedules.
+ * ------------------------------------------------------------------------- */
+{
+  const wrangler = read("wrangler.jsonc");
+  const alertCron = (workerIndex.match(/event\.cron === "([^"]+)"\)\s*\{\s*track\("alert-scan"/) || [])[1];
+  check("worker/index.js dispatches the alert scan from a named cron", !!alertCron, null);
+  check("wrangler.jsonc schedules the alert-scan cron",
+    !!alertCron && wrangler.includes(`"${alertCron}"`), alertCron);
+  const every = Number(((alertCron || "").match(/^\*\/(\d+) \* \* \* \*$/) || [])[1]);
+  check("the alert cron is a fixed every-N-minutes schedule", every > 0, alertCron);
+
+  // Every surface that talks about alerts. Split into sentences, with block
+  // tags as boundaries so a table row does not run into the next paragraph,
+  // and flag any sentence that is about alerts and promises immediacy.
+  const ALERT_SURFACES = [
+    "index.html", "_config.yml", "_data/footer.yml", "pricing/index.html",
+    "dashboard/alerts.html", "assets/js/onboarding.js",
+  ];
+  const sentences = (s) => s
+    .replace(/<\/(p|li|td|th|tr|h\d|div|ul)>/gi, " . ").replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ").split(/[.!?;](?:\s|$)|"\s*[,}]/);
+  const immediate = /real[- ]?time|the moment|the second\b|instant|immediate|as soon as/i;
+  const offenders = [];
+  for (const f of ALERT_SURFACES) {
+    for (const sen of sentences(read(f))) {
+      if (/alert|email you|notif/i.test(sen) && immediate.test(sen)) offenders.push(`${f}: ${sen.trim().slice(0, 90)}`);
+    }
+  }
+  check("no alert copy promises immediate delivery from a scheduled scan",
+    offenders.length === 0, offenders);
+
+  // ...and the places that sell alerts say what the cadence is.
+  const cadence = new RegExp(`every ${every} minutes`, "i");
+  const alertCard = (landing.match(/<h3>[^<]*Alerts<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || "";
+  for (const [where, text] of [
+    ["landing alerts card", alertCard],
+    ["pricing page", pricing],
+    ["dashboard alerts page", read("dashboard/alerts.html")],
+  ]) {
+    check(`the ${where} states the ${every}-minute alert cadence`, cadence.test(text), where);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * The approvals checker describes revocation as it works.
+ *
+ * dashboard/approvals.html promised "Revoke in one click". The checker sends
+ * no transaction: every row is a link to revoke.cash, where the user signs the
+ * revocation with their own wallet. The page also said "Ethereum mainnet"
+ * while the checker scans whichever of its configured chains the wallet is
+ * on. Pin both to approvals-checker.js.
+ * ------------------------------------------------------------------------- */
+{
+  const page = read("dashboard/approvals.html");
+  const checkerSrc = read("assets/js/approvals-checker.js");
+  const checkerCode = checkerSrc.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const revokesInApp = /eth_sendTransaction|\.sendTransaction\(|\.approve\(/.test(checkerCode);
+  // Copy, not code: the page, and the strings the checker renders.
+  const copy = page + "\n" + (checkerCode.match(/"[^"\n]*"|'[^'\n]*'/g) || []).join(" ");
+  check("approvals copy claims no one-click or in-app revocation the checker does not perform",
+    revokesInApp || !/one[- ]click|revoke in (?:one|a single)|revoke (?:it |them )?here/i.test(copy),
+    "page promises in-app revocation; the checker only links out");
+  check("approvals page says revocation happens on revoke.cash",
+    revokesInApp || /revoke\.cash/.test(page), null);
+
+  const cfg = (checkerSrc.match(/const CHAIN_CONFIG = \{([\s\S]*?)\n  \};/) || [])[1] || "";
+  const chainNames = [...cfg.matchAll(/name:\s*"([^"]+)"/g)].map((m) => m[1]);
+  check("approvals-checker.js configures at least one chain", chainNames.length > 0, null);
+  for (const n of chainNames) {
+    check(`approvals page names supported chain "${n}"`, page.includes(n), n);
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;
