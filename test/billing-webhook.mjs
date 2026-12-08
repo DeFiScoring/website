@@ -233,6 +233,127 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       r.status === 200 && row?.status === "canceled", { r, row });
   }
 
+  // Seeds u1 as a paying pro subscriber on cus_1 / sub_1.
+  const seedActive = async () => {
+    await reset();
+    await env.HEALTH_DB.prepare(
+      `INSERT INTO subscriptions (user_id, tier, stripe_customer_id, stripe_subscription_id, status, created_at, updated_at)
+       VALUES ('u1', 'pro', 'cus_1', 'sub_1', 'active', ?, ?)`
+    ).bind(Date.now(), Date.now()).run();
+  };
+  const invoiceFailed = (id) => ({
+    id, type: "invoice.payment_failed",
+    data: { object: { id: "in_1", object: "invoice", customer: "cus_1", subscription: "sub_1" } },
+  });
+  // Makes the next write to the subscriptions table throw, as a D1 outage would.
+  const failNextSubscriptionWrite = () => {
+    const db = env.HEALTH_DB;
+    const orig = db.prepare.bind(db);
+    db.prepare = (sql) => {
+      if (!/^\s*(UPDATE|INSERT INTO)\s+subscriptions\b/i.test(sql)) return orig(sql);
+      db.prepare = orig;
+      const boom = { bind: () => boom, run: async () => { throw new Error("D1_ERROR: injected write failure"); } };
+      return boom;
+    };
+  };
+
+  // --- invoice.payment_failed: a failed write is retried, not acked ---------
+  {
+    await seedActive();
+    stripe.next = canonicalSub({ status: "past_due" });
+    failNextSubscriptionWrite();
+    const r1 = await deliver(invoiceFailed("evt_pd_write_fail"));
+    check("a failed past_due write returns non-2xx so Stripe retries", r1.status >= 500, r1);
+    check("the failed past_due write left the row unchanged", (await subRow())?.status === "active", await subRow());
+    stripe.next = canonicalSub({ status: "past_due" });
+    const r2 = await deliver(invoiceFailed("evt_pd_write_fail"));
+    check("the retried payment_failed is processed, not acked as a duplicate",
+      r2.status === 200 && !r2.json?.idempotent, r2);
+    check("the retried payment_failed applied past_due", (await subRow())?.status === "past_due", await subRow());
+  }
+
+  // --- invoice.payment_failed arriving after the subscription recovered -----
+  {
+    await seedActive();
+    // The payment was retried and succeeded; Stripe now has the subscription
+    // active again. The late payment_failed must not demote the user.
+    stripe.next = canonicalSub({ status: "active", price: "price_pro" });
+    const r = await deliver(invoiceFailed("evt_pd_late"));
+    const row = await subRow();
+    check("a late payment_failed after recovery leaves the row active (canonical state)",
+      r.status === 200 && row?.status === "active" && row?.tier === "pro", { r, row });
+  }
+
+  // --- customer.subscription.deleted ----------------------------------------
+  {
+    await seedActive();
+    const payload = canonicalSub({ status: "canceled" });
+    stripe.next = canonicalSub({ status: "canceled" });
+    const r = await deliver({ id: "evt_sub_deleted", type: "customer.subscription.deleted", data: { object: payload } });
+    const row = await subRow();
+    check("customer.subscription.deleted marks the subscription canceled",
+      r.status === 200 && row?.status === "canceled", { r, row });
+  }
+
+  // --- STRIPE_SECRET_KEY unset: payload-only fallback -----------------------
+  {
+    const savedKey = env.STRIPE_SECRET_KEY;
+    delete env.STRIPE_SECRET_KEY;
+    try {
+      await seedActive();
+      const calls = stripe.calls;
+      stripe.next = 500; // any Stripe call would fail the delivery
+      const r = await deliver({
+        id: "evt_nokey_sub", type: "customer.subscription.updated",
+        data: { object: canonicalSub({ status: "active", price: "price_plus" }) },
+      });
+      check("without STRIPE_SECRET_KEY subscription.updated applies the payload",
+        r.status === 200 && (await subRow())?.tier === "plus", { r, row: await subRow() });
+      check("without STRIPE_SECRET_KEY subscription.updated makes no Stripe call", stripe.calls === calls, stripe.calls - calls);
+
+      const r2 = await deliver(invoiceFailed("evt_nokey_pd"));
+      check("without STRIPE_SECRET_KEY payment_failed marks the row past_due from the invoice",
+        r2.status === 200 && (await subRow())?.status === "past_due", { r2, row: await subRow() });
+      check("without STRIPE_SECRET_KEY payment_failed makes no Stripe call", stripe.calls === calls, stripe.calls - calls);
+    } finally {
+      env.STRIPE_SECRET_KEY = savedKey;
+    }
+  }
+
+  // --- the daily cleanup prunes the event ledger -----------------------------
+  {
+    const DAY = 24 * 60 * 60 * 1000;
+    const t = Date.now();
+    const ins = (id, state, claimedAt, completedAt) => env.HEALTH_DB.prepare(
+      "INSERT INTO stripe_events (event_id, state, claim_token, claimed_at, completed_at) VALUES (?, ?, 'x', ?, ?)"
+    ).bind(id, state, claimedAt, completedAt).run();
+    await ins("evt_prune_old_done", "done", t - 120 * DAY, t - 120 * DAY);
+    await ins("evt_prune_recent_done", "done", t - 10 * DAY, t - 10 * DAY);
+    await ins("evt_prune_old_processing", "processing", t - 120 * DAY, null);
+    const pending = [];
+    await worker.scheduled({ cron: "17 3 * * *" }, env, { waitUntil: (p) => pending.push(p) });
+    await Promise.all(pending);
+    const has = async (id) => !!(await env.HEALTH_DB.prepare(
+      "SELECT 1 AS x FROM stripe_events WHERE event_id = ?"
+    ).bind(id).first());
+    check("the daily cleanup prunes 'done' ledger rows older than 90 days", !(await has("evt_prune_old_done")));
+    check("the daily cleanup keeps recent 'done' ledger rows", await has("evt_prune_recent_done"));
+    check("the daily cleanup leaves 'processing' claims alone", await has("evt_prune_old_processing"));
+  }
+
+  // --- the ledger is unavailable: 503, nothing applied -----------------------
+  {
+    await reset();
+    await env.HEALTH_DB.exec("DROP TABLE stripe_events");
+    const calls = stripe.calls;
+    stripe.next = canonicalSub();
+    const r = await deliver(checkoutEvent("evt_no_ledger"));
+    check("without the event ledger the webhook answers 503 webhook_dedupe_unavailable",
+      r.status === 503 && r.json?.error === "webhook_dedupe_unavailable", r);
+    check("without the event ledger the event is not processed", stripe.calls === calls && (await subRow()) === null,
+      { calls: stripe.calls - calls, row: await subRow() });
+  }
+
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);

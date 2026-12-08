@@ -233,9 +233,29 @@ async function syncFromSubscription(env, sub) {
 
 async function markPastDue(env, invoice) {
   if (!invoice.customer) return;
+  // A payment_failed can land after the retry that fixed it (out of order, or
+  // genuinely retried after an earlier 500), so writing past_due straight from
+  // the invoice could demote a subscription that is active again. When we can
+  // ask Stripe, apply the subscription as it is now, exactly as
+  // syncFromSubscription does. Only rows we already hold are touched, as
+  // before: the user is the one already linked to this Stripe customer.
+  if (isConfigured(env) && invoice.subscription) {
+    const row = await env.HEALTH_DB.prepare(
+      "SELECT user_id FROM subscriptions WHERE stripe_customer_id = ?"
+    ).bind(invoice.customer).first();
+    if (!row) return;
+    const subId = typeof invoice.subscription === "string" ? invoice.subscription : invoice.subscription.id;
+    const current = await stripeGetSubscription(env, subId);
+    await upsertSubscriptionRow(env, {
+      userId: row.user_id, customerId: current.customer || invoice.customer, stripeSub: current,
+    });
+    return;
+  }
+  // No API key: the invoice is all we have. Errors propagate so a failed write
+  // releases the claim and Stripe retries, instead of being acked as done.
   await env.HEALTH_DB.prepare(
     "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ?"
-  ).bind(Date.now(), invoice.customer).run().catch(() => {});
+  ).bind(Date.now(), invoice.customer).run();
 }
 
 async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
