@@ -53,6 +53,10 @@
       // returns focus to the menu button. Otherwise focus stayed on the hidden
       // hamburger and Tab walked through the page behind the backdrop.
       var FOCUSABLE = 'a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+      // The drawer only exists below the 720px breakpoint (dashboard.css).
+      // Above it the sidebar is the static desktop nav, so neither the open
+      // state nor the Tab trap may outlive a resize or rotation across it.
+      var drawerMq = window.matchMedia('(max-width: 720px)');
       function tabbables() {
         return Array.prototype.filter.call(sidebar.querySelectorAll(FOCUSABLE), function (el) {
           return el.getClientRects().length > 0;
@@ -71,11 +75,17 @@
         if (wasOpen && restoreFocus) openBtn.focus();
       }
       openBtn.addEventListener('click', open);
+      function onLayoutChange() {
+        // Focus stays where it is: the sidebar is visible in the wide layout.
+        if (!drawerMq.matches) close(false);
+      }
+      if (drawerMq.addEventListener) drawerMq.addEventListener('change', onLayoutChange);
+      else if (drawerMq.addListener) drawerMq.addListener(onLayoutChange);
       closeEls.forEach(function (el) { el.addEventListener('click', function () { close(true); }); });
       // A nav link is about to navigate away; there is nothing to return to.
       sidebar.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { close(false); }); });
       document.addEventListener('keydown', function (e) {
-        if (!body.classList.contains('defi-sidebar-open')) return;
+        if (!body.classList.contains('defi-sidebar-open') || !drawerMq.matches) return;
         if (e.key === 'Escape') { close(true); return; }
         if (e.key !== 'Tab') return;
         var items = tabbables();

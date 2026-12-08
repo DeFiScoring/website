@@ -285,6 +285,29 @@ async function caseDrawer(browser, base) {
   await page.waitForTimeout(300);
   const back = await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute("data-defi-sidebar-open"));
   check(`${vp.name}: Escape closes the drawer and returns focus to the menu button`, back);
+
+  // Rotation: open the drawer in portrait, then turn the phone to landscape
+  // (wider than the 720px drawer breakpoint). The sidebar is now the static
+  // desktop nav, so the drawer must be closed and Tab must leave it again.
+  await page.focus("[data-defi-sidebar-open]");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  check(`${vp.name}: drawer reopens before rotation`, await inSidebar());
+  await page.setViewportSize({ width: vp.height, height: vp.width });
+  await page.waitForTimeout(300);
+  const state = await page.evaluate(() => ({
+    open: document.body.classList.contains("defi-sidebar-open"),
+    expanded: document.querySelector("[data-defi-sidebar-open]").getAttribute("aria-expanded"),
+  }));
+  check(`landscape ${vp.height}px: rotating out of the drawer layout closes the drawer`,
+    !state.open && state.expanded === "false", JSON.stringify(state));
+  if (!(await inSidebar())) await page.focus("#defi-sidebar a[href]");
+  let left = false;
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press("Tab");
+    if (!(await inSidebar())) { left = true; break; }
+  }
+  check(`landscape ${vp.height}px: Tab can leave the sidebar after rotation`, left);
   await ctx.close();
 }
 
