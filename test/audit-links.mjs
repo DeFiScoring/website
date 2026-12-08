@@ -1,4 +1,4 @@
-// Pins the "Recent audits for tracked protocols" table on dashboard/audits.html
+// Pins the "Audits for tracked protocols" table on dashboard/audits.html
 // to what the repository can actually substantiate.
 //
 // The table used to print a severity rating beside every row, while most rows
@@ -9,8 +9,10 @@
 // and a folder link is labelled as one.
 //
 // The _audits collection is the one place the repo records per-report data
-// (report_url, severity_breakdown), so every entry in it must surface in the
-// table with the rating its own breakdown implies.
+// (report_url, severity_breakdown), so the table and the collection are held in
+// step both ways: every entry in it must surface in the table with the rating
+// its own breakdown implies, and every rated row must link to one of its
+// report_urls. The archive-shape check is only a backstop to the second rule.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,30 +54,7 @@ const looksLikeArchive = (href) => /\/tree\/[^/]+\/(?:.*\/)?audits?\/?$|\/audits
 // Without this an empty or unparsable table would pass every check below.
 check("the recent-audits table parses into rows", rows.length >= 6, rows.length);
 
-// --- links ------------------------------------------------------------------
-const byHref = new Map();
-for (const r of rows) byHref.set(r.href, [...(byHref.get(r.href) || []), r]);
-for (const [href, rs] of byHref) {
-  if (rs.length < 2) continue;
-  check(`rows sharing ${href} are all labelled as an archive`,
-    rs.every(isArchiveLabelled), rs.map((r) => `${r.protocol} / ${r.auditor}: "${r.linkText}"`));
-}
-for (const r of rows) {
-  const id = `${r.protocol} / ${r.auditor}`;
-  check(`${id}: has a link`, /^https:\/\//.test(r.href), r.href);
-  check(`${id}: shows scope and date`, r.scope.length > 0 && /\b(19|20)\d{2}\b/.test(r.date),
-    { scope: r.scope, date: r.date });
-  check(`${id}: a folder/index link is labelled as an archive`,
-    !looksLikeArchive(r.href) || isArchiveLabelled(r), { href: r.href, label: r.linkText });
-  if (r.severity !== null) {
-    check(`${id}: a severity rating sits beside a report-specific link`,
-      !isArchiveLabelled(r) && !looksLikeArchive(r.href), { href: r.href, label: r.linkText, severity: r.severity });
-  } else {
-    check(`${id}: a withheld rating says so`, /not verified/i.test(r.severityCell), r.severityCell);
-  }
-}
-
-// --- every _audits report is reflected ---------------------------------------
+// --- the _audits collection -------------------------------------------------
 // The collection's front matter is flat key: value plus one nested map, so a
 // small reader is enough and keeps the suite dependency-free.
 function frontMatter(src) {
@@ -94,21 +73,56 @@ function frontMatter(src) {
   return out;
 }
 const SEVERITY_ORDER = ["critical", "high", "medium", "low", "informational"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function highest(breakdown) {
   for (const k of SEVERITY_ORDER) if (Number(breakdown?.[k] || 0) > 0) return k;
   return "clean";
 }
 const auditFiles = fs.readdirSync(path.join(root, "_audits")).filter((f) => f.endsWith(".md"));
-check("the _audits collection is non-empty", auditFiles.length > 0, auditFiles);
-for (const f of auditFiles) {
-  const a = frontMatter(read(path.join("_audits", f)));
+const audits = auditFiles.map((f) => ({ file: f, ...frontMatter(read(path.join("_audits", f))) }));
+
+// --- links ------------------------------------------------------------------
+const byHref = new Map();
+for (const r of rows) byHref.set(r.href, [...(byHref.get(r.href) || []), r]);
+for (const [href, rs] of byHref) {
+  if (rs.length < 2) continue;
+  check(`rows sharing ${href} are all labelled as an archive`,
+    rs.every(isArchiveLabelled), rs.map((r) => `${r.protocol} / ${r.auditor}: "${r.linkText}"`));
+}
+for (const r of rows) {
+  const id = `${r.protocol} / ${r.auditor}`;
+  check(`${id}: has a link`, /^https:\/\//.test(r.href), r.href);
+  check(`${id}: shows scope and date`, r.scope.length > 0 && /\b(19|20)\d{2}\b/.test(r.date),
+    { scope: r.scope, date: r.date });
+  check(`${id}: a folder/index link is labelled as an archive`,
+    !looksLikeArchive(r.href) || isArchiveLabelled(r), { href: r.href, label: r.linkText });
+  if (r.severity !== null) {
+    check(`${id}: a severity rating sits beside a report-specific link`,
+      !isArchiveLabelled(r) && !looksLikeArchive(r.href), { href: r.href, label: r.linkText, severity: r.severity });
+    // The archive-shape test above only catches folder-like links. A rating
+    // beside a press release, a blog post or a report the repo has no findings
+    // for would slip past it, so every rated row must also be backed by an
+    // _audits entry for exactly that link.
+    check(`${id}: a severity rating is backed by an _audits report_url`,
+      audits.some((a) => a.report_url === r.href), { href: r.href, severity: r.severity });
+  } else {
+    check(`${id}: a withheld rating says so`, /not verified/i.test(r.severityCell), r.severityCell);
+  }
+}
+
+// --- every _audits report is reflected ---------------------------------------
+check("the _audits collection is non-empty", audits.length > 0, auditFiles);
+for (const a of audits) {
+  const f = a.file;
   check(`${f}: front matter has a report_url and a severity_breakdown`,
     /^https:\/\//.test(a.report_url || "") && a.severity_breakdown && typeof a.severity_breakdown === "object", a);
   const row = rows.find((r) => r.href === a.report_url);
   check(`${f}: report_url appears in the table`, !!row, a.report_url);
   if (!row) continue;
   check(`${f}: row names the same auditor`, row.auditor === a.auditor, { table: row.auditor, file: a.auditor });
-  check(`${f}: row carries the report's year`, row.date.includes(String(a.date).slice(0, 4)),
+  const [y, m] = String(a.date).split("-");
+  const month = MONTHS[Number(m) - 1];
+  check(`${f}: row carries the report's month and year`, row.date === `${month} ${y}`,
     { table: row.date, file: a.date });
   check(`${f}: row is not labelled as an archive`, !isArchiveLabelled(row), row.linkText);
   check(`${f}: row's severity matches its severity_breakdown`,
