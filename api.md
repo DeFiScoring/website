@@ -267,7 +267,9 @@ wallet's score can move without its on-chain position changing.
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
 every data source failed, is not given a number. The response is still `200`,
 with `scored: false`, `score: null`, `score_band: "unscored"`, no `coverage`,
-and a machine-readable `reason` (`no_onchain_history` or `data_unavailable`):
+and a machine-readable `reason` (`no_onchain_history` or `data_unavailable`).
+`pillars` still carries all five pillar objects, so you can see what was
+looked for and found empty:
 
 ```http
 GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
@@ -284,7 +286,29 @@ GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
   "model": "2026.11",
   "reason": "no_onchain_history",
   "explanation": "This wallet has no on-chain footprint yet — no transactions, balances, DeFi positions, or governance votes were found on any scanned chain. A score would be meaningless; use the wallet and re-scan.",
-  "pillars": {},
+  "pillars": {
+    "loan_reliability": {
+      "weight": 0.35, "real": false, "value": 50,
+      "lowestHealthFactor": null, "totalCollateralUsd": 0, "totalDebtUsd": 0, "protocols": [],
+      "rationale": "No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score."
+    },
+    "portfolio_health": {
+      "weight": 0.25, "real": false, "value": 50, "totalUsd": 0, "activeChains": 0,
+      "rationale": "No portfolio value detected — neutral score."
+    },
+    "liquidity_provision": {
+      "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
+      "rationale": "No Uniswap V3 LP positions found — neutral score."
+    },
+    "governance": {
+      "weight": 0.1, "real": true, "value": 30, "voteCount": 0, "uniqueDaos": 0,
+      "rationale": "0 Snapshot votes across 0 DAOs."
+    },
+    "account_age": {
+      "weight": 0.15, "real": true, "value": 20, "ageDays": 0, "firstTxAt": null,
+      "rationale": "No transaction history found on any Tier-1 chain."
+    }
+  },
   "adjustments": [],
   "timestamp": "2026-12-08T16:00:00.000Z"
 }

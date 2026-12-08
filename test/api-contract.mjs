@@ -173,7 +173,8 @@ const env = {
 const jsonType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 // Every key the docs show must exist in the real body at the same path with the
 // same JSON type. A documented null matches anything: it is how the page shows
-// a field that is null for some inputs.
+// a field that is null for some inputs. A documented {} or [] must be empty in
+// the real body too, so an empty example cannot vacuously pass.
 function shapeMismatches(doc, real, at = "") {
   const out = [];
   if (jsonType(doc) !== "object" || jsonType(real) !== "object") return out;
@@ -183,6 +184,15 @@ function shapeMismatches(doc, real, at = "") {
     const rv = real[k];
     if (dv !== null && rv !== null && jsonType(dv) !== jsonType(rv)) {
       out.push(`${p}: documented ${jsonType(dv)}, real ${jsonType(rv)}`);
+      continue;
+    }
+    // An empty documented container is a claim that it is empty, not a
+    // wildcard: "pillars": {} used to pass against a real body carrying all
+    // five pillar objects. Show the real entries, or document it truly empty.
+    const docLen = dv === null ? null : jsonType(dv) === "array" ? dv.length : jsonType(dv) === "object" ? Object.keys(dv).length : null;
+    const realLen = jsonType(rv) === "array" ? rv.length : jsonType(rv) === "object" ? Object.keys(rv).length : null;
+    if (docLen === 0 && realLen > 0) {
+      out.push(`${p}: documented empty ${jsonType(dv)}, real has ${realLen} entr${realLen === 1 ? "y" : "ies"}`);
       continue;
     }
     out.push(...shapeMismatches(dv, rv, p));
