@@ -117,21 +117,23 @@ export async function handleStripeWebhook(request, env) {
   const event = await verifyWebhook(raw, sig, env.STRIPE_WEBHOOK_SECRET);
   if (!event) return json({ success: false, error: "invalid_signature" }, 400);
 
-  // Idempotency — Stripe may retry an event for up to ~3 days. We log every
-  // event id once, namespaced "stripe_evt:" inside the siwe_nonces table
-  // (which exists purely as a short-string ↔ TTL keystore in D1; nothing
-  // prunes it indiscriminately, only `verifySiwe` deletes a row when it
-  // consumes the matching SIWE nonce, so foreign keys here are safe).
-  // Expiry is 90d — well beyond Stripe's retry window — so a delayed
-  // retry can't slip through and cause double provisioning.
-  const STRIPE_DEDUPE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-  const seen = await env.HEALTH_DB.prepare(
-    "SELECT 1 FROM siwe_nonces WHERE nonce = ?"
-  ).bind("stripe_evt:" + event.id).first().catch(() => null);
-  if (seen) return json({ success: true, idempotent: true });
-  await env.HEALTH_DB.prepare(
-    "INSERT OR IGNORE INTO siwe_nonces (nonce, issued_at, expires_at) VALUES (?, ?, ?)"
-  ).bind("stripe_evt:" + event.id, Date.now(), Date.now() + STRIPE_DEDUPE_TTL_MS).run().catch(() => {});
+  // Idempotency — Stripe delivers at least once and retries any non-2xx for
+  // up to ~3 days. Each event id is claimed atomically in stripe_events
+  // (migration 0014) before it is applied, and only marked 'done' after the
+  // subscription write succeeded. A failed attempt deletes its claim, so the
+  // retry applies the event instead of being acked as a duplicate. A
+  // duplicate that arrives while another delivery holds the claim gets 409:
+  // the first copy can still fail, so acking the duplicate could lose the
+  // event, and Stripe will simply try again later.
+  const claim = await claimStripeEvent(env, event.id);
+  if (claim.error) {
+    // Without the ledger we cannot tell a retry from a duplicate. Failing
+    // loudly makes Stripe hold the event for retry rather than risk losing
+    // or double-applying it.
+    return json({ success: false, error: "webhook_dedupe_unavailable" }, 503);
+  }
+  if (claim.done) return json({ success: true, idempotent: true });
+  if (claim.inFlight) return json({ success: false, error: "event_in_flight" }, 409);
 
   try {
     switch (event.type) {
@@ -148,10 +150,61 @@ export async function handleStripeWebhook(request, env) {
         break;
       // ignore everything else
     }
-    return json({ success: true });
   } catch (e) {
+    await releaseStripeEvent(env, event.id, claim.token);
     return json({ success: false, error: "webhook_processing_failed", detail: e.message }, 500);
   }
+  // The event has been applied. If recording that fails, the claim stays
+  // 'processing' and a later retry re-applies it after the stale timeout;
+  // every handler writes absolute state, so that is harmless.
+  await completeStripeEvent(env, event.id, claim.token);
+  return json({ success: true });
+}
+
+/* A claim older than this is treated as abandoned by a crashed or timed-out
+ * worker and may be taken over. Applying one event is a single Stripe GET and
+ * one D1 write, so a live delivery is long finished by then, while Stripe's
+ * retries are spaced far wider, so an abandoned event is not held up for long. */
+const STRIPE_CLAIM_STALE_MS = 5 * 60 * 1000;
+
+async function claimStripeEvent(env, eventId) {
+  const token = crypto.randomUUID();
+  const now = Date.now();
+  try {
+    // One statement, so two concurrent deliveries cannot both win: the INSERT
+    // takes a fresh event, and the conflict branch only takes over a claim
+    // that is still 'processing' and older than the stale cutoff.
+    const r = await env.HEALTH_DB.prepare(
+      `INSERT INTO stripe_events (event_id, state, claim_token, claimed_at)
+       VALUES (?, 'processing', ?, ?)
+       ON CONFLICT(event_id) DO UPDATE SET
+         claim_token = excluded.claim_token,
+         claimed_at  = excluded.claimed_at
+       WHERE stripe_events.state = 'processing' AND stripe_events.claimed_at < ?`
+    ).bind(eventId, token, now, now - STRIPE_CLAIM_STALE_MS).run();
+    if (r?.meta?.changes > 0) return { token };
+    const row = await env.HEALTH_DB.prepare(
+      "SELECT state FROM stripe_events WHERE event_id = ?"
+    ).bind(eventId).first();
+    if (row?.state === "done") return { done: true };
+    return { inFlight: true };
+  } catch (e) {
+    return { error: e };
+  }
+}
+
+async function releaseStripeEvent(env, eventId, token) {
+  // Scoped to our token so a delivery whose claim was taken over as stale
+  // cannot delete the new owner's claim.
+  await env.HEALTH_DB.prepare(
+    "DELETE FROM stripe_events WHERE event_id = ? AND claim_token = ? AND state = 'processing'"
+  ).bind(eventId, token).run().catch(() => {});
+}
+
+async function completeStripeEvent(env, eventId, token) {
+  await env.HEALTH_DB.prepare(
+    "UPDATE stripe_events SET state = 'done', completed_at = ? WHERE event_id = ? AND claim_token = ?"
+  ).bind(Date.now(), eventId, token).run().catch(() => {});
 }
 
 async function syncFromCheckoutSession(env, session) {
@@ -169,8 +222,13 @@ async function syncFromCheckoutSession(env, session) {
 async function syncFromSubscription(env, sub) {
   const userId = sub.metadata?.user_id;
   if (!userId) return;
-  const customerId = sub.customer;
-  await upsertSubscriptionRow(env, { userId, customerId, stripeSub: sub });
+  // Stripe does not guarantee delivery order, and a failed event is now
+  // genuinely retried later, so the payload may be older than a change that
+  // was already applied (an "updated: active" landing after "deleted" would
+  // resurrect a cancelled plan). Write the subscription as Stripe has it now.
+  const current = isConfigured(env) ? await stripeGetSubscription(env, sub.id) : sub;
+  const customerId = current.customer || sub.customer;
+  await upsertSubscriptionRow(env, { userId, customerId, stripeSub: current });
 }
 
 async function markPastDue(env, invoice) {
