@@ -421,9 +421,11 @@ export function pillarLiquidityProvision(defiByChain) {
 // Pillar 4: Governance — Snapshot vote count.
 // =============================================================================
 
+const VOTE_PAGE = 1000;
+
 export async function pillarGovernance(env, wallet) {
   const url = env.SNAPSHOT_API_URL || 'https://hub.snapshot.org/graphql';
-  const query = `query($voter: String!) { votes(first: 1000, where: { voter: $voter }) { id space { id } } }`;
+  const query = `query($voter: String!) { votes(first: ${VOTE_PAGE}, where: { voter: $voter }) { id space { id } } }`;
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -432,17 +434,39 @@ export async function pillarGovernance(env, wallet) {
     });
     if (!res.ok) return { real: false, value: 50, rationale: 'Snapshot API unavailable — neutral score.' };
     const j = await res.json();
-    const votes = j?.data?.votes || [];
+    // Only a clean answer with an actual vote list is an observation. This
+    // used to be `j?.data?.votes || []`, and Snapshot answers a failed query
+    // with HTTP 200, an `errors` array and no `data` — so an outage read as
+    // "this wallet has cast 0 votes": real=true at 30, which penalised the
+    // wallet for the provider failing AND counted the pillar's weight toward
+    // coverage. Errors with data alongside them are a partial answer; the list
+    // may be missing votes, so it is not trusted either.
+    const unreadable = (why) => ({
+      real: false, value: 50, error: why,
+      rationale: `Snapshot governance data unavailable (${why}) — neutral score.`,
+    });
+    if (Array.isArray(j?.errors) && j.errors.length) {
+      const msg = String(j.errors[0]?.message || 'query error').slice(0, 80);
+      return unreadable(j?.data?.votes ? `incomplete answer: ${msg}` : msg);
+    }
+    if (!Array.isArray(j?.data?.votes)) return unreadable('no vote list in the response');
+    const votes = j.data.votes;
     const voteCount = votes.length;
-    const uniqueDaos = new Set(votes.map((v) => v.space?.id).filter(Boolean)).size;
+    const uniqueDaos = new Set(votes.map((v) => v?.space?.id).filter(Boolean)).size;
     let value;
     if (voteCount === 0)        value = 30;
     else if (voteCount < 5)     value = 55;
     else if (voteCount < 25)    value = 75;
     else if (voteCount < 100)   value = 90;
     else                         value = 100;
-    return { real: true, value, voteCount, uniqueDaos,
-             rationale: `${voteCount} Snapshot votes across ${uniqueDaos} DAOs.` };
+    // The query asks for the first 1,000. A full page means at least that many,
+    // not exactly — the band is the same (100), but the sentence should not
+    // claim a count it never saw.
+    const capped = voteCount >= VOTE_PAGE;
+    return { real: true, value, voteCount, uniqueDaos, truncated: capped,
+             rationale: capped
+               ? `At least ${VOTE_PAGE.toLocaleString('en-US')} Snapshot votes across ${uniqueDaos}+ DAOs.`
+               : `${voteCount} Snapshot votes across ${uniqueDaos} DAOs.` };
   } catch (e) {
     return { real: false, value: 50, error: String(e.message || e),
              rationale: 'Snapshot fetch failed — neutral score.' };
