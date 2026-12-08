@@ -2,6 +2,10 @@
 // ----------------------------------------------------------------------------
 // GET /api/wallet-score?wallet=&fiat=&chains=&tier=
 //
+// The score is always computed in US dollars. `?fiat=` is accepted for
+// compatibility and echoed back as `requested_fiat`, but it does not reach the
+// portfolio that is scored. See SCORING_CURRENCY below for why.
+//
 // Multi-chain composite credit score (300–850, FICO-style). Composes T3
 // portfolio + T4 DeFi positions + governance + account age into 5 named
 // pillars with `real:true/false` flags.
@@ -16,13 +20,29 @@ import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
 
+// The unit the score is computed in. Not a preference — a property of the
+// model. pillarPortfolioHealth buckets portfolio size against fixed dollar
+// thresholds ($50 / $250 / $1,000 / $10,000), and the liquidity pillar and the
+// rationales are written in dollars too. This handler used to forward the
+// caller's ?fiat= into the portfolio it scored, so identical holdings moved
+// with the exchange rate: about $100 of ETH scored portfolio pillar 28 in USD
+// and 58 in JPY (¥15,000 cleared the $10,000 bucket), and EUR — worth more than
+// a dollar — dropped wallets a band instead. That number was then persisted to
+// history, the badge and the share card.
+//
+// Display currency is a separate concern and lives where it belongs: the
+// dashboard asks /api/portfolio for its chosen currency, and that path is
+// unchanged. test/currency.mjs pins both halves.
+export const SCORING_CURRENCY = 'USD';
+
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
 
 export async function handleWalletScore(request, env, baseHeaders = {}) {
   const url = new URL(request.url);
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
-  const fiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  // Read only so it can be echoed back; it never reaches the scored portfolio.
+  const requestedFiat = (url.searchParams.get('fiat') || SCORING_CURRENCY).toUpperCase();
   const chainFilter = url.searchParams.get('chains');
   // Match /api/portfolio's contract exactly: `?tier=all` means every chain,
   // anything else (including absent) means Tier 1 only. This handler used to
@@ -51,7 +71,7 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   // engine and each is independently rate-limited at the lower /api/portfolio
   // and /api/defi handlers (this composite endpoint pays the same cost).
   const portfolioReq = new Request(
-    `${url.origin}/api/portfolio?wallet=${address}&fiat=${fiat}` +
+    `${url.origin}/api/portfolio?wallet=${address}&fiat=${SCORING_CURRENCY}` +
     (chainFilter ? `&chains=${encodeURIComponent(chainFilter)}` : '') +
     (allChains ? '&tier=all' : ''),
     { method: 'GET' }
@@ -63,6 +83,14 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   const portfolio = await portfolioRes.json();
 
   const result = await computeWalletScore(env, address, { portfolio, defiByChain });
+  result.scoring_currency = SCORING_CURRENCY;
+  // Only when it differs, so a caller who asked for JPY can see that it did
+  // not apply to the number they got back. Absent on a plain USD request.
+  // Echoed only in ISO-4217 shape (the same check dashboard.js applies to its
+  // own preference) — the response should not reflect arbitrary query input.
+  if (requestedFiat !== SCORING_CURRENCY && /^[A-Z]{3}$/.test(requestedFiat)) {
+    result.requested_fiat = requestedFiat;
+  }
 
   // Persist so the wallet's score has a history and a badge. Only the legacy
   // Ethereum-only POST /api/health-score wrote to health_scores, which meant
@@ -95,6 +123,12 @@ async function persistWalletScore(env, wallet, payload) {
       payload.raw_h_s ?? null,
       JSON.stringify({
         source: 'wallet-score',
+        // Rows written before this field existed carry no denomination. Every
+        // internal caller (dashboard, scheduled rescore, recommendations)
+        // scored in USD, so those rows are USD unless a direct API call passed
+        // ?fiat=. docs/scoring-currency.md says how to tell them apart and what
+        // not to do to them.
+        scoring_currency: SCORING_CURRENCY,
         // Which scoring model produced this row. Read back by the history
         // endpoint so the trend chart can mark where the model changed.
         model: payload.model || SCORE_MODEL_VERSION,
