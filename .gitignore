@@ -45,3 +45,6 @@ attached_assets/
 screenshots/
 /dist
 /test-dist-*
+
+# Written by the deploy workflow; identifies the build to the canary.
+release.json

@@ -2646,6 +2646,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/health") {
       return json({
         ok: true,
+        // The commit this worker was deployed from (deploy.yml passes it as
+        // --var RELEASE_SHA). Liveness alone cannot tell a fresh release from
+        // the previous one still answering; scripts/smoke.mjs compares this.
+        // null on a deploy that did not set it.
+        release: env.RELEASE_SHA || null,
         bindings: {
           AI: !!env.AI,
           PROFILE_CACHE: !!env.PROFILE_CACHE,

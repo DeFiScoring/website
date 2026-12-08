@@ -19,6 +19,7 @@ const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
+  ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["dsar",  "wallet-proved account erasure"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
@@ -36,6 +37,7 @@ const SUITES = [
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
   ["pages-router", "route parity: production Worker vs Pages router + API binding, isolation, headers, webhook bytes"],
+  ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
