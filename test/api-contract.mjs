@@ -22,6 +22,11 @@
 // limit"). The test then drives the real limiter into that state on a fresh
 // KV — many requests from one IP for distinct addresses, or many IPs for one
 // address — and replays the documented request. The body is the limiter's own.
+// A keyed 429 is replayed against a fresh database where the documented key
+// belongs to a Plus account whose daily budget has been spent.
+//
+// A "// <status>" json block with no ```http request in front of it is an
+// error, and the per-IP, per-address and daily-budget 429s must all be shown.
 //
 // For each pair the test asserts the status, that every key the docs show
 // exists in the real response at the same depth with the same JSON type, and
@@ -38,6 +43,8 @@ import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { formatAlertWebhook } from "../worker/lib/alerts.js";
+import { hashKey, QUOTA_KEY } from "../worker/lib/api-keys.js";
+import { consumeQuota, tierLimit } from "../worker/lib/tiers.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://defiscoring.com";
@@ -76,7 +83,16 @@ blocks.forEach((b, i) => {
   contracts.push({ method: reqLine[1], target: reqLine[2], headers, status: Number(statusLine[1]), label: statusLine[2].trim(), response });
 });
 
+// A response example with a status line but no request in front of it is
+// never replayed, so nothing would notice if it drifted from the code. The
+// ambiguous anonymous 429 example was one: a bare json block that the parser
+// skipped. Every status-bearing example must be paired with its request.
+const orphans = blocks
+  .filter((b, i) => b.lang === "json" && /^\s*\/\/\s*\d{3}\b/.test(b.body) && blocks[i - 1]?.lang !== "http")
+  .map((b) => b.body.split("\n")[0].trim());
+
 check("api.md documents its requests as ```http blocks", contracts.length >= 5, contracts.length);
+check("every // <status> response example follows the ```http request it answers", orphans.length === 0, orphans);
 check("every ```http block is a request line followed by a // <status> json response",
   malformed.length === 0, malformed);
 for (const c of contracts) {
@@ -95,6 +111,13 @@ check("documents the wallet score with the ?wallet= alias",
   has((c) => /^\/api\/wallet-score\?(.*&)?wallet=/.test(c.target) && c.status === 200), null);
 check("documents a wallet score error response",
   has((c) => c.target.startsWith("/api/wallet-score") && c.status >= 400), null);
+// Integrators branch on the exact error string, and each limit sends its own.
+check("documents the anonymous per-IP 429",
+  has((c) => c.status === 429 && !c.headers.Authorization && /\bper-IP\b/i.test(c.label)), null);
+check("documents the anonymous per-address 429",
+  has((c) => c.status === 429 && !c.headers.Authorization && /\bper-address\b/i.test(c.label)), null);
+check("documents the keyed daily-budget 429",
+  has((c) => c.status === 429 && c.headers.Authorization && c.response.error === "api_quota_exceeded"), null);
 
 // --- third-party stubs -----------------------------------------------------
 // One protocol DeFiLlama knows (aave-v3), every other slug is a DeFiLlama 404.
@@ -183,6 +206,17 @@ const jsonType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : type
 // the real body too, so an empty example cannot vacuously pass.
 function shapeMismatches(doc, real, at = "") {
   const out = [];
+  // Arrays are checked element by element against the real elements at the
+  // same index, so an empty container nested in an array element is held to
+  // the same rule as one in an object.
+  if (jsonType(doc) === "array" && jsonType(real) === "array") {
+    doc.forEach((dv, i) => {
+      const p = `${at}[${i}]`;
+      if (i >= real.length) { out.push(`missing ${p}`); return; }
+      out.push(...shapeMismatches({ _: dv }, { _: real[i] }, p).map((m) => m.replace(`${p}._`, p)));
+    });
+    return out;
+  }
   if (jsonType(doc) !== "object" || jsonType(real) !== "object") return out;
   for (const [k, dv] of Object.entries(doc)) {
     const p = at ? `${at}.${k}` : k;
@@ -230,6 +264,21 @@ const executed = [];
 for (const c of contracts) {
   let runEnv = env;
   const anon429 = c.status === 429 && !c.headers.Authorization;
+  const keyed429 = c.status === 429 && !!c.headers.Authorization;
+  if (keyed429) {
+    // The documented key belongs to a Plus account whose daily budget is spent:
+    // seed exactly that on a fresh database, spending the budget through the
+    // same consumeQuota the API path charges, then replay the request.
+    runEnv = { ...env, HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV() };
+    const raw = c.headers.Authorization.replace(/^Bearer\s+/i, "");
+    const t = Date.now();
+    await runEnv.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u-quota', '0x00000000000000000000000000000000000000aa', ?, ?)").bind(t, t).run();
+    await runEnv.HEALTH_DB.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u-quota', 'plus', 'active', ?, ?)").bind(t, t).run();
+    await runEnv.HEALTH_DB.prepare("INSERT INTO api_keys (id, user_id, name, prefix, key_hash, created_at) VALUES ('k-quota', 'u-quota', 'docs', ?, ?, ?)").bind(raw.slice(0, 15), await hashKey(raw), t).run();
+    const limit = tierLimit("plus", QUOTA_KEY);
+    const spent = await consumeQuota(runEnv, "u-quota", "plus", QUOTA_KEY, limit);
+    check(`${c.method} ${c.target}: the keyed daily budget (${limit}) can be spent`, spent.ok && spent.used === limit, spent);
+  }
   if (anon429) {
     const ip = /\bper-IP\b/i.test(c.label), addr = /\bper-address\b/i.test(c.label);
     check(`429 example for ${c.method} ${c.target} names exactly one limit (per-IP or per-address)`,
@@ -249,7 +298,7 @@ for (const c of contracts) {
 
   const label = `${c.method} ${c.target}` + (Object.keys(c.headers).length ? ` (with ${Object.keys(c.headers).join(", ")})` : "");
   check(`${label} → documented status ${c.status}`, res.status === c.status, { real: res.status, body });
-  if (anon429) check(`${label} → 429 sends Retry-After as documented`, !!res.headers.get("Retry-After"), null);
+  if (c.status === 429) check(`${label} → 429 sends Retry-After as documented`, !!res.headers.get("Retry-After"), null);
   for (const k of ["success", "error", "scored", "reason"]) {
     if (k in c.response) {
       check(`${label} → "${k}" is ${JSON.stringify(c.response[k])} as documented`,

@@ -64,10 +64,16 @@ Keys are issued and revoked in **Settings → API keys** on the dashboard. Notes
 | Plus | 100 |
 | Enterprise | Custom |
 
-Quota responses:
+When the account's daily budget is spent, every keyed request answers `429`
+until `retry_at` (unix ms), and sends a `Retry-After` header:
+
+```http
+GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+Authorization: Bearer dfs_live_1111111111111111111111111111111111111111
+```
 
 ```json
-// 429 — daily budget exhausted (also sends a Retry-After header)
+// 429 — daily budget exhausted
 { "success": false, "error": "api_quota_exceeded",
   "used": 100, "limit": 100, "retry_at": 1793491200000 }
 ```
