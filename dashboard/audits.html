@@ -133,6 +133,7 @@ description: Browse the leading smart contract audit firms and their published r
   .sev-low      { color: var(--defi-accent);  background: rgba(0, 245, 255, 0.10); }
   .sev-medium   { color: var(--defi-warn);    background: rgba(250, 204, 21, 0.12); }
   .sev-high     { color: var(--defi-danger);  background: rgba(255, 93, 108, 0.10); }
+  .recent-audits__unverified { font-size: 11px; color: var(--defi-text-dim); font-style: italic; }
 
   .audit-help {
     display: grid;
@@ -576,7 +577,8 @@ description: Browse the leading smart contract audit firms and their published r
   <div class="defi-card">
     <div class="defi-card__title">Recent audits for tracked protocols</div>
     <p style="margin:8px 0 16px;color:var(--defi-text-dim);font-size:13px">
-      A non-exhaustive sample. Severity reflects the highest-rated finding in the report at the time of publication; subsequent fixes may have addressed it.
+      A non-exhaustive sample. Where we link the specific report, the rating is the highest-severity finding in that report at the time of publication; subsequent fixes may have addressed it.
+      Rows marked <em>Not verified</em> link only to a protocol's or firm's audit archive, so we cannot tie a rating to a single report and do not publish one.
     </p>
     <div style="overflow-x:auto">
       <table class="recent-audits">
@@ -591,77 +593,132 @@ description: Browse the leading smart contract audit firms and their published r
           </tr>
         </thead>
         <tbody>
+          <!-- Rows with a rating mirror the _audits collection: the link is that
+               report's own report_url and the rating is the highest non-zero
+               bucket in its severity_breakdown. test/audit-links.mjs holds the
+               two in step. -->
           <tr>
-            <td><strong>Aave v3</strong></td>
-            <td>Certora</td>
-            <td>Core lending pool</td>
-            <td><span class="recent-audits__severity sev-clean">Clean</span></td>
-            <td>2024</td>
-            <td><a href="https://github.com/aave-dao/aave-v3-origin/tree/main/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><strong>Compound V3</strong></td>
+            <td>ChainSecurity</td>
+            <td>Comet core + bulker contracts</td>
+            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td>Aug 2022</td>
+            <td><a href="https://chainsecurity.com/security-audit/compound-iii-comet/" target="_blank" rel="noopener">Report →</a></td>
           </tr>
           <tr>
-            <td><strong>Aave v3</strong></td>
+            <td><strong>Compound V3</strong></td>
+            <td>OpenZeppelin</td>
+            <td>Comet (single-borrow asset architecture)</td>
+            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td>Jul 2022</td>
+            <td><a href="https://blog.openzeppelin.com/compound-iii-audit" target="_blank" rel="noopener">Report →</a></td>
+          </tr>
+          <tr>
+            <td><strong>Aave V3</strong></td>
+            <td>OpenZeppelin</td>
+            <td>aave-v3-core full pre-deployment review</td>
+            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td>Jan 2022</td>
+            <td><a href="https://github.com/aave/aave-v3-core/blob/master/audits/27-01-2022_OpenZeppelin_AaveV3.pdf" target="_blank" rel="noopener">Report →</a></td>
+          </tr>
+          <tr>
+            <td><strong>Aave V3</strong></td>
+            <td>Trail of Bits</td>
+            <td>aave-v3-core (commit 9d4c0bd)</td>
+            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td>Nov 2021</td>
+            <td><a href="https://github.com/aave/aave-v3-core/blob/master/audits/27-01-2022_TrailOfBits_AaveV3.pdf" target="_blank" rel="noopener">Report →</a></td>
+          </tr>
+          <tr>
+            <td><strong>Uniswap V3</strong></td>
+            <td>Trail of Bits</td>
+            <td>v3-core concentrated-liquidity AMM</td>
+            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td>Mar 2021</td>
+            <td><a href="https://github.com/Uniswap/v3-core/blob/main/audits/tob/audit.pdf" target="_blank" rel="noopener">Report →</a></td>
+          </tr>
+          <tr>
+            <td><strong>Uniswap V3</strong></td>
+            <td>ABDK Consulting</td>
+            <td>v3-core (math libraries, oracle, Pool)</td>
+            <td><span class="recent-audits__severity sev-low">Low</span></td>
+            <td>Mar 2021</td>
+            <td><a href="https://github.com/Uniswap/v3-core/blob/main/audits/abdk/audit.pdf" target="_blank" rel="noopener">Report →</a></td>
+          </tr>
+          <!-- These rows link to an archive that holds several reports, and the
+               repo records no per-report URL or findings for them, so the
+               rating is withheld rather than published unchecked. -->
+          <tr>
+            <td><strong>Aave v3 (aave-v3-origin)</strong></td>
+            <td>Certora</td>
+            <td>Core lending pool</td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
+            <td>2024</td>
+            <td><a href="https://github.com/aave-dao/aave-v3-origin/tree/main/audits" target="_blank" rel="noopener">Audit archive →</a></td>
+          </tr>
+          <tr>
+            <td><strong>Aave v3 (aave-v3-origin)</strong></td>
             <td>OpenZeppelin</td>
             <td>Core protocol</td>
-            <td><span class="recent-audits__severity sev-low">Low</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2023</td>
-            <td><a href="https://github.com/aave-dao/aave-v3-origin/tree/main/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://github.com/aave-dao/aave-v3-origin/tree/main/audits" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
           <tr>
             <td><strong>Uniswap v4</strong></td>
             <td>Trail of Bits</td>
             <td>Core + hooks</td>
-            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2024</td>
-            <td><a href="https://github.com/Uniswap/v4-core/tree/main/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://github.com/Uniswap/v4-core/tree/main/audits" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
           <tr>
             <td><strong>Uniswap v4</strong></td>
             <td>Spearbit</td>
             <td>Periphery</td>
-            <td><span class="recent-audits__severity sev-low">Low</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2024</td>
-            <td><a href="https://github.com/Uniswap/v4-core/tree/main/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://github.com/Uniswap/v4-core/tree/main/audits" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
           <tr>
             <td><strong>Compound v3</strong></td>
             <td>OpenZeppelin</td>
             <td>Comet markets</td>
-            <td><span class="recent-audits__severity sev-low">Low</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2023</td>
-            <td><a href="https://github.com/compound-finance/comet/tree/main/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://github.com/compound-finance/comet/tree/main/audits" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
           <tr>
             <td><strong>BlackRock BUIDL</strong></td>
             <td>Securitize / on-chain attestation</td>
             <td>Issuance + transfer agent</td>
-            <td><span class="recent-audits__severity sev-clean">Clean</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2024</td>
-            <td><a href="https://securitize.io/learn/press/buidl-fund-attestation" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://securitize.io/learn/press/buidl-fund-attestation" target="_blank" rel="noopener">Attestation notice →</a></td>
           </tr>
           <tr>
             <td><strong>Ondo OUSG</strong></td>
             <td>Code4rena</td>
             <td>Token + redemption</td>
-            <td><span class="recent-audits__severity sev-medium">Medium</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2024</td>
-            <td><a href="https://code4rena.com/reports" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://code4rena.com/reports" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
           <tr>
             <td><strong>Maker / Sky USDS</strong></td>
             <td>ChainSecurity</td>
             <td>USDS + sUSDS</td>
-            <td><span class="recent-audits__severity sev-low">Low</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2024</td>
-            <td><a href="https://github.com/makerdao/sky/tree/main/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://github.com/makerdao/sky/tree/main/audits" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
           <tr>
             <td><strong>Lido stETH</strong></td>
             <td>Certora + StateMind</td>
             <td>Withdrawals queue</td>
-            <td><span class="recent-audits__severity sev-clean">Clean</span></td>
+            <td><span class="recent-audits__unverified">Not verified</span></td>
             <td>2023</td>
-            <td><a href="https://github.com/lidofinance/audits" target="_blank" rel="noopener">View →</a></td>
+            <td><a href="https://github.com/lidofinance/audits" target="_blank" rel="noopener">Audit archive →</a></td>
           </tr>
         </tbody>
       </table>

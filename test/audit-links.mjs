@@ -1,0 +1,121 @@
+// Pins the "Recent audits for tracked protocols" table on dashboard/audits.html
+// to what the repository can actually substantiate.
+//
+// The table used to print a severity rating beside every row, while most rows
+// linked to a protocol's whole audit folder rather than to the report being
+// rated: both Aave rows to one folder, both Uniswap rows to another. A reader
+// could not get from "Medium" to the finding it summarised. These checks make
+// the rule structural: a rating is only shown next to a link to that report,
+// and a folder link is labelled as one.
+//
+// The _audits collection is the one place the repo records per-report data
+// (report_url, severity_breakdown), so every entry in it must surface in the
+// table with the rating its own breakdown implies.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+// --- parse the table ---------------------------------------------------------
+const page = read("dashboard/audits.html");
+const table = (page.match(/<table class="recent-audits">([\s\S]*?)<\/table>/) || [])[1] || "";
+const tbody = (table.match(/<tbody>([\s\S]*?)<\/tbody>/) || [])[1] || "";
+const rows = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => {
+  const cells = [...m[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map((c) => c[1]);
+  const link = m[1].match(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/) || [];
+  const badge = m[1].match(/class="recent-audits__severity sev-[a-z]+"[^>]*>([^<]*)</);
+  return {
+    protocol: text(cells[0] || ""),
+    auditor: text(cells[1] || ""),
+    scope: text(cells[2] || ""),
+    severityCell: text(cells[3] || ""),
+    date: text(cells[4] || ""),
+    href: link[1] || "",
+    linkText: text(link[2] || ""),
+    severity: badge ? badge[1].trim() : null,
+  };
+});
+const isArchiveLabelled = (r) => /audit archive/i.test(r.linkText);
+// A link to a directory listing or a firm's report index is an archive whatever
+// its label says. Catching it by shape keeps a mislabelled folder link from
+// passing as a specific report.
+const looksLikeArchive = (href) => /\/tree\/[^/]+\/(?:.*\/)?audits?\/?$|\/audits\/?$|\/reports\/?$/i.test(href);
+
+// Without this an empty or unparsable table would pass every check below.
+check("the recent-audits table parses into rows", rows.length >= 6, rows.length);
+
+// --- links ------------------------------------------------------------------
+const byHref = new Map();
+for (const r of rows) byHref.set(r.href, [...(byHref.get(r.href) || []), r]);
+for (const [href, rs] of byHref) {
+  if (rs.length < 2) continue;
+  check(`rows sharing ${href} are all labelled as an archive`,
+    rs.every(isArchiveLabelled), rs.map((r) => `${r.protocol} / ${r.auditor}: "${r.linkText}"`));
+}
+for (const r of rows) {
+  const id = `${r.protocol} / ${r.auditor}`;
+  check(`${id}: has a link`, /^https:\/\//.test(r.href), r.href);
+  check(`${id}: shows scope and date`, r.scope.length > 0 && /\b(19|20)\d{2}\b/.test(r.date),
+    { scope: r.scope, date: r.date });
+  check(`${id}: a folder/index link is labelled as an archive`,
+    !looksLikeArchive(r.href) || isArchiveLabelled(r), { href: r.href, label: r.linkText });
+  if (r.severity !== null) {
+    check(`${id}: a severity rating sits beside a report-specific link`,
+      !isArchiveLabelled(r) && !looksLikeArchive(r.href), { href: r.href, label: r.linkText, severity: r.severity });
+  } else {
+    check(`${id}: a withheld rating says so`, /not verified/i.test(r.severityCell), r.severityCell);
+  }
+}
+
+// --- every _audits report is reflected ---------------------------------------
+// The collection's front matter is flat key: value plus one nested map, so a
+// small reader is enough and keeps the suite dependency-free.
+function frontMatter(src) {
+  const fm = (src.match(/^---\n([\s\S]*?)\n---/) || [])[1] || "";
+  const out = {};
+  let parent = null;
+  for (const line of fm.split("\n")) {
+    const nested = line.match(/^\s+([a-z_]+):\s*(.*)$/);
+    const top = line.match(/^([a-z_]+):\s*(.*)$/);
+    if (nested && parent) out[parent][nested[1]] = nested[2];
+    else if (top) {
+      if (top[2] === "") { parent = top[1]; out[parent] = {}; }
+      else { parent = null; out[top[1]] = top[2]; }
+    }
+  }
+  return out;
+}
+const SEVERITY_ORDER = ["critical", "high", "medium", "low", "informational"];
+function highest(breakdown) {
+  for (const k of SEVERITY_ORDER) if (Number(breakdown?.[k] || 0) > 0) return k;
+  return "clean";
+}
+const auditFiles = fs.readdirSync(path.join(root, "_audits")).filter((f) => f.endsWith(".md"));
+check("the _audits collection is non-empty", auditFiles.length > 0, auditFiles);
+for (const f of auditFiles) {
+  const a = frontMatter(read(path.join("_audits", f)));
+  check(`${f}: front matter has a report_url and a severity_breakdown`,
+    /^https:\/\//.test(a.report_url || "") && a.severity_breakdown && typeof a.severity_breakdown === "object", a);
+  const row = rows.find((r) => r.href === a.report_url);
+  check(`${f}: report_url appears in the table`, !!row, a.report_url);
+  if (!row) continue;
+  check(`${f}: row names the same auditor`, row.auditor === a.auditor, { table: row.auditor, file: a.auditor });
+  check(`${f}: row carries the report's year`, row.date.includes(String(a.date).slice(0, 4)),
+    { table: row.date, file: a.date });
+  check(`${f}: row is not labelled as an archive`, !isArchiveLabelled(row), row.linkText);
+  check(`${f}: row's severity matches its severity_breakdown`,
+    (row.severity || "").toLowerCase() === highest(a.severity_breakdown),
+    { table: row.severity, breakdown: a.severity_breakdown });
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
