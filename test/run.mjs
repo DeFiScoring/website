@@ -34,6 +34,7 @@ const SUITES = [
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
+  ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
