@@ -1,0 +1,348 @@
+#!/usr/bin/env node
+// Static site build for Cloudflare Pages: `npm run build` → dist/
+//
+// Replaces `bundle exec jekyll build`. No Ruby, no Bundler, no _site.
+//
+// Why not Eleventy: Eleventy reserves `page` for its own object, and these
+// templates read `page.title`, `page.dashboard_section`, `page.canonical`
+// and friends in about fifty places. Porting would mean rewriting every one
+// of them or preprocessing them away, and every rewrite is a place the output
+// can drift from what Jekyll produced. This is a thin build on liquidjs —
+// the Liquid engine Eleventy itself uses — that reproduces the Jekyll
+// semantics these templates depend on, so the templates do not change at
+// all and parity can be measured file by file (scripts/parity.mjs).
+//
+// Reproduced Jekyll behaviour, and nothing else:
+//   - front matter → page; no front matter → copied as-is
+//   - `defaults` scoped by path and by collection type
+//   - permalinks, and the `/path/file.html` default
+//   - Liquid first, then Markdown (kramdown-compatible heading ids)
+//   - layout chaining through `layout:` front matter
+//   - `{% include x.html key=val %}` with `include.key`
+//   - site.{config keys, data, pages, time} and the `audits` collection
+//   - jekyll-feed's /feed.xml (there are no posts, so it carries no entries)
+//
+// Deliberately NOT reproduced: publishing every file that lacks front
+// matter. Jekyll did that, and so the live site served SECRETS.md,
+// threat_model.md, the internal runbooks under docs/ and package.json. The
+// output here is allowlisted by PUBLIC_EXCLUDE below, and test/site-build.mjs
+// asserts none of those reach dist/.
+import fs from "node:fs";
+import path from "node:path";
+import { Liquid } from "liquidjs";
+import MarkdownIt from "markdown-it";
+import * as yaml from "js-yaml";
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+
+// Never published, whatever _config.yml says. Each was being served by the
+// Jekyll build.
+const PUBLIC_EXCLUDE = [
+  "docs",              // internal runbooks
+  "SECRETS.md",        // secret-name registry and handling policy
+  "threat_model.md",
+  "AUDIT.md",
+  "CHANGELOG.md",
+  "package.json",
+  "package-lock.json",
+  "scripts",
+  "functions",
+  "functions-src",     // the Pages router source; dist/_worker.js is its bundle
+  "dist",
+  "_site",
+  "release.json",      // written into dist explicitly, never copied
+  "eleventy.config.js",
+];
+
+const config = yaml.load(fs.readFileSync(path.join(ROOT, "_config.yml"), "utf8"));
+const EXCLUDE = new Set([...(config.exclude || []), ...PUBLIC_EXCLUDE]);
+
+// ---------------------------------------------------------------- discovery
+
+function ignored(rel) {
+  const parts = rel.split("/");
+  if (EXCLUDE.has(parts[0]) || EXCLUDE.has(rel)) return true;
+  // Jekyll skips anything starting with _ . # or ending in ~ (collections and
+  // layouts are read explicitly below).
+  return parts.some((p) => /^[_.#]/.test(p) || p.endsWith("~"));
+}
+
+function walk(dir, rel = "") {
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const r = rel ? `${rel}/${ent.name}` : ent.name;
+    if (ignored(r)) continue;
+    if (ent.isDirectory()) out.push(...walk(path.join(dir, ent.name), r));
+    else out.push(r);
+  }
+  return out;
+}
+
+// Jekyll's own YAML_FRONT_MATTER_REGEXP. The closing `---\s*$\n?` matters:
+// `\s*` crosses newlines, so blank lines after the closing fence are eaten
+// too. A simpler regex leaves them in the body and shifts every page by a line.
+const FM = /^(---\s*\n[\s\S]*?\n?)^((---|\.\.\.)\s*$\n?)/m;
+function readDoc(abs) {
+  const raw = fs.readFileSync(abs, "utf8");
+  const m = raw.match(FM);
+  if (!m || m.index !== 0) return null;
+  return { fm: yaml.load(m[1].replace(/^---\s*\n/, "")) || {}, body: raw.slice(m[0].length) };
+}
+function hasFrontMatter(abs) {
+  const fd = fs.openSync(abs, "r");
+  const buf = Buffer.alloc(4);
+  fs.readSync(fd, buf, 0, 4, 0);
+  fs.closeSync(fd);
+  return buf.toString("utf8").startsWith("---") ;
+}
+
+function defaultsFor(rel, type) {
+  const out = {};
+  for (const d of config.defaults || []) {
+    const s = d.scope || {};
+    if (s.type && s.type !== type) continue;
+    if (s.path && !(rel === s.path || rel.startsWith(s.path + "/"))) continue;
+    Object.assign(out, d.values || {});
+  }
+  return out;
+}
+
+// Jekyll's page URL: the permalink if given, else /dir/name.html (or /dir/
+// for an index file). Output path mirrors it, with index.html for a slash.
+function urlFor(rel, fm) {
+  if (fm.permalink) return fm.permalink;
+  const ext = path.extname(rel);
+  const outExt = ext === ".md" ? ".html" : ext;
+  const noExt = rel.slice(0, -ext.length);
+  if (path.basename(noExt) === "index" && outExt === ".html") {
+    const d = path.dirname(noExt);
+    return d === "." ? "/" : `/${d}/`;
+  }
+  return `/${noExt}${outExt}`;
+}
+const outPathFor = (url) => (url.endsWith("/") ? url + "index.html" : url);
+
+// ------------------------------------------------------------------ markdown
+
+// kramdown's auto_ids, which links into api/methodology/legal pages rely on:
+// drop leading non-letters, keep [a-zA-Z0-9 -], spaces to dashes, lowercase;
+// empty → "section"; repeats get -1, -2.
+function kramdownId(text, used) {
+  let id = text.replace(/^[^a-zA-Z]+/, "").replace(/[^a-zA-Z0-9 -]/g, "").replace(/ /g, "-").toLowerCase();
+  if (!id) id = "section";
+  if (used.has(id)) { const n = used.get(id) + 1; used.set(id, n); return `${id}-${n}`; }
+  used.set(id, 0);
+  return id;
+}
+// xhtmlOut: kramdown writes void elements as <hr />, <br />, <img … />.
+const md = new MarkdownIt({ html: true, typographer: true, xhtmlOut: true });
+// Rouge escapes only & < > in code; quotes stay literal.
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// Rouge's markup, minus its token <span>s. Nothing in assets/css targets a
+// Rouge class, so the spans rendered as plain text; the wrappers are kept so
+// any future stylesheet or script hook still finds them.
+md.renderer.rules.code_inline = (tokens, i) =>
+  `<code class="language-plaintext highlighter-rouge">${esc(tokens[i].content)}</code>`;
+md.renderer.rules.fence = (tokens, i) => {
+  const lang = (tokens[i].info || "").trim().split(/\s+/)[0] || "plaintext";
+  return `<div class="language-${esc(lang)} highlighter-rouge"><div class="highlight">` +
+    `<pre class="highlight"><code>${esc(tokens[i].content)}</code></pre></div></div>\n`;
+};
+md.core.ruler.push("kramdown_ids", (state) => {
+  const used = new Map();
+  for (let i = 0; i < state.tokens.length; i++) {
+    const t = state.tokens[i];
+    if (t.type !== "heading_open" || t.attrGet("id")) continue;
+    const inline = state.tokens[i + 1];
+    const raw = inline.children ? inline.children.filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("") : inline.content;
+    t.attrSet("id", kramdownId(raw, used));
+  }
+});
+
+// -------------------------------------------------------------------- liquid
+
+const engine = new Liquid({
+  root: [path.join(ROOT, "_includes")],
+  extname: "",
+  jekyllInclude: true,      // {% include x.html k=v %} and include.k
+  dynamicPartials: false,   // unquoted include file names, as in Jekyll
+  strictFilters: false,
+  strictVariables: false,
+  timezoneOffset: 0,        // CI builds in UTC; so did the Jekyll deploy
+});
+
+const relativeUrl = (input) => {
+  if (input == null) return "";
+  const s = String(input);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return s;
+  const base = (config.baseurl || "").replace(/\/+$/, "");
+  return `${base}/${s.replace(/^\/+/, "")}`;
+};
+const pad = (n) => String(n).padStart(2, "0");
+const toDate = (v) => (v instanceof Date ? v : new Date(v));
+engine.registerFilter("relative_url", relativeUrl);
+engine.registerFilter("absolute_url", (s) => String(config.url || "").replace(/\/+$/, "") + relativeUrl(s));
+engine.registerFilter("jsonify", (v) => JSON.stringify(v === undefined ? null : v));
+engine.registerFilter("date_to_xmlschema", (v) => {
+  const d = toDate(v);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T` +
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+00:00`;
+});
+engine.registerFilter("xml_escape", (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
+engine.registerFilter("group_by", (arr, prop) => {
+  const groups = new Map();
+  for (const it of arr || []) {
+    const k = it?.[prop] ?? "";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  }
+  return [...groups].map(([name, items]) => ({ name, items, size: items.length }));
+});
+
+const layouts = new Map();
+for (const f of fs.readdirSync(path.join(ROOT, "_layouts"))) {
+  const d = readDoc(path.join(ROOT, "_layouts", f)) || { fm: {}, body: fs.readFileSync(path.join(ROOT, "_layouts", f), "utf8") };
+  layouts.set(f.replace(/\.html$/, ""), d);
+}
+
+async function renderPage(doc, site) {
+  const page = doc.page;
+  let content = await engine.parseAndRender(doc.body, { site, page, layout: {} });
+  if (doc.markdown) {
+    // kramdown reads `markdown="1"` on an HTML block as "parse my contents as
+    // Markdown" and then removes the attribute. CommonMark ends an HTML block
+    // at a blank line, so contents that follow one are already parsed; for an
+    // opening tag with content directly beneath it (methodology.md §1.7) the
+    // blank line kramdown implies is inserted first. A following </div> still
+    // ends the paragraph: block-level HTML may interrupt a paragraph.
+    content = content.replace(/(<[a-zA-Z][^>]*\smarkdown="(?:1|block)"[^>]*>)[ \t]*\n(?![ \t]*\n)/g, "$1\n\n");
+    content = md.render(content)
+      .replace(/\s+markdown="(?:1|block|span)"/g, "")
+      // kramdown writes table alignment as `text-align: left`.
+      .replace(/style="text-align:(left|right|center)"/g, 'style="text-align: $1"')
+      // kramdown puts a non-breaking space in an empty table cell, which
+      // makes the cell non-empty for `empty-cells` and borders.
+      .replace(/(<(t[hd])(?: [^>]*)?>)(<\/\2>)/g, "$1\u00a0$3");
+  }
+  let name = page.layout;
+  const seen = new Set();
+  while (name && name !== "null" && name !== "none") {
+    if (seen.has(name)) throw new Error(`layout loop at ${name} in ${doc.rel}`);
+    seen.add(name);
+    const L = layouts.get(name);
+    if (!L) throw new Error(`unknown layout "${name}" in ${doc.rel}`);
+    content = await engine.parseAndRender(L.body, { site, page, layout: L.fm, content });
+    name = L.fm.layout;
+  }
+  return content;
+}
+
+// ---------------------------------------------------------------------- data
+
+function loadData(dir) {
+  const out = {};
+  if (!fs.existsSync(dir)) return out;
+  for (const f of fs.readdirSync(dir)) {
+    const abs = path.join(dir, f);
+    const key = f.replace(/\.(ya?ml|json)$/, "");
+    if (fs.statSync(abs).isDirectory()) out[f] = loadData(abs);
+    else if (/\.ya?ml$/.test(f)) out[key] = yaml.load(fs.readFileSync(abs, "utf8"));
+    else if (/\.json$/.test(f)) out[key] = JSON.parse(fs.readFileSync(abs, "utf8"));
+  }
+  return out;
+}
+
+// --------------------------------------------------------------------- build
+
+// Options are read when build() is called, not when this module loads, so a
+// caller (test/pages-router.mjs) can choose the output directory and pin the
+// build time.
+export async function build({
+  out = process.env.SITE_OUT || "dist",
+  time = process.env.SITE_TIME,
+} = {}) {
+  const OUT = path.join(ROOT, out);
+  const BUILD_TIME = time ? new Date(time) : new Date();
+  fs.rmSync(OUT, { recursive: true, force: true });
+  fs.mkdirSync(OUT, { recursive: true });
+
+  const site = { ...config, time: BUILD_TIME, data: loadData(path.join(ROOT, "_data")), pages: [] };
+  const docs = [];
+  const statics = [];
+
+  for (const rel of walk(ROOT)) {
+    const abs = path.join(ROOT, rel);
+    const parsed = hasFrontMatter(abs) ? readDoc(abs) : null;
+    if (!parsed) { statics.push(rel); continue; }
+    const fm = { ...defaultsFor(rel, "pages"), ...parsed.fm };
+    const url = urlFor(rel, fm);
+    const page = { ...fm, url, path: rel, name: path.basename(rel) };
+    docs.push({ rel, page, body: parsed.body, markdown: rel.endsWith(".md"), out: outPathFor(url) });
+    site.pages.push(page);
+  }
+
+  // Collections. Only `audits` exists; its permalink is /audits/:path/.
+  for (const [name, c] of Object.entries(config.collections || {})) {
+    const dir = path.join(ROOT, `_${name}`);
+    site[name] = [];
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir).sort()) {
+      const parsed = readDoc(path.join(dir, f));
+      if (!parsed) continue;
+      const rel = `_${name}/${f}`;
+      const fm = { ...defaultsFor(rel, name), ...parsed.fm };
+      const slug = f.replace(/\.[^.]+$/, "");
+      const url = (fm.permalink || c.permalink || `/${name}/:path/`).replace(":path", slug);
+      const page = { ...fm, url, path: rel, collection: name, slug,
+        date: fm.date ? toDate(fm.date) : BUILD_TIME };
+      site[name].push(page);
+      if (c.output) docs.push({ rel, page, body: parsed.body, markdown: f.endsWith(".md"), out: outPathFor(url) });
+    }
+  }
+
+  for (const d of docs) {
+    const html = await renderPage(d, site);
+    d.page.content = html;
+    const dest = path.join(OUT, d.out);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, html);
+  }
+
+  for (const rel of statics) {
+    const dest = path.join(OUT, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, rel), dest);
+  }
+
+  // jekyll-feed. No _posts exist, so this is the empty Atom feed it produced.
+  const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const iso = (d) => `${d.toISOString().slice(0, 19)}+00:00`;
+  fs.writeFileSync(path.join(OUT, "feed.xml"),
+    `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="${xmlEsc(config.lang || "en_US")}">` +
+    `<link href="${xmlEsc(config.url)}/feed.xml" rel="self" type="application/atom+xml" />` +
+    `<link href="${xmlEsc(config.url)}/" rel="alternate" type="text/html" hreflang="${xmlEsc(config.lang || "en_US")}" />` +
+    `<updated>${iso(BUILD_TIME)}</updated><id>${xmlEsc(config.url)}/feed.xml</id>` +
+    `<title type="html">${xmlEsc(config.title)}</title><subtitle>${xmlEsc(config.description)}</subtitle></feed>`);
+
+  // The Pages router (functions-src/pages-router.js), bundled with the shared
+  // header module into the single-file advanced-mode worker Pages expects.
+  const { build: esbuild } = await import("esbuild");
+  await esbuild({
+    entryPoints: [path.join(ROOT, "functions-src/pages-router.js")],
+    outfile: path.join(OUT, "_worker.js"),
+    bundle: true, format: "esm", platform: "neutral", target: "es2022",
+    minify: false, legalComments: "none", logLevel: "warning",
+  });
+
+  // Identifies this build to the production canary (scripts/smoke.mjs).
+  fs.writeFileSync(path.join(OUT, "release.json"),
+    JSON.stringify({ sha: process.env.GITHUB_SHA || process.env.RELEASE_SHA || null, built_at: BUILD_TIME.toISOString() }) + "\n");
+
+  return { pages: docs.length, statics: statics.length, out: OUT };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const t0 = Date.now();
+  const r = await build();
+  console.log(`built ${r.pages} pages + ${r.statics} static files → ${path.relative(ROOT, r.out)}/ in ${Date.now() - t0}ms`);
+}

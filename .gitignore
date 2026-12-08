@@ -43,3 +43,5 @@ firebase-adminsdk-*.json
 # Local scratch — never part of the site build
 attached_assets/
 screenshots/
+/dist
+/test-dist-*

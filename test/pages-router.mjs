@@ -1,0 +1,202 @@
+// Route parity: today's production path versus the Cloudflare Pages path.
+//
+// For every request in the matrix, two answers are produced from the same
+// built site (dist/):
+//
+//   production  the real API Worker (worker/index.js), whose ASSETS binding
+//               serves dist/ with `not_found_handling: single-page-application`
+//               — exactly what wrangler.jsonc configures today
+//   pages       the Pages router (dist/_worker.js), whose ASSETS serves dist/
+//               the way Pages does (404.html, real 404), and whose API service
+//               binding is that same real Worker
+//
+// Status, content type and body are compared. Every difference must be a
+// documented entry in DEVIATIONS, and each documented deviation must actually
+// occur, in the documented direction. Then: isolation (no binding → 503, never
+// production), security headers, the cache override, HEAD semantics, and a
+// signed-webhook raw-body pass-through.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { build } from "../scripts/build-site.mjs";
+
+const ORIGIN = "https://defiscoring.com";
+const DIST = path.resolve("test-dist-pages");
+process.env.SITE_OUT = "test-dist-pages";
+process.env.SITE_TIME = "2026-12-08T00:00:00Z";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+// No third-party calls: anything a handler tries to reach answers empty.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".xml": "application/xml", ".txt": "text/plain",
+  ".json": "application/json", ".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml",
+  ".png": "image/png", ".webmanifest": "application/manifest+json" };
+function fileFor(p) {
+  const rel = decodeURIComponent(p).replace(/^\/+/, "");
+  const cands = rel === "" ? ["index.html"] : rel.endsWith("/") ? [rel + "index.html"] : [rel, rel + "/index.html"];
+  for (const c of cands) {
+    const abs = path.join(DIST, c);
+    if (abs.startsWith(DIST) && fs.existsSync(abs) && fs.statSync(abs).isFile()) return c;
+  }
+  return null;
+}
+const serve = (req, rel, status = 200, extra = {}) => new Response(
+  req.method === "HEAD" ? null : fs.readFileSync(path.join(DIST, rel)),
+  { status, headers: { "content-type": TYPES[path.extname(rel)] || "application/octet-stream", ...extra } });
+// The Worker's assets binding today: unknown paths → index.html, 200.
+const workerAssets = { fetch: async (req) => serve(req, fileFor(new URL(req.url).pathname) || "index.html") };
+// Pages: unknown paths → 404.html with a 404; Pages adds its own Cache-Control.
+const pagesAssets = { fetch: async (req) => {
+  const f = fileFor(new URL(req.url).pathname);
+  return f ? serve(req, f, 200, { "cache-control": "public, max-age=0, must-revalidate" })
+           : serve(req, "404.html", 404, { "cache-control": "public, max-age=0, must-revalidate" });
+} };
+
+const apiEnv = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ALLOWED_ORIGINS: ORIGIN,
+  SESSION_HMAC_KEY: "k", RELEASE_SHA: "test", ASSETS: workerAssets };
+const ctx = { waitUntil() {} };
+const api = { fetch: (req) => worker.fetch(req, apiEnv, ctx) };
+
+// A real HTTP runtime never sends a body with a HEAD response, whatever the
+// handler returned; model that, or HEAD comparisons measure the harness.
+async function answer(res, method) {
+  const type = (res.headers.get("content-type") || "").split(";")[0];
+  const body = method === "HEAD" ? "" : await res.text();
+  return { status: res.status, type, hash: crypto.createHash("sha256").update(body).digest("hex").slice(0, 12), len: body.length, res };
+}
+
+(async () => {
+  await build();
+  const router = (await import(path.join(DIST, "_worker.js") + "?" + Date.now())).default;
+  const { routeFor, DEVIATIONS } = await import("../functions-src/pages-router.js");
+  const pagesEnv = { ASSETS: pagesAssets, API: api };
+  const prod  = (req) => worker.fetch(req, apiEnv, ctx).then((r) => answer(r, req.method));
+  const pages = (req) => router.fetch(req, pagesEnv, ctx).then((r) => answer(r, req.method));
+
+  // ---- the matrix
+  const staticPages = fs.readdirSync(DIST, { recursive: true })
+    .filter((f) => f.endsWith("index.html")).map((f) => "/" + f.replace(/index\.html$/, ""));
+  const W = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
+  const dynamic = ["/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, `/onchain/${W}`,
+    "/api/wallet-score", `/api/wallet-score?wallet=${W}`, "/api/protocols", "/api/billing/config",
+    "/api/auth/me", "/api/quota", "/api/gas", `/api/health-score/${W}/history`];
+  const files = ["/robots.txt", "/sitemap.xml", "/feed.xml", "/404.html", "/release.json",
+    "/assets/favicon/site.webmanifest"];
+  const odd = ["/badge/", "/api/", "/api/definitely-not-a-route", "/no-such-page/", "/pricing"];
+
+  const cases = [];
+  for (const p of [...staticPages, ...dynamic, ...files, ...odd]) cases.push(["GET", p]);
+  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/"])
+    cases.push(["HEAD", p]);
+  for (const p of ["/", "/pricing/", "/api/wallet-score", "/health"]) cases.push(["OPTIONS", p]);
+  for (const p of ["/", "/profile", "/api/auth/nonce", "/pricing/"]) cases.push(["POST", p]);
+
+  // Which differences are expected, keyed to DEVIATIONS.
+  const expectedDeviation = (m, p) => {
+    if (m === "GET" && p === "/badge/") return "GET /badge/";
+    if (m === "GET" && p === "/no-such-page/") return "GET <unknown path>";
+    if (m === "HEAD" && (p.startsWith("/badge/0x") || p.startsWith("/card/")))
+      return "HEAD on a read-only dynamic resource";
+    return null;
+  };
+
+  let same = 0;
+  const seenDeviations = new Set();
+  const unexpected = [];
+  for (const [m, p] of cases) {
+    const init = { method: m, headers: { origin: ORIGIN } };
+    if (m === "POST") init.body = "{}";
+    const a = await prod(new Request(ORIGIN + p, init));
+    const b = await pages(new Request(ORIGIN + p, init));
+    // API-bound requests reach the very same Worker on both paths; its bodies
+    // carry timestamps, so body equality says nothing about routing. Static
+    // answers must match byte for byte.
+    const viaApi = routeFor(m, p.split("?")[0]) === "api";
+    const eq = a.status === b.status && a.type === b.type && (viaApi || a.hash === b.hash);
+    const dev = expectedDeviation(m, p);
+    if (eq && !dev) { same++; continue; }
+    if (!eq && dev) { seenDeviations.add(dev); continue; }
+    unexpected.push({ req: `${m} ${p}`, production: [a.status, a.type, a.len], pages: [b.status, b.type, b.len], expectedDeviation: dev });
+  }
+  check(`every request answers identically on both paths, except documented deviations (${same}/${cases.length} identical)`,
+    unexpected.length === 0, unexpected);
+  for (const d of Object.keys(DEVIATIONS)) {
+    check(`documented deviation actually occurs: ${d}`, seenDeviations.has(d), [...seenDeviations]);
+  }
+  check("all 23 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 23,
+    staticPages.filter((p) => p.startsWith("/dashboard/")).length);
+
+  // ---- each deviation, in its documented direction
+  let r = await pages(new Request(ORIGIN + "/badge/"));
+  check("GET /badge/ is the embed page on Pages (200 HTML)", r.status === 200 && r.type === "text/html", [r.status, r.type]);
+  r = await prod(new Request(ORIGIN + "/badge/"));
+  check("…where production answers a 400 SVG", r.status === 400 && r.type === "image/svg+xml", [r.status, r.type]);
+  r = await pages(new Request(ORIGIN + "/no-such-page/"));
+  check("an unknown page is a real 404 on Pages", r.status === 404 && r.type === "text/html", [r.status, r.type]);
+  const get = await pages(new Request(`${ORIGIN}/badge/${W}.svg`));
+  const head = await router.fetch(new Request(`${ORIGIN}/badge/${W}.svg`, { method: "HEAD" }), pagesEnv, ctx);
+  check("HEAD on a badge has the GET status and content type", head.status === get.status &&
+    head.headers.get("content-type") === get.res.headers.get("content-type"), [head.status, head.headers.get("content-type")]);
+  check("…and an empty body", (await head.text()) === "");
+
+  // ---- routing contract, as a pure function
+  const contract = [
+    ["GET", "/", "static"], ["POST", "/", "api"], ["POST", "/profile", "api"], ["GET", "/api/", "static"],
+    ["GET", "/api/wallet-score", "api"], ["GET", "/badge/", "static"], ["GET", `/badge/${W}.svg`, "api"],
+    ["GET", "/health", "api"], ["GET", "/onchain/x", "api"], ["GET", "/card/x", "api"], ["GET", "/share/x", "api"],
+    ["OPTIONS", "/pricing/", "api"], ["GET", "/pricing/", "static"], ["GET", "/assets/js/auth.js", "static"],
+  ];
+  for (const [m, p, want] of contract) check(`routeFor(${m} ${p}) is ${want}`, routeFor(m, p) === want, routeFor(m, p));
+
+  // ---- isolation: a preview with no API binding never reaches production
+  const isolated = { ASSETS: pagesAssets };
+  for (const [m, p] of [["GET", `/api/wallet-score?wallet=${W}`], ["POST", "/api/webhooks/stripe"], ["GET", "/health"], ["POST", "/"]]) {
+    const res = await router.fetch(new Request(ORIGIN + p, { method: m, body: m === "POST" ? "{}" : undefined }), isolated, ctx);
+    const j = await res.json().catch(() => ({}));
+    check(`unbound preview: ${m} ${p} → 503 api_not_bound`, res.status === 503 && j.error === "api_not_bound", [res.status, j]);
+  }
+  r = await router.fetch(new Request(ORIGIN + "/pricing/"), isolated, ctx);
+  check("unbound preview still serves static pages", r.status === 200);
+
+  // ---- headers on static responses
+  const hdr = (await router.fetch(new Request(ORIGIN + "/pricing/"), pagesEnv, ctx)).headers;
+  for (const h of ["strict-transport-security", "content-security-policy", "x-frame-options", "x-content-type-options"])
+    check(`static pages carry ${h}`, !!hdr.get(h), hdr.get(h));
+  const asset = await router.fetch(new Request(ORIGIN + "/assets/js/auth.js?v=1765000000"), pagesEnv, ctx);
+  check("a versioned asset gets the immutable policy, overriding Pages' own Cache-Control",
+    asset.headers.get("cache-control") === "public, max-age=31536000, immutable", asset.headers.get("cache-control"));
+  check("HTML stays must-revalidate", hdr.get("cache-control") === "public, max-age=0, must-revalidate", hdr.get("cache-control"));
+
+  // ---- the Stripe webhook's raw bytes and headers reach the API untouched
+  let seen = null;
+  const echo = { fetch: async (req) => {
+    const buf = Buffer.from(await req.arrayBuffer());
+    seen = { method: req.method, sha: crypto.createHash("sha256").update(buf).digest("hex"),
+      sig: req.headers.get("stripe-signature"), cookie: req.headers.get("cookie"), origin: req.headers.get("origin"),
+      url: req.url };
+    return new Response("ok");
+  } };
+  const raw = Buffer.from('{"id":"evt_1","type":"customer.subscription.updated","data":{"object":{"x":"é\\n  "}}}');
+  await router.fetch(new Request(`${ORIGIN}/api/webhooks/stripe?x=1`, { method: "POST", body: raw,
+    headers: { "stripe-signature": "t=1,v1=abc", cookie: "dfs_session=s1", origin: ORIGIN, "content-type": "application/json" } }),
+    { ASSETS: pagesAssets, API: echo }, ctx);
+  check("webhook body reaches the API byte-for-byte",
+    seen && seen.sha === crypto.createHash("sha256").update(raw).digest("hex"), seen);
+  check("…with its signature header, cookie, origin and query intact",
+    seen && seen.sig === "t=1,v1=abc" && seen.cookie === "dfs_session=s1" && seen.origin === ORIGIN && seen.url.endsWith("?x=1"), seen);
+
+  fs.rmSync(DIST, { recursive: true, force: true });
+  globalThis.fetch = realFetch;
+  const failed = results.filter((x) => !x.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) process.exitCode = 1;
+})().catch((e) => { console.error("HARNESS ERROR", e); process.exitCode = 2; });
