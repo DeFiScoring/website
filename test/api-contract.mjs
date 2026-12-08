@@ -17,6 +17,12 @@
 //   { "success": true, ... }         "// <status>" and the rest is JSON once
 //   ```                              whole-line // comments are dropped
 //
+// An anonymous 429 cannot be produced by one request, so its status line must
+// say which limit it shows ("// 429 — per-IP limit" or "// 429 — per-address
+// limit"). The test then drives the real limiter into that state on a fresh
+// KV — many requests from one IP for distinct addresses, or many IPs for one
+// address — and replays the documented request. The body is the limiter's own.
+//
 // For each pair the test asserts the status, that every key the docs show
 // exists in the real response at the same depth with the same JSON type, and
 // that `success`, `error`, `scored` and `reason` match exactly (they are what
@@ -55,7 +61,7 @@ blocks.forEach((b, i) => {
   const lines = b.body.split("\n").map((l) => l.trim()).filter(Boolean);
   const reqLine = /^(GET|POST|PUT|PATCH|DELETE)\s+(\/\S*)$/.exec(lines[0] || "");
   const next = blocks[i + 1];
-  const statusLine = next && next.lang === "json" ? /^\s*\/\/\s*(\d{3})\b/.exec(next.body) : null;
+  const statusLine = next && next.lang === "json" ? /^\s*\/\/\s*(\d{3})\b([^\n]*)/.exec(next.body) : null;
   if (!reqLine || !statusLine) {
     malformed.push({ request: lines[0], hasRequestLine: !!reqLine, followedByJsonStatus: !!statusLine });
     return;
@@ -67,7 +73,7 @@ blocks.forEach((b, i) => {
   }
   let response = null;
   try { response = JSON.parse(stripComments(next.body)); } catch (e) { response = { __parse_error: e.message }; }
-  contracts.push({ method: reqLine[1], target: reqLine[2], headers, status: Number(statusLine[1]), response });
+  contracts.push({ method: reqLine[1], target: reqLine[2], headers, status: Number(statusLine[1]), label: statusLine[2].trim(), response });
 });
 
 check("api.md documents its requests as ```http blocks", contracts.length >= 5, contracts.length);
@@ -200,10 +206,42 @@ function shapeMismatches(doc, real, at = "") {
   return out;
 }
 
+// Fill one anonymous rate-limit bucket for the documented request's route.
+async function exhaustLimit(c, kind, runEnv) {
+  for (let i = 1; i <= 200; i++) {
+    const u = new URL(ORIGIN + c.target);
+    const headers = { ...c.headers };
+    if (kind === "ip") {
+      // Same (anonymous) IP, a different, cheap-to-reject address each time,
+      // so only the IP bucket fills.
+      for (const k of ["address", "wallet"]) if (u.searchParams.has(k)) u.searchParams.set(k, "0xbad" + i);
+    } else {
+      // Same address from a different IP each time, so only its bucket fills.
+      headers["CF-Connecting-IP"] = `198.51.100.${i}`;
+    }
+    const r = await worker.fetch(new Request(u, { method: c.method, headers }), runEnv, { waitUntil() {} });
+    await r.text();
+    if (r.status === 429) return true;
+  }
+  return false;
+}
+
 const executed = [];
 for (const c of contracts) {
+  let runEnv = env;
+  const anon429 = c.status === 429 && !c.headers.Authorization;
+  if (anon429) {
+    const ip = /\bper-IP\b/i.test(c.label), addr = /\bper-address\b/i.test(c.label);
+    check(`429 example for ${c.method} ${c.target} names exactly one limit (per-IP or per-address)`,
+      ip !== addr, c.label);
+    if (ip !== addr) {
+      runEnv = { ...env, DEFI_CACHE: new KV() };
+      check(`${c.method} ${c.target}: the ${ip ? "per-IP" : "per-address"} limit can be exhausted`,
+        await exhaustLimit(c, ip ? "ip" : "address", runEnv), null);
+    }
+  }
   const res = await worker.fetch(
-    new Request(ORIGIN + c.target, { method: c.method, headers: c.headers }), env, { waitUntil() {} });
+    new Request(ORIGIN + c.target, { method: c.method, headers: c.headers }), runEnv, { waitUntil() {} });
   const text = await res.text();
   let body = null;
   try { body = JSON.parse(text); } catch { body = { __non_json: text.slice(0, 80) }; }
@@ -211,6 +249,7 @@ for (const c of contracts) {
 
   const label = `${c.method} ${c.target}` + (Object.keys(c.headers).length ? ` (with ${Object.keys(c.headers).join(", ")})` : "");
   check(`${label} → documented status ${c.status}`, res.status === c.status, { real: res.status, body });
+  if (anon429) check(`${label} → 429 sends Retry-After as documented`, !!res.headers.get("Retry-After"), null);
   for (const k of ["success", "error", "scored", "reason"]) {
     if (k in c.response) {
       check(`${label} → "${k}" is ${JSON.stringify(c.response[k])} as documented`,

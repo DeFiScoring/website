@@ -342,12 +342,29 @@ A revoked key answers `401` with `api_key_revoked`; a key whose account's plan
 no longer includes API access answers `402` with `api_access_not_in_plan`; a
 spent daily budget answers `429` with `api_quota_exceeded` (§2).
 
-Without a key, exceeding the shared limit answers `429` with a `Retry-After`
-header in seconds:
+Without a key, two shared limits apply: 30 requests a minute from one IP, and
+10 requests a minute for one wallet address from any number of IPs. Either
+answers `429` with a `Retry-After` header in seconds, and the `error` string
+says which one you hit. The per-IP limit:
+
+```http
+GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+```
 
 ```json
-// 429 — anonymous, per-IP or per-address limit
+// 429 — anonymous, per-IP limit
 { "success": false, "error": "Rate limit exceeded. Try again shortly." }
+```
+
+The per-address limit:
+
+```http
+GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+```
+
+```json
+// 429 — anonymous, per-address limit
+{ "success": false, "error": "Rate limit exceeded for this address. Try again shortly." }
 ```
 
 Successful wallet scores are sent with `Cache-Control: public, max-age=120`.
@@ -361,7 +378,7 @@ Successful wallet scores are sent with `Cache-Control: public, max-age=120`.
 | **402** | `api_access_not_in_plan`: the key's account is on a plan without API access. |
 | **403** | `Request blocked.` — the request names an address on a sanctions list. No further detail is given. |
 | **404** | The protocol slug is not known to DeFiLlama. |
-| **429** | Anonymous: you exceeded the shared per-IP or per-address limit. With a key: your account's daily budget is spent. Both send `Retry-After`. |
+| **429** | Anonymous: you exceeded the shared per-IP limit (`Rate limit exceeded. Try again shortly.`) or per-address limit (`Rate limit exceeded for this address. Try again shortly.`). With a key: your account's daily budget is spent (`api_quota_exceeded`). All send `Retry-After`. |
 | **502** | DeFiLlama could not be reached while computing a protocol score. |
 
 ## 5. Integration Example
