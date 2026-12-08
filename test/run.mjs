@@ -19,6 +19,8 @@ const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
+  ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
+  ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["dsar",  "wallet-proved account erasure"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
@@ -35,6 +37,7 @@ const SUITES = [
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
+  ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
