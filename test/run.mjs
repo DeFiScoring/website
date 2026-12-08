@@ -20,6 +20,7 @@ const SUITES = [
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
+  ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["dsar",  "wallet-proved account erasure"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
