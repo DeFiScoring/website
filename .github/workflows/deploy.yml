@@ -49,7 +49,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.3.5'
+          ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
 
       - uses: actions/setup-node@v4
@@ -60,7 +60,15 @@ jobs:
       - name: Install Node deps
         run: npm ci
 
+      # Stamp the static build with the commit it came from. Jekyll copies
+      # this file into _site as-is; scripts/smoke.mjs reads it back from
+      # production to prove the site being served is THIS build. It is
+      # gitignored, so it only ever exists in a deploy.
+      - name: Stamp static build with the release
+        run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > release.json
+
       - name: Deploy Worker (runs jekyll build via wrangler.jsonc build.command)
+        id: upload
         uses: cloudflare/wrangler-action@v3
         env:
           # Also expose as env var so the inline build.command subprocess
@@ -69,14 +77,24 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          command: deploy
+          # RELEASE_SHA is reported by /health, so the canary can tell this
+          # worker from the previous one still answering.
+          command: deploy --var RELEASE_SHA:${{ github.sha }}
 
-      - name: Smoke test production
+      # Two different failures, and they call for different responses: if the
+      # upload failed nothing changed in production; if verification fails the
+      # release IS live. The summaries say which.
+      - name: Report upload failure
+        if: failure() && steps.upload.outcome == 'failure'
         run: |
-          curl -sf https://defiscoring.com/health | grep -q '"ok":true'
-          curl -sfI https://defiscoring.com/ | grep -qi strict-transport-security
-          curl -sfI https://defiscoring.com/badge/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045.svg | grep -qi 'content-type:.*svg'
-          if curl -sfI https://defiscoring.com/ | grep -qi x-github-request-id; then
-            echo "Still served by GitHub Pages — complete DNS cutover (see docs/DEPLOYMENT.md)"
-            exit 1
-          fi
+          {
+            echo "## ❌ Upload failed — nothing was published"
+            echo
+            echo "Production is still serving the previous release. Fix the build or upload error above and re-run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Named checks with timeouts, retries for transient errors, and a
+      # summary of which assertion failed (scripts/smoke.mjs). Covered by
+      # test/smoke.mjs against the real router.
+      - name: Verify production
+        run: node scripts/smoke.mjs --base https://defiscoring.com --sha "$GITHUB_SHA"
