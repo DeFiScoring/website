@@ -94,7 +94,7 @@
     if (document.getElementById("defi-ob")) return;
     var html =
       '<div id="defi-ob-backdrop" class="defi-ob-backdrop" role="presentation">' +
-        '<div id="defi-ob" class="defi-ob" role="dialog" aria-modal="true" aria-labelledby="defi-ob-title">' +
+        '<div id="defi-ob" class="defi-ob" role="dialog" aria-modal="true" aria-labelledby="defi-ob-title" tabindex="-1">' +
           '<button type="button" class="defi-ob__close" id="defi-ob-close" aria-label="Close">×</button>' +
           '<div class="defi-ob__progress" id="defi-ob-progress">' +
             '<span class="defi-ob__dot"></span><span class="defi-ob__dot"></span>' +
@@ -113,11 +113,77 @@
     document.getElementById("defi-ob-backdrop").addEventListener("click", function (e) {
       if (e.target.id === "defi-ob-backdrop") finishOnboarding("skipped");
     });
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && document.getElementById("defi-ob-backdrop").classList.contains("is-open")) {
-        finishOnboarding("skipped");
-      }
+    document.addEventListener("keydown", onModalKeydown);
+  }
+
+  /* ---------- Keyboard + focus ----------
+     aria-modal tells assistive tech the page behind is inert, but the browser
+     does not enforce it: without this, the dialog opened with focus on <body>,
+     Tab walked straight into the dashboard underneath, and closing it left
+     focus wherever the destroyed button had been. */
+
+  var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
+                  'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  var returnFocusTo = null;
+
+  function isOpen() {
+    var bd = document.getElementById("defi-ob-backdrop");
+    return !!(bd && bd.classList.contains("is-open"));
+  }
+
+  function tabbables() {
+    var dlg = document.getElementById("defi-ob");
+    return Array.prototype.filter.call(dlg.querySelectorAll(FOCUSABLE), function (el) {
+      return el.getClientRects().length > 0;
     });
+  }
+
+  // Step 1's "Connect wallet" opens the wallet picker, itself an aria-modal
+  // dialog, on top of this one. While it is showing it owns the keyboard:
+  // trapping Tab here would drag focus out of it, and Escape should close
+  // only the picker, not both.
+  function anotherModalOnTop() {
+    var mine = document.getElementById("defi-ob");
+    return Array.prototype.some.call(document.querySelectorAll('[aria-modal="true"]'), function (el) {
+      return el !== mine && el.getClientRects().length > 0;
+    });
+  }
+
+  function onModalKeydown(e) {
+    if (!isOpen() || anotherModalOnTop()) return;
+    var dlg = document.getElementById("defi-ob");
+    if (e.key === "Escape") {
+      e.preventDefault();
+      finishOnboarding("skipped");
+      return;
+    }
+    if (e.key !== "Tab") return;
+    var items = tabbables();
+    if (!items.length) { e.preventDefault(); dlg.focus(); return; }
+    var first = items[0], last = items[items.length - 1];
+    var active = document.activeElement;
+    // Focus that is not on one of the dialog's controls (on <body> after a
+    // disabled button lost it, or on the heading the dialog opened on) is
+    // moved to the first or last control rather than left to continue
+    // through the page behind.
+    if (items.indexOf(active) === -1) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault(); first.focus();
+    }
+  }
+
+  // The heading, not the first button: the first button is the close "×", and
+  // landing there makes a screen reader announce "Close" before the user has
+  // been told what the dialog is. The heading is focusable only by script.
+  function focusDialogStart() {
+    var title = document.getElementById("defi-ob-title");
+    var target = title || document.getElementById("defi-ob");
+    if (title) title.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
   }
 
   function setProgress(step) {
@@ -129,11 +195,34 @@
   }
 
   function openModal() {
-    document.getElementById("defi-ob-backdrop").classList.add("is-open");
+    if (!isOpen()) {
+      var prev = document.activeElement;
+      returnFocusTo = prev && prev !== document.body ? prev : null;
+    }
+    var bd = document.getElementById("defi-ob-backdrop");
+    bd.inert = false;
+    bd.classList.add("is-open");
+    focusDialogStart();
   }
   function closeModal() {
     var bd = document.getElementById("defi-ob-backdrop");
-    if (bd) bd.classList.remove("is-open");
+    if (!bd) return;
+    var wasOpen = bd.classList.contains("is-open");
+    bd.classList.remove("is-open");
+    // The CSS hides the closed dialog with visibility, but only once its
+    // 240ms fade has finished. inert takes it out of the tab order at once,
+    // so a Tab pressed during the fade cannot land on a vanishing button.
+    bd.inert = true;
+    // Hand focus back to whatever opened the dialog. When it opened by itself
+    // on page load there is no such element and focus simply leaves the
+    // now-hidden dialog for the document.
+    if (wasOpen) {
+      var dlg = document.getElementById("defi-ob");
+      var target = returnFocusTo;
+      returnFocusTo = null;
+      if (target && document.contains(target)) target.focus({ preventScroll: true });
+      else if (dlg.contains(document.activeElement)) document.activeElement.blur();
+    }
   }
 
   /* ---------- Steps ---------- */
@@ -146,6 +235,9 @@
     else if (step === 2) renderStep2(body);
     else if (step === 3) renderStep3(body);
     else renderStep4(body);
+    // Replacing the body destroys the button that advanced the step, which
+    // drops focus to <body>. Put it on the new step's heading instead.
+    if (isOpen()) focusDialogStart();
   }
 
   function renderStep1(body) {
@@ -155,8 +247,18 @@
       '<h2 class="defi-ob__title" id="defi-ob-title">Welcome to DeFi Scoring</h2>' +
       '<p class="defi-ob__desc">' +
         'We turn your on-chain history into a 300–850 credit score, monitor your ' +
-        'positions, and alert you before things go wrong. Sign in with your wallet to begin — ' +
-        'we never see your private keys, just a one-time signature.' +
+        'positions, and alert you before things go wrong.' +
+      '</p>' +
+      // Two different asks, kept apart: connecting a wallet only reveals a
+      // public address, while the dashboard (score history, alerts, linked
+      // wallets) is keyed to an account that the SIWE signature creates. The
+      // old copy folded both into "sign in", which read as if scanning itself
+      // needed a signature — the home page says it does not.
+      '<p class="defi-ob__desc">' +
+        'Connecting a wallet shares only its public address. To keep your score, alerts and ' +
+        'linked wallets on this dashboard we then ask you to sign one message, which proves ' +
+        'you control that address. Signing is not a transaction: it costs no gas, moves no ' +
+        'funds and never reveals your private keys.' +
       '</p>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip">Skip for now</button>' +
@@ -209,7 +311,7 @@
   function renderStep2(body) {
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 2 of 4</div>' +
-      '<h2 class="defi-ob__title">Your free DeFi credit score</h2>' +
+      '<h2 class="defi-ob__title" id="defi-ob-title">Your free DeFi credit score</h2>' +
       '<p class="defi-ob__desc">Scoring your on-chain activity now — repayments, liquidations, age, diversification…</p>' +
       '<div id="ob-score-area" class="defi-ob__loading">Computing your score…</div>' +
       '<div class="defi-ob__actions">' +
@@ -274,7 +376,7 @@
 
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 3 of 4</div>' +
-      '<h2 class="defi-ob__title">Stay protected</h2>' +
+      '<h2 class="defi-ob__title" id="defi-ob-title">Stay protected</h2>' +
       '<p class="defi-ob__desc">' +
         'Borrowers get liquidated when their health factor drops below 1.0 — usually within minutes of a price move. ' +
         'We can email you the second yours hits 1.3, giving you time to top up collateral or repay.' +
@@ -359,7 +461,7 @@
   function renderStep4(body) {
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 4 of 4</div>' +
-      '<h2 class="defi-ob__title">You\'re all set</h2>' +
+      '<h2 class="defi-ob__title" id="defi-ob-title">You\'re all set</h2>' +
       '<p class="defi-ob__desc">' +
         'Your dashboard is ready. From here you can scan more wallets, build deeper rules, ' +
         'or explore the AI risk profiler.' +

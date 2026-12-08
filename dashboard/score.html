@@ -8,8 +8,18 @@ dashboard_subtitle: Rule-based DeFi credit score (300–850).
 sitemap: false
 ---
 
+{%- comment -%}
+  This page reads the wallet from the signed-in session (wallet-picker.js clears
+  it when signed out), so here a score does need the one-message sign-in. The
+  score itself is public: GET /api/wallet-score scores any address with no
+  session and no key, which is what "no account needed to scan" on the home
+  page rests on. Say both, rather than implying a signature is the only way in.
+{%- endcomment -%}
 <div id="score-empty" class="defi-empty">
-  Connect a wallet to compute your score.
+  Sign in with your wallet to compute your score here. Signing in is one signed
+  message — not a transaction, no gas, no email.
+  Scores themselves are public: the <a href="/api/">score API</a> reads any
+  address without signing in.
 </div>
 
 <div id="score-main" style="display:none">
