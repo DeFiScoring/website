@@ -29,9 +29,12 @@ const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
 // --- parse the table ---------------------------------------------------------
 const page = read("dashboard/audits.html");
 const table = (page.match(/<table class="recent-audits">([\s\S]*?)<\/table>/) || [])[1] || "";
-const tbody = (table.match(/<tbody>([\s\S]*?)<\/tbody>/) || [])[1] || "";
-const rows = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => {
-  const cells = [...m[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map((c) => c[1]);
+// Tags may carry attributes (<tr class="...">, <td class="...">). Matching only
+// the bare forms would drop such a row from every check below, so a rating
+// could be published beside any link at all as long as its <tr> had a class.
+const tbody = (table.match(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/) || [])[1] || "";
+const rows = [...tbody.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
+  const cells = [...m[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((c) => c[1]);
   const link = m[1].match(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/) || [];
   const badge = m[1].match(/class="recent-audits__severity sev-[a-z]+"[^>]*>([^<]*)</);
   return {
@@ -53,6 +56,14 @@ const looksLikeArchive = (href) => /\/tree\/[^/]+\/(?:.*\/)?audits?\/?$|\/audits
 
 // Without this an empty or unparsable table would pass every check below.
 check("the recent-audits table parses into rows", rows.length >= 6, rows.length);
+// Every severity badge in the body must belong to a parsed row that carries
+// it. If the row parser or the badge pattern misses markup (a new attribute, a
+// reordered class list), the badge is still on the page but no check sees it;
+// counting the raw class name catches that drift.
+const badgeCount = (tbody.match(/recent-audits__severity/g) || []).length;
+const ratedRows = rows.filter((r) => r.severity !== null).length;
+check("every severity badge in the table body belongs to a parsed, rated row",
+  badgeCount === ratedRows, { badges: badgeCount, ratedRows });
 
 // --- the _audits collection -------------------------------------------------
 // The collection's front matter is flat key: value plus one nested map, so a
