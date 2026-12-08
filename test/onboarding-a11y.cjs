@@ -4,13 +4,15 @@
 //
 // Not part of `npm test`: that suite runs on a CI job with no Ruby and no
 // browser, and this one needs both — a Jekyll build in _site/ and Playwright's
-// Chromium. Run it by hand after a build:
+// Chromium. CI runs it in the "Jekyll site build" job of
+// .github/workflows/tests.yml, right after the build. Locally:
 //
 //   PATH=/opt/rbenv/versions/3.3.6/bin:$PATH bundle exec jekyll build
 //   node test/onboarding-a11y.cjs
 //
-// CHROMIUM_PATH overrides the browser binary (default /opt/pw-browsers/chromium,
-// falling back to Playwright's own download when that path does not exist).
+// Browser binary: CHROMIUM_PATH if set (it must exist); otherwise
+// /opt/pw-browsers/chromium when present; otherwise Playwright's own download
+// (`npx playwright install chromium`), which is what CI uses.
 //
 // The page is served from _site/ by a tiny static server. Every /api/* call is
 // answered here (signed-out by default, signed-in for the step-walk case) and
@@ -27,7 +29,15 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 
 const SITE = path.resolve(__dirname, "..", "_site");
-const CHROMIUM = process.env.CHROMIUM_PATH || "/opt/pw-browsers/chromium";
+function chromiumLaunchOptions() {
+  const explicit = process.env.CHROMIUM_PATH;
+  if (explicit) {
+    if (!fs.existsSync(explicit)) throw new Error(`CHROMIUM_PATH does not exist: ${explicit}`);
+    return { executablePath: explicit };
+  }
+  const sandboxed = "/opt/pw-browsers/chromium";
+  return fs.existsSync(sandboxed) ? { executablePath: sandboxed } : {};
+}
 const VIEWPORTS = [
   { name: "390px", width: 390, height: 844 },
   { name: "1280px", width: 1280, height: 800 },
@@ -318,7 +328,7 @@ async function caseDrawer(browser, base) {
   }
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch(fs.existsSync(CHROMIUM) ? { executablePath: CHROMIUM } : {});
+  const browser = await chromium.launch(chromiumLaunchOptions());
   try {
     for (const vp of VIEWPORTS) {
       console.log(`\n${vp.name}`);
