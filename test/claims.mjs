@@ -477,12 +477,21 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   // word "alert": the landing card once read "Get an email the moment your
   // score drops", which says neither "alert" nor "email you".
   const alertSubject = /alert|e-?mail|telegram|notif|message|\brules?\b|\bping|\bwarn/i;
+  // A speed promise about the thing being watched is alert copy too, channel
+  // or not: "Know the minute your health factor drops" names no channel. This
+  // wider subject gates only the immediacy check; the cadence-phrasing check
+  // keeps the narrow one, since "every position" is not a schedule.
+  const watchSubject = new RegExp(alertSubject.source + /|\bdrops?\b|\bfires?\b|\btrigger|health factor|\bHF\b|liquidat|\bpositions?\b|\bwatch|\bmonitor|\btrack/.source, "i");
+  // Pages that are wholly about alerts: every sentence there is alert copy.
+  const ALL_ALERT_COPY = new Set(["dashboard/alerts.html"]);
   // Words that promise delivery faster than, or tied to, one cron pass.
   const immediate = new RegExp([
     "real[- ]?time", "the moment", "the second\\b", "the minute\\b", "instant", "immediate",
     "as soon as", "right away", "straight away", "without delay", "in no time",
     "within (?:\\d+|an?|one|a few|\\w+) (?:min|sec|minute|second)",
-    "(?:very |the )?(?:next|following) (?:\\d+-minute )?(?:check|pass|scan|run|tick|cycle)",
+    "(?:very |the )?(?:next|following|upcoming|first) (?:\\d+-minute )?(?:check|pass|scan|run|tick|cycle|evaluation|sweep|refresh|poll|update)",
+    "\\blive (?:alerts?|monitoring|updates?|tracking)\\b", "\\b(?:tracked|monitored|watched) live\\b",
+    "24/7", "round[- ]the[- ]clock", "around the clock", "continuous", "constantly", "every second",
   ].join("|"), "i");
   // Anything that speaks to timing at all. A sentence that is about alerts
   // and does this is a cadence sentence, and must use an approved phrasing.
@@ -497,9 +506,9 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   const approved = new RegExp(
     `\\b(?:alert rules|rules|alerts)(?: \\([^)]*\\))?,? \\(?(?:are )?evaluated on an? ${every}-minute schedule\\b`, "gi");
   const perRule = /\b(?:every|each|all)\b(?: of)?(?: your| the)? (?:alert )?rules?\b/i;
-  const judge = (sen) => {
+  const judge = (sen, allAlert = false) => {
+    if ((allAlert || watchSubject.test(sen)) && immediate.test(sen)) return "promises immediacy";
     if (!alertSubject.test(sen)) return null;
-    if (immediate.test(sen)) return "promises immediacy";
     if (!cadenceWord.test(sen)) return null;
     if (perRule.test(sen)) return "promises every rule is covered";
     if (cadenceWord.test(sen.replace(approved, " "))) return "cadence not in an approved phrasing";
@@ -519,6 +528,13 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     "On Pro and Plus, your rules are checked every 5 minutes.",
     "We check alert rules every 5 minutes.",
     "Every alert rule is evaluated on a 5-minute schedule.",
+    // Speed promises that name no channel, and synonyms for "next pass".
+    "Know the minute your health factor drops.",
+    "Your positions are watched 24/7.",
+    "We monitor your wallet continuously.",
+    "The first evaluation after you save covers your new rule.",
+    "Your health factor is tracked live.",
+    "Liquidation risk is flagged within 5 minutes.",
   ]) {
     check(`the cadence judge rejects "${bad}"`, sentences(bad).some((s) => judge(s)), bad);
   }
@@ -534,7 +550,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   const offenders = [];
   for (const f of ALERT_SURFACES) {
     for (const sen of sentences(read(f))) {
-      const why = judge(sen);
+      const why = judge(sen, ALL_ALERT_COPY.has(f));
       if (why) offenders.push(`${f}: ${why}: ${sen.trim().slice(0, 100)}`);
     }
   }
