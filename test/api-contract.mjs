@@ -1,0 +1,264 @@
+// api.md is executable: every documented request is replayed against the real
+// router and its documented response is checked against what comes back.
+//
+// The page used to document GET /v1/score/uniswap-v3, /v1/ai-assessment/… and
+// /v1/health/…, none of which the worker has ever routed, with response
+// bodies no handler produces. Prose review did not catch that, so the
+// examples are now data the test reads.
+//
+// Format (defined here, used in api.md):
+//
+//   ```http                       <- a documented request: "METHOD /path?query"
+//   GET /api/score/aave-v3           on the first line, optional "Name: value"
+//   ```                              header lines after it
+//
+//   ```json                       <- its documented response, which must be the
+//   // 200                           very next fenced block; the first line is
+//   { "success": true, ... }         "// <status>" and the rest is JSON once
+//   ```                              whole-line // comments are dropped
+//
+// For each pair the test asserts the status, that every key the docs show
+// exists in the real response at the same depth with the same JSON type, and
+// that `success`, `error`, `scored` and `reason` match exactly (they are what
+// an integrator branches on). Separately, every route the page mentions anywhere — prose,
+// endpoint headings, curl/fetch URLs — must match a request that was
+// executed, so a route cannot be described without being exercised.
+//
+// Only third-party HTTP is stubbed (DeFiLlama, Etherscan, price feeds,
+// Snapshot); routing, rate limiting, API-key auth and the score engine are real.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { formatAlertWebhook } from "../worker/lib/alerts.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ORIGIN = "https://defiscoring.com";
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const apiDocs = fs.readFileSync(path.join(root, "api.md"), "utf8");
+
+// --- parse ------------------------------------------------------------------
+const blocks = [...apiDocs.matchAll(/^```([\w-]*)[^\n]*\n([\s\S]*?)^```[ \t]*$/gm)]
+  .map((m) => ({ lang: m[1], body: m[2], index: m.index }));
+const stripComments = (s) => s.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+
+const contracts = [];
+const malformed = [];
+blocks.forEach((b, i) => {
+  if (b.lang !== "http") return;
+  const lines = b.body.split("\n").map((l) => l.trim()).filter(Boolean);
+  const reqLine = /^(GET|POST|PUT|PATCH|DELETE)\s+(\/\S*)$/.exec(lines[0] || "");
+  const next = blocks[i + 1];
+  const statusLine = next && next.lang === "json" ? /^\s*\/\/\s*(\d{3})\b/.exec(next.body) : null;
+  if (!reqLine || !statusLine) {
+    malformed.push({ request: lines[0], hasRequestLine: !!reqLine, followedByJsonStatus: !!statusLine });
+    return;
+  }
+  const headers = {};
+  for (const l of lines.slice(1)) {
+    const h = /^([A-Za-z-]+):\s*(.+)$/.exec(l);
+    if (h) headers[h[1]] = h[2];
+  }
+  let response = null;
+  try { response = JSON.parse(stripComments(next.body)); } catch (e) { response = { __parse_error: e.message }; }
+  contracts.push({ method: reqLine[1], target: reqLine[2], headers, status: Number(statusLine[1]), response });
+});
+
+check("api.md documents its requests as ```http blocks", contracts.length >= 5, contracts.length);
+check("every ```http block is a request line followed by a // <status> json response",
+  malformed.length === 0, malformed);
+for (const c of contracts) {
+  check(`documented response for ${c.method} ${c.target} is valid JSON`, !c.response.__parse_error, c.response);
+}
+
+// --- coverage the page must keep ---------------------------------------------
+const has = (pred) => contracts.some(pred);
+check("documents a successful protocol score request",
+  has((c) => c.method === "GET" && c.target.startsWith("/api/score/") && c.status === 200), null);
+check("documents a protocol score error response",
+  has((c) => c.target.startsWith("/api/score/") && c.status >= 400), null);
+check("documents the wallet score with ?address=",
+  has((c) => /^\/api\/wallet-score\?(.*&)?address=/.test(c.target) && c.status === 200), null);
+check("documents the wallet score with the ?wallet= alias",
+  has((c) => /^\/api\/wallet-score\?(.*&)?wallet=/.test(c.target) && c.status === 200), null);
+check("documents a wallet score error response",
+  has((c) => c.target.startsWith("/api/wallet-score") && c.status >= 400), null);
+
+// --- third-party stubs -----------------------------------------------------
+// One protocol DeFiLlama knows (aave-v3), every other slug is a DeFiLlama 404.
+const PROTOCOL_CONTRACT = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2";
+const DAY = 86400;
+const nowSec = () => Math.floor(Date.now() / 1000);
+const llamaProtocol = {
+  name: "Aave V3", category: "Lending", url: "https://aave.com",
+  logo: "https://icons.llama.fi/aave-v3.png",
+  address: "ethereum:" + PROTOCOL_CONTRACT,
+  audits: "2", mcap: 4200000000,
+  currentChainTvls: { Ethereum: 21000000000, Arbitrum: 1500000000, Base: 900000000 },
+  tvl: Array.from({ length: 8 }, (_, i) => ({ date: nowSec() - (7 - i) * DAY, totalLiquidityUSD: 23000000000 + i * 50000000 })),
+};
+
+// The documented unscored example: no history, balance, positions or votes.
+const EMPTY_WALLET = "0x00000000000000000000000000000000000000e1";
+
+const realFetch = globalThis.fetch;
+const unexpected = [];
+globalThis.fetch = async (input, init) => {
+  const u = String(input?.url || input);
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  if (u.startsWith("https://api.llama.fi/protocol/")) {
+    return u.endsWith("/aave-v3") ? J(llamaProtocol) : J({ message: "Protocol not found" }, 404);
+  }
+  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    const q = new URL(u).searchParams;
+    const action = q.get("action");
+    const address = (q.get("address") || "").toLowerCase();
+    if (address === EMPTY_WALLET || (q.get("data") || "").toLowerCase().includes(EMPTY_WALLET.slice(2))) {
+      if (action === "txlist") return J({ status: "0", message: "No transactions found", result: [] });
+      if (action === "balance") return J({ status: "1", message: "OK", result: "0" });
+    }
+    if (action === "getsourcecode") {
+      return J({ status: "1", message: "OK", result: [{
+        SourceCode: "contract InitializableImmutableAdminUpgradeabilityProxy {}",
+        Proxy: "1", Implementation: "0x5faab9e1adbddad0a08734be8a52185fd6558e14",
+        ContractName: "InitializableImmutableAdminUpgradeabilityProxy" }] });
+    }
+    if (action === "txlist") {
+      // The protocol contract and the wallet both have history on Ethereum only.
+      if (q.get("chainid") !== "1") return J({ status: "0", message: "No transactions found", result: [] });
+      const age = address === PROTOCOL_CONTRACT ? 1300 : 900;
+      return J({ status: "1", message: "OK", result: [{ timeStamp: String(nowSec() - DAY * age) }] });
+    }
+    if (action === "balance") {
+      return J({ status: "1", message: "OK", result: q.get("chainid") === "1" ? "1500000000000000000" : "0" });
+    }
+    if (action === "tokentx") return J({ status: "0", message: "No token transfers found", result: [] });
+    if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
+    return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
+  }
+  if (u.includes("coingecko.com")) return J({});
+  if (u.includes("llama.fi")) {
+    const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
+    const coins = {};
+    for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };
+    return J({ coins });
+  }
+  if (u.includes("snapshot.org")) {
+    const voter = String(JSON.parse(init?.body || "{}")?.variables?.voter || "").toLowerCase();
+    if (voter === EMPTY_WALLET) return J({ data: { votes: [] } });
+    return J({ data: { votes: [
+      { id: "v1", created: nowSec() - 40 * DAY, space: { id: "aave.eth" } },
+      { id: "v2", created: nowSec() - 90 * DAY, space: { id: "uniswap" } },
+    ] } });
+  }
+  unexpected.push(u);
+  return J({});
+};
+
+// --- execute ---------------------------------------------------------------
+const env = {
+  HEALTH_DB: new D1("./migrations"),
+  DEFI_CACHE: new KV(),
+  ETHERSCAN_API_KEY: "stub",
+  ALLOWED_ORIGINS: ORIGIN,
+  SESSION_HMAC_KEY: "k",
+};
+
+const jsonType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+// Every key the docs show must exist in the real body at the same path with the
+// same JSON type. A documented null matches anything: it is how the page shows
+// a field that is null for some inputs.
+function shapeMismatches(doc, real, at = "") {
+  const out = [];
+  if (jsonType(doc) !== "object" || jsonType(real) !== "object") return out;
+  for (const [k, dv] of Object.entries(doc)) {
+    const p = at ? `${at}.${k}` : k;
+    if (!(k in real)) { out.push(`missing ${p}`); continue; }
+    const rv = real[k];
+    if (dv !== null && rv !== null && jsonType(dv) !== jsonType(rv)) {
+      out.push(`${p}: documented ${jsonType(dv)}, real ${jsonType(rv)}`);
+      continue;
+    }
+    out.push(...shapeMismatches(dv, rv, p));
+  }
+  return out;
+}
+
+const executed = [];
+for (const c of contracts) {
+  const res = await worker.fetch(
+    new Request(ORIGIN + c.target, { method: c.method, headers: c.headers }), env, { waitUntil() {} });
+  const text = await res.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch { body = { __non_json: text.slice(0, 80) }; }
+  executed.push({ method: c.method, path: c.target.split("?")[0] });
+
+  const label = `${c.method} ${c.target}` + (Object.keys(c.headers).length ? ` (with ${Object.keys(c.headers).join(", ")})` : "");
+  check(`${label} → documented status ${c.status}`, res.status === c.status, { real: res.status, body });
+  for (const k of ["success", "error", "scored", "reason"]) {
+    if (k in c.response) {
+      check(`${label} → "${k}" is ${JSON.stringify(c.response[k])} as documented`,
+        body[k] === c.response[k], { documented: c.response[k], real: body[k] });
+    }
+  }
+  const miss = shapeMismatches(c.response, body);
+  check(`${label} → every documented field is in the real response`, miss.length === 0, miss);
+}
+check("no documented request reached an unstubbed third party", unexpected.length === 0, unexpected);
+
+// --- every route the page mentions was executed ------------------------------
+// Placeholders ({slug}, <address>, 0x71C7...) match any one path segment.
+const mentions = new Map();
+const addMention = (method, raw) => {
+  const p = raw.split(/[?#]/)[0].replace(/[.,;:]+$/, "");
+  if (p.startsWith("/")) mentions.set(`${method} ${p}`, { method, path: p });
+};
+for (const m of apiDocs.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\s+(\/[^\s`"'<>)\]]*)/g)) addMention(m[1], m[2]);
+for (const m of apiDocs.matchAll(/<span class="endpoint">([^<]+)<\/span>/g)) addMention("ANY", m[1]);
+for (const m of apiDocs.matchAll(/https:\/\/defiscoring\.com(\/api\/[^\s`"'<>)\]]*)/g)) addMention("GET", m[1]);
+
+const isPlaceholder = (seg) => /^\{.*\}$|^<.*>$|\.\.\./.test(seg);
+const matches = (mention, run) => {
+  if (mention.method !== "ANY" && mention.method !== run.method) return false;
+  const a = mention.path.split("/"), b = run.path.split("/");
+  return a.length === b.length && a.every((s, i) => s === b[i] || isPlaceholder(s));
+};
+check("api.md mentions at least one route", mentions.size > 0, null);
+for (const m of mentions.values()) {
+  check(`api.md mentions ${m.method} ${m.path}, which a documented request executes`,
+    executed.some((r) => matches(m, r)), m);
+}
+
+// --- outbound webhook body --------------------------------------------------
+// Webhooks are outbound, so there is no request to replay; instead the
+// documented body (the json block whose first line is "// alert.fired") is
+// checked against what formatAlertWebhook builds for the same rule kind.
+const hookBlock = blocks.find((b) => b.lang === "json" && /^\s*\/\/\s*alert\.fired\b/.test(b.body));
+check("api.md documents the webhook body as a // alert.fired json block", !!hookBlock, null);
+if (hookBlock) {
+  let documented = null;
+  try { documented = JSON.parse(stripComments(hookBlock.body)); } catch (e) { documented = { __parse_error: e.message }; }
+  check("documented webhook body is valid JSON", !documented.__parse_error, documented);
+  const rule = documented.rule || {};
+  const real = formatAlertWebhook(
+    { id: rule.id || "r", kind: rule.kind || "score_change", wallet_address: rule.wallet_address || "0x" },
+    { fire: true, reason: documented.reason || "", snapshot: documented.snapshot ?? null });
+  const miss = shapeMismatches(documented, real);
+  check("every documented webhook field is one the delivery sends", miss.length === 0, miss);
+  const undocumented = Object.keys(real).filter((k) => !(k in documented));
+  check("the documented webhook body shows every top-level field the delivery sends",
+    undocumented.length === 0, undocumented);
+  check("documented webhook event name is the one the delivery sends", documented.event === real.event,
+    { documented: documented.event, real: real.event });
+}
+
+globalThis.fetch = realFetch;
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
