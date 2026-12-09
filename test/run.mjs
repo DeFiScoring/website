@@ -25,6 +25,7 @@ const SUITES = [
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
+  ["reconcile", "provider crosswalk: contract-exact proposals only, conflicts block, outages never delist (#154)"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
