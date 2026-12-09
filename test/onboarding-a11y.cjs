@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+// Keyboard and focus behaviour of the first-run onboarding dialog (#defi-ob,
+// assets/js/onboarding.js) and the mobile sidebar drawer, in a real Chromium.
+//
+// Not part of `npm test`: that suite runs on a CI job with no Ruby and no
+// browser, and this one needs both — a Jekyll build in _site/ and Playwright's
+// Chromium. CI runs it in the "Jekyll site build" job of
+// .github/workflows/tests.yml, right after the build. Locally:
+//
+//   PATH=/opt/rbenv/versions/3.3.6/bin:$PATH bundle exec jekyll build
+//   node test/onboarding-a11y.cjs
+//
+// Browser binary: CHROMIUM_PATH if set (it must exist); otherwise
+// /opt/pw-browsers/chromium when present; otherwise Playwright's own download
+// (`npx playwright install chromium`), which is what CI uses.
+//
+// The page is served from _site/ by a tiny static server. Every /api/* call is
+// answered here (signed-out by default, signed-in for the step-walk case) and
+// every third-party host is aborted, so nothing leaves the machine.
+//
+// The dialog opens or stays shut according to localStorage
+// `defi_onboarding_state`, so each case writes that key explicitly before any
+// page script runs rather than relying on a fresh profile.
+"use strict";
+
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const SITE = path.resolve(__dirname, "..", "_site");
+function chromiumLaunchOptions() {
+  const explicit = process.env.CHROMIUM_PATH;
+  if (explicit) {
+    if (!fs.existsSync(explicit)) throw new Error(`CHROMIUM_PATH does not exist: ${explicit}`);
+    return { executablePath: explicit };
+  }
+  const sandboxed = "/opt/pw-browsers/chromium";
+  return fs.existsSync(sandboxed) ? { executablePath: sandboxed } : {};
+}
+const VIEWPORTS = [
+  { name: "390px", width: 390, height: 844 },
+  { name: "1280px", width: 1280, height: 800 },
+];
+const WALLET = "0x1111111111111111111111111111111111111111";
+
+let passed = 0, failed = 0;
+function check(name, ok, detail) {
+  if (ok) { passed++; console.log(`  PASS  ${name}`); }
+  else { failed++; console.log(`  FAIL  ${name}${detail ? `  (${detail})` : ""}`); }
+}
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css",
+  ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json",
+};
+function serve() {
+  const server = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let file = path.join(SITE, p);
+    if (!file.startsWith(SITE)) { res.writeHead(403); return res.end(); }
+    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
+    else if (!fs.existsSync(file) && fs.existsSync(file + ".html")) file += ".html";
+    if (!fs.existsSync(file)) { res.writeHead(404); return res.end("not found"); }
+    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
+function apiStub(signedIn) {
+  return (route) => {
+    const u = new URL(route.request().url());
+    const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (u.pathname === "/api/auth/me") {
+      return signedIn
+        ? json(200, { success: true, user: { id: 1, primary_wallet: WALLET }, subscription: { tier: "free" } })
+        : json(401, { success: false, error: "unauthorized" });
+    }
+    if (u.pathname === "/api/wallets") return json(200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
+    if (u.pathname === "/api/health-score") return json(200, { success: true, score: 640, band: "Fair" });
+    return json(200, { success: false, error: "stubbed" });
+  };
+}
+
+async function newPage(browser, base, vp, { obState, signedIn = false }) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+  await ctx.addInitScript((st) => {
+    // Only on the first load of this context: a reload must see what the
+    // page itself wrote (e.g. "skipped" after Escape), not the seed again.
+    if (!sessionStorage.getItem("__seeded")) {
+      localStorage.clear();
+      localStorage.setItem("defi_onboarding_state", JSON.stringify(st));
+      sessionStorage.setItem("__seeded", "1");
+    }
+  }, obState);
+  await ctx.route("**/*", (route) => {
+    const u = new URL(route.request().url());
+    if (u.origin !== base) return route.abort();
+    if (u.pathname.startsWith("/api/")) return apiStub(signedIn)(route);
+    return route.continue();
+  });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log(`    [pageerror] ${e.message}`));
+  return { ctx, page };
+}
+
+// Describes where focus is, relative to the dialog, without trusting any
+// single attribute: the active element must be a descendant of #defi-ob.
+const focusInfo = (page) => page.evaluate(() => {
+  const a = document.activeElement;
+  const dlg = document.getElementById("defi-ob");
+  return {
+    inside: !!(dlg && a && dlg.contains(a)),
+    tag: a ? a.tagName + (a.id ? "#" + a.id : "") : "null",
+  };
+});
+
+const isOpen = (page) => page.evaluate(() => {
+  const bd = document.getElementById("defi-ob-backdrop");
+  return !!(bd && bd.classList.contains("is-open"));
+});
+
+async function waitOpen(page) {
+  await page.waitForFunction(() => {
+    const bd = document.getElementById("defi-ob-backdrop");
+    return bd && bd.classList.contains("is-open");
+  }, null, { timeout: 10000 });
+}
+
+// The number of tabbable controls currently inside the dialog. Guarded so a
+// later "Tab never leaves" loop cannot pass vacuously on an empty dialog.
+const tabbableCount = (page) => page.evaluate(() => {
+  const dlg = document.getElementById("defi-ob");
+  return Array.from(dlg.querySelectorAll("a[href],button,input,select,textarea,[tabindex]"))
+    .filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length).length;
+});
+
+async function cycle(page, key, label, vp) {
+  const n = await tabbableCount(page);
+  check(`${vp}: dialog has tabbable controls (${label})`, n >= 2, `found ${n}`);
+  const seen = new Set();
+  let escaped = null;
+  for (let i = 0; i < n * 2 + 2; i++) {
+    await page.keyboard.press(key);
+    const f = await focusInfo(page);
+    seen.add(f.tag);
+    if (!f.inside) { escaped = f.tag; break; }
+  }
+  check(`${vp}: ${label} stays inside the dialog`, escaped === null, `focus reached ${escaped}`);
+  // Wrapping is only proven if the loop visited more than one control: a
+  // single focused element that Tab never moves would also "stay inside".
+  check(`${vp}: ${label} moves between controls`, seen.size >= 2, `visited ${[...seen].join(", ")}`);
+}
+
+async function caseAutoOpen(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  // Focus is moved synchronously on open in the fixed code; poll briefly so a
+  // rAF-deferred implementation would also pass, but BODY never does.
+  await page.waitForFunction(() => {
+    const d = document.getElementById("defi-ob");
+    return d && d.contains(document.activeElement);
+  }, null, { timeout: 2000 }).catch(() => {});
+  const f = await focusInfo(page);
+  check(`${vp.name}: focus is inside the dialog when it opens`, f.inside, `activeElement=${f.tag}`);
+
+  const aria = await page.evaluate(() => {
+    const d = document.getElementById("defi-ob");
+    const id = d.getAttribute("aria-labelledby");
+    const label = id && document.getElementById(id);
+    return {
+      role: d.getAttribute("role"), modal: d.getAttribute("aria-modal"),
+      labelText: label && d.contains(label) ? label.textContent.trim() : null,
+    };
+  });
+  check(`${vp.name}: role=dialog aria-modal=true`, aria.role === "dialog" && aria.modal === "true", JSON.stringify(aria));
+  check(`${vp.name}: aria-labelledby names a heading inside the dialog`, !!aria.labelText, JSON.stringify(aria));
+
+  await cycle(page, "Tab", "Tab", vp.name);
+  await cycle(page, "Shift+Tab", "Shift+Tab", vp.name);
+
+  await page.keyboard.press("Escape");
+  check(`${vp.name}: Escape closes the dialog`, !(await isOpen(page)));
+
+  // A closed dialog must leave the tab order. It is faded out with opacity,
+  // so without visibility:hidden its buttons stay tabbable while invisible.
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  let landed = null;
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    const f2 = await focusInfo(page);
+    if (f2.inside) { landed = f2.tag; break; }
+  }
+  check(`${vp.name}: closed dialog is not reachable with Tab`, landed === null, `focus reached ${landed}`);
+
+  // Escape is recorded as a dismissal: a reload must not reopen it.
+  await page.reload();
+  await page.waitForTimeout(500);
+  check(`${vp.name}: dismissed dialog stays closed on reload`, !(await isOpen(page)));
+  await ctx.close();
+}
+
+async function caseOpenerRestore(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
+  await page.goto(base + "/dashboard/");
+  await page.waitForFunction(() => !!window.DefiOnboarding);
+  await page.evaluate(() => {
+    const b = document.createElement("button");
+    b.id = "test-opener"; b.type = "button"; b.textContent = "Show welcome";
+    b.style.cssText = "position:fixed;top:4px;left:4px;z-index:1";
+    b.addEventListener("click", () => window.DefiOnboarding.open());
+    document.body.appendChild(b);
+  });
+
+  for (const how of ["Escape", "close button"]) {
+    await page.focus("#test-opener");
+    await page.keyboard.press("Enter");
+    await waitOpen(page);
+    const f = await focusInfo(page);
+    check(`${vp.name}: focus moves into the dialog opened from a button (${how})`, f.inside, `activeElement=${f.tag}`);
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else await page.click("#defi-ob-close");
+    await page.waitForFunction(() => !document.getElementById("defi-ob-backdrop").classList.contains("is-open"));
+    const back = await page.evaluate(() => document.activeElement && document.activeElement.id);
+    // Only meaningful if focus actually left the opener: otherwise "focus is
+    // on the opener" holds trivially because it never moved.
+    check(`${vp.name}: focus returns to the opener after ${how}`, f.inside && back === "test-opener",
+      `entered=${f.inside} activeElement#${back}`);
+  }
+  await ctx.close();
+}
+
+// Each step replaces the dialog body, destroying the focused button. Focus
+// must land in the new step, and aria-labelledby must still resolve.
+async function caseStepChange(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 }, signedIn: true });
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  await page.waitForSelector("#ob-signin");
+  await page.focus("#ob-signin");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+  const f = await focusInfo(page);
+  check(`${vp.name}: focus stays in the dialog after advancing to step 2`, f.inside, `activeElement=${f.tag}`);
+  const label = await page.evaluate(() => {
+    const d = document.getElementById("defi-ob");
+    const el = document.getElementById(d.getAttribute("aria-labelledby"));
+    return el && d.contains(el) ? el.textContent.trim() : null;
+  });
+  check(`${vp.name}: step 2 is still labelled by its heading`, label && /score/i.test(label), `label=${label}`);
+  await ctx.close();
+}
+
+// The phone-width sidebar is an off-canvas drawer opened by the hamburger.
+async function caseDrawer(browser, base) {
+  const vp = VIEWPORTS[0];
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
+  await page.goto(base + "/dashboard/");
+  await page.waitForTimeout(300);
+  const inSidebar = () => page.evaluate(() => {
+    const s = document.getElementById("defi-sidebar");
+    return s.contains(document.activeElement);
+  });
+
+  // Closed: the drawer is translated off-screen; its links must not take focus.
+  let landed = false;
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    if (await inSidebar()) { landed = true; break; }
+  }
+  check(`${vp.name}: closed drawer is not reachable with Tab`, !landed);
+
+  await page.focus("[data-defi-sidebar-open]");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  check(`${vp.name}: opening the drawer moves focus into it`, await inSidebar());
+
+  let escaped = false;
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press("Tab");
+    if (!(await inSidebar())) { escaped = true; break; }
+  }
+  check(`${vp.name}: Tab stays inside the open drawer`, !escaped);
+  escaped = !(await inSidebar());
+  for (let i = 0; i < 80 && !escaped; i++) {
+    await page.keyboard.press("Shift+Tab");
+    if (!(await inSidebar())) escaped = true;
+  }
+  check(`${vp.name}: Shift+Tab stays inside the open drawer`, !escaped);
+
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  const back = await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute("data-defi-sidebar-open"));
+  check(`${vp.name}: Escape closes the drawer and returns focus to the menu button`, back);
+
+  // Rotation: open the drawer in portrait, then turn the phone to landscape
+  // (wider than the 720px drawer breakpoint). The sidebar is now the static
+  // desktop nav, so the drawer must be closed and Tab must leave it again.
+  await page.focus("[data-defi-sidebar-open]");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  check(`${vp.name}: drawer reopens before rotation`, await inSidebar());
+  await page.setViewportSize({ width: vp.height, height: vp.width });
+  await page.waitForTimeout(300);
+  const state = await page.evaluate(() => ({
+    open: document.body.classList.contains("defi-sidebar-open"),
+    expanded: document.querySelector("[data-defi-sidebar-open]").getAttribute("aria-expanded"),
+  }));
+  check(`landscape ${vp.height}px: rotating out of the drawer layout closes the drawer`,
+    !state.open && state.expanded === "false", JSON.stringify(state));
+  if (!(await inSidebar())) await page.focus("#defi-sidebar a[href]");
+  let left = false;
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press("Tab");
+    if (!(await inSidebar())) { left = true; break; }
+  }
+  check(`landscape ${vp.height}px: Tab can leave the sidebar after rotation`, left);
+  await ctx.close();
+}
+
+(async () => {
+  if (!fs.existsSync(path.join(SITE, "dashboard", "index.html"))) {
+    console.error("No _site/dashboard/index.html — run the Jekyll build first (see the header of this file).");
+    process.exit(1);
+  }
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(chromiumLaunchOptions());
+  try {
+    for (const vp of VIEWPORTS) {
+      console.log(`\n${vp.name}`);
+      await caseAutoOpen(browser, base, vp);
+      await caseOpenerRestore(browser, base, vp);
+      await caseStepChange(browser, base, vp);
+    }
+    console.log("\nmobile drawer");
+    await caseDrawer(browser, base);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${passed}/${passed + failed} passed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
