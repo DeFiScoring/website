@@ -47,7 +47,10 @@ export async function headers(_adapter, block) {
  *   sources   ordered adapters (first = preferred)
  *   target    "finalized" (published data) or "latest" (interactive)
  */
-export function createFollower({ sources, dataset = transferLogs, target = "finalized", maxReorgDepth = 64, tokenAddress = null }) {
+export function createFollower({ sources, dataset = transferLogs, target = "finalized", maxReorgDepth = 64, tokenAddress = null, mutation = null }) {
+  // `mutation` exists only for the #215 mutation fixtures, which must prove
+  // that the acceptance assertions fail when a property is broken:
+  //   "reapply" — ignore the exactly-once key check on replay.
   const st = {
     checkpoint: { number: 0, hash: null }, // hash filled from the first source's genesis
     history: new Map(),                     // number -> canonical hash as applied
@@ -163,14 +166,14 @@ export function createFollower({ sources, dataset = transferLogs, target = "fina
         for (const o of data.observations) {
           const key = `${b.value.hash}:${o.index}`;
           const prev = st.observations.get(key);
-          if (prev && prev.status === "canonical") continue; // exactly once
+          if (prev && prev.status === "canonical" && mutation !== "reapply") continue; // exactly once
           st.observations.set(key, { key, number: n, ...o, blockHash: b.value.hash, status: "canonical",
-            endpoint_id: b.endpoint_id, attempt_id: b.attempt_id });
+            endpoint_id: b.endpoint_id, session_id: b.session_id ?? null, attempt_id: b.attempt_id });
           st.applyCount.set(key, (st.applyCount.get(key) || 0) + 1);
           applied++;
         }
         st.history.set(n, b.value.hash);
-        st.blockSource.set(n, { endpoint_id: b.endpoint_id, attempt_id: b.attempt_id });
+        st.blockSource.set(n, { endpoint_id: b.endpoint_id, session_id: b.session_id ?? null, attempt_id: b.attempt_id });
         st.checkpoint = { number: n, hash: b.value.hash };
         blocks++;
       }
