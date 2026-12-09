@@ -43,6 +43,7 @@ const SUITES = [
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
+  ["evidence-store", "evidence store: content-addressed create-only objects, redaction, tamper check, tombstones, unavailable without evidence"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
