@@ -45,6 +45,7 @@ const SUITES = [
   ["model-registry", "model registry: one active per family/class by constraint, append-only transitions, hash guard"],
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
   ["lineage", "risk lineage: append-only, idempotent replay, disagreement and missingness recorded, one-query chain"],
+  ["snapshot", "risk snapshots: validated atomic publication, revisions, aged fallback, reconstruct equals published"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
