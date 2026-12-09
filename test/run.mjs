@@ -23,6 +23,7 @@ const SUITES = [
   ["auth-google", "Google authorization code flow, identity verification and callback binding"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
+  ["source-policy", "capitalization source hierarchy: tiers, independence, divergent definitions, no total-for-circulating (#161)"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
