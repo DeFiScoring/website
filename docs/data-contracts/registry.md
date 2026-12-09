@@ -210,6 +210,35 @@ Index: `idx_registry_events_subject`.
 
 An empty registry (fresh database) is a valid state: reads return `ok` with empty lists.
 
+## Lifecycle operations (#152)
+
+`worker/lib/registry-lifecycle.js` builds on these tables. Every operation:
+
+- needs a reason, an evidence locator and an `eventKey`;
+- writes all of its row changes and their events in one batch, which is one D1 transaction;
+- turns a replayed `eventKey` into a `no-op`;
+- never deletes a row or edits an identity column.
+
+| Operation | Effect |
+|---|---|
+| `rename` | closes the open `registry_names` row of that kind and opens a new one. IDs are unchanged. |
+| `correct` | closes the wrong name row with a zero-length interval and inserts the corrected value over the same valid time. Reads with `knownAt` before the correction still return the old value. |
+| `add-deployment` | multichain issuance. A deployment is `provisional` unless its source reference is finalized. |
+| `migrate-contract` | adds a new deployment, deprecates and ends the old one, and adds a `migrated_to` edge |
+| `redenominate` | adds a successor asset, closes the old one as `redenominated`, and adds a `redenominated_to` edge with an exact ratio. Observations are never rescaled in place. |
+| `delist` | sets the status to `delisted` (the asset stays open and resolvable) and closes its current provider mappings |
+| `merge` / `split` | closes the old asset with `successor_id` and `merged_into` / `split_into` edges |
+| `withdraw-deployment` | for a reorganization: the deployment is `withdrawn` and ended |
+
+Resolution results:
+
+- `resolved`, or `resolved-historical` when the subject was valid at `asOf` but is not now;
+- `tombstoned`, with a body giving the reason, `effective_at`, successor(s) and evidence. A tombstoned ID never answers 404 and is never reused (`mintRegistryId`);
+- `ambiguous`, for a ticker held by several subjects: every candidate is listed and none is chosen;
+- `provisional`, `not-found` or `unavailable`.
+
+Asset status at a time is rebuilt from the `effective_at` of its events. The replayable fixtures are in `test/fixtures/registry-lifecycle/`.
+
 ## Compatibility and rollback
 
 - **Old Worker, new schema:** nothing reads these tables, and the existing suites run with the migration applied.
