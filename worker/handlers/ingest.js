@@ -17,8 +17,9 @@
 // readable with their original observed_at, and the partition keeps its
 // last complete as-of.
 //
-// Writes are INSERT OR IGNORE on (source, subject, quantity, observed_at),
-// so replaying a tick changes no row counts.
+// Writes are INSERT OR IGNORE on (source, subject, quantity, observed_at,
+// value): replaying a tick changes no row counts, and a restated value is
+// kept as a new revision rather than overwriting.
 //
 // Off by default: INGEST_ENABLED must be "1". It also refuses to run when
 // ENVIRONMENT is set to anything other than "production", so that a preview
@@ -48,15 +49,15 @@ function decodeState(cp) {
   try { return { cursor: null, state: "never_ingested", last_complete_as_of: null, ...JSON.parse(cp.cursor) }; } catch { return { cursor: null, state: "never_ingested", last_complete_as_of: null }; }
 }
 
-async function writeObservations(env, sourceId, partition, observations, runId, now) {
+export async function writeObservations(env, sourceId, partition, observations, runId, now) {
   if (!observations.length) return 0;
   const stmt = env.HEALTH_DB.prepare(
     `INSERT OR IGNORE INTO ingest_staging
-       (source_id, partition_key, subject_id, quantity, value, unit, status, observed_at, ingested_at, run_id, locator)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (source_id, partition_key, subject_id, quantity, value, value_key, unit, status, observed_at, ingested_at, run_id, locator)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const res = await env.HEALTH_DB.batch(observations.map((o) =>
-    stmt.bind(sourceId, partition, o.subject_id, o.quantity, o.value, o.unit, o.status, o.observed_at, now, runId, o.locator ?? null)));
+    stmt.bind(sourceId, partition, o.subject_id, o.quantity, o.value, o.value ?? "", o.unit, o.status, o.observed_at, now, runId, o.locator ?? null)));
   return res.reduce((n, r) => n + Number(r?.meta?.changes || 0), 0);
 }
 

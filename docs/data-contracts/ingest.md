@@ -41,7 +41,7 @@ Run outcomes:
 
 ## Idempotency
 
-Writes are `INSERT OR IGNORE` on `(source_id, subject_id, quantity, observed_at)`. Replaying a tick changes no row counts. Checkpoints advance by compare-and-set (`advanceCheckpoint`), so two concurrent ticks cannot both advance a partition.
+Writes are `INSERT OR IGNORE` on `(source_id, subject_id, quantity, observed_at, value_key)`. Replaying a tick changes no row counts, and a restated value becomes a new revision row with its own `ingested_at`. It never overwrites the earlier one. Checkpoints advance by compare-and-set (`advanceCheckpoint`), so two concurrent ticks cannot both advance a partition.
 
 ## Decision: cron + D1 first, Queues later
 
