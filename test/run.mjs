@@ -44,6 +44,7 @@ const SUITES = [
   ["replay", "replay datasets: hash-verified manifests, deterministic scenarios, fail-closed replay fetch, recorder redaction, network guard"],
   ["ingest-contract", "ingestion idempotency: replay, lost acks, reversed pages, reorgs, restatements, poison input, late data"],
   ["cohorts", "last complete cohort preserved on a failed crawl; CAS promotion; as-of cache never stores a failure as data"],
+  ["loadtest", "offline capacity/cost baseline: production guard, deterministic replay workloads, no fabricated values, unpriced cost until prices are sourced"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

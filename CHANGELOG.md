@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Offline capacity/cost baseline (#203)
+
+- `scripts/loadtest/driver.mjs`: deterministic replay baseline over the #199 synthetic datasets. Workloads: ingestion at 25/100/400 subjects, public reads, cold cache, 7-day backfill plus rerun, failure. No network, no bindings, operation counts only.
+- Production guard: refuses production hosts, the production workers.dev name and production binding ids read from `wrangler.jsonc`, plus any live host until #80 exists.
+- Limits are reported as `modelled_offline` / `not_exercised`; nothing is claimed as measured.
+- Cost model: `docs/architecture/load-prices.json` has every price null with its source URL, so cost reports `unpriced` until prices are read and dated.
+- `docs/architecture/load-test.md` (methodology), `docs/architecture/load-results/replay-baseline.json` (committed baseline), `test/loadtest.mjs` (35 checks).
+
 ## Unreleased — Ingestion idempotency contract (#197)
 
 - New `worker/lib/ingest-contract.js` (pure, store-agnostic). Every

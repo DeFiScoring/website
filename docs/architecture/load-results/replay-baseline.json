@@ -1,0 +1,189 @@
+{
+  "state": "completed",
+  "driver": "1",
+  "mode": "replay-baseline",
+  "commit": "5d9921d1c018ea8d7076e40074eef70b3633d50e",
+  "config": {
+    "cohorts": [
+      25,
+      100,
+      400
+    ],
+    "reads": 1000
+  },
+  "dataset_hashes": {
+    "clean@25": "sha256:75d1396b5e6dc0aa1a3d3e28ffaf16de0dc19b33a10ac3b2d3839c5be8314071",
+    "clean@100": "sha256:052b046ee9aad8ff626d63f5d0c73eebb25f31b25d77827d737a5d6413aa98a9",
+    "clean@400": "sha256:aded8762164531eacb34144c2774d97ea411f02cd9a7f2aa9aba895ad255a0f6",
+    "clean@25#seed1000": "sha256:252ad80919c6099f14df9f0e8dac12f76332c22a2249f53a8e079bed1d9e05c3",
+    "clean@25#seed1001": "sha256:9dceeabaae0f61737802f13fc06e79eff4b3b60ed628eac4aeec6f6cbbc5bfd5",
+    "clean@25#seed1002": "sha256:cb603a35f92a5274e67256c874be446ec179eb0fc72d1770245980e0ecfa0ce0",
+    "clean@25#seed1003": "sha256:56f6620a928b698b9fecb3e4ad16e1fcf3e1938ca5a31eb417ac94e8b009a3de",
+    "clean@25#seed1004": "sha256:155d8b9c2d5b32eadb7fd75d46ed039d9c595a49787aad6ee56e7d446d85731a",
+    "clean@25#seed1005": "sha256:b81aa0b2cbca2f77843b18327b42ffe65d2d7aec66081cd54398701ca68437d1",
+    "clean@25#seed1006": "sha256:02b96861c54f33bf55e76f3783dc96e126f91265347f12f2721688c2c2c0015c",
+    "timeout@25": "sha256:a88a4c5e29abcd74fc302020f32d9edf6b305c8e28c9763b6a55d271cd121a65"
+  },
+  "requests": {
+    "total": 900,
+    "third_party": 0
+  },
+  "workloads": {
+    "ingestion": [
+      {
+        "cohort": 25,
+        "subrequests": 25,
+        "unmatched": 0,
+        "failures": 0,
+        "rows_written": 25,
+        "duplicates": 0,
+        "dead_letters": 0,
+        "subrequests_per_subject": 1,
+        "cohort_promoted": true,
+        "cohort_row_bytes": 3617,
+        "evidence_writes": "not_exercised (#196 store not in this stack)"
+      },
+      {
+        "cohort": 100,
+        "subrequests": 100,
+        "unmatched": 0,
+        "failures": 0,
+        "rows_written": 100,
+        "duplicates": 0,
+        "dead_letters": 0,
+        "subrequests_per_subject": 1,
+        "cohort_promoted": true,
+        "cohort_row_bytes": 13851,
+        "evidence_writes": "not_exercised (#196 store not in this stack)"
+      },
+      {
+        "cohort": 400,
+        "subrequests": 400,
+        "unmatched": 0,
+        "failures": 0,
+        "rows_written": 400,
+        "duplicates": 0,
+        "dead_letters": 0,
+        "subrequests_per_subject": 1,
+        "cohort_promoted": true,
+        "cohort_row_bytes": 54773,
+        "evidence_writes": "not_exercised (#196 store not in this stack)"
+      }
+    ],
+    "public_reads": {
+      "reads": 1000,
+      "served_fresh": 1000,
+      "kv_reads": 1000,
+      "kv_writes": 1,
+      "d1_reads": 1,
+      "kv_reads_per_1000": 1000,
+      "d1_reads_per_1000": 1
+    },
+    "cache_cold": {
+      "d1_reads_to_rebuild": 1,
+      "rebuilt_identical": true
+    },
+    "backfill": {
+      "days": 7,
+      "cohort": 25,
+      "rows_written": 175,
+      "subrequests": 175,
+      "rerun_rows_written": 0
+    },
+    "failure": {
+      "subrequests": 25,
+      "unmatched": 0,
+      "failures": 14,
+      "rows_written": 11,
+      "duplicates": 0,
+      "dead_letters": 0,
+      "timed_out_subjects": 14,
+      "fabricated_values": 0,
+      "strict_crawl_state": "abandoned",
+      "strict_crawl_reason": "below_min_coverage",
+      "served_cohort": "c-25",
+      "served_view": "stale",
+      "served_unchanged": true
+    }
+  },
+  "limits": [
+    {
+      "id": "subrequests_per_invocation",
+      "source": "Workers platform limit (#193)",
+      "status": "modelled_offline",
+      "value": "per subject 1; per 400-subject crawl 400",
+      "run": "replay-baseline"
+    },
+    {
+      "id": "cpu_ms_per_invocation",
+      "source": "Workers platform limit (#193)",
+      "status": "not_exercised",
+      "value": null,
+      "run": "replay-baseline"
+    },
+    {
+      "id": "d1_rows_read_written",
+      "source": "D1 limits (#193)",
+      "status": "modelled_offline",
+      "value": "rows written per 400-subject crawl 400; D1 reads per 1000 public reads 1",
+      "run": "replay-baseline"
+    },
+    {
+      "id": "d1_database_size",
+      "source": "D1 limits (#193)",
+      "status": "not_exercised",
+      "value": null,
+      "run": "replay-baseline"
+    },
+    {
+      "id": "kv_reads_writes",
+      "source": "KV limits (#193)",
+      "status": "modelled_offline",
+      "value": "KV reads per 1000 public reads 1000",
+      "run": "replay-baseline"
+    },
+    {
+      "id": "r2_class_a_b_operations",
+      "source": "R2 limits (#193)",
+      "status": "not_exercised",
+      "value": null,
+      "run": "replay-baseline"
+    },
+    {
+      "id": "queue_depth_and_age",
+      "source": "Queues limits (#193)",
+      "status": "not_exercised",
+      "value": null,
+      "run": "replay-baseline"
+    },
+    {
+      "id": "log_volume",
+      "source": "Workers Logs (#193)",
+      "status": "not_exercised",
+      "value": null,
+      "run": "replay-baseline"
+    }
+  ],
+  "cost": {
+    "status": "unpriced",
+    "per_1000_assets": null,
+    "per_1000_reads": null,
+    "usage_per_1000_assets": {
+      "worker_requests": 2.5,
+      "subrequests": 1000,
+      "d1_rows_written": 1000
+    },
+    "usage_per_1000_reads": {
+      "worker_requests": 1000,
+      "kv_reads": 1000,
+      "d1_rows_read": 1
+    },
+    "missing": [
+      "d1_rows_read",
+      "d1_rows_written",
+      "kv_reads",
+      "subrequests",
+      "worker_requests"
+    ]
+  }
+}
