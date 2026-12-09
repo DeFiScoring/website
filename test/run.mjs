@@ -34,6 +34,7 @@ const SUITES = [
   ["admin-session", "admin console: is_admin wire type, page gate and /api/admin/* per session state"],
   ["admin-audit", "admin audit: atomic with the change, reason on critical actions, redaction, hash chain, append-only"],
   ["roles", "control-plane roles: matrix as data, deny by default, scope, expiry, SoD, audited grants, cut-over modes"],
+  ["admin-authz", "role × action matrix: every principal fixture against every routed /api/admin/* endpoint"],
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
