@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checkToolchain, readToolchain, satisfies, minVersion } from "../scripts/toolchain-check.mjs";
+import { checkToolchain, readToolchain, satisfies, minVersion, declaredCeiling } from "../scripts/toolchain-check.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -29,7 +29,7 @@ check("semver: minVersion of the declared range", minVersion(">=22.12.0 <23") ==
 
 // ---- fixtures ----
 const healthy = {
-  nodeVersion: "22.23.5", declaredNode: ">=22.12.0 <23",
+  nodeVersion: "22.23.5", declaredNode: "22",
   lockCli: "4.172.1", lockCliEngines: ">=22.12.0", installedCli: "4.172.1", executedCli: "4.172.1",
 };
 let r = checkToolchain(healthy);
@@ -51,21 +51,30 @@ check("fixture: node_modules out of step with the lockfile fails", codes(r).incl
 r = checkToolchain({ ...healthy, installedCli: null, executedCli: null });
 check("fixture: CLI not installed fails with an npm ci hint",
   codes(r).includes("cli-not-installed") && /npm ci/.test(r.problems[0].message), r.problems);
-r = checkToolchain({ ...healthy, declaredNode: ">=20" });
-check("fixture: engines.node admitting Node 20 fails against Wrangler 4's engines",
-  codes(r).join() === "declared-below-cli", r.problems);
+r = checkToolchain({ ...healthy, nodeVersion: "20.20.2", declaredNode: "20" });
+check("fixture: .node-version 20 fails against Wrangler 4's engines even when the runner matches it",
+  codes(r).includes("declared-below-cli") && codes(r).includes("node-below-cli") && !codes(r).includes("node-out-of-range"), r.problems);
+r = checkToolchain({ ...healthy, nodeVersion: "24.22.1" });
+check("fixture: Workers Builds' default Node 24 against .node-version 22 is node-out-of-range",
+  codes(r).join() === "node-out-of-range", r.problems);
+r = checkToolchain({ ...healthy, declaredNode: "22.23.5" });
+check("fixture: an exact .node-version is honoured", r.ok, r.problems);
 r = checkToolchain({ ...healthy, declaredNode: null });
-check("fixture: no engines.node fails", codes(r).includes("node-undeclared"), r.problems);
+check("fixture: no .node-version fails", codes(r).includes("node-undeclared"), r.problems);
+r = checkToolchain({ ...healthy, declaredNode: ">=22 <23" });
+check("fixture: a range in .node-version is refused (Workers Builds needs a version)", codes(r).includes("node-undeclared"), r.problems);
+check("declaredCeiling: `22` resolves to the newest 22.x", declaredCeiling("22") === "22.999.999");
 
 // ---- this repository ----
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
 const lockW = lock.packages["node_modules/wrangler"];
-check("repo: package.json declares engines.node", !!pkg.engines?.node, pkg.engines);
-check("repo: engines.node lower bound satisfies the lockfile wrangler's engines",
-  satisfies(minVersion(pkg.engines.node), lockW.engines.node), { declared: pkg.engines.node, wrangler: lockW.engines });
-check("repo: engines.node is bounded to one major (test and deploy cannot drift apart)",
-  /<\s*\d+/.test(pkg.engines.node) || /^\^/.test(pkg.engines.node.trim()), pkg.engines.node);
+const nv = fs.existsSync(path.join(root, ".node-version")) ? fs.readFileSync(path.join(root, ".node-version"), "utf8").trim() : null;
+check("repo: .node-version holds one major (read by setup-node and by Workers Builds)", /^\d+$/.test(nv ?? ""), nv);
+check("repo: newest release of that major satisfies the lockfile wrangler's engines",
+  nv && satisfies(declaredCeiling(nv), lockW.engines.node), { declared: nv, wrangler: lockW.engines });
+check("repo: no second declaration (.nvmrc, package.json engines.node)",
+  !fs.existsSync(path.join(root, ".nvmrc")) && !pkg.engines?.node, { nvmrc: fs.existsSync(path.join(root, ".nvmrc")), engines: pkg.engines });
 check("repo: devDependency range admits the locked wrangler",
   satisfies(lockW.version, pkg.devDependencies.wrangler), { range: pkg.devDependencies.wrangler, locked: lockW.version });
 const tc = readToolchain(root, { runCli: false });
@@ -102,8 +111,8 @@ function setupNodeSteps(text) {
 }
 for (const { f, text } of workflows) {
   for (const s of setupNodeSteps(text)) {
-    check(`${f}:${s.line}: setup-node reads package.json (node-version-file), no inline node-version`,
-      /node-version-file:\s*['"]?package\.json['"]?/.test(s.block) && !/^\s*node-version:/m.test(s.block), s.block);
+    check(`${f}:${s.line}: setup-node reads .node-version (node-version-file), no inline node-version`,
+      /node-version-file:\s*['"]?\.node-version['"]?/.test(s.block) && !/^\s*node-version:/m.test(s.block), s.block);
   }
   // Stale statement from before #130: "deploy pins Node 20 for wrangler".
   check(`${f}: no comment claims deploy runs Node 20`,
@@ -127,7 +136,7 @@ try {
   fs.mkdirSync(path.join(tmp, "node_modules/.bin"), { recursive: true });
   fs.copyFileSync(path.join(root, "scripts/toolchain-check.mjs"), path.join(tmp, "scripts/toolchain-check.mjs"));
   const writeRepo = (declared, wranglerEngines) => {
-    fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ type: "module", engines: { node: declared } }));
+    fs.writeFileSync(path.join(tmp, ".node-version"), declared + "\n");
     fs.writeFileSync(path.join(tmp, "package-lock.json"), JSON.stringify({ packages: { "node_modules/wrangler": { version: "4.172.1", engines: { node: wranglerEngines } } } }));
     fs.writeFileSync(path.join(tmp, "node_modules/wrangler/package.json"), JSON.stringify({ version: "4.172.1" }));
   };
@@ -144,18 +153,18 @@ try {
   const cur = process.versions.node;
   const major = Number(cur.split(".")[0]);
 
-  writeRepo(`>=${cur} <${major + 1}`, `>=${cur}`);
+  writeRepo(`${major}`, `>=${major}.0.0`);
   let p = run();
   check("script: exits 0 when Node and CLI match", p.code === 0 && /matches the lockfile/.test(p.summary), p);
 
   // A CLI that needs a newer Node than the one running — the Node 20 / Wrangler 4 situation.
-  writeRepo(`>=${major + 1}.0.0 <${major + 2}`, `>=${major + 1}.0.0`);
+  writeRepo(`${major + 1}`, `>=${major + 1}.0.0`);
   p = run();
   check("script: wrong Node exits non-zero before upload", p.code === 1, p);
   check("script: job summary states nothing was published",
     /nothing was published/.test(p.summary) && /node-out-of-range/.test(p.summary), p.summary);
 
-  writeRepo(`>=${cur} <${major + 1}`, `>=${cur}`);
+  writeRepo(`${major}`, `>=${major}.0.0`);
   fs.writeFileSync(bin, "#!/bin/sh\necho ' ⛅️ wrangler 3.90.0'\n");
   p = run();
   check("script: an executable reporting another version (3.90.0) exits non-zero", p.code === 1 && /3\.90\.0/.test(p.out), p);

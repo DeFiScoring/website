@@ -7,10 +7,16 @@
 // Fails, before anything is uploaded, when the toolchain that is about to run
 // `wrangler deploy` is not the one the repository declares:
 //
-//   node-out-of-range   the running Node is outside package.json `engines.node`
-//   declared-below-cli  `engines.node` allows a Node the lockfile CLI refuses
+//   node-undeclared     no .node-version (the single Node declaration)
+//   node-out-of-range   the running Node is not the .node-version one
+//   declared-below-cli  .node-version names a Node the lockfile CLI refuses
 //   cli-not-installed   node_modules has no wrangler (npm ci did not run)
 //   cli-mismatch        installed / executable wrangler differs from package-lock.json
+//
+// .node-version (e.g. `22`) is read by every actions/setup-node step
+// (node-version-file) AND by Cloudflare Workers Builds, the Git-integration
+// publisher, which ignores package.json engines and defaults to Node 24. One
+// file, so both publishers run the same Node major.
 //
 // Why: in December 2026 a Node 20 deploy job could not run the lockfile's
 // Wrangler 4; cloudflare/wrangler-action then silently installed its default
@@ -79,20 +85,30 @@ export function minVersion(range) {
   return best ? best.join(".") : null;
 }
 
+// Highest Node a .node-version value resolves to: `22` → 22.999.999 (setup-node
+// and Workers Builds both take the newest 22.x), `22.23.4` → itself.
+export function declaredCeiling(declared) {
+  const p = parseVersion(declared);
+  return p ? `${p[0]}.${p[1] ?? 999}.${p[2] ?? 999}` : null;
+}
+export const validDeclaration = (d) => /^v?\d+(\.\d+){0,2}$/.test(String(d ?? "").trim());
+
 // ---- the check ----
 export function checkToolchain({ nodeVersion, declaredNode, lockCli, lockCliEngines, installedCli, executedCli }) {
   const problems = [];
-  if (!declaredNode) {
-    problems.push({ code: "node-undeclared", message: "package.json has no engines.node; the Node version must be declared exactly once there" });
+  if (!validDeclaration(declaredNode)) {
+    problems.push({ code: "node-undeclared",
+      message: declaredNode ? `.node-version must hold one version such as \`22\`, found ${JSON.stringify(declaredNode)}`
+        : "no .node-version; the Node version must be declared exactly once there" });
   } else {
-    if (!satisfies(nodeVersion, declaredNode)) {
-      problems.push({ code: "node-out-of-range",
-        message: `Node ${nodeVersion} is outside package.json engines.node "${declaredNode}"` });
+    const d = String(declaredNode).trim().replace(/^v/, "");
+    if (!satisfies(nodeVersion, d)) {
+      problems.push({ code: "node-out-of-range", message: `Node ${nodeVersion} is not the .node-version "${d}"` });
     }
-    const lo = minVersion(declaredNode);
-    if (lockCliEngines && (!lo || !satisfies(lo, lockCliEngines))) {
+    const top = declaredCeiling(d);
+    if (lockCliEngines && !satisfies(top, lockCliEngines)) {
       problems.push({ code: "declared-below-cli",
-        message: `engines.node "${declaredNode}" admits Node ${lo ?? "(unbounded)"}, but wrangler ${lockCli} requires ${lockCliEngines}` });
+        message: `.node-version "${d}" resolves to Node ${d.split(".").length < 3 ? `${d}.x` : d}, but wrangler ${lockCli} requires ${lockCliEngines}` });
     }
   }
   if (lockCliEngines && !satisfies(nodeVersion, lockCliEngines)) {
@@ -117,7 +133,8 @@ export function checkToolchain({ nodeVersion, declaredNode, lockCli, lockCliEngi
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
 
 export function readToolchain(root, { runCli = true } = {}) {
-  const pkg = readJson(path.join(root, "package.json")) || {};
+  let declared = null;
+  try { declared = fs.readFileSync(path.join(root, ".node-version"), "utf8").trim(); } catch {}
   const lock = readJson(path.join(root, "package-lock.json")) || {};
   const lw = lock.packages?.["node_modules/wrangler"] || {};
   const inst = readJson(path.join(root, "node_modules/wrangler/package.json"));
@@ -134,7 +151,7 @@ export function readToolchain(root, { runCli = true } = {}) {
   }
   return {
     nodeVersion: process.versions.node,
-    declaredNode: pkg.engines?.node || null,
+    declaredNode: declared,
     lockCli: lw.version || null,
     lockCliEngines: lw.engines?.node || null,
     installedCli: inst?.version || null,
@@ -149,7 +166,7 @@ export function summaryMarkdown(tc, result) {
     "",
     "| | |", "|---|---|",
     row("Node (running)", tc.nodeVersion),
-    row("Node (package.json engines)", tc.declaredNode),
+    row("Node (.node-version)", tc.declaredNode),
     row("wrangler (package-lock.json)", tc.lockCli),
     row("wrangler engines", tc.lockCliEngines),
     row("wrangler (installed)", tc.installedCli),
