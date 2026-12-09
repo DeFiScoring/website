@@ -51,6 +51,8 @@ export const ACTIONS = Object.freeze({
   "role.expire":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
   // Control plane (#204/#214): registry changes are versioned in
   // provider_registry_versions and also audited here once routes exist.
+  "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
+  "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
 });
 
@@ -166,6 +168,28 @@ function insertStmt(db, row) {
 }
 
 /**
+ * Trigger aborts that mean "refused", not "audit store down":
+ *   step_up_grant_invalid — the step-up grant is not usable (#242)
+ *   last_owner            — the change would leave no durable owner (#243)
+ *   already_bootstrapped  — the owner ceremony already ran here (#243)
+ * Owner-guard refusals are themselves recorded (outcome "failed").
+ */
+const GUARDS = [
+  { re: /step_up_grant_invalid/, code: "step_up_required", status: 403 },
+  { re: /\blast_owner\b/, code: "last_owner", status: 409, recordRefusal: true },
+  { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
+];
+
+async function recordRefusal(env, row, code) {
+  const refused = {
+    ...row, id: newId(), outcome: "failed", step_up_json: null,
+    after_json: JSON.stringify({ error: code }),
+    reason: ((row.reason || "") + " [refused: " + code + "]").trim(),
+  };
+  try { await commitAudited(env, refused, []); } catch { /* the refusal itself stands */ }
+}
+
+/**
  * Commit `mutations` (prepared D1 statements) and the audit row in one batch.
  * The audit row goes first, so even a store that applied statements one by
  * one would stop before the change if the audit insert failed. A concurrent
@@ -188,9 +212,12 @@ export async function commitAudited(env, row, mutations = []) {
       return chained;
     } catch (e) {
       lastErr = e;
-      // A step-up grant that is no longer valid aborts the batch (#242): the
-      // change did not happen and the caller must step up again.
-      if (/step_up_grant_invalid/.test(String(e && e.message))) throw new AuditError("step_up_required", 403);
+      // A database guard aborted the batch: the change did not happen.
+      const guard = GUARDS.find((g) => g.re.test(String(e && e.message)));
+      if (guard) {
+        if (guard.recordRefusal) await recordRefusal(env, row, guard.code);
+        throw new AuditError(guard.code, guard.status);
+      }
       if (!/UNIQUE|constraint/i.test(String(e && e.message))) break;
     }
   }

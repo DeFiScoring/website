@@ -14,7 +14,8 @@
  */
 
 import { requirePrincipal, checkActions } from "../../lib/admin.js";
-import { issueChallenge, verifyChallenge, cancelChallenge, StepUpError, STEP_UP_POLICY } from "../../lib/step-up.js";
+import { issueChallenge, verifyChallenge, cancelChallenge, StepUpError, STEP_UP_POLICY, canonical } from "../../lib/step-up.js";
+import { bootstrapEligibility, BOOTSTRAP_ACTION, BOOTSTRAP_PAYLOAD, bootstrapResource } from "../../lib/owner.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -37,12 +38,21 @@ export async function handleAdminStepUpChallenge(request, env) {
   // Which actions need step-up is public policy, so this answer reveals nothing.
   if (!STEP_UP_POLICY[action].required) return json({ success: false, error: "step_up_not_required" }, 400);
   const resource = body.resource && typeof body.resource === "object" ? body.resource : {};
-  const denied = checkActions(auth, action, resource);
-  if (denied) return denied;
+  const payloadIn = body.payload && typeof body.payload === "object" ? body.payload : {};
+  // The owner ceremony (#243): the nominee holds no role yet, so the only
+  // challenge they may request is the one for enrolling themselves, and only
+  // while the environment has no owner.
+  const isBootstrap = action === BOOTSTRAP_ACTION && canonical(payloadIn) === canonical(BOOTSTRAP_PAYLOAD) &&
+    canonical(resource) === canonical(bootstrapResource(auth.user.id));
+  const eligible = isBootstrap && (await bootstrapEligibility(env, auth.user)).ok;
+  if (!eligible) {
+    const denied = checkActions(auth, action, resource);
+    if (denied) return denied;
+  }
   return guarded(async () => {
     const c = await issueChallenge(env, {
       principal: auth.user, action, resource,
-      payload: body.payload && typeof body.payload === "object" ? body.payload : {},
+      payload: payloadIn,
       summary: typeof body.summary === "string" ? body.summary : action,
     });
     return json({ success: true, challenge_id: c.challengeId, statement: c.statement, payload_digest: c.digest,
