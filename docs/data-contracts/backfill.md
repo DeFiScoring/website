@@ -25,7 +25,7 @@ States:
 
 ## Runbook
 
-1. **Plan.** Call `planBackfill(env, { id, source_id, adapter, partitions, pages_per_invocation, pages_hint, gap_after, rewind_pages })`. It returns a dry run with the partitions, estimated calls and invocations per partition. Planning the same `id` twice changes nothing.
+1. **Plan.** Use `POST /api/admin/backfill` or call `planBackfill(env, { id, source_id, adapter, partitions, pages_per_invocation, pages_hint, gap_after, rewind_pages })`. It returns a dry run with the partitions, estimated calls and invocations per partition. Planning the same `id` twice changes nothing.
 2. **Start.** Call `controlBackfill(env, id, "start")`. The backfill runs on the `*/30` ingestion tick, and only while `INGEST_ENABLED=1`.
 3. **Monitor.** `backfillReport(env, id)` gives the status, plus next page, pages, rows, gaps and rewinds per partition. `job_runs` rows for `ingest` carry the backfill's subrequests.
 4. **Pause or resume.** Call `controlBackfill(env, id, "pause" | "resume")`. A pause takes effect at the next invocation.
@@ -42,6 +42,12 @@ The cursor is durable in D1 (`job_checkpoints`, job `approval-scan`, partition `
 - Two writers from the same read cannot both advance.
 - Without the job-state tables, the old KV path is used. Test: `test/approval-cursor.mjs`.
 
-## Not yet covered (next slice)
+## Admin endpoints
 
-- Admin-only HTTP controls (start, pause, resume, cancel, dry run) with an audit entry. These need the admin router in `worker/index.js`, registered through #200.
+Admin session only. Each write appends an `admin_audit_log` row (`backfill.plan`, `backfill.start`, …). Test: `test/admin-backfill.mjs`.
+
+| Method and path | Effect |
+|---|---|
+| `POST /api/admin/backfill` | plan (body: the spec); `?dry_run=1` only reports |
+| `GET /api/admin/backfill/:id` | completion record |
+| `POST /api/admin/backfill/:id/start`, `/pause`, `/resume`, `/cancel` | transition; 409 when not allowed from the current status |
