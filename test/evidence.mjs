@@ -134,6 +134,12 @@ for (const e of allFixtureEnvelopes) {
   const hit = findCredentialDeep(e.locator, "locator");
   check(`fixture locator ${e.evidence_type}/${e.source_id} has no credential`, !hit, hit);
 }
+check("a vendor-prefixed key name is redacted in identities",
+  !identityKey(requestIdentity("https://pro-api.example.invalid/p?ids=a&x_cg_pro_api_key=SECRET123")).includes("SECRET123"));
+check("a 0x-hex value under a secret-looking name is not a credential",
+  !findCredentialDeep({ token: "0x" + "fe".repeat(20) }) && !!findCredentialDeep({ token: "abcdef123456" }));
+check("a field named key is scanned by content, not condemned by name",
+  !findCredentialDeep({ key: "GET host.invalid/p?apikey=[redacted]" }) && !!findCredentialDeep({ key: "GET host.invalid/p?apikey=REAL123" }));
 check("call-site map contains no credential", !findCredentialDeep(callsites), findCredentialDeep(callsites));
 for (const [s, expected] of [
   ["https://eth-mainnet.g.alchemy.com/v2/abcDEF123456", "alchemy_path_key"],
@@ -144,6 +150,8 @@ for (const [s, expected] of [
   ["https://u:p@host.invalid/", "basic_auth_userinfo"],
   ["sk_live_abcdefghijk", "stripe_key"],
   ["0x" + "ab".repeat(32), null],
+  ["https://api.example.invalid/x?x_cg_pro_api_key=SECRET123", "secret_param"],
+  ["https://api.example.invalid/x?refresh_token=SECRET123", "secret_param"],
 ]) {
   check(`findCredential(${JSON.stringify(s).slice(0, 48)}) = ${expected}`, findCredential(s) === expected, findCredential(s));
 }

@@ -28,7 +28,9 @@ const SECRET_PARAM_NAMES = new Set([
 ]);
 
 export function isSecretParamName(name) {
-  return SECRET_PARAM_NAMES.has(String(name).toLowerCase().replace(/[-_]/g, ""));
+  const n = String(name).toLowerCase().replace(/[-_]/g, "");
+  // Vendor-prefixed variants: x_cg_pro_api_key, client_secret, refresh_token…
+  return SECRET_PARAM_NAMES.has(n) || /(?:apikey|secret|token|password)$/.test(n);
 }
 
 // Path conventions where the credential is a path segment.
@@ -49,7 +51,7 @@ export const CREDENTIAL_PATTERNS = Object.freeze([
   { id: "jwt", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/ },
   { id: "alchemy_path_key", re: /\.g\.alchemy\.com\/(?:v2|nft\/v3)\/(?!\[redacted\]|%5Bredacted%5D)[^/?#\s]+/i },
   { id: "github_token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/ },
-  { id: "secret_param", re: /[?&](?:api[-_]?key|apikey|key|token|access[-_]?token|secret|password|signature|x[-_]api[-_]key)=(?!\[redacted\])[^&#\s]+/i },
+  { id: "secret_param", re: /[?&](?:[a-z0-9_-]*api[-_]?key|key|[a-z0-9_-]*token|[a-z0-9_-]*secret|password|signature)=(?!\[redacted\])[^&#\s]+/i },
 ]);
 
 /** Return the first credential pattern id found in `s`, or null. */
@@ -78,7 +80,10 @@ export function findCredentialDeep(value, path = "$") {
   }
   if (value && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
-      if (isSecretParamName(k) && v != null && v !== "" && v !== REDACTED) {
+      // A bare "key" field is too generic to condemn by name (dataset entries
+      // are keyed by request identity); its string content is still scanned.
+      // 0x-hex values (a "token" contract address, a hash) are not secrets.
+      if (k !== "key" && isSecretParamName(k) && typeof v === "string" && v !== "" && v !== REDACTED && !/^0x[0-9a-fA-F]*$/.test(v)) {
         return { path: `${path}.${k}`, pattern: "secret_field" };
       }
       const hit = findCredentialDeep(v, `${path}.${k}`);
