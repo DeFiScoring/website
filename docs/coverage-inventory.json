@@ -82,6 +82,7 @@
   "other_outbound_modules": [
     "worker/index.js",
     "worker/lib/email.js",
+    "worker/lib/ingest-adapters.js",
     "worker/lib/protocols.js",
     "worker/lib/sanctions.js",
     "worker/lib/score.js",

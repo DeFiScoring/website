@@ -106,6 +106,7 @@
   //   "17 3 * * *"   — daily 03:17 UTC: runRetentionPrune() (Phase 4)
   //   "*/5 * * * *"  — every 5 min:    scanAlertRules()    (T6 Alerts)
   //   "*/15 * * * *" — every 15 min:   runScheduledRescore() (watched-wallet re-score)
+  //   "*/30 * * * *" — every 30 min:   runScheduledIngest() (asset ingestion, #144; off unless INGEST_ENABLED=1)
   // Add new trigger strings here AND a matching branch in scheduled().
   "triggers": {
     "crons": ["17 3 * * *", "*/5 * * * *", "*/15 * * * *", "*/30 * * * *"]
