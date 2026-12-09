@@ -53,6 +53,12 @@
   // P2 — render the per-chain scan status table when the portfolio total
   // is $0, so users understand whether the scan ran and what it found
   // instead of staring at $0 with no context.
+  // #73: the currency the worker actually priced in (it falls back to USD when
+  // the requested rate is unavailable). Never the local preference alone.
+  function ccyOf(portfolio) {
+    return ((portfolio && portfolio.fiat) || fiatPref() || "USD").toUpperCase();
+  }
+
   function renderPortfolioStatus(portfolio) {
     const card = document.getElementById("defi-portfolio-status");
     const rowsEl = document.getElementById("defi-portfolio-status-rows");
@@ -86,7 +92,7 @@
       const err = c.error || (c.errors && c.errors[0] && (c.errors[0].source + ": " + c.errors[0].message)) || null;
       let dot, label;
       if (err) { dot = "#ff5d6c"; label = "Error"; }
-      else if (v > 0 || tokenCount > 0) { dot = "#2bd4a4"; label = fmtFiat(v) + " · " + tokenCount + " tok"; }
+      else if (v > 0 || tokenCount > 0) { dot = "#2bd4a4"; label = fmtFiat(v, ccyOf(portfolio)) + " · " + tokenCount + " tok"; }
       else { dot = "#8b8b99"; label = "Empty"; }
       return '<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;font-size:12px"' +
         (err ? ' title="' + escapeHtml(err) + '"' : "") + '>' +
@@ -142,8 +148,8 @@
       const items = g.items.slice().sort((a, b) => (b.value_usd || 0) - (a.value_usd || 0)).map((p) => {
         const sym = escapeHtml(p.symbol || p.name || "Token");
         const qty = fmtAmount(Number(p.amount || 0));
-        const px = p.price_usd > 0 ? fmtFiat(p.price_usd) : "—";
-        const val = p.value_usd > 0 ? fmtFiat(p.value_usd) : "—";
+        const px = p.price_usd > 0 ? fmtFiat(p.price_usd, ccyOf(portfolio)) : "—";
+        const val = p.value_usd > 0 ? fmtFiat(p.value_usd, ccyOf(portfolio)) : "—";
         const isNative = p.contract === "native" || /^Native\s/i.test(p.name || "");
         const explorerHref = explorerBase
           ? (isNative
@@ -164,7 +170,7 @@
       return '<div style="margin-bottom:14px">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;font-size:12px;color:var(--defi-text-dim);text-transform:uppercase;letter-spacing:0.5px">' +
           '<span>' + escapeHtml(g.name) + '</span>' +
-          '<span>' + (g.fiat > 0 ? fmtFiat(g.fiat) : "—") + '</span>' +
+          '<span>' + (g.fiat > 0 ? fmtFiat(g.fiat, ccyOf(portfolio)) : "—") + '</span>' +
         '</div>' +
         '<div style="display:grid;gap:4px">' + items + '</div>' +
       '</div>';
@@ -404,7 +410,10 @@
         const totalTokens = Number(portfolio.totalTokens != null ? portfolio.totalTokens
                                   : (portfolio.positions || []).length);
         metaEl.textContent = "across " + activeChains + " chain" + (activeChains === 1 ? "" : "s") +
-                              " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s");
+                              " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s") +
+                              // #73: shown in USD when the requested currency's rate is unavailable.
+                              (portfolio.requested_fiat && portfolio.requested_fiat !== fiat
+                                ? " · in " + fiat + " (" + portfolio.requested_fiat + " rate unavailable)" : "");
       }
       // Both reads are defensive: a payload missing `positions` or `items`
       // used to throw here and blank the entire page with "Unable to load
