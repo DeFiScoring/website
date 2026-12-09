@@ -4,8 +4,8 @@ name: Deploy to Cloudflare
 # The Jekyll build runs inside `wrangler deploy` thanks to the build.command
 # in wrangler.jsonc, so we just need Ruby + Node available.
 #
-# Toolchain (#130): both jobs take Node from package.json `engines.node` — the
-# only place it is declared — and the upload runs the Wrangler pinned in
+# Toolchain (#130): both jobs take Node from .node-version — the only place
+# it is declared, also read by Cloudflare Workers Builds — and the upload runs the Wrangler pinned in
 # package-lock.json, nothing else. scripts/toolchain-check.mjs fails the job
 # before upload if either drifts. Upgrading Wrangler or Node:
 # docs/release-toolchain.md.
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
           cache: 'npm'
       - run: npm ci
       - run: npm test
@@ -58,19 +58,19 @@ jobs:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
 
-      # Node from package.json engines.node. It used to be pinned to 20 here
+      # Node from .node-version. It used to be pinned to 20 here
       # while tests ran 22; once the lockfile moved to Wrangler 4 (needs Node
       # >= 22.12) that split broke every upload.
       - uses: actions/setup-node@v4
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
           cache: 'npm'
 
       # .npmrc sets engine-strict, so an EBADENGINE here is an error.
       - name: Install Node deps
         run: npm ci
 
-      # Fails, before anything is uploaded, if Node is outside engines.node or
+      # Fails, before anything is uploaded, if Node is not the .node-version one or
       # the wrangler that will run is not the package-lock.json version.
       - name: Toolchain preflight
         id: preflight

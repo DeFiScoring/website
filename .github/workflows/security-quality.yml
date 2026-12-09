@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
       - name: Check whitespace in the PR diff
         run: git diff --check HEAD^1 HEAD
       - name: Check first-party JavaScript syntax

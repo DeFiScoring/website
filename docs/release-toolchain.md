@@ -4,16 +4,20 @@ The deploy uses one toolchain, declared once and checked before upload (#130).
 
 | What | Declared in | Read by |
 |---|---|---|
-| Node version | `package.json` → `engines.node` | every `actions/setup-node` step (`node-version-file: package.json`), `scripts/toolchain-check.mjs` |
+| Node version | `.node-version` (a major, e.g. `22`) | every `actions/setup-node` step (`node-version-file: .node-version`), Cloudflare Workers Builds (the Git-integration publisher, which ignores `package.json` `engines` and otherwise defaults to Node 24), `scripts/toolchain-check.mjs` |
 | Wrangler version | `package-lock.json` → `node_modules/wrangler` | `npm ci`; the upload runs `npx --no-install wrangler deploy` |
-| Engine enforcement | `.npmrc` → `engine-strict=true` | `npm ci` fails on `EBADENGINE` instead of warning |
+| Engine enforcement | `.npmrc` → `engine-strict=true` | `npm ci` fails on `EBADENGINE` instead of warning (dependencies' `engines`, e.g. Wrangler's) |
+
+There is deliberately no root `engines.node`: with `engine-strict` a bounded
+range there would fail any publisher on another major (it did: Workers Builds on
+Node 24), and an unbounded one would be a second declaration.
 
 `scripts/toolchain-check.mjs` runs in the deploy job after `npm ci` and before
 the upload. It fails, with "nothing was published" in the job summary, when:
 
-- the running Node is outside `engines.node` (`node-out-of-range`) or below the
-  locked Wrangler's own `engines.node` (`node-below-cli`);
-- `engines.node` admits a Node the locked Wrangler refuses (`declared-below-cli`);
+- the running Node is not the `.node-version` one (`node-out-of-range`) or is
+  below the locked Wrangler's own `engines.node` (`node-below-cli`);
+- `.node-version` names a Node the locked Wrangler refuses (`declared-below-cli`);
 - the installed or executable Wrangler is not the locked version (`cli-mismatch`,
   `cli-not-installed`).
 
@@ -37,19 +41,20 @@ Node had been used.
 
 1. Update `wrangler` in `package.json` / `package-lock.json` on a branch.
 2. Read the new version's `engines.node` in the lockfile entry. If
-   `engines.node` in `package.json` no longer fits inside it,
-   `node test/toolchain.mjs` fails; raise `engines.node` in the same commit.
+   `.node-version` no longer satisfies it, `node test/toolchain.mjs` fails;
+   raise `.node-version` in the same commit.
 3. Run the credential-free dry-run locally (below) and compare its bindings
    table and any `Unexpected fields` / config warnings with the previous
    version's. The PR-time dry-run gate (#131) will do this on every PR once it
    lands; until then, attach this output to the PR.
-4. Merge only with both green. Rollback: revert the lockfile and `engines.node`
+4. Merge only with both green. Rollback: revert the lockfile and `.node-version`
    together, in one commit, and re-run the dry-run.
 
 ## Upgrading Node
 
-Change `engines.node` in `package.json` only. Keep it bounded to one major
-(`>=22.12.0 <23`) so the test and deploy jobs cannot resolve different majors.
+Change `.node-version` only, to a major (`22`, `24`). Every Actions job and
+Workers Builds resolve it to that major's newest release, so they cannot run
+different majors.
 `test/run.mjs` needs `node:sqlite` (Node >= 22.5).
 
 ## Local reproduction (no credentials, nothing uploaded)

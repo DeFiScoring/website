@@ -7,8 +7,8 @@ name: Tests
 # SQL, and actual signature verification — only third-party HTTP is stubbed.
 # It needs no secrets and no external services.
 #
-# Node comes from package.json `engines.node`, the single declaration that
-# deploy.yml also reads (#130); test/d1.mjs needs node:sqlite (Node >= 22.5)
+# Node comes from .node-version, the single declaration that deploy.yml and
+# Cloudflare Workers Builds also read (#130); test/d1.mjs needs node:sqlite (Node >= 22.5)
 # and the lockfile Wrangler needs >= 22.12. test/toolchain.mjs fails if any
 # workflow declares its own Node version.
 
@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install dependencies
@@ -71,7 +71,7 @@ jobs:
       # from package-lock.json, so the browser matches the library version.
       - uses: actions/setup-node@v4
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install dependencies
