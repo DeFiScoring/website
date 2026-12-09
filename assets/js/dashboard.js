@@ -38,6 +38,7 @@
   }
 
   function renderWalletUI() {
+    if (window.DefiAuth) return; // The shared account bar owns the session controls.
     const status = document.getElementById("defi-wallet-status");
     const connectBtn = document.getElementById("defi-connect-btn");
     const scanBtn = document.getElementById("defi-scan-btn");
@@ -79,13 +80,13 @@
   function bind() {
     const connectBtn = document.getElementById("defi-connect-btn");
     const scanBtn = document.getElementById("defi-scan-btn");
-    if (connectBtn) connectBtn.addEventListener("click", () => state.wallet ? disconnect() : connect());
+    if (connectBtn && !window.DefiAuth) connectBtn.addEventListener("click", () => state.wallet ? disconnect() : connect());
     if (scanBtn) scanBtn.addEventListener("click", () => {
       if (!state.wallet) return;
       snapshotCache = { wallet: null, data: null, ts: 0 };
       document.dispatchEvent(new CustomEvent("defi:scan", { detail: { wallet: state.wallet } }));
     });
-    if (window.ethereum && window.ethereum.on) {
+    if (!window.DefiAuth && window.ethereum && window.ethereum.on) {
       window.ethereum.on("accountsChanged", (accs) => setWallet(accs && accs[0] ? accs[0] : null));
     }
   }
