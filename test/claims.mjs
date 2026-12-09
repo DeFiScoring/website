@@ -53,6 +53,35 @@ check("API docs state the key is shown only once",
 check("API docs state the public endpoint needs no key",
   /No key is required/i.test(apiDocs), null);
 
+// --- api.md's webhook section must name the tier the gate enforces ---------
+// The section was headed "Webhooks (Pro feature)" while handlers/alerts.js
+// refuses a webhook channel below WEBHOOK_MIN_TIER = "plus", so a Pro customer
+// who bought on the docs' word got a 402. The tier is read from the gate
+// itself rather than restated here.
+const alertsHandler = read("worker/handlers/alerts.js");
+const webhookTier = (/const WEBHOOK_MIN_TIER = "(\w+)"/.exec(alertsHandler) || [])[1];
+const tierOrder = ["free", "pro", "plus", "enterprise"];
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+const webhookSection = (/^## \d+\. Webhooks[\s\S]*?(?=^## )/m.exec(apiDocs) || [""])[0];
+check("api.md has a Webhooks section", webhookSection.length > 0, null);
+check("handlers/alerts.js still declares WEBHOOK_MIN_TIER", tierOrder.includes(webhookTier), webhookTier);
+check(`api.md's Webhooks heading names ${webhookTier}, the tier the gate enforces`,
+  new RegExp(`^## \\d+\\. Webhooks.*\\b${cap(webhookTier || "x")}\\b`, "m").test(webhookSection), webhookSection.split("\n")[0]);
+for (const below of tierOrder.slice(0, tierOrder.indexOf(webhookTier))) {
+  check(`api.md does not offer webhooks to ${cap(below)}, which the gate refuses`,
+    !new RegExp(`Webhooks?[^\\n]{0,40}\\(${cap(below)}\\b|\\b${cap(below)} feature`).test(webhookSection),
+    webhookSection.split("\n")[0]);
+}
+// The delivery headers the docs tell a receiver to read must be ones sent.
+const webhookLib = read("worker/lib/webhook.js").toLowerCase();
+const docHeaders = [...new Set([...webhookSection.matchAll(/X-DeFiScoring-[A-Za-z]+/g)].map((m) => m[0]))];
+check("api.md documents the webhook signature header", docHeaders.includes("X-DeFiScoring-Signature"), docHeaders);
+for (const h of docHeaders) {
+  check(`api.md's ${h} header is one worker/lib/webhook.js sends`, webhookLib.includes(`"${h.toLowerCase()}"`), h);
+}
+check("api.md states the signed string the worker MACs (`${t}.${rawBody}`)",
+  webhookSection.includes("${t}.${rawBody}") && read("worker/lib/webhook.js").includes("`${t}.${rawBody}`"), null);
+
 // --- no tier may be sold a rate-limit advantage nothing grants -------------
 // rateLimit() and rateLimitByAddress() in worker/index.js key on (path, IP)
 // and (path, address). Neither reads a tier. Pro's card carried "Higher scan
