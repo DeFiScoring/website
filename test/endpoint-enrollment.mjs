@@ -1,0 +1,262 @@
+// Source enrollment workflow (#214).
+//
+// Synthetic chain `fixture-evm` and simulated endpoints (no network, no keys
+// except generated test keys): healthy; wrong genesis; missing a declared
+// capability; divergent at a finalized block during shadow; becomes divergent
+// during canary; lagging. Principals: operator O (registers), approver P,
+// analyst N (no rights), auditor U. Each step must produce an audit entry with
+// actor, reason, before and after, in one batch with the registry change.
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3";
+import { D1 } from "./d1.mjs";
+import { eip191Digest } from "../worker/lib/auth.js";
+import { loadRegistry, candidates, versionAt } from "../worker/lib/provider-registry.js";
+import { verifyAuditChain } from "../worker/lib/audit.js";
+import { issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
+import {
+  register, startVerification, recordVerification, runShadow, approveCanary, increase, rollBack, quarantine, guard, retire,
+  workflowState, history, endpointSummary, applyNodeOperation, TRANSITIONS, EnrollmentError,
+} from "../worker/lib/chain/enrollment.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+async function code(fn) { try { await fn(); return null; } catch (e) { return e.code && !String(e.code).startsWith("ERR_") ? e.code : e.message; } }
+
+const G = "0x" + "11".repeat(32), BAD_G = "0x" + "99".repeat(32), NET = "eip155:999999001";
+const env = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles" };
+const db = env.HEALTH_DB;
+const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
+await run(`INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fixture-evm','evm',?,?,'FIX',0,0)`, NET, G);
+for (const p of ["fx-ref", "fx-healthy", "fx-badgenesis", "fx-nologs", "fx-shadowdiv", "fx-canarydiv", "fx-lag", "fx-race"]) {
+  await run(`INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES (?, ?, 'https_rpc', 'designated_owner', 0, 0)`, p, p);
+}
+await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+           VALUES ('REF', 'fx-ref', 'fixture-evm', 1, 'serving', 10000, ?, ?, 'pass', 0, 0)`, NET, G);
+await run(`INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state) VALUES ('REF', 'state_at_block', 'verified')`);
+
+// ---- simulated endpoints ------------------------------------------------------------
+const balance = (address, block) => String((BigInt("0x" + address.slice(2, 10)) + BigInt(block)) % 1000003n);
+const hashOf = (n) => "0x" + n.toString(16).padStart(64, "0");
+function sim({ genesis = G, network = NET, head = 1000, finalized = 990, divergeFrom = null, logs = true, fail = null } = {}) {
+  const ok = (value, block, finality = "at_block") => ({ ok: true, value, block, finality });
+  const s = {
+    divergeFrom,
+    async identifyNetwork() { return ok({ networkId: network, genesisHash: genesis }); },
+    async getHead({ tag }) { const n = tag === "finalized" ? s.finalized : s.head; return ok({ number: n, hash: hashOf(n) }, { number: n, hash: hashOf(n) }, tag); },
+    async getBalanceAt({ address, block }) {
+      if (fail) return { ok: false, error: { code: fail } };
+      const v = s.divergeFrom != null && block >= s.divergeFrom ? String(BigInt(balance(address, block)) + 1n) : balance(address, block);
+      return ok(v, { number: block, hash: hashOf(block) });
+    },
+    head, finalized,
+  };
+  if (logs) s.getLogs = async () => ok([]);
+  return s;
+}
+const reference = sim();
+const samples = (k = 25) => Array.from({ length: k }, (_, i) => ({ block: 900 + i, address: "0x" + (i + 1).toString(16).padStart(40, "a") }));
+
+// ---- principals ---------------------------------------------------------------------
+const keyFor = (n) => new Uint8Array(32).fill(n);
+const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyFor(n), false).slice(1))).toString("hex").slice(-40);
+const sign = (msg, n) => { const s = secp256k1.sign(eip191Digest(msg), keyFor(n)); return "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16).padStart(2, "0"); };
+const A = (role) => ({ role_id: role, status: "active", expires_at: null, scope_json: null });
+const who = (n, id, ...roles) => ({ n, user: { id, primary_wallet: addrFor(n) }, principal: { id, is_admin: 0, assignments: roles.map(A) }, mode: "roles" });
+const O = who(0xe1, "u_operator", "infra_operator");
+const P = who(0xe2, "u_approver", "infra_operator");
+const N = who(0xe3, "u_analyst", "analyst");
+const U = who(0xe4, "u_auditor", "auditor");
+async function stepUp(p, action, endpointId, payload) {
+  const c = await issueChallenge(env, { principal: p.user, action, resource: { endpoint_id: endpointId }, payload });
+  return (await verifyChallenge(env, { principal: p.user, challengeId: c.challengeId, signature: sign(c.statement, p.n) })).grantId;
+}
+const spec = (id, prov, caps = [{ capability: "state_at_block" }, { capability: "latest_block" }, { capability: "finalized_block" }]) =>
+  ({ id, providerId: prov, chainId: "fixture-evm", capabilities: caps, locatorRef: "bind:fixture_" + id.toLowerCase() });
+const state = async (id) => workflowState(await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(id).first());
+const bps = async (id) => (await db.prepare("SELECT traffic_bps FROM provider_endpoints WHERE id = ?").bind(id).first()).traffic_bps;
+const audits = async (id) => (await db.prepare("SELECT * FROM admin_audit_log WHERE action = 'node.transition' AND target_id = ? ORDER BY chain_seq").bind(id).all()).results;
+const routableFor = async (id, cap = "state_at_block") => (candidates(await loadRegistry(db), "fixture-evm", [cap], {}, {})).some((e) => e.id === id);
+
+// ---- healthy endpoint: the full path --------------------------------------------------
+const H = "HEALTHY";
+let r = await register(env, O, spec(H, "fx-healthy"), { reason: "new owner-operated node" });
+check("register: state registered, nothing routed", r.state === "registered" && (await bps(H)) === 0 && !(await routableFor(H)));
+check("register: capabilities declared only", (await db.prepare("SELECT COUNT(*) n FROM provider_endpoint_capabilities WHERE endpoint_id = ? AND state = 'declared'").bind(H).first()).n === 3);
+check("register twice for the same provider+chain refused", (await code(() => register(env, O, spec("H2", "fx-healthy"), { reason: "dup" }))) === "already_registered");
+check("invalid transition registered → canary refused", (await code(() => approveCanary(env, P, H, { reason: "skip ahead" }))) === "invalid_transition");
+check("register without a reason refused", (await code(() => register(env, O, spec("H3", "fx-race"), {}))) === "reason_required");
+
+r = await startVerification(env, O, H, { reason: "begin checks" });
+check("start verification → verifying", r.state === "verifying");
+r = await recordVerification(env, O, H, sim(), { reason: "probe run" });
+check("verification passes → shadow, traffic 0", r.passed && r.state === "shadow" && (await bps(H)) === 0, r.results);
+check("verification recorded identity and head", (await db.prepare("SELECT * FROM endpoint_verifications WHERE id = ?").bind(r.verificationId).first()).observed_genesis === G);
+check("declared capabilities verified", (await db.prepare("SELECT COUNT(*) n FROM provider_endpoint_capabilities WHERE endpoint_id = ? AND state = 'verified'").bind(H).first()).n === 3);
+check("shadow endpoint is not routable", !(await routableFor(H)));
+
+const rep = await runShadow(env, O, H, { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
+check("shadow report passes on 25 matching finalized samples", rep.passed && rep.samples === 25 && rep.mismatches === 0, rep);
+check("shadow results are never served (still traffic 0)", (await bps(H)) === 0);
+
+check("registrant cannot approve their own endpoint", (await code(() => approveCanary(env, O, H, { reason: "self" }))) === "approver_is_registrant");
+check("analyst cannot approve", (await code(() => approveCanary(env, N, H, { reason: "x" }))) === "forbidden");
+r = await approveCanary(env, P, H, { reason: "shadow report clean" });
+check("approver grants canary at the first rung (100 bps)", r.state === "canary" && (await bps(H)) === 100);
+check("canary endpoint is routable for its verified capability", await routableFor(H));
+r = await increase(env, P, H, { reason: "canary healthy" });
+check("increase 1 → serving 1000 bps", r.state === "serving" && (await bps(H)) === 1000);
+r = await increase(env, P, H, { reason: "still healthy" });
+check("increase 2 → serving 5000 bps", (await bps(H)) === 5000);
+r = await rollBack(env, O, H, { reason: "latency regression" });
+check("roll back → previous rung (1000)", r.state === "serving" && (await bps(H)) === 1000);
+r = await quarantine(env, O, H, { reason: "operator investigation" });
+check("quarantine → no traffic, not routable", r.state === "quarantined" && (await bps(H)) === 0 && !(await routableFor(H)));
+check("quarantined cannot be increased", (await code(() => increase(env, P, H, { reason: "x" }))) === "invalid_transition");
+r = await startVerification(env, O, H, { reason: "re-verify after fix" });
+check("quarantined may return to verifying", r.state === "verifying");
+r = await retire(env, O, H, { reason: "decommissioned" });
+const retired = await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(H).first();
+check("retire → retired, locator reference cleared, history kept", r.state === "retired" && retired.locator_ref === null && (await history(db, H)).length === 10, (await history(db, H)).length);
+check("retired is final", (await code(() => startVerification(env, O, H, { reason: "x" }))) === "invalid_transition");
+
+const hist = await history(db, H);
+const aud = await audits(H);
+check("every step has an audit entry with actor, reason, before and after", aud.length === hist.length &&
+  aud.every((a) => a.actor_id && a.reason && a.after_json && (a.before_json || JSON.parse(a.after_json).kind === "register")), { aud: aud.length, hist: hist.length });
+check("transition kinds in order", hist.map((h) => h.kind).join() ===
+  "register,start_verification,verification_passed,approve_canary,increase,increase,roll_back,quarantine,start_verification,retire" ||
+  hist.map((h) => h.kind).join() === "register,start_verification,verification_passed,approve_canary,increase,increase,roll_back,quarantine,start_verification,retire", hist.map((h) => h.kind));
+check("approver recorded separately from registrant", hist.find((h) => h.kind === "approve_canary").actor_id === P.user.id && hist[0].actor_id === O.user.id);
+check("canary approval links the shadow report", hist.find((h) => h.kind === "approve_canary").evidence_ref === "shadow:" + rep.id);
+check("verification step links its evidence", /^verification:/.test(hist.find((h) => h.kind === "verification_passed").evidence_ref || ""));
+check("each transition is a registry version with attribution", (await db.prepare("SELECT COUNT(*) n FROM provider_registry_versions WHERE entity_type='endpoint' AND entity_id = ?").bind(H).first()).n === hist.length);
+const atCanary = await versionAt(db, "endpoint", H, hist.find((h) => h.kind === "approve_canary").created_at);
+check("configuration in force at the canary approval is recoverable", JSON.parse(atCanary.snapshot_json).traffic_bps === 100, atCanary);
+check("transition history is append-only", /enrollment_history_append_only/.test(await code(() => run("UPDATE endpoint_transitions SET reason = 'x' WHERE endpoint_id = ?", H)) || ""));
+check("history line count matches", hist.length === 10, hist.length);
+
+// ---- fixtures from the issue -------------------------------------------------------------
+await register(env, O, spec("BADG", "fx-badgenesis"), { reason: "fixture" });
+await startVerification(env, O, "BADG", { reason: "fixture" });
+r = await recordVerification(env, O, "BADG", sim({ genesis: BAD_G }), { reason: "probe" });
+check("wrong genesis → verification_failed, capabilities failed, operator event", !r.passed && r.state === "verification_failed" &&
+  r.results.identity.problems.includes("wrong_genesis") &&
+  (await db.prepare("SELECT COUNT(*) n FROM provider_endpoint_capabilities WHERE endpoint_id='BADG' AND state='verified'").first()).n === 0 &&
+  (await db.prepare("SELECT COUNT(*) n FROM endpoint_events WHERE endpoint_id='BADG' AND kind='verification_failed'").first()).n === 1, r.results.identity);
+check("verification_failed cannot reach canary", (await code(() => approveCanary(env, P, "BADG", { reason: "x" }))) === "invalid_transition");
+check("database refuses traffic to the wrong-genesis endpoint even if the workflow is bypassed",
+  /endpoint_identity_unverified|not_routable/.test(await code(() => run("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=100 WHERE id='BADG'")) || ""));
+r = await startVerification(env, O, "BADG", { reason: "retry with fixed node" });
+check("verification_failed may retry", r.state === "verifying");
+
+await register(env, O, spec("NOLOGS", "fx-nologs", [{ capability: "state_at_block" }, { capability: "logs", max_log_range: 100 }]), { reason: "fixture" });
+await startVerification(env, O, "NOLOGS", { reason: "fixture" });
+r = await recordVerification(env, O, "NOLOGS", sim({ logs: false }), { reason: "probe" });
+const capRows = Object.fromEntries((await db.prepare("SELECT capability, state FROM provider_endpoint_capabilities WHERE endpoint_id='NOLOGS'").all()).results.map((x) => [x.capability, x.state]));
+check("missing declared capability: logs failed_verification, state verified, endpoint to shadow", r.passed && capRows.logs === "failed_verification" && capRows.state_at_block === "verified", capRows);
+await runShadow(env, O, "NOLOGS", { candidate: sim({ logs: false }), reference, referenceEndpointId: "REF", samples: samples() });
+await approveCanary(env, P, "NOLOGS", { reason: "fixture" });
+check("…never routable for the capability it failed", (await routableFor("NOLOGS", "state_at_block")) && !(await routableFor("NOLOGS", "logs")));
+
+await register(env, O, spec("SDIV", "fx-shadowdiv"), { reason: "fixture" });
+await startVerification(env, O, "SDIV", { reason: "fixture" });
+await recordVerification(env, O, "SDIV", sim(), { reason: "probe" });
+const sdiv = await runShadow(env, O, "SDIV", { candidate: sim({ divergeFrom: 910 }), reference, referenceEndpointId: "REF", samples: samples() });
+check("divergence at a finalized block during shadow → report fails", !sdiv.passed && sdiv.mismatches > 0 && sdiv.reasons.includes("finalized_mismatch"), sdiv);
+check("…canary refused on a failed report", (await code(() => approveCanary(env, P, "SDIV", { reason: "x" }))) === "shadow_report_failed");
+check("…shadow endpoint stays in shadow (no guard needed, never served)", (await state("SDIV")) === "shadow");
+
+await register(env, O, spec("CDIV", "fx-canarydiv"), { reason: "fixture" });
+await startVerification(env, O, "CDIV", { reason: "fixture" });
+await recordVerification(env, O, "CDIV", sim(), { reason: "probe" });
+await runShadow(env, O, "CDIV", { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
+await approveCanary(env, P, "CDIV", { reason: "clean shadow" });
+const cdiv = await runShadow(env, O, "CDIV", { candidate: sim({ divergeFrom: 905 }), reference, referenceEndpointId: "REF", samples: samples() });
+const cdivHist = await history(db, "CDIV");
+check("becomes divergent during canary → automatic quarantine, no human action", cdiv.guard && (await state("CDIV")) === "quarantined" && (await bps("CDIV")) === 0 &&
+  cdivHist.at(-1).kind === "guard_quarantine" && cdivHist.at(-1).actor_id === "system:guard", cdivHist.at(-1));
+check("…operator event left for the guard action", (await db.prepare("SELECT signal FROM endpoint_events WHERE endpoint_id='CDIV' AND kind='guard_quarantine'").first()).signal === "finalized_divergence");
+check("…guard transition is audited and links the shadow evidence", (await audits("CDIV")).at(-1).actor_id === "system:guard" && /^shadow:/.test(cdivHist.at(-1).evidence_ref));
+
+await register(env, O, spec("LAG", "fx-lag"), { reason: "fixture" });
+await startVerification(env, O, "LAG", { reason: "fixture" });
+await recordVerification(env, O, "LAG", sim(), { reason: "probe" });
+const lag = await runShadow(env, O, "LAG", { candidate: sim({ head: 950, finalized: 940 }), reference, referenceEndpointId: "REF", samples: samples() });
+check("lagging endpoint fails shadow on lag", !lag.passed && lag.reasons.includes("lag") && lag.lag === 50, lag);
+const few = await runShadow(env, O, "LAG", { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples(5) });
+check("too few samples fails shadow", !few.passed && few.reasons.includes("too_few_samples"));
+const ok2 = await runShadow(env, O, "LAG", { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
+check("a passing report older than the allowed age does not authorize canary",
+  ok2.passed && (await code(() => approveCanary(env, P, "LAG", { reason: "x", now: Date.now() + 2 * 86400000 }))) === "shadow_report_stale");
+
+// ---- guard signals on a live endpoint ------------------------------------------------------
+r = await guard(env, "NOLOGS", "wrong_network", { health: "fixture-1" });
+check("wrong-network signal quarantines a live endpoint", r.state === "quarantined" && (await bps("NOLOGS")) === 0);
+r = await guard(env, "NOLOGS", "unhealthy", {});
+check("guard is idempotent on a quarantined endpoint", r.unchanged === true);
+check("unknown guard signal refused", (await code(() => guard(env, "NOLOGS", "bored", {}))) === "unknown_signal");
+
+// ---- permissions, ladder top, concurrency --------------------------------------------------
+check("auditor cannot register", (await code(() => register(env, U, spec("UX", "fx-race"), { reason: "x" }))) === "forbidden");
+check("analyst cannot quarantine", (await code(() => quarantine(env, N, "SDIV", { reason: "x" }))) === "forbidden");
+check("unknown operation refused", (await code(() => applyNodeOperation(env, O, "SDIV", "teleport", {}))) === "unknown_operation");
+
+await register(env, O, spec("RACE", "fx-race"), { reason: "fixture" });
+await startVerification(env, O, "RACE", { reason: "fixture" });
+await recordVerification(env, O, "RACE", sim(), { reason: "probe" });
+await runShadow(env, O, "RACE", { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
+await approveCanary(env, P, "RACE", { reason: "fixture" });
+const raceAuditBefore = (await audits("RACE")).length;
+const both = await Promise.allSettled([increase(env, P, "RACE", { reason: "a" }), increase(env, P, "RACE", { reason: "b" })]);
+check("two concurrent increases: exactly one applies, the other is a version conflict",
+  both.filter((x) => x.status === "fulfilled").length === 1 && both.find((x) => x.status === "rejected").reason.code === "version_conflict" && (await bps("RACE")) === 1000,
+  both.map((x) => x.reason && x.reason.code));
+check("…and the losing attempt left no transition or audit row", (await audits("RACE")).length === raceAuditBefore + 1 && (await history(db, "RACE")).length === raceAuditBefore + 1);
+await increase(env, P, "RACE", { reason: "x" }); await increase(env, P, "RACE", { reason: "x" });
+check("top of the ladder refused", (await bps("RACE")) === 10000 && (await code(() => increase(env, P, "RACE", { reason: "x" }))) === "at_top_of_ladder");
+r = await rollBack(env, O, "RACE", { toZero: true, reason: "emergency" });
+check("roll back to zero → shadow", r.state === "shadow" && (await bps("RACE")) === 0);
+
+// Registry writes outside the workflow get the same protection (#204).
+{
+  const { updateEndpoint } = await import("../worker/lib/provider-registry.js");
+  const cur = await db.prepare("SELECT version FROM provider_endpoints WHERE id = 'SDIV'").first();
+  const t = Date.now();
+  const two = await Promise.allSettled([
+    updateEndpoint(db, { id: "SDIV", baseVersion: cur.version, patch: { priority: 7 }, actor: { id: "op" }, reason: "a", now: t }),
+    updateEndpoint(db, { id: "SDIV", baseVersion: cur.version, patch: { priority: 8 }, actor: { id: "op" }, reason: "b", now: t }),
+  ]);
+  const open = (await db.prepare("SELECT COUNT(*) n FROM provider_registry_versions WHERE entity_type='endpoint' AND entity_id='SDIV' AND valid_to IS NULL").first()).n;
+  check("registry: two same-millisecond updates → one applies, one version_conflict, one open history row",
+    two.filter((x) => x.status === "fulfilled").length === 1 && two.find((x) => x.status === "rejected").reason.code === "version_conflict" && open === 1,
+    [two.map((x) => x.reason && x.reason.code), open]);
+}
+
+// ---- step-up on approvals (rule 2) ------------------------------------------------------
+env.STEP_UP_ENFORCE = "routing";
+check("with routing step-up enforced, canary approval needs a grant", (await code(() => approveCanary(env, P, "RACE", { reason: "x" }))) === "step_up_required");
+const lastRep = await db.prepare("SELECT id FROM endpoint_shadow_reports WHERE endpoint_id = 'RACE' ORDER BY created_at DESC, rowid DESC LIMIT 1").first();
+const g1 = await stepUp(P, "traffic.allocate", "RACE", { kind: "approve_canary", to_bps: 100, report: lastRep.id });
+r = await approveCanary(env, P, "RACE", { reason: "with step-up", stepUpGrant: g1 });
+check("…and succeeds with a grant bound to this approval", r.state === "canary");
+check("the grant is recorded in the audit row", JSON.parse((await audits("RACE")).at(-1).step_up_json).method_class === "wallet_signature");
+check("a grant for a different allocation is refused", (await code(async () => increase(env, P, "RACE", { reason: "x", stepUpGrant: await stepUp(P, "traffic.allocate", "RACE", { kind: "increase", from_bps: 100, to_bps: 5000 }) }))) === "step_up_required");
+r = await rollBack(env, O, "RACE", { reason: "narrowing needs no step-up" });
+check("roll back (narrowing) needs no step-up", r.state === "shadow");
+r = await quarantine(env, O, "RACE", { reason: "narrowing" });
+check("quarantine (narrowing) needs no step-up", r.state === "quarantined");
+delete env.STEP_UP_ENFORCE;
+
+// ---- summary for the console, policy table, audit chain ------------------------------------
+const sum = await endpointSummary(db, "CDIV");
+check("summary shows state, allocation, last verified block and hash", sum.state === "quarantined" && sum.traffic_bps === 0 && sum.last_verified_block && sum.last_verified_block.hash === hashOf(1000), sum);
+check("every transition kind names a permission or is the guard", Object.entries(TRANSITIONS).every(([k, t]) => t.permission || k === "guard_quarantine"));
+const rows = (await db.prepare("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq").all()).results;
+check("audit chain verifies across the whole workflow", verifyAuditChain(rows).ok, verifyAuditChain(rows).problems);
+
+const failed = results.filter((x) => !x.ok);
+console.log(`\nendpoint-enrollment: ${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

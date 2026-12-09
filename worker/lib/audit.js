@@ -53,6 +53,7 @@ export const ACTIONS = Object.freeze({
   // provider_registry_versions and also audited here once routes exist.
   "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
   "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
+  "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
 });
 
@@ -178,6 +179,7 @@ const GUARDS = [
   { re: /step_up_grant_invalid/, code: "step_up_required", status: 403 },
   { re: /\blast_owner\b/, code: "last_owner", status: 409, recordRefusal: true },
   { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
+  { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0032) saw a lost CAS
 ];
 
 async function recordRefusal(env, row, code) {

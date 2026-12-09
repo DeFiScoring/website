@@ -154,6 +154,9 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     // Owner lifecycle (#243): nominee-only ceremony and principal-wide revoke,
     // each authorized inside lib with a fixed rule.
     handleAdminOwnerBootstrap: "bootstrapOwner", handleAdminRoleRevokeAll: "revokeAllRoles",
+    // Source enrollment (#214): each operation authorizes inside
+    // lib/chain/enrollment.js with the permission of its transition.
+    handleAdminNodeRegister: "register", handleAdminNodeTransition: "applyNodeOperation",
   };
   const missing = [];
   let handlers = 0;

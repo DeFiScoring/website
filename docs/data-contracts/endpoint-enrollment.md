@@ -1,0 +1,69 @@
+# Endpoint enrollment (#214)
+
+Code: `worker/lib/chain/enrollment.js`, `worker/handlers/admin/nodes.js` (not yet routed).
+Schema: `migrations/0032_endpoint_enrollment.sql`. Tests: `test/endpoint-enrollment.mjs`.
+Builds on the registry (#204), durable audit (#236), roles (#239) and step-up (#242).
+
+A provider-chain endpoint earns traffic through recorded steps. Changing configuration is never enough.
+`provider_endpoints.enrollment_state` is still what routing reads. The tables in this migration hold the history and
+the evidence behind each step.
+
+## States and transitions
+
+| Kind | From | To | Permission | Step-up |
+| --- | --- | --- | --- | --- |
+| `register` | none | registered | `registry.endpoint.update` | if enforced |
+| `start_verification` | registered, verification_failed, quarantined | verifying | `registry.endpoint.update` | if enforced |
+| `verification_passed` / `_failed` | verifying | shadow / verification_failed | `registry.endpoint.update` | if enforced |
+| `approve_canary` | shadow | canary (first rung) | `traffic.allocate` | **yes** (routing class) |
+| `increase` | canary, serving | serving (next rung) | `traffic.allocate` | **yes** |
+| `roll_back` | canary, serving | previous rung, or shadow at 0 | `endpoint.quarantine` | never (narrowing) |
+| `quarantine` | verifying, shadow, canary, serving | quarantined | `endpoint.quarantine` | never |
+| `guard_quarantine` | shadow, canary, serving | quarantined | automatic (`system:guard`) | — |
+| `retire` | any except retired | retired (locator reference cleared) | `registry.endpoint.update` | if enforced |
+
+`verification_failed` is stored as registry state `verifying` with `last_verification = 'fail'`. Any transition not
+in the table is refused with `invalid_transition`. For example, registered → canary is refused.
+
+## Rules
+
+1. **One batch per transition.** It writes the registry change (a new attributed version), the transition row (actor,
+   kind, reason, from/to state and bps, and an evidence reference such as `verification:<id>`, `shadow:<id>` or
+   `health:<ref>`), any evidence rows, the step-up consumption, and the durable audit row (`node.transition`).
+   The registry write is a compare-and-swap on the version. If it loses, a batch guard aborts the whole batch,
+   audit row included, and the result is 409 `version_conflict`.
+2. **Approvals that add traffic** need a passing shadow report younger than `max_report_age_ms`, an approver who is
+   not the registrant, `traffic.allocate`, and step-up whenever the routing class is enforced.
+3. **Verification** checks identity against the chain's expected network id and genesis hash, then probes each
+   declared capability through the adapter: latest/finalized head, `state_at_block` balance at the finalized block,
+   `archive` at the declared earliest block, and a small `logs` range. Indexer capabilities have no read-only probe
+   yet and are never marked verified. A pass needs correct identity and at least one verified capability. Every
+   capability's verdict is recorded, and a failed capability never becomes routable.
+4. **Shadow** sends the same read-only requests to the candidate and the reference at finalized blocks, comparing
+   block hash and balance. Nothing the candidate returns is served. The report is checked against stored criteria:
+   minimum samples, zero finalized mismatches, maximum error ratio and maximum head lag. The seeded values are
+   provisional (`provisional = 1`); the real numbers come after baseline measurement under #209.
+5. **The automatic guard** quarantines a shadow, canary or serving endpoint on `finalized_divergence`,
+   `wrong_network` or `unhealthy`, with no human action. It writes an `endpoint_events` row for operators. A
+   divergence found by a shadow run on a live endpoint triggers it directly.
+6. **The allocation ladder** is stored configuration (`[100, 1000, 5000, 10000]` bps by default). The first rung is
+   canary.
+7. **History is append-only.** That covers transitions, verifications and shadow reports. `versionAt` recovers the
+   endpoint configuration in force at any transition.
+
+## Registry fix included
+
+`endpointUpdateStatements`, now shared by `updateEndpoint`, puts a `batch_guards` statement straight after the version
+UPDATE, keyed on `changes()`. Before this fix, two updates of the same endpoint in the same millisecond could both
+pass the `(version, updated_at)` condition: the loser closed the winner's open history row, leaving none open. The
+test reproduces that case.
+
+## Not in this slice
+
+- **Routes and the admin UI** (state, allocation, last verified block and hash, health fields; desktop and 390 px
+  keyboard-only). Routes are deferred through #200; the UI belongs to #244. `endpointSummary` returns what the UI needs.
+- **Server-side adapters** for verification and shadow runs against a real endpoint (#212 HTTPS, #213 connector).
+  Until then these are library calls driven by simulator adapters (#206).
+- **Health-driven guard input** (#209) and the per-request-key deterministic split, which belongs to the routing
+  revisions in #258. `traffic_bps` here is the endpoint's ceiling, and #258 allocates within it.
+- **Credential revocation by reference** on retire (#210). This slice only clears the locator reference.

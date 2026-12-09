@@ -42,6 +42,7 @@ const SUITES = [
   ["admin-audit", "admin audit: atomic with the change, reason on critical actions, redaction, hash chain, append-only"],
   ["step-up", "step-up for sensitive admin actions: single-use grants bound to principal, action and payload digest; fail closed"],
   ["owner-lifecycle", "owner lifecycle: bootstrap once per environment, last-owner guard on every reducing path, revocation ends access"],
+  ["endpoint-enrollment", "source enrollment: register → verify → shadow → canary → ladder, roll back, guard quarantine, retire; audited"],
   ["roles", "control-plane roles: matrix as data, deny by default, scope, expiry, SoD, audited grants, cut-over modes"],
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
