@@ -43,6 +43,7 @@ const SUITES = [
   ["step-up", "step-up for sensitive admin actions: single-use grants bound to principal, action and payload digest; fail closed"],
   ["owner-lifecycle", "owner lifecycle: bootstrap once per environment, last-owner guard on every reducing path, revocation ends access"],
   ["endpoint-enrollment", "source enrollment: register → verify → shadow → canary → ladder, roll back, guard quarantine, retire; audited"],
+  ["chain-credentials", "chain-source credential references: write-only, rotation without failures, per-endpoint revocation, egress and relay limits"],
   ["roles", "control-plane roles: matrix as data, deny by default, scope, expiry, SoD, audited grants, cut-over modes"],
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
