@@ -160,7 +160,8 @@ check("gate events and artifacts are append-only", evUpd && artDel);
 const tpl = read("docs/models/cards/_template.md");
 const tplHeadings = [...tpl.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
 check("card template headings are exactly CARD_HEADINGS, in order", JSON.stringify(tplHeadings) === JSON.stringify([...CARD_HEADINGS]), tplHeadings);
-const tplBody = tpl.replace(/<!--[\s\S]*?-->/, "").toLowerCase();
+// Text outside every HTML comment (author notes); split rather than strip, so no comment fragment can survive.
+const tplBody = tpl.split(/<!--|-->/).filter((_, i) => i % 2 === 0).join("").toLowerCase();
 check("card template invites no guarantee (no banned word outside the author note)", BANNED_CARD_WORDS.every((w) => !tplBody.includes(w)),
   BANNED_CARD_WORDS.filter((w) => tplBody.includes(w)));
 for (const w of ["guaranteed", "certified", "compliant"]) {
