@@ -56,6 +56,9 @@ import { handleProtocols }       from "./handlers/protocols.js";
 
 // T6 / T6.5 — auth, billing, alerts. See worker/lib/{auth,tiers,stripe,email,
 // telegram,alerts}.js for the implementation. Routed below in dispatch().
+import { emailConfigured, handleEmailStart, handleEmailVerify } from "./handlers/auth-email.js";
+import { googleConfigured, handleGoogleStart, handleGoogleCallback } from "./handlers/auth-google.js";
+import { authOrigins, handleIdentities } from "./handlers/account-session.js";
 import {
   handleAuthNonce, handleAuthVerify, handleAuthLogout, handleAuthMe,
 } from "./handlers/auth-siwe.js";
@@ -2436,6 +2439,7 @@ export default {
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
   //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
+  //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -2491,6 +2495,18 @@ export default {
 // recompute that double hash here to find the rows the requesting address
 // contributed.
 async function handleAccountExport(request, env, url) {
+  if (!url.searchParams.has("address")) {
+    const auth = await requireSession(request, env);
+    if (auth instanceof Response) return auth;
+    const [identityRows, wallets] = await Promise.all([
+      env.HEALTH_DB.prepare("SELECT provider, subject FROM account_identities WHERE user_id = ? ORDER BY provider").bind(auth.user.id).all(),
+      env.HEALTH_DB.prepare("SELECT wallet_address, label, is_primary FROM wallet_connections WHERE user_id = ? ORDER BY wallet_address").bind(auth.user.id).all(),
+    ]);
+    return Response.json({
+      success: true, profile: auth.user, sign_in_identities: identityRows.results, linked_wallets: wallets.results,
+    }, { headers: { "cache-control": "no-store", "content-disposition": 'attachment; filename="defiscoring-account.json"' } });
+  }
+
   const addr = (url.searchParams.get("address") || "").toLowerCase();
   if (!/^0x[a-f0-9]{40}$/.test(addr)) {
     return json({ success: false, error: "address query param required (0x… 40 hex)" }, 400);
@@ -2591,6 +2607,7 @@ async function handleAccountDelete(request, env) {
   await run("alert_channels",   "DELETE FROM alert_channels WHERE user_id = ?",   [userId]);
   await run("tier_quotas",      "DELETE FROM tier_quotas WHERE user_id = ?",      [userId]);
   await run("subscriptions",    "DELETE FROM subscriptions WHERE user_id = ?",    [userId]);
+  await run("account_identities", "DELETE FROM account_identities WHERE user_id = ?", [userId]);
   await run("sessions",         "DELETE FROM sessions WHERE user_id = ?",         [userId]);
   await run("wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?", [userId]);
 
@@ -2708,6 +2725,16 @@ async function runRetentionPrune(env) {
   } catch (e) {
     summary.ok = false;
     summary.sessions_error = e && e.message ? e.message : String(e);
+  }
+  // Authentication codes, OAuth challenges and their rate-limit buckets are ephemeral.
+  for (const table of ["auth_email_challenges", "auth_email_throttles", "auth_google_states"]) {
+    try {
+      const result = await env.HEALTH_DB.prepare("DELETE FROM " + table + " WHERE expires_at <= ?").bind(nowMs).run();
+      summary.deleted[table] = result.meta.changes;
+    } catch {
+      summary.ok = false;
+      summary[table + "_error"] = "auth_retention_failed";
+    }
   }
   // Stripe webhook ledger (migration 0014). A 'done' row only has to outlive
   // Stripe's retry window (~3 days) to dedupe replays; 90 days matches the TTL
@@ -3101,6 +3128,21 @@ async function dispatch(request, env, peekedAddr) {
     //   POST /api/auth/logout  — destroy session + clear cookie
     //   GET  /api/auth/me      — current session's user + subscription tier
     // -----------------------------------------------------------------------
+    if (url.pathname === "/api/auth/methods" && request.method === "GET") {
+      const origins = authOrigins(env);
+      const reachable = origins?.api === url.origin && (!request.headers.get("origin") || request.headers.get("origin") === origins.app);
+      return Response.json({ wallet: true, email: reachable && emailConfigured(env), google: reachable && googleConfigured(env) }, {
+        headers: { "cache-control": "no-store" },
+      });
+    }
+    if (url.pathname === "/api/auth/email/start" && request.method === "POST") return handleEmailStart(request, env);
+    if (url.pathname === "/api/auth/email/verify" && request.method === "POST") return handleEmailVerify(request, env);
+    if (url.pathname === "/api/auth/google/start" && request.method === "GET") {
+      const throttled = await rateLimit(request, env, "/api/auth/google/start", 20, 600);
+      return throttled || handleGoogleStart(request, env);
+    }
+    if (url.pathname === "/api/auth/identities" && request.method === "GET") return handleIdentities(request, env);
+    if (url.pathname === "/api/auth/google/callback" && request.method === "GET") return handleGoogleCallback(request, env);
     if (url.pathname === "/api/auth/nonce"  && request.method === "GET")  return handleAuthNonce(request, env);
     if (url.pathname === "/api/auth/verify" && request.method === "POST") return handleAuthVerify(request, env);
     if (url.pathname === "/api/auth/logout" && request.method === "POST") return handleAuthLogout(request, env);
