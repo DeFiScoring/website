@@ -1,0 +1,78 @@
+name: Attest production release
+
+# Which commit is production serving? Checked on a schedule and on demand,
+# independent of any deploy run (#133), so a publish from outside this
+# repository's deploy workflow — e.g. the Cloudflare Git integration — is
+# noticed within one interval instead of never.
+#
+# Reads GET /health and GET /release.json (public) and asks GitHub how the
+# reported commits relate to main. States: match, behind,
+# ahead/unknown-commit, unknown-release, mixed, unreachable
+# (scripts/attest.mjs). Red for anything but match; unreachable is a warning,
+# not a mismatch. Uses no deploy credential and cannot change production.
+#
+# Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
+# the finding, not a fault in this workflow.
+
+on:
+  schedule:
+    - cron: '23 * * * *'   # hourly, off the top of the hour
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/attest.mjs
+      - test/attest.mjs
+      - .github/workflows/attest.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attest-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # On PRs that change the attestation itself: the fixtures, no network.
+  fixtures:
+    if: github.event_name == 'pull_request'
+    name: Attestation fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: node test/attest.mjs
+
+  attest:
+    if: github.event_name != 'pull_request'
+    name: Production release vs main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Always compare with main's head, whatever ref a manual run was on.
+      - name: main's head
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Attest https://defiscoring.com
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
+          --main "${{ steps.main.outputs.sha }}" --json attestation.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: attestation
+          path: attestation.json
+          if-no-files-found: ignore
+          retention-days: 90
