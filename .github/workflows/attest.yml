@@ -11,6 +11,11 @@ name: Attest production release
 # (scripts/attest.mjs). Red for anything but match; unreachable is a warning,
 # not a mismatch. Uses no deploy credential and cannot change production.
 #
+# The release ledger (scripts/release-ledger.mjs) is rebuilt each run from
+# the deploy runs' `release-record` artifacts (#132): rollback target, latest
+# Actions release, and whether production's commit came from this workflow
+# at all ("unidentified" otherwise).
+#
 # Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
 # the finding, not a fault in this workflow.
 
@@ -22,6 +27,8 @@ on:
     paths:
       - scripts/attest.mjs
       - test/attest.mjs
+      - scripts/release-ledger.mjs
+      - test/release-ledger.mjs
       - .github/workflows/attest.yml
 
 permissions:
@@ -46,12 +53,16 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: node test/attest.mjs
+      - run: node test/release-ledger.mjs
 
   attest:
     if: github.event_name != 'pull_request'
     name: Production release vs main
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # list deploy runs and download their release-record artifacts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,10 +80,25 @@ jobs:
         run: >
           node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
           --main "${{ steps.main.outputs.sha }}" --json attestation.json
+      # The ledger: release-record artifacts (#132) of recent deploy runs on
+      # main. Which Actions run published what production serves, the
+      # rollback target, or "unidentified" for any other publisher.
+      - name: Release ledger
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p records
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&per_page=50" --jq '.workflow_runs[].id'); do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n release-record -D "records/$id" 2>/dev/null || true
+          done
+          node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: attestation
-          path: attestation.json
+          path: |
+            attestation.json
+            ledger.json
           if-no-files-found: ignore
           retention-days: 90
