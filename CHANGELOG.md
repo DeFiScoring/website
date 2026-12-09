@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased — RWA copy states the actual provenance (#129)
+
+- **Asset score.** The asset-score subtitle, provenance banner and dashboard
+  tile no longer call it "FICO for tokenized real-world assets" or attribute
+  scores to "issuer reputation" and "redemption pathways". Instead, factors
+  are scored only from dated research records, and TVL is a live read from
+  DeFiLlama. The banner no longer says nothing on the page is read live. The
+  page now shows the fetch time beside the live read.
+- **Export.** The export is renamed "RWA Research Export" on the page, card,
+  tile, PDF title, CSV header and filenames. It is no longer called an audit,
+  an "institutional" report, or a revenue feature. Every surface now says
+  that nothing is sent when you export, and a test fails if anything ever
+  defines the `logMarketEvent` hook.
+- **Exposure.** The banner matches #122: the sample appears only without a
+  wallet, and unpriced holdings are excluded.
+- **Manifest.** `rwa-provenance.json` gains a `provenance` list (figure,
+  kind, source) for the asset-score, exposure and export entries.
+- **Tests.** `test/rwa-provenance.mjs` (+21 checks) asserts that the three
+  surfaces name the same sources and that "live" appears only beside a named
+  live source. `test/claims.mjs` (+12 checks) bars FICO, audit, resale and
+  guarantee wording on these pages. 15 + 2 of the new checks fail on the
+  previous copy.
+
 ## Unreleased — RWA research modules: no default issuer, no generic profile (#128)
 
 - The six research modules (issuer due diligence, custody & PoR, legal &

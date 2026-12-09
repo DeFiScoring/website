@@ -648,6 +648,18 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
 }
 
+// --- RWA pages (#129): no FICO comparison, no audit or guarantee wording ----
+{
+  const rwaFiles = ["dashboard/rwa-asset-score.html", "dashboard/audit-toolkit.html", "dashboard/portfolio-rwa-exposure.html",
+    "assets/data/rwa-provenance.json"];
+  for (const f of rwaFiles) {
+    const t = read(f).replace(/This is a research export, not an audit\.|It is a research export, not an audit\./g, "");
+    check(`${f}: no FICO comparison`, !/FICO/.test(t), f);
+    check(`${f}: no audit, institutional-report or data-resale claim`, !/audit report|institutional|resale/i.test(t), f);
+    check(`${f}: no guarantee, eligibility or suitability claim`, !/guarantee|eligib|suitable for|suitability/i.test(t), f);
+  }
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
