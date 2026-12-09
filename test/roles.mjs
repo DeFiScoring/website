@@ -66,7 +66,7 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
   check("matrix: every declared action is held by at least one role",
     Object.keys(PERMISSIONS).every((a) => mentioned.has(a)), Object.keys(PERMISSIONS).filter((a) => !mentioned.has(a)));
   check("matrix: no role lists an action twice", Object.values(MATRIX).every((l) => new Set(l).size === l.length), null);
-  const migration = fs.readFileSync("migrations/0019_roles.sql", "utf8");
+  const migration = fs.readFileSync("migrations/0027_roles.sql", "utf8");
   check("matrix: the migration seeds exactly the catalogue's roles",
     roleIds.every((r) => migration.includes(`('${r}',`)) && (migration.match(/^\s+\('[a-z_]+',\s+'/gm) || []).length === roleIds.length, null);
   check("migration: seeds no assignment", !/INSERT[^;]*role_assignments/i.test(migration), null);

@@ -1,0 +1,11 @@
+
+ ⛅️ wrangler 4.172.1
+────────────────────
+[custom build] Running: exit 3
+✘ [ERROR] k [Error]: Process exited with non-zero status (3)
+
+      …
+
+
+✘ [ERROR] Running custom build `exit 3` failed. There are likely more logs from your build command above.
+
