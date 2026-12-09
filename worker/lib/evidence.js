@@ -119,6 +119,9 @@ export const BASE_REQUIRED = Object.freeze([
 
 export const OPTIONAL_FIELDS = Object.freeze([
   "effective_at", "value", "reason", "lineage", "live", "note",
+  // Ingestion identity (#197): what the observation is about and which
+  // defined series it belongs to. Optional here; the ingest contract requires them.
+  "subject_id", "dataset",
 ]);
 
 const KNOWN_FIELDS = new Set([

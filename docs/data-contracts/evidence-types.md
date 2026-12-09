@@ -33,7 +33,7 @@ Base fields. Each is mandatory on every type:
 | `raw_ref` | `sha256:<64 hex>` of the stored raw object (#196). The key is mandatory. Its value may be `null` until #196 exists. |
 | `status` | A #119 data status: `observed`, `observed_zero`, `stale`, `partial`, `unavailable`, `insufficient`, `unpriced`, `demo` or `conflicting`. Any status other than `observed` or `observed_zero` also needs `reason`. |
 
-Optional fields: `effective_at` (when the value applies, if that differs from `observed_at`), `value`, `reason`, `lineage` (`{ upstream: [source_id, …] }`), `live`, `note`.
+Optional fields: `effective_at` (when the value applies, if that differs from `observed_at`), `value`, `reason`, `lineage` (`{ upstream: [source_id, …] }`), `live`, `note`, `subject_id` (canonical id, #149) and `dataset` (the defined series, e.g. `price_usd`). The ingestion contract (#197) requires the last two.
 
 ### Validator result
 
