@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  ARCHIVE_FORMAT, OBSERVATION_FIELDS, MEMBERSHIP_FIELDS, ArchiveError,
+  ARCHIVE_FORMAT, OBSERVATION_FIELDS, STORAGE_CLASS_FOR_LICENCE, MEMBERSHIP_FIELDS, ArchiveError,
   admit, buildArchive, knownAt, observationsAsOf, valueAt, cohortAsOf,
   cohortManifest, resolveManifest, lateArrivals, exportReplay, importReplay,
 } from "../validation/lib/pit-archive.js";
@@ -146,6 +146,11 @@ check("hash-only source stores the value hash and derived features only",
 const depthJson = JSON.stringify(depth);
 check("no raw licence-restricted value appears anywhere in the stored entries",
   rawDepth.every((v) => !depthJson.includes(`:${v},`) && !depthJson.includes(`:${v}}`)));
+
+const unk = admit({ ...deliveries.find((r) => r.source === "src_fixture_depth"), source: "src_unknown_terms" },
+  { licences: { src_unknown_terms: STORAGE_CLASS_FOR_LICENCE.unknown } });
+check("an unknown or restricted #194 licence maps to hash_only by default (fail-safe)",
+  STORAGE_CLASS_FOR_LICENCE.unknown === "hash_only" && STORAGE_CLASS_FOR_LICENCE.vendor_terms_restricted === "hash_only" && unk.value === null && unk.value_hash);
 
 // --- schema: no wallet-level personal data -----------------------------------
 const personal = /wallet|address|user|email|ip_?addr|account/i;

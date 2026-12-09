@@ -29,7 +29,7 @@ export const EVENTS = Object.freeze({
   outOfOrderDay: 51,
 });
 export const SOURCES = Object.freeze({
-  src_fixture_prices: "open",
+  src_fixture_prices: "full",
   src_fixture_depth: "hash_only",
 });
 

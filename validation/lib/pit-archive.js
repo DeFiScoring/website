@@ -21,12 +21,26 @@ export const ARCHIVE_FORMAT = "pit-archive/1";
 export const STORABLE_STATUSES = Object.freeze(["observed", "observed_zero", "partial", "unavailable", "conflicting"]);
 const VALUE_BEARING = new Set(["observed", "observed_zero", "partial"]);
 
-// Licence classes (#245 scope: licence constraint field).
-//   open        — value may be stored and redistributed in replay exports
+// Storage classes (#245 scope: licence constraint field). This says what the
+// archive may keep; the licence terms themselves are #194/#195's
+// licence_class, mapped below.
+//   full        — value may be stored and included in replay exports
 //   internal    — value may be stored, but exports carry its hash only
 //   hash_only   — terms forbid long-term storage: archive keeps value_hash
 //                 and whitelisted derived features, never the value
-export const LICENCE_CLASSES = Object.freeze(["open", "internal", "hash_only"]);
+export const STORAGE_CLASSES = Object.freeze(["full", "internal", "hash_only"]);
+
+// Fail-safe default mapping from the #194 provisional licence classes
+// (worker/lib/evidence.js, session 12). A source whose terms explicitly allow
+// internal storage is registered as "internal" in the source register; an
+// unknown or restricted licence never stores the value.
+export const STORAGE_CLASS_FOR_LICENCE = Object.freeze({
+  synthetic: "full",
+  public_domain: "full",
+  open_attribution: "full",
+  vendor_terms_restricted: "hash_only",
+  unknown: "hash_only",
+});
 
 // Membership end reasons, aligned with the registry lifecycle operations of
 // #152 (delist, migrate, redenominate, merge, split, withdraw).
@@ -36,7 +50,7 @@ export const END_REASONS = Object.freeze(["delisted", "migrated", "redenominated
 // check that keeps wallet-level data out of the archive.
 export const OBSERVATION_FIELDS = Object.freeze([
   "kind", "subject_id", "source", "dataset", "observed_at", "effective_date", "unit",
-  "value", "value_hash", "derived", "status", "reason", "licence_class", "ingested_at",
+  "value", "value_hash", "derived", "status", "reason", "storage_class", "ingested_at",
 ]);
 export const MEMBERSHIP_FIELDS = Object.freeze([
   "kind", "universe", "subject_id", "valid_from", "valid_to", "end_reason", "successor_id",
@@ -90,8 +104,9 @@ export function valueHash(value) {
 }
 
 /**
- * Admit one observation delivery. `licences` maps source -> licence class
- * (the single source register of #161/#195 will supply it). For hash_only
+ * Admit one observation delivery. `licences` maps source -> storage class
+ * (the single source register of #161/#195 will supply it; see
+ * STORAGE_CLASS_FOR_LICENCE for the default from a #194 licence class). For hash_only
  * sources, `derive(value)` may return whitelisted derived features; the raw
  * value is dropped before the entry exists.
  */
@@ -105,8 +120,8 @@ export function admitObservation(raw, { licences = {}, derive = null } = {}) {
   if (typeof raw.source !== "string" || !raw.source) fail("bad_source", "source required");
   if (typeof raw.dataset !== "string" || !raw.dataset) fail("bad_dataset", "dataset required");
   if (typeof raw.unit !== "string" || !raw.unit) fail("bad_unit", "unit required");
-  const licence_class = licences[raw.source] ?? raw.licence_class;
-  if (!LICENCE_CLASSES.includes(licence_class)) fail("unknown_licence", `no licence class for source ${raw.source}`, { source: raw.source });
+  const storage_class = licences[raw.source] ?? raw.storage_class;
+  if (!STORAGE_CLASSES.includes(storage_class)) fail("unknown_licence", `no storage class for source ${raw.source}`, { source: raw.source });
   if (raw.value != null && typeof raw.value !== "number" && typeof raw.value !== "string") {
     fail("bad_value", "value must be a number, a string or null");
   }
@@ -122,13 +137,13 @@ export function admitObservation(raw, { licences = {}, derive = null } = {}) {
     unit: raw.unit,
     status,
     reason: raw.reason ?? null,
-    licence_class,
+    storage_class,
     value_hash: value === null ? null : valueHash(value),
-    value: licence_class === "hash_only" ? null : value,
+    value: storage_class === "hash_only" ? null : value,
     derived: null,
     ingested_at: isoTime(raw.ingested_at, "ingested_at"),
   };
-  if (licence_class === "hash_only" && value !== null && derive) {
+  if (storage_class === "hash_only" && value !== null && derive) {
     const d = derive(value);
     if (d != null) {
       if (typeof d !== "object" || Array.isArray(d)) fail("bad_derived", "derived features must be an object");
@@ -373,7 +388,7 @@ export function exportReplay(archive, { from, to, knowledge_time = null }) {
   const rows = archive.entries.filter((e) => e.ingested_at <= T && (e.kind === "membership"
     ? e.valid_from <= to
     : e.effective_date >= from && e.effective_date <= to))
-    .map((e) => (e.kind === "observation" && e.licence_class === "internal" ? { ...e, value: null } : e));
+    .map((e) => (e.kind === "observation" && e.storage_class === "internal" ? { ...e, value: null } : e));
   const header = {
     format: ARCHIVE_FORMAT,
     from, to, knowledge_time: T,

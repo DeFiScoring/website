@@ -33,7 +33,7 @@ This is the **export and fixture format**. The D1/R2 layout chosen by #114 must 
 | `derived` | object or null | Whitelisted derived features. Set only for `hash_only`. |
 | `status` | #119 word | Storable: `observed`, `observed_zero`, `partial`, `unavailable`, `conflicting`. `stale` is a read-time judgement, and `demo` is never archived. |
 | `reason` | string or null | Required unless the status is `observed` or `observed_zero`. |
-| `licence_class` | `open`, `internal` or `hash_only` | Taken from the source register at admission. |
+| `storage_class` | `full`, `internal` or `hash_only` | What the archive may keep, taken from the source register at admission. It is distinct from the #194 `licence_class` (licence terms); the default mapping is in §7. |
 | `content_hash` | `sha256:…` | Canonical JSON of everything except `ingested_at`, prefixed with the format. |
 
 **Version key:** `(subject_id, source, dataset, observed_at)`.
@@ -85,13 +85,19 @@ Freshness budgets per dataset are #109/#146's. `valueAt` takes the budget as an 
 - `resolveManifest` must resolve 100% of `inputs` to archive entries.
 - `lateArrivals(manifest)` lists entries observed on or before the snapshot date but ingested after its cutoff, flagging restatements.
 
-## 7. Licence classes
+## 7. Storage classes (licence constraint)
 
 | Class | Stored | In replay export |
 |---|---|---|
-| `open` | value | value |
+| `full` | value | value |
 | `internal` | value | hash only |
 | `hash_only` | `value_hash` + `derived` only; the raw value is dropped at admission | hash and derived features |
+
+Default from the #194 `licence_class` (session 12), fail-safe:
+- `synthetic`, `public_domain`, `open_attribution` → `full`
+- `vendor_terms_restricted`, `unknown` → `hash_only`
+
+A source whose recorded terms explicitly allow internal storage is registered as `internal`. The register (#161/#195) is the authority; this mapping applies only when it is silent.
 
 ## 8. Personal data and retention
 
