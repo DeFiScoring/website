@@ -43,6 +43,7 @@ const SUITES = [
   ["sim-chain", "fixture chain (#206): determinism, reorg/finality, endpoint behaviours, replay, offline"],
   ["node-acceptance", "bring-your-own-node acceptance (#215): seven outcomes on fixtures, mutation matrix, readiness"],
   ["node-ha", "connector HA replay (#259): replica/site loss, fencing, drain/cancel, failback evidence, sticky revocation"],
+  ["node-ops-fixtures", "node fleet and operator-action fixtures (#209/#214/#244): four separate dimensions, transitions, permissions"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
