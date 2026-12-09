@@ -1,0 +1,284 @@
+// worker/lib/inclusion.js
+// ----------------------------------------------------------------------------
+// Published inclusion policy and the excluded/unranked queue (#153).
+// Policy text: docs/methodology/inclusion-policy.md. Storage:
+// migrations/0024_inclusion_decisions.sql.
+//
+// evaluate(facts, policy) is pure: the same facts and policy version always
+// give the same decision and reasons. Criteria are evidence-based (identity,
+// class, independent sources, attributable supply, data age), never
+// editorial, and do not inherit the wallet dashboard's spam filter
+// (worker/lib/spam-filter.js stays as it is for personal dashboards).
+// ----------------------------------------------------------------------------
+
+export const POLICY_URL = '/docs/methodology/inclusion-policy/';
+
+export const DECISIONS = Object.freeze(['pending', 'included', 'unranked', 'excluded']);
+
+/** Reason codes. Codes are added, never renamed. */
+export const REASONS = Object.freeze({
+  // exclusion
+  identityUnresolved: 'identity-unresolved',
+  tickerCloneImpersonation: 'ticker-clone-impersonation',
+  duplicateRepresentation: 'duplicate-representation',
+  // catalogued but unranked
+  classUnassigned: 'class-unassigned',
+  insufficientIndependentSources: 'insufficient-independent-sources',
+  supplyNotAttributable: 'supply-not-attributable',
+  staleData: 'stale-data',
+  licensingRestriction: 'licensing-restriction',
+  // not yet evaluated
+  notEvaluated: 'not-evaluated',
+  // override
+  stewardDecision: 'steward-decision',
+});
+
+export const EXCLUSION_REASONS = Object.freeze([
+  REASONS.identityUnresolved, REASONS.tickerCloneImpersonation, REASONS.duplicateRepresentation,
+]);
+export const UNRANKED_REASONS = Object.freeze([
+  REASONS.classUnassigned, REASONS.insufficientIndependentSources, REASONS.supplyNotAttributable,
+  REASONS.staleData, REASONS.licensingRestriction,
+]);
+
+/**
+ * Policy versions. A version is immutable once published; tightening a
+ * criterion is a new version with a later effective date.
+ */
+export const POLICY_V1 = Object.freeze({
+  version: '1.0.0',
+  effective_from: Date.UTC(2026, 11, 1), // 2026-12-01
+  catalogue: { identity: ['resolved'] },
+  rank: {
+    min_independent_sources: 2,
+    max_data_age_s: 2 * 86400,
+    require_class: true,
+    require_attributable_supply: true,
+  },
+  risk_rating: { min_independent_sources: 2 },
+  impersonation: {
+    // A ticker equal to one of these, on a token that is not that chain's
+    // native asset, is a signal only. It excludes nothing on its own: a
+    // corroborated token with a resolved identity is included.
+    native_tickers: ['ETH', 'BTC', 'BNB', 'MATIC', 'POL', 'AVAX', 'FTM', 'SOL', 'TRX', 'ARB', 'OP', 'CELO', 'GNO', 'XDAI', 'GLMR', 'MOVR', 'KAVA', 'CRO', 'METIS'],
+    // Lure markers in a name or symbol: a URL or domain, or a call to act.
+    lure_markers: ['://', 'www.', '.com', '.io', '.org', '.xyz', '.net', 'claim', 'visit', 'airdrop', 'reward', 'voucher', 'redeem'],
+    min_corroborating_sources: 1,
+  },
+});
+
+export const POLICIES = Object.freeze([POLICY_V1]);
+
+/** The policy version in force at time t (unix ms), from a list of versions. */
+export function policyAt(t, policies = POLICIES) {
+  const live = policies.filter((p) => p.effective_from <= t).sort((a, b) => b.effective_from - a.effective_from);
+  return live[0] || null;
+}
+
+/**
+ * Impersonation signals from a subject's symbol and name. Signals are
+ * evidence for the decision, not a decision: exclusion also needs the
+ * subject to lack corroborating sources.
+ */
+export function impersonationSignals({ symbol, name, is_native = false } = {}, policy = POLICY_V1) {
+  const out = [];
+  const sym = typeof symbol === 'string' ? symbol.trim().toUpperCase() : '';
+  if (sym && !is_native && policy.impersonation.native_tickers.includes(sym)) out.push('native-ticker-collision');
+  const text = `${symbol || ''} ${name || ''}`.toLowerCase();
+  if (policy.impersonation.lure_markers.some((m) => text.includes(m))) out.push('lure-marker');
+  return out;
+}
+
+/**
+ * Pure evaluator. facts = {
+ *   identity: 'resolved' | 'unresolved' | 'ambiguous' | undefined (not evaluated),
+ *   class: primary class or null, independent_sources: integer,
+ *   supply_attributable: boolean, data_age_s: integer, duplicate_of: subject id or null,
+ *   licence_restricted: boolean, symbol, name, is_native, registered_ticker_collision: boolean,
+ *   under_review: boolean,
+ * }
+ * Returns { decision, reasons, risk_rating_eligible, under_review, signals, policy_version }.
+ */
+export function evaluate(facts, policy = POLICY_V1) {
+  if (!policy || typeof policy.version !== 'string') throw new TypeError('a policy version is required');
+  const f = facts || {};
+  const base = { policy_version: policy.version, under_review: !!f.under_review, risk_rating_eligible: false };
+  if (f.identity === undefined || f.identity === null) {
+    return { ...base, decision: 'pending', reasons: [REASONS.notEvaluated], signals: [] };
+  }
+  const signals = impersonationSignals(f, policy);
+  if (f.registered_ticker_collision) signals.push('registered-ticker-collision');
+  const sources = Number.isInteger(f.independent_sources) ? f.independent_sources : 0;
+
+  // Exclusion: not a distinct, real subject (or not one we can tell apart).
+  const excluded = [];
+  if (!policy.catalogue.identity.includes(f.identity)) excluded.push(REASONS.identityUnresolved);
+  if (signals.length && sources < policy.impersonation.min_corroborating_sources) excluded.push(REASONS.tickerCloneImpersonation);
+  if (f.duplicate_of) excluded.push(REASONS.duplicateRepresentation);
+  if (excluded.length) return { ...base, decision: 'excluded', reasons: excluded, signals };
+
+  // Catalogued but unranked: real, but the evidence does not support a rank.
+  const r = policy.rank;
+  const unranked = [];
+  if (r.require_class && !f.class) unranked.push(REASONS.classUnassigned);
+  if (sources < r.min_independent_sources) unranked.push(REASONS.insufficientIndependentSources);
+  if (r.require_attributable_supply && f.supply_attributable !== true) unranked.push(REASONS.supplyNotAttributable);
+  if (!Number.isFinite(f.data_age_s) || f.data_age_s > r.max_data_age_s) unranked.push(REASONS.staleData);
+  if (f.licence_restricted) unranked.push(REASONS.licensingRestriction);
+  if (unranked.length) return { ...base, decision: 'unranked', reasons: unranked, signals };
+
+  return {
+    ...base, decision: 'included', reasons: [], signals,
+    risk_rating_eligible: sources >= policy.risk_rating.min_independent_sources,
+  };
+}
+
+// ---- storage -----------------------------------------------------------------
+
+function newDecisionId() {
+  return 'inc_' + crypto.randomUUID().replace(/-/g, '');
+}
+
+function json(v) { return JSON.stringify(v); }
+
+async function currentRow(db, subject) {
+  return db.prepare(
+    `SELECT * FROM inclusion_decisions
+      WHERE subject_type = ? AND subject_id = ? AND superseded_at IS NULL`,
+  ).bind(subject.subject_type, subject.subject_id).first();
+}
+
+function sameDecision(row, d) {
+  return row && row.policy_version === d.policy_version && row.decision === d.decision
+    && row.reasons === json(d.reasons) && !!row.under_review === !!d.under_review
+    && !!row.risk_rating_eligible === !!d.risk_rating_eligible && row.decided_by_kind === d.decided_by_kind;
+}
+
+/**
+ * Record a decision as the subject's current one, superseding the previous.
+ * Re-recording an identical decision is a no-op. A job decision does not
+ * replace a steward override that has not expired.
+ *   rec = { subject: {subject_type, subject_id}, result (from evaluate) | override,
+ *           evidence, class, chains, decided_at, decided_by, review_by }
+ * Override = { decision, reason, actor, expires_at } (steward, #117).
+ */
+export async function recordDecision(db, rec) {
+  const { subject, decided_at } = rec;
+  if (!subject?.subject_type || !subject?.subject_id) throw new TypeError('subject is required');
+  if (!Number.isInteger(decided_at)) throw new TypeError('decided_at (unix ms) is required');
+  let d;
+  if (rec.override) {
+    const o = rec.override;
+    if (!DECISIONS.includes(o.decision)) throw new TypeError('override.decision is not a decision');
+    if (!o.reason || !o.actor || !Number.isInteger(o.expires_at)) {
+      return { result: 'rejected-missing-evidence', reason: 'a steward override needs actor, reason and expiry' };
+    }
+    d = {
+      policy_version: rec.policy_version || POLICY_V1.version, decision: o.decision,
+      reasons: o.decision === 'included' ? [] : [REASONS.stewardDecision], under_review: !!o.under_review,
+      risk_rating_eligible: false, decided_by_kind: 'steward', decided_by: o.actor,
+      override_reason: o.reason, override_expires_at: o.expires_at,
+    };
+  } else {
+    const r = rec.result;
+    if (!r || !DECISIONS.includes(r.decision)) throw new TypeError('result from evaluate() is required');
+    d = { ...r, decided_by_kind: 'job', decided_by: rec.decided_by || 'job:unknown', override_reason: null, override_expires_at: null };
+  }
+
+  const prev = await currentRow(db, subject);
+  if (sameDecision(prev, d)) return { result: 'no-op', decision_id: prev.decision_id };
+  if (prev && prev.decided_at > decided_at) {
+    return { result: 'rejected-conflict', reason: 'a later decision is already current' };
+  }
+  if (prev && prev.decided_by_kind === 'steward' && d.decided_by_kind === 'job' && prev.override_expires_at > decided_at) {
+    return { result: 'rejected-conflict', reason: `steward override in force until ${prev.override_expires_at}` };
+  }
+  const id = newDecisionId();
+  const stmts = [];
+  // Close the current row first (one current row per subject is a unique
+  // index); its superseded_by foreign key is deferred to the batch commit,
+  // by which time the new row exists.
+  if (prev) {
+    stmts.push(db.prepare(
+      'UPDATE inclusion_decisions SET superseded_at = ?, superseded_by = ? WHERE decision_id = ?',
+    ).bind(decided_at, id, prev.decision_id));
+  }
+  stmts.push(db.prepare(
+    `INSERT INTO inclusion_decisions (decision_id, subject_type, subject_id, policy_version, decision,
+       reasons, evidence, risk_rating_eligible, under_review, class, chains, decided_at, decided_by_kind,
+       decided_by, review_by, override_reason, override_expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, subject.subject_type, subject.subject_id, d.policy_version, d.decision, json(d.reasons),
+    json(rec.evidence ?? {}), d.risk_rating_eligible ? 1 : 0, d.under_review ? 1 : 0, rec.class ?? null,
+    json(rec.chains ?? []), decided_at, d.decided_by_kind, d.decided_by, rec.review_by ?? null,
+    d.override_reason, d.override_expires_at));
+  await db.batch(stmts);
+  return { result: 'applied', decision_id: id, superseded: prev?.decision_id ?? null };
+}
+
+function rowOut(r) {
+  return {
+    subject_type: r.subject_type, subject_id: r.subject_id, decision: r.decision,
+    reasons: JSON.parse(r.reasons), policy_version: r.policy_version, decided_at: r.decided_at,
+    decided_by_kind: r.decided_by_kind, under_review: !!r.under_review,
+    risk_rating_eligible: !!r.risk_rating_eligible, class: r.class, chains: JSON.parse(r.chains),
+    review_by: r.review_by, override_expires_at: r.override_expires_at,
+  };
+}
+
+/** The decision in force for a subject at time t (default: current). */
+export async function decisionAt(db, subject, t) {
+  const r = t === undefined
+    ? await currentRow(db, subject)
+    : await db.prepare(
+      `SELECT * FROM inclusion_decisions
+        WHERE subject_type = ? AND subject_id = ? AND decided_at <= ?
+          AND (superseded_at IS NULL OR superseded_at > ?)
+        ORDER BY decided_at DESC LIMIT 1`,
+    ).bind(subject.subject_type, subject.subject_id, t, t).first();
+  return r ? rowOut(r) : null;
+}
+
+/**
+ * The public queue: current excluded and unranked subjects, with reason,
+ * decision date and policy version, filterable by reason, class and chain.
+ * Counts reconcile to the universe denominator:
+ *   included + unranked + excluded + pending = catalogued
+ * where catalogued subjects without a decision row are counted as pending.
+ * A read failure answers 'unavailable', never an empty queue.
+ */
+export async function inclusionQueue(db, { reason, class: cls, chain } = {}) {
+  try {
+    const { results } = await db.prepare(
+      `SELECT * FROM inclusion_decisions
+        WHERE superseded_at IS NULL AND decision IN ('excluded', 'unranked')
+        ORDER BY decided_at DESC, subject_type, subject_id`,
+    ).all();
+    const rows = results.map(rowOut).filter((r) => (!reason || r.reasons.includes(reason))
+      && (!cls || r.class === cls) && (!chain || r.chains.includes(chain)));
+    const counts = await inclusionCounts(db);
+    return { status: rows.length ? 'populated' : 'empty', policy_url: POLICY_URL, rows, counts };
+  } catch (e) {
+    return { status: 'unavailable', policy_url: POLICY_URL, rows: null, counts: null, reason: 'registry read failed' };
+  }
+}
+
+/** Decision counts over the catalogue (registry_assets) plus decided subjects. */
+export async function inclusionCounts(db) {
+  const { results } = await db.prepare(
+    `SELECT decision, COUNT(*) AS n FROM inclusion_decisions
+      WHERE superseded_at IS NULL GROUP BY decision`,
+  ).all();
+  const counts = { included: 0, unranked: 0, excluded: 0, pending: 0 };
+  for (const r of results) counts[r.decision] = r.n;
+  const undecided = await db.prepare(
+    `SELECT COUNT(*) AS n FROM registry_assets a
+      WHERE NOT EXISTS (SELECT 1 FROM inclusion_decisions d
+                         WHERE d.subject_type = CASE a.asset_kind WHEN 'fungible' THEN 'asset' ELSE 'nft_collection' END
+                           AND d.subject_id = a.id AND d.superseded_at IS NULL)`,
+  ).first();
+  counts.pending += undecided.n;
+  counts.catalogued = counts.included + counts.unranked + counts.excluded + counts.pending;
+  counts.undecided = undecided.n;
+  return counts;
+}
