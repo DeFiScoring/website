@@ -15,25 +15,20 @@
   yet: these wait for #200 allocation. Contract in
   `docs/data-contracts/evidence-store.md`.
 
-## Unreleased — Evidence taxonomy v1 (#194)
+## Unreleased — Credential-free request identity (#194)
 
-- New `worker/lib/evidence.js`: eight evidence types (`chain_state`,
-  `chain_index`, `market_feed`, `protocol_aggregate`, `marketplace`,
-  `issuer_disclosure`, `curated_research`, `derived`). Each type states what it
-  can and cannot attest, and every type shares one observation envelope.
-  `validateEnvelope()` returns `valid`, `rejected` with stable reason codes, or
-  `accepted_with_warning`. `corroborates()` treats two observations as
-  independent only when their lineage shares no upstream source.
+The evidence taxonomy itself is already on main (`worker/lib/evidence.js`,
+`test/evidence-types.mjs`). This adds the locator half that branch was missing:
+
 - New `worker/lib/request-identity.js`: a credential-free, normalized request
   identity for evidence locators and the #199 replay datasets. It redacts
   secret query parameters, Alchemy path keys and userinfo, and drops JSON-RPC
-  ids.
-- `docs/data-contracts/evidence-types.md` documents the contract, and
-  `docs/data-contracts/evidence-callsites.json` classifies every upstream
-  `fetch` site and transport operation. `test/evidence.mjs` fails when a new
-  read is added without a classification.
-- No response changes. `evidence_type` will be added beside `source` by the
-  payload owners in follow-ups.
+  ids. `test/evidence.mjs` pins redaction, stability, and the identity hash.
+- New `worker/lib/licence-class.js` and `docs/data-contracts/licence-classes.md`:
+  the five provisional licence classes (pending #195) that replay datasets
+  (#199) and the evidence store (#196) enforce, and that the #245 archive maps
+  to `storage_class`. `test/evidence.mjs` checks the archive mapping covers
+  exactly these classes and never stores values for restricted ones.
 
 ## Unreleased — Wallet backend fixes
 

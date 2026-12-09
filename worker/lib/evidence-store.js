@@ -23,7 +23,7 @@
 // Contract: docs/data-contracts/evidence-store.md.
 
 import { requestIdentity, identityKey, findCredential, findCredentialDeep } from "./request-identity.js";
-import { COMMITTABLE_LICENCE_CLASSES } from "./evidence.js";
+import { COMMITTABLE_LICENCE_CLASSES } from "./licence-class.js";
 
 export const EVIDENCE_STORE_VERSION = "1";
 
