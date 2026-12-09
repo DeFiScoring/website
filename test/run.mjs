@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["sim-chain", "fixture chain (#206): determinism, reorg/finality, endpoint behaviours, replay, offline"],
   ["node-acceptance", "bring-your-own-node acceptance (#215): seven outcomes on fixtures, mutation matrix, readiness"],
+  ["node-ha", "connector HA replay (#259): replica/site loss, fencing, drain/cancel, failback evidence, sticky revocation"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

@@ -1,0 +1,105 @@
+{
+  "name": "drain-cancel-mid-read",
+  "title": "Mid-read drain moves new reads, accepts the in-flight read, then is cancelled",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "dispatch",
+      "key": "C",
+      "as": "r1",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    },
+    {
+      "do": "drain",
+      "instance": "a1",
+      "reason": "os-update",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a2"
+      }
+    },
+    {
+      "do": "complete_drain",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "in_flight"
+      }
+    },
+    {
+      "do": "read",
+      "key": "B",
+      "expect": {
+        "ok": true,
+        "instance": "a2"
+      }
+    },
+    {
+      "do": "deliver",
+      "ref": "r1",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    },
+    {
+      "do": "cancel_drain",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a2"
+      }
+    },
+    {
+      "do": "failback",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "read",
+      "key": "A",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    }
+  ]
+}
