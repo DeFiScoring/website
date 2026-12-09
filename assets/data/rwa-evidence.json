@@ -1,0 +1,20 @@
+{
+  "schema": "rwa-evidence/1",
+  "dataset_version": "2026.12",
+  "note": "Dated evidence records for the RWA Asset Risk Score (#121). Each factor of an asset is scored only from its own record here: no record, no points. Records are entered and reviewed by risk research; the rule they feed is in docs/rwa-asset-score.md. Until records are entered, every asset shows 'not rated' — that is the intended interim state, not a fault.",
+  "max_age_days": 365,
+  "record_shape": {
+    "id": "stable asset id, e.g. ast_…",
+    "name": "display name",
+    "issuer": "issuer as named in the asset's own documents",
+    "match": { "tokens": ["lower-case token contract address"], "llama_slugs": ["DeFiLlama protocol slug"] },
+    "factors": {
+      "issuer":     { "rating": "strong | adequate | weak | fail", "as_of": "YYYY-MM-DD", "review_by": "YYYY-MM-DD", "source": "document reference or URL" },
+      "nav":        "same shape",
+      "redemption": "same shape",
+      "custody":    "same shape",
+      "oracle":     "same shape"
+    }
+  },
+  "assets": []
+}

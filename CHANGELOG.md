@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased — RWA Asset Risk Score needs dated evidence (#121)
+
+- An empty DeFiLlama answer used to render 720 · A- under a hard-coded issuer.
+  Unknown issuers in an unknown category were scored as tokenized treasuries.
+  Oracle points came from issuer reputation and redemption points from the
+  category. A wallet scan in which every read failed showed "Wallet scanned,
+  no RWA tokens".
+- **Evidence-only scoring.** Each of the five evidence factors (issuer, NAV,
+  redemption, custody, oracle) is now scored only from its own dated, sourced
+  record in `assets/data/rwa-evidence.json`. A factor without a record earns
+  no points. A record past its review date is `stale`: it is flagged and not
+  counted. The overall score, grade and tier are published only when all six
+  factors are observed; otherwise the score is withheld and the missing
+  evidence is listed. Model `rwa-asset-2`; rule in `docs/rwa-asset-score.md`.
+- **No default issuer.** `activeIssuer` is `null` unless a held token or an
+  evidence record names the issuer. `defi:rwa:issuer` fires with `issuer: null`.
+- **Table.** Rows without evidence say "not rated". Missing TVL says
+  "unavailable", not `$0.00`, and sorts last; the ordering basis is stated.
+- **Wallet scan.** `walletScan` now carries a status: `unavailable` (with a
+  reason), `partial`, `observed_zero` or `observed`.
+- **Report.** `assetRisk` and the holdings are published to the RWA report
+  snapshot (#120).
+- The evidence dataset ships empty: every asset is "not rated" until risk
+  research enters records.
+- Test: `test/rwa-asset-score.mjs` (42 checks; fixture A fails on the old code).
+
 ## Unreleased — RWA export from a typed snapshot (#120)
 
 - New `assets/js/rwa-report-snapshot.js`: modules publish results to
