@@ -44,6 +44,11 @@ export const ACTIONS = Object.freeze({
   "lead.opt_out":      { criticality: "routine",  resource: "lead",           fields: ["marketing_opt_out"] },
   "lead.delete":       { criticality: "critical", resource: "lead",           fields: ["existed", "deleted"] },
   "retention.run":     { criticality: "critical", resource: "retention",      fields: ["ok", "deleted", "cutoff_ms"] },
+  // Governance (#239): role assignment lifecycle.
+  "role.grant":        { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
+  "role.change":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
+  "role.revoke":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
+  "role.expire":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
   // Control plane (#204/#214): registry changes are versioned in
   // provider_registry_versions and also audited here once routes exist.
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },

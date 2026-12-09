@@ -10,7 +10,7 @@
  * Notes are append-only (each PATCH with a `note` adds a new row).
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, requirePrincipal, checkActions, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 
@@ -19,7 +19,7 @@ function json(data, status = 200) {
 }
 
 export async function handleAdminUsersList(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "users.read");
   if (auth instanceof Response) return auth;
 
   const q      = (url.searchParams.get("q") || "").toLowerCase().trim();
@@ -53,7 +53,7 @@ export async function handleAdminUsersList(request, env, url) {
 }
 
 export async function handleAdminUserDetail(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "users.read");
   if (auth instanceof Response) return auth;
 
   const user = await env.HEALTH_DB.prepare(
@@ -92,16 +92,24 @@ export async function handleAdminUserDetail(request, env, userId) {
 }
 
 export async function handleAdminUserPatch(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePrincipal(request, env);
   if (auth instanceof Response) return auth;
+
+  let body;
+  try { body = await request.json(); } catch { body = {}; }
+
+  // One PATCH can carry several actions; each must be permitted (#239).
+  const needed = [];
+  if (typeof body.suspended === "boolean") needed.push("users.suspend");
+  if (typeof body.is_admin === "boolean") needed.push("users.admin_flag");
+  if (typeof body.note === "string" && body.note.trim()) needed.push("users.note");
+  const denied = checkActions(auth, needed.length ? needed : ["users.note"], { user_id: userId });
+  if (denied) return denied;
 
   const user = await env.HEALTH_DB.prepare(
     "SELECT id, primary_wallet, is_admin, suspended_at FROM users WHERE id = ?"
   ).bind(userId).first();
   if (!user) return json({ success: false, error: "user_not_found" }, 404);
-
-  let body;
-  try { body = await request.json(); } catch { body = {}; }
 
   const before = { is_admin: user.is_admin, suspended_at: user.suspended_at };
   const updates = [];

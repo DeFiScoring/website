@@ -5,7 +5,7 @@
  *   DELETE /api/admin/leads/{email}    { reason }  (full erase – DSAR support; critical, #236)
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 
 async function audited(fn) {
@@ -18,7 +18,7 @@ function json(data, status = 200) {
 }
 
 export async function handleAdminLeadsList(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "leads.read");
   if (auth instanceof Response) return auth;
 
   const q        = (url.searchParams.get("q") || "").toLowerCase().trim();
@@ -45,7 +45,7 @@ export async function handleAdminLeadsList(request, env, url) {
 }
 
 export async function handleAdminLeadPatch(request, env, email) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "leads.opt_out");
   if (auth instanceof Response) return auth;
 
   let body; try { body = await request.json(); } catch { body = {}; }
@@ -70,7 +70,7 @@ export async function handleAdminLeadPatch(request, env, email) {
 }
 
 export async function handleAdminLeadDelete(request, env, email) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "leads.delete");
   if (auth instanceof Response) return auth;
 
   let body; try { body = await request.json(); } catch { body = {}; }
