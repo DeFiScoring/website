@@ -1,0 +1,169 @@
+// Node control-plane manifest preflight and drift (#257, simulator slice).
+// Offline: reads only sanitized fixtures under test/fixtures/node-manifests.
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { preflight, reconcile, canDispatchRealWork, rehearseRestore, redact, revisionOf, STATUSES } from "../scripts/node-manifest-check.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..");
+const dir = path.join(here, "fixtures/node-manifests");
+const load = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const codes = (r) => r.errors.map((e) => e.code);
+
+const realFetch = globalThis.fetch;
+let fetched = 0;
+globalThis.fetch = async () => { fetched++; throw new Error("network disabled"); };
+
+// ---- fixtures are sanitized ------------------------------------------------------
+{
+  const files = fs.readdirSync(dir);
+  for (const f of files) {
+    const m = load(f);
+    const raw = fs.readFileSync(path.join(dir, f), "utf8");
+    check(`fixture ${f}: no URL, account/resource id, IP, hostname or secret-shaped value`,
+      !/[a-z]+:\/\/|\b[0-9a-f]{32}\b|[0-9a-f]{8}-[0-9a-f]{4}-|\b(?:\d{1,3}\.){3}\d{1,3}\b|\.(com|net|org|io|dev)\b|sk_live|eyJ|AKIA/i.test(raw), f);
+    if (f.endsWith(".desired.json")) check(`fixture ${f}: passes preflight`, preflight(m).ok, preflight(m).errors);
+  }
+  const wr = fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8");
+  const acct = (wr.match(/"account_id"\s*:\s*"([^"]+)"/) || [])[1];
+  check("no fixture contains a value from wrangler.jsonc ids", !files.some((f) => acct && fs.readFileSync(path.join(dir, f), "utf8").includes(acct)), null);
+}
+
+// ---- preflight failures (redacted fixtures with one defect each) -------------------
+{
+  const staging = load("staging.desired.json");
+  const cases = [
+    ["a missing required binding", (m) => { m.bindings = m.bindings.filter((b) => b.name !== "NODE_RELAY"); }, "missing_binding"],
+    ["a cross-environment reference", (m) => { m.bindings.find((b) => b.name === "HEALTH_DB").ref = "d1:production/health"; }, "cross_environment_reference"],
+    ["a cross-environment consumer", (m) => { m.consumers.push({ queue: "queue:production/node-dispatch", service: "svc:staging/node-reader" }); m.allowed.consumers = clone(m.consumers); }, "cross_environment_reference"],
+    ["an unexpected consumer", (m) => { m.consumers.push({ queue: "queue:staging/node-dispatch", service: "svc:staging/unknown" }); }, "unexpected_consumer"],
+    ["an unexpected trigger", (m) => { m.triggers.push({ cron: "* * * * *", job: "node-probe" }); }, "unexpected_trigger"],
+    ["excessive scope on the relay", (m) => { m.bindings.find((b) => b.name === "NODE_RELAY").scope.push("write:chain"); }, "excessive_scope"],
+    ["excessive scope on the database", (m) => { m.bindings.find((b) => b.name === "HEALTH_DB").scope.push("admin"); }, "excessive_scope"],
+    ["a URL instead of a reference", (m) => { m.network_targets[0].endpoint = "https://node-a.example.com:8545"; }, "url_value"],
+    ["an account-id-shaped value", (m) => { m.service_identity = "0123456789abcdef0123456789abcdef"; }, "account_id_like_value"],
+    ["a secret-shaped value", (m) => { m.credential_refs[0].ref = "sk_live_abc"; }, "secret_like_value"],
+    ["an IP address", (m) => { m.network_targets[0].endpoint = "ep:staging/10.0.0.12"; }, "ip_address_value"],
+    ["an unknown binding type", (m) => { m.bindings.push({ name: "X", type: "durable_object", ref: "do:staging/x" }); }, "unknown_binding_type"],
+    ["an unknown environment", (m) => { m.environment = "qa"; }, "unknown_environment"],
+  ];
+  for (const [label, mutate, code] of cases) {
+    const m = clone(staging); mutate(m);
+    const r = preflight(m);
+    check(`preflight fails on ${label} (${code})`, !r.ok && codes(r).includes(code), r.errors);
+    check(`preflight error for ${label} names a path, never the value`, r.errors.every((e) => Object.keys(e).sort().join() === "code,path"), r.errors);
+  }
+  const preview = load("preview.desired.json");
+  const p1 = clone(preview); p1.network_targets.push({ endpoint: "ep:preview/node-a", via: "connector" });
+  check("preview with a real (connector) target fails preflight", codes(preflight(p1)).includes("live_target_in_isolated_env"), preflight(p1).errors);
+  const p2 = clone(preview); p2.bindings.push({ name: "NODE_DISPATCH", type: "queue_producer", ref: "queue:preview/node-dispatch", scope: ["dispatch:node-read"] });
+  check("preview with a dispatch binding fails preflight", codes(preflight(p2)).includes("dispatch_binding_in_isolated_env"), preflight(p2).errors);
+  const p3 = clone(preview); p3.credential_refs.push({ ref: "cred:STAGING_CONNECTOR_A", state: "active" });
+  check("preview with a live credential reference fails preflight", codes(preflight(p3)).includes("live_credential_in_isolated_env"), preflight(p3).errors);
+  const p4 = clone(preview); p4.activation = "live";
+  check("preview cannot declare live activation", codes(preflight(p4)).includes("activation_not_allowed"), preflight(p4).errors);
+}
+
+// ---- local dry run and drift -------------------------------------------------------
+{
+  const local = reconcile(load("local-sim.desired.json"), clone(load("local-sim.desired.json")));
+  check("local-sim dry run succeeds offline with status isolated", local.status === "isolated" && local.diff.length === 0, local);
+  const desired = load("staging.desired.json"), eff = load("staging.effective.json");
+  const ok = reconcile(clone(desired), clone(eff));
+  check("staging, effective equals desired → ready", ok.status === "ready" && ok.diff.length === 0, ok);
+  check("revision ids are stable content hashes", ok.desired_revision === revisionOf(clone(desired)) && /^rev_[0-9a-f]{16}$/.test(ok.desired_revision), ok.desired_revision);
+  check("status vocabulary is the issue's", STATUSES.join() === "awaiting_binding,isolated,ready,drifted,blocked", STATUSES);
+
+  const drifted = clone(eff);
+  drifted.consumers.push({ queue: "queue:staging/node-dispatch", service: "svc:staging/surprise" });
+  drifted.triggers.push({ cron: "* * * * *", job: "node-probe" });
+  drifted.migrations.latest = "0016";
+  drifted.bindings.find((b) => b.name === "NODE_RELAY").scope = ["read:chain", "write:chain"];
+  drifted.network_targets.push({ endpoint: "ep:staging/node-c", via: "connector" });
+  const before = JSON.stringify(drifted);
+  const r = reconcile(clone(desired), drifted);
+  const kinds = r.diff.map((x) => `${x.path}:${x.kind}`);
+  check("drifted staging → drifted, with an actionable diff", r.status === "drifted" &&
+    ["consumers:unexpected", "triggers:unexpected", "migrations.latest:behind", "bindings.NODE_RELAY.scope:changed", "network_targets.ep:staging/node-c:unexpected"].every((k) => kinds.includes(k)), kinds);
+  check("reconciliation does not mutate the effective configuration", JSON.stringify(drifted) === before && Object.isFrozen(drifted), null);
+  let threw = false;
+  try { drifted.activation = "live"; } catch { threw = true; }
+  check("inputs are frozen: an attempted in-place fix throws", threw || drifted.activation === "shadow", drifted.activation);
+
+  const missing = clone(eff); missing.bindings = missing.bindings.filter((b) => b.name !== "NODE_DISPATCH");
+  check("a required binding not yet bound → awaiting_binding", reconcile(clone(desired), missing).status === "awaiting_binding", reconcile(clone(desired), missing).diff);
+  check("no effective observation yet → awaiting_binding", reconcile(clone(desired), null).status === "awaiting_binding", null);
+
+  const leaked = clone(eff); leaked.network_targets[0].endpoint = "https://10.1.2.3:8545";
+  const lr = reconcile(clone(desired), leaked);
+  check("an effective manifest with a URL/IP is blocked, and the diff carries no value", lr.status === "blocked" && !JSON.stringify(lr).includes("10.1.2.3") && !JSON.stringify(lr).includes("https"), lr);
+  const xenv = clone(eff); xenv.bindings.find((b) => b.name === "HEALTH_DB").ref = "d1:production/health";
+  check("an effective binding pointing at another environment is blocked", reconcile(clone(desired), xenv).status === "blocked", reconcile(clone(desired), xenv).diff);
+  const reactivated = clone(eff); reactivated.credential_refs.find((c) => c.ref === "cred:STAGING_CONNECTOR_OLD").state = "active";
+  const rr = reconcile(clone(desired), reactivated);
+  check("a retired credential seen active is blocked (retired_credential_active)", rr.status === "blocked" && rr.diff.some((x) => x.kind === "retired_credential_active"), rr.diff);
+  check("redaction replaces secret-shaped strings", redact({ a: "https://x.example.com", b: "svc:staging/x", c: "sk_live_1" }).a === "[redacted]" && redact({ b: "svc:staging/x" }).b === "svc:staging/x" && redact({ c: "sk_live_1" }).c === "[redacted]", null);
+}
+
+// ---- dispatch gate -----------------------------------------------------------------
+{
+  const preview = load("preview.desired.json");
+  const pv = canDispatchRealWork(clone(preview), clone(preview));
+  check("an unbound preview cannot dispatch real work", !pv.ok && pv.reasons.includes("isolated_environment") && pv.reasons.includes("no_dispatch_binding") && pv.reasons.includes("no_real_target"), pv);
+  const prod = load("production.desired.json");
+  const pr = canDispatchRealWork(clone(prod), clone(prod));
+  check("production declared isolated cannot dispatch", !pr.ok && pr.reasons.includes("activation_isolated"), pr);
+  const st = canDispatchRealWork(load("staging.desired.json"), load("staging.effective.json"));
+  check("reconciled staging in shadow with a connector target may dispatch", st.ok, st);
+  const drift = load("staging.effective.json"); drift.migrations.latest = "0016";
+  check("drifted staging may not dispatch", !canDispatchRealWork(load("staging.desired.json"), drift).ok, null);
+}
+
+// ---- restore rehearsal ---------------------------------------------------------------
+{
+  const backup = load("staging.desired.json"); // taken while CONNECTOR_A was active
+  const rest = rehearseRestore(backup, { retiredSince: ["cred:STAGING_CONNECTOR_A"], effective: load("staging.effective.json") });
+  check("restore starts with routing disabled (activation isolated)", rest.restored.activation === "isolated" && rest.routing === "disabled", rest.restored.activation);
+  check("a credential retired after the backup stays retired after restore", rest.kept_retired.includes("cred:STAGING_CONNECTOR_A") && rest.restored.credential_refs.find((c) => c.ref === "cred:STAGING_CONNECTOR_A").state === "retired", rest.restored.credential_refs);
+  check("restore revalidates against the effective state: a retired credential still active there blocks", rest.reconcile.status === "blocked" && rest.reconcile.diff.some((x) => x.kind === "retired_credential_active") && rest.reconcile.diff.some((x) => x.path === "activation"), rest.reconcile);
+  const effRetired = load("staging.effective.json"); effRetired.credential_refs.find((c) => c.ref === "cred:STAGING_CONNECTOR_A").state = "retired";
+  const rest3 = rehearseRestore(load("staging.desired.json"), { retiredSince: ["cred:STAGING_CONNECTOR_A"], effective: effRetired });
+  check("once the effective credential is retired too, restore reports drift (activation) and is still not ready", rest3.reconcile.status === "drifted" && !canDispatchRealWork(rest3.restored, effRetired).ok, rest3.reconcile);
+  const rest2 = rehearseRestore(load("staging.desired.json"), { retiredSince: ["cred:STAGING_CONNECTOR_A"], effective: null });
+  check("restore with nothing bound yet is awaiting_binding, and cannot dispatch", rest2.reconcile.status === "awaiting_binding" && !canDispatchRealWork(rest2.restored, null).ok, rest2.reconcile.status);
+  check("the restored revision differs from the backup's (activation and credential state changed)", rest.revision !== revisionOf(load("staging.desired.json")), null);
+}
+
+// ---- CLI -----------------------------------------------------------------------------
+{
+  const run = (...args) => {
+    try { return { code: 0, out: execFileSync(process.execPath, [path.join(root, "scripts/node-manifest-check.mjs"), ...args], { encoding: "utf8" }) }; }
+    catch (e) { return { code: e.status, out: e.stdout }; }
+  };
+  const a = run(path.join(dir, "staging.desired.json"), path.join(dir, "staging.effective.json"));
+  check("CLI: ready exits 0 and prints the status", a.code === 0 && JSON.parse(a.out).status === "ready", a);
+  const b = run(path.join(dir, "staging.desired.json"));
+  check("CLI: no effective manifest exits 2 (awaiting_binding)", b.code === 2 && JSON.parse(b.out).status === "awaiting_binding", b);
+  const tmp = path.join(here, ".node-manifest-tmp.json");
+  const bad = load("staging.desired.json"); bad.network_targets[0].endpoint = "https://n.example.com";
+  fs.writeFileSync(tmp, JSON.stringify(bad));
+  try {
+    const c = run(tmp);
+    check("CLI: a blocked manifest exits 1 without echoing the value", c.code === 1 && JSON.parse(c.out).status === "blocked" && !c.out.includes("example.com"), c);
+  } finally { fs.unlinkSync(tmp); }
+}
+
+check("no network request was attempted", fetched === 0, fetched);
+globalThis.fetch = realFetch;
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
