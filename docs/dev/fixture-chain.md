@@ -11,6 +11,7 @@ imports it; `test/sim-chain.mjs` fails if anything does.
 | `test/sim/chain.mjs` | `createChain({ profile: "evm" \| "utxo", seed })`: blocks, a finalized pointer, a token (EVM) or UTXOs (non-EVM), and the scenario script |
 | `test/sim/endpoints.mjs` | `createEndpoint(chain, opts)`: one view of the chain with its own behaviour |
 | `test/sim/adapter.mjs` | `createSimulatorAdapter(endpoint, { expected })`: the typed read-only operations, the closed error set and the result envelope from #205 (provisional until #205 lands) |
+| `test/sim/adapter-205.mjs` | `createSimulator205Adapter(iface, endpoint, { expected })`: the same endpoint behind the real #205 interface (`worker/lib/chain/interface.js`, PR #307), built with its `defineAdapter`. The #205 conformance kit runs on it unchanged |
 | `test/sim/replay.mjs` | `createFollower({ sources })`: a reference hash-anchored checkpoint follower for exact-once replay, failover and lineage assertions |
 | `test/sim/registry-profile.mjs` | `simulatorRegistry({ chain, endpoints })`: registry rows in the #204 shape, with `kind: simulator` |
 | `test/sim/rpc-shim.mjs` | `handleRpc(endpoint, req)` and `serve(endpoint)`: a read-only JSON-RPC shim on 127.0.0.1 for the #212/#213 adapters |
@@ -49,6 +50,6 @@ primary.reconnect();
 ## Limits
 
 - This is a behavioural model, not consensus or EVM execution: there is no gas, signing, mempool or performance simulation (#203).
-- The operation names follow the #205 issue text. When #205 merges, the adapter moves onto its interface and runs its conformance kit unchanged.
+- `adapter.mjs` uses the operation names from the #205 issue text, and the reference follower drives it. `adapter-205.mjs` is the same simulator behind #205's real interface. Once #205 merges, the follower moves to `adapter-205.mjs` and `adapter.mjs` is removed. Until then, `test/sim-chain.mjs` runs #205's kit whenever the interface is present and reports it as *not applicable yet* otherwise.
 - The follower in `replay.mjs` is a reference for assertions. The real checkpointing is #208's.
 - Replay-dataset export in the #199 format is not built yet; it waits for the #199 format.

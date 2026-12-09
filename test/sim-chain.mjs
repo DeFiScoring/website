@@ -209,6 +209,72 @@ async function readAll(ad, chain) {
     check("registering a write operation fails at load time", threw?.code === "adapter_operation_not_allowed" && threw.operations.includes("sendRawTransaction"), threw?.message);
   }
 
+  // ------------------------------- #205 conformance kit, unchanged (PR #307)
+  {
+    const ifacePath = path.join(root, "worker/lib/chain/interface.js");
+    const kitPath = path.join(here, "chain-conformance.mjs");
+    if (fs.existsSync(ifacePath) && fs.existsSync(kitPath)) {
+      const iface = await import(pathToFileURL(ifacePath).href);
+      const { runConformance } = await import(pathToFileURL(kitPath).href);
+      const { createSimulator205Adapter } = await import("./sim/adapter-205.mjs");
+      const record = (rs) => { for (const r of rs) check("#205 kit — " + r.name, r.ok, r.detail); };
+
+      const chain = evmScript("kit");
+      const ep = createEndpoint(chain, { id: "sim-kit" });
+      const dead = createEndpoint(chain, { id: "sim-kit", connected: false });
+      const b5 = chain.blockByNumber(5);
+      record(await runConformance({
+        name: "simulator (evm)",
+        adapter: createSimulator205Adapter(iface, ep, { expected: expectedOf(chain) }),
+        failing: createSimulator205Adapter(iface, dead, { expected: expectedOf(chain) }),
+        fixture: {
+          network: expectedOf(chain),
+          head: { number: chain.head.number, hash: chain.head.hash },
+          finalized: { number: 6, hash: chain.blockByNumber(6).hash },
+          block: { number: 5, hash: b5.hash, parentHash: b5.parentHash },
+          account: { address: B, balanceAtBlock: "10", nonceAtBlock: 0, atBlock: 5 },
+          logs: { fromBlock: 1, toBlock: 10, count: 4 },
+        },
+      }));
+
+      const u = createChain({ profile: "utxo", seed: "kit-u", confirmations: 2 });
+      u.fund("addr-a", 900n).advance(1); u.pay("addr-a", "addr-b", 300n).advance(4);
+      const ub = u.blockByNumber(3);
+      record(await runConformance({
+        name: "simulator (utxo)",
+        adapter: createSimulator205Adapter(iface, createEndpoint(u, { id: "sim-kit-u" }), { expected: expectedOf(u) }),
+        failing: createSimulator205Adapter(iface, createEndpoint(u, { id: "sim-kit-u", connected: false }), { expected: expectedOf(u) }),
+        fixture: {
+          network: expectedOf(u),
+          head: { number: u.head.number, hash: u.head.hash },
+          finalized: { number: u.finalizedNumber, hash: u.blockByNumber(u.finalizedNumber).hash },
+          block: { number: 3, hash: ub.hash, parentHash: ub.parentHash },
+        },
+      }));
+
+      // Endpoint behaviours through the real interface: closed-set codes, no value
+      const via = (opts) => createSimulator205Adapter(iface, createEndpoint(chain, { id: "sim-b", ...opts }), { expected: expectedOf(chain), timeoutMs: 5000 });
+      const cases = [
+        ["wrong genesis", via({ wrongNetwork: true }), "getHead", { tag: "latest" }, "wrong_network"],
+        ["disconnected", via({ connected: false }), "getBalanceAt", { address: B, block: 5 }, "unavailable"],
+        ["rate limited", via({ errorRate: 1, errorKind: "rate_limited" }), "getHead", { tag: "latest" }, "rate_limited"],
+        ["slow", via({ latencyMs: 9000 }), "getHead", { tag: "latest" }, "timeout"],
+        ["pruned", via({ earliestBlock: 6 }), "getBalanceAt", { address: B, block: 3 }, "unavailable"],
+        ["lagging, above its head", via({ lag: 4 }), "getBlock", { block: 9 }, "unavailable"],
+        ["log range too large", via({ capabilities: { max_log_range: 2 } }), "getLogs", { fromBlock: 1, toBlock: 9 }, "range_too_large"],
+        ["no finalized capability", via({ capabilities: { finalized_block: false } }), "getHead", { tag: "finalized" }, "unsupported"],
+      ];
+      for (const [label, a, op, req, code] of cases) {
+        const r = await a[op](req);
+        check(`#205 interface: ${label} → ${code}, no value`, !r.ok && r.error.code === code && !("value" in r), r);
+      }
+      const p = await via({})["getBalanceAt"]({ address: B, block: 6 }), q = await via({ id: "sim-c", lag: 2 })["getBalanceAt"]({ address: B, block: 6 });
+      check("#205 interface: two endpoints agree at the same finalized block (value and hash)", p.ok && q.ok && p.value === q.value && p.block.hash === q.block.hash, { p, q });
+    } else {
+      notApplicable("#205 conformance kit on the simulator adapter", "worker/lib/chain/interface.js and test/chain-conformance.mjs are on PR #307, not on this base");
+    }
+  }
+
   // ----------------------------------------------------------- non-EVM profile
   {
     const mk = () => {
