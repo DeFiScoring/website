@@ -39,6 +39,7 @@ const SUITES = [
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
+  ["review-queue", "research review queue: one item contract, duplicate causes, claims, resolution links, audit"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
 ];
 
