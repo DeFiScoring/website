@@ -1,4 +1,4 @@
--- 0020_routing_revisions.sql — atomic node-routing revisions (#258)
+-- 0022_routing_revisions.sql — atomic node-routing revisions (#258)
 -- ---------------------------------------------------------------------------
 -- Contract: docs/data-contracts/routing-revisions.md. Owner: #258.
 --

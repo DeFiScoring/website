@@ -1,6 +1,6 @@
 # Routing revisions (#258)
 
-Owner: #258. Code: `worker/lib/chain/routing-policy.js`. Schema: `migrations/0020_routing_revisions.sql`.
+Owner: #258. Code: `worker/lib/chain/routing-policy.js`. Schema: `migrations/0022_routing_revisions.sql`.
 Tests: `test/routing-revisions.mjs`. Builds on the provider registry (#204) and the capability router (#205).
 
 ## Scope
