@@ -1,0 +1,42 @@
+name: Security and quality
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fail-on-severity: high
+          retry-on-snapshot-warnings: true
+
+  source-quality:
+    name: Source quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Check whitespace in the PR diff
+        run: git diff --check HEAD^1 HEAD
+      - name: Check first-party JavaScript syntax
+        run: |
+          git ls-files -z -- 'assets/js/*.js' 'worker/*.js' 'test/*.mjs' 'scripts/*.mjs' |
+            xargs -0 -r -n 1 node --check
