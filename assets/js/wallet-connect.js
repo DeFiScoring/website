@@ -80,9 +80,9 @@
   }
 
   function bindProviderEvents(provider) {
-    if (!provider || typeof provider.on !== "function") return;
-    if (state.selectedProvider === provider) return;
+    if (!provider || state.selectedProvider === provider) return;
     state.selectedProvider = provider;
+    if (typeof provider.on !== "function") return;
     provider.on("accountsChanged", (accs) => setAddress(accs && accs[0] ? accs[0] : null));
     provider.on("chainChanged", () => { /* leave address; pages re-derive */ });
     provider.on("disconnect", () => setAddress(null));
@@ -105,7 +105,7 @@
     }
   }
 
-  async function connect() {
+  async function connect(opener) {
     // Allow late-arriving wallets a moment to announce themselves on first call.
     if (!state.providers.length) {
       window.dispatchEvent(new Event("eip6963:requestProvider"));
@@ -117,7 +117,7 @@
     // page (e.g. embedded contexts that only load wallet-connect.js).
     if (window.DefiWalletModal && typeof window.DefiWalletModal.open === "function") {
       try {
-        const addr = await window.DefiWalletModal.open();
+        const addr = await window.DefiWalletModal.open(opener);
         return addr || null;
       } catch (e) {
         console.warn("[wallet-connect] modal failed, falling back:", e);
