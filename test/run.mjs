@@ -41,6 +41,7 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
+  ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
