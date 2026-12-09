@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — A missing FX rate no longer relabels USD (#73)
+
+- `/api/portfolio?fiat=XXX`: when the USD→XXX rate is unavailable the
+  portfolio is priced in USD and labelled so (`fiat: "USD"`,
+  `requested_fiat`, `fx.status: "unavailable"` with a `reason`). It used to
+  multiply USD prices by a made-up rate of 1 and label them XXX. New fields on
+  every response: `requested_fiat` and `fx` (`status`, `rate`, `as_of`,
+  `source`). A malformed `?fiat=` prices in USD.
+- The FX rate is cached with its `as_of` under `px:fx:v2:usd:*`; the old
+  `px:fx:usd:*` entries are not read.
+- Dashboards format portfolio figures in the response's currency and show a
+  note when it fell back to USD; the snapshot fallback declares `fiat: "USD"`.
+
 ## Unreleased — Data-status contract; protocol score abstains (#119)
 
 - New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):
