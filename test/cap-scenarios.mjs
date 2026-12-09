@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { circulatingCapUsd, CAP_STATUS, CAP_MATH_VERSION } from "../worker/lib/cap-math.js";
 import { nettedUniverse, NETTING_RULES_VERSION, REASONS } from "../worker/lib/supply-netting.js";
+import { nftIndicativeCohort } from "../worker/lib/cohort-transforms.js";
 import * as UV from "./fixtures/cap/universe.mjs";
 
 const { T0, T1, T2, DAY, L, C, Dp } = UV;
@@ -27,7 +28,8 @@ export const STAGES = {
   sourcePolicy:  { mode: "fixture-only", blocker: "#161 source hierarchy" },
   netting:       { mode: "real", module: "worker/lib/supply-netting.js (#164)" },
   arithmetic:    { mode: "real", module: "worker/lib/cap-math.js (#163)" },
-  nftCohort:     { mode: "fixture-only", blocker: "#172 NFT indicative cohort; #153 inclusion policy" },
+  inclusion:     { mode: "fixture-only", blocker: "#153 inclusion policy" },
+  nftCohort:     { mode: "real", module: "worker/lib/cohort-transforms.js nftIndicativeCohort (#172)" },
   snapshot:      { mode: "fixture-only", blocker: "#165 rank snapshots and tie policy" },
   api:           { mode: "skipped", blocker: "#157 /api/v1/assets + /resolve, #166 /api/v1/rankings, /api/v1/excluded" },
 };
@@ -103,24 +105,31 @@ export function publish(st, asOf, m = {}) {
     .map((r) => ({ assetId: r.assetId, status: r.status, reasons: r.reasons, cap: r.cap ? r.cap.status : null }));
   const legs = Object.fromEntries(uni.rows.map((r) => [r.assetId, { legs: r.legs, excluded: r.excluded, residuals: r.residuals }]));
 
-  // NFT indicative cohort (reference model; arithmetic is real cap-math)
-  const nft = { ranked: [], withheld: [], excluded: [] };
+  // Inclusion policy (reference model, stands in for #153), then the real
+  // NFT indicative cohort transform (#172).
+  const collections = [], nftObs = [];
   for (const c of st.collections.values()) {
     if (c.at > asOf) continue;
     const sales = st.sales.get(c.id);
     const spam = c.identity !== "resolved" || (c.selfListedFloor && sales && sales.count === "0");
-    if (spam && !m.ignoreSpam) { nft.excluded.push({ collectionId: c.id, reason: c.identity !== "resolved" ? "identity-unresolved" : "excluded-spam" }); continue; }
-    const fl = st.floors.filter((f) => f.subject_id === c.id && f.observed_at <= asOf).pop();
-    if (!fl) { nft.withheld.push({ collectionId: c.id, status: "no-floor" }); continue; }
-    const age = asOf - fl.observed_at;
-    if (age > FLOOR_BUDGET_MS && !m.ignoreStale) {
-      nft.withheld.push({ collectionId: c.id, status: "stale-floor", history: { floor: fl.amount, currency: fl.currency, observedAt: fl.observed_at } });
-      continue;
-    }
-    const v = circulatingCapUsd({ base: st.eligible.get(c.id), decimals: 0 }, { amount: fl.amount, currency: fl.currency });
-    nft.ranked.push({ collectionId: c.id, measure: "nft_indicative_value", label: "indicative", value: v.value, sortKey: v.sortKey, floorObservedAt: fl.observed_at });
+    collections.push({
+      id: c.id,
+      identity: m.ignoreSpam ? "resolved" : c.identity,
+      contract: "0x" + sha(c.id).slice(0, 40),
+      inclusion: spam && !m.ignoreSpam ? { status: "excluded", reason: c.identity !== "resolved" ? "identity-unresolved" : "excluded-spam" } : { status: "included" },
+    });
+    if (st.eligible.has(c.id)) nftObs.push({ subject_id: c.id, kind: "eligible", base: st.eligible.get(c.id), observed_at: c.at, source: "fixture" });
+    if (sales) nftObs.push({ subject_id: c.id, kind: "sales", window: sales.window, count: sales.count, observed_at: c.at, source: "fixture" });
   }
-  nft.ranked.sort((a, b) => (a.sortKey > b.sortKey ? -1 : a.sortKey < b.sortKey ? 1 : a.collectionId < b.collectionId ? -1 : 1)).forEach((r, i) => { r.rank = i + 1; });
+  for (const f of st.floors) nftObs.push({ subject_id: f.subject_id, kind: "floor", amount: f.amount, currency: f.currency, observed_at: f.observed_at, source: f.source });
+  const cohort = nftIndicativeCohort(collections, nftObs, { asOf, floorBudgetMs: m.ignoreStale ? undefined : FLOOR_BUDGET_MS });
+  const nft = {
+    ranked: cohort.ranked.map((r) => ({ collectionId: r.id, measure: r.measure, label: r.label, value: r.value.value, sortKey: r.value.sortKey, floorObservedAt: r.floor.observedAt, status: r.status, rank: r.rank })),
+    withheld: cohort.withheld.map((r) => ({ collectionId: r.id, status: r.status, reason: r.reason ?? null,
+      ...(r.history ? { history: { floor: r.history.amount, currency: r.history.currency, observedAt: r.history.observedAt } } : {}) })),
+    excluded: cohort.excluded.map((r) => ({ collectionId: r.id, reason: r.reason })),
+    coverage: cohort.coverage,
+  };
 
   const body = { asOf, rulesVersion: NETTING_RULES_VERSION, capMathVersion: CAP_MATH_VERSION, ranked, withheld, delisted: delisted.sort((a, b) => (a.assetId < b.assetId ? -1 : 1)),
     notInTotal: uni.notInTotal, total: uni.total.value, legs, nft };
@@ -200,9 +209,10 @@ const SCENARIOS = {
     const s = publish(st, T1, m);
     const x = s.nft.excluded.find((e) => e.collectionId === C("SPAMC"));
     return [
-      ["excluded by the inclusion policy with a reason", ["nftCohort"], x && (x.reason === "identity-unresolved" || x.reason === "excluded-spam"), x],
-      ["absent from the cohort ranking, and so from the cohort total and the coverage numerator", ["nftCohort"], !s.nft.ranked.some((r) => r.collectionId === C("SPAMC"))],
-      ["its fabricated floor does not reach the top of the cohort", ["nftCohort"], s.nft.ranked.length > 0 && s.nft.ranked[0].collectionId !== C("SPAMC")],
+      ["excluded by the inclusion policy with a reason", ["inclusion", "nftCohort"], x && (x.reason === "identity-unresolved" || x.reason === "excluded-spam"), x],
+      ["absent from the cohort ranking, and so from the cohort total and the coverage numerator", ["inclusion", "nftCohort"], !s.nft.ranked.some((r) => r.collectionId === C("SPAMC"))],
+      ["present in the excluded queue; counts reconcile to the cohort denominator", ["inclusion", "nftCohort"], s.nft.coverage.excluded >= 1 && s.nft.coverage.ranked + s.nft.coverage.withheld + s.nft.coverage.excluded === s.nft.coverage.denominator],
+      ["its fabricated floor does not reach the top of the cohort", ["inclusion", "nftCohort"], s.nft.ranked.length > 0 && s.nft.ranked[0].collectionId !== C("SPAMC")],
       ["API: /api/v1/excluded lists it with reason", ["api"]],
     ];
   },
