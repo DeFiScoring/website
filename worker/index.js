@@ -66,7 +66,7 @@ import {
 // thresholds were the last literal copy of 720/660/580 anywhere in the worker
 // and would have drifted silently. The call is behaviour-identical.
 import { bandForScore } from "./lib/score.js";
-import { STATUS, STATUS_VERSION } from "./lib/data-status.js";
+import { STATUS, STATUS_VERSION, isLabelledEntry, isUsable } from "./lib/data-status.js";
 import { readLlamaInputs, contractInputs, composeProtocolScore, PROTOCOL_SCORE_MODEL } from "./lib/protocol-score.js";
 import { handleScoreBadge } from "./handlers/badge.js";
 import { handleShareCard, handleSharePage } from "./handlers/share-card.js";
@@ -717,12 +717,41 @@ function pickPrimaryContract(llamaProtocol) {
 // The handler only fetches, classifies and caches. Data statuses come from
 // worker/lib/data-status.js (#119); a missing input earns no points.
 const PROTOCOL_SCORE_KEY = "score:v2:"; // v1 payloads had no status: never replay them
+// Last observed score per protocol (#124). Served as `stale` — with its age —
+// when the feed fails, for at most SCORE_STALE_MAX_SECONDS (default 7 days).
+const PROTOCOL_LASTGOOD_KEY = "score:lastgood:v2:";
 
 function protocolUnavailable(reason, error) {
   return json({
     success: false, error, score: null, status: STATUS.UNAVAILABLE, reason,
     status_version: STATUS_VERSION,
   }, 502);
+}
+
+/**
+ * The feed failed. If a labelled last-observed score exists within the stale
+ * budget, serve it as `stale` (its own as_of, its age, the failure reason);
+ * otherwise answer `unavailable`. Never a zero, never a default band.
+ */
+async function protocolUnavailableOrStale(env, slug, reason, error) {
+  if (env.DEFI_CACHE) {
+    const lg = await env.DEFI_CACHE.get(PROTOCOL_LASTGOOD_KEY + slug.toLowerCase(), "json").catch(() => null);
+    const budget = Number(env.SCORE_STALE_MAX_SECONDS || "604800");
+    const asOf = lg && Date.parse(lg.as_of);
+    const age = Number.isFinite(asOf) ? Math.max(0, Math.floor((Date.now() - asOf) / 1000)) : null;
+    if (isLabelledEntry(lg) && typeof lg.score === "number" && age != null && age <= budget) {
+      return json({
+        ...lg,
+        status: STATUS.STALE,
+        observed_status: lg.status,
+        reason,
+        age_seconds: age,
+        stale_budget_seconds: budget,
+        cached: true,
+      });
+    }
+  }
+  return protocolUnavailable(reason, error);
 }
 
 async function handleProtocolScore(slug, env) {
@@ -732,7 +761,9 @@ async function handleProtocolScore(slug, env) {
   const cacheKey = PROTOCOL_SCORE_KEY + slug.toLowerCase();
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
-    if (hit) return json({ ...hit, cached: true });
+    // An entry without status / as_of / source / coverage is not read as a
+    // value (#124): it is ignored and the score is recomputed.
+    if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
 
   let llama;
@@ -740,16 +771,16 @@ async function handleProtocolScore(slug, env) {
     const res = await fetch(DEFILLAMA + "/protocol/" + encodeURIComponent(slug));
     if (!res.ok) {
       if (res.status === 404) return json({ success: false, error: "Protocol not found on DeFiLlama" }, 404);
-      return protocolUnavailable("upstream_http_" + res.status, "DeFiLlama fetch failed: DeFiLlama HTTP " + res.status);
+      return protocolUnavailableOrStale(env, slug, "upstream_http_" + res.status, "DeFiLlama fetch failed: DeFiLlama HTTP " + res.status);
     }
     try { llama = await res.json(); }
-    catch (e) { return protocolUnavailable("upstream_non_json", "DeFiLlama fetch failed: " + e.message); }
+    catch (e) { return protocolUnavailableOrStale(env, slug, "upstream_non_json", "DeFiLlama fetch failed: " + e.message); }
   } catch (e) {
-    return protocolUnavailable("upstream_unreachable", "DeFiLlama fetch failed: " + e.message);
+    return protocolUnavailableOrStale(env, slug, "upstream_unreachable", "DeFiLlama fetch failed: " + e.message);
   }
 
   const read = readLlamaInputs(llama);
-  if (!read.ok) return protocolUnavailable(read.reason, "DeFiLlama fetch failed: unreadable protocol body");
+  if (!read.ok) return protocolUnavailableOrStale(env, slug, read.reason, "DeFiLlama fetch failed: unreadable protocol body");
 
   // Resolve a primary contract for age + source-code checks.
   const primary = pickPrimaryContract(llama);
@@ -813,9 +844,12 @@ async function handleProtocolScore(slug, env) {
     methodology: "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; " +
       "score withheld below " + Math.round(result.min_coverage * 100) + "% coverage",
     sources: ["defillama", primary ? "etherscan" : null].filter(Boolean),
+    // Labels every stored copy carries (#124): status (above), as_of, source, coverage.
+    source: ["defillama", primary ? "etherscan" : null].filter(Boolean).join("+"),
     cached: false,
     timestamp: new Date().toISOString(),
   };
+  payload.as_of = new Date(Date.now()).toISOString(); // Date.now so a test clock governs age
 
   if (env.DEFI_CACHE) {
     // A score is cached for SCORE_CACHE_TTL_SECONDS (6h). An abstention is
@@ -825,6 +859,10 @@ async function handleProtocolScore(slug, env) {
       ? Number(env.SCORE_ABSTAIN_TTL_SECONDS || "300")
       : Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
+    if (typeof result.score === "number") {
+      await env.DEFI_CACHE.put(PROTOCOL_LASTGOOD_KEY + slug.toLowerCase(), JSON.stringify(payload),
+        { expirationTtl: Number(env.SCORE_STALE_MAX_SECONDS || "604800") });
+    }
   }
   return json(payload);
 }
@@ -865,10 +903,26 @@ function buildContractIndex(catalog) {
   return idx;
 }
 
+// What the exposure index keeps from a protocol score (#124): the number only
+// with its status, reason, coverage and date — never a bare score or band.
+function exposureScoreOf(body) {
+  const usable = isUsable(body.status) && typeof body.score === "number";
+  return {
+    score: usable ? body.score : null,
+    band: usable ? (body.band || null) : null,
+    status: body.status,
+    reason: body.reason || null,
+    coverage: typeof body.coverage === "number" ? body.coverage : null,
+    as_of: body.as_of || null,
+    age_seconds: typeof body.age_seconds === "number" ? body.age_seconds : null,
+  };
+}
+
 async function getCachedScore(env, slug) {
   if (!env.DEFI_CACHE) return null;
   const hit = await env.DEFI_CACHE.get(PROTOCOL_SCORE_KEY + slug.toLowerCase(), "json");
-  return hit && hit.success ? { score: hit.score, band: hit.band, status: hit.status || null } : null;
+  // An unlabelled entry is not a value: fall through to a fresh read.
+  return hit && hit.success && isLabelledEntry(hit) ? exposureScoreOf(hit) : null;
 }
 
 async function fetchAndCacheScore(env, slug) {
@@ -876,9 +930,12 @@ async function fetchAndCacheScore(env, slug) {
   const res = await handleProtocolScore(slug, env);
   try {
     const body = await res.json();
-    if (body.success) return { score: body.score, band: body.band, status: body.status || null };
+    if (res.status === 404) {
+      return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "protocol_not_found", coverage: null, as_of: null, age_seconds: null };
+    }
+    if (body && (body.success || body.status)) return exposureScoreOf(body);
   } catch {}
-  return null;
+  return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "score_unreadable", coverage: null, as_of: null, age_seconds: null };
 }
 
 async function handleExposure(request, env) {
@@ -893,7 +950,7 @@ async function handleExposure(request, env) {
   const walletLower = wallet.toLowerCase();
 
   // Per-wallet exposure cache (10 min) so rescans don't re-hit Etherscan/DeFiLlama.
-  const exposureKey = "exposure:v1:" + walletLower;
+  const exposureKey = "exposure:v2:" + walletLower; // v1 rows carried no status
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(exposureKey, "json");
     if (hit) return json({ ...hit, cached: true });
@@ -957,7 +1014,7 @@ async function handleExposure(request, env) {
   }
 
   const exposures = Array.from(grouped.values()).map((m) => {
-    const sc = scoreBySlug[m.slug] || {};
+    const sc = scoreBySlug[m.slug] || { status: STATUS.UNAVAILABLE, reason: "score_unreadable" };
     return {
       slug: m.slug,
       name: m.name,
@@ -967,7 +1024,14 @@ async function handleExposure(request, env) {
       contract_label: m.label,
       last_interaction_at: m.lastSeen || null,
       score: typeof sc.score === "number" ? sc.score : null,
-      band: sc.band || null,
+      band: typeof sc.score === "number" ? (sc.band || null) : null,
+      // #124: a withheld or unavailable score is "not scored" with its reason,
+      // never a default band; a stale one keeps its number and its age.
+      status: sc.status,
+      reason: sc.reason || null,
+      coverage: sc.coverage ?? null,
+      as_of: sc.as_of || null,
+      age_seconds: sc.age_seconds ?? null,
       high_risk: typeof sc.score === "number" && sc.score < 60,
     };
   }).sort((a, b) => {
@@ -982,6 +1046,7 @@ async function handleExposure(request, env) {
     total: exposures.length,
     high_risk: exposures.filter((e) => e.high_risk).length,
     unscored: exposures.filter((e) => e.score == null).length,
+    by_status: exposures.reduce((m, e) => { m[e.status] = (m[e.status] || 0) + 1; return m; }, {}),
     catalog_size: catalog.protocols.length,
     chain_errors: Object.keys(chainErrors).length ? chainErrors : null,
   };

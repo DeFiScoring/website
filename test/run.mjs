@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["rwa-report-snapshot", "RWA export: one typed snapshot, no scraping, no invented holdings; HTML/JSON/CSV/PDF parity"],
   ["protocol-score-status", "data-status vocabulary; protocol score abstains on missing inputs, never caches unreadable upstream"],
+  ["status-matrix", "status carried through cache, API, exposure, badge and alerts; six feed conditions (#124)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

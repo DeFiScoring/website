@@ -21,6 +21,8 @@
     .defi-risk-badge--red{color:#dc2626;background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4)}
     .defi-risk-badge--error{color:#64748b;background:rgba(100,116,139,.1);border-color:rgba(100,116,139,.3)}
     .defi-risk-badge--unscored{color:#64748b;background:rgba(100,116,139,.06);border-color:rgba(100,116,139,.3);border-style:dashed}
+    .defi-risk-badge--unbanded{color:#475569;background:rgba(100,116,139,.08);border-color:rgba(100,116,139,.35)}
+    .defi-risk-badge--stale{border-style:dashed;opacity:.85}
   `;
 
   function injectStyle() {
@@ -31,8 +33,15 @@
     document.head.appendChild(s);
   }
 
-  function setBadge(el, cls, label, score, title) {
+  // #124: every state also sets an aria-label and data-status, so the meaning
+  // is available to assistive technology and tests, not only via colour.
+  function setBadge(el, cls, label, score, title, state) {
     el.className = "defi-risk-badge defi-risk-badge--" + cls;
+    if (el.setAttribute) {
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", (title || label) + (score != null ? " · score " + score : ""));
+      if (state) el.setAttribute("data-status", state);
+    }
     el.innerHTML =
       '<span class="defi-risk-badge__dot"></span>' +
       '<span class="defi-risk-badge__label">' + label + '</span>' +
@@ -47,32 +56,62 @@
     setBadge(el, "loading", "Scoring…", null, "Fetching " + slug + " score");
     try {
       const res = await fetch(base + "/api/score/" + encodeURIComponent(slug));
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error || "score unavailable");
+      let data = null;
+      try { data = await res.json(); } catch (_) { data = null; }
+      const name = data && data.protocol && data.protocol.name ? data.protocol.name + " · " : slug + " · ";
+      // #124: not found, unavailable, insufficient and stale are distinct states.
+      if (res.status === 404) {
+        setBadge(el, "unscored", "Not found", null, slug + ": protocol not found", "not_found");
+        return;
+      }
+      if (!data || !data.success) {
+        setBadge(el, "error", "Unavailable", null,
+          name + "score unavailable: " + ((data && (data.reason || data.error)) || "HTTP " + res.status), "unavailable");
+        return;
+      }
+      if (data.status === "conflicting") {
+        setBadge(el, "unscored", "Sources disagree", null, name + "score withheld: sources disagree", "conflicting");
+        return;
+      }
       // #119: a withheld score (score null, status insufficient/unavailable)
       // is "Not scored" — never a band colour or a number.
       if (data.score == null) {
         setBadge(el, "unscored", "Not scored", null,
-          (data.protocol && data.protocol.name ? data.protocol.name + " · " : "") +
-          "score withheld: " + (data.reason || data.status || "insufficient data") +
-          (data.coverage != null ? " · coverage " + Math.round(data.coverage * 100) + "%" : ""));
+          name + "score withheld: " + (data.reason || data.status || "insufficient data") +
+          (data.coverage != null ? " · coverage " + Math.round(data.coverage * 100) + "%" : ""), data.status || "insufficient");
         return;
       }
-      const cls = data.band || "yellow";
+      // No band → a neutral "Score" pill. Never defaulted to "Medium" (#124).
+      const banded = data.band === "green" || data.band === "yellow" || data.band === "red";
+      const cls = banded ? data.band : "unbanded";
       const labelMap = { green: "Low risk", yellow: "Medium", red: "High risk" };
-      const label = labelMap[cls] || "Score";
+      let label = labelMap[cls] || "Score";
+      if (data.status === "stale") {
+        label = "Stale · " + ageText(data.age_seconds);
+        setBadge(el, cls + " defi-risk-badge--stale", label, data.score,
+          name + "last observed score, " + ageText(data.age_seconds) + " old (as of " + (data.as_of || "unknown") + "); " +
+          "current read failed: " + (data.reason || "unavailable"), "stale");
+        return;
+      }
       const tooltip =
-        (data.protocol && data.protocol.name ? data.protocol.name + " · " : "") +
+        name +
         ["trust", "liveness", "security"].map(function (k) {
-          const p = data.pillars[k];
+          const p = (data.pillars || {})[k] || {};
           return k.charAt(0).toUpperCase() + k.slice(1) + " " + (p.value == null ? "n/a" : p.value);
         }).join(" · ") +
         (data.status === "partial" ? " · partial data (" + Math.round((data.coverage || 0) * 100) + "% coverage)" : "") +
         (data.cached ? " (cached)" : "");
-      setBadge(el, cls, label, data.score, tooltip);
+      setBadge(el, cls, label, data.score, tooltip, data.status || "observed");
     } catch (e) {
-      setBadge(el, "error", "unavailable", null, slug + ": " + e.message);
+      setBadge(el, "error", "Unavailable", null, slug + ": score unavailable (" + e.message + ")", "unavailable");
     }
+  }
+
+  function ageText(sec) {
+    if (typeof sec !== "number" || !isFinite(sec)) return "age unknown";
+    if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + "m";
+    if (sec < 172800) return Math.round(sec / 3600) + "h";
+    return Math.round(sec / 86400) + "d";
   }
 
   function loadAll(root) {

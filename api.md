@@ -175,8 +175,10 @@ GET /api/score/aave-v3
   },
   "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security",
   "sources": ["defillama", "etherscan"],
+  "source": "defillama+etherscan",
   "cached": false,
   "timestamp": "2026-12-08T16:00:00.000Z",
+  "as_of": "2026-12-08T16:00:00.000Z",
   "disclaimer": "Not financial advice. DeFi Scoring outputs are research opinions, not audits and not investment guidance. See https://defiscoring.com/disclaimer/."
 }
 ```
@@ -213,6 +215,20 @@ answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
 `upstream_http_<code>`, `upstream_non_json`, `upstream_null_body`,
 `upstream_malformed_body`). Nothing is cached in that case, so a retry fetches
 afresh.
+
+**Last observed score when the feed fails (#124).** Every scored response is
+also kept as the protocol's last observed score for `SCORE_STALE_MAX_SECONDS`
+(default 7 days). If DeFiLlama then fails within that budget, the route answers
+`200` with that last score labelled `"status": "stale"`. The response keeps
+the original `as_of`, adds `age_seconds` and `stale_budget_seconds`, carries
+the failure in `reason` (for example `upstream_http_503`), and puts the status
+the score had when observed in `observed_status`. Beyond the budget the
+answer is the `502` above. A stale score is never relabelled as `observed`.
+
+Every stored copy (the 6-hour cache and the last observed copy) carries
+`status`, `as_of`, `source` and `coverage`. An entry missing any of them is
+not read as a value: the cache is skipped and the score is recomputed, and
+the last observed copy is not served.
 
 ### B. Wallet credit score
 

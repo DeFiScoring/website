@@ -1,0 +1,287 @@
+// #124 — data status carried through cache, API, exposure index, badge and
+// alerts, tested against six recorded feed conditions (protocol surface).
+//
+// Boots the real worker; only DeFiLlama, Etherscan and the protocol catalog
+// are stubbed. The KV honours expirationTtl against a controllable clock (the
+// shared test/d1.mjs KV ignores TTL, #82), and Date.now follows the same clock
+// so "stale" ages are deterministic.
+//
+// Rows: 1 verified empty · 2 timeout · 3 malformed · 4 stale · 5 partial ·
+//       6 conflicting. Each row asserts the status at every point it reaches.
+import fs from "node:fs";
+import vm from "node:vm";
+import { D1 } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { reconcile, isLabelledEntry, findVocabularyViolations } from "../worker/lib/data-status.js";
+import { evaluateRule } from "../worker/lib/alerts.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 500)));
+}
+
+// ---- clock, TTL-aware KV -----------------------------------------------------------
+let clock = Date.parse("2026-12-09T12:00:00Z");
+const realNow = Date.now;
+Date.now = () => clock;
+class TtlKV {
+  constructor() { this.m = new Map(); }
+  async get(k, type) {
+    const e = this.m.get(k);
+    if (!e) return null;
+    if (e.exp != null && clock >= e.exp) { this.m.delete(k); return null; }
+    return type === "json" ? JSON.parse(e.v) : e.v;
+  }
+  async put(k, v, opts = {}) { this.m.set(k, { v: String(v), exp: opts.expirationTtl ? clock + opts.expirationTtl * 1000 : null }); }
+  async delete(k) { this.m.delete(k); }
+  async list() { return { keys: [...this.m.keys()].map((name) => ({ name })) }; }
+}
+
+// ---- recorded feeds ------------------------------------------------------------------
+const DAY = 86400;
+const sec = () => Math.floor(clock / 1000);
+const hist = (vals) => vals.map((v, i) => ({ date: sec() - (vals.length - 1 - i) * DAY, totalLiquidityUSD: v }));
+const contractOf = (n) => "0x" + n.toString(16).padStart(40, "0");
+const HEALTHY = (name, n) => ({
+  name, category: "Lending", address: "ethereum:" + contractOf(n), audits: "2", mcap: 750_000_000,
+  currentChainTvls: { Ethereum: 1_500_000_000 }, tvl: hist([1.4e9, 1.4e9, 1.42e9, 1.43e9, 1.45e9, 1.46e9, 1.48e9, 1.5e9]),
+});
+const FEEDS = {
+  "m-empty":     { n: 0xe1, body: () => ({ name: "Fixture Empty", audits: "0", address: "ethereum:" + contractOf(0xe1),
+                   currentChainTvls: { Ethereum: 0 }, tvl: hist([0, 0, 0, 0, 0, 0, 0, 0]) }) },
+  "m-timeout":   { n: 0xe2, throws: true },
+  "m-malformed": { n: 0xe3, raw: "null" },
+  "m-stale":     { n: 0xe4, body: () => HEALTHY("Fixture Stale", 0xe4) },
+  "m-partial":   { n: 0xe5, body: () => { const b = HEALTHY("Fixture Partial", 0xe5); delete b.audits; return b; } },
+  "m-unlabelled":{ n: 0xe6, body: () => HEALTHY("Fixture Relabel", 0xe6) },
+};
+const down = new Set();
+const WALLET_FOR = {};
+Object.keys(FEEDS).forEach((slug, i) => { WALLET_FOR[slug] = "0x" + (0xaa00 + i).toString(16).padStart(40, "0"); });
+
+globalThis.fetch = async (input) => {
+  const u = String(input?.url || input);
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  if (u === "https://catalog.test/protocols.json") {
+    return J({ protocols: Object.entries(FEEDS).map(([slug, f]) => ({ slug, name: slug, category: "Lending",
+      contracts: [{ chain_id: 1, address: contractOf(f.n), label: "main" }] })) });
+  }
+  if (u.startsWith("https://api.llama.fi/protocol/")) {
+    const slug = decodeURIComponent(u.split("/protocol/")[1]);
+    const f = FEEDS[slug];
+    if (!f) return J({ message: "Protocol not found" }, 404);
+    if (f.throws || down.has(slug)) {
+      if (down.has(slug)) return J({ error: "down" }, 503);
+      throw new Error("The operation was aborted due to timeout");
+    }
+    if (f.raw != null) return new Response(f.raw, { status: 200, headers: { "content-type": "application/json" } });
+    return J(f.body());
+  }
+  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    const q = new URL(u).searchParams;
+    const action = q.get("action"), addr = (q.get("address") || "").toLowerCase();
+    const slug = Object.keys(WALLET_FOR).find((s) => WALLET_FOR[s] === addr);
+    if (slug) {   // the exposure scan of a wallet: one tx to its protocol's contract, on Ethereum only
+      if (action === "txlist" && q.get("chainid") === "1") {
+        return J({ status: "1", message: "OK", result: [{ to: contractOf(FEEDS[slug].n), timeStamp: String(sec() - 3600) }] });
+      }
+      return J({ status: "0", message: "No transactions found", result: [] });
+    }
+    if (action === "txlist") return J({ status: "1", message: "OK", result: [{ timeStamp: String(sec() - 1000 * DAY) }] });
+    if (action === "getsourcecode") return J({ status: "1", message: "OK", result: [{ SourceCode: "contract X {}", Proxy: "0", ContractName: "X" }] });
+    return J({ status: "0", message: "No records found", result: [] });
+  }
+  return J({});
+};
+
+const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
+  ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k", PROTOCOL_CATALOG_URL: "https://catalog.test/protocols.json" };
+let ip = 0;
+const ctx = { waitUntil() {}, passThroughOnException() {} };
+async function call(req) {
+  req.headers.set("CF-Connecting-IP", "203.0.113." + (++ip % 250));
+  const res = await worker.fetch(req, env, ctx);
+  let body = null; try { body = await res.json(); } catch {}
+  return { status: res.status, body };
+}
+const api = (slug) => call(new Request("https://defiscoring.com/api/score/" + slug));
+async function exposure(slug) {
+  await env.DEFI_CACHE.delete("exposure:v2:" + WALLET_FOR[slug]);
+  const r = await call(new Request("https://defiscoring.com/api/exposure", { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wallet: WALLET_FOR[slug] }) }));
+  return { ...r, row: r.body && r.body.exposures ? r.body.exposures.find((e) => e.slug === slug) : null };
+}
+const cacheEntry = async (slug) => env.DEFI_CACHE.get("score:v2:" + slug, "json");
+
+// ---- badge (assets/js/risk-badge.js under vm) -------------------------------------------
+const BADGE = fs.readFileSync(new URL("../assets/js/risk-badge.js", import.meta.url), "utf8");
+async function badge(apiResult) {
+  const el = { attrs: { "data-protocol": "x" }, className: "", innerHTML: "", title: "",
+    getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, hasAttribute() { return true; } };
+  const document = { readyState: "complete", head: { appendChild() {} }, body: {},
+    createElement() { return {}; }, getElementById() { return null; }, querySelectorAll() { return [el]; } };
+  const sandbox = { document, fetch: async () => ({ status: apiResult.status, json: async () => apiResult.body }) };
+  sandbox.window = sandbox;
+  vm.runInNewContext(BADGE, sandbox);
+  await new Promise((r) => setTimeout(r, 5));
+  return { text: el.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), cls: el.className,
+    aria: el.attrs["aria-label"] || "", state: el.attrs["data-status"] };
+}
+const NUM_RE = /\b\d{1,3}\b/;
+
+// ===== Row 1 · verified empty: the source affirms zero TVL =====================================
+{
+  const a = await api("m-empty");
+  const e = await exposure("m-empty");
+  const c = await cacheEntry("m-empty");
+  const b = await badge(a);
+  check("1 verified empty · API: TVL is observed_zero, not unavailable", a.body.inputs.tvl_usd.status === "observed_zero" &&
+    a.body.status !== "unavailable", { status: a.body.status, tvl: a.body.inputs.tvl_usd });
+  check("1 verified empty · cache entry is labelled and matches the API status", isLabelledEntry(c) && c.status === a.body.status, c && c.status);
+  check("1 verified empty · exposure row carries the same status and reason", e.row && e.row.status === a.body.status &&
+    (e.row.reason || null) === (a.body.reason || null), e.row);
+  check("1 verified empty · badge state matches, never 'Unavailable'", b.state === a.body.status && !/Unavailable/.test(b.text), b);
+}
+// ===== Row 2 · timeout =========================================================================
+{
+  const a = await api("m-timeout");
+  const e = await exposure("m-timeout");
+  const b = await badge(a);
+  check("2 timeout · API: 502 unavailable, upstream_unreachable, no score", a.status === 502 && a.body.status === "unavailable" &&
+    a.body.reason === "upstream_unreachable" && a.body.score === null, a.body);
+  check("2 timeout · nothing cached as a value", (await cacheEntry("m-timeout")) === null &&
+    (await env.DEFI_CACHE.get("score:lastgood:v2:m-timeout")) === null);
+  check("2 timeout · exposure row: not scored, status unavailable with reason, no band", e.row && e.row.score === null &&
+    e.row.band === null && e.row.status === "unavailable" && e.row.reason === "upstream_unreachable" && !e.row.high_risk, e.row);
+  check("2 timeout · badge 'Unavailable' with reason in aria-label, no number", /^Unavailable$/.test(b.text) &&
+    b.state === "unavailable" && /upstream_unreachable/.test(b.aria) && !NUM_RE.test(b.text), b);
+}
+// ===== Row 3 · malformed =======================================================================
+{
+  const a = await api("m-malformed");
+  const e = await exposure("m-malformed");
+  const b = await badge(a);
+  check("3 malformed · API: unavailable with an upstream_* reason", a.status === 502 && a.body.status === "unavailable" &&
+    /^upstream_/.test(a.body.reason), a.body);
+  check("3 malformed · exposure row unavailable, not a zero or a band", e.row && e.row.status === "unavailable" &&
+    e.row.score === null && e.row.band === null, e.row);
+  check("3 malformed · badge 'Unavailable'", b.state === "unavailable" && !NUM_RE.test(b.text), b);
+}
+// ===== Row 4 · stale: last good older than the cache budget =====================================
+{
+  const first = await api("m-stale");
+  check("4 stale · first read observed and stored as last-good", first.body.status === "observed" &&
+    isLabelledEntry(await env.DEFI_CACHE.get("score:lastgood:v2:m-stale", "json")), first.body.status);
+  down.add("m-stale");
+  clock += 7 * 3600 * 1000;   // past the 6h score cache, inside the 7-day stale budget
+  const a = await api("m-stale");
+  const e = await exposure("m-stale");
+  const b = await badge(a);
+  check("4 stale · API: status stale, last score, age 7h, failure reason, original as_of", a.status === 200 &&
+    a.body.status === "stale" && typeof a.body.score === "number" && a.body.age_seconds === 7 * 3600 &&
+    a.body.reason === "upstream_http_503" && a.body.as_of === first.body.as_of, a.body);
+  check("4 stale · exposure row keeps the number with status stale and its age", e.row && e.row.status === "stale" &&
+    e.row.score === a.body.score && e.row.age_seconds === 7 * 3600, e.row);
+  check("4 stale · badge says 'Stale · 7h' and the aria-label gives as_of and the failure", /Stale · 7h/.test(b.text) &&
+    b.state === "stale" && /as of 2026-12-09T12:00:00.000Z/.test(b.aria) && /upstream_http_503/.test(b.aria), b);
+  clock += 8 * DAY * 1000;    // beyond the budget
+  const gone = await api("m-stale");
+  check("4 stale · beyond the stale budget: unavailable, no score", gone.status === 502 && gone.body.status === "unavailable" &&
+    gone.body.score === null, gone.body);
+  down.delete("m-stale");
+}
+// ===== Row 5 · partial: some inputs missing ==================================================
+{
+  const a = await api("m-partial");
+  const e = await exposure("m-partial");
+  const b = await badge(a);
+  check("5 partial · API: partial with coverage < 1 and a score", a.body.status === "partial" && a.body.coverage < 1 &&
+    typeof a.body.score === "number", { s: a.body.status, c: a.body.coverage });
+  check("5 partial · cache entry labelled partial", (await cacheEntry("m-partial")).status === "partial");
+  check("5 partial · exposure row partial with coverage", e.row && e.row.status === "partial" && e.row.coverage === a.body.coverage, e.row);
+  check("5 partial · badge state partial, tooltip says partial data", b.state === "partial" && /partial data/.test(b.aria), b);
+}
+// ===== Row 6 · conflicting: two sources disagree beyond tolerance ================================
+{
+  const obs = [{ value: 1.0e9, source: "a", as_of: "2026-12-09" }, { value: 1.3e9, source: "b", as_of: "2026-12-08" }];
+  const r = reconcile(obs, { tolerance: 0.05 });
+  check("6 conflicting · beyond tolerance: conflicting, value null (abstain), no source wins", r.status === "conflicting" &&
+    r.value === null && r.reason === "sources_disagree" && r.sources.join() === "a,b", r);
+  const ok = reconcile([{ value: 1.0e9, source: "a" }, { value: 1.02e9, source: "b" }], { tolerance: 0.05 });
+  check("6 conflicting · within tolerance: observed, median", ok.status === "observed" && ok.value === 1.01e9, ok);
+  let threw = false;
+  try { reconcile(obs, {}); } catch { threw = true; }
+  check("6 conflicting · the tolerance is never defaulted (set after baseline measurement)", threw);
+  const b = await badge({ status: 200, body: { success: true, status: "conflicting", score: null, reason: "sources_disagree" } });
+  check("6 conflicting · badge 'Sources disagree', no number or band", /Sources disagree/.test(b.text) &&
+    b.state === "conflicting" && !NUM_RE.test(b.text) && !/--(green|yellow|red)/.test(b.cls), b);
+}
+
+// ===== Readers treat unlabelled entries as unavailable ===========================================
+{
+  await env.DEFI_CACHE.put("score:v2:m-unlabelled", JSON.stringify({ success: true, score: 99, band: "green" }));
+  const a = await api("m-unlabelled");
+  check("an unlabelled cache entry is not replayed as a value (recomputed)", a.body.cached === false &&
+    a.body.status === "observed" && a.body.as_of && a.body.source, a.body);
+  await env.DEFI_CACHE.put("score:lastgood:v2:m-unlabelled", JSON.stringify({ success: true, score: 99, band: "green" }));
+  await env.DEFI_CACHE.delete("score:v2:m-unlabelled");
+  down.add("m-unlabelled");
+  const s = await api("m-unlabelled");
+  check("an unlabelled last-good entry is never served as stale", s.status === 502 && s.body.status === "unavailable", s.body);
+  down.delete("m-unlabelled");
+}
+// ===== Badge: not found, missing band ===================================================
+{
+  const nf = await badge(await api("not-a-protocol"));
+  check("badge: not found is its own state", /Not found/.test(nf.text) && nf.state === "not_found", nf);
+  const nb = await badge({ status: 200, body: { success: true, status: "observed", score: 71, band: null, pillars: {} } });
+  check("badge: a missing band is a neutral 'Score', never 'Medium'", /Score 71/.test(nb.text) && !/Medium/.test(nb.text) &&
+    /--unbanded/.test(nb.cls), nb);
+}
+// ===== Vocabulary on every payload ==================================================
+{
+  const payloads = [];
+  for (const slug of Object.keys(FEEDS)) { payloads.push((await api(slug)).body, (await exposure(slug)).body); }
+  const bad = payloads.flatMap((p) => findVocabularyViolations(p));
+  check("every API and exposure payload uses only vocabulary words", bad.length === 0, bad.slice(0, 3));
+}
+
+// ===== Alerts: a move to or from unavailable never fires ========================================
+function run(kind, params, states) {
+  let last = null; const fired = [];
+  for (const st of states) {
+    const res = evaluateRule({ kind, params, last_value: last }, st);
+    last = JSON.stringify(res.snapshot || null);
+    fired.push(res.fire ? res.snapshot : null);
+  }
+  return fired;
+}
+const hf = (v) => ({ health: v == null ? null : { healthFactor: v }, prices: {} });
+const px = (v) => ({ prices: v == null ? {} : { "ethereum:0xtok": v } });
+const sc = (v) => ({ score: v == null ? null : { value: v } });
+{
+  const a = run("health_factor", { threshold: 1.5, direction: "below" }, [hf(1.2), hf(null), hf(1.2)]);
+  check("alerts · health_factor: breach → unavailable → same breach fires once, not again on recovery",
+    a.filter(Boolean).length === 1 && a[0] && !a[2], a);
+  const b = run("price", { chain: "ethereum", token: "0xtok", threshold: 100, direction: "below" }, [px(90), px(null), px(90)]);
+  check("alerts · price: below → missing → below fires once", b.filter(Boolean).length === 1 && b[0], b);
+  const c = run("price", { chain: "ethereum", token: "0xtok", threshold: 100, direction: "below" }, [px(120), px(null), px(90)]);
+  check("alerts · price: a real crossing after an outage fires, carrying the observed price (never 0)",
+    !c[0] && !c[1] && c[2] && c[2].price === 90, c);
+  const d = run("score_change", { delta: 50, direction: "down" }, [sc(700), sc(null), sc(600)]);
+  check("alerts · score_change: recovery compares against the last observed score (700 → 600 fires)",
+    d.filter(Boolean).length === 1 && d[2] && d[2].previous === 700 && d[2].delta === -100, d);
+  const e = run("score_change", { delta: 50, direction: "down" }, [sc(700), sc(null), sc(null), sc(700)]);
+  check("alerts · score_change: withheld ticks never fire and recovery to the same score is silent", e.every((x) => !x), e);
+  const f = run("liquidation_risk", { threshold: 1.1 }, [hf(null), hf(null)]);
+  check("alerts · liquidation_risk: an unavailable health factor never fires", f.every((x) => !x), f);
+  const g = evaluateRule({ kind: "price", params: { chain: "ethereum", token: "0xtok", threshold: 100, direction: "below" },
+    last_value: JSON.stringify({ price: 90 }) }, px(null));
+  check("alerts · a not-ready tick keeps the last observed snapshot (held)", g.held === true && g.snapshot.price === 90 && !g.fire, g);
+}
+
+Date.now = realNow;
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
