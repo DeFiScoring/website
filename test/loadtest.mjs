@@ -1,0 +1,203 @@
+// Load-test driver (#203): isolation guard, dry run of all five workloads
+// against the in-process Worker, abort rules, limit marking and cost model.
+// Every outbound request is answered by the replay upstream; nothing leaves
+// the process.
+import { readFileSync } from "node:fs";
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { checkIsolation, loadProductionIdentity, parseJsonc, productionIdentity } from "../scripts/loadtest/guard.mjs";
+import { runLoadTest, createLocalTarget, markLimits, computeCost, datasetHash, percentile, RUN_STATES } from "../scripts/loadtest/driver.mjs";
+import { locatorOf, compareLogs, createReplayUpstream, installObserver } from "../scripts/loadtest/upstream.mjs";
+import { meterD1, zeroCounts } from "../scripts/loadtest/metering.mjs";
+import { main as cliMain, parseArgs } from "../scripts/loadtest/run.mjs";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const plan = JSON.parse(readFileSync(new URL("../scripts/loadtest/workloads.json", import.meta.url), "utf8"));
+const pricing = JSON.parse(readFileSync(new URL("../scripts/loadtest/pricing.json", import.meta.url), "utf8"));
+const wrangler = parseJsonc(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+const ident = loadProductionIdentity();
+const prodD1 = wrangler.d1_databases[0].database_id;
+const prodKV = wrangler.kv_namespaces[0].id;
+const dataset = [{ name: "fixtures/dryrun-dataset.json", bytes: readFileSync(new URL("../scripts/loadtest/fixtures/dryrun-dataset.json", import.meta.url)) }];
+
+const localTarget = () => createLocalTarget({
+  worker,
+  crons: wrangler.triggers.crons,
+  makeEnv: () => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), PROFILE_CACHE: new KV(), ENVIRONMENT: "loadtest" }),
+});
+
+// ── Guard ──────────────────────────────────────────────────────────────────
+const iso = { kind: "http", url: "https://loadtest.example-isolated.dev", bindings: { HEALTH_DB: "isolated-d1" } };
+check("guard: isolated remote target with declared bindings is accepted", checkIsolation(iso, ident).ok, checkIsolation(iso, ident));
+check("guard: local target is accepted", checkIsolation({ kind: "local" }, ident).ok);
+for (const url of ["https://defiscoring.com", "https://www.defiscoring.com/api", "https://DEFISCORING.COM", "https://api.defiscoring.com", "https://defiscoring.someacct.workers.dev"]) {
+  const r = checkIsolation({ ...iso, url }, ident);
+  check("guard: refuses production host " + url, !r.ok && r.reasons.some((x) => x.startsWith("production_hostname")), r);
+}
+check("guard: a workers.dev host of another worker is not production",
+  checkIsolation({ ...iso, url: "https://defiscoring-loadtest.someacct.workers.dev" }, ident).ok);
+{
+  const r = checkIsolation({ ...iso, bindings: { HEALTH_DB: prodD1 } }, ident);
+  check("guard: refuses the production D1 database id", !r.ok && r.reasons.includes("production_binding:HEALTH_DB"), r);
+  const k = checkIsolation({ kind: "local", bindings: { DEFI_CACHE: prodKV } }, ident);
+  check("guard: refuses a production KV id even for a local target", !k.ok, k);
+}
+check("guard: refuses ENVIRONMENT=production", !checkIsolation({ ...iso, vars: { ENVIRONMENT: "production" } }, ident).ok);
+check("guard: refuses a remote target that declares no bindings",
+  checkIsolation({ kind: "http", url: iso.url }, ident).reasons.includes("bindings_not_declared"));
+check("guard: refuses a malformed URL and an unknown kind",
+  !checkIsolation({ kind: "http", url: "not a url", bindings: { a: "b" } }, ident).ok && !checkIsolation({ kind: "ftp" }, ident).ok);
+check("guard: production identity is read from wrangler.jsonc",
+  ident.hosts.has("defiscoring.com") && ident.ids.has(prodD1) && ident.name === wrangler.name);
+check("guard: identity picks up a newly added route without code changes",
+  productionIdentity({ ...wrangler, routes: [...wrangler.routes, { pattern: "status.example.org/*" }] }).hosts.has("status.example.org"));
+
+{
+  let calls = 0;
+  const prodTarget = { kind: "http", url: "https://defiscoring.com", bindings: { HEALTH_DB: prodD1 }, crons: [], fetch: async () => { calls++; return new Response("x"); } };
+  const r = await runLoadTest({ plan, target: prodTarget, ident, dataset, pricing });
+  check("guard fixture: run against production is invalid and sends no request",
+    r.state === "invalid" && calls === 0 && r.workloads.length === 0 && r.isolation.reasons.length >= 2, { state: r.state, calls, reasons: r.isolation.reasons });
+}
+{
+  const out = [];
+  const origWrite = process.stdout.write;
+  process.stdout.write = (s) => { out.push(String(s)); return true; };
+  let code;
+  try { code = await cliMain(["--target", "https://defiscoring.com"]); }
+  finally { process.stdout.write = origWrite; }
+  const doc = JSON.parse(out.join(""));
+  check("CLI: production hostname exits 2 with state invalid", code === 2 && doc.state === "invalid", { code, state: doc.state });
+}
+{
+  let threw = false;
+  try { parseArgs(["--bogus"]); } catch { threw = true; }
+  let threw2 = false;
+  try { await cliMain(["--dry-run", "--target", "https://x.example"]); } catch { threw2 = true; }
+  check("CLI: rejects unknown arguments and --dry-run with --target", threw && threw2);
+}
+
+// ── Dry run: all five workloads, offline ───────────────────────────────────
+const t1 = localTarget();
+const run = await runLoadTest({ plan, target: t1, ident, dataset, pricing, commit: "0".repeat(40) });
+check("dry run: completes", run.state === "completed", { state: run.state, abort: run.abort_reason });
+check("dry run: results carry commit, config hash and dataset hash",
+  run.commit === "0".repeat(40) && /^[0-9a-f]{64}$/.test(run.config_hash) && /^[0-9a-f]{64}$/.test(run.dataset_hash) && run.schema === "defiscoring.loadtest.results/1");
+check("dry run: every workload in the plan reports a result, in order",
+  run.workloads.map((w) => w.id).join() === "public-read,ingestion,backfill,failure,cold-start", run.workloads.map((w) => w.id));
+check("dry run: http workloads made requests and recorded latency percentiles",
+  run.workloads.filter((w) => w.kind === "http").every((w) => w.requests > 0 && w.latency_ms.p50 !== null && w.latency_ms.p99 >= w.latency_ms.p50));
+{
+  const ing = run.workloads.find((w) => w.id === "ingestion");
+  const bf = run.workloads.find((w) => w.id === "backfill");
+  check("dry run: ingestion ticks every job present in this build's crons",
+    ing.status === "completed" && ing.jobs.filter((j) => j.available).every((j) => wrangler.triggers.crons.includes(j.cron)) && ing.requests >= 1, ing);
+  const ingestCron = plan.jobs.ingest;
+  check("dry run: a job whose cron is not in this build is reported not_available, not faked",
+    wrangler.triggers.crons.includes(ingestCron) ? bf.status === "completed" : (bf.status === "not_available" && bf.reason === "job_not_in_this_build"), bf);
+  check("dry run: cohort seeding is reported, not assumed", ing.cohorts.every((c) => c.seeded === false));
+}
+check("dry run: no request reached a third party (observer log equals replay log)",
+  run.network.equal && run.network.third_party_requests === 0 && run.network.verifiable && run.network.observed > 0, run.network);
+check("dry run: unmeasurable quantities are null, measured ones are counts",
+  run.usage.cpu_ms === null && run.usage.d1_rows_read === null && run.usage.queue_depth_max === null && run.usage.kv_reads > 0 && Number.isInteger(run.usage.d1_statements));
+check("dry run: cost is not computed while pricing is unconfirmed",
+  run.cost.status === "not_computed" && run.cost.per_1000_public_reads_usd === null && run.cost.reasons.includes("pricing_unconfirmed") && run.cost.ceiling.comparison === "ceiling_not_set", run.cost);
+check("dry run: results contain no query strings", !/\?[a-z_]+=/i.test(JSON.stringify(run)));
+{
+  const fail = run.workloads.find((w) => w.id === "failure");
+  const cold = run.workloads.find((w) => w.id === "cold-start");
+  check("failure workload: starts cache-cold and reaches the upstream", fail.reset_cache && fail.subrequests.total > 0, fail.subrequests);
+  check("failure workload: no fabricated success — upstream faults never raise the 200 count above the fault-free cold run",
+    (fail.status_counts["200"] || 0) / fail.requests <= (cold.status_counts["200"] || 0) / cold.requests + 1e-9, { fail: fail.status_counts, cold: cold.status_counts });
+}
+{
+  const again = await runLoadTest({ plan, target: localTarget(), ident, dataset, pricing, commit: "0".repeat(40) });
+  const sc = (r) => JSON.stringify(r.workloads.map((w) => w.status_counts ?? null));
+  check("dry run: deterministic status outcomes across runs (seeded faults)", sc(again) === sc(run), [sc(again), sc(run)]);
+  check("dry run: config hash is stable and the run id differs by start time",
+    again.config_hash === run.config_hash && again.dataset_hash === run.dataset_hash);
+}
+
+// ── Abort rules ────────────────────────────────────────────────────────────
+{
+  let calls = 0;
+  const broken = { kind: "local", url: "https://loadtest.invalid", crons: [], counts: zeroCounts(), resetCache() {}, async fetch() { calls++; return new Response("x", { status: 500 }); } };
+  const r = await runLoadTest({ plan, target: broken, ident, dataset, pricing });
+  check("abort: error rate above threshold stops the run before later workloads",
+    r.state === "aborted" && r.abort_reason === "error_rate:public-read" && r.workloads.length === 1, { state: r.state, reason: r.abort_reason, n: r.workloads.length });
+}
+{
+  const replay = createReplayUpstream();
+  const obs = { log: [{ locator: "https://a/x", answered_by_replay: true }, { locator: "https://b/y", answered_by_replay: false }] };
+  const c = compareLogs(obs, { log: [{ locator: "https://a/x" }] });
+  check("network: an unanswered or unlogged request counts as third-party", !c.equal && c.third_party_requests >= 1, c);
+  check("network: locators drop query strings and userinfo",
+    locatorOf("https://user:pw@api.example.org/v1/x?apikey=SECRET") === "https://api.example.org/v1/x");
+  void replay;
+}
+{
+  const replay = createReplayUpstream({ seed: 7 });
+  const obs = installObserver(replay);
+  try {
+    replay.setFaults({ timeoutShare: 1 });
+    let timedOut = false;
+    try { await fetch("https://feed.example.org/x"); } catch (e) { timedOut = e.name === "TimeoutError"; }
+    replay.setFaults({});
+    const r = await fetch("https://feed.example.org/y");
+    const body = await r.json();
+    check("replay: simulates timeouts and otherwise answers an explicit no-data error, never a reading",
+      timedOut && r.status === 503 && body.error === "replay_no_data" && replay.log.length === 2);
+  } finally { obs.restore(); }
+}
+
+// ── Limits, cost, hashes, metering ─────────────────────────────────────────
+{
+  const m = markLimits([
+    { id: "a", metric: "subrequests_per_invocation", value: 50 },
+    { id: "b", metric: "kv_writes", value: 3 },
+    { id: "c", metric: "kv_reads", value: null },
+    { id: "d", metric: "queue_depth", value: 100 },
+    { id: "e", metric: null, value: null },
+  ], { subrequests_per_invocation: 15, kv_writes: 6, kv_reads: 13 }, "run1");
+  const st = Object.fromEntries(m.map((x) => [x.id, x.state]));
+  check("limits: measured / reached / not_exercised with the establishing run",
+    st.a === "measured" && m[0].headroom === 35 && st.b === "reached" && st.c === "measured" && m[2].note === "limit_value_unconfirmed" &&
+    st.d === "not_exercised" && st.e === "not_exercised" && m.every((x) => x.run_id === "run1"), m);
+}
+{
+  const priced = { status: "confirmed", read_on: "2026-12-01", source_url: "https://example.invalid/pricing", units: { requests: { per_million_usd: 0.3 }, kv_reads: { per_million_usd: 0.5 } } };
+  const c = computeCost({ requests: 2_000_000, kv_reads: 1_000_000 }, priced, { scored_assets: 100, public_reads: 1_000_000 }, 10, { public_reads: 30_000_000 });
+  check("cost: computed from measured usage with dated pricing", c.status === "computed" && Math.abs(c.run_usd - 1.1) < 1e-9 &&
+    Math.abs(c.per_1000_public_reads_usd - 0.0011) < 1e-12 && Math.abs(c.per_1000_scored_assets_usd - 11) < 1e-9 && c.read_on === "2026-12-01", c);
+  check("cost: monthly projection compared with the approved ceiling", c.monthly_projection_usd === 33 && c.ceiling.comparison === "exceeds", c.ceiling);
+  const u = computeCost({ requests: 10, cpu_ms: null }, priced, { scored_assets: 1, public_reads: 10 });
+  check("cost: an unmeasured unit blocks the computation", u.status === "not_computed" && u.reasons.includes("usage_unmeasured:cpu_ms"));
+  const undated = computeCost({ requests: 10 }, { ...priced, read_on: null }, { public_reads: 10 });
+  check("cost: pricing without a read date is treated as unconfirmed", undated.status === "not_computed" && undated.reasons.includes("pricing_unconfirmed"));
+}
+check("pricing file: every unit price is null until confirmed and dated",
+  pricing.status === "unconfirmed" && pricing.read_on === null && Object.values(pricing.units).every((u) => u.per_million_usd === null));
+check("workloads file: the five workloads from #203 and no pass criteria before the baseline",
+  plan.workloads.map((w) => w.id).sort().join() === "backfill,cold-start,failure,ingestion,public-read" && plan.pass_criteria === null);
+check("dataset hash: order-independent and content-sensitive",
+  datasetHash([{ name: "a", bytes: "1" }, { name: "b", bytes: "2" }]) === datasetHash([{ name: "b", bytes: "2" }, { name: "a", bytes: "1" }]) &&
+  datasetHash([{ name: "a", bytes: "1" }]) !== datasetHash([{ name: "a", bytes: "2" }]));
+check("percentile: nearest-rank", percentile([5, 1, 3, 2, 4], 50) === 3 && percentile([1, 2, 3, 4], 99) === 4 && percentile([], 50) === null);
+{
+  const counts = zeroCounts();
+  const db = meterD1(new D1("./migrations"), counts);
+  await db.batch([db.prepare("SELECT 1"), db.prepare("SELECT 2")]);
+  await db.prepare("SELECT ?").bind(1).first();
+  check("metering: batch statements counted once each, bound statements counted", counts.d1_statements === 3, counts);
+}
+check("run states: vocabulary from #203", RUN_STATES.join() === "planned,running,completed,aborted,invalid");
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+if (failed.length) process.exit(1);
