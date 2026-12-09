@@ -18,6 +18,7 @@ const repoRoot = path.resolve(here, "..");
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
+  ["observations", "price/supply/FX/cap observations: append-only, exact strings, zero vs unavailable, FDV/TVL kept out of caps (#160)"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
@@ -37,7 +38,6 @@ const SUITES = [
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
-  ["observations", "price/supply/FX/cap observations: append-only, exact strings, zero vs unavailable, FDV/TVL kept out of caps (#160)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
