@@ -12,7 +12,7 @@ url: "https://defiscoring.com"
 # Brand.
 title: "DeFi Scoring"
 tagline: "Your on-chain credit score. Instant. Verifiable. Actionable."
-description: "DeFiScore gives any wallet an on-chain credit score (300–850), portfolio risk heatmaps, real-time alerts, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
+description: "DeFiScore gives any wallet an on-chain credit score (300–850), portfolio risk heatmaps, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
 keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk heatmap, on-chain FICO, Aave risk, Compound risk, DeFi underwriting, DeFiScore"
 lang: en_US
 
@@ -49,6 +49,15 @@ defi:
     - Arbitrum One
     - Base
     - Polygon
+  # The footer's review date. It used to print site.time, so every build
+  # claimed a review that month. This is the only dated review the repo can
+  # substantiate: the secrets-exposure audit recorded in SECRETS.md ("Audit
+  # status (last reviewed: ...)"), so `scope` names it as that and nothing
+  # broader. Change both only when a review actually happens; test/facts.mjs
+  # pins the date to the SECRETS.md line.
+  security_review:
+    date: "2026-05-03"
+    scope: "secrets audit"
   worker_url: ""   # same-origin — the Worker serves both _site and /api/*
   # Optional Cloudflare Web3 Gateway URLs (Cloudflare dashboard → Web3 →
   # Create Gateway). Leaving these blank keeps the public free-tier RPCs.

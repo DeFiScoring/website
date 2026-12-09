@@ -1,0 +1,360 @@
+// Stripe webhook — retry and concurrency semantics.
+//
+// Stripe delivers each event at least once and retries any non-2xx for days.
+// What has to hold: a delivery that fails leaves nothing behind that makes the
+// retry look already-processed; a duplicate that arrives while the first copy
+// is still in flight is told to retry rather than acked; a replay after success
+// is a no-op; and the subscriptions row reflects Stripe's canonical state.
+import { D1, KV } from "./d1.mjs";
+import { hmac } from "@noble/hashes/hmac";
+import { sha256 } from "@noble/hashes/sha256";
+import worker from "../worker/index.js";
+
+const ORIGIN = "https://defiscoring.com";
+const SECRET = "whsec_test_secret";
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+// Signs exactly as worker/lib/stripe.js verifyWebhook checks: HMAC-SHA256 of
+// "<t>.<rawBody>" keyed with the webhook secret, hex-encoded as v1.
+function sign(raw, secret = SECRET, t = Math.floor(Date.now() / 1000)) {
+  const mac = hmac(sha256, new TextEncoder().encode(secret), new TextEncoder().encode(`${t}.${raw}`));
+  return `t=${t},v1=${Buffer.from(mac).toString("hex")}`;
+}
+
+// Stripe API stub. Each test sets `stripe.next` to decide how the next
+// /v1/subscriptions/<id> GET answers: a canonical subscription object, an
+// HTTP error status, or a promise the test resolves later (in flight).
+const stripe = { calls: 0, next: null };
+globalThis.fetch = async (input) => {
+  const url = typeof input === "string" ? input : input.url;
+  const m = url.match(/^https:\/\/api\.stripe\.com\/v1\/subscriptions\/([^/?]+)/);
+  if (!m) throw new Error("unexpected fetch " + url);
+  stripe.calls++;
+  let r = stripe.next;
+  if (r && typeof r.then === "function") r = await r;
+  if (typeof r === "number") {
+    return new Response(JSON.stringify({ error: { message: "stub_" + r } }), { status: r });
+  }
+  return new Response(JSON.stringify(r), { status: 200, headers: { "content-type": "application/json" } });
+};
+
+function canonicalSub({ id = "sub_1", status = "active", price = "price_pro", userId = "u1" } = {}) {
+  return {
+    id, object: "subscription", customer: "cus_1", status,
+    current_period_end: 1900000000, cancel_at_period_end: false,
+    metadata: { user_id: userId },
+    items: { data: [{ price: { id: price } }] },
+  };
+}
+function checkoutEvent(id, userId = "u1") {
+  return {
+    id, type: "checkout.session.completed",
+    data: { object: { id: "cs_1", customer: "cus_1", subscription: "sub_1", metadata: { user_id: userId } } },
+  };
+}
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  const env = {
+    HEALTH_DB: new D1("./migrations"),
+    DEFI_CACHE: new KV(),
+    SESSION_HMAC_KEY: "k",
+    ALLOWED_ORIGINS: ORIGIN,
+    STRIPE_SECRET_KEY: "sk_test_stub",
+    STRIPE_WEBHOOK_SECRET: SECRET,
+    STRIPE_PRICE_ID_PRO: "price_pro",
+    STRIPE_PRICE_ID_PLUS: "price_plus",
+  };
+  const now = Date.now();
+  await env.HEALTH_DB.prepare(
+    "INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)"
+  ).bind("u1", "0x" + "11".repeat(20), now, now).run();
+
+  const deliver = async (event, sigOverride) => {
+    const raw = JSON.stringify(event);
+    const res = await worker.fetch(new Request(ORIGIN + "/api/webhooks/stripe", {
+      method: "POST",
+      headers: { "content-type": "application/json", "stripe-signature": sigOverride ?? sign(raw) },
+      body: raw,
+    }), env, { waitUntil() {} });
+    let json = null;
+    try { json = await res.json(); } catch { /* non-JSON */ }
+    return { status: res.status, json };
+  };
+  const subRow = () => env.HEALTH_DB.prepare(
+    "SELECT tier, status, updated_at FROM subscriptions WHERE user_id = 'u1'"
+  ).first();
+  const reset = () => env.HEALTH_DB.prepare("DELETE FROM subscriptions WHERE user_id = 'u1'").run();
+
+  // --- signature ------------------------------------------------------------
+  {
+    const ev = checkoutEvent("evt_badsig");
+    stripe.next = canonicalSub();
+    const before = stripe.calls;
+    const r = await deliver(ev, sign(JSON.stringify(ev), "whsec_wrong"));
+    check("a forged signature is rejected with 400", r.status === 400 && r.json?.error === "invalid_signature", r);
+    check("a forged event never reaches the Stripe API", stripe.calls === before, stripe.calls - before);
+    check("a forged event writes no subscription", (await subRow()) === null, await subRow());
+    const r2 = await deliver(ev, "garbage");
+    check("a malformed signature header is rejected with 400", r2.status === 400, r2);
+  }
+
+  // --- failed first delivery (Stripe API down), then a successful retry -----
+  {
+    await reset();
+    const ev = checkoutEvent("evt_fail_then_ok");
+    stripe.next = 500;
+    const r1 = await deliver(ev);
+    check("first delivery fails when the Stripe API is down (non-2xx so Stripe retries)",
+      r1.status >= 500, r1);
+    check("the failed delivery wrote no subscription row", (await subRow()) === null, await subRow());
+
+    stripe.next = canonicalSub({ status: "active", price: "price_pro" });
+    const r2 = await deliver(ev);
+    check("Stripe's retry is processed, not acked as a duplicate",
+      r2.status === 200 && r2.json?.success === true && !r2.json?.idempotent, r2);
+    const row = await subRow();
+    check("the retry applied the entitlement (tier pro, status active)",
+      row?.tier === "pro" && row?.status === "active", row);
+  }
+
+  // --- failed subscription write, then a successful retry -------------------
+  {
+    await reset();
+    // Stripe answers, but the canonical subscription names a user_id with no
+    // users row, so the subscriptions FK makes the D1 write itself throw.
+    stripe.next = canonicalSub({ userId: "ghost" });
+    const r1 = await deliver(checkoutEvent("evt_write_fail", "ghost"));
+    check("a failing subscription write returns non-2xx", r1.status >= 500, r1);
+    // Same event id redelivered once the write can succeed: the earlier
+    // failure must not have left a done marker behind.
+    stripe.next = canonicalSub();
+    const r2 = await deliver(checkoutEvent("evt_write_fail"));
+    check("after a failed write the same event id is processed on retry",
+      r2.status === 200 && !r2.json?.idempotent, r2);
+    check("the retried write landed", (await subRow())?.tier === "pro", await subRow());
+  }
+
+  // --- concurrent duplicate deliveries --------------------------------------
+  {
+    await reset();
+    const ev = checkoutEvent("evt_concurrent");
+    let release;
+    stripe.next = new Promise((res) => { release = res; });
+    const callsBefore = stripe.calls;
+    const first = deliver(ev);          // in flight, parked on the Stripe fetch
+    await tick(20);
+    check("the first delivery is parked on the Stripe API", stripe.calls === callsBefore + 1, stripe.calls - callsBefore);
+
+    const dup = await deliver(ev);
+    check("a duplicate while the first is in flight is not acked as processed",
+      dup.status !== 200 && !dup.json?.idempotent, dup);
+    check("the in-flight duplicate asks Stripe to retry (409)", dup.status === 409, dup);
+    check("the duplicate did not call the Stripe API itself", stripe.calls === callsBefore + 1, stripe.calls - callsBefore);
+    check("no subscription row exists while the first is unresolved", (await subRow()) === null, await subRow());
+
+    release(canonicalSub({ status: "active", price: "price_plus" }));
+    const r1 = await first;
+    check("the first delivery completes", r1.status === 200 && r1.json?.success === true, r1);
+    const row = await subRow();
+    check("exactly one transition: tier plus, status active", row?.tier === "plus" && row?.status === "active", row);
+
+    const calls = stripe.calls;
+    const updatedAt = row?.updated_at;
+    await tick(5);
+    const replay = await deliver(ev);
+    check("a replay after success is acked as idempotent",
+      replay.status === 200 && replay.json?.idempotent === true, replay);
+    check("the replay did not refetch from Stripe", stripe.calls === calls, stripe.calls - calls);
+    check("the replay did not rewrite the row", updatedAt != null && (await subRow())?.updated_at === updatedAt, await subRow());
+  }
+
+  // --- concurrent duplicate where the first copy then fails -----------------
+  {
+    await reset();
+    const ev = checkoutEvent("evt_concurrent_fail");
+    let release;
+    stripe.next = new Promise((res) => { release = res; });
+    const first = deliver(ev);
+    await tick(20);
+    const dup = await deliver(ev);
+    check("the duplicate of an unresolved delivery is not acked", dup.status === 409, dup);
+    release(503);
+    const r1 = await first;
+    check("the in-flight delivery then fails", r1.status >= 500, r1);
+    stripe.next = canonicalSub();
+    const r2 = await deliver(ev);
+    check("Stripe's later retry applies the event", r2.status === 200 && !r2.json?.idempotent, r2);
+    check("the entitlement is present after that retry", (await subRow())?.tier === "pro", await subRow());
+  }
+
+  // --- a crashed worker's claim does not block the event forever ------------
+  {
+    await reset();
+    let seeded = true;
+    try {
+      // A worker claimed this event an hour ago and died before releasing it.
+      await env.HEALTH_DB.prepare(
+        "INSERT INTO stripe_events (event_id, state, claim_token, claimed_at) VALUES (?, 'processing', 'dead', ?)"
+      ).bind("evt_stale_claim", Date.now() - 60 * 60 * 1000).run();
+    } catch (e) { seeded = false; check("stale claim can be seeded in stripe_events", false, e.message); }
+    if (seeded) {
+      stripe.next = canonicalSub();
+      const r = await deliver(checkoutEvent("evt_stale_claim"));
+      check("a stale in-flight claim is taken over and the event applied",
+        r.status === 200 && !r.json?.idempotent && (await subRow())?.tier === "pro", { r, row: await subRow() });
+    }
+    // A fresh claim held by a live worker is still respected.
+    await env.HEALTH_DB.prepare(
+      "INSERT INTO stripe_events (event_id, state, claim_token, claimed_at) VALUES (?, 'processing', 'live', ?)"
+    ).bind("evt_fresh_claim", Date.now()).run().catch(() => {});
+    const r2 = await deliver(checkoutEvent("evt_fresh_claim"));
+    check("a fresh in-flight claim is not taken over", r2.status === 409, r2);
+  }
+
+  // --- subscription events apply Stripe's canonical state -------------------
+  {
+    await reset();
+    await env.HEALTH_DB.prepare(
+      `INSERT INTO subscriptions (user_id, tier, stripe_customer_id, stripe_subscription_id, status, created_at, updated_at)
+       VALUES ('u1', 'free', 'cus_1', 'sub_1', 'canceled', ?, ?)`
+    ).bind(Date.now(), Date.now()).run();
+    // A delayed (or now-retried) "updated: active" payload that arrives after
+    // the subscription was cancelled must not resurrect the entitlement.
+    const stalePayload = canonicalSub({ status: "active", price: "price_pro" });
+    stripe.next = canonicalSub({ status: "canceled", price: "price_pro" });
+    const r = await deliver({ id: "evt_out_of_order", type: "customer.subscription.updated", data: { object: stalePayload } });
+    const row = await subRow();
+    check("an out-of-order subscription.updated applies the canonical (canceled) state",
+      r.status === 200 && row?.status === "canceled", { r, row });
+  }
+
+  // Seeds u1 as a paying pro subscriber on cus_1 / sub_1.
+  const seedActive = async () => {
+    await reset();
+    await env.HEALTH_DB.prepare(
+      `INSERT INTO subscriptions (user_id, tier, stripe_customer_id, stripe_subscription_id, status, created_at, updated_at)
+       VALUES ('u1', 'pro', 'cus_1', 'sub_1', 'active', ?, ?)`
+    ).bind(Date.now(), Date.now()).run();
+  };
+  const invoiceFailed = (id) => ({
+    id, type: "invoice.payment_failed",
+    data: { object: { id: "in_1", object: "invoice", customer: "cus_1", subscription: "sub_1" } },
+  });
+  // Makes the next write to the subscriptions table throw, as a D1 outage would.
+  const failNextSubscriptionWrite = () => {
+    const db = env.HEALTH_DB;
+    const orig = db.prepare.bind(db);
+    db.prepare = (sql) => {
+      if (!/^\s*(UPDATE|INSERT INTO)\s+subscriptions\b/i.test(sql)) return orig(sql);
+      db.prepare = orig;
+      const boom = { bind: () => boom, run: async () => { throw new Error("D1_ERROR: injected write failure"); } };
+      return boom;
+    };
+  };
+
+  // --- invoice.payment_failed: a failed write is retried, not acked ---------
+  {
+    await seedActive();
+    stripe.next = canonicalSub({ status: "past_due" });
+    failNextSubscriptionWrite();
+    const r1 = await deliver(invoiceFailed("evt_pd_write_fail"));
+    check("a failed past_due write returns non-2xx so Stripe retries", r1.status >= 500, r1);
+    check("the failed past_due write left the row unchanged", (await subRow())?.status === "active", await subRow());
+    stripe.next = canonicalSub({ status: "past_due" });
+    const r2 = await deliver(invoiceFailed("evt_pd_write_fail"));
+    check("the retried payment_failed is processed, not acked as a duplicate",
+      r2.status === 200 && !r2.json?.idempotent, r2);
+    check("the retried payment_failed applied past_due", (await subRow())?.status === "past_due", await subRow());
+  }
+
+  // --- invoice.payment_failed arriving after the subscription recovered -----
+  {
+    await seedActive();
+    // The payment was retried and succeeded; Stripe now has the subscription
+    // active again. The late payment_failed must not demote the user.
+    stripe.next = canonicalSub({ status: "active", price: "price_pro" });
+    const r = await deliver(invoiceFailed("evt_pd_late"));
+    const row = await subRow();
+    check("a late payment_failed after recovery leaves the row active (canonical state)",
+      r.status === 200 && row?.status === "active" && row?.tier === "pro", { r, row });
+  }
+
+  // --- customer.subscription.deleted ----------------------------------------
+  {
+    await seedActive();
+    const payload = canonicalSub({ status: "canceled" });
+    stripe.next = canonicalSub({ status: "canceled" });
+    const r = await deliver({ id: "evt_sub_deleted", type: "customer.subscription.deleted", data: { object: payload } });
+    const row = await subRow();
+    check("customer.subscription.deleted marks the subscription canceled",
+      r.status === 200 && row?.status === "canceled", { r, row });
+  }
+
+  // --- STRIPE_SECRET_KEY unset: payload-only fallback -----------------------
+  {
+    const savedKey = env.STRIPE_SECRET_KEY;
+    delete env.STRIPE_SECRET_KEY;
+    try {
+      await seedActive();
+      const calls = stripe.calls;
+      stripe.next = 500; // any Stripe call would fail the delivery
+      const r = await deliver({
+        id: "evt_nokey_sub", type: "customer.subscription.updated",
+        data: { object: canonicalSub({ status: "active", price: "price_plus" }) },
+      });
+      check("without STRIPE_SECRET_KEY subscription.updated applies the payload",
+        r.status === 200 && (await subRow())?.tier === "plus", { r, row: await subRow() });
+      check("without STRIPE_SECRET_KEY subscription.updated makes no Stripe call", stripe.calls === calls, stripe.calls - calls);
+
+      const r2 = await deliver(invoiceFailed("evt_nokey_pd"));
+      check("without STRIPE_SECRET_KEY payment_failed marks the row past_due from the invoice",
+        r2.status === 200 && (await subRow())?.status === "past_due", { r2, row: await subRow() });
+      check("without STRIPE_SECRET_KEY payment_failed makes no Stripe call", stripe.calls === calls, stripe.calls - calls);
+    } finally {
+      env.STRIPE_SECRET_KEY = savedKey;
+    }
+  }
+
+  // --- the daily cleanup prunes the event ledger -----------------------------
+  {
+    const DAY = 24 * 60 * 60 * 1000;
+    const t = Date.now();
+    const ins = (id, state, claimedAt, completedAt) => env.HEALTH_DB.prepare(
+      "INSERT INTO stripe_events (event_id, state, claim_token, claimed_at, completed_at) VALUES (?, ?, 'x', ?, ?)"
+    ).bind(id, state, claimedAt, completedAt).run();
+    await ins("evt_prune_old_done", "done", t - 120 * DAY, t - 120 * DAY);
+    await ins("evt_prune_recent_done", "done", t - 10 * DAY, t - 10 * DAY);
+    await ins("evt_prune_old_processing", "processing", t - 120 * DAY, null);
+    const pending = [];
+    await worker.scheduled({ cron: "17 3 * * *" }, env, { waitUntil: (p) => pending.push(p) });
+    await Promise.all(pending);
+    const has = async (id) => !!(await env.HEALTH_DB.prepare(
+      "SELECT 1 AS x FROM stripe_events WHERE event_id = ?"
+    ).bind(id).first());
+    check("the daily cleanup prunes 'done' ledger rows older than 90 days", !(await has("evt_prune_old_done")));
+    check("the daily cleanup keeps recent 'done' ledger rows", await has("evt_prune_recent_done"));
+    check("the daily cleanup leaves 'processing' claims alone", await has("evt_prune_old_processing"));
+  }
+
+  // --- the ledger is unavailable: 503, nothing applied -----------------------
+  {
+    await reset();
+    await env.HEALTH_DB.exec("DROP TABLE stripe_events");
+    const calls = stripe.calls;
+    stripe.next = canonicalSub();
+    const r = await deliver(checkoutEvent("evt_no_ledger"));
+    check("without the event ledger the webhook answers 503 webhook_dedupe_unavailable",
+      r.status === 503 && r.json?.error === "webhook_dedupe_unavailable", r);
+    check("without the event ledger the event is not processed", stripe.calls === calls && (await subRow()) === null,
+      { calls: stripe.calls - calls, row: await subRow() });
+  }
+
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

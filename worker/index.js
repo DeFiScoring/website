@@ -2574,6 +2574,21 @@ async function runRetentionPrune(env) {
     summary.ok = false;
     summary.sessions_error = e && e.message ? e.message : String(e);
   }
+  // Stripe webhook ledger (migration 0014). A 'done' row only has to outlive
+  // Stripe's retry window (~3 days) to dedupe replays; 90 days matches the TTL
+  // the old siwe_nonces "stripe_evt:" markers had. 'processing' rows are never
+  // pruned here: an abandoned claim is recovered by the webhook's stale-claim
+  // takeover, and deleting a live one would let a duplicate run concurrently.
+  try {
+    const r = await env.HEALTH_DB
+      .prepare("DELETE FROM stripe_events WHERE state = 'done' AND completed_at < ?")
+      .bind(nowMs - 90 * 24 * 60 * 60 * 1000)
+      .run();
+    summary.deleted.stripe_events = (r && r.meta && r.meta.changes) || 0;
+  } catch (e) {
+    summary.ok = false;
+    summary.stripe_events_error = e && e.message ? e.message : String(e);
+  }
   return summary;
 }
 

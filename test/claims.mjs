@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
 import { CHAINS } from "../worker/lib/chains.js";
+import { PILLAR_WEIGHTS } from "../worker/lib/score.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -52,6 +53,35 @@ check("API docs state the key is shown only once",
   /shown \*\*once\*\*|shown once/i.test(apiDocs), null);
 check("API docs state the public endpoint needs no key",
   /No key is required/i.test(apiDocs), null);
+
+// --- api.md's webhook section must name the tier the gate enforces ---------
+// The section was headed "Webhooks (Pro feature)" while handlers/alerts.js
+// refuses a webhook channel below WEBHOOK_MIN_TIER = "plus", so a Pro customer
+// who bought on the docs' word got a 402. The tier is read from the gate
+// itself rather than restated here.
+const alertsHandler = read("worker/handlers/alerts.js");
+const webhookTier = (/const WEBHOOK_MIN_TIER = "(\w+)"/.exec(alertsHandler) || [])[1];
+const tierOrder = ["free", "pro", "plus", "enterprise"];
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+const webhookSection = (/^## \d+\. Webhooks[\s\S]*?(?=^## )/m.exec(apiDocs) || [""])[0];
+check("api.md has a Webhooks section", webhookSection.length > 0, null);
+check("handlers/alerts.js still declares WEBHOOK_MIN_TIER", tierOrder.includes(webhookTier), webhookTier);
+check(`api.md's Webhooks heading names ${webhookTier}, the tier the gate enforces`,
+  new RegExp(`^## \\d+\\. Webhooks.*\\b${cap(webhookTier || "x")}\\b`, "m").test(webhookSection), webhookSection.split("\n")[0]);
+for (const below of tierOrder.slice(0, tierOrder.indexOf(webhookTier))) {
+  check(`api.md does not offer webhooks to ${cap(below)}, which the gate refuses`,
+    !new RegExp(`Webhooks?[^\\n]{0,40}\\(${cap(below)}\\b|\\b${cap(below)} feature`).test(webhookSection),
+    webhookSection.split("\n")[0]);
+}
+// The delivery headers the docs tell a receiver to read must be ones sent.
+const webhookLib = read("worker/lib/webhook.js").toLowerCase();
+const docHeaders = [...new Set([...webhookSection.matchAll(/X-DeFiScoring-[A-Za-z]+/g)].map((m) => m[0]))];
+check("api.md documents the webhook signature header", docHeaders.includes("X-DeFiScoring-Signature"), docHeaders);
+for (const h of docHeaders) {
+  check(`api.md's ${h} header is one worker/lib/webhook.js sends`, webhookLib.includes(`"${h.toLowerCase()}"`), h);
+}
+check("api.md states the signed string the worker MACs (`${t}.${rawBody}`)",
+  webhookSection.includes("${t}.${rawBody}") && read("worker/lib/webhook.js").includes("`${t}.${rawBody}`"), null);
 
 // --- no tier may be sold a rate-limit advantage nothing grants -------------
 // rateLimit() and rateLimitByAddress() in worker/index.js key on (path, IP)
@@ -359,6 +389,256 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
   check("no click handler opens a blocking dialog without yielding a frame first",
     offenders.length === 0, offenders);
+}
+
+/* ---------------------------------------------------------------------------
+ * The landing page names the scoring pillars three times, and they must agree.
+ *
+ * The hero said "loan reliability, portfolio health, liquidity provision,
+ * account age, governance", which is the engine. The feature card and the FAQ
+ * JSON-LD said "payment history, utilization, account age, activity
+ * diversity, and sybil signals", which is a FICO pitch: there is no sybil
+ * pillar, no diversity pillar, and the JSON-LD copy is the one Google
+ * republishes as a rich result. Derive the names from PILLAR_WEIGHTS and
+ * require every surface to list exactly those five, in the engine's order.
+ * ------------------------------------------------------------------------- */
+{
+  const PILLAR_NAMES = Object.keys(PILLAR_WEIGHTS).map((k) => k.replace(/_/g, " "));
+  const flat = (s) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").toLowerCase();
+  // The order the names appear in, so a surface that drops one, adds a stale
+  // one alongside, or shuffles them reads differently from the engine.
+  const sequence = (text) => PILLAR_NAMES
+    .map((n) => [flat(text).indexOf(n), n]).filter(([i]) => i >= 0)
+    .sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+
+  const ld = [...landing.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => JSON.parse(m[1]));
+  const faq = ld.find((b) => b["@type"] === "FAQPage");
+  const whatIs = faq && faq.mainEntity.find((q) => /what is an on-chain credit score/i.test(q.name));
+  const surfaces = [
+    ["hero", (landing.match(/<p class="ds-hero__sub">([\s\S]*?)<\/p>/) || [])[1] || ""],
+    ["score feature card", (landing.match(/<h3>Credit Score 300–850<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || ""],
+    ["FAQ JSON-LD", (whatIs && whatIs.acceptedAnswer.text) || ""],
+  ];
+  for (const [where, text] of surfaces) {
+    check(`the ${where} still describes the score`, text.length > 0, where);
+    const seq = sequence(text);
+    check(`the ${where} names the five PILLAR_WEIGHTS pillars in engine order`,
+      seq.join("|") === PILLAR_NAMES.join("|"), { found: seq, engine: PILLAR_NAMES });
+  }
+  // The stale list named factors no pillar measures. Catch them returning
+  // next to the right five, which the sequence check alone would allow.
+  for (const [where, text] of surfaces) {
+    check(`the ${where} names no factor the engine does not weigh`,
+      !/payment history|activity diversity|sybil/i.test(text), flat(text));
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * No "simulator" is sold until a page for it exists.
+ *
+ * The landing page carried a "What-if Simulator" card ("model a new borrow,
+ * supply, or repayment and see your projected score and health factor") for
+ * a feature with no dashboard page, no nav entry, no route and no handler.
+ * The only trace of it is the simulator.runs.day quota in tiers.js, which
+ * nothing consumes. The predicate is a real route: a nav.yml entry and the
+ * dashboard page whose permalink it points at.
+ * ------------------------------------------------------------------------- */
+{
+  const nav = read("_data/nav.yml");
+  const simPath = (nav.match(/path:\s*(\/dashboard\/[^,\s}]*simulat[^,\s}]*)/i) || [])[1];
+  const dashFiles = fs.readdirSync(path.join(root, "dashboard")).filter((f) => f.endsWith(".html"));
+  const simShipped = !!simPath &&
+    dashFiles.some((f) => read(`dashboard/${f}`).includes(`permalink: ${simPath}`));
+
+  const stripCode = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const surfaces = [
+    "index.html", "pricing/index.html", "_config.yml",
+    ...fs.readdirSync(path.join(root, "_data")).filter((f) => /\.ya?ml$/.test(f)).map((f) => `_data/${f}`),
+    ...dashFiles.map((f) => `dashboard/${f}`),
+    ...fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`),
+  ];
+  // The quota KEY is plumbing, not a claim; quota-widget.js maps it to a label
+  // it never features. Anything else naming a simulator is copy.
+  const selling = surfaces.filter((f) => {
+    let s = read(f);
+    if (f.endsWith(".js")) s = stripCode(s);
+    return /simulat|what-if/i.test(s.replace(/simulator\.runs\.day/g, ""));
+  });
+  check("no page sells a simulator while no dashboard route for one exists",
+    simShipped || selling.length === 0, { selling, simPath: simPath || null });
+}
+
+/* ---------------------------------------------------------------------------
+ * Alert copy states the cadence the cron actually runs at.
+ *
+ * Alerts were sold as "real-time", "the moment something material changes"
+ * and "the second yours hits 1.3". Rules are evaluated by scanAlertRules on a
+ * Cron Trigger, so a rule can fire no sooner than a pass that reads it, and a
+ * pass is capped (see below). The cadence below is read from the dispatch in worker/index.js and
+ * must be one wrangler.jsonc actually schedules.
+ * ------------------------------------------------------------------------- */
+{
+  const wrangler = read("wrangler.jsonc");
+  const alertCron = (workerIndex.match(/event\.cron === "([^"]+)"\)\s*\{\s*track\("alert-scan"/) || [])[1];
+  check("worker/index.js dispatches the alert scan from a named cron", !!alertCron, null);
+  check("wrangler.jsonc schedules the alert-scan cron",
+    !!alertCron && wrangler.includes(`"${alertCron}"`), alertCron);
+  const every = Number(((alertCron || "").match(/^\*\/(\d+) \* \* \* \*$/) || [])[1]);
+  check("the alert cron is a fixed every-N-minutes schedule", every > 0, alertCron);
+
+  // Every surface that talks about alerts. Split into sentences, with block
+  // tags as boundaries so a table row does not run into the next paragraph.
+  //
+  // api.md is not in this list: main's copy still sells webhooks as
+  // "real-time", and that line is being removed on the API docs branch. Add
+  // it here once that lands.
+  const ALERT_SURFACES = [
+    "index.html", "_config.yml", "_data/footer.yml", "pricing/index.html",
+    "dashboard/alerts.html", "assets/js/onboarding.js",
+  ];
+  const sentences = (s) => s
+    .replace(/<\/(p|li|td|th|tr|h\d|div|ul)>/gi, " . ").replace(/<[^>]+>/g, " ")
+    .replace(/\\'/g, "'")
+    .replace(/\s+/g, " ").split(/[.!?;](?:\s|$)|"\s*[,}]/);
+
+  // A sentence is alert copy if it names any delivery channel, not only the
+  // word "alert": the landing card once read "Get an email the moment your
+  // score drops", which says neither "alert" nor "email you".
+  const alertSubject = /alert|e-?mail|telegram|notif|message|\brules?\b|\bping|\bwarn/i;
+  // A speed promise about the thing being watched is alert copy too, channel
+  // or not: "Know the minute your health factor drops" names no channel. This
+  // wider subject gates only the immediacy check; the cadence-phrasing check
+  // keeps the narrow one, since "every position" is not a schedule.
+  const watchSubject = new RegExp(alertSubject.source + /|\bdrops?\b|\bfires?\b|\btrigger|health factor|\bHF\b|liquidat|\bpositions?\b|\bwatch|\bmonitor|\btrack/.source, "i");
+  // Pages that are wholly about alerts: every sentence there is alert copy.
+  const ALL_ALERT_COPY = new Set(["dashboard/alerts.html"]);
+  // Words that promise delivery faster than, or tied to, one cron pass.
+  const immediate = new RegExp([
+    "real[- ]?time", "the moment", "the second\\b", "the minute\\b", "instant", "immediate",
+    "as soon as", "right away", "straight away", "without delay", "in no time",
+    "within (?:\\d+|an?|one|a few|\\w+) (?:min|sec|minute|second)",
+    "(?:very |the )?(?:next|following|upcoming|first) (?:\\d+-minute )?(?:check|pass|scan|run|tick|cycle|evaluation|sweep|refresh|poll|update)",
+    "\\blive (?:alerts?|monitoring|updates?|tracking)\\b", "\\b(?:tracked|monitored|watched) live\\b",
+    "24/7", "round[- ]the[- ]clock", "around the clock", "continuous", "constantly", "every second",
+  ].join("|"), "i");
+  // Anything that speaks to timing at all. A sentence that is about alerts
+  // and does this is a cadence sentence, and must use an approved phrasing.
+  const cadenceWord = /\bminutes?\b|\bmins?\b|\bhourly\b|\bschedule\b|\bcron\b|(?<!last )\bpass(?:es)?\b|\bticks?\b|\bcycles?\b|\bevery\b|\bnext (?:check|pass|scan|run)|\bperiodic/i;
+  // The cron's cadence is fixed, but what one pass covers is not: it reads at
+  // most MAX_RULES_PER_RUN rules, live reads share one fetch budget across all
+  // wallets (makeBudget), and past that budget a rule is judged against the
+  // last persisted snapshot. So copy may state the SCHEDULE, in one of these
+  // phrasings built from the cron, and nothing about what a given pass does
+  // for a given rule. Paraphrase is not tested against a deny-list; it fails
+  // because it is not on the allow-list.
+  const approved = new RegExp(
+    `\\b(?:alert rules|rules|alerts)(?: \\([^)]*\\))?,? \\(?(?:are )?evaluated on an? ${every}-minute schedule\\b`, "gi");
+  const perRule = /\b(?:every|each|all)\b(?: of)?(?: your| the)? (?:alert )?rules?\b/i;
+  const judge = (sen, allAlert = false) => {
+    if ((allAlert || watchSubject.test(sen)) && immediate.test(sen)) return "promises immediacy";
+    if (!alertSubject.test(sen)) return null;
+    if (!cadenceWord.test(sen)) return null;
+    if (perRule.test(sen)) return "promises every rule is covered";
+    if (cadenceWord.test(sen.replace(approved, " "))) return "cadence not in an approved phrasing";
+    return null;
+  };
+
+  // The reviewer's paraphrases, which the previous word-list check passed.
+  // If this list stops failing, the judge has been loosened.
+  for (const bad of [
+    "We check each rule every 5 minutes and email you when one fires.",
+    "Every rule is re-evaluated each 5-minute pass and we email you.",
+    "Alerts go out on the very next check.",
+    "We'll email you on the following 5-minute pass.",
+    "Get an email within 5 minutes when your health factor drops.",
+    "We email you right away when your score drops.",
+    "Telegram ping the minute your HF drops.",
+    "On Pro and Plus, your rules are checked every 5 minutes.",
+    "We check alert rules every 5 minutes.",
+    "Every alert rule is evaluated on a 5-minute schedule.",
+    // Speed promises that name no channel, and synonyms for "next pass".
+    "Know the minute your health factor drops.",
+    "Your positions are watched 24/7.",
+    "We monitor your wallet continuously.",
+    "The first evaluation after you save covers your new rule.",
+    "Your health factor is tracked live.",
+    "Liquidation risk is flagged within 5 minutes.",
+  ]) {
+    check(`the cadence judge rejects "${bad}"`, sentences(bad).some((s) => judge(s)), bad);
+  }
+  for (const good of [
+    `Alert rules are evaluated on a ${every}-minute schedule.`,
+    `Rules are evaluated on a ${every}-minute schedule, and we email you when one fires.`,
+    `<li><strong>Alerts</strong> (email + Telegram), evaluated on a ${every}-minute schedule</li>`,
+    `<th>Email alerts (evaluated on a ${every}-minute schedule)</th>`,
+  ]) {
+    check(`the cadence judge accepts "${good}"`, !sentences(good).some((s) => judge(s)), good);
+  }
+
+  const offenders = [];
+  for (const f of ALERT_SURFACES) {
+    for (const sen of sentences(read(f))) {
+      const why = judge(sen, ALL_ALERT_COPY.has(f));
+      if (why) offenders.push(`${f}: ${why}: ${sen.trim().slice(0, 100)}`);
+    }
+  }
+  check("every alert cadence sentence uses an approved phrasing and promises no immediacy",
+    offenders.length === 0, offenders);
+
+  // ...and the places that sell alerts say what the cadence is, in the same
+  // words, so the landing page, its HowTo JSON-LD and onboarding cannot drift
+  // apart again.
+  const states = (text) => sentences(text).some((s) => new RegExp(approved.source, "i").test(s));
+  const alertCard = (landing.match(/<h3>[^<]*Alerts<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || "";
+  const ld = [...landing.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => JSON.parse(m[1]));
+  const howTo = ld.find((b) => b["@type"] === "HowTo");
+  const ldMonitor = ((howTo && howTo.step) || []).find((s) => s.name === "Monitor");
+  const visibleMonitor = (landing.match(/<h3>Monitor<\/h3>\s*<p>([\s\S]*?)<\/p>/) || [])[1] || "";
+  for (const [where, text] of [
+    ["landing alerts card", alertCard],
+    ["landing Monitor step", visibleMonitor],
+    ["HowTo JSON-LD Monitor step", (ldMonitor && ldMonitor.text) || ""],
+    ["pricing page", pricing],
+    ["dashboard alerts page", read("dashboard/alerts.html")],
+    ["onboarding", read("assets/js/onboarding.js")],
+  ]) {
+    check(`the ${where} states the ${every}-minute alert schedule`, states(text), where);
+  }
+  check("the visible Monitor step and its HowTo JSON-LD say the same thing",
+    !!ldMonitor && visibleMonitor.replace(/\s+/g, " ").trim() === ldMonitor.text,
+    { visible: visibleMonitor, ld: ldMonitor && ldMonitor.text });
+}
+
+/* ---------------------------------------------------------------------------
+ * The approvals checker describes revocation as it works.
+ *
+ * dashboard/approvals.html promised "Revoke in one click". The checker sends
+ * no transaction: every row is a link to revoke.cash, where the user signs the
+ * revocation with their own wallet. The page also said "Ethereum mainnet"
+ * while the checker scans whichever of its configured chains the wallet is
+ * on. Pin both to approvals-checker.js.
+ * ------------------------------------------------------------------------- */
+{
+  const page = read("dashboard/approvals.html");
+  const checkerSrc = read("assets/js/approvals-checker.js");
+  const checkerCode = checkerSrc.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const revokesInApp = /eth_sendTransaction|\.sendTransaction\(|\.approve\(/.test(checkerCode);
+  // Copy, not code: the page, and the strings the checker renders.
+  const copy = page + "\n" + (checkerCode.match(/"[^"\n]*"|'[^'\n]*'/g) || []).join(" ");
+  check("approvals copy claims no one-click or in-app revocation the checker does not perform",
+    revokesInApp || !/one[- ]click|revoke in (?:one|a single)|revoke (?:it |them )?here/i.test(copy),
+    "page promises in-app revocation; the checker only links out");
+  check("approvals page says revocation happens on revoke.cash",
+    revokesInApp || /revoke\.cash/.test(page), null);
+
+  const cfg = (checkerSrc.match(/const CHAIN_CONFIG = \{([\s\S]*?)\n  \};/) || [])[1] || "";
+  const chainNames = [...cfg.matchAll(/name:\s*"([^"]+)"/g)].map((m) => m[1]);
+  check("approvals-checker.js configures at least one chain", chainNames.length > 0, null);
+  for (const n of chainNames) {
+    check(`approvals page names supported chain "${n}"`, page.includes(n), n);
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;

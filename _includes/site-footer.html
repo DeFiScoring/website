@@ -112,7 +112,13 @@
           scoring model is what actually versions, and a reader comparing two
           scores needs to know which model produced them.
         {%- endcomment -%}
-        Model {{ site.defi.model_version }} · Last security review: {{ site.time | date: '%b %Y' }}
+        {%- comment -%}
+          The review date comes from _config.yml, not site.time: a date taken
+          from the build clock advanced on every deploy and so claimed a fresh
+          review that never happened.
+        {%- endcomment -%}
+        Model {{ site.defi.model_version }}
+        {%- if site.defi.security_review.date %} · Last {{ site.defi.security_review.scope }}: {{ site.defi.security_review.date | date: '%b %Y' }}{% endif %}
         · Page rendered {{ site.time | date: '%Y-%m-%d %H:%M UTC' }}
       </div>
     </div>

@@ -4,7 +4,7 @@ permalink: /dashboard/approvals/
 title: Token Approvals Checker – DeFi Scoring
 dashboard_section: approvals
 dashboard_title: Token Approvals Checker
-dashboard_subtitle: Scan your wallet for unlimited ERC-20 approvals and high-risk spenders. Revoke in one click.
+dashboard_subtitle: Scan your wallet's recent ERC-20 approvals on Ethereum mainnet, Polygon or Arbitrum One for unlimited allowances and high-risk spenders. Each one links to revoke.cash, where you revoke it with your own wallet.
 sitemap: false
 ---
 
@@ -17,12 +17,13 @@ sitemap: false
       Wallets default to <strong>unlimited</strong> grants for convenience.
       If a router or pool gets exploited later, every wallet still holding
       an unlimited approval is drained at the same time. The scan below
-      flags those grants so you can rescind them on revoke.cash.
+      flags those grants. DeFi Scoring never sends a transaction: each row
+      links to revoke.cash, where you sign the revocation with your own wallet.
     </p>
     <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <button id="approvals-scan-btn" class="defi-btn defi-btn--primary">Scan my approvals</button>
       <span style="font-size:12px;color:var(--defi-text-dim)">
-        Read-only · Ethereum mainnet · No transactions sent.
+        Read-only · Scans the network your wallet is on (Ethereum mainnet, Polygon or Arbitrum One) over a recent window of blocks, not its full history · No transactions sent.
       </span>
     </div>
   </div>
@@ -30,7 +31,7 @@ sitemap: false
 
 <section class="defi-section">
   <div id="approvals-checker-container">
-    <div class="defi-empty">Connect a wallet to scan token approvals on Ethereum.</div>
+    <div class="defi-empty">Connect a wallet to scan token approvals on Ethereum mainnet, Polygon or Arbitrum One.</div>
   </div>
 </section>
 
