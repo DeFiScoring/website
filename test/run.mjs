@@ -43,6 +43,7 @@ const SUITES = [
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
   ["asset-bands", "asset-risk bands: worker/browser parity, hysteresis, one primary reason per withheld result"],
   ["model-registry", "model registry: one active per family/class by constraint, append-only transitions, hash guard"],
+  ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
