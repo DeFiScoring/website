@@ -74,31 +74,29 @@
     wrap.scrollTop = wrap.scrollHeight;
   }
 
-  // -------- Pull live context from Modules 1–8 ---------------------------
-  function readScoreFromContainer(id) {
-    const c = document.getElementById(id);
-    if (!c) return null;
-    const m = c.textContent && c.textContent.match(/\b([3-8]\d{2})\b/);
-    return m ? parseInt(m[1], 10) : null;
-  }
+  // -------- Context from the report snapshot (#120) ---------------------
+  // Same typed snapshot the audit export uses (assets/js/rwa-report-snapshot.js):
+  // module scores only where the module reported an observed value, holdings
+  // only from a connected wallet (never the sample), unpriced kept unpriced.
   function gatherPortfolioContext() {
-    const wallet = (window.DefiWallet && window.DefiWallet.address) || window.userWallet || null;
+    const snap = window.DefiRwaReport ? window.DefiRwaReport.snapshot() : null;
+    const wallet = snap && snap.subject.kind === "wallet" ? snap.subject.wallet : null;
     const issuer = (window.DefiRWAScore && window.DefiRWAScore.activeIssuer) || "n/a";
-    const walletAssets = (window.DefiRWAScore && window.DefiRWAScore.walletAssets) || [];
-    const moduleScores = {
-      assetRisk:           readScoreFromContainer("rwa-score-container"),
-      issuerDueDiligence:  readScoreFromContainer("issuer-diligence-container"),
-      legalCompliance:     readScoreFromContainer("legal-compliance-container"),
-      custodyPor:          readScoreFromContainer("custody-por-container"),
-      oracleIntegrity:     readScoreFromContainer("oracle-integrity-container"),
-      liquidityRedemption: readScoreFromContainer("liquidity-redemption-container"),
-      yieldRiskAdjusted:   readScoreFromContainer("yield-risk-adjusted-container"),
-      portfolioAggregate:  readScoreFromContainer("portfolio-rwa-exposure-container"),
-    };
-    const present = Object.values(moduleScores).filter((v) => typeof v === "number");
-    const composite = present.length ? Math.floor(present.reduce((s, v) => s + v, 0) / present.length) : 0;
-    const totalValue = walletAssets.reduce((s, h) => s + (h.value || 0), 0);
-    return { wallet, issuer, walletAssets, moduleScores, composite, totalValue };
+    const moduleScores = {};
+    const moduleStatus = {};
+    if (snap) {
+      Object.keys(snap.modules).forEach((k) => {
+        const m = snap.modules[k];
+        moduleScores[k] = m.status === "observed" ? m.value : null;
+        moduleStatus[k] = m.status;
+      });
+    }
+    const walletAssets = wallet ? snap.holdings.rows.map((r) => ({
+      symbol: r.asset, issuer: r.issuer || "—", value: r.value_usd, status: r.status,
+    })) : [];
+    const composite = snap && snap.composite.value != null ? snap.composite.value : null;
+    const totalValue = wallet ? snap.holdings.total_usd : null;
+    return { wallet, issuer, walletAssets, moduleScores, moduleStatus, composite, totalValue, snapshot: snap };
   }
   function buildContextMessage(ctx) {
     const lines = [];
@@ -108,10 +106,14 @@
     if (ctx.walletAssets.length) {
       lines.push("- Detected RWA holdings: " + ctx.walletAssets.map((a) => (a.symbol || a.name) + " (" + a.issuer + ")").join(", "));
     }
-    lines.push("- Module scores so far:");
+    lines.push("- Module scores so far (only modules that reported an observed score):");
     Object.entries(ctx.moduleScores).forEach(([k, v]) => {
       if (v != null) lines.push("    • " + k + ": " + v + " (" + gradeFor(v) + ")");
+      else lines.push("    • " + k + ": no score (" + (ctx.moduleStatus[k] || "unavailable") + ")");
     });
+    if (ctx.walletAssets.some((a) => a.value == null)) {
+      lines.push("- Some holdings are unpriced and are excluded from totals.");
+    }
     if (ctx.composite) lines.push("- Composite score: " + ctx.composite + " (" + gradeFor(ctx.composite) + " · " + tierFor(ctx.composite) + ")");
     lines.push("");
     lines.push("Use this context to ask sharper, more targeted questions about my holdings, time horizon, and risk tolerance. Begin.");
@@ -357,7 +359,7 @@
       const holdRows = ctx.walletAssets.map((a) => [
         a.symbol || a.name || "RWA",
         a.issuer || "—",
-        fmtUsd(a.value || 0),
+        a.value == null ? "unpriced" : fmtUsd(a.value),
       ]);
       if (typeof doc.autoTable === "function") {
         doc.autoTable({

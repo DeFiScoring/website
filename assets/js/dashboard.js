@@ -38,6 +38,7 @@
   }
 
   function renderWalletUI() {
+    if (window.DefiAuth) return; // The shared account bar owns the session controls.
     const status = document.getElementById("defi-wallet-status");
     const connectBtn = document.getElementById("defi-connect-btn");
     const scanBtn = document.getElementById("defi-scan-btn");
@@ -79,13 +80,13 @@
   function bind() {
     const connectBtn = document.getElementById("defi-connect-btn");
     const scanBtn = document.getElementById("defi-scan-btn");
-    if (connectBtn) connectBtn.addEventListener("click", () => state.wallet ? disconnect() : connect());
+    if (connectBtn && !window.DefiAuth) connectBtn.addEventListener("click", () => state.wallet ? disconnect() : connect());
     if (scanBtn) scanBtn.addEventListener("click", () => {
       if (!state.wallet) return;
       snapshotCache = { wallet: null, data: null, ts: 0 };
       document.dispatchEvent(new CustomEvent("defi:scan", { detail: { wallet: state.wallet } }));
     });
-    if (window.ethereum && window.ethereum.on) {
+    if (!window.DefiAuth && window.ethereum && window.ethereum.on) {
       window.ethereum.on("accountsChanged", (accs) => setWallet(accs && accs[0] ? accs[0] : null));
     }
   }
@@ -336,6 +337,9 @@
       const snap = await getSnapshot(wallet);
       return {
         wallet,
+        // #73: the snapshot path is dollar-denominated; say so, or the
+        // dashboards would format these numbers in the preferred currency.
+        fiat: "USD",
         total_value_usd: snap.total_native_value_usd,
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,
