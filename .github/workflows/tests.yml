@@ -78,3 +78,6 @@ jobs:
 
       - name: Shared data states (browser, #138)
         run: node test/states-a11y.cjs
+
+      - name: Chart table equivalents (browser, #137)
+        run: node test/chart-tables-a11y.cjs

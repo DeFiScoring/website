@@ -78,3 +78,24 @@
 .defi-gallery table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .defi-gallery th, .defi-gallery td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--defi-border, rgba(255,255,255,0.08)); }
 .defi-gallery td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- Chart text and table equivalents (#137, assets/js/chart-table.js) ---- */
+.defi-chart-data { margin-top: 10px; font-size: 13px; }
+.defi-chart-data__summary { margin: 0 0 6px; color: var(--defi-text, #e8e8f0); overflow-wrap: anywhere; }
+.defi-chart-data__toggle,
+.defi-sort {
+  font: inherit; color: var(--defi-accent, #00f5ff);
+  background: none; border: 1px solid var(--defi-border-hi, rgba(255,255,255,0.14));
+  border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+.defi-sort { border: 0; padding: 2px 4px; color: inherit; font-weight: inherit; display: inline-flex; gap: 4px; align-items: center; }
+.defi-chart-data__toggle:focus-visible,
+.defi-sort:focus-visible { outline: 2px solid var(--defi-accent, #00f5ff); outline-offset: 2px; }
+.defi-chart-data__panel { margin-top: 8px; overflow-x: auto; }
+.defi-chart-data__table { width: 100%; border-collapse: collapse; }
+.defi-chart-data__table caption { text-align: left; color: var(--defi-text-dim, #8b8b99); font-size: 12px; padding-bottom: 6px; caption-side: top; }
+.defi-chart-data__table th, .defi-chart-data__table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--defi-border, rgba(255,255,255,0.08)); }
+.defi-chart-data__table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.defi-chart-data__unit { color: var(--defi-text-dim, #8b8b99); font-weight: 400; }
+th[aria-sort="ascending"] .defi-sort__dir::after { content: "\25B2"; font-size: 9px; }
+th[aria-sort="descending"] .defi-sort__dir::after { content: "\25BC"; font-size: 9px; }
