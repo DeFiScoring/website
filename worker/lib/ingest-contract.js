@@ -5,7 +5,7 @@
 // What "the same work" means:
 //   - Observation key: (source_id, subject_id, evidence_type, sub_kind,
 //     dataset, time), where time is effective_at||observed_at, or for
-//     chain_state the chain, block number and block hash.
+//     chain_state the chain id, block number and block hash.
 //   - Content hash: canonical JSON of the #194 envelope without its
 //     provenance (ingested_at, locator, raw_ref, note). Equal hash under the
 //     same key = redelivery: no new row (within one run the canonically
@@ -32,7 +32,7 @@
 // test/lib/fake-observation-store.mjs implements it in memory. A D1
 // implementation waits for the observation table (#175) and a #200 slot.
 
-import { validateEnvelope, RESULT } from "./evidence.js";
+import { validateEnvelope } from "./evidence.js";
 
 export const INGEST_CONTRACT_VERSION = "1";
 
@@ -76,7 +76,7 @@ async function sha256(text) {
 
 /** The time component of the key. */
 function keyTime(env) {
-  if (env.evidence_type === "chain_state") return `${env.chain}@${env.block_number}:${env.block_hash}`;
+  if (env.evidence_type === "chain_state") return `eip155:${env.chain_id}@${env.block_number}:${env.block_hash}`;
   return env.effective_at || env.observed_at;
 }
 
@@ -137,7 +137,7 @@ export async function applyBatch(store, items, ctx) {
       if (item.malformed) { await dead(item.malformed.reason || DEAD_LETTER_REASON.MALFORMED, { raw_ref: item.malformed.raw_ref ?? null, detail: item.malformed.detail ?? null }); continue; }
       const env = { ...item.envelope, ingested_at };
       const v = validateEnvelope(env);
-      if (v.result === RESULT.REJECTED) { await dead(DEAD_LETTER_REASON.INVALID_ENVELOPE, { detail: v.reasons.join(",") }); continue; }
+      if (v.result === "rejected") { await dead(DEAD_LETTER_REASON.INVALID_ENVELOPE, { detail: v.reasons.join(",") }); continue; }
       if (!env.subject_id || !env.dataset) { await dead(DEAD_LETTER_REASON.MISSING_IDENTITY); continue; }
 
       const key = observationKey(env);
@@ -184,15 +184,15 @@ export async function applyBatch(store, items, ctx) {
 
 /**
  * Reorg reconciliation. canonical: { [block_number]: block_hash } for the
- * re-read range on `chain`. Every current or superseded chain_state row in
+ * re-read range on `chain_id`. Every current or superseded chain_state row in
  * [from_block, to_block] whose hash differs is marked orphaned (kept, with
  * the run and the canonical hash as reason). Returns { orphaned }.
  * Idempotent: an already-orphaned row is not counted again.
  */
-export async function reconcileReorg(store, { chain, canonical: canon, from_block, to_block, run_id }) {
+export async function reconcileReorg(store, { chain_id, canonical: canon, from_block, to_block, run_id }) {
   return store.batch(async (tx) => {
     let orphaned = 0;
-    const rows = await tx.scan((r) => r.envelope.evidence_type === "chain_state" && r.envelope.chain === chain &&
+    const rows = await tx.scan((r) => r.envelope.evidence_type === "chain_state" && r.envelope.chain_id === chain_id &&
       r.envelope.block_number >= from_block && r.envelope.block_number <= to_block);
     for (const r of rows) {
       const want = canon[r.envelope.block_number];

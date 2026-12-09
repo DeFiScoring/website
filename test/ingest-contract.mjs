@@ -12,7 +12,7 @@ import {
   applyBatch, reconcileReorg, latestOf, observationKey, seriesKey, contentHash,
   BATCH_STATUS, OBS_STATE, DEAD_LETTER_REASON,
 } from "../worker/lib/ingest-contract.js";
-import { requestIdentity } from "../worker/lib/request-identity.js";
+import { safeLocator, validateEnvelope } from "../worker/lib/evidence.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DS = (n) => path.join(root, "test/datasets/replay", n);
@@ -25,10 +25,10 @@ const expectOf = (n) => JSON.parse(fs.readFileSync(path.join(DS(n), "expect.json
 
 /* ---------- fixture job: dataset responses → #194 envelopes ---------- */
 
-const BASE = { taxonomy_version: "1", licence_id: "synthetic-v1", licence_class: "synthetic", raw_ref: null };
-function locatorOf(url, method = "GET", body = null) {
-  const id = requestIdentity({ url, method, body });
-  return { method: id.method, host: id.host, path: id.path, query: id.query, ...(id.body ? { body: id.body } : {}) };
+const BASE = { licence_id: "synthetic-v1", raw_ref: null };
+const CHAIN_ID = 999999; // the reorg fixture's synthetic chain, eip155:999999
+function locatorOf(url, method = "GET") {
+  return safeLocator(method, url); // main's #194 locator: secrets dropped, key paths masked
 }
 function priceEnvelope(row, url) {
   if (!row || typeof row.price_usd !== "string" || !/^\d+(\.\d+)?$/.test(row.price_usd) || !row.observed_at) return null;
@@ -119,7 +119,7 @@ async function getJson(f, url, init) {
   const store = createFakeObservationStore();
   const mk = (at, v) => ({ envelope: { ...BASE, evidence_type: "market_feed", sub_kind: "spot_price", source_id: "synthetic_feed_a",
     subject_id: "ast_0000000000000000000000000a", dataset: "price_usd", observed_at: at, unit: "USD", value: v, status: "observed",
-    locator: { method: "GET", host: "feed-a.synthetic.invalid", path: "/v1/price", query: [] } } });
+    locator: "GET feed-a.synthetic.invalid/v1/price" } });
   await applyBatch(store, [mk("2026-11-30T11:00:00Z", "2.00")], { run_id: "r", attempt_id: "o1", ingested_at: "2026-11-30T11:01:00Z" });
   await applyBatch(store, [mk("2026-11-30T10:00:00Z", "1.00")], { run_id: "r", attempt_id: "o2", ingested_at: "2026-11-30T11:02:00Z" });
   const series = seriesKey(mk("x", "0").envelope);
@@ -145,10 +145,10 @@ async function getJson(f, url, init) {
       const blk = (await getJson(rf.fetch, URL_, post("eth_getBlockByNumber", ["0x" + n.toString(16), false]))).result;
       const bal = (await getJson(rf.fetch, URL_, post("eth_getBalance", [ex.holder, "0x" + n.toString(16)]))).result;
       canon[n] = blk.hash;
-      items.push({ envelope: { ...BASE, evidence_type: "chain_state", sub_kind: "native_balance", source_id: "synthetic_node",
-        subject_id: ex.holder, dataset: "native_balance", chain: ex.chain, block_number: n, block_hash: blk.hash, finality: "latest",
+      items.push({ envelope: { ...BASE, evidence_type: "chain_state", sub_kind: "account_balance", source_id: "synthetic_node",
+        subject_id: ex.holder, dataset: "native_balance", chain_id: CHAIN_ID, block_number: n, block_hash: blk.hash, finality: "latest",
         observed_at: blockTime(n), unit: "wei", value: String(BigInt(bal)), status: "observed",
-        locator: locatorOf(URL_, "POST", post("eth_getBalance", [ex.holder, "0x" + n.toString(16)]).body) } });
+        locator: locatorOf(URL_, "POST") } });
     }
     return { items, canon };
   }
@@ -156,7 +156,7 @@ async function getJson(f, url, init) {
   const p1 = await pass("2026-11-30T11:00:00Z");
   await applyBatch(store, p1.items, { run_id: "chain-1", attempt_id: "c1", ingested_at: "2026-11-30T11:00:00Z" });
   const p2 = await pass("2026-11-30T12:00:00Z");
-  const rec = await reconcileReorg(store, { chain: ex.chain, canonical: p2.canon, from_block: 100, to_block: ex.checkpoint, run_id: "chain-2" });
+  const rec = await reconcileReorg(store, { chain_id: CHAIN_ID, canonical: p2.canon, from_block: 100, to_block: ex.checkpoint, run_id: "chain-2" });
   const r2 = await applyBatch(store, p2.items, { run_id: "chain-2", attempt_id: "c2", ingested_at: "2026-11-30T12:00:00Z" });
   const orphans = store.rows.filter((r) => r.state === OBS_STATE.ORPHANED);
   check("[reorg-2-blocks] the two reorganized rows are retained and marked orphaned",
@@ -166,7 +166,7 @@ async function getJson(f, url, init) {
   check("[reorg-2-blocks] per-key apply counter is 1 for each replacement", replacedKeys.every((k) => store.applyCount.get(k) === 1), replacedKeys.map((k) => store.applyCount.get(k)));
   check("[reorg-2-blocks] row count is 6 + 2", store.rows.length === 8, store.rows.length);
   const snap = store.export();
-  const rec2 = await reconcileReorg(store, { chain: ex.chain, canonical: p2.canon, from_block: 100, to_block: ex.checkpoint, run_id: "chain-3" });
+  const rec2 = await reconcileReorg(store, { chain_id: CHAIN_ID, canonical: p2.canon, from_block: 100, to_block: ex.checkpoint, run_id: "chain-3" });
   const r3 = await applyBatch(store, p2.items, { run_id: "chain-3", attempt_id: "c3", ingested_at: "2026-11-30T13:00:00Z" });
   check("[reorg-2-blocks] a second replay changes nothing", rec2.orphaned === 0 && r3.counts.new === 0 && store.export() === snap, { rec2, c: r3.counts });
   const latest = await latestOf(store, seriesKey(p2.items[5].envelope));
@@ -215,7 +215,7 @@ async function getJson(f, url, init) {
 /* ---------- key and hash rules ---------- */
 {
   const e = { ...BASE, evidence_type: "market_feed", sub_kind: "spot_price", source_id: "s", subject_id: "ast_x", dataset: "price_usd",
-    observed_at: "2026-11-30T12:00:00Z", unit: "USD", value: "1", status: "observed", locator: { method: "GET", host: "h.invalid", path: "/", query: [] } };
+    observed_at: "2026-11-30T12:00:00Z", unit: "USD", value: "1", status: "observed", locator: "GET h.invalid/" };
   check("content hash ignores ingested_at", await contentHash({ ...e, ingested_at: "2026-11-30T12:00:00Z" }) === await contentHash({ ...e, ingested_at: "2026-12-01T00:00:00Z" }));
   check("content hash ignores provenance (locator, raw_ref)",
   await contentHash(e) === await contentHash({ ...e, locator: { method: "GET", host: "other.invalid", path: "/p2", query: [] }, raw_ref: "sha256:" + "a".repeat(64) }));
