@@ -4,12 +4,46 @@ title: Account & Privacy
 permalink: /account/
 description: "Manage your privacy preferences and exercise your data subject rights on DeFiScoring."
 sitemap: false
+noindex: true
 ---
 
 <div class="account-page">
 
   <h1>Account &amp; Privacy</h1>
-  <div class="meta">DeFiScoring is a read-only analytics tool. Connect a wallet to manage telemetry preferences and exercise your data rights.</div>
+  <section class="account-card account-access" aria-labelledby="account-title">
+    <h2 id="account-title">Sign in to your account</h2>
+    <p id="account-status" role="status" aria-live="polite">Checking your session…</p>
+    <p id="account-error" role="alert"></p>
+    <noscript><p>Enable JavaScript to sign in. You can still browse the public site.</p></noscript>
+    <div id="account-methods" hidden>
+      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-google" disabled>Continue with Google</button>
+      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-wallet">Sign in with a crypto wallet</button>
+      <p id="account-wallet-note">Your wallet will ask you to sign a message proving you control its public address. This costs no gas.</p>
+      <form id="account-email-start" hidden>
+        <label for="account-email">Email address</label>
+        <input id="account-email" type="email" autocomplete="email" required maxlength="254">
+        <button class="ds-btn ds-btn--primary" type="submit">Send sign-in code</button>
+      </form>
+      <form id="account-email-verify" hidden>
+        <label for="account-code">Eight-digit code from your email</label>
+        <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" minlength="8" maxlength="8" required>
+        <button class="ds-btn ds-btn--primary" type="submit">Verify and sign in</button>
+        <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-email-change">Request a new code or change email</button>
+      </form>
+      <p id="account-availability"></p>
+    </div>
+    <div id="account-session" hidden>
+      <p id="account-linked" aria-live="polite"></p>
+      <a class="btn-link" href="/dashboard/settings/">Manage wallets and settings</a>
+      <a id="account-export" class="btn-link" download="defiscoring-account.json">Download profile, sign-in methods and linked wallets</a>
+      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-signout">Sign out</button>
+    </div>
+    <p><a class="btn-link" href="/dashboard/">Browse the dashboard</a></p>
+  </section>
+  <script src="{{ '/assets/js/wallet-connect.js' | relative_url }}" defer></script>
+  <script src="{{ '/assets/js/wallet-modal.js' | relative_url }}" defer></script>
+  <script src="{{ '/assets/js/auth.js' | relative_url }}" defer></script>
+  <script src="{{ '/assets/js/account-login.js' | relative_url }}" defer></script>
 
   <div class="account-card">
     <h3>Privacy preferences <span class="pill pill-live">Live</span></h3>
@@ -19,15 +53,15 @@ sitemap: false
 
   <div class="account-card">
     <h3>Export my data (DSAR) <span class="pill pill-live">Live</span></h3>
-    <p>Download every row in our database that references your wallet — health scores, watchlists, community votes, anonymized telemetry. The export is a JSON file you can save or share with a privacy regulator.</p>
-    <p>Connect your wallet on the <a class="btn-link" href="{{ '/dashboard/' | relative_url }}">dashboard</a>, then call:</p>
+    <p>Download the health scores, watchlist entries, community votes and available telemetry associated with a wallet address.</p>
+    <p>For an address-based JSON export, supply its full public address:</p>
     <p><code>GET /api/account/export?address=0xYourAddress</code></p>
   </div>
 
   <div class="account-card">
     <h3>Delete my data (DSAR) <span class="pill pill-live">Live</span></h3>
-    <p>Signed-in users can erase their account and every wallet they have proved ownership of via the dashboard. Soft-delete with a 30-day purge window requires SIWE proof of ownership — otherwise anyone could delete anyone else's data.</p>
-    <p>Without a session, email a signed message to <a class="btn-link" href="mailto:privacy@defiscoring.com?subject=DSAR%20delete%20request">privacy@defiscoring.com</a>.</p>
+    <p>A signed-in account may request erasure of its account records and records associated with its verified wallets. This removes data from DeFi Scoring; public blockchain records remain accessible.</p>
+    <p>For help with an erasure request, contact <a class="btn-link" href="mailto:privacy@defiscoring.com?subject=DSAR%20delete%20request">privacy@defiscoring.com</a>.</p>
   </div>
 
   <div class="account-card">

@@ -1,4 +1,4 @@
--- 0019_roles.sql — least-privilege roles and assignments (#239)
+-- 0027_roles.sql — least-privilege roles and assignments (#239)
 -- ---------------------------------------------------------------------------
 -- The permission matrix itself is code (worker/lib/permissions.js), rendered
 -- in docs/permissions.md. These tables hold the role catalogue and who holds
