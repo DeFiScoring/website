@@ -25,7 +25,7 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 | `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | alchemy → moralis → reservoir | no | `status-unavailable` — unavailable |
 | `nft.js` | `getAllNftCollections` (per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)) | alchemy → moralis → reservoir | no | `null` — unavailable |
 
-Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`.
+Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
 
 ### Legacy reads in `worker/index.js`
 
