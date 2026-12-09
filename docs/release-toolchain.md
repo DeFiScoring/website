@@ -43,10 +43,12 @@ Node had been used.
 2. Read the new version's `engines.node` in the lockfile entry. If
    `.node-version` no longer satisfies it, `node test/toolchain.mjs` fails;
    raise `.node-version` in the same commit.
-3. Run the credential-free dry-run locally (below) and compare its bindings
-   table and any `Unexpected fields` / config warnings with the previous
-   version's. The PR-time dry-run gate (#131) will do this on every PR once it
-   lands; until then, attach this output to the PR.
+3. The PR's *Site build, deploy dry-run and browser checks* job (#131) runs
+   the new CLI with no credential and fails on config warnings (`Unexpected
+   fields …`), an unresolved entry point, a bundle error, a site-build error,
+   or bindings / crons / compatibility settings that differ from
+   `scripts/dryrun-expected.json`. Its job summary shows CLI, Node, bundle
+   size and output digest; compare them with the previous version's.
 4. Merge only with both green. Rollback: revert the lockfile and `.node-version`
    together, in one commit, and re-run the dry-run.
 
@@ -56,6 +58,13 @@ Change `.node-version` only, to a major (`22`, `24`). Every Actions job and
 Workers Builds resolve it to that major's newest release, so they cannot run
 different majors.
 `test/run.mjs` needs `node:sqlite` (Node >= 22.5).
+
+## Changing bindings, crons or compatibility settings
+
+`scripts/dryrun-expected.json` pins the binding names, cron triggers,
+`compatibility_date` and `compatibility_flags`. Change it in the same PR as
+`wrangler.jsonc`, so the change is visible in review; otherwise the dry-run
+gate fails with `fail-config`.
 
 ## Local reproduction (no credentials, nothing uploaded)
 
@@ -68,8 +77,12 @@ node scripts/toolchain-check.mjs
 ```
 
 ```bash
-env -u CLOUDFLARE_API_TOKEN npx --no-install wrangler deploy --dry-run --outdir /tmp/dryrun --var RELEASE_SHA:local
+node scripts/check-dryrun.mjs --run --outdir /tmp/dryrun
 ```
+
+This is the PR gate: it strips any Cloudflare credential from the environment,
+runs `wrangler deploy --dry-run` with the lockfile CLI and prints the verdict.
+`node test/dryrun.mjs --live` also runs the negative config fixtures.
 
 The dry-run runs the Jekyll build from `wrangler.jsonc` (`build.command`), so
 Ruby and `bundle install` are needed. On a healthy tree it prints the bindings
