@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["outcomes", "outcome labelling and warning metrics: late = missed, censoring, counts-only below the event minimum"],
   ["walk-forward", "walk-forward harness: look-ahead and survivorship guards, insufficient cells, byte-identical reruns"],
+  ["baselines", "liquidity, volatility and market-cap baselines: abstention, paired bootstrap comparison, no unbacked outperformance copy"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
