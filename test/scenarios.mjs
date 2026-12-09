@@ -104,6 +104,14 @@ const metric = (run, m) => run.results.find((r) => r.metric === m);
     !r.ok && r.http === 422 && r.error === "insufficient_inputs" && r.missing[0].position_id === "pos_unpriced" && !("run" in r), r);
 }
 
+{
+  const opaque = { position_id: "pos_opaque", path: [WRAP, "opaque"], underlying_id: null, direct: false, value: "499.5", status: "opaque" };
+  const r = runScenario(base("peg_loss", { asset_id: STABLE }), { ...INPUTS, legs: [...LEGS, opaque] });
+  check("an opaque leg counts in the valued denominator (5000) but is never affected",
+    r.ok && metric(r.run, "affected_exposure").value === "1500.5" &&
+    metric(r.run, "concentration_share_before").value === "0.3001" && !r.run.affected.some((a) => a.position_id === "pos_opaque"), r);
+}
+
 /* ---------- liquidity withdrawal ---------- */
 {
   const r = runScenario(base("liquidity_withdrawal", { asset_id: STABLE }), INPUTS);

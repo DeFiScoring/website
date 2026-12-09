@@ -43,7 +43,9 @@ lending? {collateral_value, debt_value, liquidation_threshold} }`.
 - A leg is valued when its status is `observed`, `observed_zero`, `partial` or
   `stale` and it has a value. Any other leg (`unpriced`, `unknown_asset`,
   `opaque`, …) is listed in `excluded[]` and never summed. When legs are
-  excluded the run is `partial`.
+  excluded the run is `partial`. An `opaque` leg (value known, composition
+  unknown) counts in the valued denominator for shares but never matches a
+  shocked asset.
 - A repeated `position_id` and `path` pair is refused (400), not summed. The
   look-through already counts an underlying once, whether it is held directly
   or through a wrapper.

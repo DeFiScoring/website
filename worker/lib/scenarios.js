@@ -248,8 +248,11 @@ function checkLegs(legs) {
   return { ok: true, legs: out };
 }
 
-const underlying = (l) => l.underlying_id ?? l.path[l.path.length - 1];
+const underlying = (l) => (l.status === "opaque" ? null : l.underlying_id ?? l.path[l.path.length - 1]);
 const isValued = (l) => VALUED.has(l.status) && l.value != null;
+// An opaque leg (#230: value known, composition not) is part of the valued
+// denominator but never matches a shocked asset: its underlying is unknown.
+const inDenominator = (l) => l.value != null && (VALUED.has(l.status) || l.status === "opaque");
 const affectedRow = (l) => ({ position_id: l.position_id, path: [...l.path], direct: !!l.direct, value: l.value ?? null, status: l.status });
 const excludedRow = (l) => ({ position_id: l.position_id, path: [...l.path], status: l.status, reason: l.value == null ? "no_value" : "status_not_valued" });
 
@@ -258,7 +261,7 @@ function partition(legs, match) {
   return { valued: hit.filter(isValued), excluded: hit.filter((l) => !isValued(l)) };
 }
 
-function totalValued(legs) { return D.sum(legs.filter(isValued).map((l) => l.value)); }
+function totalValued(legs) { return D.sum(legs.filter(inDenominator).map((l) => l.value)); }
 
 function result(metric, unit, value, low, high, basis, status = "computed") {
   return { metric, unit, value, low, high, range_basis: basis, status };
