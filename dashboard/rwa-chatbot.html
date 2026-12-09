@@ -11,7 +11,10 @@ sitemap: false
 <div data-rwa-provenance="rwa-chatbot"></div>
 <script src="{{ '/assets/js/rwa-provenance.js' | relative_url }}" defer></script>
 
-<!-- All modules loaded hidden so the AI sees every live score in context. -->
+<!-- Report snapshot registry (#120): modules publish results here as data.
+     The modules below are mounted hidden so they run; their markup is never
+     read — a module that has not published is reported as unavailable. -->
+<script src="{{ '/assets/js/rwa-report-snapshot.js' | relative_url }}" defer></script>
 <div style="display:none" aria-hidden="true">
   <div id="rwa-score-container"></div>
   <div id="issuer-diligence-container"></div>

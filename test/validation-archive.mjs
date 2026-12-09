@@ -1,0 +1,191 @@
+// #245 point-in-time archive: fixture format and as-of acceptance.
+//
+// Pure and offline: builds the synthetic 30-subject, 60-day fixture in
+// memory (validation/fixtures/pit-archive/generate.mjs) and checks the
+// bitemporal rules of validation/lib/pit-archive.js. No D1, no network.
+// SYNTHETIC DATA ONLY: nothing here describes a real asset.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  ARCHIVE_FORMAT, OBSERVATION_FIELDS, STORAGE_CLASS_FOR_LICENCE, MEMBERSHIP_FIELDS, ArchiveError,
+  admit, buildArchive, knownAt, observationsAsOf, valueAt, cohortAsOf,
+  cohortManifest, resolveManifest, lateArrivals, exportReplay, importReplay,
+} from "../validation/lib/pit-archive.js";
+import { canonicalJson, seededRandom } from "../validation/lib/canonical.js";
+import {
+  generateDeliveries, depthBucket, dayDate, SOURCES, UNIVERSE, EVENTS, START,
+} from "../validation/fixtures/pit-archive/generate.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+function throwsCode(fn, code) {
+  try { fn(); return false; } catch (e) { return e instanceof ArchiveError && e.code === code; }
+}
+
+const opts = { licences: SOURCES, derive: depthBucket };
+const { subjects, successor, deliveries } = generateDeliveries();
+const build = (rows) => buildArchive(rows.map((r) => admit(r, opts)));
+const archive = build(deliveries);
+
+const delisted = subjects[EVENTS.delistIndex - 1];
+const migrated = subjects[EVENTS.migrateIndex - 1];
+const restated = subjects[EVENTS.restateIndex - 1];
+const eod = (day) => `${dayDate(day)}T23:59:59.999Z`;
+
+// --- fixture shape ---------------------------------------------------------
+check("fixture: 30 subjects in the starting universe", cohortAsOf(archive, UNIVERSE, START).active.length === 30);
+check("fixture: first archive date is the first ingestion date", archive.first_archive_date === START, archive.first_archive_date);
+check("fixture: generation is deterministic", canonicalJson(generateDeliveries().deliveries) === canonicalJson(deliveries));
+
+// --- delisted membership -----------------------------------------------------
+const c15 = cohortAsOf(archive, UNIVERSE, dayDate(15));
+const c25 = cohortAsOf(archive, UNIVERSE, dayDate(25));
+check("as-of day 15 returns the later-delisted subject as active",
+  c15.active.some((s) => s.subject_id === delisted) && !c15.ended.length, c15.ended);
+const e25 = c25.ended.find((s) => s.subject_id === delisted);
+check("as-of day 25 returns it as ended with its reason",
+  e25 && e25.end_reason === "delisted" && e25.valid_to === dayDate(EVENTS.delistDay), e25);
+check("day 15 cohort, re-read with day-25 knowledge, still contains the delisted subject (no survivorship)",
+  cohortAsOf(archive, UNIVERSE, dayDate(15), { knowledge_time: eod(25) }).active.some((s) => s.subject_id === delisted));
+const pre = cohortAsOf(archive, UNIVERSE, dayDate(20), { knowledge_time: `${dayDate(20)}T06:00:00.000Z` });
+check("ingestion-time cutoff: the delisting is unknown before it was ingested (day 20 06:00)",
+  pre.active.some((s) => s.subject_id === delisted) && !pre.ended.length);
+const c41 = cohortAsOf(archive, UNIVERSE, dayDate(41));
+const m41 = c41.ended.find((s) => s.subject_id === migrated);
+check("contract migration ends the old subject with reason and successor; successor is active",
+  m41 && m41.end_reason === "migrated" && m41.successor_id === successor && c41.active.some((s) => s.subject_id === successor), m41);
+check("membership counts: day 41 has 29 active and 2 ended", c41.active.length === 29 && c41.ended.length === 2,
+  { active: c41.active.length, ended: c41.ended.length });
+
+// --- appended corrections (restatement) --------------------------------------
+const q = { subject_id: restated, dataset: "price_usd", effective_date: dayDate(EVENTS.restateDay) };
+const v32 = observationsAsOf(archive, eod(32), q);
+const v35 = observationsAsOf(archive, eod(EVENTS.restateArrivesDay), q);
+const allVersions = archive.entries.filter((e) => e.kind === "observation" && e.subject_id === restated && e.effective_date === q.effective_date && e.dataset === "price_usd");
+check("restatement appended as version 2; version 1 kept unchanged",
+  allVersions.length === 2 && allVersions[0].version === 1 && allVersions[1].version === 2
+  && allVersions[1].supersedes === allVersions[0].content_hash && allVersions[0].value !== allVersions[1].value, allVersions.map((e) => e.version));
+check("as-of before its ingestion time does not return the day-30 restatement",
+  v32.length === 1 && v32[0].version === 1, v32.map((e) => e.version));
+check("as-of after its ingestion time returns the restated value",
+  v35.length === 1 && v35[0].version === 2 && v35[0].value === allVersions[1].value);
+check("as-of entries carry no forward link to their replacement",
+  v32.every((e) => !("superseded_by" in e)) && !JSON.stringify(v32).includes(allVersions[1].content_hash));
+
+// --- reproducibility: duplicates and out-of-order delivery -------------------
+const shuffled = (() => {
+  const r = seededRandom(7); const a = deliveries.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+})();
+const withExtraDupes = [...deliveries, ...deliveries.slice(100, 160).map((r) => ({ ...r, ingested_at: r.ingested_at.replace("00:05:00", "02:00:00") }))];
+const manifestAt = (a, day) => cohortManifest(a, { universe: UNIVERSE, date: dayDate(day) });
+const days = [15, 25, 30, 35, 45, 51];
+const ref = days.map((d) => manifestAt(archive, d).manifest_hash);
+check("replaying the fixture twice yields identical archive and manifest hashes",
+  build(deliveries).hash === archive.hash && days.every((d, i) => manifestAt(build(deliveries), d).manifest_hash === ref[i]));
+check("shuffled (out-of-order) delivery yields identical archive and manifest hashes",
+  build(shuffled).hash === archive.hash && days.every((d, i) => manifestAt(build(shuffled), d).manifest_hash === ref[i]));
+check("extra duplicate deliveries yield identical archive and manifest hashes",
+  build(withExtraDupes).hash === archive.hash && days.every((d, i) => manifestAt(build(withExtraDupes), d).manifest_hash === ref[i]));
+const dupKey = { subject_id: subjects[EVENTS.duplicateIndex - 1], dataset: "price_usd", effective_date: dayDate(EVENTS.duplicateDay) };
+const dupEntries = archive.entries.filter((e) => e.kind === "observation" && e.subject_id === dupKey.subject_id && e.dataset === dupKey.dataset && e.effective_date === dupKey.effective_date);
+check("fixture duplicate delivery collapses to one entry with the earliest ingestion time",
+  dupEntries.length === 1 && dupEntries[0].ingested_at.endsWith("00:05:00.000Z"), dupEntries.map((e) => e.ingested_at));
+const ooo = observationsAsOf(archive, eod(EVENTS.outOfOrderDay), { effective_date: dayDate(EVENTS.outOfOrderDay - 1), dataset: "price_usd" });
+check("out-of-order delivery: day 50 is complete once delivered", ooo.length === 29, ooo.length);
+check("two different values for one key at the same ingestion time are refused",
+  throwsCode(() => build([deliveries.find((r) => r.kind === "observation"), { ...deliveries.find((r) => r.kind === "observation"), value: 123 }]), "ambiguous_restatement"));
+const aba = (() => {
+  const o = deliveries.find((r) => r.kind === "observation" && r.dataset === "price_usd");
+  return build([o, { ...o, value: 9, ingested_at: "2026-02-01T00:00:00.000Z" }, { ...o, ingested_at: "2026-02-02T00:00:00.000Z" }]);
+})();
+check("a correction back to the original value is a third version, not a dropped duplicate",
+  aba.entries.length === 3 && observationsAsOf(aba, "2026-02-03T00:00:00.000Z")[0].version === 3);
+
+// --- explicit gaps, no silent carry-forward ----------------------------------
+const outage = observationsAsOf(archive, eod(EVENTS.outageDay), { effective_date: dayDate(EVENTS.outageDay), dataset: "price_usd" });
+check("outage day: every live subject has an explicit gap record",
+  outage.length === 29 && outage.every((e) => e.status === "unavailable" && e.reason === "provider_outage" && e.value === null), outage.length);
+const gap = valueAt(archive, { subject_id: subjects[0], dataset: "price_usd" }, `${dayDate(EVENTS.outageDay)}T12:00:00.000Z`);
+check("value at the outage day is unavailable, not the previous value",
+  gap.status === "unavailable" && gap.value === null && gap.reason === "provider_outage", gap);
+check("the previous value is only offered under `carried`, marked stale with its age",
+  gap.carried && gap.carried.status === "stale" && gap.carried.age_ms === 36 * 3600 * 1000 && gap.carried.as_of.startsWith(dayDate(EVENTS.outageDay - 1)), gap.carried);
+const aged = valueAt(archive, { subject_id: delisted, dataset: "price_usd" }, `${dayDate(30)}T00:00:00.000Z`, { max_age_ms: 2 * 86400000 });
+check("a usable value older than its budget is returned as stale with its age, never as fresh",
+  aged.status === "stale" && aged.reason === "older_than_budget" && aged.age_ms === 10 * 86400000, aged);
+check("nothing known is unavailable/no_record, not zero",
+  valueAt(archive, { subject_id: successor, dataset: "price_usd" }, `${dayDate(10)}T00:00:00.000Z`).reason === "no_record");
+check("as-of before the first archive date is explicit, not an empty world",
+  knownAt(archive, "2025-12-31T00:00:00.000Z").before_archive === true);
+
+// --- manifests resolve by hash; late arrivals flagged ------------------------
+const m30 = cohortManifest(archive, { universe: UNIVERSE, date: dayDate(30), cutoff: `${dayDate(30)}T23:59:59.999Z` });
+const r30 = resolveManifest(archive, m30);
+check("100% of inputs referenced by a snapshot manifest resolve to archive entries by hash",
+  r30.total > 0 && r30.resolved === r30.total && !r30.missing.length, r30);
+check("a manifest with a foreign input hash reports it missing",
+  resolveManifest(archive, { ...m30, inputs: [...m30.inputs, "sha256:" + "0".repeat(64)] }).missing.length === 1);
+const late = lateArrivals(archive, m30);
+check("the day-30 restatement arriving on day 35 is flagged late against the day-30 snapshot",
+  late.length === 1 && late[0].subject_id === restated && late[0].restatement === true, late);
+check("manifest lists ended subjects with reasons alongside active ones",
+  m30.ended.length === 1 && m30.ended[0].end_reason === "delisted" && m30.subjects.length === 29);
+
+// --- licence-restricted source -----------------------------------------------
+const depth = archive.entries.filter((e) => e.source === "src_fixture_depth");
+const rawDepth = deliveries.filter((r) => r.source === "src_fixture_depth").map((r) => r.value);
+check("hash-only source stores the value hash and derived features only",
+  depth.length > 0 && depth.every((e) => e.value === null && /^sha256:[0-9a-f]{64}$/.test(e.value_hash) && e.derived && e.derived.depth_bucket));
+const depthJson = JSON.stringify(depth);
+check("no raw licence-restricted value appears anywhere in the stored entries",
+  rawDepth.every((v) => !depthJson.includes(`:${v},`) && !depthJson.includes(`:${v}}`)));
+
+const unk = admit({ ...deliveries.find((r) => r.source === "src_fixture_depth"), source: "src_unknown_terms" },
+  { licences: { src_unknown_terms: STORAGE_CLASS_FOR_LICENCE.unknown } });
+check("an unknown or restricted #194 licence maps to hash_only by default (fail-safe)",
+  STORAGE_CLASS_FOR_LICENCE.unknown === "hash_only" && STORAGE_CLASS_FOR_LICENCE.vendor_terms_restricted === "hash_only" && unk.value === null && unk.value_hash);
+
+// --- schema: no wallet-level personal data -----------------------------------
+const personal = /wallet|address|user|email|ip_?addr|account/i;
+check("archive schema has no wallet/address/user field", ![...OBSERVATION_FIELDS, ...MEMBERSHIP_FIELDS].some((f) => personal.test(f)));
+check("an extra wallet field is refused at admission",
+  throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), wallet: "0xabc" }, opts), "unknown_field"));
+check("a wallet address as subject_id is refused (only canonical #149 ids)",
+  throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), subject_id: "0x" + "ab".repeat(20) }, opts), "bad_subject_id"));
+check("statuses outside the storable #119 set are refused (stale is read-time; demo is never archived)",
+  throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "stale", reason: "x" }, opts), "bad_status")
+  && throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "demo", reason: "x" }, opts), "bad_status"));
+check("a gap record cannot carry a value",
+  throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), status: "unavailable", reason: "provider_outage" }, opts), "value_without_observation"));
+check("a source with no licence class is refused",
+  throwsCode(() => admit({ ...deliveries.find((r) => r.kind === "observation"), source: "src_unregistered" }, { licences: SOURCES }), "unknown_licence"));
+
+// --- replay export -----------------------------------------------------------
+const exp = exportReplay(archive, { from: dayDate(1), to: dayDate(30) });
+const exp2 = exportReplay(build(shuffled), { from: dayDate(1), to: dayDate(30) });
+check("replay export is byte-identical across delivery orders", exp === exp2);
+const header = JSON.parse(exp.split("\n")[0]);
+check("replay export header states format, range, cutoff and first archive date",
+  header.format === ARCHIVE_FORMAT && header.from === dayDate(1) && header.to === dayDate(30) && header.first_archive_date === START && /cannot start before/.test(header.note));
+check("replay export as of day 30 excludes the restatement ingested on day 35",
+  !exp.includes(allVersions[1].content_hash) && exp.includes(allVersions[0].content_hash));
+const back = importReplay(exportReplay(archive, { from: dayDate(1), to: dayDate(60) }));
+check("replay export round-trips: same manifest hashes after import",
+  days.every((d, i) => manifestAt(back.archive, d).manifest_hash === ref[i]));
+
+// --- example file in the contract doc is valid ---------------------------------
+const example = fs.readFileSync(path.join(root, "validation/fixtures/pit-archive/example.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+let exampleOk = true;
+try { buildArchive(example.map((r) => admit(r, opts))); } catch (e) { exampleOk = e.message; }
+check("example.jsonl admits cleanly", exampleOk === true, exampleOk);
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

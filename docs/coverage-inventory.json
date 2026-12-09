@@ -1,0 +1,94 @@
+{
+  "$comment": "Chain, provider and RPC-override coverage inventory (#141). Source of truth for docs/coverage-inventory.md (rendered by scripts/coverage-inventory.mjs). Pinned to the code by test/coverage-inventory.mjs: changing a tier order, an override, a failure result or adding a read/chain without changing this file fails npm test.",
+  "inspected_commit": "bc3abb184e3d1431c2af1fd88787f2e12bcc081d",
+  "providers": {
+    "alchemy":   { "kind": "hosted RPC + token/NFT API", "host": "<network>.g.alchemy.com", "requires_env": ["ALCHEMY_KEY"], "requires_chain_field": "alchemy" },
+    "moralis":   { "kind": "hosted indexer", "host": "deep-index.moralis.io", "requires_env": ["MORALIS_KEY"], "requires_chain_field": "moralis" },
+    "etherscan": { "kind": "hosted explorer (v2, multichain)", "host": "api.etherscan.io", "requires_env": ["ETHERSCAN_API_KEY"] },
+    "override":  { "kind": "operator JSON-RPC override", "host": "value of RPC_URL_<chainId>, or ETH_RPC_URL for chain 1", "requires_env_any": ["RPC_URL_<chainId>", "ETH_RPC_URL (chain 1 only)"] },
+    "coingecko": { "kind": "hosted market feed", "host": "api.coingecko.com (pro-api.coingecko.com with COINGECKO_KEY)", "requires_env": [] },
+    "defillama": { "kind": "hosted market feed", "host": "coins.llama.fi", "requires_env": [] },
+    "reservoir": { "kind": "hosted NFT marketplace API", "host": "api*.reservoir.tools", "requires_env": [], "chains": ["ethereum", "polygon", "optimism", "arbitrum", "base", "bnb", "linea", "scroll", "zksync"] }
+  },
+  "failure_classes": {
+    "throws":       { "meaning": "throws an Error carrying per-tier reasons", "maps_to_119": "unavailable" },
+    "null":         { "meaning": "returns null", "maps_to_119": "unavailable" },
+    "ok-false":     { "meaning": "returns { ok: false, error }", "maps_to_119": "unavailable" },
+    "status-unavailable": { "meaning": "returns { status: \"unavailable\", reason, tiers } with null data; never cached", "maps_to_119": "unavailable" },
+    "zero":         { "meaning": "returns 0 — indistinguishable from an observed zero", "maps_to_119": "observed-zero (silent; defect recorded for #119, not fixed here)" },
+    "empty-object": { "meaning": "returns {} — indistinguishable from 'no prices found'", "maps_to_119": "observed-empty (silent)" },
+    "empty-array":  { "meaning": "returns [] (and caches it) — indistinguishable from 'wallet holds none'", "maps_to_119": "observed-empty (silent)" }
+  },
+  "chains": {
+    "count": 11,
+    "tier1_count": 5,
+    "tier1": ["ethereum", "optimism", "arbitrum", "base", "polygon"],
+    "without_alchemy": ["gnosis"],
+    "without_reservoir": ["avalanche", "gnosis"]
+  },
+  "operations": [
+    { "module": "worker/lib/providers.js", "fn": "ethCall", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy", "etherscan", "override"], "override": "last-resort", "on_total_failure": "null" },
+    { "module": "worker/lib/providers.js", "fn": "alchemyRpcBatch", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy"], "override": "no", "on_total_failure": "throws" },
+    { "module": "worker/lib/providers.js", "fn": "etherscanCall", "outbound": true, "per_chain": true,
+      "tiers": ["etherscan"], "override": "no", "on_total_failure": "throws" },
+    { "module": "worker/lib/providers.js", "fn": "getNativeBalance", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy", "moralis", "etherscan"], "override": "no", "on_total_failure": "throws" },
+    { "module": "worker/lib/providers.js", "fn": "getErc20Balances", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy", "moralis", "etherscan"], "override": "no", "on_total_failure": "throws",
+      "note": "discovery needs indexer features; explorer tier reads at most 8 tokens via per-token eth_call" },
+    { "module": "worker/lib/providers.js", "fn": "getFirstTxTimestamp", "outbound": true, "per_chain": true,
+      "tiers": ["etherscan"], "override": "no", "on_total_failure": "ok-false" },
+    { "module": "worker/lib/providers.js", "fn": "getLatestBlockNumber", "outbound": true, "per_chain": true,
+      "tiers": ["etherscan"], "override": "no", "on_total_failure": "null" },
+    { "module": "worker/lib/providers.js", "fn": "getTransactionCount", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy", "etherscan"], "override": "no", "on_total_failure": "zero" },
+    { "module": "worker/lib/providers.js", "fn": "abiPadAddr", "outbound": false },
+    { "module": "worker/lib/providers.js", "fn": "abiHexWord", "outbound": false },
+    { "module": "worker/lib/providers.js", "fn": "abiEncodeSingleAddr", "outbound": false },
+    { "module": "worker/lib/prices.js", "fn": "priceTokens", "outbound": true, "per_chain": true,
+      "tiers": ["coingecko"], "override": "no", "on_total_failure": "empty-object" },
+    { "module": "worker/lib/prices.js", "fn": "priceNative", "outbound": true, "per_chain": true,
+      "tiers": ["coingecko"], "override": "no", "on_total_failure": "zero" },
+    { "module": "worker/lib/prices.js", "fn": "priceTokensWithFallback", "outbound": true, "per_chain": true,
+      "tiers": ["coingecko", "defillama"], "override": "no", "on_total_failure": "empty-object",
+      "note": "CoinGecko contract lookup, then CoinGecko symbol search, then DefiLlama" },
+    { "module": "worker/lib/prices.js", "fn": "priceMultipleNatives", "outbound": true, "per_chain": false,
+      "tiers": ["coingecko", "defillama"], "override": "no", "on_total_failure": "empty-object" },
+    { "module": "worker/lib/nft.js", "fn": "getNftCollections", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "status-unavailable",
+      "note": "an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s" },
+    { "module": "worker/lib/nft.js", "fn": "getAllNftCollections", "outbound": true, "per_chain": true,
+      "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "null",
+      "note": "per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)" }
+  ],
+  "legacy_reads": [
+    { "where": "worker/index.js ethCall (Ethereum-only token reads)", "env": ["ETH_RPC_URL"],
+      "fallback": "https://ethereum-rpc.publicnode.com", "convention": "legacy <NAME>_RPC_URL", "on_total_failure": "throws" },
+    { "where": "worker/index.js GAS_CHAINS (/api/gas)", "env": ["ETH_RPC_URL", "ARB_RPC_URL", "POLY_RPC_URL"],
+      "fallback": "public endpoints (publicnode)", "convention": "legacy <NAME>_RPC_URL" }
+  ],
+  "override_convention": {
+    "canonical": "RPC_URL_<chainId> (e.g. RPC_URL_42161) — read by worker/lib/providers.js publicRpcFor()",
+    "legacy": ["ETH_RPC_URL", "ARB_RPC_URL", "POLY_RPC_URL"],
+    "legacy_note": "ETH_RPC_URL is also accepted by providers.js for chain 1 when RPC_URL_1 is unset, and is a plain var in wrangler.jsonc (publicnode). ARB_RPC_URL and POLY_RPC_URL are read only by the /api/gas ticker."
+  },
+  "default_env": {
+    "$comment": "What a deployment has with no optional keys: the wrangler.jsonc vars plus the one required secret.",
+    "secrets": ["ETHERSCAN_API_KEY"],
+    "vars_from_wrangler": ["ETH_RPC_URL"]
+  },
+  "$other_comment": "Files outside providers/prices/nft that call fetch() directly. Listed so a new outbound caller is noticed; their read paths are out of scope for this table (#115 capability registry).",
+  "other_outbound_modules": [
+    "worker/index.js",
+    "worker/lib/email.js",
+    "worker/lib/fx.js",
+    "worker/lib/protocols.js",
+    "worker/lib/sanctions.js",
+    "worker/lib/score.js",
+    "worker/lib/stripe.js",
+    "worker/lib/telegram.js",
+    "worker/lib/webhook.js"
+  ]
+}
