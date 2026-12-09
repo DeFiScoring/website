@@ -23,6 +23,7 @@ const SUITES = [
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["dsar",  "wallet-proved account erasure"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
+  ["alert-delivery", "alert delivery: idempotent ids, quiet hours across DST, grouping, retry, at-most-once, replay"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
