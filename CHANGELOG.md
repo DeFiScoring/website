@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Read-only feed monitor logic (#201)
+
+- New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
+  reachability, latency, schema conformance and value, and store the
+  credential-free request identity, never a URL.
+- `aggregate()` gives one state per source: ok, degraded, failing,
+  schema-drift, diverging, not-configured or unknown. A monitor that hasn't
+  run recently reads `unknown`, never a stale `ok`.
+- `incidentUpdates()` notifies once per incident, and
+  `probeRequestsPerDay()` checks probe volume against each source's budget.
+- The module imports no product writer. Persistence, admin health, cron and
+  notification wiring are separate. Contract in
+  `docs/data-contracts/source-monitor.md`.
+
 ## Unreleased — Replay datasets (#199)
 
 - New `replay-dataset/1` format: a manifest with provenance, licence class and
