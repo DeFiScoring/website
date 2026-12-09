@@ -339,7 +339,20 @@
       });
       // Some response shapes nest under .data; tolerate both.
       var score = (r && r.score) || (r && r.data && r.data.score);
-      var band = (r && r.band) || (r && r.data && r.data.band) || "—";
+      var band = (r && (r.band || r.score_band)) || (r && r.data && r.data.band) || "—";
+      if (r && r.scored === false) {
+        // #173: the score was withheld (no on-chain history, or no source
+        // answered) — say that, not "backend unreachable", and show no number.
+        document.getElementById("ob-score-area").innerHTML =
+          '<div style="text-align:center">' +
+          (r.reason === "data_unavailable"
+            ? "None of our data sources answered for this wallet just now, so no score was computed."
+            : "This wallet has no on-chain history yet, so there is nothing to score.") +
+          ' You can still continue.</div>';
+        document.getElementById("ob-next2").disabled = false;
+        bumpScanCount();
+        return;
+      }
       if (typeof score !== "number") {
         document.getElementById("ob-score-area").innerHTML =
           '<div style="color:var(--defi-warn);text-align:center">' +

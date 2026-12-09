@@ -21,6 +21,7 @@ const SUITES = [
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
+  ["legacy-health-score", "the legacy POST /api/health-score abstains like /api/wallet-score; no unversioned rows (#173)"],
   ["dsar",  "wallet-proved account erasure"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],

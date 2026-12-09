@@ -124,7 +124,7 @@
           '<span class="defi-health__pillar-weight">' + Math.round(p.weight * 100) + '% · ' + Math.round(p.value) + '/100</span>' +
         '</div>' +
         '<div class="defi-health__pillar-bar"><div class="defi-health__pillar-bar-fill" style="width:' + Math.max(0, Math.min(100, p.value)) + '%;background:' + meta.color + '"></div></div>' +
-        '<div class="defi-health__pillar-finding">' + escapeHtml(p.finding || "") + '</div>' +
+        '<div class="defi-health__pillar-finding">' + escapeHtml(p.finding || p.rationale || "") + '</div>' +
         (p.real === false ? '<span class="defi-health__pillar-unreal">Data source unavailable — neutral baseline used</span>' : '');
       wrap.appendChild(div);
     });
@@ -199,6 +199,15 @@
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.error || "compute failed");
+      // #173: the current engine withholds a number for a wallet with no
+      // on-chain footprint or when every source failed. Show that, not a gauge.
+      if (data.scored === false || typeof data.score !== "number") {
+        $("defi-health-body").hidden = true;
+        setNotice(data.explanation || (data.reason === "data_unavailable"
+          ? "None of our data sources answered for this wallet, so no score was computed. Try again later."
+          : "This wallet has no on-chain history yet, so there is nothing to score."));
+        return;
+      }
       setNotice(null);
       $("defi-health-body").hidden = false;
       renderGauge(data.score);
@@ -213,9 +222,11 @@
       renderAdjustments(data.adjustments);
       renderChart(data.history || []);
       $("defi-health-methodology").textContent = data.methodology || "";
-      setShareLink(data.score, band, wallet);
+      // `band` was never defined here, so every successful render threw at
+      // this line and the widget reported "Couldn't compute score".
+      setShareLink(data.score, meta.label, wallet);
       // Anonymized telemetry (no-op unless the user opted in via the consent banner).
-      if (window.DefiIntel) window.DefiIntel.log("score_render", { defiScore: data.score, metadata: { band: band } });
+      if (window.DefiIntel) window.DefiIntel.log("score_render", { defiScore: data.score, metadata: { band: meta.key } });
       if (!data.persisted) {
         // Surface, but don't block: D1 might not be configured yet.
         const note = $("defi-health-notice");

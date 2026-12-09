@@ -50,7 +50,7 @@
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
-import { handleWalletScore }     from "./handlers/wallet-score.js";
+import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
 
@@ -1540,9 +1540,16 @@ async function handleHealthScore(request, env) {
   }
   const walletLower = wallet.toLowerCase();
 
-  // Short-lived cache so frantic re-clicks don't hammer 4 upstream APIs. D1
-  // history is still always recorded once per fresh compute.
-  const cacheKey = "health:v1:" + walletLower;
+  // #173: this legacy route used its own four-pillar model with no abstention
+  // gate — an empty wallet scored 520 · Poor, an all-sources-down scan 575 —
+  // and persisted rows with no model id that the public badge then showed.
+  // It now computes through the current engine (the same call as
+  // GET /api/wallet-score), returns its abstention shape (scored:false,
+  // score:null, reason) and persists only scored results, tagged with the
+  // model. Field names existing callers read are kept.
+  // Cache key bumped from health:v1: so a number cached by the old model is
+  // never replayed.
+  const cacheKey = "health:v2:" + walletLower;
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) {
@@ -1551,51 +1558,26 @@ async function handleHealthScore(request, env) {
     }
   }
 
-  const [aave, univ3, snap, age] = await Promise.all([
-    fetchAaveHealth(env, walletLower),
-    fetchUniV3LpCount(env, walletLower),
-    fetchSnapshotVotes(env, walletLower),
-    fetchAccountAge(env, walletLower),
-  ]);
-
-  const Lr = pillarLoanReliability(aave);
-  const LPv = pillarLiquidityProvision(univ3);
-  const Gp = pillarGovernance(snap);
-  const Ag = pillarAccountAge(age);
-
-  const Hs = (0.4 * Lr.value) + (0.3 * LPv.value) + (0.2 * Gp.value) + (0.1 * Ag.value);
-  const baseScore = Math.round(300 + (Hs / 100) * 550);
-  const bonus = applyBonusRules(baseScore, {
-    aave, snapshot: snap,
-    governance: Gp,
-  });
-
+  const origin = new URL(request.url).origin;
+  const { result, persisted } = await scoreAndPersistWallet(env, origin, walletLower, { source: "health-score" });
   const payload = {
+    ...result,
     success: true,
     wallet: walletLower,
-    score: bonus.score,
-    score_band: bandForScore(bonus.score),
-    raw_h_s: Number(Hs.toFixed(2)),
-    pillars: {
-      loan_reliability:    { weight: 0.4, ...Lr },
-      liquidity_provision: { weight: 0.3, ...LPv },
-      governance:          { weight: 0.2, ...Gp },
-      account_age:         { weight: 0.1, ...Ag },
-    },
-    adjustments: bonus.adjustments,
-    signals: { aave, univ3, snapshot: snap, account: age },
-    methodology: "Hs = 0.4*Lr + 0.3*LPv + 0.2*Gp + 0.1*Ag, mapped 300..850. Bonuses: +50/10 votes, +100 healthy Aave, -150 active liquidation.",
+    route: "legacy /api/health-score (current wallet model)",
+    adjustments: result.adjustments || [],
     timestamp: new Date().toISOString(),
     cached: false,
-    persisted: false,
+    persisted,
   };
-
-  payload.persisted = await persistScore(env, walletLower, payload);
   payload.history = await fetchHistory(env, walletLower, body.history_limit || 30);
 
   if (env.DEFI_CACHE) {
-    const ttl = Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
-    // Cache without history (history fetched live each request)
+    // A withheld score is cached only briefly so a transient outage is not
+    // replayed for half an hour; a score keeps the old 30-minute budget.
+    const ttl = payload.scored === false
+      ? Number(env.HEALTH_ABSTAIN_TTL_SECONDS || "120")
+      : Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
     const { history, ...cacheable } = payload;
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(cacheable), { expirationTtl: ttl });
   }
