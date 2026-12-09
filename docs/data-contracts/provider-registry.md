@@ -1,0 +1,86 @@
+# Data contract: chain and provider registry (#204)
+
+Owner: #204 · Parent: #115 · Index: #200 · Migration: `0017_provider_registry.sql`
+Code: `worker/lib/provider-registry.js` · Admin read: `worker/handlers/admin/provider-registry.js`
+Test: `test/provider-registry.mjs`
+
+The registry records which chains the platform reads, which sources can
+answer for them, and what each source has been **verified** to do. It is
+inert until the typed adapter (#205) routes from it; `worker/lib/chains.js`
+stays the source of display fields until its consumers move.
+
+## Tables
+
+| Table | One row per | Key fields |
+|---|---|---|
+| `chains` | chain/network | `id`, `family` (free text: `evm`, `utxo`, …), `expected_network_id` (CAIP-2, unique), `expected_genesis_hash`, `native_unit`, `finality_policy_ref` (#208), `status` active/paused/retired |
+| `providers` | data source | `kind` managed / https_rpc / connector / simulator, `owner_class` third_party / designated_owner, `licence_id` (→ licence register, #195), `credential_ref` (`cred:NAME`), `status` |
+| `provider_endpoints` | provider × chain | `locator_ref` (`bind:NAME`), rate budget (`rate_requests`/`rate_interval_s`/`rate_burst`/`rate_concurrency`), `client_version`, `region`, `cost_class`, `unit_cost_micros`, `priority`, `max_head_lag_blocks`, `enrollment_state`, `traffic_bps`, `observed_network_id`, `observed_genesis_hash`, `last_verified_at`, `last_verification` |
+| `provider_endpoint_capabilities` | endpoint × capability | `state` declared / verified / failed_verification / not_offered, `earliest_block` (archive), `max_log_range` (logs), `verified_at` |
+| `provider_registry_versions` | entity × version | `snapshot_json`, `actor_id`, `reason` (non-empty), `valid_from`, `valid_to` |
+
+Budget, cost and freshness columns are nullable: they are set after baseline
+measurement, never guessed. Endpoint states follow #214: `registered → verifying
+→ shadow → canary → serving`, with `quarantined` and `retired`.
+
+### Capabilities
+
+Six kinds, eight keys: `latest_block`, `finalized_block`, `archive` (with
+`earliest_block`), `logs` (with `max_log_range`), `state_at_block`, and indexer
+support as `index_token_discovery`, `index_transfer_history` and
+`index_first_tx`. An absent row means not declared.
+
+## Rules
+
+1. **Routable** means: chain and provider `active`; endpoint `canary` or
+   `serving` with `traffic_bps > 0`; `last_verification = pass`; observed network
+   and genesis equal the chain's expectation (a chain without a recorded
+   genesis has no routable endpoint); every capability the read needs is
+   `verified`, an archive read is at or after `earliest_block`, and a log range
+   is within `max_log_range`. In the production profile, a `simulator` provider
+   is never routable. Unknown capabilities are denied.
+2. **Traffic** cannot be given to an endpoint that still has a `declared`
+   (unverified) capability: verify it or mark it `not_offered` first. The
+   library refuses with `not_routable` and reasons. A database trigger also
+   refuses any insert or update that puts traffic on an endpoint with a wrong or
+   unrecorded network or genesis, whoever writes it.
+3. **Ordering** among routable endpoints is deterministic: `priority` ascending,
+   then `unit_cost_micros` ascending (unknown after known), then endpoint `id`
+   by code-unit order.
+4. **Coverage.** If no endpoint is routable for a capability on a chain, a
+   dataset that needs it is `unavailable` (`datasetAvailability`). It is never
+   served partially from a source that cannot answer.
+5. **History.** `updateEndpoint` requires an actor and a reason, refuses a stale
+   `baseVersion` (`version_conflict`) and identity columns, and writes a version
+   row. There is exactly one open version per entity, and `versionAt(ts)` names
+   the configuration in force when a read happened. Until durable audit (#236)
+   lands, this table is the audit trail for registry changes.
+6. **No credentials.** Credentials and locations are references only:
+   `cred:NAME` and `bind:NAME`, limited to `[A-Za-z0-9_.:-]`. CHECK constraints
+   reject URLs and key values, and the schema test fails if any column is named
+   like a secret, URL or header. Values are resolved at runtime from Worker
+   secrets and bindings (#210).
+
+## Seed
+
+The migration seeds the 11 chains of `worker/lib/chains.js` (`eip155:<chainId>`,
+native symbol) and the three managed providers of `worker/lib/providers.js`
+(Alchemy priority 10, except Gnosis, which has no Alchemy network; Moralis 20;
+Etherscan v2 30). Their capabilities are the ones current code uses, marked
+`declared`. No genesis hash is seeded, so nothing seeded is routable until an
+operator records and #205 verifies identity. The facts test pins the seed to
+`chains.js`.
+
+The operator-configured `RPC_URL_<chainId>` / `ETH_RPC_URL` fallback is not
+seeded. It becomes an `https_rpc` endpoint with `locator_ref: bind:RPC_URL_<id>`
+when #212 registers it.
+
+## Deviations from the issue text
+
+- The versions are one table, `provider_registry_versions`, covering chains,
+  providers and endpoints, instead of `provider_endpoint_versions` alone, so that
+  changes to chains and providers are versioned too.
+- Capabilities are a child table rather than columns, so a new capability or a
+  non-EVM chain needs no schema change.
+- The read-only route `GET /api/admin/provider-registry` exists as a handler.
+  Wiring it in `worker/index.js` waits for #86/#256 to merge (#200).
