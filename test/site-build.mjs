@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { build } from "../scripts/build-site.mjs";
+import { build, renderMarkdown } from "../scripts/build-site.mjs";
 import { compare, normalise } from "../scripts/parity.mjs";
 
 const OUT = "test-dist-build";
@@ -66,6 +66,13 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("robots.txt points at the sitemap", read("robots.txt").includes("Sitemap: https://defiscoring.com/sitemap.xml"));
   check("canonical/titles render (home page has a <title>)", /<title>[^<]+<\/title>/.test(read("index.html")));
   check("release.json carries the commit", JSON.parse(read("release.json")).sha === process.env.GITHUB_SHA);
+
+  // ---- markdown: a fence's language cannot break out of its class attribute
+  const fenced = renderMarkdown('```x" onmouseover="alert(1)\ncode\n```\n');
+  check("a quote in a code fence's language stays inside the class attribute",
+    /^<div class="language-x highlighter-rouge">/.test(fenced) && !fenced.includes("onmouseover"), fenced.slice(0, 80));
+  check("an ordinary fence keeps its Rouge language class",
+    renderMarkdown("```js\nx\n```\n").startsWith('<div class="language-js highlighter-rouge">'), null);
 
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");

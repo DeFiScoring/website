@@ -141,10 +141,15 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 // Rouge's markup, minus its token <span>s. Nothing in assets/css targets a
 // Rouge class, so the spans rendered as plain text; the wrappers are kept so
 // any future stylesheet or script hook still finds them.
+/** Render markdown exactly as page bodies are rendered (exported for tests). */
+export const renderMarkdown = (src) => md.render(src);
 md.renderer.rules.code_inline = (tokens, i) =>
   `<code class="language-plaintext highlighter-rouge">${esc(tokens[i].content)}</code>`;
 md.renderer.rules.fence = (tokens, i) => {
-  const lang = (tokens[i].info || "").trim().split(/\s+/)[0] || "plaintext";
+  // The fence's info string lands in a class attribute. Keep only the
+  // characters a Rouge lexer name can have, so a quote in a fence cannot
+  // close the attribute.
+  const lang = ((tokens[i].info || "").trim().split(/\s+/)[0] || "").replace(/[^\w+#.-]/g, "") || "plaintext";
   return `<div class="language-${esc(lang)} highlighter-rouge"><div class="highlight">` +
     `<pre class="highlight"><code>${esc(tokens[i].content)}</code></pre></div></div>\n`;
 };
@@ -315,7 +320,9 @@ export async function build({
   }
 
   // jekyll-feed. No _posts exist, so this is the empty Atom feed it produced.
-  const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // Also used inside attribute values, so quotes are escaped too.
+  const xmlEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   const iso = (d) => `${d.toISOString().slice(0, 19)}+00:00`;
   fs.writeFileSync(path.join(OUT, "feed.xml"),
     `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="${xmlEsc(config.lang || "en_US")}">` +

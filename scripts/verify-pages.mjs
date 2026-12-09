@@ -109,7 +109,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     ok ? `## ✅ Pages deployment verified` : `## ❌ Pages deployment published, but verification FAILED`,
     "", `\`${BASE}\`` + (SHA ? ` · commit \`${SHA.slice(0, 7)}\`` : "") + ` · API ${API}`, "",
     "| Check | Asserts | Result |", "|---|---|---|",
-    ...results.map((r) => `| \`${r.name}\` | ${r.what} | ${r.ok ? "✅" : "❌"} ${String(r.detail).replace(/\|/g, "\\|")} |`),
+    ...results.map((r) => `| \`${r.name}\` | ${r.what} | ${r.ok ? "✅" : "❌"} ${String(r.detail).replace(/\\/g, "\\\\").replace(/\|/g, "\\|")} |`),
     "",
   ].join("\n"));
 }

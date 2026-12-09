@@ -58,7 +58,7 @@ export function normalise(s) {
       (_, a, body, c) => a + body.replace(/<\/?span[^>]*>/g, "") + c)
     // Ruby keeps a YAML float through jsonify (0.0); JavaScript cannot (0).
     // Identical once parsed. Only applied inside <script> blocks.
-    .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g,
+    .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi,
       (_, a, body, c) => a + body.replace(/(:\s*-?\d+)\.0\b(?!\d)/g, "$1") + c)
     // Formatting whitespace: kramdown indents output inside an HTML block and
     // keeps blank lines; markdown-it does neither. Outside <pre>, <textarea>
