@@ -174,13 +174,32 @@ export function summarize({ ok, results }, { base, sha }) {
   return lines.join("\n");
 }
 
+// Machine-readable result for the release record (#132). `kind` separates
+// "no answer" (network, never reported as a wrong release) from a wrong answer.
+export function smokeRecord({ ok, results }, { base, sha, at = new Date().toISOString() }) {
+  const checks = results.map((r) => ({
+    name: r.name, ok: r.ok, detail: String(r.detail),
+    kind: r.ok ? "pass" : /^no answer after /.test(String(r.detail)) ? "unreachable"
+      : /^skipped: /.test(String(r.detail)) ? "skipped" : "assertion",
+  }));
+  const failing = checks.filter((c) => !c.ok);
+  return {
+    schema: 1, base, sha: sha || null, checked_at: at, ok,
+    // Host down: nothing answered. Checks skipped because a prerequisite got
+    // no answer do not make it a wrong release.
+    unreachable: !ok && failing.some((c) => c.kind === "unreachable") && failing.every((c) => c.kind !== "assertion"),
+    results: checks,
+  };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : ""; };
   const base = arg("--base"), sha = arg("--sha");
-  if (!base) { console.error("usage: smoke.mjs --base <url> [--sha <commit>]"); process.exit(2); }
+  if (!base) { console.error("usage: smoke.mjs --base <url> [--sha <commit>] [--json <file>]"); process.exit(2); }
   const out = await runSmoke({ base, sha });
   for (const r of out.results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}: ${r.detail}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summarize(out, { base, sha }) + "\n");
+  if (arg("--json")) fs.writeFileSync(arg("--json"), JSON.stringify(smokeRecord(out, { base, sha }), null, 2) + "\n");
   if (!out.ok) {
     console.error(`\n${out.results.filter((r) => !r.ok).length} check(s) failed: ` +
       out.results.filter((r) => !r.ok).map((r) => r.name).join(", "));

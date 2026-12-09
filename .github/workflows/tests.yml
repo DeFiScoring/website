@@ -50,6 +50,10 @@ jobs:
       - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
         run: node test/toolchain.mjs
 
+      # Deploy end states and the upload/verify job split (#132).
+      - name: Release record (upload vs verify)
+        run: node test/release-record.mjs
+
   jekyll-build:
     name: Jekyll site build
     runs-on: ubuntu-latest
