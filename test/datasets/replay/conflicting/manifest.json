@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "conflicting",
+  "version": 1,
+  "state": "frozen",
+  "description": "For ~30% of subjects feed_b's price is 8% above feed_a's (beyond a 2% tolerance); both values are kept.",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:8142be43f44af10511caca5fd9542d1761af486ed20ee29ff3531594fa93ea1d"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:7487fd19ea5298056578ab5552f708a9873f4ab14b16096ed01c2377a9ece79b"
+    }
+  ],
+  "dataset_hash": "sha256:c3ae5f676b86fec7e5a32245e24fa9126bc2ec44cc6deb86b14fc3701ed980e1"
+}

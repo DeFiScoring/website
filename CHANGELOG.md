@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Replay datasets (#199)
+
+- New `replay-dataset/1` format: a manifest with provenance, licence class and
+  a hash for every file, plus request-identity-keyed responses. The contract
+  is in `docs/data-contracts/replay-datasets.md`.
+- `test/lib/replay.mjs` verifies a dataset before use. Its fail-closed `fetch`
+  throws on any unmatched request (the message names the credential-free
+  identity) and counts subrequests per host.
+- `scripts/gen-dataset.mjs` is a seeded, byte-deterministic generator. It
+  produces eight committed synthetic scenarios: clean, malformed, empty
+  (verified empty), stale, partial, conflicting, redacted and timeout.
+- `scripts/record-dataset.mjs` is a developer-run recorder. It redacts keys
+  and pseudonymizes wallet addresses at capture, and refuses to write
+  restricted-licence data inside the repository.
+- `test/lib/no-network.mjs` is an opt-in guard that refuses any non-loopback
+  connection. All existing suites pass with it loaded.
+
 ## Unreleased — Evidence taxonomy v1 (#194)
 
 - New `worker/lib/evidence.js`: eight evidence types (`chain_state`,
