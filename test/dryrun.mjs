@@ -1,0 +1,129 @@
+// PR-time deploy dry-run gate (#131): each way the deploy toolchain can break
+// must fail on the PR with its own message, and a healthy run must pass.
+//
+//   node test/dryrun.mjs          recorded fixtures (test/fixtures/dryrun/*.log)
+//   node test/dryrun.mjs --live   also runs the lockfile wrangler against
+//                                 negative config copies (needs npm ci and a
+//                                 built _site/; the Tests workflow runs this
+//                                 right after its own dry-run)
+//
+// Fixture logs are real wrangler 4.172.1 output (paths replaced by <repo> /
+// <tmp>), except fallback-3.90.0.log, which is the #130 job log as quoted there.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { analyzeDryRun, configFacts, parseJsonc, repoContext, summaryMarkdown } from "../scripts/check-dryrun.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const fx = (n) => fs.readFileSync(path.join(root, "test/fixtures/dryrun", n), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const ctx = repoContext();
+const run = (log, exitCode, over = {}) => analyzeDryRun({ log, exitCode, ...ctx, ...over });
+const msgs = (r) => r.problems.map((p) => p.message).join(" | ");
+
+// ---- the repository's own config ----
+check("repo: wrangler.jsonc parses as JSONC (comments, URLs with // inside strings)",
+  ctx.actual.main === "worker/index.js" && ctx.actual.bindings.length > 0, ctx.actual);
+check("repo: scripts/dryrun-expected.json matches wrangler.jsonc",
+  ["compatibility_date", "compatibility_flags", "crons", "bindings"].every((k) => JSON.stringify(ctx.actual[k]) === JSON.stringify(ctx.expected[k])),
+  { actual: ctx.actual, expected: ctx.expected });
+check("repo: three cron triggers pinned", ctx.expected.crons.length === 3, ctx.expected.crons);
+check("parseJsonc: block comments and trailing commas",
+  JSON.stringify(parseJsonc('{ /* a */ "u": "https://x//y", "l": [1, 2,], // c\n }')) === '{"u":"https://x//y","l":[1,2]}');
+
+// ---- positive fixture ----
+let r = run(fx("pass.log"), 0);
+check("positive: recorded dry-run of this commit passes", r.ok && r.state === "pass", r.problems);
+check("positive: CLI version and bundle size read from the log",
+  r.cli === "4.172.1" && r.size && /KiB/.test(r.size.total) && /KiB/.test(r.size.gzip), { cli: r.cli, size: r.size });
+
+// ---- the three negative fixtures #131 names, each with its own message ----
+const unknown = run(fx("unknown.log"), 0);
+check("negative: unknown assets field fails although wrangler exits 0",
+  unknown.state === "fail-config" && /Unexpected fields found in assets field: "bogus_field"/.test(msgs(unknown)), unknown.problems);
+const nomain = run(fx("nomain.log"), 1, { actual: { ...ctx.actual, main: null } });
+check("negative: `main` removed fails with an entry-point message",
+  nomain.state === "fail-config" && /entry point not resolved/.test(msgs(nomain)), nomain.problems);
+const nocron = run(fx("pass.log"), 0, { actual: { ...ctx.actual, crons: ctx.actual.crons.filter((c) => c !== "17 3 * * *") } });
+check("negative: a cron removed fails naming the missing cron",
+  nocron.state === "fail-config" && /cron triggers changed \(missing \["17 3 \* \* \*"\]/.test(msgs(nocron)), nocron.problems);
+check("negative: the three messages are distinct",
+  new Set([msgs(unknown), msgs(nomain), msgs(nocron)]).size === 3);
+
+// ---- the other states ----
+r = run(fx("fallback-3.90.0.log"), 1);
+check("fail-version: the #130 fallback (wrangler 3.90.0, Missing entry-point) is reported as a version mismatch first",
+  r.state === "fail-version" && /ran wrangler 3\.90\.0, package-lock.json has 4\.172\.1/.test(msgs(r)) && /entry point/.test(msgs(r)), r.problems);
+r = run(fx("sitebuild.log"), 1);
+check("fail-site-build: a failing build.command is a site-build failure, not a missing assets directory",
+  r.state === "fail-site-build" && /static site build .* failed with exit 3/.test(msgs(r)) && !/assets/.test(msgs(r)), r.problems);
+r = run(fx("badimport.log"), 1);
+check("fail-bundle: an unresolvable import names the import",
+  r.state === "fail-bundle" && /Could not resolve "\.\/does-not-exist\.js"/.test(msgs(r)), r.problems);
+r = run(fx("pass.log").replace(/^env\.HEALTH_DB .*$/m, ""), 0);
+check("fail-config: a binding missing from the bindings table", r.state === "fail-config" && /binding HEALTH_DB/.test(msgs(r)), r.problems);
+r = run(fx("pass.log"), 0, { actual: { ...ctx.actual, compatibility_date: "2026-12-01" } });
+check("fail-config: a compatibility_date change not reflected in dryrun-expected.json",
+  r.state === "fail-config" && /compatibility_date/.test(msgs(r)), r.problems);
+r = run("something unexpected\n", 2);
+check("fail-unknown: non-zero exit with nothing recognised still fails", !r.ok && r.state !== "pass", r.problems);
+
+// ---- summary ----
+const md = summaryMarkdown(run(fx("pass.log"), 0));
+check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\.172\.1`/.test(md) && /\| Node \|/.test(md) && /Bundle/.test(md) && /Output digest/.test(md), md);
+
+// ---- the workflow: one credential-free job that builds once and dry-runs ----
+const tests = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
+check("tests.yml: runs on every pull_request", /^on:\s*\n\s+pull_request:/m.test(tests));
+check("tests.yml: references no secrets", !/secrets\./.test(tests));
+check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/.test(tests));
+const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
+check("tests.yml: toolchain preflight → dry-run (builds _site) → browser test, in that order",
+  iPre > 0 && iDry > iPre && iA11y > iDry, { iPre, iDry, iA11y });
+check("tests.yml: the static site is built once (no separate `jekyll build` step)",
+  !/run:\s*bundle exec jekyll build/.test(tests));
+
+// ---- live: the lockfile CLI against negative config copies ----
+if (process.argv.includes("--live")) {
+  const cfg = parseJsonc(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dryrun-"));
+  const base = () => {
+    const c = structuredClone(cfg);
+    delete c.$schema; delete c.build;              // _site already built by the job's own dry-run
+    c.main = path.join(root, c.main);
+    c.assets.directory = path.join(root, "_site");
+    return c;
+  };
+  const live = (name, c) => {
+    const file = path.join(tmp, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(c));
+    const p = spawnSync(process.execPath, [path.join(root, "scripts/check-dryrun.mjs"), "--run", "--outdir", path.join(tmp, `out-${name}`), "--config", file],
+      { cwd: root, encoding: "utf8", env: { ...process.env, CLOUDFLARE_API_TOKEN: "" } });
+    return { code: p.status, out: p.stdout + p.stderr };
+  };
+  try {
+    let p = live("positive", base());
+    check("live: positive config copy passes", p.code === 0 && /dry-run \(no credentials\): pass/.test(p.out), p.out.slice(-600));
+    let c = base(); c.assets.bogus_field = true;
+    p = live("unknown", c);
+    check("live: unknown assets field → fail-config", p.code === 1 && /`fail-config`/.test(p.out) && /bogus_field/.test(p.out), p.out.slice(-600));
+    c = base(); delete c.main;
+    p = live("nomain", c);
+    check("live: `main` removed → fail-config (entry point)", p.code === 1 && /entry point not resolved/.test(p.out), p.out.slice(-600));
+    c = base(); c.triggers.crons = c.triggers.crons.slice(1);
+    p = live("nocron", c);
+    check("live: cron removed → fail-config (cron)", p.code === 1 && /cron triggers changed/.test(p.out), p.out.slice(-600));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const failed = results.filter((x) => !x.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
