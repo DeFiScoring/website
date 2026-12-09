@@ -6,7 +6,7 @@ A risk figure that is missing has to say *why* it is missing. A provider
 outage read as a confirmed zero, or as a risk event, is the failure this
 vocabulary exists to prevent. Every card, table cell and chart that can fail to
 show a number explains itself with one of the states below, through one helper:
-`assets/js/state.js` (`window.DefiState`), styled by `assets/css/states.css`.
+`assets/js/state.js` (`window.DefiStatus`), styled by `assets/css/states.css`.
 
 All states are visible on the gallery page `/dashboard/states-gallery/`
 (noindex, not in the sidebar or the sitemap).
@@ -14,7 +14,7 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
 ## Rules
 
 1. **Never invent a figure.** A state marked "no" under *Figures* replaces the
-   number entirely. Use `DefiState.figure(value, state, fmt)` wherever a number
+   number entirely. Use `DefiStatus.figure(value, state, fmt)` wherever a number
    is written: for those states it returns the label, never `0`, `$0` or a score.
 2. **Say what, since when, and what still holds.** A degraded block names what
    is missing (`missing`), the time it went missing or the data dates from
@@ -23,9 +23,9 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
 3. **Never colour alone.** Each state has a text label and a symbol. Colour
    only reinforces them.
 4. **One live region per view.** Status changes are spoken through a single
-   polite `role="status"` region per view (`DefiState.announce`), created on
+   polite `role="status"` region per view (`DefiStatus.announce`), created on
    first use. Loading regions carry `aria-busy="true"` until they resolve
-   (`DefiState.render` sets and clears it).
+   (`DefiStatus.render` sets and clears it).
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
    adopt it.
@@ -56,8 +56,8 @@ The table is checked against `STATES` in `assets/js/state.js` by
 
 ## Mapping from today's fields
 
-Until #119 puts a status on the wire, `DefiState.fromScan(portfolio)` and
-`DefiState.fromScore(score)` derive the state from current responses:
+Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
+`DefiStatus.fromScore(score)` derive the state from current responses:
 
 | Response | State |
 |---|---|
@@ -68,21 +68,21 @@ Until #119 puts a status on the wire, `DefiState.fromScan(portfolio)` and
 | Score answer with `scored: false` or `score: null` | `insufficient` |
 | No score answer | `unavailable` |
 
-`DefiState.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
+`DefiStatus.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
 caller supplies; it holds no thresholds of its own.
 
 ## API
 
 ```js
-DefiState.render(el, "partial", {
+DefiStatus.render(el, "partial", {
   title: "Portfolio value",
   missing: "2 of 5 chains unavailable",
   since: "2026-12-01T09:00:00Z",
   rely: "Balances on Ethereum, Base and Polygon are current.",
   action: { label: "Retry the scan", href: "#retry" },
 });
-cell.innerHTML = DefiState.badge("unpriced");
-el.textContent = DefiState.figure(value, state, fmtUsd);
+cell.innerHTML = DefiStatus.badge("unpriced");
+el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
 
 ## Tests

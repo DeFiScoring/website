@@ -12,7 +12,8 @@
  * then fromScan() maps today's response fields (per-chain `errors[]`,
  * `scored: false`) onto them.
  *
- * Public API (window.DefiState):
+ * Public API (window.DefiStatus — not DefiState, which dashboard.js already
+ * uses for the connected wallet):
  *   STATES                       the vocabulary, keyed by state name
  *   block(state, opts)  -> html  the state-block: a card-sized explanation
  *   badge(state, opts)  -> html  the state-badge: an inline label for a cell
@@ -249,5 +250,5 @@
     fromScan: fromScan, fromScore: fromScore, freshness: freshness,
     render: render, announce: announce, liveRegion: liveRegion,
   };
-  root.DefiState = api;
+  root.DefiStatus = api;
 })(typeof window !== "undefined" ? window : globalThis);

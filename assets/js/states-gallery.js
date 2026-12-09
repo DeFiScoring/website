@@ -6,7 +6,7 @@
  */
 (function () {
   "use strict";
-  var S = window.DefiState;
+  var S = window.DefiStatus;
   if (!S) return;
   var AS_OF = "2026-12-01T09:00:00Z"; // pinned fixture ds-demo-2026-12-01
 

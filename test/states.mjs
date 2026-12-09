@@ -9,16 +9,23 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// Loaded the way a page loads it: a classic script that sets window.DefiState.
-const sandbox = { window: {} };
+// Loaded the way a page loads it: a classic script that sets window.DefiStatus.
+// The dashboard already owns window.DefiState (the connected wallet, set by
+// assets/js/dashboard.js), so the sandbox starts with one to prove this file
+// leaves it alone.
+const walletState = { wallet: "0x1111111111111111111111111111111111111111" };
+const sandbox = { window: { DefiState: walletState } };
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/state.js"), "utf8"), sandbox);
-const S = sandbox.window.DefiState;
+const S = sandbox.window.DefiStatus;
 
 let failed = 0;
 function check(name, cond, detail) {
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
+
+check("loading state.js leaves the dashboard's window.DefiState (wallet) untouched",
+  sandbox.window.DefiState === walletState && sandbox.window.DefiState.wallet === walletState.wallet);
 
 // ── Vocabulary: the document and the code list the same states ─────────────
 const doc = fs.readFileSync(path.join(root, "docs/state-vocabulary.md"), "utf8");

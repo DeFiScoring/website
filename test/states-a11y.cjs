@@ -31,13 +31,13 @@ async function gallery(browser, base, vp) {
     }).observe(document, { attributes: true, subtree: true, attributeFilter: ["aria-busy"] });
   });
   await page.goto(base + URL_PATH);
-  const states = await page.evaluate(() => Object.keys(window.DefiState.STATES));
+  const states = await page.evaluate(() => Object.keys(window.DefiStatus.STATES));
   ok(`${vp.name}: gallery loads the vocabulary`, states.length >= 11, states.length);
 
   // Each state's block carries its label in text.
   const labels = await page.evaluate(() => [...document.querySelectorAll("#gallery-blocks .defi-state")].map((el) => ({
     state: el.dataset.state, label: el.querySelector(".defi-state__label strong")?.textContent,
-    want: window.DefiState.STATES[el.dataset.state].label,
+    want: window.DefiStatus.STATES[el.dataset.state].label,
   })));
   ok(`${vp.name}: one block per state`, labels.length === states.length, labels.length);
   ok(`${vp.name}: every block shows its label in text (not colour alone)`,
