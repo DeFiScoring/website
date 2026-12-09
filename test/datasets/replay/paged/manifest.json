@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "paged",
+  "version": 1,
+  "state": "frozen",
+  "description": "feed_b lists all subjects over five pages of five; page 3 repeats one subject from page 2 with identical content. Consumers fetch the pages in any order (the #197 fixture reads them in reverse).",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:3bf3356bf9462d8fd914dda46a5a6c8173da8b81f813e6c24ddb4b8ef58036e4"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:b5ed9eaadd828363c83de7b26e0c82d5c4cdbe9506c484bb3e648ea2658834e8"
+    }
+  ],
+  "dataset_hash": "sha256:d2178750915410495f03c90d097f53952a2bd21308922409c4a97339a6515bc4"
+}

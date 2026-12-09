@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "restatement",
+  "version": 1,
+  "state": "frozen",
+  "description": "feed_a reports yesterday's circulating supply; on the second read it restates it (+2.5%) for ~30% of subjects. The entry is a two-response sequence: original, then restated (or unchanged).",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:9afec47e71fe3a4b51fb00560bcf3f7f0fbb29f6a308022480b0cfa3258097d2"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:1cc0ee333d8c93ec9964e0c2048a93dbc1de3eb115db973f34ee56c0d8ff3f7f"
+    }
+  ],
+  "dataset_hash": "sha256:04be39077faa82f034ff2173a51ee96cede11e8bec329d6a7c9a3d2845eb1c9b"
+}

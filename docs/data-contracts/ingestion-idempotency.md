@@ -1,0 +1,68 @@
+# Ingestion idempotency (#197)
+
+Contract version: **1** · Library: `worker/lib/ingest-contract.js` · Fake store: `test/lib/fake-observation-store.mjs` · Tests: `test/ingest-contract.mjs` · Fixtures: #199 datasets in `test/datasets/replay/`
+
+Any ingestion job must be safe to run twice. This contract defines what "the same work" means for an observation, and requires every job to write observations through one function, `applyBatch()`. Scheduling, leases, ticks, checkpoints and backfill mechanics belong to #109/#142 (`worker/lib/jobs.js`, session 07), and this library receives their `run_id` and `attempt_id` as inputs. Revision semantics match `pit-archive/1` (#245), so an archive export of these rows reproduces the same versions.
+
+Each rule below names the fixture in `test/ingest-contract.mjs` that proves it.
+
+## Rules
+
+1. **Observation key.** The key is `(source_id, subject_id, evidence_type, sub_kind, dataset, time)`. `time` is `effective_at` if present, otherwise `observed_at`. For `chain_state` it is `chain@block_number:block_hash`. The envelope is the #194 envelope, and `subject_id` and `dataset` are required here.
+2. **Content hash.** It is `sha256` over `observation/1:` plus the canonical JSON of the envelope without its provenance fields: `ingested_at`, `locator`, `raw_ref` and `note`. Key order does not matter. The same fact fetched through two different requests (two pages, or a retry whose raw bytes differ) is one observation. Within one ingestion (the same `ingested_at`), the canonically smaller provenance is kept, so arrival order never shows in the stored row. Across ingestions, the earliest delivery wins. For `chain_state`, `observed_at` is the block's time, not the time of the read.
+3. **Replay writes nothing.** The same content under the same key is a duplicate and no row is written. Fixture `same-batch-x3`: a batch delivered three times leaves table contents byte-equal to one clean run, compared by export.
+4. **Provider retries and at-least-once delivery.** Every batch carries an `attempt_id`, and a completed attempt is recorded together with its result in the same atomic batch. A repeated attempt returns the recorded result as `duplicate` and writes nothing. Fixture `lost-ack`: an attempt succeeds, its acknowledgement is lost, and the attempt repeats. Queue delivery and retry semantics are recorded in #193.
+5. **Atomic batches.** A batch is applied all or nothing. Fixture `interrupted`: a batch that fails after 10 appends leaves no rows and no attempt record, and retrying the same attempt applies it once.
+6. **Out-of-order data.** Observations are accepted in any arrival order. `latestOf()` chooses by effective time (block number for chain state) and then by ingestion time, never by arrival order. Fixtures `reversed-pages` (five pages delivered in reverse, one subject duplicated across pages, byte-equal to in-order delivery) and `out-of-order`.
+7. **Late data.** An observation whose time is at or before the published cohort's `as_of` (`ctx.publishedAsOf`, from #198) is stored with `late: true`. A view tied to the published cohort (`excludeLate`) never changes because of it. Fixture `late`.
+8. **Reorganizations.** `reconcileReorg()` compares stored `chain_state` rows in the re-read range with the canonical hashes. Every mismatch is marked `orphaned` with the run and the canonical hash as its reason. The row is kept, not deleted. Replacements carry a new key (the new hash) and are applied exactly once, like any observation. Fixture `reorg-2-blocks`:
+   - the two orphaned rows are retained;
+   - replacements are new while unchanged blocks are duplicates;
+   - the apply counter is 1 for each replacement key, and the row count is 6 + 2;
+   - a second replay changes nothing.
+
+   Per-chain finality depth comes from #115.
+9. **Restatements.** Different content under an existing key becomes a new revision `n+1` with `supersedes` set to the previous hash, `reason: "restatement"` and its own ingestion time. The previous revision is kept and marked `superseded`. A published snapshot references exact `(key, revision, content_hash)` triples and is never rewritten. Fixture `restated-supply`: two revisions exist with distinct ingestion times, and the published snapshot is byte-identical before and after. A correction back to an earlier value is still a new revision.
+10. **Ambiguity.** Two different contents for one key at the same `ingested_at` are refused and dead-lettered as `ambiguous_restatement`, matching `pit-archive/1`.
+11. **Poison input.** A malformed record, an envelope the #194 validator rejects, or an envelope missing its identity goes to a dead-letter row with the reason and the evidence reference, and is counted. A batch with dead letters reports `partial`, or `failed` if nothing else was stored, and never `success`. Fixture `poison-1-in-10`: nine observations are stored, one is dead-lettered as `malformed_record`, and the batch is `partial`.
+12. **One writer.** No file under `worker/` may `INSERT`, `UPDATE`, `REPLACE` or `DELETE` the `observations` table except `worker/lib/ingest-contract.js`, which the facts check in the suite enforces. The table name follows #175. If it changes, the pattern changes with it.
+
+## States
+
+- **Observation:** `current`, `superseded` (revision n), `orphaned` (reorg). `late: true` marks a row that was stored but not published. Dead-lettered records live in their own rows.
+- **Batch:** `success`, `partial`, `failed`, or `duplicate` (a repeated attempt).
+
+## Store interface
+
+`store.batch(async (tx) => …)` is atomic. Inside it:
+
+- `tx.getAttempt(id)` and `tx.putAttempt(id, result)`;
+- `tx.revisions(key)`, ordered by revision;
+- `tx.append(row)`, which must fail on a duplicate `(key, revision)`;
+- `tx.setState(key, revision, state, reason?)`;
+- `tx.setProvenance(key, revision, { locator, raw_ref })`, which changes provenance only and never the fact;
+- `tx.deadLetter(record)`;
+- `tx.scan(predicate)`.
+
+Outside a batch, `store.scanAll(predicate)` reads.
+
+A row is `{ key, series, revision, content_hash, supersedes, state, state_reason?, late, ingested_at, run_id, reason, envelope }`.
+
+The D1 implementation needs the observation table from #175 plus revision, state and late columns, and a dead-letter table and an attempt table. Those wait for a migration slot from #200. The fake store models D1's all-or-nothing batch. Atomic upserts must also be tested in the local Workers runtime (#82).
+
+## Fixtures (#199 datasets)
+
+| Fixture | Dataset |
+|---|---|
+| `same-batch-x3`, `lost-ack`, `interrupted` | `clean` |
+| `reversed-pages` | `paged` |
+| `reorg-2-blocks` | `reorg`: synthetic chain `eip155:999999`, blocks 100–105, with 104 and 105 reorganized under checkpoint 105 |
+| `restated-supply` | `restatement`: two-response sequences, about 30% of subjects restated by +2.5% |
+| `poison-1-in-10` | `poison` |
+| `late`, `out-of-order` | built inline |
+
+## Not in this version
+
+- The migration (#175 table, #200 slot).
+- Wiring into scheduled jobs (session 07, #142–#146).
+- Exporting to `pit-archive/1` JSONL, offered to #245.

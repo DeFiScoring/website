@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["evidence", "evidence taxonomy: envelope validator, corroboration, credential-free locators, every upstream read classified"],
   ["replay", "replay datasets: hash-verified manifests, deterministic scenarios, fail-closed replay fetch, recorder redaction, network guard"],
+  ["ingest-contract", "ingestion idempotency: replay, lost acks, reversed pages, reorgs, restatements, poison input, late data"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
