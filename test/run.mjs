@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
   ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
+  ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

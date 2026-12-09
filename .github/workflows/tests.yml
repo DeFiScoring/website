@@ -81,3 +81,6 @@ jobs:
 
       - name: Chart table equivalents (browser, #137)
         run: node test/chart-tables-a11y.cjs
+
+      - name: Public asset index (browser, #217)
+        run: node test/research-index-a11y.cjs

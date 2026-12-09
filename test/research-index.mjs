@@ -1,0 +1,137 @@
+// Public asset index (#217): the dated demo fixtures, the data-source adapter
+// that stands in for GET /api/v1/rankings/{cohort}, and the rule that the page
+// script never ranks or computes a capitalization.
+//
+// Fixtures are synthetic. These checks keep them honest about what they model:
+// every figure dated, every missing figure carrying a reason, ranks consistent
+// with the published tie policy.
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const FIX = path.join(root, "assets/fixtures/research");
+let failed = 0;
+function check(name, cond, detail) {
+  if (!cond) failed++;
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const read = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
+
+// ── Fixture contract ────────────────────────────────────────────────────────
+const man = read("index.json");
+const BANDS = [[80, "severe"], [60, "high"], [40, "elevated"], [20, "moderate"], [0, "low"]];
+const bandOf = (v) => BANDS.find(([f]) => v >= f)[1];
+const CODES = new Set(["subject_tombstoned", "subject_excluded", "subject_model_mismatch", "override_withholding", "class_model_not_ready",
+  "below_onboarding_threshold", "required_dimension_insufficient", "sources_in_conflict", "input_stale"]);
+const ID = /^(ast|col)_[0-9a-hjkmnp-tv-z]{26}$/;
+
+for (const c of man.cohorts) {
+  for (const d of c.snapshots) {
+    const f = `rankings-${c.id}-${d}.json`;
+    check(`${f} exists for manifest entry`, fs.existsSync(path.join(FIX, f)));
+    const { snapshot: s, rows } = read(f);
+    check(`${f}: snapshot is dated ${d}, labelled demo, and names its cohort`, s.as_of.startsWith(d) && s.demo === true && s.cohort === c.id, s);
+    check(`${f}: universe denominator, tie policy and both coverage figures present`,
+      Number.isInteger(s.universe_count) && s.tie_policy && Number.isInteger(s.coverage.entities_rated) && Number.isInteger(s.coverage.entities_total) && typeof s.coverage.cap_weighted === "string", s);
+    check(`${f}: coverage count matches the rows`, s.coverage.entities_rated === rows.filter((r) => r.rating.status === "rated").length && s.coverage.entities_total === rows.length);
+    check(`${f}: identifiers follow the #149 shape and are unique`, rows.every((r) => ID.test(r.asset_id)) && new Set(rows.map((r) => r.asset_id)).size === rows.length,
+      rows.filter((r) => !ID.test(r.asset_id)).map((r) => r.asset_id));
+    check(`${f}: decimal quantities are strings`, rows.every((r) => r.cap_usd === null || /^\d+(\.\d+)?$/.test(r.cap_usd)));
+    check(`${f}: every cap and every rating carries an as-of`, rows.every((r) => r.cap_as_of && r.rating.as_of));
+    check(`${f}: severity direction is higher_is_more_risk everywhere`, rows.every((r) => r.rating.direction === "higher_is_more_risk"));
+    for (const r of rows) {
+      const g = r.rating;
+      if (g.value == null) {
+        check(`${f} ${r.symbol}: no severity → no band and a #178 reason code`, g.band === null && CODES.has(g.withheld_reason), g);
+      } else {
+        check(`${f} ${r.symbol}: band matches the reference floors`, g.band === bandOf(g.value), g);
+      }
+      if (r.rank == null) check(`${f} ${r.symbol}: unranked row has rank_status unranked and a reason`, r.rank_status === "unranked" && !!r.rank_reason, r);
+    }
+    // Competition ranking from cap, as the tie policy says.
+    const ranked = rows.filter((r) => r.rank != null);
+    const byCap = [...ranked].sort((a, b) => (BigInt(b.cap_usd) > BigInt(a.cap_usd) ? 1 : BigInt(b.cap_usd) < BigInt(a.cap_usd) ? -1 : 0));
+    let ok = true;
+    byCap.forEach((r, i) => {
+      const first = byCap.findIndex((x) => x.cap_usd === r.cap_usd);
+      if (r.rank !== first + 1) ok = false;
+    });
+    check(`${f}: ranks follow capitalization with shared ranks for ties`, ok);
+    check(`${f}: rows are published in rank order, unranked last`,
+      rows.every((r, i) => i === 0 || r.rank == null || (rows[i - 1].rank != null && rows[i - 1].rank <= r.rank)));
+  }
+}
+const fung = read("rankings-fungible-2026-12-01.json").rows;
+const sym = (s) => fung.filter((r) => r.symbol === s);
+check("fixture has the 30 rows #217 asks for", fung.length === 30);
+check("fixture has two tied caps", fung.filter((r) => r.rank_status === "tied").length === 2);
+check("fixture has a withheld rating", fung.some((r) => r.rating.status === "withheld" && r.rank != null));
+check("fixture has an unranked row with a reason", fung.some((r) => r.rank == null && r.rank_reason));
+check("fixture has a stale row", fung.some((r) => r.cap_status === "stale"));
+check("fixture has an asset with two class labels", fung.some((r) => r.classes.length === 2));
+check("fixture has a duplicate symbol on two different assets", sym("KEL").length === 2 && sym("KEL")[0].asset_id !== sym("KEL")[1].asset_id);
+check("fixture has a partially assessed rating", fung.some((r) => r.rating.status === "partially_assessed"));
+
+// ── Source adapter (fixture mode) ───────────────────────────────────────────
+let fail500 = false;
+const sandbox = {
+  window: {}, URLSearchParams,
+  fetch: async (url) => {
+    const f = path.join(root, url.replace(/^\//, ""));
+    if (fail500 && url.includes("rankings-")) return { ok: false, status: 500, json: async () => ({}) };
+    if (!fs.existsSync(f)) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(f, "utf8")) };
+  },
+};
+sandbox.globalThis = sandbox.window;
+vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/research-source.js"), "utf8"), sandbox);
+const SRC = sandbox.window.DefiResearchSource;
+check("source defaults to fixture mode", SRC.mode() === "fixture");
+
+let a = await SRC.rankings({});
+check("default answer: fungible, latest snapshot, demo", a.ok && a.snapshot.cohort === "fungible" && a.latest && a.demo, a.snapshot && a.snapshot.id);
+check("default order is the published rank order", JSON.stringify(a.rows.map((r) => r.asset_id)) === JSON.stringify(fung.slice(0, 25).map((r) => r.asset_id)));
+check("pagination: 25 per page, 2 pages", a.rows.length === 25 && a.pages === 2 && a.total === 30);
+a = await SRC.rankings({ page: 2 });
+check("page 2 holds the remaining 5, unranked last", a.rows.length === 5 && a.rows[4].rank == null);
+a = await SRC.rankings({ sort: "-rank" });
+check("descending rank keeps unranked rows last", a.rows[0].rank === 29 && (await SRC.rankings({ sort: "-rank", page: 2 })).rows.at(-1).rank == null);
+a = await SRC.rankings({ sort: "severity" });
+check("severity sort puts unrated rows last", a.rows[0].rating.value === 18);
+const sevAll = [...(await SRC.rankings({ sort: "severity" })).rows, ...(await SRC.rankings({ sort: "severity", page: 2 })).rows];
+check("severity sort: every null severity after every number", sevAll.findIndex((r) => r.rating.value == null) > sevAll.findLastIndex((r) => r.rating.value != null));
+a = await SRC.rankings({ q: "kel" });
+check("search by ticker finds both KEL assets", a.total === 2);
+a = await SRC.rankings({ q: fung[0].asset_id.slice(0, 12) });
+check("search by identifier prefix", a.total === 1 && a.rows[0].asset_id === fung[0].asset_id);
+a = await SRC.rankings({ cls: "rwa" });
+check("class filter includes multi-class assets", a.rows.some((r) => r.symbol === "TBL26") && a.rows.every((r) => r.classes.includes("rwa")));
+a = await SRC.rankings({ band: "none" });
+check("band 'none' lists the not-scored rows", a.total === 3 && a.rows.every((r) => r.rating.value == null));
+a = await SRC.rankings({ q: "zzzz-no-match" });
+check("zero matches is ok with total 0 and the unfiltered count", a.ok && a.total === 0 && a.unfiltered === 30);
+a = await SRC.rankings({ as_of: "2026-11-24" });
+check("historical snapshot by as_of, not latest", a.ok && !a.latest && a.snapshot.id === "ds-demo-2026-11-24");
+a = await SRC.rankings({ as_of: "2025-01-01" });
+check("unknown as_of is not-found with the dates that exist", !a.ok && a.reason === "not-found" && a.snapshots.length === 2);
+a = await SRC.rankings({ cohort: "nft" });
+check("nft cohort answers with collection identifiers", a.ok && a.rows.every((r) => r.asset_id.startsWith("col_")));
+fail500 = true;
+a = await SRC.rankings({});
+check("snapshot load failure is unavailable and offers the last good snapshot", !a.ok && a.reason === "unavailable" && a.lastGood === "2026-11-24", a);
+fail500 = false;
+
+// ── The page script shows; it does not compute ──────────────────────────────
+const page = fs.readFileSync(path.join(root, "assets/js/research-index.js"), "utf8");
+const code = page.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+check("research-index.js does no arithmetic on cap fields",
+  !/cap_usd\s*[-+*/%]|[-+*/%]\s*[\w.]*cap_usd|Number\([^)]*cap_usd|parse(Float|Int)\([^)]*cap_usd/.test(code));
+check("research-index.js never sorts or filters rows itself", !/rows\.(sort|filter)\(/.test(code));
+check("research-index.js reads data only through DefiResearchSource", !/fetch\(/.test(code) && code.includes("SRC.rankings("));
+check("research page is noindex and out of the sitemap while data is demo",
+  /^noindex: true$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")) && /^sitemap: false$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")));
+
+console.log(failed ? `\n${failed} check(s) failed` : "\nall research index checks passed");
+process.exit(failed ? 1 : 0);
