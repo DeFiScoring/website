@@ -163,8 +163,17 @@ function parseCsv(text) {
   const holdings = lines.slice(holdIdx + 1).filter(Boolean).map(cells);
   return { summary, holdings };
 }
-// Remove tags, then any stray angle bracket, so no partial tag survives (CodeQL js/incomplete-multi-character-sanitization).
-const stripTags = (t) => String(t).replace(/<[^>]*>/g, "").replace(/[<>]/g, "");
+// Keep only text outside angle brackets. A character scan, not a regex replace, so no partial
+// tag can survive (CodeQL js/incomplete-multi-character-sanitization).
+const stripTags = (t) => {
+  let out = "", depth = 0;
+  for (const ch of String(t)) {
+    if (ch === "<") depth++;
+    else if (ch === ">") depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
+  }
+  return out;
+};
 const unesc = (t) => String(t).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const numOrNull = (t) => (t === "" || t == null || /not available|withheld|—/.test(t) ? null : Number(String(t).replace(/[$,]|\s*\(sample\)/g, "")));
 
