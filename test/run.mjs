@@ -30,6 +30,7 @@ const SUITES = [
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
+  ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],

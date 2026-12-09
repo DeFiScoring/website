@@ -2410,6 +2410,7 @@ export default {
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
   //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
+  //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
