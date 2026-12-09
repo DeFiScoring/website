@@ -34,7 +34,14 @@ States:
 
 Rollback: pause every running backfill and revert the handler. A later re-run is safe.
 
+## Approval-scan cursor
+
+The cursor is durable in D1 (`job_checkpoints`, job `approval-scan`, partition `<chainId>:<wallet>`), and KV holds a write-through copy under the old key.
+- A read goes to D1 first. A legacy KV-only value is migrated to D1 once.
+- A KV loss resumes from D1 instead of re-bootstrapping at the chain tip, which used to skip every approval since the last scan silently.
+- Two writers from the same read cannot both advance.
+- Without the job-state tables, the old KV path is used. Test: `test/approval-cursor.mjs`.
+
 ## Not yet covered (next slice)
 
 - Admin-only HTTP controls (start, pause, resume, cancel, dry run) with an audit entry. These need the admin router in `worker/index.js`, registered through #200.
-- Moving the approval-scan cursor from KV to D1. The plan: read D1 first, fall back to KV once, then write D1.

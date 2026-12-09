@@ -30,6 +30,7 @@ const SUITES = [
   ["scheduled-runs", "every cron writes one job_runs row + log line, also on failure; rule cursor past the cap; run retention"],
   ["ingest", "asset ingestion: own trigger and budget, fixture adapter pages, replay idempotent, resume after abort, isolated from re-score"],
   ["backfill", "backfill: resume after a kill, byte-equal replay, out-of-order pages, gaps, restatements, lease race, reorg rewind, shared budget"],
+  ["approval-cursor", "approval-scan cursor durable in D1: KV migration once, KV loss resumes, single writer, KV-only fallback"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],

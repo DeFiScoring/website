@@ -501,10 +501,10 @@ async function fetchNewApprovals(env, wallet, shared) {
     }
     if (!tip) continue;
 
-    const curKey = `apprcur:v1:${chain.id}:${wallet.toLowerCase()}`;
-    const cur = env.DEFI_CACHE ? Number(await env.DEFI_CACHE.get(curKey).catch(() => null)) : NaN;
+    const c = await readApprovalCursor(env, chain.id, wallet);
+    const cur = c.value;
     if (!Number.isFinite(cur) || cur <= 0) {
-      if (env.DEFI_CACHE) await env.DEFI_CACHE.put(curKey, String(tip)).catch(() => {});
+      await writeApprovalCursor(env, chain.id, wallet, tip, c);
       continue;
     }
     if (tip <= cur) continue;
@@ -513,9 +513,47 @@ async function fetchNewApprovals(env, wallet, shared) {
     const res = await scanApprovalLogs(chain, env, wallet, cur + 1, tip);
     if (!res.ok) continue; // keep the cursor; retry this range next tick
     out.push(...res.approvals);
-    if (env.DEFI_CACHE) await env.DEFI_CACHE.put(curKey, String(tip)).catch(() => {});
+    await writeApprovalCursor(env, chain.id, wallet, tip, c);
   }
   return out;
+}
+
+// The approval-scan cursor is durable in D1 (#145): job_checkpoints, job
+// "approval-scan", partition "<chainId>:<wallet>". KV keeps a write-through
+// copy under the old key, as a cache only. Before this, KV was the only
+// copy, so an evicted or lost key re-bootstrapped the wallet at the chain
+// tip and silently skipped every approval since the last scan.
+// Migration: read D1 first; if D1 has no row, take a legacy KV value once
+// and write it to D1. Without the job-state tables (migration 0016 not
+// applied), behaviour is the old KV-only path.
+export const APPROVAL_CURSOR_JOB = "approval-scan";
+const approvalKvKey = (chainId, wallet) => `apprcur:v1:${chainId}:${wallet.toLowerCase()}`;
+
+export async function readApprovalCursor(env, chainId, wallet) {
+  const part = `${chainId}:${wallet.toLowerCase()}`;
+  const cp = await readCheckpoint(env, APPROVAL_CURSOR_JOB, part).catch(() => ({ available: false }));
+  if (cp.available && cp.state === "present") return { value: Number(cp.cursor), version: cp.version, source: "d1", durable: true };
+  const kv = env.DEFI_CACHE ? Number(await env.DEFI_CACHE.get(approvalKvKey(chainId, wallet)).catch(() => null)) : NaN;
+  if (!cp.available) return { value: kv, version: null, source: "kv", durable: false };
+  if (Number.isFinite(kv) && kv > 0) {
+    const m = await advanceCheckpoint(env, APPROVAL_CURSOR_JOB, part, { expectedVersion: null, cursor: String(kv), asOf: Date.now() }).catch(() => null);
+    if (m && m.ok) return { value: kv, version: m.version, source: "kv_migrated", durable: true };
+    const again = await readCheckpoint(env, APPROVAL_CURSOR_JOB, part).catch(() => ({ available: false }));
+    if (again.available && again.state === "present") return { value: Number(again.cursor), version: again.version, source: "d1", durable: true };
+  }
+  return { value: NaN, version: null, source: "none", durable: cp.available };
+}
+
+export async function writeApprovalCursor(env, chainId, wallet, block, prev = {}) {
+  const part = `${chainId}:${wallet.toLowerCase()}`;
+  let ok = true;
+  if (prev.durable) {
+    const r = await advanceCheckpoint(env, APPROVAL_CURSOR_JOB, part, { expectedVersion: prev.version ?? null, cursor: String(block), asOf: Date.now() })
+      .catch((e) => { console.warn("[cron] could not store the approval cursor:", e.message); return { ok: false }; });
+    ok = !!r.ok; // a lost race keeps the other writer's cursor
+  }
+  if (ok && env.DEFI_CACHE) await env.DEFI_CACHE.put(approvalKvKey(chainId, wallet), String(block)).catch(() => {});
+  return ok;
 }
 
 async function fetchWalletState(env, wallet, kinds, shared) {
