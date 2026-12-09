@@ -94,6 +94,8 @@ check("an unknown optional field is accepted with a warning", (() => {
   const r = validateEnvelope({ ...fx.valid.market_feed, vendor_extra: 1 });
   return r.result === RESULT.WARNING && r.warnings.includes("unknown_field:vendor_extra");
 })());
+check("subject_id and dataset are known optional fields (no warning)",
+  validateEnvelope({ ...fx.valid.market_feed, subject_id: "ast_0000000000000000000000000a", dataset: "price_usd" }).result === RESULT.VALID);
 check("a non-object is rejected, not thrown", validateEnvelope(null).result === RESULT.REJECTED);
 check("an unknown evidence type is rejected",
   validateEnvelope({ ...fx.valid.market_feed, evidence_type: "rumour" }).reasons.includes("unknown_evidence_type"));
