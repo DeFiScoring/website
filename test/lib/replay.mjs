@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { requestIdentity, identityKey } from "../../worker/lib/request-identity.js";
-import { COMMITTABLE_LICENCE_CLASSES, LICENCE_CLASSES } from "../../worker/lib/evidence.js";
+import { COMMITTABLE_LICENCE_CLASSES, LICENCE_CLASSES } from "../../worker/lib/licence-class.js";
 
 export const REPLAY_FORMAT = "replay-dataset/1";
 export const DATASET_STATES = Object.freeze(["draft", "frozen", "superseded"]);
