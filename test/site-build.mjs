@@ -69,7 +69,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
 
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");
-  for (const id of ["api-documentation", "general-information", "authentication", "a-get-protocol-risk-score"])
+  for (const id of ["api-documentation", "general-information", "authentication", "a-protocol-risk-score", "b-wallet-credit-score", "webhooks-plus-and-enterprise"])
     check(`api page has heading id #${id} (as kramdown produced it)`, apiPage.includes(`id="${id}"`));
   check("the markdown=\"1\" attribute is consumed, as kramdown did", !/markdown="1"/.test(apiPage));
   const meth = read("methodology/index.html");
