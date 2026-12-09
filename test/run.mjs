@@ -41,6 +41,7 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["outcomes", "outcome labelling and warning metrics: late = missed, censoring, counts-only below the event minimum"],
+  ["walk-forward", "walk-forward harness: look-ahead and survivorship guards, insufficient cells, byte-identical reruns"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
