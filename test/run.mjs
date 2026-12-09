@@ -17,6 +17,10 @@ const repoRoot = path.resolve(here, "..");
 
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
+  ["account-migration", "walletless account migration preserves populated dependent tables"],
+  ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
+  ["auth-email", "email sign-in, explicit linking and walletless account lifecycle"],
+  ["auth-google", "Google authorization code flow, identity verification and callback binding"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
@@ -26,11 +30,13 @@ const SUITES = [
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
+  ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],
   ["api-keys", "API key issuance, bearer auth, per-tier metering, revocation, isolation"],
   ["sanctions", "OFAC screening: seed floor, KV overlay, feed validation, platform health"],
+  ["admin-session", "admin console: is_admin wire type, page gate and /api/admin/* per session state"],
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
@@ -40,6 +46,7 @@ const SUITES = [
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
+  ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
