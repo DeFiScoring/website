@@ -46,6 +46,7 @@ const SUITES = [
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
   ["lineage", "risk lineage: append-only, idempotent replay, disagreement and missingness recorded, one-query chain"],
   ["snapshot", "risk snapshots: validated atomic publication, revisions, aged fallback, reconstruct equals published"],
+  ["model-change", "model change control: review, shadow impact report, canary, guardrail halt, promotion attribution, rollback without deploy"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
