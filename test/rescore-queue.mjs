@@ -50,7 +50,7 @@ globalThis.fetch = async (input) => {
     for (const k of keys) if (k.startsWith("coingecko:")) coins[k] = { price: 3000, symbol: "ETH" };
     return J({ coins });
   }
-  if (u.host.endsWith("snapshot.org")) return J({ data: { votes: [] } });
+  if (u.hostname === "hub.snapshot.org") return J({ data: { votes: [] } });
   return J({});
 };
 
