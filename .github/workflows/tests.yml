@@ -54,10 +54,20 @@ jobs:
       - name: Release record (upload vs verify)
         run: node test/release-record.mjs
 
+  # Builds the static site exactly once, the way production does: through
+  # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
+  # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
+  # config parsing, Worker bundle, bindings — with no credential (#131), and
+  # the browser test then reuses that _site/.
   jekyll-build:
-    name: Jekyll site build
+    name: Site build, deploy dry-run and browser checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # No secret is referenced anywhere in this workflow; this makes the
+    # absence explicit for the dry-run, which must work without one.
+    env:
+      CLOUDFLARE_API_TOKEN: ''
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
 
@@ -66,13 +76,6 @@ jobs:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
 
-      - name: Build static site
-        run: bundle exec jekyll build
-
-      # Keyboard/focus checks for the onboarding dialog and the mobile drawer
-      # (test/onboarding-a11y.cjs) need a fresh _site/ and a real Chromium,
-      # which is why they run here and not in the worker job. Playwright comes
-      # from package-lock.json, so the browser matches the library version.
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -81,6 +84,28 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Same preflight as the deploy job: a Node outside engines.node or a CLI
+      # other than the lockfile's fails here, on the PR (#130).
+      - name: Toolchain preflight
+        run: node scripts/toolchain-check.mjs --summary
+
+      # Runs the Jekyll build (build.command) and bundles the Worker; nothing
+      # is uploaded. Fails with a named state: fail-site-build, fail-config,
+      # fail-bundle or fail-version. Summary: CLI, Node, bundle size, digest.
+      - name: Build site + wrangler deploy --dry-run (no credentials)
+        run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/dryrun" --summary
+
+      # Each negative config (unknown field, no main, cron removed) must fail
+      # with its own message against the real CLI, and recorded fixtures for
+      # every state must classify correctly.
+      - name: Dry-run gate fixtures (recorded + live negatives)
+        run: node test/dryrun.mjs --live
+
+      # Keyboard/focus checks for the onboarding dialog and the mobile drawer
+      # (test/onboarding-a11y.cjs) need the _site/ built above and a real
+      # Chromium, which is why they run here and not in the worker job.
+      # Playwright comes from package-lock.json, so the browser matches the
+      # library version.
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
