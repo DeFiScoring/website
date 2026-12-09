@@ -138,6 +138,8 @@ function kramdownId(text, used) {
 const md = new MarkdownIt({ html: true, typographer: true, xhtmlOut: true });
 // Rouge escapes only & < > in code; quotes stay literal.
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// For attribute values: quotes too.
+const escAttr = (s) => esc(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 // Rouge's markup, minus its token <span>s. Nothing in assets/css targets a
 // Rouge class, so the spans rendered as plain text; the wrappers are kept so
 // any future stylesheet or script hook still finds them.
@@ -150,7 +152,7 @@ md.renderer.rules.fence = (tokens, i) => {
   // characters a Rouge lexer name can have, so a quote in a fence cannot
   // close the attribute.
   const lang = ((tokens[i].info || "").trim().split(/\s+/)[0] || "").replace(/[^\w+#.-]/g, "") || "plaintext";
-  return `<div class="language-${esc(lang)} highlighter-rouge"><div class="highlight">` +
+  return `<div class="language-${escAttr(lang)} highlighter-rouge"><div class="highlight">` +
     `<pre class="highlight"><code>${esc(tokens[i].content)}</code></pre></div></div>\n`;
 };
 md.core.ruler.push("kramdown_ids", (state) => {
