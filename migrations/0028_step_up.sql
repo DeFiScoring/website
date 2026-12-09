@@ -1,4 +1,4 @@
--- 0023_step_up.sql — step-up for sensitive admin actions (#242)
+-- 0028_step_up.sql — step-up for sensitive admin actions (#242)
 -- ---------------------------------------------------------------------------
 -- Design: docs/step-up.md. Owner: #242.
 --

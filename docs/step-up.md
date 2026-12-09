@@ -1,6 +1,6 @@
 # Step-up for sensitive admin actions (#242)
 
-Code: `worker/lib/step-up.js`, `worker/handlers/admin/step-up.js`. Schema: `migrations/0023_step_up.sql`.
+Code: `worker/lib/step-up.js`, `worker/handlers/admin/step-up.js`. Schema: `migrations/0028_step_up.sql`.
 Tests: `test/step-up.mjs`. Builds on roles (#239) and durable audit (#236).
 
 A session shows who signed in, which may have been up to 30 days ago. A **step-up grant** shows that the same

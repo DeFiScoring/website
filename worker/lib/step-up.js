@@ -13,7 +13,7 @@
 //      fresh for STEP_UP_FRESHNESS_MS;
 //   3. consume   — the mutation's audited batch inserts a consumption row;
 //      a trigger aborts the batch unless the grant is verified, unexpired and
-//      bound to the same principal, action and digest (migration 0023).
+//      bound to the same principal, action and digest (migration 0028).
 //
 // Which actions need it is data (STEP_UP_POLICY, one row per permission).
 // Enforcement is rolled out per action class with STEP_UP_ENFORCE (comma
