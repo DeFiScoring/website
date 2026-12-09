@@ -147,6 +147,10 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     handleAdminRoleGrant: "grantRole", handleAdminRoleChange: "changeRole", handleAdminRoleRevoke: "revokeRole",
     // Body-dependent actions, each checked with checkActions.
     handleAdminUserPatch: "checkActions",
+    // Step-up (#242): a challenge is issued only for an action the caller may
+    // take (checkActions); verify and cancel touch the caller's own challenge.
+    handleAdminStepUpChallenge: "checkActions",
+    handleAdminStepUpVerify: "self", handleAdminStepUpCancel: "self",
   };
   const missing = [];
   let handlers = 0;

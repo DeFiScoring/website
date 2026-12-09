@@ -111,7 +111,11 @@ const HASHED = ["id", "chain_seq", "prev_hash", "actor_id", "actor_wallet", "act
   "target_type", "target_id", "scope_env", "before_json", "after_json", "reason", "request_id", "outcome",
   "completes_id", "created_at"];
 export function rowHash(row) {
-  return sha256Hex(JSON.stringify(HASHED.map((k) => row[k] ?? null)));
+  const fields = HASHED.map((k) => row[k] ?? null);
+  // step_up_json (#242) joins the hash only when present, so rows written
+  // before it existed keep their hashes and the chain still verifies.
+  if (row.step_up_json != null) fields.push(row.step_up_json);
+  return sha256Hex(JSON.stringify(fields));
 }
 
 function requestId(request) {
@@ -122,7 +126,7 @@ function requestId(request) {
  * Build one audit row (not yet chained). `env.AUDIT_ENV` names the
  * environment; absent, it is recorded as "unspecified", never guessed.
  */
-export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId }) {
+export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId, stepUp = null }) {
   const spec = ACTIONS[action];
   if (!spec) throw new AuditError("unknown_action", 500);
   if (!actor || !actor.id) throw new AuditError("actor_required", 500);
@@ -145,12 +149,13 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
     completes_id: completesId,
     ip_hash: ipHash,
     created_at: now,
+    step_up_json: stepUp ? JSON.stringify(stepUp) : null,
   };
 }
 
 const COLS = ["id", "actor_id", "actor_wallet", "actor_role", "action", "criticality", "target_type", "target_id",
   "scope_env", "before_json", "after_json", "reason", "request_id", "outcome", "completes_id", "ip_hash",
-  "created_at", "chain_seq", "prev_hash", "row_hash"];
+  "created_at", "chain_seq", "prev_hash", "row_hash", "step_up_json"];
 
 async function chainHead(db) {
   return db.prepare("SELECT chain_seq, row_hash FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1").first();
@@ -183,6 +188,9 @@ export async function commitAudited(env, row, mutations = []) {
       return chained;
     } catch (e) {
       lastErr = e;
+      // A step-up grant that is no longer valid aborts the batch (#242): the
+      // change did not happen and the caller must step up again.
+      if (/step_up_grant_invalid/.test(String(e && e.message))) throw new AuditError("step_up_required", 403);
       if (!/UNIQUE|constraint/i.test(String(e && e.message))) break;
     }
   }

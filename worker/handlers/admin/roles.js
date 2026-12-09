@@ -12,7 +12,7 @@
  * created by this code path except an owner's explicit, audited request.
  */
 
-import { requirePermission, requirePrincipal } from "../../lib/admin.js";
+import { requirePermission, requirePrincipal, readStepUpGrant } from "../../lib/admin.js";
 import { ROLES, PERMISSIONS, MATRIX, CONSTRAINTS, effectivePermissions } from "../../lib/permissions.js";
 import { grantRole, revokeRole, changeRole, RoleError } from "../../lib/roles.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
@@ -24,6 +24,7 @@ async function guarded(fn) {
   try { return await fn(); }
   catch (e) {
     if (e instanceof AuditError) return auditErrorResponse(e);
+    if (e instanceof RoleError && e.code === "step_up_required" && e.detail) return json(e.detail, e.status);
     if (e instanceof RoleError) return json({ success: false, error: e.code, reason: e.detail || undefined }, e.status);
     throw e;
   }
@@ -57,7 +58,7 @@ export async function handleAdminRoleGrant(request, env) {
     const a = await grantRole(env, {
       actor: auth.user, actorPrincipal: auth.principal, request, mode: auth.mode,
       principalId: body.principal_id, roleId: body.role_id, scope: body.scope ?? null,
-      expiresAt: body.expires_at ?? null, reason: body.reason,
+      expiresAt: body.expires_at ?? null, reason: body.reason, stepUpGrant: readStepUpGrant(request, body),
     });
     return json({ success: true, assignment: a }, 201);
   });
@@ -68,7 +69,8 @@ export async function handleAdminRoleChange(request, env, assignmentId) {
   if (auth instanceof Response) return auth;
   const body = await readBody(request);
   return guarded(async () => {
-    const opts = { actor: auth.user, actorPrincipal: auth.principal, request, mode: auth.mode, assignmentId, reason: body.reason };
+    const opts = { actor: auth.user, actorPrincipal: auth.principal, request, mode: auth.mode, assignmentId, reason: body.reason,
+      stepUpGrant: readStepUpGrant(request, body) };
     if ("expires_at" in body) opts.expiresAt = body.expires_at;
     if ("scope" in body) opts.scope = body.scope;
     return json({ success: true, assignment: await changeRole(env, opts) });
@@ -81,5 +83,6 @@ export async function handleAdminRoleRevoke(request, env, assignmentId) {
   const body = await readBody(request);
   return guarded(async () => json({ success: true, assignment: await revokeRole(env, {
     actor: auth.user, actorPrincipal: auth.principal, request, mode: auth.mode, assignmentId, reason: body.reason,
+    stepUpGrant: readStepUpGrant(request, body),
   }) }));
 }

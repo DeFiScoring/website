@@ -9,6 +9,7 @@
 import { newId } from "./auth.js";
 import { ROLES, authorize } from "./permissions.js";
 import { buildAuditRow, commitAudited, requireReason, AuditError } from "./audit.js";
+import { checkStepUp } from "./step-up.js";
 
 export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: "" });
 
@@ -67,11 +68,20 @@ function validScope(scope) {
   return JSON.stringify(scope);
 }
 
+// Step-up (#242): after authorization, before any write. Returns the
+// consumption to batch with the change, or null when not enforced.
+async function stepUpFor(env, actor, action, resource, payload, grantId, now) {
+  const su = await checkStepUp(env, { principal: actor, action, resource, payload, grantId, now });
+  if (!su.required) return null;
+  if (!su.ok) throw new RoleError(su.body.error, su.status, su.body);
+  return su;
+}
+
 /**
  * Grant `roleId` to `principalId`. The caller must hold roles.grant in the
  * current AUTHZ_MODE; a principal cannot grant to themselves.
  */
-export async function grantRole(env, { actor, actorPrincipal, request, principalId, roleId, scope = null, expiresAt = null, reason, mode, now = Date.now() }) {
+export async function grantRole(env, { actor, actorPrincipal, request, principalId, roleId, scope = null, expiresAt = null, reason, mode, now = Date.now(), stepUpGrant = null }) {
   const db = env.HEALTH_DB;
   const decision = authorize(actorPrincipal, "roles.grant", { principal_id: principalId }, { mode, now });
   if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
@@ -84,14 +94,17 @@ export async function grantRole(env, { actor, actorPrincipal, request, principal
     "SELECT id FROM role_assignments WHERE principal_id = ? AND role_id = ? AND COALESCE(scope_json,'') = COALESCE(?, '') AND status = 'active'"
   ).bind(principalId, roleId, scopeJson).first();
   if (dup) throw new RoleError("already_granted", 409);
+  const why = requireReason("role.grant", reason);
+  const su = await stepUpFor(env, actor, "roles.grant", { principal_id: principalId },
+    { role_id: roleId, scope: scopeJson, expires_at: expiresAt }, stepUpGrant, now);
   const id = newId();
   const a = { id, principal_id: principalId, role_id: roleId, scope_json: scopeJson, status: "active", expires_at: expiresAt };
   const row = buildAuditRow(env, {
     actor, action: "role.grant", targetId: id, before: null, after: snapshot(a),
-    reason: requireReason("role.grant", reason), request, now,
+    reason: why, request, now, stepUp: su ? su.audit : null,
   });
   try {
-    await commitAudited(env, row, [db.prepare(
+    await commitAudited(env, row, [...(su ? [su.consume(db, row.request_id, now)] : []), db.prepare(
       `INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, expires_at, reason)
        VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`
     ).bind(id, principalId, roleId, scopeJson, String(actor.id), now, expiresAt, reason.trim())]);
@@ -107,7 +120,7 @@ export async function grantRole(env, { actor, actorPrincipal, request, principal
   return a;
 }
 
-async function transition(env, { actor, actorPrincipal, request, assignmentId, reason, mode, now = Date.now() }, permission, auditAction, patch) {
+async function transition(env, { actor, actorPrincipal, request, assignmentId, reason, mode, now = Date.now(), stepUpGrant = null }, permission, auditAction, patch, stepUpPayload = {}) {
   const db = env.HEALTH_DB;
   const cur = await db.prepare("SELECT * FROM role_assignments WHERE id = ?").bind(assignmentId).first();
   if (!cur) throw new RoleError("assignment_not_found", 404);
@@ -115,12 +128,14 @@ async function transition(env, { actor, actorPrincipal, request, assignmentId, r
   if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
   if (cur.status !== "active") throw new RoleError("assignment_not_active", 409);
   const next = { ...cur, ...patch };
+  const why = requireReason(auditAction, reason);
+  const su = await stepUpFor(env, actor, permission, { assignment_id: assignmentId }, stepUpPayload, stepUpGrant, now);
   const row = buildAuditRow(env, {
     actor, action: auditAction, targetId: assignmentId, before: snapshot(cur), after: snapshot(next),
-    reason: requireReason(auditAction, reason), request, now,
+    reason: why, request, now, stepUp: su ? su.audit : null,
   });
   const sets = Object.keys(patch).map((k) => `${k} = ?`).join(", ");
-  await commitAudited(env, row, [db.prepare(
+  await commitAudited(env, row, [...(su ? [su.consume(db, row.request_id, now)] : []), db.prepare(
     `UPDATE role_assignments SET ${sets} WHERE id = ? AND status = 'active'`
   ).bind(...Object.values(patch), assignmentId)]);
   return next;
@@ -142,5 +157,5 @@ export function changeRole(env, opts) {
   }
   if ("scope" in opts) patch.scope_json = validScope(opts.scope);
   if (!Object.keys(patch).length) throw new RoleError("empty_change");
-  return transition(env, opts, "roles.grant", "role.change", patch);
+  return transition(env, opts, "roles.grant", "role.change", patch, patch);
 }
