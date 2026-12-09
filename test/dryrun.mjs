@@ -1,14 +1,14 @@
 // PR-time deploy dry-run gate (#131): each way the deploy toolchain can break
 // must fail on the PR with its own message, and a healthy run must pass.
 //
-//   node test/dryrun.mjs          recorded fixtures (test/fixtures/dryrun/*.log)
+//   node test/dryrun.mjs          recorded fixtures (test/fixtures/dryrun/*.txt)
 //   node test/dryrun.mjs --live   also runs the lockfile wrangler against
 //                                 negative config copies (needs npm ci and a
 //                                 built _site/; the Tests workflow runs this
 //                                 right after its own dry-run)
 //
 // Fixture logs are real wrangler 4.172.1 output (paths replaced by <repo> /
-// <tmp>), except fallback-3.90.0.log, which is the #130 job log as quoted there.
+// <tmp>), except fallback-3.90.0.txt, which is the #130 job log as quoted there.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,44 +38,44 @@ check("parseJsonc: block comments and trailing commas",
   JSON.stringify(parseJsonc('{ /* a */ "u": "https://x//y", "l": [1, 2,], // c\n }')) === '{"u":"https://x//y","l":[1,2]}');
 
 // ---- positive fixture ----
-let r = run(fx("pass.log"), 0);
+let r = run(fx("pass.txt"), 0);
 check("positive: recorded dry-run of this commit passes", r.ok && r.state === "pass", r.problems);
 check("positive: CLI version and bundle size read from the log",
   r.cli === "4.172.1" && r.size && /KiB/.test(r.size.total) && /KiB/.test(r.size.gzip), { cli: r.cli, size: r.size });
 
 // ---- the three negative fixtures #131 names, each with its own message ----
-const unknown = run(fx("unknown.log"), 0);
+const unknown = run(fx("unknown.txt"), 0);
 check("negative: unknown assets field fails although wrangler exits 0",
   unknown.state === "fail-config" && /Unexpected fields found in assets field: "bogus_field"/.test(msgs(unknown)), unknown.problems);
-const nomain = run(fx("nomain.log"), 1, { actual: { ...ctx.actual, main: null } });
+const nomain = run(fx("nomain.txt"), 1, { actual: { ...ctx.actual, main: null } });
 check("negative: `main` removed fails with an entry-point message",
   nomain.state === "fail-config" && /entry point not resolved/.test(msgs(nomain)), nomain.problems);
-const nocron = run(fx("pass.log"), 0, { actual: { ...ctx.actual, crons: ctx.actual.crons.filter((c) => c !== "17 3 * * *") } });
+const nocron = run(fx("pass.txt"), 0, { actual: { ...ctx.actual, crons: ctx.actual.crons.filter((c) => c !== "17 3 * * *") } });
 check("negative: a cron removed fails naming the missing cron",
   nocron.state === "fail-config" && /cron triggers changed \(missing \["17 3 \* \* \*"\]/.test(msgs(nocron)), nocron.problems);
 check("negative: the three messages are distinct",
   new Set([msgs(unknown), msgs(nomain), msgs(nocron)]).size === 3);
 
 // ---- the other states ----
-r = run(fx("fallback-3.90.0.log"), 1);
+r = run(fx("fallback-3.90.0.txt"), 1);
 check("fail-version: the #130 fallback (wrangler 3.90.0, Missing entry-point) is reported as a version mismatch first",
   r.state === "fail-version" && /ran wrangler 3\.90\.0, package-lock.json has 4\.172\.1/.test(msgs(r)) && /entry point/.test(msgs(r)), r.problems);
-r = run(fx("sitebuild.log"), 1);
+r = run(fx("sitebuild.txt"), 1);
 check("fail-site-build: a failing build.command is a site-build failure, not a missing assets directory",
   r.state === "fail-site-build" && /static site build .* failed with exit 3/.test(msgs(r)) && !/assets/.test(msgs(r)), r.problems);
-r = run(fx("badimport.log"), 1);
+r = run(fx("badimport.txt"), 1);
 check("fail-bundle: an unresolvable import names the import",
   r.state === "fail-bundle" && /Could not resolve "\.\/does-not-exist\.js"/.test(msgs(r)), r.problems);
-r = run(fx("pass.log").replace(/^env\.HEALTH_DB .*$/m, ""), 0);
+r = run(fx("pass.txt").replace(/^env\.HEALTH_DB .*$/m, ""), 0);
 check("fail-config: a binding missing from the bindings table", r.state === "fail-config" && /binding HEALTH_DB/.test(msgs(r)), r.problems);
-r = run(fx("pass.log"), 0, { actual: { ...ctx.actual, compatibility_date: "2026-12-01" } });
+r = run(fx("pass.txt"), 0, { actual: { ...ctx.actual, compatibility_date: "2026-12-01" } });
 check("fail-config: a compatibility_date change not reflected in dryrun-expected.json",
   r.state === "fail-config" && /compatibility_date/.test(msgs(r)), r.problems);
 r = run("something unexpected\n", 2);
 check("fail-unknown: non-zero exit with nothing recognised still fails", !r.ok && r.state !== "pass", r.problems);
 
 // ---- summary ----
-const md = summaryMarkdown(run(fx("pass.log"), 0));
+const md = summaryMarkdown(run(fx("pass.txt"), 0));
 check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\.172\.1`/.test(md) && /\| Node \|/.test(md) && /Bundle/.test(md) && /Output digest/.test(md), md);
 
 // ---- the workflow: one credential-free job that builds once and dry-runs ----
