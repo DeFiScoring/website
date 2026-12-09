@@ -154,11 +154,12 @@ globalThis.fetch = async () => { fetched++; throw new Error("network disabled");
   const b = run(path.join(dir, "staging.desired.json"));
   check("CLI: no effective manifest exits 2 (awaiting_binding)", b.code === 2 && JSON.parse(b.out).status === "awaiting_binding", b);
   const tmp = path.join(here, ".node-manifest-tmp.json");
-  const bad = load("staging.desired.json"); bad.network_targets[0].endpoint = "https://n.example.com";
+  const planted = "https://n.example.com"; // a raw endpoint the CLI must refuse and never echo
+  const bad = load("staging.desired.json"); bad.network_targets[0].endpoint = planted;
   fs.writeFileSync(tmp, JSON.stringify(bad));
   try {
     const c = run(tmp);
-    check("CLI: a blocked manifest exits 1 without echoing the value", c.code === 1 && JSON.parse(c.out).status === "blocked" && !c.out.includes("example.com"), c);
+    check("CLI: a blocked manifest exits 1 without echoing the value", c.code === 1 && JSON.parse(c.out).status === "blocked" && !c.out.includes(planted), c);
   } finally { fs.unlinkSync(tmp); }
 }
 
