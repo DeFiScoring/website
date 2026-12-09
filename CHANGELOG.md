@@ -9,6 +9,11 @@ The evidence taxonomy itself is already on main (`worker/lib/evidence.js`,
   identity for evidence locators and the #199 replay datasets. It redacts
   secret query parameters, Alchemy path keys and userinfo, and drops JSON-RPC
   ids. `test/evidence.mjs` pins redaction, stability, and the identity hash.
+- New `worker/lib/licence-class.js` and `docs/data-contracts/licence-classes.md`:
+  the five provisional licence classes (pending #195) that replay datasets
+  (#199) and the evidence store (#196) enforce, and that the #245 archive maps
+  to `storage_class`. `test/evidence.mjs` checks the archive mapping covers
+  exactly these classes and never stores values for restricted ones.
 
 ## Unreleased — Wallet backend fixes
 

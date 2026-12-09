@@ -8,6 +8,8 @@
 import {
   requestIdentity, identityKey, identityHash, findCredential, findCredentialDeep, REDACTED,
 } from "../worker/lib/request-identity.js";
+import { LICENCE_CLASSES, COMMITTABLE_LICENCE_CLASSES, licenceClassOf, isCommittable } from "../worker/lib/licence-class.js";
+import { STORAGE_CLASS_FOR_LICENCE } from "../validation/lib/pit-archive.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -60,6 +62,16 @@ for (const [s, expected] of [
   const d = requestIdentity("https://user:pass@host.invalid/p");
   check("identity: userinfo dropped", !identityKey(d).includes("pass"), identityKey(d));
 }
+
+/* ---------- provisional licence classes ---------- */
+check("five licence classes", Object.keys(LICENCE_CLASSES).length === 5, Object.keys(LICENCE_CLASSES));
+check("committable classes are a subset of the classes", COMMITTABLE_LICENCE_CLASSES.every((c) => c in LICENCE_CLASSES));
+check("restricted and unknown are never committable", !isCommittable("vendor_terms_restricted") && !isCommittable("unknown"));
+check("an unrecognised class falls back to unknown (restricted)", licenceClassOf("cc0-ish") === "unknown" && !isCommittable("cc0-ish") && !isCommittable(undefined));
+check("pit-archive maps exactly these licence classes",
+  JSON.stringify(Object.keys(STORAGE_CLASS_FOR_LICENCE).sort()) === JSON.stringify(Object.keys(LICENCE_CLASSES).sort()), Object.keys(STORAGE_CLASS_FOR_LICENCE));
+check("pit-archive never keeps values for non-committable classes",
+  Object.keys(LICENCE_CLASSES).filter((c) => !isCommittable(c)).every((c) => STORAGE_CLASS_FOR_LICENCE[c] === "hash_only"));
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
