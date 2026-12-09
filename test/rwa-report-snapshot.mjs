@@ -163,6 +163,8 @@ function parseCsv(text) {
   const holdings = lines.slice(holdIdx + 1).filter(Boolean).map(cells);
   return { summary, holdings };
 }
+// Remove tags, then any stray angle bracket, so no partial tag survives (CodeQL js/incomplete-multi-character-sanitization).
+const stripTags = (t) => String(t).replace(/<[^>]*>/g, "").replace(/[<>]/g, "");
 const unesc = (t) => String(t).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const numOrNull = (t) => (t === "" || t == null || /not available|withheld|—/.test(t) ? null : Number(String(t).replace(/[$,]|\s*\(sample\)/g, "")));
 
@@ -207,13 +209,13 @@ function canonical(fromFmt, s) {
   if (fromFmt === "html") {
     const h = R.toHtmlSummary(s);
     const field = (name) => {
-      const m = new RegExp(`data-field="${name.replace(/\./g, "\\.")}"(?: data-status="([^"]*)")?>([^<]*)<`).exec(h);
+      const m = new RegExp(`data-field="${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"(?: data-status="([^"]*)")?>([^<]*)<`).exec(h);
       return m ? { status: m[1] || null, text: unesc(m[2]) } : null;
     };
-    const cells = (rowRe) => [...h.matchAll(rowRe)].map((m) => [...m[0].matchAll(/<td>(.*?)<\/td>/g)].map((c) => unesc(c[1].replace(/<[^>]+>/g, ""))));
+    const cells = (rowRe) => [...h.matchAll(rowRe)].map((m) => [...m[0].matchAll(/<td>(.*?)<\/td>/g)].map((c) => unesc(stripTags(c[1]))));
     const modules = {};
     for (const m of h.matchAll(/<tr data-module="([^"]+)">(.*?)<\/tr>/g)) {
-      const td = [...m[2].matchAll(/<td>(.*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]+>/g, ""));
+      const td = [...m[2].matchAll(/<td>(.*?)<\/td>/g)].map((c) => stripTags(c[1]));
       const dash = (t) => (t === "—" ? null : t);
       modules[m[1]] = [numOrNull(td[1]), td[2], dash(td[3]), dash(td[4]), dash(td[5])];
     }
