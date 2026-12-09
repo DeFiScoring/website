@@ -1,4 +1,4 @@
--- 0026_admin_audit_durable.sql — durable, attributable admin audit (#236)
+-- 0028_admin_audit_durable.sql — durable, attributable admin audit (#236)
 -- ---------------------------------------------------------------------------
 -- Additive. Existing rows stay valid and are shown as "not recorded" for the
 -- new fields; nothing is backfilled with guesses.

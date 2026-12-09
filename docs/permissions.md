@@ -99,7 +99,7 @@ built.
 | `dual` | the flag **and** a role must both allow; a disagreement is denied and logged | verification period |
 | `roles` | role assignments only; the flag is not read | after cut-over |
 
-Applying migration `0027` changes nobody's access. No assignment is seeded,
+Applying migration `0029` changes nobody's access. No assignment is seeded,
 and the initial mapping of today's flag holders is made by the designated
 owner through the bootstrap ceremony (#243). In `legacy` mode nobody can grant
 roles, so the first owner assignment is created by that ceremony. Rollback is
