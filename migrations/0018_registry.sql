@@ -325,9 +325,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_registry_control_facets_open
 CREATE TABLE IF NOT EXISTS registry_identifier_mappings (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   provider         TEXT    NOT NULL CHECK (provider <> '' AND provider NOT GLOB '*[^a-z0-9_-]*'),
+  provider_id_kind TEXT    NOT NULL CHECK (provider_id_kind IN ('asset','chain','protocol','collection','deployment')),
   provider_id      TEXT    NOT NULL CHECK (provider_id <> ''),
   subject_id       TEXT    NOT NULL CHECK (subject_id GLOB 'ast_[0-9a-hjkmnp-tv-z]*' OR subject_id GLOB 'col_[0-9a-hjkmnp-tv-z]*' OR subject_id GLOB 'dep_[0-9a-hjkmnp-tv-z]*' OR subject_id GLOB 'ent_[0-9a-hjkmnp-tv-z]*' OR subject_id GLOB 'prt_[0-9a-hjkmnp-tv-z]*'),
-  method           TEXT    NOT NULL CHECK (method IN ('exact_contract','steward_decision')),  -- never ticker/name (#155)
+  method           TEXT    NOT NULL CHECK (method IN ('contract-exact','steward','provider-declared')),  -- never ticker/name (#154, #155)
   confidence       TEXT    NOT NULL CHECK (confidence IN ('high','medium','low')),
   state            TEXT    NOT NULL DEFAULT 'current' CHECK (state IN ('current','closed','disputed')),
   valid_from       INTEGER NOT NULL,            -- unix ms UTC, inclusive (valid time)
@@ -352,6 +353,7 @@ CREATE TRIGGER IF NOT EXISTS trg_registry_identifier_mappings_immutable BEFORE U
 WHEN OLD.valid_to IS NOT NULL OR
        NEW.id IS NOT OLD.id OR
        NEW.provider IS NOT OLD.provider OR
+       NEW.provider_id_kind IS NOT OLD.provider_id_kind OR
        NEW.provider_id IS NOT OLD.provider_id OR
        NEW.subject_id IS NOT OLD.subject_id OR
        NEW.method IS NOT OLD.method OR
@@ -366,7 +368,7 @@ WHEN OLD.valid_to IS NOT NULL OR
 BEGIN SELECT RAISE(ABORT, 'registry_identifier_mappings: closed rows and identity/provenance columns are immutable'); END;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_registry_identifier_mappings_current
-  ON registry_identifier_mappings (provider, provider_id) WHERE state = 'current';
+  ON registry_identifier_mappings (provider, provider_id_kind, provider_id) WHERE state = 'current';
 CREATE INDEX IF NOT EXISTS idx_registry_identifier_mappings_subject
   ON registry_identifier_mappings (subject_id, provider);
 

@@ -130,8 +130,8 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
   check("resolve an unknown contract → not-found", (await resolveDeployment(db, { chainNamespace: "eip155", chainReference: CHAIN_B, assetNamespace: "erc20", assetReference: C("9") })).status === "not-found");
 
   // ---- constraints ----------------------------------------------------------
-  const m1 = await addMapping(db, { provider: "synthetic-provider", providerId: "syn-1", subjectId: asset, method: "exact_contract" }, prov(), ev());
-  const m2 = await addMapping(db, { provider: "synthetic-provider", providerId: "syn-1", subjectId: wrapper, method: "steward_decision" }, prov(), ev());
+  const m1 = await addMapping(db, { provider: "synthetic-provider", providerId: "syn-1", subjectId: asset, method: "contract-exact" }, prov(), ev());
+  const m2 = await addMapping(db, { provider: "synthetic-provider", providerId: "syn-1", subjectId: wrapper, method: "steward" }, prov(), ev());
   check("first current mapping applied", m1.status === "applied", m1);
   check("second current mapping for the same provider id is rejected", m2.status === "rejected-conflict", m2);
   check("a ticker-match mapping method is refused", await rejects(() =>

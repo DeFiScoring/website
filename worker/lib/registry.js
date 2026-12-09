@@ -224,21 +224,27 @@ export async function addName(db, { subjectId, nameKind, value, validFrom }, pro
   return write(db, stmt, { op: 'add-name', subjectId, table: 'registry_names', rowRef: null, after: { nameKind, value }, ...ev }, prov);
 }
 
+export const MAPPING_METHODS = Object.freeze(['contract-exact', 'steward', 'provider-declared']);
+export const PROVIDER_ID_KINDS = Object.freeze(['asset', 'chain', 'protocol', 'collection', 'deployment']);
+
 /**
- * Provider id → canonical id. Only an exact contract match or a steward
- * decision may create one — never a ticker or name match (#155). A second
- * current mapping for the same provider id is rejected by a unique index.
+ * Provider id → canonical id (#154). Only an exact contract/native-identifier
+ * match, a steward decision or the provider's own declaration of a contract
+ * may create one, never a ticker or name match (#155). A second current
+ * mapping for the same provider id is rejected by a unique index; several
+ * provider ids may map to one subject.
  */
-export async function addMapping(db, { provider, providerId, subjectId, method, confidence = 'high', validFrom }, prov, ev) {
+export async function addMapping(db, { provider, providerIdKind = 'asset', providerId, subjectId, method, confidence = 'high', validFrom }, prov, ev) {
   validateProvenance(prov); validateEvent(ev);
   subjectId = requireId(subjectId);
-  if (!['exact_contract', 'steward_decision'].includes(method)) {
-    throw new RegistryError('BAD_VALUE', `mapping method ${method}: only exact_contract or steward_decision`);
+  if (!MAPPING_METHODS.includes(method)) {
+    throw new RegistryError('BAD_VALUE', `mapping method ${method}: only ${MAPPING_METHODS.join(', ')}`);
   }
+  if (!PROVIDER_ID_KINDS.includes(providerIdKind)) throw new RegistryError('BAD_VALUE', `provider id kind ${providerIdKind}`);
   const stmt = db.prepare(
-    `INSERT INTO registry_identifier_mappings (provider, provider_id, subject_id, method, confidence, valid_from, ${PROV_SQL})
-     VALUES (?, ?, ?, ?, ?, ?, ${PROV_QS})`)
-    .bind(provider, String(providerId), subjectId, method, confidence, validFrom ?? prov.observedAt, ...provValues(prov));
+    `INSERT INTO registry_identifier_mappings (provider, provider_id_kind, provider_id, subject_id, method, confidence, valid_from, ${PROV_SQL})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ${PROV_QS})`)
+    .bind(provider, providerIdKind, String(providerId), subjectId, method, confidence, validFrom ?? prov.observedAt, ...provValues(prov));
   return write(db, stmt, { op: 'add-mapping', subjectId, table: 'registry_identifier_mappings', rowRef: null, after: { provider, providerId, method }, ...ev }, prov);
 }
 
