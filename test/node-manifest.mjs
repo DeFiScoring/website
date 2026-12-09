@@ -159,7 +159,7 @@ globalThis.fetch = async () => { fetched++; throw new Error("network disabled");
   fs.writeFileSync(tmp, JSON.stringify(bad));
   try {
     const c = run(tmp);
-    check("CLI: a blocked manifest exits 1 without echoing the value", c.code === 1 && JSON.parse(c.out).status === "blocked" && !c.out.includes(planted), c);
+    check("CLI: a blocked manifest exits 1 without echoing the value", c.code === 1 && JSON.parse(c.out).status === "blocked" && !c.out.includes(new URL(planted).hostname), c);
   } finally { fs.unlinkSync(tmp); }
 }
 
