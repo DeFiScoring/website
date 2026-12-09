@@ -172,13 +172,14 @@ Index: `uq_registry_control_facets_open` (one open fact per subject and facet).
 |---|---|---|---|
 | `id` | INTEGER PK | no | |
 | `provider` | TEXT | no | provider slug |
+| `provider_id_kind` | TEXT | no | `asset`, `chain`, `protocol`, `collection` or `deployment` |
 | `provider_id` | TEXT | no | the provider's identifier |
 | `subject_id` | TEXT | no | canonical ID |
-| `method` | TEXT | no | `exact_contract` or `steward_decision` only. Never a ticker or name match (#155). |
+| `method` | TEXT | no | `contract-exact`, `steward` or `provider-declared` only. Never a ticker or name match (#154, #155). |
 | `confidence` | TEXT | no | `high`, `medium` or `low` |
 | `state` | TEXT | no | `current`, `closed` or `disputed` |
 
-Indexes: `uq_registry_identifier_mappings_current` (one current mapping per provider id; a second one is rejected) and `idx_registry_identifier_mappings_subject`.
+Indexes: `uq_registry_identifier_mappings_current` (one current mapping per provider, id kind and id; a second one is rejected) and `idx_registry_identifier_mappings_subject`.
 
 ### `registry_events`
 The append-only change log. One row per applied write, written in the same batch.
