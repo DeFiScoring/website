@@ -29,8 +29,8 @@ check("loading state.js leaves the dashboard's window.DefiState (wallet) untouch
 
 // ── Vocabulary: the document and the code list the same states ─────────────
 const doc = fs.readFileSync(path.join(root, "docs/state-vocabulary.md"), "utf8");
-const docRows = [...doc.matchAll(/^\| `([a-z-]+)` \| ([^|]+) \| ([^|]+) \| (\w+) \| (yes|no) \| (\w+) \|/gm)]
-  .map((m) => ({ key: m[1], label: m[2].trim(), icon: m[3].trim(), tone: m[4], figures: m[5] === "yes", announce: m[6] }));
+const docRows = [...doc.matchAll(/^\| `([a-z_-]+)` \| ([^|]+) \| ([^|]+) \| (\w+) \| (yes|no) \| (yes|no) \| (\w+) \|/gm)]
+  .map((m) => ({ key: m[1], label: m[2].trim(), icon: m[3].trim(), tone: m[4], figures: m[5] === "yes", usable: m[6] === "yes", announce: m[7] }));
 const codeKeys = Object.keys(S.STATES);
 check("vocabulary document lists states", docRows.length >= 10, docRows.length);
 check("every state in the code is documented", codeKeys.every((k) => docRows.some((r) => r.key === k)),
@@ -40,11 +40,11 @@ check("every documented state exists in the code", docRows.every((r) => codeKeys
 for (const r of docRows) {
   const s = S.STATES[r.key];
   if (!s) continue;
-  check(`'${r.key}' label, symbol, tone, figures and announce agree with the document`,
-    s.label === r.label && s.icon === r.icon && s.tone === r.tone && s.figures === r.figures && s.announce === r.announce,
+  check(`'${r.key}' label, symbol, tone, figures, usable and announce agree with the document`,
+    s.label === r.label && s.icon === r.icon && s.tone === r.tone && s.figures === r.figures && s.usable === r.usable && s.announce === r.announce,
     { code: s, doc: r });
 }
-const REQUIRED = ["loading", "empty", "observed-zero", "stale", "partial", "unavailable", "insufficient", "demo", "error", "signed-out", "tier-limited"];
+const REQUIRED = ["loading", "empty", "observed_zero", "stale", "partial", "unavailable", "insufficient", "demo", "error", "signed-out", "tier-limited"];
 check("the states named in #138 scope 1 all exist", REQUIRED.every((k) => k in S.STATES), REQUIRED.filter((k) => !(k in S.STATES)));
 for (const [k, s] of Object.entries(S.STATES)) {
   check(`'${k}' has a text label, a symbol and a sentence (never colour alone)`, s.label && s.icon && s.sentence && s.tone, s);
@@ -52,15 +52,51 @@ for (const [k, s] of Object.entries(S.STATES)) {
 check("labels are distinct, so two states never read the same",
   new Set(codeKeys.map((k) => S.STATES[k].label)).size === codeKeys.length);
 
+// ── Alignment with the #119 data-status contract ───────────────────────────
+// Pinned copy of worker/lib/data-status.js at status_version "1". Once that
+// module is on this branch the checks below compare against it directly, so
+// a contract change (a new word, a renamed one, a USABLE change) fails here.
+const PINNED = {
+  version: "1",
+  statuses: ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "unpriced", "demo", "conflicting"],
+  usable: ["observed", "observed_zero", "stale", "partial"],
+};
+const modPath = path.join(root, "worker/lib/data-status.js");
+let contract = PINNED, source = "pinned copy (worker/lib/data-status.js not on this branch yet)";
+if (fs.existsSync(modPath)) {
+  const m = await import(modPath);
+  contract = { version: m.STATUS_VERSION, statuses: [...m.STATUSES], usable: [...m.USABLE] };
+  source = "worker/lib/data-status.js";
+}
+const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+console.log(`      (contract source: ${source})`);
+check("status_version matches the contract", S.STATUS_VERSION === contract.version, { ours: S.STATUS_VERSION, contract: contract.version });
+check("DATA_STATUSES is exactly the contract's word list", same(S.DATA_STATUSES, contract.statuses), { ours: S.DATA_STATUSES, contract: contract.statuses });
+check("USABLE is exactly the contract's usable list", same(S.USABLE, contract.usable), { ours: S.USABLE, contract: contract.usable });
+check("every contract word except observed is a state under the same spelling",
+  contract.statuses.filter((w) => w !== "observed").every((w) => w in S.STATES), contract.statuses.filter((w) => w !== "observed" && !(w in S.STATES)));
+for (const w of contract.statuses) {
+  check(`isUsable('${w}') agrees with the contract`, S.isUsable(w === "observed" ? null : w) === contract.usable.includes(w));
+}
+check("display-only states are never usable as data, except no-holdings (an observed empty scan)",
+  ["loading", "empty", "withheld", "error", "signed-out", "tier-limited"].every((k) => !S.STATES[k].usable) && S.STATES["no-holdings"].usable);
+check("demo figures may be shown but never added to a real total", S.STATES.demo.figures === true && S.isUsable("demo") === false);
+check("conflicting shows no single figure", S.figure(5, "conflicting") === "Sources disagree");
+check("fromStatus('observed') shows the figure", S.fromStatus("observed") === null);
+check("fromStatus passes every other word through", contract.statuses.filter((w) => w !== "observed").every((w) => S.fromStatus(w) === w));
+check("fromStatus reads a value object", S.fromStatus({ status: "unavailable", value: null, reason: "tvl_missing" }) === "unavailable");
+check("fromStatus: a word outside the contract is an error, never a figure", S.fromStatus("observed-zero") === "error" && S.fromStatus("ok") === "error" && S.fromStatus(undefined) === "error");
+check("the hyphenated spelling is gone", !("observed-zero" in S.STATES));
+
 // ── Figure guard ─────────────────────────────────────────────────────────────
 const usd = (v) => "$" + v;
-for (const k of ["unavailable", "insufficient", "withheld", "unpriced", "error", "loading"]) {
+for (const k of ["unavailable", "insufficient", "withheld", "unpriced", "conflicting", "error", "loading"]) {
   const out = S.figure(0, k, usd);
   check(`figure(0, '${k}') prints the label, not $0`, out === S.STATES[k].label && !/\d/.test(out), out);
   const out2 = S.figure(712, k, usd);
   check(`figure(712, '${k}') does not leak the number`, !out2.includes("712"), out2);
 }
-check("observed-zero may print a real zero", S.figure(0, "observed-zero", usd) === "$0");
+check("observed_zero may print a real zero", S.figure(0, "observed_zero", usd) === "$0");
 check("no state + null value reads Unavailable, not 0", S.figure(null, null, usd) === "Unavailable");
 check("no state + NaN reads Unavailable", S.figure(NaN, null, usd) === "Unavailable");
 check("no state + finite value is formatted", S.figure(12.5, null, usd) === "$12.5");

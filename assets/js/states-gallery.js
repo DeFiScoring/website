@@ -14,7 +14,7 @@
   var EXAMPLES = {
     "loading": { title: "Portfolio value" },
     "empty": { title: "Alerts", detail: "No alerts have fired yet." },
-    "observed-zero": { title: "Open borrow positions", detail: "Every lending market answered: no open borrows." },
+    "observed_zero": { title: "Open borrow positions", detail: "Every lending market answered: no open borrows." },
     "no-holdings": { title: "Wallet 0x1111…1111", since: AS_OF, rely: "All 5 scored chains answered." },
     "unpriced": { title: "100,000 MIN", missing: "Price", since: AS_OF, rely: "Quantity 100,000 MIN is current; it is excluded from the priced subtotal." },
     "stale": { title: "NAV, TBL26", since: "2026-11-29T09:00:00Z", rely: "Last good value is shown with its date.", action: { label: "Methodology: freshness budgets", href: "/methodology/" } },
@@ -23,11 +23,12 @@
     "insufficient": { title: "Wallet score", missing: "Fewer than 3 of 5 scored factors had evidence", since: AS_OF, rely: "Per-factor evidence below is still accurate." },
     "withheld": { title: "FLX rating", since: AS_OF, rely: "The previous dated rating stays in the timeline." },
     "demo": { title: "Asset index", since: AS_OF, detail: "These are fixed example figures from fixture ds-demo-2026-12-01, not live data." },
+    "conflicting": { title: "Circulating supply, CVO", missing: "Issuer page and explorer differ by 4%", since: AS_OF, rely: "Both values are listed with their sources in the evidence table." },
     "error": { title: "Score trend", rely: "The data table below the chart is unaffected.", action: { label: "Reload", href: "" } },
     "signed-out": { title: "Saved views", action: { label: "Sign in", href: "/account/" } },
     "tier-limited": { title: "365-day history", rely: "The last 30 days are shown.", action: { label: "Compare plans", href: "/pricing/" } },
   };
-  var VALUES = { "observed-zero": 0, "no-holdings": 0, "stale": 101.42, "partial": 350105, "demo": 1234.5 };
+  var VALUES = { "observed_zero": 0, "no-holdings": 0, "stale": 101.42, "partial": 350105, "demo": 1234.5 };
   var usd = function (v) { return "$" + Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }); };
 
   var blocks = document.getElementById("gallery-blocks");
