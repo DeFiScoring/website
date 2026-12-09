@@ -200,37 +200,41 @@ export async function runReplayBaseline({ cohorts = [25, 100, 400], reads = 1000
     workloads.backfill = { days: 7, cohort: cohorts[0], rows_written: rows, subrequests, rerun_rows_written: rerunRows };
   }
 
-  // (d) failure run: ~30% of upstream requests time out; the crawl must not
-  // replace the promoted cohort and no value may be fabricated.
-  {
-    const r = await ingest("timeout", { cohort: cohorts[0], run_id: "failure", log: requestLog });
-    datasetHashes[`timeout@${cohorts[0]}`] = r.dataset_hash;
-    const attempt = finalize(cohortFromStore(r.store, "price_usd", "c-failure", "2026-11-30T13:00:00Z", r.subjects), r.subjects).cohort;
+  // (d) outage runs (#193 load plan: provider-timeout and partial). Each crawl
+  // must not replace the promoted cohort, and no value may be fabricated.
+  async function outage(scenario, run_id) {
+    const r = await ingest(scenario, { cohort: cohorts[0], run_id, log: requestLog });
+    datasetHashes[`${scenario}@${cohorts[0]}`] = r.dataset_hash;
+    const attempt = finalize(cohortFromStore(r.store, "price_usd", `c-${run_id}`, "2026-11-30T13:00:00Z", r.subjects), r.subjects).cohort;
     const unavailable = Object.values(attempt.items).filter((i) => i.status !== "observed");
     const fabricated = unavailable.filter((i) => i.value !== null).length;
-    // A crawl with timeouts completes only with explicit exceptions; a policy
+    // A crawl with gaps completes only with explicit exceptions; a policy
     // requiring full observation abandons it, and the pointer must not move.
-    const strict = finalize(cohortFromStore(r.store, "price_usd", "c-failure-strict", "2026-11-30T13:00:00Z", r.subjects), r.subjects, { policy: { minCoverage: 1 } });
+    const strict = finalize(cohortFromStore(r.store, "price_usd", `c-${run_id}-strict`, "2026-11-30T13:00:00Z", r.subjects), r.subjects, { policy: { minCoverage: 1 } });
     const servedAfter = selectServed({ pointer: promotedState.pointer, getCohort: () => promotedState.cohort, evaluate: evalAt("2026-11-30T13:05:00Z"), latest: strict.cohort });
-    workloads.failure = { ...r.counters, timed_out_subjects: unavailable.length, fabricated_values: fabricated,
+    return { ...r.counters, unavailable_subjects: unavailable.length, fabricated_values: fabricated,
       strict_crawl_state: strict.cohort.state, strict_crawl_reason: strict.cohort.reason,
       served_cohort: servedAfter.cohort_id, served_view: servedAfter.view, served_unchanged: servedAfter.cohort_id === promotedState.cohort.cohort_id };
   }
+  workloads.failure = await outage("timeout", "failure");
+  workloads.outage_partial = await outage("partial", "outage-partial");
 
   return { requestLog, datasetHashes, workloads };
 }
 
 // ---------- limits and cost ----------
 
+// data_plane_id: the limit's id in docs/architecture/data-plane.json (#193,
+// PR #341), where its confirmed value, plan, docs link and date live.
 export const LIMITS = Object.freeze([
-  { id: "subrequests_per_invocation", source: "Workers platform limit (#193)" },
-  { id: "cpu_ms_per_invocation", source: "Workers platform limit (#193)" },
-  { id: "d1_rows_read_written", source: "D1 limits (#193)" },
-  { id: "d1_database_size", source: "D1 limits (#193)" },
-  { id: "kv_reads_writes", source: "KV limits (#193)" },
-  { id: "r2_class_a_b_operations", source: "R2 limits (#193)" },
-  { id: "queue_depth_and_age", source: "Queues limits (#193)" },
-  { id: "log_volume", source: "Workers Logs (#193)" },
+  { id: "subrequests_per_invocation", data_plane_id: "workers.subrequests", source: "Workers platform limit (#193)" },
+  { id: "cpu_ms_per_invocation", data_plane_id: "workers.cpu.cron", source: "Workers platform limit (#193)" },
+  { id: "d1_rows_read_written", data_plane_id: "d1.queries", source: "D1 limits (#193)" },
+  { id: "d1_database_size", data_plane_id: "d1.size", source: "D1 limits (#193)" },
+  { id: "kv_reads_writes", data_plane_id: "kv.write_rate", source: "KV limits (#193)" },
+  { id: "r2_class_a_b_operations", data_plane_id: "r2.classes", source: "R2 limits (#193)" },
+  { id: "queue_depth_and_age", data_plane_id: "queues.delivery", source: "Queues limits (#193)" },
+  { id: "log_volume", data_plane_id: null, source: "Workers Logs (#193)" },
 ]);
 
 function limitTable(w) {
@@ -238,6 +242,7 @@ function limitTable(w) {
     subrequests_per_invocation: `per subject ${w.ingestion[0].subrequests_per_subject}; per ${w.ingestion.at(-1).cohort}-subject crawl ${w.ingestion.at(-1).subrequests}`,
     d1_rows_read_written: `rows written per ${w.ingestion.at(-1).cohort}-subject crawl ${w.ingestion.at(-1).rows_written}; D1 reads per 1000 public reads ${w.public_reads.d1_reads_per_1000}`,
     kv_reads_writes: `KV reads per 1000 public reads ${w.public_reads.kv_reads_per_1000}`,
+    d1_database_size: `cohort row bytes per ${w.ingestion.at(-1).cohort}-subject crawl ${w.ingestion.at(-1).cohort_row_bytes}; daily growth = that x crawls per day (crawl frequency follows the #146 budgets, not set here)`,
   };
   return LIMITS.map((l) => ({ ...l, status: modelled[l.id] ? LIMIT_STATUS.MODELLED : LIMIT_STATUS.NOT_EXERCISED, value: modelled[l.id] || null, run: "replay-baseline" }));
 }

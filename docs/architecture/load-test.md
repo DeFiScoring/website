@@ -12,13 +12,13 @@ Status: **offline replay baseline only.** No live load test has been run, and no
 | `public_reads` (1000) | KV reads vs D1 reads per 1000 public reads after a crawl |
 | `cache_cold` | D1 reads needed to rebuild the served view; rebuilt view is identical |
 | `backfill` (7 days, then a rerun) | rows written; the rerun writes nothing (idempotent) |
-| `failure` (the `timeout` scenario) | no fabricated values; strict crawl abandoned below min coverage; last complete cohort still served, marked stale |
+| `failure` (`timeout`) and `outage_partial` (`partial`) | the two outage datasets from the #193 load plan: no fabricated values; strict crawl abandoned below min coverage; last complete cohort still served, marked stale |
 
 The committed result is `docs/architecture/load-results/replay-baseline.json`. `test/loadtest.mjs` fails if a fresh run differs from it. Regenerate it with the command above, `--out` pointing at that file, and review the diff.
 
 ## Limits
 
-Each platform limit (#193) is reported with one of these statuses:
+Each limit row names its `data_plane_id`, its id in `docs/architecture/data-plane.json` (#193, PR #341). That record holds the confirmed value, plan, docs link and date; this baseline never restates a limit value. Once #341 is merged, `test/loadtest.mjs` checks every id exists there. Each row has one of these statuses:
 
 - `modelled_offline`: derived from counted operations in the replay, e.g. subrequests per crawl. This is not a measurement on Cloudflare.
 - `not_exercised`: the replay cannot say anything, e.g. CPU ms, D1 database size or KV write rate. `value` is null.
@@ -46,6 +46,10 @@ A refused run returns `state: "invalid"` and does no work.
 - Scheduled ingestion, job state and freshness wiring: session 07 (#263/#268/#273/#278/#283).
 - Bindings, migrations and routes: wait for #200 slots.
 - Licence/vendor decisions #195/#202: pending owner approval.
+
+## Relation to the #193 load-test plan
+
+#341's plan lists cold-start cohorts, outage datasets and backfill, all against an isolated environment. This baseline is the offline half of that plan: the same workloads over the same #199 datasets, counting operations instead of measuring time. Its pass criteria need confirmed limits and a live run. Those are compared only once #193's cells are confirmed and #80 exists. D1 growth is reported per crawl; daily growth needs the crawl frequency from the #146 budgets.
 
 ## Next steps once unblocked
 

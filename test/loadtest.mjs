@@ -59,11 +59,21 @@ check("failure: no fabricated values", w.failure.fabricated_values === 0, w.fail
 check("failure: strict crawl abandoned below min coverage", w.failure.strict_crawl_state === "abandoned" && w.failure.strict_crawl_reason === "below_min_coverage", w.failure);
 check("failure: last complete cohort still served, marked stale", w.failure.served_unchanged === true && w.failure.served_view === "stale", w.failure);
 
+check("partial outage: no fabricated values, last complete cohort still served", w.outage_partial.fabricated_values === 0 && w.outage_partial.served_unchanged === true && w.outage_partial.strict_crawl_state === "abandoned", w.outage_partial);
+
 /* ---------- limits and cost ---------- */
 const statuses = new Set(Object.values(LIMIT_STATUS));
 check("every limit row has a known status", a.limits.every((l) => statuses.has(l.status)), a.limits);
 check("no limit claimed as measured in offline mode", a.limits.every((l) => l.status !== LIMIT_STATUS.MEASURED && l.status !== LIMIT_STATUS.REACHED), a.limits);
 check("not_exercised limits carry no value", a.limits.filter((l) => l.status === LIMIT_STATUS.NOT_EXERCISED).every((l) => l.value == null), a.limits);
+const dpPath = path.join(root, "docs/architecture/data-plane.json");
+if (fs.existsSync(dpPath)) {
+  const dpIds = new Set(JSON.parse(fs.readFileSync(dpPath, "utf8")).limits.map((l) => l.id));
+  const missing = a.limits.filter((l) => l.data_plane_id && !dpIds.has(l.data_plane_id)).map((l) => l.data_plane_id);
+  check("every limit maps to a #193 data-plane limit id", missing.length === 0, missing);
+} else {
+  console.log("SKIP  limit ids vs docs/architecture/data-plane.json (#193, PR #341 not merged)");
+}
 const prices = JSON.parse(fs.readFileSync(path.join(root, "docs/architecture/load-prices.json"), "utf8")).units;
 check("committed price table has no unsourced numbers", Object.values(prices).every((p) => p.usd_per_million == null || (p.read_on && p.source_url)), prices);
 check("cost is unpriced while prices are unfilled", a.cost.status === "unpriced" && a.cost.per_1000_assets === null && a.cost.missing.length > 0, a.cost);

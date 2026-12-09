@@ -2,7 +2,7 @@
   "state": "completed",
   "driver": "1",
   "mode": "replay-baseline",
-  "commit": "a05d6e2c2d3be4402d22a3a7960ec60f574a6682",
+  "commit": "c27abab67467e74fee4cd31b72bb196ef58d5780",
   "config": {
     "cohorts": [
       25,
@@ -22,10 +22,11 @@
     "clean@25#seed1004": "sha256:155d8b9c2d5b32eadb7fd75d46ed039d9c595a49787aad6ee56e7d446d85731a",
     "clean@25#seed1005": "sha256:b81aa0b2cbca2f77843b18327b42ffe65d2d7aec66081cd54398701ca68437d1",
     "clean@25#seed1006": "sha256:02b96861c54f33bf55e76f3783dc96e126f91265347f12f2721688c2c2c0015c",
-    "timeout@25": "sha256:a88a4c5e29abcd74fc302020f32d9edf6b305c8e28c9763b6a55d271cd121a65"
+    "timeout@25": "sha256:a88a4c5e29abcd74fc302020f32d9edf6b305c8e28c9763b6a55d271cd121a65",
+    "partial@25": "sha256:1c8b61568658c94e985aefe68f343bb0e52a3909cb6780ff4ea7ea0bc358b40f"
   },
   "requests": {
-    "total": 900,
+    "total": 925,
     "third_party": 0
   },
   "workloads": {
@@ -97,7 +98,22 @@
       "rows_written": 11,
       "duplicates": 0,
       "dead_letters": 0,
-      "timed_out_subjects": 14,
+      "unavailable_subjects": 14,
+      "fabricated_values": 0,
+      "strict_crawl_state": "abandoned",
+      "strict_crawl_reason": "below_min_coverage",
+      "served_cohort": "c-25",
+      "served_view": "stale",
+      "served_unchanged": true
+    },
+    "outage_partial": {
+      "subrequests": 25,
+      "unmatched": 0,
+      "failures": 14,
+      "rows_written": 11,
+      "duplicates": 0,
+      "dead_letters": 0,
+      "unavailable_subjects": 14,
       "fabricated_values": 0,
       "strict_crawl_state": "abandoned",
       "strict_crawl_reason": "below_min_coverage",
@@ -109,6 +125,7 @@
   "limits": [
     {
       "id": "subrequests_per_invocation",
+      "data_plane_id": "workers.subrequests",
       "source": "Workers platform limit (#193)",
       "status": "modelled_offline",
       "value": "per subject 1; per 400-subject crawl 400",
@@ -116,6 +133,7 @@
     },
     {
       "id": "cpu_ms_per_invocation",
+      "data_plane_id": "workers.cpu.cron",
       "source": "Workers platform limit (#193)",
       "status": "not_exercised",
       "value": null,
@@ -123,6 +141,7 @@
     },
     {
       "id": "d1_rows_read_written",
+      "data_plane_id": "d1.queries",
       "source": "D1 limits (#193)",
       "status": "modelled_offline",
       "value": "rows written per 400-subject crawl 400; D1 reads per 1000 public reads 1",
@@ -130,13 +149,15 @@
     },
     {
       "id": "d1_database_size",
+      "data_plane_id": "d1.size",
       "source": "D1 limits (#193)",
-      "status": "not_exercised",
-      "value": null,
+      "status": "modelled_offline",
+      "value": "cohort row bytes per 400-subject crawl 54773; daily growth = that x crawls per day (crawl frequency follows the #146 budgets, not set here)",
       "run": "replay-baseline"
     },
     {
       "id": "kv_reads_writes",
+      "data_plane_id": "kv.write_rate",
       "source": "KV limits (#193)",
       "status": "modelled_offline",
       "value": "KV reads per 1000 public reads 1000",
@@ -144,6 +165,7 @@
     },
     {
       "id": "r2_class_a_b_operations",
+      "data_plane_id": "r2.classes",
       "source": "R2 limits (#193)",
       "status": "not_exercised",
       "value": null,
@@ -151,6 +173,7 @@
     },
     {
       "id": "queue_depth_and_age",
+      "data_plane_id": "queues.delivery",
       "source": "Queues limits (#193)",
       "status": "not_exercised",
       "value": null,
@@ -158,6 +181,7 @@
     },
     {
       "id": "log_volume",
+      "data_plane_id": null,
       "source": "Workers Logs (#193)",
       "status": "not_exercised",
       "value": null,
