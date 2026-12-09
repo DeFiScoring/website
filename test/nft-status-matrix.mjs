@@ -44,7 +44,9 @@ const COL = { ownership: { tokenCount: "3" }, collection: { id: "0x" + "d".repea
 let reservoir = () => J({ collections: [] });
 globalThis.fetch = async (input) => {
   const u = String(input?.url || input);
-  if (u.includes("reservoir.tools")) return reservoir(u);
+  let host = "";
+  try { host = new URL(u).hostname; } catch { /* not a URL */ }
+  if (host === "reservoir.tools" || host.endsWith(".reservoir.tools")) return reservoir(host);
   throw new Error("unstubbed " + u);
 };
 const timeoutErr = () => { const e = new Error("aborted"); e.name = "TimeoutError"; throw e; };
@@ -108,7 +110,7 @@ const stored = async (env, c = ETH) => { const v = await env.DEFI_CACHE.get(KEY(
 
 // --- 5. partial ------------------------------------------------------------------------
 {
-  reservoir = (u) => (u.includes("api-base.reservoir.tools") ? timeoutErr() : J({ collections: [COL] }));
+  reservoir = (host) => (host === "api-base.reservoir.tools" ? timeoutErr() : J({ collections: [COL] }));
   const env = { DEFI_CACHE: new TtlKV() };
   const { res, body } = await api(env, "ethereum,base");
   const failed = body.chains.find((c) => c.status !== "observed");
