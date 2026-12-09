@@ -44,6 +44,7 @@ const SUITES = [
   ["asset-bands", "asset-risk bands: worker/browser parity, hysteresis, one primary reason per withheld result"],
   ["model-registry", "model registry: one active per family/class by constraint, append-only transitions, hash guard"],
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
+  ["lineage", "risk lineage: append-only, idempotent replay, disagreement and missingness recorded, one-query chain"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

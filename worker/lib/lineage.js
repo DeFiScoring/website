@@ -1,0 +1,274 @@
+/* Risk lineage (#175): observation → feature → model evaluation → dimension.
+ *
+ * Library over migrations/0020_risk_lineage.sql. Writes only (INSERT OR
+ * IGNORE); the schema refuses UPDATE and DELETE. Every id is a content hash of
+ * the row's natural key and content, so replaying the same inputs is a no-op
+ * and yields byte-identical rows.
+ *
+ * Decimals travel as exact strings. Arithmetic needed for disagreement checks
+ * (spread) is done in floating point for the comparison only; no computed
+ * float is ever stored as a value — a stored feature value is always one of
+ * its input strings.
+ */
+
+import { canonicalJson, paramsHash as hashOf } from './model-registry.js';
+import { isHorizon } from './quantity.js';
+
+export const OBSERVATION_STATUSES = Object.freeze(['observed', 'observed_zero', 'stale', 'partial', 'unavailable', 'insufficient', 'conflicting', 'superseded']);
+export const VALUED = Object.freeze(['observed', 'observed_zero', 'stale']);
+export const EVALUATION_STATUSES = Object.freeze(['complete', 'abstained', 'failed']);
+const DECIMAL = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+
+export class LineageError extends Error {
+  constructor(code, message) { super(message || code); this.code = code; }
+}
+
+export function isDecimalString(v) { return typeof v === 'string' && DECIMAL.test(v); }
+
+// ── observations ────────────────────────────────────────────────────────────
+
+/**
+ * Record one observation. Idempotent on (natural key, content): the same
+ * observation delivered twice, in any order, is one row. A different value for
+ * an existing natural key is a restatement: a new row that supersedes the
+ * latest earlier one; both stay readable as of their ingestion times.
+ */
+export async function recordObservation(db, o) {
+  if (!OBSERVATION_STATUSES.includes(o.status) || o.status === 'superseded') throw new LineageError('bad_status', o.status);
+  const valued = VALUED.includes(o.status);
+  if (valued && !isDecimalString(o.value_text)) throw new LineageError('value_not_decimal_string', String(o.value_text));
+  if (!valued && o.value_text != null) throw new LineageError('missing_input_carries_value', o.status);
+  if (o.status === 'observed_zero' && Number(o.value_text) !== 0) throw new LineageError('observed_zero_not_zero');
+  for (const k of ['subject_type', 'subject_id', 'metric_key', 'unit', 'source_id', 'source_class', 'observed_at', 'ingested_at']) {
+    if (!o[k]) throw new LineageError('field_missing', k);
+  }
+  const natural = { subject_type: o.subject_type, subject_id: o.subject_id, metric_key: o.metric_key, source_id: o.source_id, observed_at: o.observed_at };
+  const value_hash = hashOf({ value_text: valued ? o.value_text : null, unit: o.unit, status: o.status, effective_at: o.effective_at || null });
+  const observation_id = hashOf({ ...natural, value_hash });
+  const exists = await db.prepare('SELECT observation_id FROM observations WHERE observation_id = ?').bind(observation_id).first();
+  if (exists) return { observation_id, inserted: false, supersedes_id: null };
+  const prev = await db.prepare(
+    `SELECT observation_id FROM observations WHERE subject_type = ? AND subject_id = ? AND metric_key = ? AND source_id = ? AND observed_at = ?
+     ORDER BY ingested_at DESC, rowid DESC LIMIT 1`,
+  ).bind(natural.subject_type, natural.subject_id, natural.metric_key, natural.source_id, natural.observed_at).first();
+  const supersedes_id = prev ? prev.observation_id : null;
+  await db.prepare(
+    `INSERT OR IGNORE INTO observations (observation_id, subject_type, subject_id, metric_key, value_text, unit, status, source_id, source_class,
+       observed_at, effective_at, ingested_at, raw_pointer, raw_hash, job_run_id, value_hash, supersedes_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).bind(observation_id, o.subject_type, o.subject_id, o.metric_key, valued ? o.value_text : null, o.unit, o.status, o.source_id, o.source_class,
+    o.observed_at, o.effective_at || null, o.ingested_at, o.raw_pointer || null, o.raw_hash || null, o.job_run_id || null, value_hash, supersedes_id).run();
+  return { observation_id, inserted: true, supersedes_id };
+}
+
+/**
+ * Observations of one metric as known at `as_of` (ingestion time): for each
+ * (source, observed_at) the latest row ingested at or before as_of.
+ */
+export async function observationsAsOf(db, { subject_type, subject_id, metric_key }, as_of) {
+  const { results } = await db.prepare(
+    `SELECT * FROM observations o
+     WHERE subject_type = ? AND subject_id = ? AND metric_key = ? AND ingested_at <= ?
+       AND NOT EXISTS (SELECT 1 FROM observations n WHERE n.supersedes_id = o.observation_id AND n.ingested_at <= ?)
+     ORDER BY source_id, observed_at`,
+  ).bind(subject_type, subject_id, metric_key, as_of, as_of).all();
+  return results;
+}
+
+// ── features ────────────────────────────────────────────────────────────────
+
+/** Sampling record for a window: expected points at `interval_seconds`, which were present, and the gaps. */
+export function samplingFor(window_start, window_end, interval_seconds, presentTimes) {
+  const start = Date.parse(window_start), end = Date.parse(window_end), step = interval_seconds * 1000;
+  const have = new Set(presentTimes.map((t) => Date.parse(t)));
+  const expected = [];
+  for (let t = start; t <= end; t += step) expected.push(t);
+  const gaps = [];
+  let run = null;
+  for (const t of expected) {
+    if (!have.has(t)) { if (!run) run = { from: new Date(t).toISOString(), to: null }; run.to = new Date(t).toISOString(); }
+    else if (run) { gaps.push(run); run = null; }
+  }
+  if (run) gaps.push(run);
+  return { interval_seconds, expected: expected.length, present: expected.filter((t) => have.has(t)).length, gaps };
+}
+
+/**
+ * Build a cross-source feature from the observations of one metric.
+ *   required_sources: ordered by rank (highest first)
+ *   min_sources: how many must be present for a value
+ *   tolerance: maximum relative spread (max-min)/|median| before sources disagree
+ *   on_disagreement: 'withhold' | 'flag_and_use_higher_rank'
+ * Pure; returns { feature, input_observation_ids }.
+ */
+export function buildCrossSourceFeature(spec, observations) {
+  const { subject_type, subject_id, feature_key, definition_version, unit, window_start, window_end, computed_at,
+    required_sources, min_sources = 1, tolerance, on_disagreement = 'withhold', sampling } = spec;
+  const usable = new Map();
+  for (const o of observations) {
+    if (!required_sources.includes(o.source_id)) continue;
+    const prev = usable.get(o.source_id);
+    if (!prev || o.observed_at > prev.observed_at) usable.set(o.source_id, o);
+  }
+  const missingness = [];
+  const present = [];
+  for (const s of required_sources) {
+    const o = usable.get(s);
+    if (!o || !VALUED.includes(o.status)) missingness.push({ source_id: s, status: o ? o.status : 'unavailable' });
+    else present.push(o);
+  }
+  const ids = [...usable.values()].map((o) => o.observation_id).sort();
+  const newest = present.reduce((m, o) => (o.observed_at > m ? o.observed_at : m), '');
+  const age_seconds = newest ? Math.max(0, Math.round((Date.parse(computed_at) - Date.parse(newest)) / 1000)) : 0;
+  let status, value_text = null, disagreement = null;
+  const anyStale = present.some((o) => o.status === 'stale');
+  if (present.length < min_sources) {
+    status = 'insufficient';
+  } else {
+    const nums = present.map((o) => Number(o.value_text)).sort((a, b) => a - b);
+    const med = nums[Math.floor((nums.length - 1) / 2)];
+    const spread = present.length > 1 ? (nums[nums.length - 1] - nums[0]) / (Math.abs(med) || 1) : 0;
+    const byRank = present.slice().sort((a, b) => required_sources.indexOf(a.source_id) - required_sources.indexOf(b.source_id));
+    if (present.length > 1 && spread > tolerance) {
+      const resolved = on_disagreement === 'flag_and_use_higher_rank';
+      disagreement = {
+        values: byRank.map((o) => ({ source_id: o.source_id, value_text: o.value_text })),
+        spread: Number(spread.toFixed(6)), tolerance, rule: on_disagreement, resolution: resolved ? 'resolved' : 'unresolved',
+      };
+      if (resolved) { value_text = byRank[0].value_text; status = missingness.length ? 'partial' : (anyStale ? 'stale' : 'observed'); }
+      else status = 'conflicting';
+    } else {
+      // Lower median, taken from an input string: never a computed float.
+      const pick = present.slice().sort((a, b) => Number(a.value_text) - Number(b.value_text))[Math.floor((present.length - 1) / 2)];
+      value_text = pick.value_text;
+      status = missingness.length ? 'partial' : (anyStale ? 'stale' : 'observed');
+    }
+  }
+  const feature = {
+    subject_type, subject_id, feature_key, definition_version, value_text, unit, status,
+    window_start, window_end, sampling: sampling || { interval_seconds: null, expected: present.length, present: present.length, gaps: [] },
+    computed_at, age_seconds, missingness, disagreement,
+  };
+  return { feature, input_observation_ids: ids };
+}
+
+export async function recordFeature(db, f, input_observation_ids) {
+  if ((['observed', 'stale', 'partial'].includes(f.status)) !== (f.value_text != null)) throw new LineageError('feature_value_status_mismatch', f.status);
+  if (f.value_text != null && !isDecimalString(f.value_text)) throw new LineageError('value_not_decimal_string');
+  if (!Array.isArray(f.missingness)) throw new LineageError('missingness_required');
+  const content = { ...f, inputs: [...input_observation_ids].sort() };
+  const feature_id = hashOf(content);
+  await db.batch([
+    db.prepare(
+      `INSERT OR IGNORE INTO features (feature_id, subject_type, subject_id, feature_key, definition_version, value_text, unit, status,
+         window_start, window_end, sampling_json, computed_at, age_seconds, missingness_json, disagreement_json, supersedes_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(feature_id, f.subject_type, f.subject_id, f.feature_key, f.definition_version, f.value_text, f.unit, f.status,
+      f.window_start, f.window_end, canonicalJson(f.sampling), f.computed_at, f.age_seconds, canonicalJson(f.missingness),
+      f.disagreement ? canonicalJson(f.disagreement) : null, f.supersedes_id || null),
+    ...[...input_observation_ids].sort().map((oid) => db.prepare(
+      'INSERT OR IGNORE INTO feature_inputs (feature_id, observation_id, subject_type, subject_id, linked_at) VALUES (?,?,?,?,?)',
+    ).bind(feature_id, oid, f.subject_type, f.subject_id, f.computed_at)),
+  ]);
+  return feature_id;
+}
+
+// ── evaluations and dimension values ────────────────────────────────────────
+
+/**
+ * Record a model evaluation and its dimension values. The id is a hash of
+ * (subject, version, params hash, as_of, input feature ids); a replay with the
+ * same inputs must produce the same output, or it is refused as
+ * nondeterministic.
+ */
+export async function recordEvaluation(db, e) {
+  if (!EVALUATION_STATUSES.includes(e.status)) throw new LineageError('bad_status', e.status);
+  if ((e.status === 'abstained') !== !!e.abstention_reason) throw new LineageError('abstention_reason_mismatch');
+  for (const d of e.dimensions || []) {
+    if (d.direction !== 'higher_is_more_risk' || !isHorizon(d.horizon)) throw new LineageError('dimension_needs_direction_and_horizon', d.key);
+    if ((d.state === 'assessed') !== Number.isInteger(d.severity)) throw new LineageError('dimension_value_state_mismatch', d.key);
+  }
+  const feature_ids = [...e.feature_ids].sort();
+  const evaluation_id = hashOf({ subject_type: e.subject_type, subject_id: e.subject_id, version_id: e.version_id, params_hash: e.params_hash, as_of: e.as_of, feature_ids });
+  const output = { status: e.status, abstention_reason: e.abstention_reason || null, confidence_level: e.confidence_level || null,
+    coverage: e.coverage, resolved_weights: e.resolved_weights, dimensions: e.dimensions || [], overall: e.overall || null };
+  const output_json = canonicalJson(output);
+  const output_hash = hashOf(output);
+  const prior = await db.prepare('SELECT output_hash FROM model_evaluations WHERE evaluation_id = ?').bind(evaluation_id).first();
+  if (prior) {
+    if (prior.output_hash !== output_hash) throw new LineageError('nondeterministic_evaluation', evaluation_id);
+    return { evaluation_id, output_hash, inserted: false };
+  }
+  await db.batch([
+    db.prepare(
+      `INSERT INTO model_evaluations (evaluation_id, subject_type, subject_id, version_id, params_hash, as_of, evaluated_at, status,
+         resolved_weights_json, confidence_level, coverage_json, abstention_reason, output_json, output_hash)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(evaluation_id, e.subject_type, e.subject_id, e.version_id, e.params_hash, e.as_of, e.evaluated_at || e.as_of, e.status,
+      canonicalJson(e.resolved_weights), e.confidence_level || null, canonicalJson(e.coverage), e.abstention_reason || null, output_json, output_hash),
+    ...feature_ids.map((fid) => db.prepare(
+      'INSERT INTO evaluation_inputs (evaluation_id, feature_id, subject_type, subject_id, linked_at) VALUES (?,?,?,?,?)',
+    ).bind(evaluation_id, fid, e.subject_type, e.subject_id, e.as_of)),
+    ...(e.dimensions || []).map((d) => db.prepare(
+      `INSERT INTO dimension_values (dimension_value_id, evaluation_id, subject_type, subject_id, dimension_key, state, severity, direction, horizon, top_features_json, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(hashOf({ evaluation_id, key: d.key }), evaluation_id, e.subject_type, e.subject_id, d.key, d.state,
+      Number.isInteger(d.severity) ? d.severity : null, d.direction, d.horizon, canonicalJson(d.top_features || []), e.as_of)),
+  ]);
+  return { evaluation_id, output_hash, inserted: true };
+}
+
+/**
+ * The full chain for one evaluation, in one query: features with their
+ * windows, ages, missingness and disagreement; each feature's observations
+ * with sources and timestamps; the resolved weights; the dimension values.
+ */
+export async function lineageChain(db, evaluation_id) {
+  const { results } = await db.prepare(
+    `SELECT e.evaluation_id, e.version_id, e.params_hash, e.as_of, e.status AS evaluation_status, e.resolved_weights_json,
+            e.coverage_json, e.abstention_reason, e.output_json,
+            f.feature_id, f.feature_key, f.definition_version, f.value_text AS feature_value, f.unit AS feature_unit, f.status AS feature_status,
+            f.window_start, f.window_end, f.sampling_json, f.age_seconds, f.missingness_json, f.disagreement_json,
+            o.observation_id, o.metric_key, o.value_text AS observation_value, o.status AS observation_status,
+            o.source_id, o.source_class, o.observed_at, o.ingested_at, o.raw_pointer, o.raw_hash
+     FROM model_evaluations e
+     LEFT JOIN evaluation_inputs ei ON ei.evaluation_id = e.evaluation_id
+     LEFT JOIN features f ON f.feature_id = ei.feature_id
+     LEFT JOIN feature_inputs fi ON fi.feature_id = f.feature_id
+     LEFT JOIN observations o ON o.observation_id = fi.observation_id
+     WHERE e.evaluation_id = ?
+     ORDER BY f.feature_key, o.source_id, o.observed_at`,
+  ).bind(evaluation_id).all();
+  if (!results.length) return null;
+  const r0 = results[0];
+  const features = new Map();
+  for (const r of results) {
+    if (!r.feature_id) continue;
+    if (!features.has(r.feature_id)) {
+      features.set(r.feature_id, {
+        feature_id: r.feature_id, feature_key: r.feature_key, definition_version: r.definition_version,
+        value_text: r.feature_value, unit: r.feature_unit, status: r.feature_status,
+        window: { start: r.window_start, end: r.window_end, sampling: JSON.parse(r.sampling_json) },
+        age_seconds: r.age_seconds, missingness: JSON.parse(r.missingness_json),
+        disagreement: r.disagreement_json ? JSON.parse(r.disagreement_json) : null, observations: [],
+      });
+    }
+    if (r.observation_id) {
+      features.get(r.feature_id).observations.push({
+        observation_id: r.observation_id, metric_key: r.metric_key, value_text: r.observation_value, status: r.observation_status,
+        source_id: r.source_id, source_class: r.source_class, observed_at: r.observed_at, ingested_at: r.ingested_at,
+        raw_pointer: r.raw_pointer, raw_hash: r.raw_hash,
+      });
+    }
+  }
+  const { results: dims } = await db.prepare(
+    'SELECT dimension_key, state, severity, direction, horizon, top_features_json FROM dimension_values WHERE evaluation_id = ? ORDER BY dimension_key',
+  ).bind(evaluation_id).all();
+  return {
+    evaluation_id: r0.evaluation_id, version_id: r0.version_id, params_hash: r0.params_hash, as_of: r0.as_of,
+    status: r0.evaluation_status, resolved_weights: JSON.parse(r0.resolved_weights_json), coverage: JSON.parse(r0.coverage_json),
+    abstention_reason: r0.abstention_reason, output: JSON.parse(r0.output_json),
+    features: [...features.values()],
+    dimensions: dims.map(({ top_features_json, ...d }) => ({ ...d, top_features: JSON.parse(top_features_json) })),
+  };
+}
