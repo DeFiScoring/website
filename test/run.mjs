@@ -36,10 +36,10 @@ const SUITES = [
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
+  ["incidents", "reviewer incidents: grouping, model/coverage/input attribution, append-only disposition, fail-closed"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
-  ["incidents", "reviewer incidents: grouping, model/coverage/input attribution, append-only disposition, fail-closed"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
 ];
 
