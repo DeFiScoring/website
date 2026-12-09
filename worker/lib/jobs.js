@@ -245,9 +245,11 @@ export async function upsertWorkItem(env, job, subjectType, subjectId, { partiti
 // Leases up to `limit` due items in ONE statement, so two overlapping
 // invocations can never lease the same item. Fairness: items are ranked
 // within their partition by due time and taken round-robin across
-// partitions (rank 1 of every partition before rank 2 of any), so one
-// partition with many due items cannot take every slot while another
-// partition has one due. Parked items are never claimed; an expired lease is.
+// partitions (rank 1 of every partition before rank 2 of any); among
+// partitions at the same rank, the one served least recently goes first.
+// So one partition with many due items cannot take consecutive slots while
+// another partition has one due, even when claims are one per tick.
+// Parked items are never claimed; an expired lease is.
 export async function claimDue(env, job, { limit = 1, owner, leaseMs = DEFAULTS.itemLeaseMs, now = Date.now(), subjectType = null } = {}) {
   if (!owner) throw new Error("claimDue: owner is required");
   try {
@@ -257,14 +259,16 @@ export async function claimDue(env, job, { limit = 1, owner, leaseMs = DEFAULTS.
               total_attempts = total_attempts + 1, updated_at = ?
         WHERE rowid IN (
           SELECT rowid FROM (
-            SELECT rowid, due_at,
-                   ROW_NUMBER() OVER (PARTITION BY partition_key ORDER BY due_at, subject_id) AS rk
-              FROM work_items
-             WHERE job = ? AND (? IS NULL OR subject_type = ?)
-               AND ( (state IN ('due', 'succeeded', 'failed_retryable') AND due_at <= ?)
-                  OR (state = 'in_progress' AND lease_expires_at <= ?) )
+            SELECT w.rowid AS rowid, w.due_at AS due_at,
+                   ROW_NUMBER() OVER (PARTITION BY w.partition_key ORDER BY w.due_at, w.subject_id) AS rk,
+                   (SELECT MAX(p.last_attempt_at) FROM work_items p
+                     WHERE p.job = w.job AND p.partition_key = w.partition_key) AS served_at
+              FROM work_items w
+             WHERE w.job = ? AND (? IS NULL OR w.subject_type = ?)
+               AND ( (w.state IN ('due', 'succeeded', 'failed_retryable') AND w.due_at <= ?)
+                  OR (w.state = 'in_progress' AND w.lease_expires_at <= ?) )
           )
-          ORDER BY rk, due_at, rowid
+          ORDER BY rk, COALESCE(served_at, 0), due_at, rowid
           LIMIT ?
         )
        RETURNING job, subject_type, subject_id, partition_key, state, due_at, lease_owner,

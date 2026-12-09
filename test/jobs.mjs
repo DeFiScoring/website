@@ -151,6 +151,22 @@ function freshEnv() { return { HEALTH_DB: new D1(migDir) }; }
     first.items.length === 2 && first.items.some((i) => i.subject_id === "0xb00") && first.items.some((i) => i.partition_key === "acct:A"),
     first.items.map((i) => i.subject_id));
 
+  // One claim per tick: account A (20 older items) and account C (one newer
+  // item) alternate instead of A taking twenty ticks in a row.
+  {
+    const envF = freshEnv();
+    for (let i = 0; i < 20; i++) await jobs.upsertWorkItem(envF, "rescore", "wallet", `0xa${String(i).padStart(2, "0")}`, { partition: "acct:A", dueAt: T - 100_000 + i });
+    await jobs.upsertWorkItem(envF, "rescore", "wallet", "0xc00", { partition: "acct:C", dueAt: T - 10 });
+    const served = [];
+    for (let tick = 0; tick < 4; tick++) {
+      const { items } = await jobs.claimDue(envF, "rescore", { limit: 1, owner: `t${tick}`, now: T + tick * 900_000 });
+      served.push(items[0].partition_key);
+      await jobs.completeItem(envF, items[0], { ok: true, now: T + tick * 900_000, nextDueAt: T + 86400_000 });
+    }
+    check("one claim per tick: a partition is not served twice in a row while another has a due item",
+      served.slice(0, 2).includes("acct:C") && served[0] !== served[1], served);
+  }
+
   const second = await jobs.claimDue(env, "rescore", { limit: 50, owner: "inv-2", now: T });
   const overlap = second.items.filter((i) => first.items.some((f) => f.subject_id === i.subject_id));
   check("overlapping invocations never lease the same item", overlap.length === 0 && second.items.length === 19, { overlap, n: second.items.length });
