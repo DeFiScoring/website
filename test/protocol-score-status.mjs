@@ -1,0 +1,299 @@
+// #119 — data-status vocabulary and protocol-score abstention.
+//
+// Boots the real worker/index.js; only DeFiLlama and Etherscan are stubbed.
+// Before #119 a name-only DeFiLlama body scored 15/100 "red" (an unknown 7-day
+// TVL change earned the full 50 stability points), a malformed body did the
+// same, a JSON null body was an HTTP 500, and every one of those was cached for
+// six hours with no status. Each fixture below pins the replacement behaviour.
+//
+// The KV shim here honours expirationTtl against a controllable clock — the
+// shared test/d1.mjs shim ignores TTL (#82) — so the cache budget for scores
+// and abstentions is tested, not assumed.
+import fs from "node:fs";
+import vm from "node:vm";
+import { D1 } from "./d1.mjs";
+import worker from "../worker/index.js";
+import {
+  STATUS, STATUSES, STATUS_VERSION, statusValue, isStatus, findVocabularyViolations, fromWalletReason,
+} from "../worker/lib/data-status.js";
+import {
+  readLlamaInputs, contractInputs, composeProtocolScore, COMPONENT_WEIGHTS, MIN_COVERAGE,
+} from "../worker/lib/protocol-score.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+// --- clock + TTL-aware KV ----------------------------------------------------
+let clock = Date.parse("2026-12-09T12:00:00Z");
+class TtlKV {
+  constructor() { this.m = new Map(); this.puts = []; }
+  async get(k, type) {
+    const e = this.m.get(k);
+    if (!e) return null;
+    if (e.exp != null && clock >= e.exp) { this.m.delete(k); return null; }
+    return type === "json" ? JSON.parse(e.v) : e.v;
+  }
+  async put(k, v, opts = {}) {
+    const ttl = opts.expirationTtl;
+    this.puts.push({ k, ttl });
+    this.m.set(k, { v: String(v), exp: ttl ? clock + ttl * 1000 : null });
+  }
+  async delete(k) { this.m.delete(k); }
+  async list() { return { keys: [...this.m.keys()].map((name) => ({ name })) }; }
+}
+
+// --- upstream fixtures ---------------------------------------------------------
+const DAY = 86400;
+const sec = () => Math.floor(clock / 1000);
+const CONTRACT = "0x00000000000000000000000000000000000c0de1";
+const hist = (vals) => vals.map((v, i) => ({ date: sec() - (vals.length - 1 - i) * DAY, totalLiquidityUSD: v }));
+const HEALTHY = {
+  name: "Fixture Healthy", category: "Lending", address: "ethereum:" + CONTRACT,
+  audits: "2", mcap: 750_000_000,
+  currentChainTvls: { Ethereum: 1_500_000_000 },
+  tvl: hist([1.4e9, 1.4e9, 1.42e9, 1.43e9, 1.45e9, 1.46e9, 1.48e9, 1.5e9]),
+};
+const FIXTURES = {
+  "name-only": { kind: "json", body: { name: "Fixture Protocol" } },
+  "malformed-array": { kind: "json", body: [] },
+  "malformed-string": { kind: "json", body: "oops" },
+  "malformed-null": { kind: "json", body: null },
+  "non-json": { kind: "text", body: "<html>gateway</html>" },
+  "http-500": { kind: "status", status: 500 },
+  "timeout": { kind: "throw" },
+  "tvl-zero": { kind: "json", body: { name: "Zero", audits: "0", currentChainTvls: { Ethereum: 0 }, tvl: hist([0, 0, 0, 0, 0, 0, 0, 0]) } },
+  "one-point": { kind: "json", body: { name: "One", audits: "1", mcap: 5e6, currentChainTvls: { Ethereum: 1e6 }, tvl: hist([1e6]) } },
+  "no-contract": { kind: "json", body: { ...HEALTHY, name: "No Contract", address: null } },
+  "healthy": { kind: "json", body: HEALTHY },
+  "flaky": { kind: "json", body: HEALTHY },
+  "etherscan-down": { kind: "json", body: { ...HEALTHY, name: "Etherscan Down" } },
+};
+let flakyDown = false;
+let etherscanDown = false;
+const fetchLog = [];
+globalThis.fetch = async (input) => {
+  const u = String(input?.url || input);
+  fetchLog.push(u);
+  const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  if (u.startsWith("https://api.llama.fi/protocol/")) {
+    const slug = decodeURIComponent(u.split("/protocol/")[1]);
+    const f = FIXTURES[slug];
+    if (!f) return J({ message: "Protocol not found" }, 404);
+    if (slug === "flaky" && flakyDown) return J({ error: "down" }, 503);
+    if (f.kind === "throw") throw new Error("The operation was aborted due to timeout");
+    if (f.kind === "status") return J({ error: "boom" }, f.status);
+    if (f.kind === "text") return new Response(f.body, { status: 200, headers: { "content-type": "text/html" } });
+    return J(f.body);
+  }
+  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    if (etherscanDown) return J({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
+    const action = new URL(u).searchParams.get("action");
+    if (action === "txlist") return J({ status: "1", message: "OK", result: [{ timeStamp: String(sec() - 1000 * DAY) }] });
+    if (action === "getsourcecode") return J({ status: "1", message: "OK", result: [{ SourceCode: "contract X {}", Proxy: "0", ContractName: "X" }] });
+  }
+  return J({});
+};
+
+const env = {
+  HEALTH_DB: new D1("./migrations"),
+  DEFI_CACHE: new TtlKV(),
+  ETHERSCAN_API_KEY: "stub",
+  ALLOWED_ORIGINS: "https://defiscoring.com",
+  SESSION_HMAC_KEY: "k",
+};
+const ctx = { waitUntil() {}, passThroughOnException() {} };
+async function get(slug) {
+  const res = await worker.fetch(new Request("https://defiscoring.com/api/score/" + slug), env, ctx);
+  let body = null;
+  try { body = await res.json(); } catch {}
+  return { status: res.status, body };
+}
+const cacheKeys = () => [...env.DEFI_CACHE.m.keys()].filter((k) => k.startsWith("score:"));
+const vocabOk = (b) => findVocabularyViolations(b).length === 0;
+
+// --- 1. vocabulary module ---------------------------------------------------------
+check("vocabulary has exactly the nine #119 words",
+  JSON.stringify([...STATUSES].sort()) === JSON.stringify(
+    ["conflicting", "demo", "insufficient", "observed", "observed_zero", "partial", "stale", "unavailable", "unpriced"]),
+  STATUSES);
+check("STATUS and STATUSES are frozen", Object.isFrozen(STATUS) && Object.isFrozen(STATUSES));
+check("status_version is exposed", STATUS_VERSION === "1");
+let threw = false;
+try { statusValue("missing", 1); } catch { threw = true; }
+check("statusValue rejects a word outside the vocabulary", threw);
+threw = false;
+try { statusValue(STATUS.UNAVAILABLE); } catch { threw = true; }
+check("a non-observed status must carry a reason", threw);
+check("an unavailable value object never carries a value",
+  statusValue(STATUS.UNAVAILABLE, 42, { reason: "x" }).value === null);
+check("findVocabularyViolations names the offending path",
+  JSON.stringify(findVocabularyViolations({ a: { status: "ok" }, b: [{ fx_status: "guess" }] })) ===
+  JSON.stringify([{ path: "a.status", value: "ok" }, { path: "b[0].fx_status", value: "guess" }]));
+check("wallet-score reasons map onto the vocabulary",
+  fromWalletReason("data_unavailable") === "unavailable" && fromWalletReason("no_onchain_history") === "insufficient");
+check("component weights sum to 1",
+  Math.abs(Object.values(COMPONENT_WEIGHTS).reduce((a, b) => a + b, 0) - 1) < 1e-9, COMPONENT_WEIGHTS);
+
+// --- 2. pure model -----------------------------------------------------------------
+{
+  const r = readLlamaInputs({ name: "x" });
+  const s = composeProtocolScore({ ...r.inputs, ...contractInputs({ primary: null, ageDays: null, source: null }) });
+  check("model: unknown 7-day change is unavailable and earns no points (was 50)",
+    s.pillars.liveness.components.tvl_stability.status === "unavailable" &&
+    s.pillars.liveness.components.tvl_stability.points === null, s.pillars.liveness);
+  check("model: name-only input withholds the score", s.score === null && s.band === null && s.status === "insufficient", s);
+}
+for (const bad of [[], "x", null, 7]) {
+  check("model: body " + JSON.stringify(bad) + " is not a protocol", readLlamaInputs(bad).ok === false);
+}
+
+// --- 3. handler fixtures ---------------------------------------------------------------
+{
+  const { status, body } = await get("name-only");
+  check("name-only: 200 with score null, status insufficient, a reason",
+    status === 200 && body.score === null && body.band === null && body.status === "insufficient" && body.reason === "coverage_below_minimum",
+    { status, body });
+  check("name-only: coverage 0 and status_version present", body.coverage === 0 && body.status_version === STATUS_VERSION, body);
+  check("name-only: no pillar shows a number", ["trust", "liveness", "security"].every((p) => body.pillars[p].value === null), body.pillars);
+  check("name-only: liveness stability is unavailable, not 50",
+    body.pillars.liveness.stability_component === null && body.pillars.liveness.components.tvl_stability.status === "unavailable");
+  check("name-only: every status in the payload is in the vocabulary", vocabOk(body), findVocabularyViolations(body));
+  check("name-only: each input carries status, as_of and source",
+    Object.values(body.inputs).every((v) => isStatus(v.status) && "as_of" in v && "source" in v), body.inputs);
+}
+
+for (const slug of ["malformed-array", "malformed-string", "malformed-null", "non-json", "http-500", "timeout"]) {
+  const before = cacheKeys().length;
+  const { status, body } = await get(slug);
+  check(slug + ": 502 unavailable with a reason and no score",
+    status === 502 && body.success === false && body.status === "unavailable" && body.score === null &&
+    typeof body.reason === "string" && !("band" in body), { status, body });
+  check(slug + ": nothing cached", cacheKeys().length === before, cacheKeys());
+}
+{
+  const { body } = await get("malformed-null");
+  check("JSON null body: reason upstream_null_body (was HTTP 500)", body.reason === "upstream_null_body", body);
+  const { body: b2 } = await get("timeout");
+  check("timeout: reason upstream_unreachable", b2.reason === "upstream_unreachable", b2);
+}
+
+{
+  const { body } = await get("tvl-zero");
+  const tvlIn = body.inputs.tvl_usd;
+  check("observed TVL 0 is observed_zero with value 0", tvlIn.status === "observed_zero" && tvlIn.value === 0, tvlIn);
+  const { body: unk } = await get("name-only");
+  check("observed TVL 0 is distinguishable from unknown TVL",
+    unk.inputs.tvl_usd.status === "unavailable" && unk.inputs.tvl_usd.value === null &&
+    body.pillars.liveness.components.tvl_ratio.status === "observed_zero" &&
+    unk.pillars.liveness.components.tvl_ratio.status === "unavailable");
+  check("TVL-zero history gives no stability points (zero base)",
+    body.pillars.liveness.components.tvl_stability.status === "insufficient" &&
+    body.pillars.liveness.components.tvl_stability.reason === "tvl_history_zero_base", body.pillars.liveness);
+  check("TVL-zero: audits 0 observed_zero; thin evidence → score withheld",
+    body.inputs.audit_count.status === "observed_zero" && body.score === null && body.status === "insufficient", body);
+}
+
+{
+  const { body } = await get("one-point");
+  check("one-point history: stability insufficient (tvl_history_too_short)",
+    body.pillars.liveness.components.tvl_stability.status === "insufficient" &&
+    body.pillars.liveness.components.tvl_stability.reason === "tvl_history_too_short");
+  check("one-point, no contract: coverage below minimum → withheld",
+    body.score === null && body.coverage < MIN_COVERAGE, body);
+}
+
+{
+  const { body } = await get("no-contract");
+  check("no primary contract: age and security unavailable with reason no_primary_contract",
+    body.pillars.trust.components.age.reason === "no_primary_contract" &&
+    body.pillars.security.status === "unavailable" && body.pillars.security.real === false, body.pillars);
+  check("no primary contract: coverage 0.5 → partial score, labelled",
+    body.coverage === 0.5 && typeof body.score === "number" && body.status === "partial" && body.reason === "inputs_missing", body);
+  check("no primary contract: score is points actually earned (0.4·50 + 0.3·100 = 50)", body.score === 50, body.score);
+}
+
+{
+  etherscanDown = true;
+  const { body } = await get("etherscan-down");
+  etherscanDown = false;
+  check("Etherscan down: security unavailable (source_unavailable), not a 0 that reads as risk",
+    body.pillars.security.value === null && body.pillars.security.components.source_verified.reason === "source_unavailable", body.pillars.security);
+}
+
+{
+  const { status, body } = await get("healthy");
+  check("healthy: observed, coverage 1, numeric score and band",
+    status === 200 && body.status === "observed" && body.coverage === 1 && body.score === 100 && body.band === "green" && !("reason" in body), body);
+  check("healthy: legacy breakdown keys kept",
+    body.pillars.trust.age_component === 50 && body.pillars.liveness.stability_component === 50 &&
+    body.pillars.security.verified === 60 && body.pillars.security.real === true, body.pillars);
+  check("healthy: model and status_version present", body.model === "protocol-2" && body.status_version === "1");
+  check("healthy: vocabulary clean", vocabOk(body), findVocabularyViolations(body));
+}
+
+// --- 4. cache: key version, TTLs, replay ------------------------------------------------------
+{
+  const puts = env.DEFI_CACHE.puts;
+  check("cache key is score:v2: (v1 payloads are never replayed)",
+    puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:")), puts.map((p) => p.k));
+  const scoreTtl = puts.find((p) => p.k === "score:v2:healthy").ttl;
+  const abstainTtl = puts.find((p) => p.k === "score:v2:name-only").ttl;
+  check("a score is cached 6h; an abstention only briefly", scoreTtl === 21600 && abstainTtl === 300, { scoreTtl, abstainTtl });
+
+  env.DEFI_CACHE.m.set("score:v1:name-only", { v: JSON.stringify({ success: true, score: 15, band: "red" }), exp: null });
+  clock += 301 * 1000; // abstention expired
+  const n = fetchLog.length;
+  const { body } = await get("name-only");
+  check("an expired abstention is re-fetched, and a stale v1 entry is ignored",
+    fetchLog.length > n && body.cached === false && body.score === null, body);
+  const again = await get("name-only");
+  check("within its budget the abstention replays, still labelled",
+    again.body.cached === true && again.body.status === "insufficient" && again.body.score === null, again.body);
+}
+{
+  await get("flaky");
+  flakyDown = true;
+  const hit = await get("flaky");
+  check("healthy then failing: cached score replays with status (cached:true)",
+    hit.status === 200 && hit.body.cached === true && hit.body.status === "observed" && typeof hit.body.score === "number", hit.body);
+  clock += 21601 * 1000;
+  const miss = await get("flaky");
+  check("after 6h the score expires; the failure is 502 unavailable, not a replay",
+    miss.status === 502 && miss.body.status === "unavailable" && miss.body.score === null, miss.body);
+  flakyDown = false;
+}
+check("request errors unchanged: invalid slug 400", (await get("bad_slug")).status === 400);
+check("request errors unchanged: unknown protocol 404", (await get("not-a-fixture")).status === 404);
+
+// --- 5. risk badge renders an abstention as "Not scored" -----------------------------------------
+{
+  const src = fs.readFileSync(new URL("../assets/js/risk-badge.js", import.meta.url), "utf8");
+  async function badgeFor(payload) {
+    const el = { attrs: { "data-protocol": "x" }, className: "", innerHTML: "", title: "",
+      getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, hasAttribute() { return true; } };
+    const document = {
+      readyState: "complete", head: { appendChild() {} }, body: {},
+      createElement() { return {}; }, getElementById() { return null; }, querySelectorAll() { return [el]; },
+    };
+    const sandbox = { document, window: {}, fetch: async () => ({ json: async () => payload }) };
+    sandbox.window = sandbox;
+    vm.runInNewContext(src, sandbox);
+    await new Promise((r) => setTimeout(r, 10));
+    return el;
+  }
+  const { body: thin } = await get("name-only");
+  const el = await badgeFor(thin);
+  check("badge: withheld score → 'Not scored', no number, no band colour",
+    /Not scored/.test(el.innerHTML) && !/__score/.test(el.innerHTML) && el.className.endsWith("--unscored"), el);
+  const { body: partial } = await get("no-contract");
+  const el2 = await badgeFor(partial);
+  check("badge: partial score shows n/a for an unobserved pillar and says partial",
+    /Security n\/a/.test(el2.title) && /partial data/.test(el2.title), el2.title);
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

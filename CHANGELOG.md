@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — Data-status contract; protocol score abstains (#119)
+
+- New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):
+  `observed`, `observed_zero`, `stale`, `partial`, `unavailable`,
+  `insufficient`, `unpriced`, `demo`, `conflicting`. Contract in
+  `docs/data-status.md`.
+- **Contract change — `GET /api/score/{slug}`:** `score` and `band` are now
+  nullable. Every pillar and component reports a `status`; an unobserved
+  component earns no points (an unknown 7-day TVL change used to earn the full
+  50 stability points, so a name-only DeFiLlama body scored 15/100 "red").
+  Below 50% `coverage` the score is withheld (`status: insufficient`). New
+  fields: `status`, `reason`, `status_version`, `coverage`, `min_coverage`,
+  `model` (`protocol-2`), `inputs`, `pillars.*.status`, `pillars.*.components`.
+  Legacy breakdown fields are kept and are `null` when unobserved.
+- A JSON `null`, array or string body from DeFiLlama now answers 502
+  `unavailable` like other unreadable upstream answers (a `null` body used to
+  be an HTTP 500). Nothing unreadable is cached.
+- Cache key bumped `score:v1:` → `score:v2:` so cached v1 payloads (no status)
+  are never replayed. Withheld scores are cached for 5 minutes
+  (`SCORE_ABSTAIN_TTL_SECONDS`), scores for 6 hours as before.
+- The risk badge renders a withheld score as "Not scored" instead of a band.
+
 ## Unreleased — Wallet backend fixes
 
 Bug-fix pass over the wallet path: SIWE sign-in, sessions, multi-wallet

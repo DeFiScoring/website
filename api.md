@@ -97,12 +97,41 @@ S = 0.4 × Trust + 0.3 × Liveness + 0.3 × Security
 * **Liveness** — TVL relative to market cap (half) and 7-day TVL stability
   (half; a 20% drop or worse scores 0).
 * **Security** — source verified on Etherscan (60) and not an upgradeable
-  proxy (40). `security.real` is `false`, and the pillar scores 0, when no
-  primary contract could be resolved or Etherscan did not answer.
+  proxy (40). `security.real` is `false`, and the pillar's `value` is `null`
+  (it earns no points), when no primary contract could be resolved or
+  Etherscan did not answer.
+
+**Data status and abstention.** Every pillar and component carries a
+`status` from the data-status contract (`docs/data-status.md` in the repository,
+`status_version` `"1"`). A component that was not observed earns no points —
+an unknown 7-day TVL change is `unavailable`, not 50. `coverage` is the share
+of the composite weight backed by observed components. Below `min_coverage`
+(0.5) the score is withheld: `score` and `band` are `null`, `status` is
+`insufficient` and `reason` is `coverage_below_minimum`. Otherwise `status` is
+`observed` (coverage 1) or `partial` with a `reason`. `inputs` lists each raw
+input as `{ status, value, as_of, source, reason? }`; an observed TVL of zero
+is `observed_zero`, distinct from an unknown TVL (`unavailable`, `value: null`).
+Branch on `score === null`, never on `band`.
+
+A withheld score looks like this (abridged):
+
+```json
+{
+  "success": true,
+  "score": null, "band": null,
+  "status": "insufficient", "reason": "coverage_below_minimum",
+  "status_version": "1", "coverage": 0, "min_coverage": 0.5,
+  "pillars": { "liveness": { "value": null, "status": "unavailable",
+    "components": { "tvl_stability": { "status": "unavailable", "points": null,
+      "max": 50, "weight": 0.15, "reason": "tvl_history_missing" } } } }
+}
+```
 
 `band` is `green` (80+), `yellow` (50–79) or `red` (below 50).
 
-**Caching and rate limits.** A computed score is cached for **6 hours**.
+**Caching and rate limits.** A computed score is cached for **6 hours**; a
+withheld score (`score: null`) for **5 minutes**, and a replay keeps its
+`status` and `reason`.
 Within that window every request returns the cached payload with
 `cached: true`, and `timestamp` stays the time the score was *computed*, not
 the time it was served. This route applies no per-request rate limit; polling
@@ -177,9 +206,13 @@ GET /api/score/aave_v3
 { "success": false, "error": "Invalid protocol slug" }
 ```
 
-If DeFiLlama itself is unreachable or errors, the route answers `502` with
-`"error": "DeFiLlama fetch failed: …"`. Nothing is cached in that case, so a
-retry fetches afresh.
+If DeFiLlama itself is unreachable or errors, or answers with something that
+is not a protocol object (non-JSON, `null`, an array or a string), the route
+answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
+`"status": "unavailable"` and a `reason` (`upstream_unreachable`,
+`upstream_http_<code>`, `upstream_non_json`, `upstream_null_body`,
+`upstream_malformed_body`). Nothing is cached in that case, so a retry fetches
+afresh.
 
 ### B. Wallet credit score
 
