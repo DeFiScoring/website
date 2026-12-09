@@ -34,6 +34,7 @@ const SUITES = [
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
+  ["price-identity", "a ticker never prices a contract: same-symbol tokens stay unpriced and are counted (#155)"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],

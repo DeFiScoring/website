@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Token prices come from the token's own contract (#155)
+
+- Some long-tail tokens now show as **unpriced** instead of an approximate
+  price. When a token's contract was missing from the price providers'
+  per-chain indexes, the portfolio used to look the token up by its ticker and
+  take the first match, so an unrelated or worthless token calling itself, say,
+  `ABC` (or one whose symbol was unknown) was valued at another asset's price
+  and inflated the portfolio total. That ticker lookup is removed. Every price
+  now comes from a source keyed by the token's contract (CoinGecko by contract,
+  then DefiLlama by chain and contract).
+- `GET /api/portfolio` marks each holding `priceStatus: "priced" | "unpriced"`
+  with an `unpricedReason`, adds `unpricedCount` per chain and for the whole
+  response, and a `pricingStatus` of `complete` or `partial`. Unpriced holdings
+  add nothing to `portfolioFiat`. Legacy `positions[]` rows gain `price_status`.
+
 ## Unreleased — Wallet backend fixes
 
 Bug-fix pass over the wallet path: SIWE sign-in, sessions, multi-wallet
