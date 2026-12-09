@@ -94,3 +94,43 @@ BEGIN SELECT RAISE(ABORT, 'model_transitions: append-only'); END;
 CREATE TRIGGER IF NOT EXISTS model_transitions_no_delete
 BEFORE DELETE ON model_transitions
 BEGIN SELECT RAISE(ABORT, 'model_transitions: append-only'); END;
+
+-- ── Class readiness gate (#186) ─────────────────────────────────────────────
+-- Five artifacts per gated version, each with a reviewer sign-off. Rows are
+-- append-only; a later row for the same (version, artifact) supersedes an
+-- earlier one. Class gate state changes (passed, suspended, …) are events.
+
+CREATE TABLE IF NOT EXISTS model_gate_artifacts (
+  artifact_row_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  version_id     TEXT NOT NULL REFERENCES model_versions(version_id),
+  artifact       TEXT NOT NULL CHECK (artifact IN ('model_card','exclusions','source_hierarchy','fixtures','confidence_rules')),
+  content_json   TEXT NOT NULL,
+  content_hash   TEXT NOT NULL CHECK (length(content_hash) = 64),
+  author_role    TEXT NOT NULL,
+  reviewer_role  TEXT,
+  signed_off_at  TEXT,
+  recorded_at    TEXT NOT NULL,
+  CHECK ((reviewer_role IS NULL) = (signed_off_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS model_gate_artifacts_by_version ON model_gate_artifacts (version_id, artifact, artifact_row_id);
+
+CREATE TABLE IF NOT EXISTS class_gate_events (
+  event_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  class_label  TEXT NOT NULL,
+  state        TEXT NOT NULL CHECK (state IN ('not_started','in_research','artifacts_incomplete','in_review','passed','suspended')),
+  version_id   TEXT REFERENCES model_versions(version_id),
+  actor_role   TEXT NOT NULL,
+  reason       TEXT NOT NULL CHECK (length(reason) > 0),
+  at           TEXT NOT NULL,
+  CHECK (state NOT IN ('passed','suspended') OR version_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS class_gate_events_by_class ON class_gate_events (class_label, event_id);
+
+CREATE TRIGGER IF NOT EXISTS model_gate_artifacts_no_update BEFORE UPDATE ON model_gate_artifacts
+BEGIN SELECT RAISE(ABORT, 'model_gate_artifacts: append-only'); END;
+CREATE TRIGGER IF NOT EXISTS model_gate_artifacts_no_delete BEFORE DELETE ON model_gate_artifacts
+BEGIN SELECT RAISE(ABORT, 'model_gate_artifacts: append-only'); END;
+CREATE TRIGGER IF NOT EXISTS class_gate_events_no_update BEFORE UPDATE ON class_gate_events
+BEGIN SELECT RAISE(ABORT, 'class_gate_events: append-only'); END;
+CREATE TRIGGER IF NOT EXISTS class_gate_events_no_delete BEFORE DELETE ON class_gate_events
+BEGIN SELECT RAISE(ABORT, 'class_gate_events: append-only'); END;
