@@ -12,6 +12,7 @@ import {
   requireSession, readCookie, verifySessionToken, toChecksumAddress,
   isCrossSiteRequest,
 } from "../lib/auth.js";
+import { RECENT_FACTOR_MS } from "../lib/identity-session.js";
 import { getSubscription } from "../lib/tiers.js";
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -36,17 +37,28 @@ function allowedDomains(env) {
 export async function handleAuthNonce(request, env) {
   if (!env.HEALTH_DB) return json({ success: false, error: "db_unavailable" }, 503);
   try {
-    const { nonce, expiresAt } = await mintNonce(env);
+    const url = new URL(request.url);
+    const intent = url.searchParams.get("intent");
+    if (intent != null && intent !== "link") return json({ success: false, error: "invalid_intent" }, 400);
+    let linkSessionId = null;
+    if (intent === "link") {
+      const auth = await requireSession(request, env);
+      if (auth instanceof Response) return auth;
+      if (auth.session.created_at < Date.now() - RECENT_FACTOR_MS) {
+        return json({ success: false, error: "recent_signin_required" }, 403);
+      }
+      linkSessionId = auth.session.id;
+    }
+    const { nonce, expiresAt } = await mintNonce(env, linkSessionId);
     // Optional ?address= lets the client receive the EIP-55 checksum form
     // for the SIWE message line. Strict wallets (Coinbase Wallet) reject
     // lowercase addresses, even though eth_requestAccounts returns them
     // lowercase — so we always do this server-side rather than bundling
     // keccak on the frontend.
-    const url = new URL(request.url);
     const rawAddr = url.searchParams.get("address");
     let addressChecksum = null;
     if (rawAddr) addressChecksum = toChecksumAddress(rawAddr);
-    return json({ success: true, nonce, expires_at: expiresAt, address_checksum: addressChecksum });
+    return json({ success: true, nonce, expires_at: expiresAt, address_checksum: addressChecksum }, 200, { "cache-control": "no-store" });
   } catch (e) {
     return json({ success: false, error: "nonce_mint_failed", detail: e.message }, 500);
   }
@@ -67,12 +79,14 @@ export async function handleAuthVerify(request, env) {
   });
   if (!result.ok) return json({ success: false, error: result.error }, 401);
 
-  const user = await findOrCreateUser(env, result.address);
-  const session = await createSession(env, {
-    userId: user.id,
-    walletAddress: result.address,
-    request,
-  });
+  let user, session;
+  try {
+    user = await findOrCreateUser(env, result.address);
+    session = await createSession(env, { userId: user.id, walletAddress: result.address, request });
+  } catch (error) {
+    if (error.message === "account_unavailable") return json({ success: false, error: error.message }, 403);
+    throw error;
+  }
   const token = signSessionToken(session.id, env.SESSION_HMAC_KEY);
   const cookie = buildSessionCookie(token, { crossSite: isCrossSiteRequest(request) });
 
