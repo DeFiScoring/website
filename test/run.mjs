@@ -35,6 +35,7 @@ const SUITES = [
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],
   ["api-keys", "API key issuance, bearer auth, per-tier metering, revocation, isolation"],
   ["sanctions", "OFAC screening: seed floor, KV overlay, feed validation, platform health"],
+  ["admin-session", "admin console: is_admin wire type, page gate and /api/admin/* per session state"],
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
