@@ -1,4 +1,4 @@
-/* Risk overrides (#184, overrides slice). Schema: migrations/0026_risk_overrides.sql.
+/* Risk overrides (#184, overrides slice). Schema: migrations/0030_risk_overrides.sql.
  *
  * An override can only withhold a rating or hold a dimension's severity at or
  * above a stated level. It never raises favourability, is never silent (every
