@@ -379,6 +379,8 @@ This version documents what the code computes. Where version 1.0 described signa
 | `sources_in_conflict` | Sources disagree beyond tolerance and the conflict is unresolved. |
 | `input_stale` | A required input is older than its maximum age. |
 
+**How ratings are published.** The wallet score and the Protocol Safety Score are computed at request time: each response is calculated when it is asked for, and the wallet's stored history keeps what was returned. Asset risk ratings will work differently. They are published as a **published snapshot**: one immutable set of ratings for a defined group of assets as of a stated time, under a named model version. Every rating carries the snapshot it belongs to, its as-of time and its model version, and can be traced back to the observations behind it. A snapshot is never edited. A correction is published as a revision, and the original stays readable, marked as superseded. If a run fails its checks, the previous complete snapshot stays current and is shown with its age.
+
 "Onboarding" here means admitting a subject to the rated universe. It is not advice on whether anyone should hold, list or accept an asset.
 
 </div>

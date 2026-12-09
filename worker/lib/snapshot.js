@@ -1,0 +1,290 @@
+/* Immutable published risk snapshots and the reconstruct path (#179).
+ *
+ * Library over migrations/0021_risk_snapshots.sql.
+ *
+ * runPublicationJob(): for each cohort subject, resolve the class's model
+ * version (#176), check class readiness (#186), read stored features as of the
+ * run (#175), evaluate dimensions with the version's evaluator, apply bands and
+ * abstention (#178), record the evaluation, then hand the items to
+ * publishCohort().
+ *
+ * publishCohort(): validates completeness and consistency against the stored
+ * evaluations. Only a valid cohort is written: the snapshot row, its items and
+ * the pointer event that makes it current go in one batch. An invalid run is
+ * recorded as `failed` and the previous snapshot stays current, reported with
+ * its age. Ids are content hashes, so rerunning the same inputs yields the
+ * same snapshot and no new rows.
+ *
+ * reconstruct(): re-reads the lineage chain of a published item, recomputes
+ * its dimension values with the same evaluator and parameters, re-applies
+ * decide(), and compares with what was published.
+ */
+
+import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON } from './model-registry.js';
+import { classReadiness } from './class-gate.js';
+import { decide, REASON_CODES, ABSENT_LABEL } from './asset-bands.js';
+import { recordEvaluation, lineageChain } from './lineage.js';
+
+export class SnapshotError extends Error {
+  constructor(code, message) { super(message || code); this.code = code; }
+}
+
+const subjKey = (s) => `${s.subject_type}|${s.subject_id}`;
+export const itemPath = (snapshot_id, s) => `/api/v1/snapshots/${snapshot_id}/items/${encodeURIComponent(s.subject_type)}/${encodeURIComponent(s.subject_id)}`;
+
+/** Latest non-superseded features for a subject computed at or before as_of. */
+export async function featuresAsOf(db, { subject_type, subject_id }, as_of) {
+  const { results } = await db.prepare(
+    `SELECT * FROM features f
+     WHERE subject_type = ? AND subject_id = ? AND computed_at <= ?
+       AND NOT EXISTS (SELECT 1 FROM features n WHERE n.supersedes_id = f.feature_id AND n.computed_at <= ?)
+       AND NOT EXISTS (SELECT 1 FROM features l WHERE l.subject_type = f.subject_type AND l.subject_id = f.subject_id
+                         AND l.feature_key = f.feature_key AND l.computed_at <= ? AND l.computed_at > f.computed_at)
+     ORDER BY feature_key`,
+  ).bind(subject_type, subject_id, as_of, as_of, as_of).all();
+  return results;
+}
+
+function coverageSummary(items) {
+  const c = { subjects: items.length, rated: 0, partially_assessed: 0, withheld: 0, pending_review: 0, not_applicable: 0, reasons: {} };
+  for (const it of items) {
+    c[it.state]++;
+    const primary = it.item.reasons?.[0];
+    if (primary) c.reasons[primary] = (c.reasons[primary] || 0) + 1;
+  }
+  return c;
+}
+
+/**
+ * Evaluate one cohort and publish it. `evaluators[family_id](params, features)`
+ * returns [{ key, state, severity?, top_features? }]; `contextFor(subject)`
+ * returns { class, coverage, sources, history_days, excluded_by?, tombstoned?, override? }.
+ */
+export async function runPublicationJob(db, { cohort_id, family_id, class_label, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null }) {
+  const readiness = await classReadiness(db, class_label);
+  const items = [];
+  for (const s of subjects) {
+    const ctx = await contextFor(s);
+    const lookup = await resolveForEvaluation(db, readiness.version_id
+      ? { version_id: readiness.version_id, class_label: ctx.class, subject_type: s.subject_type }
+      : { family_id, class_label: ctx.class, subject_type: s.subject_type });
+    // No usable version: the item is withheld against the newest registered version of the family.
+    if (lookup.status !== 'found') {
+      const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(family_id).first();
+      if (!latest) throw new SnapshotError('family_has_no_versions', family_id);
+      const reason = LOOKUP_TO_REASON[lookup.status] || 'class_model_not_ready';
+      items.push({ ...s, version_id: latest.version_id, evaluation_id: null,
+        decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
+      continue;
+    }
+    const params = lookup.params;
+    const features = await featuresAsOf(db, s, as_of);
+    const dims = evaluators[family_id](params, features);
+    const model = { subject_types: [s.subject_type], classes: [class_label], gate_passed: readiness.ready, state: readiness.ready ? 'active' : lookup.state };
+    const decision_inputs = {
+      now: as_of, subject: { type: s.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
+      model, override: ctx.override || null, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
+      dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
+    };
+    const decision = decide(decision_inputs, params);
+    const status = decision.state === 'rated' ? 'complete' : 'abstained';
+    const ev = await recordEvaluation(db, {
+      subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
+      status, abstention_reason: status === 'abstained' ? (decision.reasons[0] || 'pending_review') : null,
+      resolved_weights: params.aggregation?.weights || { method: params.aggregation?.method || 'worst_of' },
+      confidence_level: ctx.confidence_level || null,
+      coverage: { value: ctx.coverage, sources: ctx.sources },
+      feature_ids: features.map((f) => f.feature_id),
+      dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.state === 'assessed' ? d.severity : null,
+        direction: 'higher_is_more_risk', horizon: params.horizon, top_features: d.top_features || [] })),
+      overall: decision.overall,
+    });
+    items.push({ ...s, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs });
+  }
+  if (revision_of) return publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items });
+  return publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
+}
+
+function buildItem(it) {
+  return {
+    state: it.decision.state,
+    reasons: it.decision.reasons,
+    overall: it.decision.overall,
+    dimensions: it.decision.dimensions,
+    label: it.decision.label,
+    decision_inputs: it.decision_inputs,
+  };
+}
+
+/** Validate prepared items; returns a list of problems (empty = publishable). */
+export async function validateCohort(db, { subjects, items, as_of }) {
+  const problems = [];
+  const want = new Set(subjects.map(subjKey));
+  const seen = new Set();
+  for (const it of items) {
+    const k = subjKey(it);
+    if (!want.has(k)) problems.push(`item_not_in_cohort:${k}`);
+    if (seen.has(k)) problems.push(`duplicate_item:${k}`);
+    seen.add(k);
+    const d = it.decision;
+    if (!d || !['rated', 'partially_assessed', 'withheld', 'pending_review', 'not_applicable'].includes(d.state)) { problems.push(`bad_state:${k}`); continue; }
+    if (d.state === 'rated' && (!d.overall || d.overall.direction !== 'higher_is_more_risk' || !d.overall.horizon)) problems.push(`rated_without_direction_or_horizon:${k}`);
+    if (['withheld', 'partially_assessed'].includes(d.state) && !REASON_CODES.includes(d.reasons?.[0])) problems.push(`withheld_without_reason:${k}`);
+    if (['rated', 'partially_assessed'].includes(d.state) && !it.evaluation_id) problems.push(`rating_without_evaluation:${k}`);
+    if (!it.version_id) problems.push(`no_model_version:${k}`);
+    if (it.evaluation_id) {
+      const ev = await db.prepare('SELECT * FROM model_evaluations WHERE evaluation_id = ?').bind(it.evaluation_id).first();
+      if (!ev) { problems.push(`evaluation_missing:${k}`); continue; }
+      if (ev.subject_type !== it.subject_type || ev.subject_id !== it.subject_id || ev.version_id !== it.version_id || ev.as_of !== as_of) problems.push(`evaluation_mismatch:${k}`);
+      const out = JSON.parse(ev.output_json);
+      const stored = Object.fromEntries(out.dimensions.map((x) => [x.key, x.severity]));
+      for (const dim of d.dimensions || []) {
+        if (dim.state === 'assessed' && stored[dim.key] !== dim.severity) problems.push(`dimension_disagrees_with_evaluation:${k}:${dim.key}`);
+      }
+    }
+  }
+  for (const k of want) if (!seen.has(k)) problems.push(`subject_missing:${k}`);
+  return problems;
+}
+
+export async function currentPointer(db, cohort_id) {
+  return db.prepare('SELECT * FROM risk_snapshot_pointer_events WHERE cohort_id = ? ORDER BY event_id DESC LIMIT 1').bind(cohort_id).first();
+}
+
+/** Validate and publish. Returns { state: 'published'|'failed', snapshot_id, created, problems? }. */
+export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null }) {
+  const problems = await validateCohort(db, { subjects, items, as_of });
+  const versions = [...new Set(items.map((i) => i.version_id).filter(Boolean))].sort();
+  if (problems.length) {
+    const failId = hashOf({ cohort_id, as_of, published_at, failed: problems });
+    await db.prepare(
+      `INSERT OR IGNORE INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id,
+         revision_of, revision_reason, coverage_json, failure_json) VALUES (?,?,?,?, 'failed', ?, ?, NULL, NULL, NULL, ?, ?)`,
+    ).bind(failId, cohort_id, as_of, published_at, canonicalJson(versions), hashOf(problems), canonicalJson({ subjects: subjects.length }), canonicalJson(problems)).run();
+    return { state: 'failed', snapshot_id: failId, created: true, problems };
+  }
+  const ordered = items.slice().sort((a, b) => (subjKey(a) < subjKey(b) ? -1 : 1)).map((it) => {
+    const item = buildItem(it);
+    return { ...it, item, state: it.decision.state, item_hash: hashOf({ s: subjKey(it), version_id: it.version_id, evaluation_id: it.evaluation_id, item }) };
+  });
+  const content_hash = hashOf(ordered.map((o) => o.item_hash));
+  const snapshot_id = hashOf({ cohort_id, as_of, content_hash, revision_of });
+  const existing = await db.prepare('SELECT * FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
+  const cur = await currentPointer(db, cohort_id);
+  if (existing) {
+    if (!cur || cur.snapshot_id !== snapshot_id) {
+      await db.prepare('INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)').bind(cohort_id, snapshot_id, published_at).run();
+    }
+    return { state: 'published', snapshot_id, created: false, content_hash };
+  }
+  const coverage = coverageSummary(ordered);
+  await db.batch([
+    db.prepare(
+      `INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id,
+         revision_of, revision_reason, coverage_json, failure_json) VALUES (?,?,?,?, 'published', ?,?,?,?,?,?, NULL)`,
+    ).bind(snapshot_id, cohort_id, as_of, published_at, canonicalJson(versions), content_hash, cur ? cur.snapshot_id : null,
+      revision_of, revision_reason, canonicalJson(coverage)),
+    ...ordered.map((o) => db.prepare(
+      `INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(snapshot_id, o.subject_type, o.subject_id, o.evaluation_id, o.version_id, as_of, o.state, canonicalJson(o.item),
+      canonicalJson([
+        { rel: 'reconstruct', href: itemPath(snapshot_id, o) + '/reconstruct' },
+        ...(o.evaluation_id ? [{ rel: 'evaluation', id: o.evaluation_id }] : []),
+        { rel: 'model', href: `/api/v1/models/${o.version_id}` },
+      ]), o.item_hash)),
+    db.prepare('INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)').bind(cohort_id, snapshot_id, published_at),
+  ]);
+  return { state: 'published', snapshot_id, created: true, content_hash, coverage };
+}
+
+/** Publish a correction of an earlier snapshot. The original stays readable, marked superseded. */
+export async function publishRevision(db, { revision_of, revision_reason, ...rest }) {
+  if (!revision_reason) throw new SnapshotError('revision_reason_required');
+  const orig = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(revision_of).first();
+  if (!orig) throw new SnapshotError('unknown_snapshot', revision_of);
+  return publishCohort(db, { ...rest, cohort_id: orig.cohort_id, revision_of, revision_reason });
+}
+
+// ── readers ─────────────────────────────────────────────────────────────────
+
+function publicSnapshot(row, superseded_by) {
+  return {
+    snapshot_id: row.snapshot_id, cohort_id: row.cohort_id, as_of: row.as_of, published_at: row.published_at,
+    model_versions: JSON.parse(row.model_versions_json), content_hash: row.content_hash, predecessor_id: row.predecessor_id,
+    revision_of: row.revision_of, revision_reason: row.revision_reason, coverage: JSON.parse(row.coverage_json),
+    superseded: superseded_by.length > 0, superseded_by,
+  };
+}
+
+async function supersededBy(db, snapshot_id) {
+  const { results } = await db.prepare('SELECT snapshot_id FROM risk_snapshots WHERE revision_of = ? ORDER BY published_at').bind(snapshot_id).all();
+  return results.map((r) => r.snapshot_id);
+}
+
+/**
+ * Current snapshot for a cohort. `current_but_aged` when a later run failed
+ * or the snapshot is older than max_age_seconds; age is always reported.
+ */
+export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infinity) {
+  const ptr = await currentPointer(db, cohort_id);
+  if (!ptr) return { status: 'no_snapshot_yet', cohort_id };
+  const row = await db.prepare('SELECT * FROM risk_snapshots WHERE snapshot_id = ?').bind(ptr.snapshot_id).first();
+  const failed = await db.prepare("SELECT published_at, failure_json FROM risk_snapshots WHERE cohort_id = ? AND state = 'failed' AND published_at > ? ORDER BY published_at DESC LIMIT 1")
+    .bind(cohort_id, row.published_at).first();
+  const age_seconds = Math.max(0, Math.round((Date.parse(now) - Date.parse(row.published_at)) / 1000));
+  const aged = !!failed || age_seconds > max_age_seconds;
+  return {
+    status: aged ? 'current_but_aged' : 'current', age_seconds,
+    last_failed_run: failed ? { at: failed.published_at, problems: JSON.parse(failed.failure_json) } : null,
+    snapshot: publicSnapshot(row, await supersededBy(db, row.snapshot_id)),
+  };
+}
+
+export async function getSnapshot(db, snapshot_id) {
+  const row = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(snapshot_id).first();
+  if (!row) return { status: 'unknown_id' };
+  const { results } = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_type, subject_id').bind(snapshot_id).all();
+  return { status: 'ok', snapshot: publicSnapshot(row, await supersededBy(db, snapshot_id)), items: results.map((r) => publicItem(row, r)) };
+}
+
+function publicItem(snap, r) {
+  const item = JSON.parse(r.item_json);
+  return {
+    snapshot_id: r.snapshot_id, as_of: r.as_of, published_at: snap.published_at, model_version: r.version_id,
+    subject: { type: r.subject_type, id: r.subject_id }, state: r.state,
+    overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
+    evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
+  };
+}
+
+export async function getItem(db, snapshot_id, subject_type, subject_id) {
+  const snap = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(snapshot_id).first();
+  if (!snap) return { status: 'unknown_id' };
+  const r = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
+  if (!r) return { status: 'subject_not_in_cohort' };
+  const sb = await supersededBy(db, snapshot_id);
+  return { status: ['withheld', 'partially_assessed', 'pending_review'].includes(r.state) ? 'item_withheld' : 'ok', superseded: sb.length > 0, superseded_by: sb, item: publicItem(snap, r) };
+}
+
+/** Recompute a published item from its stored inputs and compare. */
+export async function reconstruct(db, snapshot_id, subject_type, subject_id, evaluators) {
+  const got = await getItem(db, snapshot_id, subject_type, subject_id);
+  if (got.status === 'unknown_id' || got.status === 'subject_not_in_cohort') return { status: got.status };
+  const row = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
+  const stored = JSON.parse(row.item_json);
+  if (!row.evaluation_id) {
+    return { status: 'ok', equal: true, reason: 'withheld_before_evaluation', published: got.item, chain: null };
+  }
+  const chain = await lineageChain(db, row.evaluation_id);
+  const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
+  const params = JSON.parse(v.params_json);
+  if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
+  const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status }));
+  const dims = evaluators[v.family_id](params, features);
+  const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || stored.decision_inputs.now })) };
+  const recomputed = decide(inputs, params);
+  const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
+  const rec = { state: recomputed.state, overall: recomputed.overall, dimensions: recomputed.dimensions, reasons: recomputed.reasons };
+  return { status: 'ok', equal: canonicalJson(pub) === canonicalJson(rec), published: pub, recomputed: rec, chain };
+}
