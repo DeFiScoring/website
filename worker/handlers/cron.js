@@ -25,6 +25,7 @@ import { send as sendEmail, isConfigured as emailConfigured } from "../lib/email
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../lib/telegram.js";
 import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
+import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 
 const RULE_BATCH = 100;          // process up to 100 rules per scan
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
@@ -62,88 +63,132 @@ function makeBudget(env) {
 /**
  * Entry point for the 5-minute alerts cron.
  */
-export async function scanAlertRules(env, ctx) {
+// Where the previous tick stopped, so a backlog larger than the per-run cap
+// is worked through in rotation instead of re-scanning the same first 1000
+// rules forever (#148). D1 is authoritative (job_checkpoints, migration
+// 0016); without it every tick starts from the beginning, as before.
+const CURSOR_JOB = "alert-scan";
+const CURSOR_PARTITION = "rules";
+
+export async function scanAlertRules(env, ctx, opts = {}) {
   if (!env.HEALTH_DB) return { ok: false, error: "db_unavailable" };
+  const maxRules = opts.maxRules ?? MAX_RULES_PER_RUN;
 
   let processed = 0;
   let fired = 0;
-  let cursor = 0;
+  let capped = false;
+
+  const checkpoint = await readCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION).catch(() => ({ available: false }));
+  const start = checkpoint.available && checkpoint.state === "present" ? checkpoint.cursor : "";
+  // Two passes: rules after the stored cursor, then (wrapping) rules up to it.
+  const passes = start ? [{ after: start, upTo: null }, { after: "", upTo: start }] : [{ after: "", upTo: null }];
+  let lastId = start;
 
   // Shared across every wallet in this tick: one fetch budget, one price map
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
 
-  while (processed < MAX_RULES_PER_RUN) {
-    const { results } = await env.HEALTH_DB.prepare(
-      `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
-              cooldown_secs, last_fired_at, last_value
-       FROM alert_rules WHERE is_active = 1 AND id > ?
-       ORDER BY id ASC LIMIT ?`
-    ).bind(String(cursor), RULE_BATCH).all();
+  for (const pass of passes) {
+    let cursor = pass.after;
+    while (true) {
+      const { results } = await env.HEALTH_DB.prepare(
+        `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
+                cooldown_secs, last_fired_at, last_value
+         FROM alert_rules WHERE is_active = 1 AND id > ? AND (? IS NULL OR id <= ?)
+         ORDER BY id ASC LIMIT ?`
+      ).bind(String(cursor), pass.upTo, pass.upTo, RULE_BATCH).all();
 
-    const rows = results || [];
-    if (!rows.length) break;
-    cursor = rows[rows.length - 1].id;
+      const rows = results || [];
+      if (!rows.length) break;
+      // Cap reached with rules still waiting: stop before this batch.
+      if (processed >= maxRules) { capped = true; break; }
+      cursor = rows[rows.length - 1].id;
+      lastId = cursor;
 
-    await prefetchPrices(env, rows, shared);
+      await prefetchPrices(env, rows, shared);
 
-    // Group by wallet to amortize state-fetch cost
-    const byWallet = new Map();
-    for (const r of rows) {
-      const list = byWallet.get(r.wallet_address) || [];
-      list.push(r);
-      byWallet.set(r.wallet_address, list);
-    }
-
-    for (const [wallet, walletRules] of byWallet) {
-      const kinds = new Set(walletRules.map((r) => r.kind));
-      let state;
-      try {
-        state = await fetchWalletState(env, wallet, kinds, shared);
-      } catch (e) {
-        // can't fetch state — skip this wallet's rules this tick
-        console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
-        continue;
+      // Group by wallet to amortize state-fetch cost
+      const byWallet = new Map();
+      for (const r of rows) {
+        const list = byWallet.get(r.wallet_address) || [];
+        list.push(r);
+        byWallet.set(r.wallet_address, list);
       }
-      for (const row of walletRules) {
-        processed++;
+
+      for (const [wallet, walletRules] of byWallet) {
+        const kinds = new Set(walletRules.map((r) => r.kind));
+        let state;
         try {
-          const rule = {
-            ...row,
-            params:    safeJson(row.params_json) || {},
-            channels:  safeJson(row.channels_json) || [],
-            last_value: row.last_value,
-          };
-          const evalRes = evaluateRule(rule, state);
-          // Always update last_value so next tick has reference
-          await env.HEALTH_DB.prepare(
-            "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ?"
-          ).bind(JSON.stringify(evalRes.snapshot || null), Date.now(), row.id).run().catch(() => {});
-
-          if (!evalRes.fire) continue;
-
-          // Cooldown
-          const now = Date.now();
-          if (row.last_fired_at && now - row.last_fired_at < (row.cooldown_secs || 3600) * 1000) {
-            continue;
-          }
-
-          fired++;
-          await dispatchRule(env, rule, evalRes);
-
-          await env.HEALTH_DB.prepare(
-            "UPDATE alert_rules SET last_fired_at = ? WHERE id = ?"
-          ).bind(now, row.id).run().catch(() => {});
+          state = await fetchWalletState(env, wallet, kinds, shared);
         } catch (e) {
-          console.warn(`[cron] rule ${row.id} failed:`, e.message);
+          // can't fetch state — skip this wallet's rules this tick
+          console.warn(`[cron] state fetch failed for ${wallet}:`, e.message);
+          continue;
+        }
+        for (const row of walletRules) {
+          processed++;
+          try {
+            const rule = {
+              ...row,
+              params:    safeJson(row.params_json) || {},
+              channels:  safeJson(row.channels_json) || [],
+              last_value: row.last_value,
+            };
+            const evalRes = evaluateRule(rule, state);
+            // Always update last_value so next tick has reference
+            await env.HEALTH_DB.prepare(
+              "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ?"
+            ).bind(JSON.stringify(evalRes.snapshot || null), Date.now(), row.id).run().catch(() => {});
+
+            if (!evalRes.fire) continue;
+
+            // Cooldown
+            const now = Date.now();
+            if (row.last_fired_at && now - row.last_fired_at < (row.cooldown_secs || 3600) * 1000) {
+              continue;
+            }
+
+            fired++;
+            await dispatchRule(env, rule, evalRes);
+
+            await env.HEALTH_DB.prepare(
+              "UPDATE alert_rules SET last_fired_at = ? WHERE id = ?"
+            ).bind(now, row.id).run().catch(() => {});
+          } catch (e) {
+            console.warn(`[cron] rule ${row.id} failed:`, e.message);
+          }
         }
       }
-    }
 
-    if (rows.length < RULE_BATCH) break;
+      if (rows.length < RULE_BATCH) break;
+    }
+    if (capped) break;
   }
 
-  return { ok: true, processed, fired };
+  // Capped: resume after the last rule handled. Full cycle: start over.
+  if (checkpoint.available) {
+    const next = capped ? lastId : "";
+    if (next !== start) {
+      if (next) {
+        await advanceCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION, {
+          expectedVersion: checkpoint.state === "present" ? checkpoint.version : null, cursor: next, asOf: Date.now(),
+        }).catch((e) => console.warn("[cron] could not store the rule cursor:", e.message));
+      } else {
+        await env.HEALTH_DB.prepare("DELETE FROM job_checkpoints WHERE job = ? AND partition_key = ? AND version = ?")
+          .bind(CURSOR_JOB, CURSOR_PARTITION, checkpoint.version).run()
+          .catch((e) => console.warn("[cron] could not reset the rule cursor:", e.message));
+      }
+    }
+  }
+
+  // A capped tick reports `aborted` (budget exhausted, carried to the next
+  // tick) so the lag view shows `capped` instead of a silent success.
+  return {
+    ok: true, processed, fired, capped,
+    outcome: capped ? "aborted" : "ok",
+    attempted: processed, succeeded: processed,
+    ...(capped ? { resume_after: lastId } : {}),
+  };
 }
 
 /* ---------- per-rule dispatch ---------- */

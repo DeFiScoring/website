@@ -91,6 +91,8 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { runScheduledJob } from "./lib/scheduled-run.js";
+import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
@@ -2419,32 +2421,36 @@ export default {
     //
     // Naming the job keeps the attribution the bare form throws away. This does
     // not swallow anything: it logs at error level with the original message.
-    const track = (job, p) =>
+    //
+    // Every job also writes exactly one job_runs row (outcome, counts,
+    // subrequests; a throw is recorded as `failed`) and one structured
+    // `job_run` log line via runScheduledJob (#142, #148).
+    const track = (job, fn) =>
       ctx.waitUntil(
-        Promise.resolve(p).catch((e) =>
+        runScheduledJob(env, job, fn, { scheduledTime: event.scheduledTime ?? null }).catch((e) =>
           console.error(`[scheduled:${job}] threw:`, (e && e.stack) || (e && e.message) || String(e))
         )
       );
 
     if (event.cron === "17 3 * * *") {
-      track("retention-prune", runRetentionPrune(env));
+      track("retention-prune", () => runRetentionPrune(env));
       // Same daily tick refreshes the sanctions overlay. Independent of the
       // prune: a failure in either must not skip the other, and the refresh
       // reports rather than throws.
-      track(
-        "sanctions-refresh",
+      track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));
+          return r;
         })
       );
       return;
     }
     if (event.cron === "*/5 * * * *") {
-      track("alert-scan", scanAlertRules(env, ctx));
+      track("alert-scan", () => scanAlertRules(env, ctx));
       return;
     }
     if (event.cron === "*/15 * * * *") {
-      track("rescore", runScheduledRescore(env, ctx));
+      track("rescore", () => runScheduledRescore(env, ctx));
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -2651,6 +2657,14 @@ async function runRetentionPrune(env) {
   } catch (e) {
     summary.ok = false;
     summary.health_scores_error = e && e.message ? e.message : String(e);
+  }
+  // job_runs (#142): keeps each job's latest success whatever its age.
+  try {
+    const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
+    if (r.available) summary.deleted.job_runs = r.deleted || 0;
+  } catch (e) {
+    summary.ok = false;
+    summary.job_runs_error = e && e.message ? e.message : String(e);
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row
