@@ -127,7 +127,7 @@ function wellFormed(r, action, outcome) {
   await q("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_fx', ?, ?, 'health_factor', '{}', 1, ?, ?)", target.id, target.address, now, now).run();
   await q("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c_fx', ?, 'telegram', '12345', 1, ?)", target.id, now).run();
   await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx', 'r_fx', 'c_fx', ?, ?, 'failed', '{\"text\":\"hi\"}')", target.id, now).run();
-  // A legacy row written before migration 0026.
+  // A legacy row written before migration 0028.
   await q("INSERT INTO admin_audit_log (id, actor_id, actor_wallet, action, target_type, target_id, created_at) VALUES ('legacy1', ?, ?, 'user.suspend', 'user', ?, 1)", admin.id, admin.address, target.id).run();
 
   const A = { cookie: admin.cookie };

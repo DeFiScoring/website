@@ -2,7 +2,7 @@
 
 Code: `worker/lib/audit.js` (contract, classification, redaction, chain),
 `worker/lib/admin.js` (`recordAudited`, `readReason`) · Migration:
-`0026_admin_audit_durable.sql` · Test: `test/admin-audit.mjs`
+`0028_admin_audit_durable.sql` · Test: `test/admin-audit.mjs`
 
 ## What every row records
 
@@ -20,7 +20,7 @@ Code: `worker/lib/audit.js` (contract, classification, redaction, chain),
 | `chain_seq`, `prev_hash`, `row_hash` | tamper-evidence hash chain |
 | `created_at` | unix ms |
 
-Rows written before migration 0026 have none of the new fields. The API
+Rows written before migration 0028 have none of the new fields. The API
 returns them with `recorded: false` and nulls, and the console shows them as
 "not recorded". Nothing is backfilled.
 
