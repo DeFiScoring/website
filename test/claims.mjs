@@ -240,11 +240,18 @@ check("API docs state the apex as the base URL",
  * and RWA surfaces exist to show, and must keep working.
  */
 {
+  // Paths in _config.yml's `exclude:` are never published (README.md,
+  // SECURITY.md, worker/, test/ ...), so they may link to the repo.
+  const excludeBlock = (config.match(/^exclude:\n((?:[ \t]+-[^\n]*\n?)+)/m) || [, ""])[1];
+  const EXCLUDED = new Set(
+    [...excludeBlock.matchAll(/-\s*["']?([^"'\n#]+?)["']?\s*$/gm)].map((m) => m[1].replace(/\/$/, "")));
+  check("_config.yml excludes are read (README.md is among them)", EXCLUDED.has("README.md"), [...EXCLUDED]);
   const PUBLIC = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
       if (e.name.startsWith(".") || e.name === "_site" || e.name === "node_modules") continue;
       const rel = path.posix.join(dir, e.name);
+      if (EXCLUDED.has(path.posix.normalize(rel))) continue;
       if (e.isDirectory()) walk(rel);
       else if (/\.(md|html)$/.test(e.name)) PUBLIC.push(rel);
     }
