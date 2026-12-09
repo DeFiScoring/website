@@ -58,10 +58,16 @@ for (const spec of specs) {
   for (const r of removed) errors.push(`#${pr}: deletes or renames ${r} (historical migrations are immutable)`);
   for (const name of changed) {
     const prev = files.get(name);
-    if (prev && prev.from === "main") errors.push(`#${pr}: edits ${name}, which is already on main`);
-    files.set(name, { sql: git("show", `${sha}:migrations/${name}`), from: `#${pr}` });
+    const sql = git("show", `${sha}:migrations/${name}`);
+    if (prev && prev.from === "main") {
+      // A stack on an older base carries main's own migrations; only a
+      // different body is an edit to history.
+      if (prev.sql !== sql) errors.push(`#${pr}: edits ${name}, which is already on main`);
+      continue;
+    }
+    files.set(name, { sql, from: `#${pr}` });
   }
-  heads.push({ pr: Number(pr), sha, mergeBase: mb, migrations: changed });
+  heads.push({ pr: Number(pr), sha, mergeBase: mb, migrations: changed.filter((n) => files.get(n)?.from === `#${pr}`) });
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), "migcand-"));
