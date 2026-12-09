@@ -2,7 +2,7 @@
  *
  *   GET /api/admin/audit?action=&actor=&target=&limit=&offset=&verify=1
  *
- * Rows written before migration 0018 have no reason, scope, request id,
+ * Rows written before migration 0026 have no reason, scope, request id,
  * outcome or chain position; they are returned with `recorded: false` and
  * those fields null — never backfilled. `verify=1` re-computes the hash
  * chain over every chained row and reports edited or missing rows (#236).
