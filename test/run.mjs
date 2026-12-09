@@ -39,6 +39,7 @@ const SUITES = [
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
   ["pages-router", "route parity: production Worker vs Pages router + API binding, isolation, headers, webhook bytes"],
+  ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
 ];
