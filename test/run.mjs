@@ -34,6 +34,8 @@ const SUITES = [
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
+  ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
+  ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
