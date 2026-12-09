@@ -346,7 +346,7 @@ function bytesToBigInt(bytes) {
  *
  * The caller (handler) is responsible for upserting the user + session.
  */
-export async function verifySiwe(env, { message, signature, expectedDomains }) {
+export async function verifySiwe(env, { message, signature, expectedDomains, linkSessionId = null }) {
   if (!message || !signature) return { ok: false, error: "missing_message_or_signature" };
   if (typeof signature !== "string" || !/^(0x)?[0-9a-fA-F]+$/.test(signature)) {
     return { ok: false, error: "malformed_signature" };
@@ -354,6 +354,10 @@ export async function verifySiwe(env, { message, signature, expectedDomains }) {
 
   const parsed = parseSiweMessage(message);
   if (!parsed) return { ok: false, error: "malformed_siwe_message" };
+
+  if (linkSessionId && parsed.statement !== "Link this wallet to your DeFi Scoring account.") {
+    return { ok: false, error: "link_statement_required" };
+  }
 
   // Domain check — accept any of the configured allowlisted domains. Both
   // sides are normalised to a bare host so "https://defiscoring.com" (some
@@ -395,8 +399,8 @@ export async function verifySiwe(env, { message, signature, expectedDomains }) {
   let claimed;
   try {
     const res = await env.HEALTH_DB
-      .prepare("DELETE FROM siwe_nonces WHERE nonce = ? AND expires_at > ?")
-      .bind(parsed.nonce, now).run();
+      .prepare("DELETE FROM siwe_nonces WHERE nonce = ? AND expires_at > ? AND link_session_id IS ?")
+      .bind(parsed.nonce, now, linkSessionId).run();
     claimed = (res?.meta?.changes || 0) === 1;
   } catch (e) {
     return { ok: false, error: "nonce_lookup_failed" };
@@ -460,13 +464,13 @@ export function toChecksumAddress(addr) {
 
 /* ---------- nonce minting ---------- */
 
-export async function mintNonce(env) {
+export async function mintNonce(env, linkSessionId = null) {
   if (!env.HEALTH_DB) throw new Error("HEALTH_DB binding required");
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
   const now = Date.now();
   await env.HEALTH_DB
-    .prepare("INSERT INTO siwe_nonces (nonce, issued_at, expires_at) VALUES (?, ?, ?)")
-    .bind(nonce, now, now + NONCE_TTL_MS)
+    .prepare("INSERT INTO siwe_nonces (nonce, issued_at, expires_at, link_session_id) VALUES (?, ?, ?, ?)")
+    .bind(nonce, now, now + NONCE_TTL_MS, linkSessionId)
     .run();
   return { nonce, expiresAt: now + NONCE_TTL_MS };
 }
@@ -587,9 +591,16 @@ export async function createSession(env, { userId, walletAddress, request }) {
   const uaHash = ua
     ? bytesToHex(hmac(sha256, utf8(env.SESSION_HMAC_KEY), utf8(ua)))
     : null;
-  await env.HEALTH_DB.prepare(
-    "INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at, user_agent_hash) VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).bind(id, userId, walletAddress.toLowerCase(), now, now + SESSION_TTL_MS, now, uaHash).run();
+  const wallet = walletAddress?.toLowerCase() ?? null;
+  const result = await env.HEALTH_DB.prepare(
+    `INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at, user_agent_hash)
+     SELECT ?, u.id, ?, ?, ?, ?, ? FROM users u
+     WHERE u.id = ? AND u.suspended_at IS NULL
+       AND ((? IS NULL AND u.is_admin = 0) OR u.primary_wallet = ? COLLATE NOCASE
+            OR EXISTS (SELECT 1 FROM wallet_connections w WHERE w.user_id = u.id
+                       AND w.wallet_address = ? COLLATE NOCASE))`
+  ).bind(id, wallet, now, now + SESSION_TTL_MS, now, uaHash, userId, wallet, wallet, wallet).run();
+  if (!result.meta.changes) throw new Error("account_unavailable");
   return { id, expiresAt: now + SESSION_TTL_MS };
 }
 
@@ -635,9 +646,9 @@ export async function requireSession(request, env) {
   if (!session) return unauthorized("session_not_found_or_expired");
 
   const user = await env.HEALTH_DB.prepare(
-    "SELECT id, primary_wallet, email, display_name, is_admin, created_at, last_login_at FROM users WHERE id = ?"
+    "SELECT id, primary_wallet, email, display_name, is_admin, created_at, last_login_at FROM users WHERE id = ? AND suspended_at IS NULL"
   ).bind(session.user_id).first();
-  if (!user) return unauthorized("user_not_found");
+  if (!user || (user.is_admin && !session.wallet_address)) return unauthorized("account_unavailable");
 
   return { user, session };
 }
@@ -666,9 +677,9 @@ export async function optionalSession(request, env) {
   const session = await loadSession(env, sessionId);
   if (!session) return null;
   const user = await env.HEALTH_DB.prepare(
-    "SELECT id, primary_wallet, email, display_name, is_admin, created_at, last_login_at FROM users WHERE id = ?"
+    "SELECT id, primary_wallet, email, display_name, is_admin, created_at, last_login_at FROM users WHERE id = ? AND suspended_at IS NULL"
   ).bind(session.user_id).first().catch(() => null);
-  if (!user) return null;
+  if (!user || (user.is_admin && !session.wallet_address)) return null;
   return { user, session };
 }
 
@@ -678,44 +689,43 @@ export async function findOrCreateUser(env, walletAddress) {
   const lower = walletAddress.toLowerCase();
   const now = Date.now();
 
-  const existing = await env.HEALTH_DB
-    .prepare("SELECT id, primary_wallet, email, display_name, is_admin, created_at FROM users WHERE primary_wallet = ?")
-    .bind(lower).first();
-
-  if (existing) {
-    await env.HEALTH_DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?")
-      .bind(now, existing.id).run().catch(() => {});
-    return { ...existing, last_login_at: now, isNew: false };
+  // A linked wallet and an original SIWE wallet both address the same account.
+  const findOwner = () => env.HEALTH_DB.prepare(
+    `SELECT id, primary_wallet, email, display_name, is_admin, created_at, suspended_at FROM users
+      WHERE primary_wallet = ? COLLATE NOCASE OR id IN (
+        SELECT user_id FROM wallet_connections WHERE wallet_address = ? COLLATE NOCASE
+      ) LIMIT 1`
+  ).bind(lower, lower).first();
+  async function returning(user) {
+    if (user.suspended_at != null) throw new Error("account_unavailable");
+    await env.HEALTH_DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ? AND suspended_at IS NULL")
+      .bind(now, user.id).run();
+    return { ...user, last_login_at: now, isNew: false };
   }
-
-  // Also check if this wallet is a non-primary linked wallet for someone else
-  const linked = await env.HEALTH_DB
-    .prepare("SELECT user_id FROM wallet_connections WHERE wallet_address = ? LIMIT 1")
-    .bind(lower).first();
-  if (linked) {
-    const u = await env.HEALTH_DB.prepare(
-      "SELECT id, primary_wallet, email, display_name, is_admin, created_at FROM users WHERE id = ?"
-    ).bind(linked.user_id).first();
-    if (u) {
-      await env.HEALTH_DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?")
-        .bind(now, u.id).run().catch(() => {});
-      return { ...u, last_login_at: now, isNew: false };
-    }
-  }
+  const existing = await findOwner();
+  if (existing) return returning(existing);
 
   // Create new user
   const id = newId();
   const isAdmin = (env.ADMIN_BOOTSTRAP_ADDRESS || "").toLowerCase() === lower ? 1 : 0;
-  await env.HEALTH_DB.batch([
-    env.HEALTH_DB.prepare(
-      "INSERT INTO users (id, primary_wallet, is_admin, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)"
-    ).bind(id, lower, isAdmin, now, now),
-    env.HEALTH_DB.prepare(
-      "INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES (?, ?, '', '', 1, ?, ?)"
-    ).bind(id, lower, now, now),
-    env.HEALTH_DB.prepare(
-      "INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'free', 'active', ?, ?)"
-    ).bind(id, now, now),
-  ]);
+  try {
+    await env.HEALTH_DB.batch([
+      env.HEALTH_DB.prepare(
+        "INSERT INTO users (id, primary_wallet, is_admin, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)"
+      ).bind(id, lower, isAdmin, now, now),
+      env.HEALTH_DB.prepare(
+        "INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES (?, ?, '', '', 1, ?, ?)"
+      ).bind(id, lower, now, now),
+      env.HEALTH_DB.prepare(
+        "INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'free', 'active', ?, ?)"
+      ).bind(id, now, now),
+    ]);
+  } catch (error) {
+    // D1 rolls back the entire creation batch if a concurrent login or link
+    // won the wallet. Only recover if its committed owner can be identified.
+    const owner = await findOwner();
+    if (!owner) throw error;
+    return returning(owner);
+  }
   return { id, primary_wallet: lower, email: null, display_name: null, is_admin: isAdmin, created_at: now, last_login_at: now, isNew: true };
 }

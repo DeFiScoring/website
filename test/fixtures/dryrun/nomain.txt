@@ -1,0 +1,8 @@
+
+ ⛅️ wrangler 4.172.1
+────────────────────
+
+✘ [ERROR] Cannot use assets with a binding in an assets-only Worker.
+
+  Please remove the asset binding from your configuration file, or provide a Worker script in your configuration file (`main`).
+
