@@ -35,7 +35,7 @@
         "provider": "synthetic-a",
         "providerId": "syn-a-1",
         "subjectId": "ast_5e4jgy24dbanc4h525pcd1386d",
-        "method": "exact_contract",
+        "method": "contract-exact",
         "validFrom": 1700000000000
       },
       "prov": {
@@ -55,7 +55,7 @@
         "provider": "synthetic-b",
         "providerId": "syn-b-1",
         "subjectId": "ast_5e4jgy24dbanc4h525pcd1386d",
-        "method": "steward_decision",
+        "method": "steward",
         "validFrom": 1700000000000
       },
       "prov": {
