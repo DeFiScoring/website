@@ -17,6 +17,10 @@ const repoRoot = path.resolve(here, "..");
 
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
+  ["account-migration", "walletless account migration preserves populated dependent tables"],
+  ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
+  ["auth-email", "email sign-in, explicit linking and walletless account lifecycle"],
+  ["auth-google", "Google authorization code flow, identity verification and callback binding"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
