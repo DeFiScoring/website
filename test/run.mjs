@@ -35,6 +35,7 @@ const SUITES = [
   ["ids", "canonical identifiers: opaque prefixed IDs, deployment natural keys, no reuse (#149)"],
   ["registry", "asset registry schema: provenance on every table, closed-not-deleted rows, as-of reads, indexed lookups (#150)"],
   ["registry-lifecycle", "registry lifecycle: replayable event logs, tombstones, as-of and as-published resolution (#152)"],
+  ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
