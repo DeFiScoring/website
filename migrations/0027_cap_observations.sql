@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS cap_observations (
   price_staleness_ms INTEGER CHECK (price_staleness_ms IS NULL OR price_staleness_ms >= 0),
   supply_staleness_ms INTEGER CHECK (supply_staleness_ms IS NULL OR supply_staleness_ms >= 0),
   arithmetic_version TEXT    NOT NULL,
+  source_policy_version TEXT,                     -- #161 policy that chose the inputs; NULL only before #161
   status             TEXT    NOT NULL CHECK (status IN ('computed','withheld')),
   exclusion_reason   TEXT    CHECK (exclusion_reason IS NULL OR exclusion_reason IN ('no-price','no-supply','no-fx','price-unusable','supply-unusable','fx-unusable','stale-input','rejected-input','unit-mismatch','missing-fx','not-circulating','not-total-or-max')),
   recorded_at        INTEGER NOT NULL,
@@ -175,6 +176,7 @@ CREATE TABLE IF NOT EXISTS fdv_observations (
   price_staleness_ms INTEGER CHECK (price_staleness_ms IS NULL OR price_staleness_ms >= 0),
   supply_staleness_ms INTEGER CHECK (supply_staleness_ms IS NULL OR supply_staleness_ms >= 0),
   arithmetic_version TEXT    NOT NULL,
+  source_policy_version TEXT,                     -- #161 policy that chose the inputs; NULL only before #161
   status             TEXT    NOT NULL CHECK (status IN ('computed','withheld')),
   exclusion_reason   TEXT    CHECK (exclusion_reason IS NULL OR exclusion_reason IN ('no-price','no-supply','no-fx','price-unusable','supply-unusable','fx-unusable','stale-input','rejected-input','unit-mismatch','missing-fx','not-circulating','not-total-or-max')),
   recorded_at        INTEGER NOT NULL,

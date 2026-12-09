@@ -154,6 +154,8 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   const f = await appendFx(db, { base: "EUR", quote: "USD", rate: "1.1", fx_date: "2026-12-01", source_id: "src:ecb", observed_at: T - H, ingested_at: T - H, status: "observed", ...ev });
   const ok = await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id, fx_obs_id: f.obs_id, max_age_ms: 2 * H });
   check("EUR price with fiat FX → computed 220", ok.status === "computed" && ok.value === "220.000000", ok);
+  const stamped = await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id, fx_obs_id: f.obs_id, source_policy_version: "1.0.0-fixture" });
+  check("the #161 source-policy version is stamped on the cap row", (await db.prepare("SELECT source_policy_version FROM cap_observations WHERE cap_id = ?").bind(stamped.cap_id).first()).source_policy_version === "1.0.0-fixture");
   const stale = await computeCap(db, { subject: C, effective_at: T + 5 * H, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id, fx_obs_id: f.obs_id, max_age_ms: 2 * H });
   check("an input older than max age → withheld stale-input, staleness recorded", stale.status === "withheld" && stale.exclusion_reason === "stale-input");
   const row = await db.prepare("SELECT price_staleness_ms FROM cap_observations WHERE cap_id = ?").bind(stale.cap_id).first();

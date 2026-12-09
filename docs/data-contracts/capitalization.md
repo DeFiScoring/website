@@ -134,6 +134,7 @@ Nothing about a price or a supply is stored today. This section is new.
 | `price_staleness_ms` | INTEGER | yes | **Staleness** of the price at `effective_at`. |
 | `supply_staleness_ms` | INTEGER | yes | **Staleness** of the supply at `effective_at`. |
 | `arithmetic_version` | TEXT | no | `cap-math` version (#163). |
+| `source_policy_version` | TEXT | yes | Version of the #161 source-hierarchy policy that chose the inputs. NULL only for rows written without a selector. |
 | `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
 | `exclusion_reason` | TEXT | yes | **Reason for exclusion** when `withheld`: `no-price`, `no-supply`, `no-fx`, `price-unusable`, `supply-unusable`, `fx-unusable`, `stale-input`, `rejected-input`, `unit-mismatch`, `missing-fx`, `not-circulating` or `not-total-or-max`. |
 | `recorded_at` | INTEGER | no | unix ms UTC: when the row was written. |
@@ -159,6 +160,7 @@ Nothing about a price or a supply is stored today. This section is new.
 | `price_staleness_ms` | INTEGER | yes | **Staleness** of the price at `effective_at`. |
 | `supply_staleness_ms` | INTEGER | yes | **Staleness** of the supply at `effective_at`. |
 | `arithmetic_version` | TEXT | no | `cap-math` version (#163). |
+| `source_policy_version` | TEXT | yes | Version of the #161 source-hierarchy policy that chose the inputs. NULL only for rows written without a selector. |
 | `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
 | `exclusion_reason` | TEXT | yes | **Reason for exclusion** when `withheld`: `no-price`, `no-supply`, `no-fx`, `price-unusable`, `supply-unusable`, `fx-unusable`, `stale-input`, `rejected-input`, `unit-mismatch`, `missing-fx`, `not-circulating` or `not-total-or-max`. |
 | `recorded_at` | INTEGER | no | unix ms UTC: when the row was written. |

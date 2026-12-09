@@ -162,7 +162,7 @@ export async function appendTvl(db, o) {
 
 // ---- derived: circulating cap and FDV -------------------------------------------------
 
-const ALLOWED_CAP_KEYS = new Set(['subject', 'effective_at', 'price_obs_id', 'supply_obs_id', 'fx_obs_id', 'max_age_ms', 'recorded_at', 'supersedes']);
+const ALLOWED_CAP_KEYS = new Set(['subject', 'effective_at', 'price_obs_id', 'supply_obs_id', 'fx_obs_id', 'max_age_ms', 'recorded_at', 'supersedes', 'source_policy_version']);
 
 async function derive(db, o, { table, idCol, prefix, measure, definitions, wrongDefinition }) {
   for (const k of Object.keys(o)) {
@@ -185,7 +185,8 @@ async function derive(db, o, { table, idCol, prefix, measure, definitions, wrong
     price_staleness_ms: price ? effective_at - price.observed_at : null,
     supply_staleness_ms: supply ? effective_at - supply.observed_at : null,
     fx_staleness_ms: fx ? effective_at - fx.observed_at : null,
-    arithmetic_version: CAP_MATH_VERSION, status: 'withheld', exclusion_reason: null,
+    arithmetic_version: CAP_MATH_VERSION, source_policy_version: o.source_policy_version ?? null,
+    status: 'withheld', exclusion_reason: null,
     recorded_at, supersedes: o.supersedes ?? null,
   };
   const withhold = async (reason) => {
