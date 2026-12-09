@@ -2,7 +2,7 @@
 layout: default
 title: API Documentation
 permalink: /api/
-description: "Programmatic access to DeFi Scoring risk metrics, AI security narratives, and on-chain health scores."
+description: "Programmatic access to DeFi Scoring protocol risk scores and multi-chain wallet credit scores."
 ---
 
 
@@ -10,15 +10,18 @@ description: "Programmatic access to DeFi Scoring risk metrics, AI security narr
 
 # API Documentation
 
-<div class="legal-meta">v1.0 · Cloudflare Workers backend · Updated April 20, 2026</div>
+<div class="legal-meta">Cloudflare Workers backend · Updated December 8, 2026</div>
 
-The DeFi Scoring API provides programmatic access to real-time risk metrics, AI-driven security narratives, and on-chain health scores. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
+The DeFi Scoring API provides programmatic access to two scores: a 0–100 risk score for a DeFi protocol, and a 300–850 credit score for a wallet. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
+
+Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative.
 
 ## 1. General Information
 
 - **Base URL:** `https://defiscoring.com`
 - **Format:** All responses are returned in `application/json`.
-- **Rate limits:** without a key, `GET /api/wallet-score` is served under a shared limit of **30 requests/minute per IP** and **10 requests/minute per wallet address**. Other endpoints carry their own limits. Presenting a key replaces the shared limit with your account's metered daily budget (§2).
+- **Rate limits:** without a key, `GET /api/wallet-score` is served under a shared limit of **30 requests/minute per IP** and **10 requests/minute per wallet address**. Presenting a key replaces the shared limit with your account's metered daily budget (§2). `GET /api/score/{slug}` has no per-request limit; it is cached instead (§3A).
+- **Errors:** every error is JSON of the form `{ "success": false, "error": "…" }`. Branch on the HTTP status and the `error` string.
 
 ## 2. Authentication
 
@@ -61,108 +64,335 @@ Keys are issued and revoked in **Settings → API keys** on the dashboard. Notes
 | Plus | 100 |
 | Enterprise | Custom |
 
-Quota responses:
+When the account's daily budget is spent, every keyed request answers `429`
+until `retry_at` (unix ms), and sends a `Retry-After` header:
+
+```http
+GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+Authorization: Bearer dfs_live_1111111111111111111111111111111111111111
+```
 
 ```json
-// 429 — daily budget exhausted (also sends a Retry-After header)
+// 429 — daily budget exhausted
 { "success": false, "error": "api_quota_exceeded",
   "used": 100, "limit": 100, "retry_at": 1793491200000 }
 ```
 
 ## 3. Endpoints
 
-### A. Get Protocol Risk Score
+### A. Protocol risk score
 
-<span class="method-get">GET</span><span class="endpoint">/score/{protocol_slug}</span>
+<span class="method-get">GET</span><span class="endpoint">/api/score/{slug}</span>
 
-Returns the current aggregate risk score and pillar breakdown for a specific protocol.
+Returns a 0–100 risk score for one protocol, with the three pillars it is
+built from. `{slug}` is the protocol's [DeFiLlama](https://defillama.com)
+slug (`aave-v3`, `uniswap-v3`, `lido`, …): letters, digits and hyphens only.
 
-**Example request:** `GET /v1/score/uniswap-v3`
+```
+S = 0.4 × Trust + 0.3 × Liveness + 0.3 × Security
+```
 
-**Success response:**
+* **Trust** — contract age (half, capped at two years) and audit count from
+  DeFiLlama (half: 2+ audits = 50, 1 = 25).
+* **Liveness** — TVL relative to market cap (half) and 7-day TVL stability
+  (half; a 20% drop or worse scores 0).
+* **Security** — source verified on Etherscan (60) and not an upgradeable
+  proxy (40). `security.real` is `false`, and the pillar scores 0, when no
+  primary contract could be resolved or Etherscan did not answer.
+
+`band` is `green` (80+), `yellow` (50–79) or `red` (below 50).
+
+**Caching and rate limits.** A computed score is cached for **6 hours**.
+Within that window every request returns the cached payload with
+`cached: true`, and `timestamp` stays the time the score was *computed*, not
+the time it was served. This route applies no per-request rate limit; polling
+it more often than every few hours returns the same payload.
+
+```http
+GET /api/score/aave-v3
+```
 
 ```json
+// 200
 {
-  "protocol": "Uniswap V3",
-  "slug": "uniswap-v3",
-  "timestamp": "2026-04-20T16:00:00Z",
-  "aggregate_score": 94,
-  "rating": "AAA",
+  "success": true,
+  "protocol": {
+    "slug": "aave-v3",
+    "name": "Aave V3",
+    "category": "Lending",
+    "url": "https://aave.com",
+    "logo": "https://icons.llama.fi/aave-v3.png",
+    "contract": { "chainId": 1, "address": "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2" }
+  },
+  "score": 88,
+  "band": "green",
   "pillars": {
-    "security": 98,
-    "decentralization": 92,
-    "economics": 95,
-    "maturity": 90
-  },
-  "audit_count": 4,
-  "last_audit_date": "2025-11-12"
-}
-```
-
-### B. Get AI-Powered Security Assessment
-
-<span class="method-get">GET</span><span class="endpoint">/ai-assessment/{contract_address}</span>
-
-Returns a narrative summary generated by our AI Auditor regarding a specific contract.
-
-**Example request:** `GET /v1/ai-assessment/0x1f9840...`
-
-**Success response:**
-
-```json
-{
-  "address": "0x1f9840...",
-  "ai_model": "llama-3.1-8b-instruct-fast",
-  "risk_summary": "Centralized admin keys detected with no timelock. High risk of parameter manipulation.",
-  "red_flags": ["No-Timelock", "Single-Owner-Admin"],
-  "score_impact": -25
-}
-```
-
-### C. Get User Health Score
-
-<span class="method-get">GET</span><span class="endpoint">/health/{wallet_address}</span>
-
-Analyses a wallet's on-chain history to return a DeFi credit score (300 – 850, FICO scale).
-
-**Example request:** `GET /v1/health/0x71C765...`
-
-**Success response:**
-
-```json
-{
-  "wallet": "0x71C765...",
-  "health_score": 720,
-  "status": "Healthy",
-  "metrics": {
-    "loan_reliability": "High",
-    "gov_participation": 12,
-    "liquidity_provision_duration": "450 days"
-  },
-  "alerts": [
-    {
-      "type": "Risk-Exposure",
-      "message": "You have $500 in a protocol with a score < 40."
+    "trust": {
+      "weight": 0.4, "value": 100,
+      "age_days": 1300, "age_component": 50,
+      "audit_count": 2, "audit_component": 50
+    },
+    "liveness": {
+      "weight": 0.3, "value": 100,
+      "tvl_usd": 23400000000, "mcap_usd": 4200000000, "tvl_mcap_ratio": 5.571,
+      "tvl_change_7d_pct": 1.52,
+      "ratio_component": 50, "stability_component": 50
+    },
+    "security": {
+      "weight": 0.3, "value": 60, "real": true,
+      "source_verified": true, "is_proxy": true,
+      "verified": 60, "non_proxy": 0
     }
-  ]
+  },
+  "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security",
+  "sources": ["defillama", "etherscan"],
+  "cached": false,
+  "timestamp": "2026-12-08T16:00:00.000Z",
+  "disclaimer": "Not financial advice. DeFi Scoring outputs are research opinions, not audits and not investment guidance. See https://defiscoring.com/disclaimer/."
 }
 ```
+
+`protocol.contract` is `null` when DeFiLlama lists no primary contract for
+the protocol; contract age and the security pillar then have no input.
+
+A slug DeFiLlama does not know:
+
+```http
+GET /api/score/not-a-protocol
+```
+
+```json
+// 404
+{ "success": false, "error": "Protocol not found on DeFiLlama" }
+```
+
+A slug with characters outside `a-z`, `0-9` and `-`:
+
+```http
+GET /api/score/aave_v3
+```
+
+```json
+// 400
+{ "success": false, "error": "Invalid protocol slug" }
+```
+
+If DeFiLlama itself is unreachable or errors, the route answers `502` with
+`"error": "DeFiLlama fetch failed: …"`. Nothing is cached in that case, so a
+retry fetches afresh.
+
+### B. Wallet credit score
+
+<span class="method-get">GET</span><span class="endpoint">/api/wallet-score</span>
+
+Scores a wallet from its on-chain history across chains on a 300–850 scale.
+Pass the wallet as `?address=` or, equivalently, `?wallet=`.
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `address` or `wallet` | yes | A `0x…` address (40 hex characters). Case-insensitive. |
+| `tier` | no | `all` scans every supported chain. Omitted, the Tier 1 chains are scanned. |
+| `chains` | no | Comma-separated chain ids (`ethereum,base`) to scan instead. |
+| `fiat` | no | Display currency for portfolio figures. Defaults to `USD`. |
+
+No key is needed (§2). A key changes the budget you spend, not the response.
+
+```http
+GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+```
+
+```json
+// 200
+{
+  "success": true,
+  "wallet": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+  "scored": true,
+  "score": 557,
+  "score_band": "poor",
+  "model": "2026.11",
+  "coverage": 0.5,
+  "raw_h_s": 55.75,
+  "pillars": {
+    "loan_reliability": {
+      "weight": 0.35, "real": false, "value": 50,
+      "lowestHealthFactor": null, "totalCollateralUsd": 0, "totalDebtUsd": 0, "protocols": [],
+      "rationale": "No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score."
+    },
+    "portfolio_health": {
+      "weight": 0.25, "real": true, "value": 50,
+      "totalUsd": 4500, "activeChains": 1, "topPositionShare": 1, "top3Share": 1,
+      "rationale": "$4,500 across 1 chain(s); top position 100% of portfolio."
+    },
+    "liquidity_provision": {
+      "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
+      "rationale": "No Uniswap V3 LP positions found — neutral score."
+    },
+    "governance": {
+      "weight": 0.1, "real": true, "value": 55, "voteCount": 2, "uniqueDaos": 2,
+      "rationale": "2 Snapshot votes across 2 DAOs."
+    },
+    "account_age": {
+      "weight": 0.15, "real": true, "value": 85, "ageDays": 900,
+      "firstTxAt": "2024-06-21T16:00:00.000Z", "firstTxChain": "Ethereum",
+      "rationale": "900 days since first transaction (oldest on Ethereum)."
+    }
+  },
+  "adjustments": [
+    { "name": "over_concentrated", "delta": -50, "reason": "100% in single position" }
+  ],
+  "methodology": "Hs = 0.35*Lr + 0.25*Ph + 0.15*Lp + 0.10*Gv + 0.15*Ag, mapped to 300..850. Bonuses: +50 HF>2, +30 multichain. Penalties: -150 HF<1, -50 concentration>80%.",
+  "timestamp": "2026-12-08T16:00:00.000Z"
+}
+```
+
+The same request with the `wallet` alias returns the same body:
+
+```http
+GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+```
+
+```json
+// 200
+{ "success": true, "wallet": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f", "scored": true, "score": 557, "coverage": 0.5 }
+```
+
+**Read `coverage` before you act on `score`.** Each pillar carries a `real`
+flag: `true` when it was computed from data we observed for this wallet,
+`false` when that data was absent or a provider did not answer, in which case
+the pillar sits at a neutral 50. `coverage` is the **sum of the weights of the
+`real` pillars** — not the share of pillars. In the example above three of
+five pillars are real, but they weigh 0.25 + 0.10 + 0.15, so `coverage` is
+`0.5`: half of the score rests on observed data and half on neutral
+placeholders. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
+the same claim, and the API tells you which one you have.
+
+`score_band` is `excellent` (720+), `good` (660–719), `fair` (580–659) or
+`poor` (300–579). `model` names the scoring model version; when it changes, a
+wallet's score can move without its on-chain position changing.
+
+**Unscored wallets.** A wallet with no on-chain footprint, or one for which
+every data source failed, is not given a number. The response is still `200`,
+with `scored: false`, `score: null`, `score_band: "unscored"`, no `coverage`,
+and a machine-readable `reason` (`no_onchain_history` or `data_unavailable`).
+`pillars` still carries all five pillar objects, so you can see what was
+looked for and found empty:
+
+```http
+GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
+```
+
+```json
+// 200
+{
+  "success": true,
+  "wallet": "0x00000000000000000000000000000000000000e1",
+  "scored": false,
+  "score": null,
+  "score_band": "unscored",
+  "model": "2026.11",
+  "reason": "no_onchain_history",
+  "explanation": "This wallet has no on-chain footprint yet — no transactions, balances, DeFi positions, or governance votes were found on any scanned chain. A score would be meaningless; use the wallet and re-scan.",
+  "pillars": {
+    "loan_reliability": {
+      "weight": 0.35, "real": false, "value": 50,
+      "lowestHealthFactor": null, "totalCollateralUsd": 0, "totalDebtUsd": 0, "protocols": [],
+      "rationale": "No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score."
+    },
+    "portfolio_health": {
+      "weight": 0.25, "real": false, "value": 50, "totalUsd": 0, "activeChains": 0,
+      "rationale": "No portfolio value detected — neutral score."
+    },
+    "liquidity_provision": {
+      "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
+      "rationale": "No Uniswap V3 LP positions found — neutral score."
+    },
+    "governance": {
+      "weight": 0.1, "real": true, "value": 30, "voteCount": 0, "uniqueDaos": 0,
+      "rationale": "0 Snapshot votes across 0 DAOs."
+    },
+    "account_age": {
+      "weight": 0.15, "real": true, "value": 20, "ageDays": 0, "firstTxAt": null,
+      "rationale": "No transaction history found on any Tier-1 chain."
+    }
+  },
+  "adjustments": [],
+  "timestamp": "2026-12-08T16:00:00.000Z"
+}
+```
+
+An address that is not 40 hex characters:
+
+```http
+GET /api/wallet-score?wallet=0x1234
+```
+
+```json
+// 400
+{ "success": false, "error": "invalid wallet address" }
+```
+
+**With a key.** Send it as a bearer token (§2). A key that is well-formed but
+unknown or revoked is refused rather than downgraded to anonymous access:
+
+```http
+GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+Authorization: Bearer dfs_live_0000000000000000000000000000000000000000
+```
+
+```json
+// 401
+{ "success": false, "error": "invalid_api_key" }
+```
+
+A revoked key answers `401` with `api_key_revoked`; a key whose account's plan
+no longer includes API access answers `402` with `api_access_not_in_plan`; a
+spent daily budget answers `429` with `api_quota_exceeded` (§2).
+
+Without a key, two shared limits apply: 30 requests a minute from one IP, and
+10 requests a minute for one wallet address from any number of IPs. Either
+answers `429` with a `Retry-After` header in seconds, and the `error` string
+says which one you hit. The per-IP limit:
+
+```http
+GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+```
+
+```json
+// 429 — anonymous, per-IP limit
+{ "success": false, "error": "Rate limit exceeded. Try again shortly." }
+```
+
+The per-address limit:
+
+```http
+GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+```
+
+```json
+// 429 — anonymous, per-address limit
+{ "success": false, "error": "Rate limit exceeded for this address. Try again shortly." }
+```
+
+Successful wallet scores are sent with `Cache-Control: public, max-age=120`.
 
 ## 4. Error Codes
 
-| Code | Name | Description |
-| :--- | :--- | :--- |
-| **400** | Bad Request | Missing parameters or invalid address format. |
-| **401** | Unauthorized | Invalid or missing API key. |
-| **404** | Not Found | Protocol or contract not yet indexed. |
-| **429** | Rate Limit | Anonymous: you exceeded the shared per-IP or per-address limit. With a key: your account's daily budget is spent — see `Retry-After`. |
+| Code | Meaning |
+| :--- | :--- |
+| **400** | Invalid protocol slug, invalid wallet address, or a `chains` filter naming no known chain. |
+| **401** | `invalid_api_key` or `api_key_revoked`. Only sent when an `Authorization` header carries a key. |
+| **402** | `api_access_not_in_plan`: the key's account is on a plan without API access. |
+| **403** | `Request blocked.` — the request names an address on a sanctions list. No further detail is given. |
+| **404** | The protocol slug is not known to DeFiLlama. |
+| **429** | Anonymous: you exceeded the shared per-IP limit (`Rate limit exceeded. Try again shortly.`) or per-address limit (`Rate limit exceeded for this address. Try again shortly.`). With a key: your account's daily budget is spent (`api_quota_exceeded`). All send `Retry-After`. |
+| **502** | DeFiLlama could not be reached while computing a protocol score. |
 
 ## 5. Integration Example
 
 Scoring a wallet from your own backend, with a key:
 
 ```javascript
-const WALLET = "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984";
+const WALLET = "0x71c7656ec7ab88b098defb751b7401b5f6d8976f";
 
 const res = await fetch(
   `https://defiscoring.com/api/wallet-score?wallet=${WALLET}`,
@@ -177,27 +407,81 @@ if (res.status === 429) {
 if (res.status === 401) throw new Error("Key invalid or revoked");
 
 const data = await res.json();
-console.log(data.score, data.score_band, data.coverage);
+if (!data.scored) console.log("unscored:", data.reason);
+else console.log(data.score, data.score_band, data.coverage);
 ```
 
 The same call works with no `Authorization` header at all — it is then subject
 to the shared public rate limit rather than your plan's budget.
 
 ```bash
-curl "https://defiscoring.com/api/wallet-score?wallet=0x1f98...f984"
+curl "https://defiscoring.com/api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+curl "https://defiscoring.com/api/score/aave-v3"
 ```
 
-**Read `coverage` before you act on `score`.** It is the fraction of the model's
-pillars that were backed by real data for this wallet; the rest fell back to a
-neutral default. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
-the same claim, and the API tells you which one you have.
+## 6. Webhooks (Plus and Enterprise)
 
-## 6. Webhooks (Pro feature)
+Alert rules on a watched wallet (health factor, liquidation risk, score
+change, price, token approvals, protocol events) can deliver to an HTTPS
+webhook as well as to email or Telegram. Webhook channels are available on the
+**Plus** and **Enterprise** plans; alert rules themselves start at Pro. Add the
+channel under alert settings on the dashboard. As with every alert channel,
+deliveries start once the channel is verified.
 
-Stay updated in real-time. We can push data to your server whenever a protocol's score drops by more than 10 points.
+When a rule fires we send one `POST` with a JSON body to your URL:
 
-- **Event:** `score.dropped`
-- **Payload:** Includes `protocol_slug`, `old_score`, `new_score`, and `reason`.
+```json
+// alert.fired
+{
+  "event": "alert.fired",
+  "fired_at": 1796745600000,
+  "rule": {
+    "id": "01JEV7Q8M2ZK4T6N9B3XWHC5RD",
+    "kind": "score_change",
+    "wallet_address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+  },
+  "reason": "score_changed_by_-62",
+  "snapshot": { "score": 598, "previous": 660, "delta": -62 },
+  "dashboard_url": "https://defiscoring.com/dashboard/?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+}
+```
+
+`fired_at` is Unix milliseconds. `snapshot` depends on the rule's `kind`.
+
+Headers sent with every delivery:
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/json` |
+| `X-DeFiScoring-Event` | `alert.fired` |
+| `X-DeFiScoring-Delivery` | A delivery id, unique per delivery. |
+| `X-DeFiScoring-Signature` | `t=<unix_ms>,v1=<hex>` |
+
+**Verifying the signature.** When you add the channel you receive a signing
+secret (`whsec_…`). It is shown once and cannot be retrieved later. `v1` is
+the hex HMAC-SHA256, keyed with that secret, of the string
+`` `${t}.${rawBody}` `` — the timestamp from the header, a dot, and the raw
+request body exactly as received. Recompute it over the raw bytes (not a
+re-serialised parse), compare in constant time, and reject a `t` outside your
+tolerance window to defeat replays.
+
+```javascript
+import crypto from "node:crypto";
+
+function verify(rawBody, header, secret, toleranceMs = 5 * 60 * 1000) {
+  const { t, v1 } = Object.fromEntries(header.split(",").map((p) => p.split("=")));
+  if (Math.abs(Date.now() - Number(t)) > toleranceMs) return false;
+  const expected = crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+  return v1.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(v1), Buffer.from(expected));
+}
+```
+
+**Delivery rules.** The URL must be `https` on port 443 with a public hostname
+(no IP literals, no embedded credentials, no `localhost` or internal names).
+Redirects are not followed. A non-2xx response, a redirect, or no response
+within 10 seconds is recorded as a failed delivery; deliveries are not retried
+automatically.
 
 ## 7. Status
 

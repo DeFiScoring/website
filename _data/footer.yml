@@ -56,7 +56,7 @@ social:
 # in worker/lib/chains.js — so the sentence is editable here while the chain
 # list stays generated. Do not type chain names into this string.
 tagline: >
-  On-chain credit scoring, portfolio risk, and real-time alerts across
+  On-chain credit scoring, portfolio risk, and scheduled wallet alerts across
   %CHAINS%.
 
 # Short text shown in the prominent disclaimer banner above the link columns.
