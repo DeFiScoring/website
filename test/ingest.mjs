@@ -1,0 +1,171 @@
+/* Asset ingestion scheduler (#144).
+ *
+ * The fixture adapter reads a synthetic paged endpoint, served here by a
+ * stubbed fetch, in four shapes: a normal two-page partition, an empty page,
+ * a malformed page and a timeout. Checked through the real scheduled()
+ * dispatcher and the D1 shim (migrations through 0026):
+ *   - off by default, and refused outside production;
+ *   - pages are written once: replaying a tick leaves row counts unchanged;
+ *   - malformed and timeout pages are unavailable, never empty, and a whole
+ *     failed run leaves stored rows and their as-of in place;
+ *   - the budget stops a tick as `aborted`, and the next tick resumes from
+ *     the checkpoint;
+ *   - an ingestion that throws does not change a re-score tick fired
+ *     alongside it, and both write their job_runs rows;
+ *   - a wallet scan writes nothing to the staging table.
+ * Synthetic data only; any other request is refused.
+ */
+import fs from "node:fs";
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { runScheduledIngest, ingestStatus } from "../worker/handlers/ingest.js";
+import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const T = 1_800_000_000_000;
+const obs = (subject, v, t) => ({ subject_id: subject, quantity: "spot_price_usd", value: v, unit: "USD", observed_at: t });
+const PAGES = {
+  "p1:1": { observations: [obs("coingecko:alpha", "1.01", T - 60_000), obs("coingecko:beta", "2.02", T - 60_000), obs("coingecko:gamma", "3.03", T - 60_000)], next_page: 2, as_of: T - 60_000 },
+  "p1:2": { observations: [obs("coingecko:delta", "4.04", T - 60_000), obs("coingecko:eps", "5.05", T - 60_000)], next_page: null, as_of: T - 60_000 },
+  "empty:1": { observations: [], next_page: null, as_of: T - 30_000 },
+};
+let mode = "normal";
+const requested = [];
+globalThis.fetch = async (input) => {
+  const url = typeof input === "string" ? input : input.url;
+  if (!url.startsWith(FIXTURE_BASE)) return new Response("offline fixture", { status: 503 });
+  const u = new URL(url);
+  const key = `${u.searchParams.get("partition")}:${u.searchParams.get("page")}`;
+  requested.push(key);
+  if (mode === "down") { const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; throw e; }
+  if (key.startsWith("slow:")) { const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; throw e; }
+  if (key.startsWith("bad:")) return new Response('{"observations":[{"subject_id":"x"', { status: 200, headers: { "content-type": "application/json" } });
+  const body = PAGES[key];
+  return body ? Response.json(body) : new Response("not found", { status: 404 });
+};
+
+const src = (...partitions) => [{ source_id: "fixture-prices", adapter: "fixture", partitions }];
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", RELEASE_SHA: "t", ...extra });
+const count = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM ingest_staging").first()).n;
+const quiet = async (fn) => {
+  const { log, warn, error } = console;
+  console.log = console.warn = console.error = () => {};
+  try { return await fn(); } finally { Object.assign(console, { log, warn, error }); }
+};
+async function fire(env, ...crons) {
+  const pending = [];
+  await quiet(async () => {
+    for (const cron of crons) await worker.scheduled({ cron, scheduledTime: T }, env, { waitUntil(p) { pending.push(p); } });
+    await Promise.allSettled(pending);
+  });
+}
+const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, error_class FROM job_runs ORDER BY id").all()).results;
+
+/* ---------- off by default, and production only ---------- */
+{
+  const wr = fs.readFileSync("wrangler.jsonc", "utf8");
+  check("wrangler.jsonc schedules */30 for ingestion and ships INGEST_ENABLED off",
+    /"crons":\s*\[[^\]]*"\*\/30 \* \* \* \*"/.test(wr) && /"INGEST_ENABLED":\s*"0"/.test(wr));
+  const env = envOf({ INGEST_ENABLED: "0" });
+  await fire(env, "*/30 * * * *");
+  const r = await runs(env);
+  check("the */30 branch records one ingest run, skipped while disabled", r.length === 1 && r[0].job === "ingest" && r[0].outcome === "skipped", r);
+  const pre = await runScheduledIngest(envOf({ ENVIRONMENT: "preview" }), null, { sources: src("p1"), now: T });
+  check("a non-production deployment refuses to ingest", pre.skipped === "non_production" && requested.length === 0, pre);
+  const unknown = [];
+  const w = console.warn;
+  console.warn = (...a) => unknown.push(a.join(" "));
+  await worker.scheduled({ cron: "1 2 3 4 5" }, env, { waitUntil() {} });
+  console.warn = w;
+  check("the unknown-cron warning path still works", unknown.some((l) => /unknown cron pattern/.test(l)), unknown);
+}
+
+/* ---------- normal + empty pages, replay idempotency ---------- */
+{
+  const env = envOf();
+  const r1 = await runScheduledIngest(env, null, { sources: src("p1", "empty"), now: T });
+  check("normal and empty pages: outcome ok, five rows written across two pages", r1.outcome === "ok" && r1.written === 5 && await count(env) === 5, r1);
+  const st = await ingestStatus(env, src("p1", "empty"));
+  check("both partitions are fresh; the empty one is a verified empty, not unavailable",
+    st.every((s) => s.state === "fresh") && st.find((s) => s.partition.endsWith(":empty")).last_complete_as_of === T - 30_000, st);
+  const r2 = await runScheduledIngest(env, null, { sources: src("p1", "empty"), now: T });
+  check("replaying the same tick leaves row counts unchanged", r2.outcome === "ok" && r2.written === 0 && await count(env) === 5, r2);
+  const row = await env.HEALTH_DB.prepare("SELECT source_id, observed_at, locator, status FROM ingest_staging WHERE subject_id = 'coingecko:alpha'").first();
+  check("rows carry source, observation time, status and a credential-free locator",
+    row.source_id === "fixture-prices" && row.observed_at === T - 60_000 && row.status === "observed" && row.locator.startsWith("GET ingest-fixture.invalid/v1/observations?"), row);
+
+  /* ---------- whole run fails: stored rows and as-of survive ---------- */
+  mode = "down";
+  const r3 = await runScheduledIngest(env, null, { sources: src("p1", "empty"), now: T + 3_600_000 });
+  mode = "normal";
+  const after = await ingestStatus(env, src("p1", "empty"));
+  check("a run where every page times out is failed, and its partitions unavailable", r3.outcome === "failed" && after.every((s) => s.state === "unavailable" && s.error === "timeout"), { r3, after });
+  check("previously stored observations stay readable with their original as-of",
+    await count(env) === 5 && after.find((s) => s.partition.endsWith(":p1")).last_complete_as_of === T - 60_000);
+}
+
+/* ---------- malformed and timeout pages ---------- */
+{
+  const env = envOf();
+  const r = await runScheduledIngest(env, null, { sources: src("p1", "bad", "slow"), now: T });
+  const st = Object.fromEntries((await ingestStatus(env, src("p1", "bad", "slow"))).map((s) => [s.partition.split(":")[1], s]));
+  check("malformed page: unavailable (malformed), no rows", st.bad.state === "unavailable" && st.bad.error === "malformed");
+  check("timeout page: unavailable (timeout), no rows", st.slow.state === "unavailable" && st.slow.error === "timeout");
+  check("one good partition and two failed ones make the run partial", r.outcome === "partial" && r.succeeded === 1 && r.failed === 2 && await count(env) === 5, r);
+}
+
+/* ---------- budget: aborted, then resume from the checkpoint ---------- */
+{
+  const env = envOf({ INGEST_SUBREQUEST_BUDGET: "1" });
+  requested.length = 0;
+  const r1 = await runScheduledIngest(env, null, { sources: src("p1"), now: T });
+  const cp = await ingestStatus(env, src("p1"));
+  check("a tick that would exceed its budget stops at it and records aborted", r1.outcome === "aborted" && r1.subrequests === 1 && requested.join() === "p1:1", { r1, requested });
+  check("the checkpoint holds the next page", cp[0].cursor === "2" && cp[0].state === "never_ingested", cp);
+  const r2 = await runScheduledIngest(env, null, { sources: src("p1"), now: T + 1 });
+  check("the next tick resumes at page 2 and completes the cycle",
+    requested.join() === "p1:1,p1:2" && r2.outcome === "ok" && await count(env) === 5 && (await ingestStatus(env, src("p1")))[0].state === "fresh", { r2, requested });
+}
+
+/* ---------- isolation from the re-score tick ---------- */
+{
+  const baseline = envOf({ INGEST_ENABLED: "0" });
+  await fire(baseline, "*/15 * * * *");
+  const env = envOf({ INGEST_SOURCES: JSON.stringify(src("p1")) });
+  const batch = env.HEALTH_DB.batch.bind(env.HEALTH_DB);
+  env.HEALTH_DB.batch = async (stmts) => {
+    if (stmts.some((s) => /ingest_staging/.test(s.sql))) throw new Error("synthetic ingest write failure");
+    return batch(stmts);
+  };
+  await fire(env, "*/30 * * * *", "*/15 * * * *");
+  const r = await runs(env);
+  const base = await runs(baseline);
+  check("an ingestion that throws records ingest=failed with its own row",
+    r.some((x) => x.job === "ingest" && x.outcome === "failed"), r);
+  check("the re-score tick fired alongside it has the same outcome as without ingestion",
+    r.filter((x) => x.job === "rescore").map((x) => x.outcome).join() === base.filter((x) => x.job === "rescore").map((x) => x.outcome).join() && base.some((x) => x.job === "rescore"), { r, base });
+}
+
+/* ---------- separation: budgets and writers ---------- */
+{
+  const ing = fs.readFileSync("worker/handlers/ingest.js", "utf8");
+  check("ingestion has its own budget variable and imports nothing from the wallet jobs",
+    /INGEST_SUBREQUEST_BUDGET/.test(ing) && !/RESCORE_|rescore\.js|cron\.js/.test(ing));
+  const writers = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = `${d}/${f.name}`; if (f.isDirectory()) walk(p); else if (p.endsWith(".js") && /INSERT[^;]*ingest_staging|UPDATE\s+ingest_staging|DELETE\s+FROM\s+ingest_staging/is.test(fs.readFileSync(p, "utf8"))) writers.push(p); } };
+  walk("worker");
+  check("only the ingestion handler writes ingest_staging", writers.length === 1 && writers[0] === "worker/handlers/ingest.js", writers);
+  const env = envOf();
+  const ORIGIN = "https://defiscoring.com";
+  await quiet(() => worker.fetch(new Request(`${ORIGIN}/api/wallet-score?wallet=0x${"ab".repeat(20)}`, { headers: { origin: ORIGIN } }), env, { waitUntil() {}, passThroughOnException() {} }));
+  check("a wallet scan performs zero writes to the staging table", await count(env) === 0);
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} ingest checks passed`);
+process.exit(failed.length ? 1 : 0);

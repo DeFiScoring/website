@@ -33,6 +33,7 @@ export const JOB_CATALOG = Object.freeze({
   "sanctions-refresh": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#116" },
   "alert-scan": { cron: "*/5 * * * *", interval_ms: 5 * MIN, owner_issue: "#148" },
   "rescore": { cron: "*/15 * * * *", interval_ms: 15 * MIN, owner_issue: "#143" },
+  "ingest": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#144" },
 });
 
 export const DEFAULT_THRESHOLDS = Object.freeze({

@@ -91,6 +91,7 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
@@ -2451,6 +2452,12 @@ export default {
     }
     if (event.cron === "*/15 * * * *") {
       track("rescore", () => runScheduledRescore(env, ctx));
+      return;
+    }
+    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
+    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    if (event.cron === "*/30 * * * *") {
+      track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.

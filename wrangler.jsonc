@@ -89,6 +89,8 @@
     // are pruned by the daily cron below; aggregates in intel_daily_aggregates
     // are kept indefinitely by design.
     "DATA_RETENTION_DAYS": "180",
+    // Asset ingestion (#144). Off by default; see worker/handlers/ingest.js.
+    "INGEST_ENABLED": "0",
     "DSAR_CONTACT_EMAIL": "privacy@defiscoring.com",
     // Public 0x address that auto-grants the `admin` role on first SIWE
     // login. Knowing the address does NOT grant admin power — that still
@@ -105,7 +107,7 @@
   //   "*/5 * * * *"  — every 5 min:    scanAlertRules()    (T6 Alerts)
   // Add new trigger strings here AND a matching branch in scheduled().
   "triggers": {
-    "crons": ["17 3 * * *", "*/5 * * * *", "*/15 * * * *"]
+    "crons": ["17 3 * * *", "*/5 * * * *", "*/15 * * * *", "*/30 * * * *"]
   },
   // ── Secrets (NOT vars) ───────────────────────────────────────────────
   // Every other env var the Worker reads is a Cloudflare Worker Secret,

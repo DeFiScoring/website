@@ -24,6 +24,7 @@ const SUITES = [
   ["dsar",  "wallet-proved account erasure"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["scheduled-runs", "every cron writes one job_runs row + log line, also on failure; rule cursor past the cap; run retention"],
+  ["ingest", "asset ingestion: own trigger and budget, fixture adapter pages, replay idempotent, resume after abort, isolated from re-score"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],
