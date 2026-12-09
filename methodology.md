@@ -225,7 +225,7 @@ score = clamp(300, base + adjustments, 850)
 | <span class="band-dot" style="background:#00f5ff"></span>**Good** | 660 – 719 | |
 | <span class="band-dot" style="background:#facc15"></span>**Fair** | 580 – 659 | |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Poor** | 300 – 579 | |
-| <span class="band-dot" style="background:#7c8a9b"></span>**Unscored** | — | See §1.7 |
+| <span class="band-dot" style="background:#7c8a9b"></span>**Not scored** | — | See §1.7 |
 
 These four thresholds are defined once in the scoring engine and mirrored everywhere a band is displayed — dashboard, badge, and landing page — so the same wallet always reads the same band on every surface.
 
@@ -348,6 +348,38 @@ Scores are computed at request time from these sources. No score is ever set, ad
 Version 1.0 of this page described a four-pillar protocol model (Security 35% / Decentralization 30% / Market 25% / Maturity 10%) and a 0–100 protocol rating as the platform's primary score. That model was never the one in production: the wallet score has always used the five pillars documented in section 1, and the protocol score has always used the three pillars in section 3.
 
 This version documents what the code computes. Where version 1.0 described signals we do not collect — timelock detection, admin-key custody analysis, oracle reliability grading, whale-concentration analysis of protocol TVL — those claims have been removed rather than restated, and the limitations sections now say plainly what each model does not look at.
+
+---
+
+## 6. Asset Risk Ratings: Bands and Withholding (specification)
+
+<div class="callout" markdown="1">
+**No asset risk rating is published yet.** This section is the rule set a rating must pass before it can appear. Until a class has a model version that has passed its readiness review, every asset in it is shown as **Not scored**, the same label the wallet score uses when it abstains.
+</div>
+
+**What the number is.** Asset risk is a *risk severity*: higher means more risk, the opposite direction to the Protocol Safety Score and unrelated to the wallet scale. Every rating states its time horizon (for example 30 days, or point in time). Bands are ordinal descriptions, not probabilities of loss; no probability is published until outcome validation supports it.
+
+**Bands.** Five, from least to most severe: *Low risk*, *Moderate risk*, *Elevated risk*, *High risk*, *Severe risk*. The cut-offs between them are parameters of each class model version, set after baseline measurement and published with the version. Changing a cut-off creates a new model version. Near a boundary, a band changes only once the value has moved a stated number of points past it (hysteresis), so a subject sitting on a line does not flip back and forth.
+
+**When an asset enters the rated universe (onboarding).** An overall rating requires: a minimum number of required dimensions assessed, minimum coverage, a minimum number of independent sources, a maximum input age, and a minimum history length. These thresholds are not set yet. They will be published here with an effective date after baseline measurement. Until they are set, the class is treated as not ready.
+
+**Partial publication.** Individual dimensions that were assessed may be shown while the overall rating is withheld. An overall rating is never computed by filling a missing dimension with a neutral or average value.
+
+**Why a rating is withheld.** Each withheld result carries one primary reason code (and any secondary ones), from this list, in this order of precedence:
+
+| Code | Meaning |
+| :--- | :--- |
+| `subject_tombstoned` | The subject has been merged, migrated or removed. |
+| `subject_excluded` | The subject matches an exclusion listed in the class model card. |
+| `subject_model_mismatch` | The model version does not cover this subject type or class. |
+| `override_withholding` | An active override with a recorded reason and an expiry withholds the rating. |
+| `class_model_not_ready` | No model version for this class has passed its readiness review, or its thresholds are not set. |
+| `below_onboarding_threshold` | The subject does not yet meet the minimum evidence to be rated. |
+| `required_dimension_insufficient` | A required dimension could not be assessed. |
+| `sources_in_conflict` | Sources disagree beyond tolerance and the conflict is unresolved. |
+| `input_stale` | A required input is older than its maximum age. |
+
+"Onboarding" here means admitting a subject to the rated universe. It is not advice on whether anyone should hold, list or accept an asset.
 
 </div>
 

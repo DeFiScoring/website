@@ -140,7 +140,7 @@
       return {
         scored: false,
         score: null,
-        band: "Unscored",
+        band: "Not scored",
         preliminary: true,
         reason: "no_onchain_history",
         explanation: "This wallet has no on-chain activity yet — no transactions, " +
