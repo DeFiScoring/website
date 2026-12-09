@@ -37,6 +37,7 @@ const SUITES = [
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
   ["validation-archive", "point-in-time archive records, membership and cohort manifests (#245)"],
+  ["legacy-health-score", "the legacy POST /api/health-score abstains like /api/wallet-score; no unversioned rows (#173)"],
   ["dsar",  "wallet-proved account erasure"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
