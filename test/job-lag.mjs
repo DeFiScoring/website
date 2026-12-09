@@ -1,0 +1,182 @@
+/* Observable queue lag per scheduled job (#148).
+ *
+ * worker/lib/job-lag.js over the real migrations (through 0016) with a fixed
+ * clock, plus the admin health route: per-job depth, oldest due age, in
+ * progress, parked, last invocation / success, recent runs, and ONE state per
+ * job, with "cron not firing", "firing but failing" and "firing, succeeding,
+ * backlog growing" as three different warnings. Synthetic data only.
+ */
+import fs from "node:fs";
+import { D1, KV } from "./d1.mjs";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3";
+import { eip191Digest } from "../worker/lib/auth.js";
+import worker from "../worker/index.js";
+import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf } from "../worker/lib/job-lag.js";
+import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const MIN = 60_000, HOUR = 60 * MIN;
+const NOW = Date.UTC(2026, 11, 9, 12, 0, 0);
+const fresh = () => ({ HEALTH_DB: new D1("./migrations") });
+const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
+
+/* ---------- catalog pinned to wrangler.jsonc ---------- */
+{
+  const w = fs.readFileSync("wrangler.jsonc", "utf8");
+  const crons = JSON.parse(w.match(/"crons"\s*:\s*(\[[^\]]*\])/)[1]);
+  const catalogCrons = [...new Set(Object.values(JOB_CATALOG).map((j) => j.cron))].sort();
+  check("job catalog covers exactly the configured cron triggers", JSON.stringify(catalogCrons) === JSON.stringify([...crons].sort()), { catalogCrons, crons });
+}
+
+/* ---------- depth / oldest / in progress / parked ---------- */
+{
+  const env = fresh();
+  for (let i = 0; i < 10; i++) {
+    await upsertWorkItem(env, "rescore", "wallet", addr(i), { partition: `p${i}`, dueAt: NOW - 3 * HOUR + i * MIN, now: NOW - 4 * HOUR });
+  }
+  for (let i = 10; i < 13; i++) await upsertWorkItem(env, "rescore", "wallet", addr(i), { partition: "q", dueAt: NOW - 5 * HOUR, now: NOW - 6 * HOUR });
+  // Two of those parked, one in progress (claimed with an old clock so it is
+  // not in the 10 due).
+  const { items } = await claimDue(env, "rescore", { limit: 3, owner: "o", now: NOW - 5 * HOUR, subjectType: "wallet" });
+  const qItems = items.filter((i) => i.partition_key === "q");
+  for (const it of qItems.slice(0, 2)) {
+    await completeItem(env, it, { ok: false, errorClass: "x", now: NOW - 5 * HOUR, parkAfter: 1 });
+  }
+  // Remaining q item stays in_progress with a lease far in the future.
+  await env.HEALTH_DB.prepare("UPDATE work_items SET lease_expires_at = ? WHERE state = 'in_progress'").bind(NOW + HOUR).run();
+  // Leave any accidentally claimed p-item due again.
+  await env.HEALTH_DB.prepare("UPDATE work_items SET state = 'due', lease_owner = NULL WHERE state = 'in_progress' AND partition_key <> 'q'").run();
+  const run = await beginRun(env, "rescore", { now: NOW - 10 * MIN });
+  await finishRun(env, run, { outcome: "ok", attempted: 1, succeeded: 1, subrequests: 38, now: NOW - 9 * MIN });
+  const lag = await jobLag(env, "rescore", { now: NOW });
+  check("10 due (oldest 3 h), 2 parked, 1 in progress → exactly those numbers",
+    lag.depth === 10 && lag.oldest_due_age_ms === 3 * HOUR && lag.parked === 2 && lag.in_progress === 1,
+    { depth: lag.depth, oldest: lag.oldest_due_age_ms / HOUR, parked: lag.parked, in_progress: lag.in_progress });
+  check("healthy when firing, succeeding and the oldest item is inside the lag budget",
+    lag.state === "healthy" && lag.warning === null && lag.last_success_at === NOW - 9 * MIN && lag.recent_runs[0].subrequests === 38, lag);
+  const late = await jobLag(env, "rescore", { now: NOW, thresholds: { lag_budget_ms: 2 * HOUR } });
+  check("lagging: firing and succeeding but the backlog is older than the budget",
+    late.state === "lagging" && /backlog is growing/.test(late.warning), late.warning);
+}
+
+/* ---------- failing, cleared by a success ---------- */
+{
+  const env = fresh();
+  for (let i = 3; i >= 1; i--) {
+    const r = await beginRun(env, "alert-scan", { now: NOW - i * 5 * MIN });
+    await finishRun(env, r, { outcome: "failed", errorClass: "db_query_failed", now: NOW - i * 5 * MIN + 1000 });
+  }
+  const f = await jobLag(env, "alert-scan", { now: NOW });
+  check("three consecutive failed runs → failing", f.state === "failing" && f.consecutive_failures === 3 && /firing but failing/.test(f.warning) && /db_query_failed/.test(f.warning), f);
+  const ok = await beginRun(env, "alert-scan", { now: NOW });
+  await finishRun(env, ok, { outcome: "ok", now: NOW + 1000 });
+  const g = await jobLag(env, "alert-scan", { now: NOW + 2000 });
+  check("one success clears it", g.state !== "failing" && g.consecutive_failures === 0, g.state);
+}
+
+/* ---------- stalled vs not firing vs unknown ---------- */
+{
+  const env = fresh();
+  const u = await jobLag(env, "rescore", { now: NOW });
+  check("no run recorded → unknown (never healthy)", u.state === "unknown" && /no run has been recorded/.test(u.warning), u.state);
+
+  for (let i = 4; i >= 0; i--) await beginRun(env, "rescore", { now: NOW - i * 15 * MIN, leaseMs: 5 * MIN });
+  const s = await jobLag(env, "rescore", { now: NOW + MIN });
+  check("invocations recorded with no completion → stalled",
+    s.state === "stalled" && /firing but not completing/.test(s.warning) && s.recent_runs.some((r) => r.status === "unfinished"), s);
+
+  const env2 = fresh();
+  const r = await beginRun(env2, "rescore", { now: NOW - 2 * HOUR });
+  await finishRun(env2, r, { outcome: "ok", now: NOW - 2 * HOUR + 1000 });
+  const nf = await jobLag(env2, "rescore", { now: NOW });
+  check("last invocation older than 3 × schedule → not_firing", nf.state === "not_firing" && /cron not firing/.test(nf.warning), nf.state);
+
+  const warnings = new Set([s.warning, nf.warning].map((w) => w.split(" — ")[0].replace(/^rescore: /, "")));
+  check("'not firing', 'firing but failing' and 'backlog growing' are three different warnings",
+    warnings.size === 2 && ![...warnings].some((w) => /failing|backlog/.test(w)), [...warnings]);
+}
+
+/* ---------- capped ---------- */
+{
+  const env = fresh();
+  const r = await beginRun(env, "rescore", { now: NOW - MIN });
+  await finishRun(env, r, { outcome: "aborted", now: NOW - MIN + 500 });
+  const c = await jobLag(env, "rescore", { now: NOW });
+  check("a run that stopped on its budget → capped, cap_hit flag set", c.state === "capped" && c.cap_hit === true, c.state);
+}
+
+/* ---------- log line and public aggregate ---------- */
+{
+  const line = runLogLine({ job: "rescore", id: 7, release: "abc" }, { outcome: "partial", attempted: 2, succeeded: 1, failed: 1, subrequests: 80 }, { oldest_due_age_ms: 1000, depth: 3 });
+  const o = JSON.parse(line);
+  const keys = ["evt", "job", "run_id", "outcome", "attempted", "succeeded", "failed", "subrequests", "duration_ms", "lag_ms", "depth", "release"];
+  check("one JSON log line per run with the required keys", keys.every((k) => k in o) && o.evt === "job_run" && !line.includes("\n"), o);
+
+  const env = fresh();
+  await upsertWorkItem(env, "rescore", "wallet", addr(0xabc), { now: NOW });
+  const r = await beginRun(env, "rescore", { now: NOW });
+  await finishRun(env, r, { outcome: "ok", now: NOW + 5 });
+  const pub = await publicDataAsOf(env);
+  check("public-safe aggregate carries only per-job as-of, no wallet address",
+    pub.rescore === new Date(NOW + 5).toISOString() && pub["alert-scan"] === null && !JSON.stringify(pub).includes(addr(0xabc).slice(2)), pub);
+}
+
+/* ---------- old schema ---------- */
+{
+  const env = fresh();
+  for (const t of ["job_runs", "work_items"]) await env.HEALTH_DB.exec(`DROP TABLE ${t}`);
+  const all = await allJobLag(env, { now: NOW });
+  check("without migration 0016 every job reports unknown/unavailable instead of throwing",
+    all.length === Object.keys(JOB_CATALOG).length && all.every((j) => j.state === "unknown" && j.available === false), all);
+}
+
+/* ---------- admin route ---------- */
+{
+  const ORIGIN = "https://defiscoring.com";
+  const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "k", ALLOWED_ORIGINS: ORIGIN };
+  const r = await beginRun(env, "rescore", { now: Date.now() - 60_000 });
+  await finishRun(env, r, { outcome: "ok", now: Date.now() - 50_000 });
+  await upsertWorkItem(env, "rescore", "wallet", addr(0xdef), { now: Date.now() });
+  const anon = await worker.fetch(new Request(ORIGIN + "/api/admin/health", { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
+  const anonBody = await anon.text();
+  check("signed-out request gets no job data", (anon.status === 401 || anon.status === 403) && !anonBody.includes("job_queues"), anon.status);
+
+  const key = new Uint8Array(32).fill(91);
+  const a = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key, false).slice(1))).toString("hex").slice(-40);
+  const fetchJ = (path, init = {}) => worker.fetch(new Request(ORIGIN + path, { ...init, headers: { origin: ORIGIN, ...(init.headers || {}) } }), env, { waitUntil() {} });
+  const nonce = await (await fetchJ("/api/auth/nonce?address=" + a)).json();
+  const msg = [
+    "defiscoring.com wants you to sign in with your Ethereum account:", nonce.address_checksum, "",
+    "Sign in to DeFi Scoring.", "", "URI: https://defiscoring.com/", "Version: 1", "Chain ID: 1",
+    "Nonce: " + nonce.nonce, "Issued At: " + new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+  ].join("\n");
+  const sig = secp256k1.sign(eip191Digest(msg), key);
+  const signature = "0x" + Buffer.from(sig.toCompactRawBytes()).toString("hex") + (27 + sig.recovery).toString(16).padStart(2, "0");
+  const v = await fetchJ("/api/auth/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: msg, signature }) });
+  const cookie = (v.headers.get("set-cookie") || "").split(";")[0];
+
+  const nonAdmin = await fetchJ("/api/admin/health", { headers: { cookie } });
+  check("non-admin session gets no job data", nonAdmin.status === 403 && !(await nonAdmin.text()).includes("job_queues"), nonAdmin.status);
+
+  await env.HEALTH_DB.prepare("UPDATE users SET is_admin = 1 WHERE primary_wallet = ?").bind(a).run();
+  const res = await fetchJ("/api/admin/health", { headers: { cookie } });
+  const body = await res.json();
+  const rq = (body.job_queues || []).find((j) => j.job === "rescore");
+  check("admin health lists every job with depth, oldest due age, last invocation, last success and recent outcomes",
+    res.status === 200 && body.job_queues.length === Object.keys(JOB_CATALOG).length && rq
+      && ["depth", "oldest_due_age_ms", "last_invocation_at", "last_success_at", "recent_runs", "state"].every((k) => k in rq)
+      && rq.depth === 1 && rq.recent_runs[0].status === "ok", body.job_queues);
+  check("legacy jobs{} keeps its fields; jobs with no run yet do not add top-level warnings",
+    body.jobs && "scores_last_24h" in body.jobs && !body.warnings.some((w) => /no run has been recorded/.test(w)), body.warnings);
+  check("no wallet address appears in the job section", !JSON.stringify(body.job_queues).includes(addr(0xdef).slice(2)));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} job-lag checks passed`);
+process.exit(failed.length ? 1 : 0);
