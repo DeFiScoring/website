@@ -8,9 +8,50 @@
 // Returned shape is identical regardless of provider so handlers/nfts.js
 // never branches on which one answered. Each chain is independent — a
 // missing Reservoir host or a 4xx from one chain never breaks the rest.
+//
+// Data status (#123, vocabulary from #119): a chain is `observed` or
+// `observed_zero` only when a provider affirmatively answered with a
+// structurally valid body. Exhaustion, timeouts and malformed bodies are
+// `unavailable` with a reason class — never an empty list, never cached as
+// holdings. An unknown floor is `null`, not 0.
 // ----------------------------------------------------------------------------
 
 import { cacheGet, cacheSet } from './cache.js';
+import { STATUS, STATUS_VERSION } from './data-status.js';
+
+export { STATUS_VERSION };
+
+// Bumped from `nft:` so cached `[]` answers from before #123 are never served.
+const NFT_CACHE_PREFIX = 'nft:v2:';
+const NFT_TIER_TIMEOUT_MS = 8000;
+
+// A tier failure carries a reason class only: never a URL, key or provider message.
+class TierError extends Error {
+  constructor(reason) { super(reason); this.reason = reason; }
+}
+const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+
+async function tierFetch(url, init) {
+  let r;
+  try {
+    r = await fetch(url, { ...init, signal: AbortSignal.timeout(NFT_TIER_TIMEOUT_MS) });
+  } catch (e) {
+    throw new TierError(e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : 'network_error');
+  }
+  if (!r.ok) throw new TierError('http_' + r.status);
+  let j;
+  try { j = await r.json(); } catch { throw new TierError('malformed'); }
+  if (!isObj(j)) throw new TierError('malformed');
+  return j;
+}
+function listField(j, field) {
+  if (!Array.isArray(j[field])) throw new TierError('malformed');
+  return j[field].filter(isObj);
+}
+function floorOf(v) {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
+}
 
 // Reservoir public hosts. Chains not listed here simply return [] from the
 // Reservoir tier — Alchemy/Moralis cover the gaps when keys are present.
@@ -37,14 +78,13 @@ const NFT_CACHE_TTL = 300;
 // ----- Tier 1: Alchemy --------------------------------------------------------
 
 async function alchemyNftCollections(chain, env, wallet) {
-  if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
+  if (!env.ALCHEMY_KEY) throw new TierError('not_configured');
+  if (!chain.alchemy) throw new TierError('unsupported_chain');
   const url = `https://${chain.alchemy}.g.alchemy.com/nft/v3/${env.ALCHEMY_KEY}` +
               `/getContractsForOwner?owner=${wallet}&pageSize=${MAX_COLLECTIONS_PER_CHAIN}` +
               `&withMetadata=true`;
-  const r = await fetch(url, { headers: { accept: 'application/json' } });
-  if (!r.ok) throw new Error(`alchemy nft http ${r.status}`);
-  const j = await r.json();
-  return (j.contracts || []).map((c) => ({
+  const j = await tierFetch(url, { headers: { accept: 'application/json' } });
+  return listField(j, 'contracts').map((c) => ({
     chain:        chain.id,
     chainName:    chain.name,
     contract:     (c.address || '').toLowerCase(),
@@ -53,24 +93,23 @@ async function alchemyNftCollections(chain, env, wallet) {
     standard:     c.tokenType || 'ERC721',
     count:        Number(c.totalBalance || c.numDistinctTokensOwned || 0),
     image:        c.openSeaMetadata?.imageUrl || c.media?.[0]?.thumbnail || null,
-    floorEth:     Number(c.openSeaMetadata?.floorPrice || 0),
+    floorEth:     floorOf(c.openSeaMetadata?.floorPrice),
     verified:     c.openSeaMetadata?.safelistRequestStatus === 'verified',
     source:       'alchemy',
-  })).filter((c) => c.contract && c.count > 0);
+  })).filter((c) => c.contract && Number.isFinite(c.count) && c.count > 0);
 }
 
 // ----- Tier 2: Moralis --------------------------------------------------------
 
 async function moralisNftCollections(chain, env, wallet) {
-  if (!chain.moralis || !env.MORALIS_KEY) throw new Error('moralis unavailable');
+  if (!env.MORALIS_KEY) throw new TierError('not_configured');
+  if (!chain.moralis) throw new TierError('unsupported_chain');
   const url = `https://deep-index.moralis.io/api/v2.2/${wallet}/nft/collections` +
               `?chain=${chain.moralis}&limit=${MAX_COLLECTIONS_PER_CHAIN}`;
-  const r = await fetch(url, {
+  const j = await tierFetch(url, {
     headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' },
   });
-  if (!r.ok) throw new Error(`moralis nft http ${r.status}`);
-  const j = await r.json();
-  return (j.result || []).map((c) => ({
+  return listField(j, 'result').map((c) => ({
     chain:        chain.id,
     chainName:    chain.name,
     contract:     (c.token_address || '').toLowerCase(),
@@ -79,26 +118,24 @@ async function moralisNftCollections(chain, env, wallet) {
     standard:     c.contract_type || 'ERC721',
     count:        Number(c.count || 0),
     image:        null, // Moralis collections endpoint doesn't return imagery
-    floorEth:     0,    // Floor price needs a separate /collections/{address} call
+    floorEth:     null, // Not returned by this endpoint: unknown, not zero
     verified:     Boolean(c.verified_collection),
     source:       'moralis',
-  })).filter((c) => c.contract && c.count > 0);
+  })).filter((c) => c.contract && Number.isFinite(c.count) && c.count > 0);
 }
 
 // ----- Tier 3: Reservoir (keyless) -------------------------------------------
 
 async function reservoirNftCollections(chain, env, wallet) {
   const host = RESERVOIR_HOSTS[chain.id];
-  if (!host) throw new Error(`reservoir: ${chain.id} not supported`);
+  if (!host) throw new TierError('unsupported_chain');
   const url = `${host}/users/${wallet}/collections/v3` +
               `?limit=${MAX_COLLECTIONS_PER_CHAIN}&includeTopBid=false&includeLiquidCount=false`;
   const headers = { accept: 'application/json' };
   if (env.RESERVOIR_KEY) headers['x-api-key'] = env.RESERVOIR_KEY;
-  const r = await fetch(url, { headers });
-  if (!r.ok) throw new Error(`reservoir http ${r.status}`);
-  const j = await r.json();
-  return (j.collections || []).map((row) => {
-    const c = row.collection || {};
+  const j = await tierFetch(url, { headers });
+  return listField(j, 'collections').map((row) => {
+    const c = isObj(row.collection) ? row.collection : {};
     return {
       chain:     chain.id,
       chainName: chain.name,
@@ -108,53 +145,107 @@ async function reservoirNftCollections(chain, env, wallet) {
       standard:  'ERC721',
       count:     Number(row.ownership?.tokenCount || 0),
       image:     c.image || null,
-      floorEth:  Number(c.floorAskPrice?.amount?.decimal || 0),
+      floorEth:  floorOf(c.floorAskPrice?.amount?.decimal),
       verified:  c.openseaVerificationStatus === 'verified',
       source:    'reservoir',
     };
-  }).filter((c) => c.contract && c.count > 0);
+  }).filter((c) => c.contract && Number.isFinite(c.count) && c.count > 0);
 }
 
 // =============================================================================
-// Public API — try each tier in order, cache the successful result.
+// Public API — try each tier in order; cache only an affirmative answer.
 // =============================================================================
 
-export async function getNftCollections(chain, env, wallet) {
-  const cacheKey = `nft:${chain.id}:${wallet.toLowerCase()}`;
-  const cached = await cacheGet(env, cacheKey);
-  if (cached) return cached;
+const TIERS = [
+  ['alchemy', alchemyNftCollections],
+  ['moralis', moralisNftCollections],
+  ['reservoir', reservoirNftCollections],
+];
 
-  let result = null;
-  for (const tier of [alchemyNftCollections, moralisNftCollections, reservoirNftCollections]) {
-    try {
-      result = await tier(chain, env, wallet);
-      break;
-    } catch { /* try next tier */ }
+/**
+ * One chain. Returns
+ *   { status: observed | observed_zero, collections, as_of, source }  or
+ *   { status: unavailable, collections: null, reason, tiers: [{source, reason}] }
+ */
+export async function getNftCollections(chain, env, wallet) {
+  const cacheKey = `${NFT_CACHE_PREFIX}${chain.id}:${wallet.toLowerCase()}`;
+  const cached = await cacheGet(env, cacheKey);
+  if (isObj(cached) && (cached.status === STATUS.OBSERVED || cached.status === STATUS.OBSERVED_ZERO)
+      && Array.isArray(cached.collections)) {
+    return { ...cached, cached: true };
   }
-  if (!result) result = [];
-  // Sort by floor-implied value desc, then count desc so the most valuable
-  // collections show first in any UI render.
-  result.sort((a, b) => (b.floorEth * b.count) - (a.floorEth * a.count) || b.count - a.count);
-  result = result.slice(0, MAX_COLLECTIONS_PER_CHAIN);
-  await cacheSet(env, cacheKey, result, NFT_CACHE_TTL);
-  return result;
+
+  const tiers = [];
+  for (const [source, tier] of TIERS) {
+    let list;
+    try {
+      list = await tier(chain, env, wallet);
+    } catch (e) {
+      tiers.push({ source, reason: e instanceof TierError ? e.reason : 'internal_error' });
+      continue;
+    }
+    // Sort by floor-implied value desc (unknown floor last), then count desc.
+    const v = (x) => (x.floorEth == null ? -1 : x.floorEth * x.count);
+    list.sort((a, b) => v(b) - v(a) || b.count - a.count);
+    const collections = list.slice(0, MAX_COLLECTIONS_PER_CHAIN);
+    const result = {
+      status: collections.length ? STATUS.OBSERVED : STATUS.OBSERVED_ZERO,
+      collections,
+      as_of: new Date().toISOString(),
+      source,
+    };
+    await cacheSet(env, cacheKey, result, NFT_CACHE_TTL);
+    return { ...result, cached: false };
+  }
+  const configured = tiers.some((t) => t.reason !== 'not_configured' && t.reason !== 'unsupported_chain');
+  return {
+    status: STATUS.UNAVAILABLE,
+    collections: null,
+    as_of: null,
+    source: null,
+    reason: configured ? 'all_providers_failed' : 'no_provider_for_chain',
+    tiers,
+  };
+}
+
+// Totals for one chain: only over an observed answer; floor-implied value
+// only over collections whose floor is known, with the excluded count.
+function chainTotals(r) {
+  if (r.status !== STATUS.OBSERVED && r.status !== STATUS.OBSERVED_ZERO) {
+    return { totalCount: null, totalFloorEth: null, floorExcluded: null };
+  }
+  const withFloor = r.collections.filter((x) => x.floorEth != null);
+  return {
+    totalCount: r.collections.reduce((s, x) => s + (x.count || 0), 0),
+    totalFloorEth: withFloor.reduce((s, x) => s + x.floorEth * x.count, 0),
+    floorExcluded: r.collections.length - withFloor.length,
+  };
 }
 
 // Fan out to every requested chain in parallel. Per-chain failures are
-// isolated — a Reservoir 503 on Linea never stops Ethereum's response.
+// isolated and marked: a Reservoir 503 on Linea never stops Ethereum's
+// response, and never reads as "no NFTs on Linea".
 export async function getAllNftCollections(env, wallet, chains) {
   return Promise.all(chains.map((c) =>
-    getNftCollections(c, env, wallet).catch((err) => {
-      // Surface the chain skeleton with an error marker so the UI can show
-      // "couldn't load NFTs on Linea" without losing the other chains.
-      return [];
-    }).then((collections) => ({
-      chain:     c.id,
-      chainName: c.name,
-      chainId:   c.chainId,
-      collections,
-      totalCount: collections.reduce((s, x) => s + (x.count || 0), 0),
-      totalFloorEth: collections.reduce((s, x) => s + (x.floorEth * x.count || 0), 0),
-    }))
+    getNftCollections(c, env, wallet).catch(() => ({
+      status: STATUS.UNAVAILABLE, collections: null, as_of: null, source: null,
+      reason: 'internal_error', tiers: [],
+    })).then((r) => {
+      const t = chainTotals(r);
+      return {
+        chain:     c.id,
+        chainName: c.name,
+        chainId:   c.chainId,
+        status:    r.status,
+        as_of:     r.as_of,
+        source:    r.source,
+        ...(r.reason ? { reason: r.reason, tiers: r.tiers } : {}),
+        cached:    !!r.cached,
+        collections: r.collections,
+        totalCount: t.totalCount,
+        totalFloorEth: t.totalFloorEth,
+        floor_excluded: t.floorExcluded,
+      };
+    })
   ));
 }

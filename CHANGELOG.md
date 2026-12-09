@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — NFT reader: an outage is not an empty wallet (#123)
+
+- **Contract change — `GET /api/nfts`:** each chain row and the response
+  carry `status` (`observed`, `observed_zero`, `partial`, `unavailable`),
+  `status_version`, `as_of` and `source`. When every provider fails for a
+  chain, `collections`, `totalCount` and `totalFloorEth` are `null` with a
+  `reason` and per-provider reason classes (no URLs or credentials). Top-level
+  totals cover only answering chains (`chains_observed` / `chains_requested`)
+  and are `null` when none answered. They used to be `[]` / `0`, identical to
+  a wallet with no NFTs.
+- A malformed provider body (missing list, wrong types, non-JSON) is a failure
+  of that tier and the next tier is tried; each tier has an 8 s timeout.
+- An unknown floor price is `null` (it was `0`) and is excluded from
+  `totalFloorEth`, counted in `floor_excluded`.
+- Failures are never cached; the cache key moved to `nft:v2:` so cached empty
+  answers from before are not served. `partial` and `unavailable` responses
+  are `Cache-Control: no-store`.
+
 ## Unreleased — Data-status contract; protocol score abstains (#119)
 
 - New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):

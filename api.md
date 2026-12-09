@@ -408,6 +408,94 @@ GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
 
 Successful wallet scores are sent with `Cache-Control: public, max-age=120`.
 
+### C. NFT collections
+
+<span class="method-get">GET</span><span class="endpoint">/api/nfts</span>
+
+NFT collections held by a wallet, per chain. Pass the wallet as `?wallet=`
+(or `?address=`) and optionally `?chains=ethereum,base`. Providers are tried
+in order (Alchemy, Moralis, then the keyless Reservoir tier).
+
+Every chain row and the response carry a `status` from the data-status
+contract (`docs/data-status.md`, `status_version` `"1"`):
+
+* `observed` / `observed_zero` — a provider answered; `observed_zero` means it
+  affirmatively reported no collections.
+* `unavailable` — every provider failed for that chain. `collections`,
+  `totalCount` and `totalFloorEth` are `null` (not `[]` or `0`), with a
+  `reason` and a per-provider `tiers` list of reason classes (`not_configured`,
+  `unsupported_chain`, `http_<code>`, `timeout`, `network_error`, `malformed`).
+* Top level: `partial` when some chains are unavailable — totals then cover
+  `chains_observed` of `chains_requested` only; `unavailable` when none
+  answered, with every total `null`.
+
+A collection whose floor price is unknown has `floorEth: null`; it is left out
+of `totalFloorEth` and counted in `floor_excluded`. An answer is cached for
+five minutes only when a provider actually answered; failures are never
+cached. Only `observed` and `observed_zero` responses are sent with
+`Cache-Control: public, max-age=120`; others are `no-store`.
+
+```http
+GET /api/nfts?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum
+```
+
+```json
+// 200
+{
+  "success": true,
+  "address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+  "status": "observed",
+  "status_version": "1",
+  "chains_requested": 1,
+  "chains_observed": 1,
+  "totalCollections": 1,
+  "totalNfts": 2,
+  "totalFloorEth": 1,
+  "floor_excluded": 0,
+  "chains": [{
+    "chain": "ethereum", "chainName": "Ethereum", "chainId": 1,
+    "status": "observed", "as_of": "2026-12-09T12:00:00.000Z", "source": "reservoir", "cached": false,
+    "collections": [{ "chain": "ethereum", "chainName": "Ethereum", "contract": "0xcccccccccccccccccccccccccccccccccccccccc",
+      "name": "Example Collection", "symbol": null, "standard": "ERC721", "count": 2, "image": null,
+      "floorEth": 0.5, "verified": false, "source": "reservoir" }],
+    "totalCount": 2, "totalFloorEth": 1, "floor_excluded": 0
+  }],
+  "updatedAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
+When no provider can be read:
+
+```http
+GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
+```
+
+```json
+// 200
+{
+  "success": true,
+  "address": "0x00000000000000000000000000000000000000e1",
+  "status": "unavailable",
+  "status_version": "1",
+  "chains_requested": 1,
+  "chains_observed": 0,
+  "totalCollections": null,
+  "totalNfts": null,
+  "totalFloorEth": null,
+  "floor_excluded": null,
+  "chains": [{
+    "chain": "ethereum", "chainName": "Ethereum", "chainId": 1,
+    "status": "unavailable", "as_of": null, "source": null,
+    "reason": "all_providers_failed",
+    "tiers": [{ "source": "alchemy", "reason": "not_configured" },
+              { "source": "moralis", "reason": "not_configured" },
+              { "source": "reservoir", "reason": "http_503" }],
+    "cached": false, "collections": null, "totalCount": null, "totalFloorEth": null, "floor_excluded": null
+  }],
+  "updatedAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
 ## 4. Error Codes
 
 | Code | Meaning |
