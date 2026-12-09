@@ -121,6 +121,43 @@ check("site-footer.html substitutes %CHAINS% from defi.scored_chains",
   footerInc.includes('replace: "%CHAINS%"') && footerInc.includes("site.defi.scored_chains"),
   null);
 
+/* ---------- footer review date: a human record, not the build clock ----------
+ *
+ * The footer said "Last security review: {{ site.time | date: '%b %Y' }}", so
+ * every deploy claimed a review that month and the claim could never go
+ * stale, which is exactly what a review date exists to do. The date now lives
+ * in `_config.yml` under defi.security_review, where only a commit can move
+ * it, and is pinned to the "last reviewed" line in SECRETS.md, the record it
+ * is sourced from. The render time stays, labelled as what it is.
+ */
+// Start at the "Model" line: the copyright year above it legitimately uses
+// 'now' and is not part of the "·"-separated status line.
+const metaStart = footerInc.indexOf("Model {{");
+const meta = metaStart >= 0 ? footerInc.slice(metaStart, footerInc.indexOf("</footer>", metaStart)) : "";
+// The status line is "·"-separated clauses; pick out the ones about a review.
+// Liquid comments are dropped first so prose explaining the change is not
+// mistaken for the clause itself.
+const reviewClauses = meta
+  .replace(/\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}/g, "")
+  .split("·")
+  .filter((c) => /review|audit/i.test(c));
+check("site-footer.html states a review date in the meta line", reviewClauses.length > 0, { meta });
+for (const clause of reviewClauses) {
+  // site.time and 'now' both move on every build, so neither may feed it.
+  check("the footer review date is not derived from the build time",
+    !/site\.time|['"]now['"]/.test(clause), { clause: clause.trim() });
+  check("the footer review date reads defi.security_review from _config.yml",
+    /site\.defi\.security_review\.date/.test(clause), { clause: clause.trim() });
+}
+check("the footer still labels the build time as the page render time",
+  /Page rendered \{\{\s*site\.time/.test(meta), null);
+
+const cfgReview = (config.match(/^\s{2}security_review:\s*\n(?:\s{4}#.*\n)*\s{4}date:\s*"(\d{4}-\d{2}-\d{2})"/m) || [])[1];
+const secretsReview = (read("SECRETS.md").match(/Audit status \(last reviewed:\s*(\d{4}-\d{2}-\d{2})\)/) || [])[1];
+check("_config.yml records defi.security_review.date", !!cfgReview, { cfgReview });
+check("defi.security_review.date matches the SECRETS.md audit it cites",
+  !!cfgReview && cfgReview === secretsReview, { cfgReview, secretsReview });
+
 // The landing page's own headline count must equal the full registry, not the
 // Tier-1 subset — the two numbers are different claims and both appear there.
 const landing = read("index.html");
