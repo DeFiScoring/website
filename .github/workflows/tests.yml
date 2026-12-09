@@ -7,8 +7,10 @@ name: Tests
 # SQL, and actual signature verification — only third-party HTTP is stubbed.
 # It needs no secrets and no external services.
 #
-# Node 22.6+ is required: test/d1.mjs uses node:sqlite, which does not exist
-# in Node 20 (the version deploy.yml pins for wrangler).
+# Node comes from .node-version, the single declaration that deploy.yml and
+# Cloudflare Workers Builds also read (#130); test/d1.mjs needs node:sqlite (Node >= 22.5)
+# and the lockfile Wrangler needs >= 22.12. test/toolchain.mjs fails if any
+# workflow declares its own Node version.
 
 on:
   pull_request:
@@ -32,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install dependencies
@@ -42,6 +44,11 @@ jobs:
       # is the gate — no extra assertion plumbing needed.
       - name: Run test suites
         run: npm test
+
+      # Separate step rather than a test/run.mjs entry while open PRs edit
+      # that file (#200); fold it into SUITES once they land.
+      - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
+        run: node test/toolchain.mjs
 
   jekyll-build:
     name: Jekyll site build
@@ -64,7 +71,7 @@ jobs:
       # from package-lock.json, so the browser matches the library version.
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install dependencies
