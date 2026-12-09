@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Evidence store interface (#196)
+
+- New `worker/lib/evidence-store.js`. Objects are content-addressed and
+  create-only, under `evidence/`, `artifacts/` and `replay/`, with a manifest
+  row per object.
+  - Credentials and wallet-scoped responses are refused before anything is
+    written.
+  - Reads verify the hash, and tampered bytes are never served.
+  - Lifecycle expiry deletes the bytes and keeps a tombstone row.
+  - `publishWithEvidence()` publishes an observation as `unavailable` when
+    its evidence could not be stored.
+- R2 and D1-manifest fakes are in `test/lib/`. No binding, migration or route
+  yet: these wait for #200 allocation. Contract in
+  `docs/data-contracts/evidence-store.md`.
+
 ## Unreleased — Evidence taxonomy v1 (#194)
 
 - New `worker/lib/evidence.js`: eight evidence types (`chain_state`,
