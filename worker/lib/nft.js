@@ -162,6 +162,24 @@ const TIERS = [
   ['reservoir', reservoirNftCollections],
 ];
 
+// A stored entry is replayed only if it is labelled (#124): an observed status,
+// a collections array, a known source tier, and an as_of no older than the
+// cache window and not in the future. Anything else (an unlabelled or
+// hand-written entry, a store that outlived its TTL) is ignored and the
+// providers are asked again; it never reads as a value.
+const SOURCES = new Set(TIERS.map(([source]) => source));
+export function isReplayableNftEntry(e, now = Date.now()) {
+  if (!isObj(e)) return false;
+  if (e.status !== STATUS.OBSERVED && e.status !== STATUS.OBSERVED_ZERO) return false;
+  if (!Array.isArray(e.collections)) return false;
+  if (e.status === STATUS.OBSERVED_ZERO ? e.collections.length !== 0 : e.collections.length === 0) return false;
+  if (typeof e.source !== 'string' || !SOURCES.has(e.source)) return false;
+  const t = typeof e.as_of === 'string' ? Date.parse(e.as_of) : NaN;
+  if (!Number.isFinite(t)) return false;
+  const age = now - t;
+  return age >= 0 && age < NFT_CACHE_TTL * 1000;
+}
+
 /**
  * One chain. Returns
  *   { status: observed | observed_zero, collections, as_of, source }  or
@@ -170,8 +188,7 @@ const TIERS = [
 export async function getNftCollections(chain, env, wallet) {
   const cacheKey = `${NFT_CACHE_PREFIX}${chain.id}:${wallet.toLowerCase()}`;
   const cached = await cacheGet(env, cacheKey);
-  if (isObj(cached) && (cached.status === STATUS.OBSERVED || cached.status === STATUS.OBSERVED_ZERO)
-      && Array.isArray(cached.collections)) {
+  if (isReplayableNftEntry(cached)) {
     return { ...cached, cached: true };
   }
 
@@ -191,7 +208,7 @@ export async function getNftCollections(chain, env, wallet) {
     const result = {
       status: collections.length ? STATUS.OBSERVED : STATUS.OBSERVED_ZERO,
       collections,
-      as_of: new Date().toISOString(),
+      as_of: new Date(Date.now()).toISOString(),
       source,
     };
     await cacheSet(env, cacheKey, result, NFT_CACHE_TTL);

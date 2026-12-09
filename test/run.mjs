@@ -41,6 +41,7 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["nft-status", "NFT reader: provider exhaustion is unavailable, never zero, never cached; unknown floor is null"],
+  ["nft-status-matrix", "NFT six-condition status matrix: unlabelled or expired stored entries are never a value (#124)"],
   ["protocol-score-status", "data-status vocabulary; protocol score abstains on missing inputs, never caches unreadable upstream"],
 ];
 
