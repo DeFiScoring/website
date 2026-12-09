@@ -87,3 +87,6 @@ jobs:
 
       - name: Public asset detail (browser, #218)
         run: node test/research-asset-a11y.cjs
+
+      - name: Peer comparison (browser, #219)
+        run: node test/research-compare-a11y.cjs

@@ -44,6 +44,7 @@ const SUITES = [
   ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
   ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
   ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
+  ["research-compare", "peer comparison: comparability checks per fixture case, order kept, trimming, no winner language"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

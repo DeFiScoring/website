@@ -117,3 +117,20 @@
   .ra-table tr { display: table-row; border: 0; padding: 0; margin: 0; }
   .ra-table th, .ra-table td { display: table-cell; padding: 6px; }
 }
+
+/* ---- Compare (#219) ---- */
+.rc-checks { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+.rc-checks li { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); overflow-wrap: anywhere; }
+.rc-checks li[data-ok="false"] { border-color: #facc15; }
+.rc-checks .rc-mark { font-weight: 700; margin-right: 6px; }
+.rc-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 14px; }
+.rc-picker .rs-field { flex: 1 1 260px; }
+.rc-wrap { position: relative; overflow-x: auto; max-width: 100%; border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 10px; }
+.rc-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+.rc-table caption { caption-side: top; text-align: left; padding: 8px 10px; color: var(--ds-text-dim, #8b8b99); font-size: 12px; }
+.rc-table th, .rc-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--ds-border, rgba(255,255,255,0.08)); min-width: 9em; overflow-wrap: anywhere; }
+.rc-table tbody th { position: sticky; left: 0; background: var(--ds-bg, #0a0a0a); z-index: 1; min-width: 8em; max-width: 11em; font-weight: 600; }
+.rc-table thead th:first-child { position: sticky; left: 0; background: var(--ds-bg, #0a0a0a); z-index: 2; }
+.rc-table .num { font-variant-numeric: tabular-nums; }
+.rc-differs { display: block; font-size: 11px; font-weight: 400; color: #facc15; }
+.rc-remove { font: inherit; font-size: 12px; background: none; color: var(--ds-text-dim, #8b8b99); border: 1px solid var(--ds-border-hi, rgba(255,255,255,0.14)); border-radius: 6px; padding: 2px 8px; cursor: pointer; margin-top: 4px; }

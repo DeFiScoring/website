@@ -25,7 +25,7 @@
   "2026-12-01": {
    "snapshot_id": "ds-demo-2026-12-01",
    "as_of": "2026-12-01T00:00:00Z",
-   "model_version": "asset-2026.12-demo",
+   "model_version": "asset-2026.11-demo",
    "aggregation": "weighted_mean",
    "rank": 2,
    "rank_status": "ranked",
@@ -38,7 +38,7 @@
     "band": "moderate",
     "direction": "higher_is_more_risk",
     "horizon": "P30D",
-    "model_version": "asset-2026.12-demo",
+    "model_version": "asset-2026.11-demo",
     "snapshot_id": "ds-demo-2026-12-01",
     "as_of": "2026-12-01T00:00:00Z",
     "confidence": "high",

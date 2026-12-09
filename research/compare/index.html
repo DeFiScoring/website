@@ -1,0 +1,28 @@
+---
+layout: default
+permalink: /research/compare/
+title: Compare assets (demo)
+description: Two to four assets side by side with the checks that say whether they are comparable. Demo data until the first published snapshot.
+noindex: true
+sitemap: false
+---
+{%- comment -%}
+  Peer comparison (#219, journey #216). Signed-out. ?ids=a,b,c (order kept,
+  at most four) and optional ?as_of=. The comparability verdict comes from
+  DefiResearchSource.compare() (the API, or its fixture stand-in); this page
+  renders it and never decides it. No element names a winner.
+{%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+
+<div class="rs-page" data-defi-view id="research-compare">
+  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Compare</p>
+  <h1>Compare assets</h1>
+  <p class="rs-lede">Two to four assets side by side. Values sit next to each other with their units and dates; nothing is ranked or declared ahead. The checks below say whether the comparison is like for like.</p>
+  <div id="rc-banners"></div>
+  <div id="rc-body" aria-busy="true"></div>
+</div>
+
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-source.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-compare.js' | relative_url }}" defer></script>
