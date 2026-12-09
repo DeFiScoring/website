@@ -25,6 +25,7 @@ const SUITES = [
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["scenarios", "stress-lab scenarios: exact decimals, stated ranges, insufficient inputs, not a forecast"],
+  ["lookthrough", "portfolio look-through: typed positions, duplicates, conservation, cycles, concentration, privacy"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
