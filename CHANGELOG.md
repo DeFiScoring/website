@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased — RWA research modules: no default issuer, no generic profile (#128)
+
+- The six research modules (issuer due diligence, custody & PoR, legal &
+  compliance, liquidity & redemption, oracle integrity, risk-adjusted yield)
+  used to fall back twice: first to a hard-coded issuer when none was set,
+  then to a generic `FALLBACK` profile when the issuer was not in their table.
+  The generic profile was scored and rendered as if observed — e.g.
+  "300 · D · High Risk", "Oracle incidents (7-day) 49".
+- **Unassigned and unknown issuers.** With no issuer selected, a module shows
+  "No issuer selected" and a chooser. An issuer with no record shows "No
+  research record". Neither state shows a score, grade, tier or metric.
+  `FALLBACK` and `calculate("__fallback__")` are removed.
+- **Exact matching.** Issuers resolve by exact (case- and space-insensitive)
+  match on the key or the record's `aliases`. Substring matching is gone.
+- **Dated records only.** A curated record is used only when it carries
+  `as_of`, `review_by` and `source`. It then renders under a
+  `curated_research` banner showing the date and source. Past `review_by`, it
+  is flagged `stale`. A record missing a scoring field is `partial`: the score
+  is withheld and the field listed. The shipped records carry no dates, so
+  they are withdrawn ("record not dated") until research dates them. That is
+  the intended interim state.
+- **Typed results.** Each module now publishes a typed result to the RWA
+  report snapshot (#120): `status`, `issuer_id`, `value`, `as_of`, `source`,
+  `label`, `reason`.
+- **Null issuer propagates.** A `defi:rwa:issuer` event with a null issuer
+  clears the modules.
+- **Legal wording.** The legal module's headline now reads "Regulatory
+  research review" and says it is not a compliance determination and not
+  legal advice.
+- Shared gate: `assets/js/rwa-research-record.js`, loaded before the modules
+  on all eight pages that use them.
+- Test: `test/rwa-dossier-modules.mjs` (94 checks; the unknown-issuer case
+  fails on the old modules).
+
 ## Unreleased — RWA Asset Risk Score needs dated evidence (#121)
 
 - An empty DeFiLlama answer used to render 720 · A- under a hard-coded issuer.
