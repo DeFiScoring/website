@@ -17,7 +17,7 @@ import {
   SCENARIOS, generateScenario, checkCommitted, DATASET_ROOT, FEEDS, AS_OF,
 } from "../scripts/gen-dataset.mjs";
 import { captureEntries, buildRecordedDataset, assertWritable, pseudonym } from "../scripts/record-dataset.mjs";
-import { COMMITTABLE_LICENCE_CLASSES } from "../worker/lib/evidence.js";
+import { COMMITTABLE_LICENCE_CLASSES } from "../worker/lib/licence-class.js";
 import { findCredentialDeep } from "../worker/lib/request-identity.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

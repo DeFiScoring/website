@@ -25,7 +25,7 @@ test/datasets/replay/<id>/
 | `state` | `draft`, `frozen` (the hash is recorded and the files never change) or `superseded`. |
 | `description` | What the scenario contains. |
 | `provenance` | `synthetic` or `recorded`. |
-| `licence_class`, `licence_id` | #194 licence classes. Committed datasets must use a committable class (`synthetic`, `public_domain` or `open_attribution`). |
+| `licence_class`, `licence_id` | Provisional licence classes (`worker/lib/licence-class.js`, `docs/data-contracts/licence-classes.md`). Committed datasets must use a committable class (`synthetic`, `public_domain` or `open_attribution`). |
 | `disclaimer` | For synthetic data, exactly the sentence above. |
 | `generator`, `seed`, `cohort`, `as_of` | Synthetic datasets only: enough to regenerate the dataset byte for byte. |
 | `files` | `[{ path, sha256 }]` for every other file in the directory. |
