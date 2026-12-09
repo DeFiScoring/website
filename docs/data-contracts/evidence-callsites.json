@@ -1,0 +1,77 @@
+{
+  "$comment": "Evidence-type classification of every upstream fetch call site (#194). Pinned by test/evidence.mjs: a new fetch() in a scanned file, a new JSON-RPC method, Etherscan module/action or Moralis path anywhere under worker/ fails npm test; a row whose function no longer fetches is a warning. Each site and each transport operation has exactly one evidence_type. 'also_carries' records a second kind of evidence embedded in the same response, which today reaches users untyped (the gap #194 describes).",
+  "taxonomy_version": "1",
+  "inspected_commit": "bc3abb184e3d1431c2af1fd88787f2e12bcc081d",
+  "scanned_files": [
+    "worker/lib/providers.js",
+    "worker/lib/prices.js",
+    "worker/lib/nft.js",
+    "worker/lib/protocol-score.js",
+    "worker/index.js"
+  ],
+  "sites": [
+    { "file": "worker/lib/providers.js", "function": "alchemyRpc", "transport": "jsonrpc", "source_id": "alchemy" },
+    { "file": "worker/lib/providers.js", "function": "alchemyRpcBatch", "transport": "jsonrpc", "source_id": "alchemy" },
+    { "file": "worker/lib/providers.js", "function": "moralisGet", "transport": "moralis", "source_id": "moralis" },
+    { "file": "worker/lib/providers.js", "function": "etherscanCall", "transport": "etherscan", "source_id": "etherscan" },
+    { "file": "worker/lib/providers.js", "function": "ethCall", "evidence_type": "chain_state", "sub_kind": "contract_call", "source_id": "operator_rpc",
+      "note": "last-resort operator JSON-RPC; reads at 'latest' and records no block number or hash" },
+
+    { "file": "worker/lib/prices.js", "function": "priceTokens", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "coingecko" },
+    { "file": "worker/lib/prices.js", "function": "priceNative", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "coingecko" },
+    { "file": "worker/lib/prices.js", "function": "cgIdForSymbol", "evidence_type": "market_feed", "sub_kind": "asset_id_lookup", "source_id": "coingecko",
+      "note": "a symbol search is an identifier guess, not a price (see #155)" },
+    { "file": "worker/lib/prices.js", "function": "priceBySymbols", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "coingecko" },
+    { "file": "worker/lib/prices.js", "function": "usdToFiatRate", "evidence_type": "market_feed", "sub_kind": "fx_rate", "source_id": "coingecko",
+      "note": "uses the USDC price as a USD->fiat proxy; a stablecoin price, not an FX fixing" },
+    { "file": "worker/lib/prices.js", "function": "priceByLlama", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "defillama" },
+    { "file": "worker/lib/prices.js", "function": "nativesByLlama", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "defillama" },
+    { "file": "worker/lib/prices.js", "function": "priceMultipleNatives", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "coingecko" },
+
+    { "file": "worker/lib/nft.js", "function": "alchemyNftCollections", "evidence_type": "chain_index", "sub_kind": "nft_ownership", "source_id": "alchemy",
+      "also_carries": [{ "field": "floorEth", "evidence_type": "marketplace", "sub_kind": "listed_ask", "venue": "opensea", "upstream": "opensea" }] },
+    { "file": "worker/lib/nft.js", "function": "moralisNftCollections", "evidence_type": "chain_index", "sub_kind": "nft_ownership", "source_id": "moralis" },
+    { "file": "worker/lib/nft.js", "function": "reservoirNftCollections", "evidence_type": "chain_index", "sub_kind": "nft_ownership", "source_id": "reservoir",
+      "also_carries": [{ "field": "floorEth", "evidence_type": "marketplace", "sub_kind": "listed_ask", "venue": "reservoir_aggregate", "upstream": "reservoir" }] },
+
+    { "file": "worker/index.js", "function": "etherscanCall", "transport": "etherscan", "source_id": "etherscan" },
+    { "file": "worker/index.js", "function": "getTokenPricesByContract", "evidence_type": "market_feed", "sub_kind": "spot_price", "source_id": "coingecko" },
+    { "file": "worker/index.js", "function": "handleProtocolScore", "evidence_type": "protocol_aggregate", "sub_kind": "tvl", "source_id": "defillama",
+      "note": "the protocol score's only upstream read; the published score itself is 'derived' over this input" },
+    { "file": "worker/index.js", "function": "loadProtocolCatalog", "evidence_type": "curated_research", "sub_kind": "catalog_entry", "source_id": "protocol_catalog",
+      "note": "operator-published catalogue (PROTOCOL_CATALOG_URL); reviewer and review date are not yet recorded per row" },
+    { "file": "worker/index.js", "function": "ethCall", "evidence_type": "chain_state", "sub_kind": "contract_call", "source_id": "operator_rpc" },
+    { "file": "worker/index.js", "function": "fetchSnapshotVotes", "evidence_type": "chain_index", "sub_kind": "governance_votes", "source_id": "snapshot",
+      "note": "Snapshot indexes off-chain signed messages; classified as an index because it is a third party's derived view whose completeness it cannot attest" },
+    { "file": "worker/index.js", "function": "fetchGasPriceGwei", "evidence_type": "chain_state", "sub_kind": "gas_price", "source_id": "operator_rpc" },
+    { "file": "worker/index.js", "function": "handleReportIssue", "not_evidence": "outbound write: files a GitHub issue; reads no evidence" }
+  ],
+  "transports": {
+    "jsonrpc": {
+      "$comment": "JSON-RPC method names, whoever sends them (Alchemy, operator RPC, public RPC).",
+      "eth_call": { "evidence_type": "chain_state", "sub_kind": "contract_call" },
+      "eth_getBalance": { "evidence_type": "chain_state", "sub_kind": "native_balance" },
+      "eth_getTransactionCount": { "evidence_type": "chain_state", "sub_kind": "account_nonce" },
+      "eth_gasPrice": { "evidence_type": "chain_state", "sub_kind": "gas_price" },
+      "alchemy_getTokenBalances": { "evidence_type": "chain_index", "sub_kind": "token_discovery",
+        "note": "hosted RPC extension backed by the vendor's index: it discovers which tokens to read, so its completeness is the vendor's" },
+      "alchemy_getTokenMetadata": { "evidence_type": "chain_index", "sub_kind": "token_metadata" }
+    },
+    "etherscan": {
+      "$comment": "Keyed module.action.",
+      "proxy.eth_call": { "evidence_type": "chain_state", "sub_kind": "contract_call", "note": "proxied node read; no block hash is returned" },
+      "proxy.eth_blockNumber": { "evidence_type": "chain_state", "sub_kind": "block_header", "note": "proxied node read; number only, no hash" },
+      "proxy.eth_getTransactionCount": { "evidence_type": "chain_state", "sub_kind": "account_nonce", "note": "proxied node read; no block hash is returned" },
+      "account.balance": { "evidence_type": "chain_state", "sub_kind": "native_balance", "note": "proxied node read; no block hash is returned" },
+      "account.txlist": { "evidence_type": "chain_index", "sub_kind": "transfer_history" },
+      "account.tokentx": { "evidence_type": "chain_index", "sub_kind": "transfer_history" },
+      "contract.getsourcecode": { "evidence_type": "chain_index", "sub_kind": "contract_source" },
+      "logs.getLogs": { "evidence_type": "chain_index", "sub_kind": "event_logs" }
+    },
+    "moralis": {
+      "$comment": "Keyed by path template; ${...} becomes {param}.",
+      "/{address}/balance": { "evidence_type": "chain_index", "sub_kind": "token_holdings", "note": "the indexer's view of the native balance, not a node read" },
+      "/{address}/erc20": { "evidence_type": "chain_index", "sub_kind": "token_holdings" }
+    }
+  }
+}
