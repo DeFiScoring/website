@@ -43,6 +43,7 @@ const SUITES = [
   ["evidence", "evidence taxonomy: envelope validator, corroboration, credential-free locators, every upstream read classified"],
   ["replay", "replay datasets: hash-verified manifests, deterministic scenarios, fail-closed replay fetch, recorder redaction, network guard"],
   ["ingest-contract", "ingestion idempotency: replay, lost acks, reversed pages, reorgs, restatements, poison input, late data"],
+  ["cohorts", "last complete cohort preserved on a failed crawl; CAS promotion; as-of cache never stores a failure as data"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

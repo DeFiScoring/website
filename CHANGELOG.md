@@ -54,6 +54,21 @@
   read is added without a classification.
 - No response changes. `evidence_type` will be added beside `source` by the
   payload owners in follow-ups.
+## Unreleased — Cohorts and as-of cache envelope (#198)
+
+- New `worker/lib/cohorts.js` (pure). A crawl writes a staging cohort, and
+  only a complete cohort (every expected subject observed or carrying an
+  explicit #119 exception) is promoted, by compare-and-swap on the dataset's
+  pointer. `selectServed()` keeps serving the last complete cohort, byte for
+  byte and with its original `as_of`, after a failed crawl. Past the
+  freshness budget (#146, injected) it is labelled stale; past the withhold
+  budget it is shown but not usable. Every answer carries a reason code.
+- New `worker/lib/asof-cache.js`, an envelope variant of the cache. Reads
+  return hit, soft_expired, miss or error. It refuses to store `[]`, `{}` or
+  `0` unless the source affirmatively answered `observed_zero`, and caps
+  explicit failure markers at 300 s. `worker/lib/cache.js` is unchanged.
+- Contract in `docs/data-contracts/cohorts.md`. No migration and no endpoint
+  change yet.
 
 ## Unreleased — Wallet backend fixes
 
