@@ -27,7 +27,8 @@ Object key: `<prefix>sha256/<first 2 hex>/<64 hex>`, the SHA-256 of the stored b
    - `ref`, `key`, `cls` and `size`;
    - `state`;
    - `request_identity` and `response_status`;
-   - from the #194 envelope: `evidence_type`, `sub_kind`, `source_id`, `licence_id`, `licence_class`, `observed_at`;
+   - from the #194 envelope: `evidence_type`, `sub_kind`, `source_id`, `licence_id`, `observed_at`;
+   - `licence_class`, one of the provisional classes in `worker/lib/licence-class.js` until the #195 register resolves `licence_id`;
    - `ingested_at`;
    - `tombstone_rule` and `tombstone_reason`.
 4. **Verify on read.** `readObject` re-hashes the bytes. A mismatch is reported as `tampered`, and the bytes are not returned.
