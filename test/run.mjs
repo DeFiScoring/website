@@ -40,6 +40,7 @@ const SUITES = [
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
+  ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

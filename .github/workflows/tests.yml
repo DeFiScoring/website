@@ -75,3 +75,6 @@ jobs:
 
       - name: Onboarding and drawer accessibility (browser)
         run: node test/onboarding-a11y.cjs
+
+      - name: Shared data states (browser, #138)
+        run: node test/states-a11y.cjs
