@@ -52,6 +52,7 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["api-legacy-shapes", "frozen legacy score API: golden shapes, scales and band keys, badge/card bytes, no asset severity off /api/v1"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
