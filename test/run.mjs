@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
   ["asset-bands", "asset-risk bands: worker/browser parity, hysteresis, one primary reason per withheld result"],
+  ["model-registry", "model registry: one active per family/class by constraint, append-only transitions, hash guard"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
