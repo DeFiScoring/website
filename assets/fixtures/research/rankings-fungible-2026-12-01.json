@@ -1,0 +1,844 @@
+{
+ "snapshot": {
+  "id": "ds-demo-2026-12-01",
+  "cohort": "fungible",
+  "as_of": "2026-12-01T00:00:00Z",
+  "demo": true,
+  "universe_count": 30,
+  "universe_note": "Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
+  "catalogue_count": 1214,
+  "tie_policy": "Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+  "tie_policy_url": "/methodology/#ranking",
+  "coverage": {
+   "entities_rated": 27,
+   "entities_total": 30,
+   "cap_weighted": "0.962",
+   "note": "Rated share of the universe by count and by capitalization, as published with the snapshot"
+  },
+  "model_version": "asset-2026.12-demo",
+  "freshness_budget_hours": 24,
+  "corrections": [
+   {
+    "date": "2026-12-03",
+    "asset_id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+    "note": "KEL bridge exposure corrected from 14% to 11% after reconciliation; rating unchanged."
+   }
+  ]
+ },
+ "rows": [
+  {
+   "asset_id": "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+   "name": "Aurelia",
+   "symbol": "AUR",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "412800000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 1,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 18,
+    "band": "low",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "high",
+    "coverage": "0.96",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_r1mf4gvxceey4pc2ntybgas549",
+   "name": "Basalt",
+   "symbol": "BSL",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "96400000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 2,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 24,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "high",
+    "coverage": "0.93",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_q3hk77edr9byteq5z812g45k3r",
+   "name": "Kestrel Dollar",
+   "symbol": "KUSD",
+   "classes": [
+    "stablecoin"
+   ],
+   "cap_usd": "71250000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 3,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 22,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "high",
+    "coverage": "0.95",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+   "name": "Meridian Dollar",
+   "symbol": "MDUSD",
+   "classes": [
+    "stablecoin"
+   ],
+   "cap_usd": "33900000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 4,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 31,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.88",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+   "name": "Halcyon",
+   "symbol": "HLC",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "21700000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 5,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 35,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.90",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+   "name": "Kelvin Bridged AUR",
+   "symbol": "KEL",
+   "classes": [
+    "bridged",
+    "native"
+   ],
+   "cap_usd": "14200000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 6,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 47,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.82",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_hvrj48mf6z8vc4m3zdd002gggb",
+   "name": "Orrery",
+   "symbol": "ORY",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "9800000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 7,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 38,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.86",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+   "name": "Tessera Bill 2026",
+   "symbol": "TBL26",
+   "classes": [
+    "rwa",
+    "stablecoin"
+   ],
+   "cap_usd": "7450000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 8,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.62",
+    "status": "partially_assessed",
+    "withheld_reason": "required_dimension_insufficient",
+    "dimensions_note": "Custody and redemption assessed; reserve attestation missing"
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_wnvybttqjet7gnckk0h0c8mg84",
+   "name": "Fluxion",
+   "symbol": "FLX",
+   "classes": [
+    "defi-token"
+   ],
+   "cap_usd": "6100000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 9,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.40",
+    "status": "withheld",
+    "withheld_reason": "override_withholding"
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+   "name": "Quillon",
+   "symbol": "QLN",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "5300000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 10,
+   "rank_status": "tied",
+   "rank_reason": null,
+   "rating": {
+    "value": 41,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.84",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_tsrff77n7r0stckps83k7py6yr",
+   "name": "Sable Staked AUR",
+   "symbol": "sAUR",
+   "classes": [
+    "liquid-staking"
+   ],
+   "cap_usd": "5300000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 10,
+   "rank_status": "tied",
+   "rank_reason": null,
+   "rating": {
+    "value": 29,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "high",
+    "coverage": "0.91",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_d1eec5h85awppx8ahsm9zha2bm",
+   "name": "Verdant Dollar",
+   "symbol": "VDUSD",
+   "classes": [
+    "stablecoin"
+   ],
+   "cap_usd": "4880000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 12,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 27,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "high",
+    "coverage": "0.90",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_afp520jz7ap9hq0fdbv163fm9p",
+   "name": "Lumen Exchange",
+   "symbol": "LMX",
+   "classes": [
+    "exchange-token"
+   ],
+   "cap_usd": "4410000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 13,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 52,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.80",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_xckpbr1yw226j5g7e591fvfrn7",
+   "name": "Kelvin Labs",
+   "symbol": "KEL",
+   "classes": [
+    "defi-token"
+   ],
+   "cap_usd": "3970000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 14,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 58,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.78",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_86xvas1w6e43dw3s85k3mq85er",
+   "name": "Cobalt Lending",
+   "symbol": "CBL",
+   "classes": [
+    "defi-token"
+   ],
+   "cap_usd": "3520000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 15,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 44,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.83",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_wxyfqehm918pqm1x7wjdke8anm",
+   "name": "Pellucid",
+   "symbol": "PLD",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "3110000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 16,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 39,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.85",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_69zq730gekkjv2ynmn4a2j9812",
+   "name": "Arbor Gold Note",
+   "symbol": "AGN",
+   "classes": [
+    "rwa"
+   ],
+   "cap_usd": "2760000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 17,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 33,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.79",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_kha34krs7f6g66468tk7afps5c",
+   "name": "Nimbus",
+   "symbol": "NMB",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "2490000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 18,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 49,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.81",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
+   "name": "Tidewater Credit",
+   "symbol": "TWC",
+   "classes": [
+    "rwa"
+   ],
+   "cap_usd": "2200000000",
+   "cap_as_of": "2026-11-27T00:00:00Z",
+   "rank": 19,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 61,
+    "band": "high",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-11-27T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.66",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "stale"
+  },
+  {
+   "asset_id": "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+   "name": "Gossamer",
+   "symbol": "GSM",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "1980000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 20,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 46,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.80",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_fp05emyvch71mfxpj2jb5t1hfy",
+   "name": "Corvid Oracle",
+   "symbol": "CVO",
+   "classes": [
+    "defi-token"
+   ],
+   "cap_usd": "1760000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 21,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 55,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.77",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_rn1f2an50mg47dk6hadw0bw6vt",
+   "name": "Marrow Euro",
+   "symbol": "MEUR",
+   "classes": [
+    "stablecoin"
+   ],
+   "cap_usd": "1530000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 22,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 30,
+    "band": "moderate",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "high",
+    "coverage": "0.89",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+   "name": "Ferrule",
+   "symbol": "FRL",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "1390000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 23,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 63,
+    "band": "high",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.70",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_7bqhqrsxy9qmv2p102cpmnb1d8",
+   "name": "Halyard Restake",
+   "symbol": "hRST",
+   "classes": [
+    "liquid-staking"
+   ],
+   "cap_usd": "1240000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 24,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 57,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.74",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_k54fw5qcn37sz6ce6684wngfbg",
+   "name": "Ostrakon",
+   "symbol": "OST",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "1080000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 25,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 50,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.79",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_7anc1mcaz18w4v5tgcr5k6t3bm",
+   "name": "Plover DEX",
+   "symbol": "PLV",
+   "classes": [
+    "defi-token"
+   ],
+   "cap_usd": "960000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 26,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 59,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.76",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_8vcsbd8mk00ej4yczrez2z7gr6",
+   "name": "Rookery",
+   "symbol": "RKY",
+   "classes": [
+    "native"
+   ],
+   "cap_usd": "870000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 27,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 67,
+    "band": "high",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.69",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
+   "name": "Saltmarsh Yield",
+   "symbol": "SMY",
+   "classes": [
+    "defi-token",
+    "rwa"
+   ],
+   "cap_usd": "790000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 28,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 72,
+    "band": "high",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.61",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_w835k84hj4tpsmdz1v4ywb1nc7",
+   "name": "Umbra Wrapped BSL",
+   "symbol": "uBSL",
+   "classes": [
+    "bridged"
+   ],
+   "cap_usd": "720000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 29,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 54,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.75",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "ast_rk22dh492g8ah6x56waah9xxmt",
+   "name": "Minnow",
+   "symbol": "MIN",
+   "classes": [
+    "defi-token"
+   ],
+   "cap_usd": null,
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": null,
+   "rank_status": "unranked",
+   "rank_reason": "missing_circulating_supply",
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.30",
+    "status": "withheld",
+    "withheld_reason": "below_onboarding_threshold"
+   },
+   "cap_status": "unavailable"
+  }
+ ]
+}
