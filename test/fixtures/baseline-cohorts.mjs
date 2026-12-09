@@ -72,3 +72,48 @@ export function spec(overrides = {}) {
     ...overrides,
   };
 }
+
+// ── Stand-in baselines for the comparison test ─────────────────────────────
+// Session 10 owns the real baseline functions (#251, PR #317). These minimal
+// stand-ins exist only so test/baseline-comparison.mjs has subjects to compare;
+// once #317 lands they are replaced by adapters over its functions.
+import { fromRanking } from "../../scripts/validation/baseline-comparison.mjs";
+
+function percentileRanks(values, higherIsRiskier) {
+  const sorted = values.slice().sort((a, b) => (higherIsRiskier ? a.v - b.v : b.v - a.v));
+  const out = new Map();
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1].v === sorted[i].v) j++;
+    const rank = sorted.length === 1 ? 50 : Math.round(((i + j) / 2 / (sorted.length - 1)) * 100);
+    for (let k = i; k <= j; k++) out.set(sorted[k].s, rank);
+    i = j + 1;
+  }
+  return out;
+}
+function latestFresh(view, s, dataset, maxAge) {
+  const since = new Date(Date.parse(view.decision_time) - maxAge * 1000).toISOString();
+  const pts = view.series(s, dataset, { since }).filter((p) => typeof p.value === "number");
+  return pts.length ? pts[pts.length - 1].value : null;
+}
+function standIn(kind, version, measure, higherIsRiskier) {
+  return fromRanking({ id: `standin-${kind}`, version, kind, rank(view) {
+    const vals = [], abstained = new Map();
+    for (const s of view.cohort(UNIVERSE).active) {
+      const v = measure(view, s);
+      if (v == null || !Number.isFinite(v)) abstained.set(s, "baseline_input_missing_or_stale"); else vals.push({ s, v });
+    }
+    return { severity: percentileRanks(vals, higherIsRiskier), abstained };
+  } });
+}
+export const standInBaselines = () => [
+  standIn("liquidity", "standin-0", (v, s) => latestFresh(v, s, "depth_usd_100000", 3 * DAY), false),
+  standIn("volatility", "standin-0", (view, s) => {
+    const p = view.series(s, "price_usd", { since: new Date(Date.parse(view.decision_time) - 20 * DAY * 1000).toISOString() }).map((x) => x.value);
+    if (p.length < 15) return null;
+    const r = p.slice(1).map((x, i) => Math.log(x / p[i]));
+    const m = r.reduce((a, b) => a + b, 0) / r.length;
+    return Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1));
+  }, true),
+  standIn("market_cap", "standin-0", (v, s) => latestFresh(v, s, "market_cap_usd", 3 * DAY), false),
+];

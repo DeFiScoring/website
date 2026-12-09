@@ -1,12 +1,13 @@
-/* Baselines and paired comparison (#251) on synthetic cohorts.
- * Standalone: `node test/baselines.mjs`.
+/* Paired baseline comparison rule (#251) on synthetic cohorts with stand-in
+ * baselines (the real baseline functions are PR #317, session 10).
+ * Standalone: `node test/baseline-comparison.mjs`.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { liquidityBaseline, volatilityBaseline, marketCapBaseline, scorePanel, concordance, compareToBaselines, outperformanceClaimAllowed, BASELINES_VERSION } from "../scripts/validation/baselines.mjs";
+import { fromRanking, scorePanel, concordance, compareToBaselines, outperformanceClaimAllowed, COMPARISON_VERSION } from "../scripts/validation/baseline-comparison.mjs";
 import { createView } from "../scripts/validation/as-of-view.mjs";
-import { buildCohort, spec, day, DAY, UNIVERSE, BAD, NO_SUPPLY, STALE_SUPPLY, SUBJECTS, reserveModel } from "./fixtures/baseline-cohorts.mjs";
+import { buildCohort, spec, day, BAD, NO_SUPPLY, SUBJECTS, reserveModel, standInBaselines } from "./fixtures/baseline-cohorts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -15,46 +16,20 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
 }
 
-const mk = () => [
-  liquidityBaseline({ universe: UNIVERSE, trade_size_usd: 100000, max_age_seconds: 3 * DAY }),
-  volatilityBaseline({ universe: UNIVERSE, window_days: 20, min_points: 15 }),
-  marketCapBaseline({ universe: UNIVERSE, max_age_seconds: 3 * DAY }),
-];
+const mk = standInBaselines;
 const [liq, vol, cap] = mk();
-
-// ── definitions and versions ───────────────────────────────────────────────
-check("each baseline is versioned from its definition and the module version",
-  [liq, vol, cap].every((b) => b.version.startsWith(BASELINES_VERSION + "+") && b.params_hash.startsWith("sha256:")));
-check("the same definition gives the same version", mk()[0].version === liq.version && mk()[2].version === cap.version);
-check("changing the trade size changes the liquidity baseline version",
-  liquidityBaseline({ universe: UNIVERSE, trade_size_usd: 1000000, max_age_seconds: 3 * DAY }).version !== liq.version);
-check("changing the volatility window changes the version", volatilityBaseline({ universe: UNIVERSE, window_days: 30, min_points: 15 }).version !== vol.version);
-check("the liquidity definition states the trade size and dataset", liq.definition.trade_size_usd === 100000 && liq.definition.dataset === "depth_usd_100000");
-
-// ── abstention, not last place ─────────────────────────────────────────────
 const size = buildCohort("size");
-const v50 = createView(size, day(50));
-const capNoSupply = mk()[2];
-const r20 = capNoSupply.score(v50, NO_SUPPLY);
-check("missing supply makes the market-cap baseline abstain with a reason", r20.abstained && r20.severity === null && r20.reason === "baseline_input_missing_or_stale", r20);
-const r19 = capNoSupply.score(v50, STALE_SUPPLY);
-check("stale supply (last seen day 5, max age 3 days) abstains too", r19.abstained && r19.severity === null, r19);
-const ranked = SUBJECTS.filter((s) => s !== NO_SUPPLY && s !== STALE_SUPPLY).map((s) => capNoSupply.score(v50, s).severity);
-check("abstainers are not ranked: the remaining 18 span 0–100", Math.min(...ranked) === 0 && Math.max(...ranked) === 100 && ranked.every((x) => Number.isInteger(x)), ranked);
-check("the smallest cap gets the highest severity", capNoSupply.score(v50, BAD[0]).severity === 100);
-const vMissingVol = createView(size, day(10));
-check("thin price history makes the volatility baseline abstain", mk()[1].score(vMissingVol, SUBJECTS[0]).abstained);
-check("the liquidity baseline still scores b20 (depth present) — inputs are per baseline", !mk()[0].score(v50, NO_SUPPLY).abstained);
 
-// ── reads only through the as-of view ──────────────────────────────────────
-const late = [...size, { kind: "observation", subject_id: SUBJECTS[10], source: "feed_a", dataset: "market_cap_usd", observed_at: day(49), ingested_at: day(80), value: 1, status: "restated", unit: "USD" }];
-const sevBefore = mk()[2].score(createView(size, day(50)), SUBJECTS[10]).severity;
-const sevLate = mk()[2].score(createView(late, day(50)), SUBJECTS[10]).severity;
-check("a cap restatement ingested after the decision date is invisible to the baseline", sevBefore === sevLate, [sevBefore, sevLate]);
-const touched = [];
-const tv = createView(size, day(50), { touched });
-mk()[1].score(tv, SUBJECTS[3]);
-check("every entry a baseline reads passes the look-ahead guard", touched.length > 0 && touched.every((e) => Date.parse(e.ingested_at) <= Date.parse(day(50))));
+// ── adapter ────────────────────────────────────────────────────────────────
+const v50 = createView(size, day(50));
+const r20 = cap.score(v50, NO_SUPPLY);
+check("fromRanking: a subject the baseline abstained on comes back abstained with its reason", r20.abstained && r20.severity === null && r20.reason === "baseline_input_missing_or_stale", r20);
+check("fromRanking: a ranked subject comes back with its severity", cap.score(v50, BAD[0]).severity === 100 && !cap.score(v50, BAD[0]).abstained);
+let calls = 0;
+const counted = fromRanking({ id: "c", version: "0", rank: () => { calls++; return { severity: new Map([[SUBJECTS[0], 1]]), abstained: new Map() }; } });
+counted.score(v50, SUBJECTS[0]); counted.score(v50, SUBJECTS[1]);
+check("fromRanking ranks the cohort once per decision date", calls === 1);
+check("fromRanking: a subject missing from both maps is an abstention, never last place", counted.score(v50, SUBJECTS[1]).abstained);
 
 // ── panels are identical across models ─────────────────────────────────────
 const s = spec();
@@ -83,6 +58,7 @@ check("abstentions are reported per model", cComp.cells[0].counts.abstentions[ca
 const iv = by(cComp, vol.id).interval;
 check("the interval states its method, level, resamples and seed",
   /bootstrap over subjects/.test(iv.method) && iv.level === 0.95 && iv.resamples === 300 && iv.seed === 7 && iv.effective > 0, iv);
+check("result carries format and comparison version", cComp.format === "baseline-comparison/1" && cComp.comparison_version === COMPARISON_VERSION);
 check("the same seed reproduces the comparison exactly", JSON.stringify(cmp("composite")) === JSON.stringify(cComp));
 check("interval low ≤ point estimate ≤ high", cComp.cells[0].comparisons.every((x) => x.interval.low <= x.difference + 1e-12 && x.difference <= x.interval.high + 1e-12));
 
