@@ -84,3 +84,36 @@
   .rs-more { display: block; }
 }
 .rs-historical { padding: 10px 14px; border: 1px solid var(--ds-border-hi, rgba(255,255,255,0.14)); border-left: 4px solid var(--ds-purple, #a855f7); border-radius: 10px; }
+
+/* ---- Asset detail (#218) ---- */
+#ra-body > section { margin-top: 22px; }
+#ra-body h2 { font-size: 18px; margin: 0 0 8px; }
+.ra-facts { margin-top: 10px; }
+.ra-rating { padding: 14px; border: 1px solid var(--ds-border-hi, rgba(255,255,255,0.14)); border-radius: 10px; }
+.ra-rating__value { margin: 0 0 8px; }
+.ra-big { font-size: 32px; }
+.ra-rating__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px 16px; margin: 0; }
+.ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim, #8b8b99); }
+.ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ra-lead { max-width: 75ch; }
+.ra-scroll { overflow-x: auto; max-width: 100%; }
+.ra-table td, .ra-table th { overflow-wrap: anywhere; }
+.ra-filter { border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.ra-filter legend { font-size: 12px; color: var(--ds-text-dim, #8b8b99); padding: 0 4px; }
+.ra-tl { list-style: none; padding: 0 0 0 16px; margin: 0; border-left: 2px solid var(--ds-border-hi, rgba(255,255,255,0.14)); }
+.ra-tl li { margin: 0 0 12px; position: relative; overflow-wrap: anywhere; }
+.ra-tl li::before { content: ""; position: absolute; left: -22px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--ds-cyan, #00f5ff); }
+.ra-tl__gap { padding: 8px 10px; border: 1px dashed var(--ds-border-hi, rgba(255,255,255,0.14)); border-radius: 8px; }
+.ra-tl li.ra-tl__gap::before { background: transparent; border: 2px dashed #ff5d6c; }
+.ra-tl__sum { display: block; }
+.ra-attr { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple, #a855f7); }
+.ra-disambig li { margin-bottom: 6px; }
+.ra-asof { max-width: 260px; }
+@media (max-width: 760px) {
+  .ra-table thead { position: static; width: auto; height: auto; clip: auto; clip-path: none; }
+  .ra-table, .ra-table tbody, .ra-table tr, .ra-table caption { display: table-row-group; }
+  .ra-table { display: table; }
+  .ra-table caption { display: table-caption; }
+  .ra-table tr { display: table-row; border: 0; padding: 0; margin: 0; }
+  .ra-table th, .ra-table td { display: table-cell; padding: 6px; }
+}
