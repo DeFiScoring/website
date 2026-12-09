@@ -1,0 +1,40 @@
+# Data contract and runbook: backfill (#145)
+
+Module: `worker/lib/backfill.js`. It runs inside the ingestion tick (`worker/handlers/ingest.js`, #144). Tests: `test/backfill.mjs`. No migration beyond `0016` (job state) and `0026` (staging).
+
+## Model
+
+- **Backfill.** One source, its partitions and a page window. The plan and its status live in `job_checkpoints` (job `backfill`, partition `plan:<id>`).
+- **Partition.** A checkpoint (`<id>:<partition>`) holds the next page, `pages_done`, `rows`, `gaps`, `rewinds` and the last block read. A work item (job `backfill:<id>`) gives one invocation the lease.
+- **Invocation.**
+  1. Claims a partition with `claimDue`, a single statement, so two invocations cannot hold the same lease.
+  2. Processes at most `pages_per_invocation` pages within its budget, advancing the checkpoint by compare-and-set after every page.
+  3. Yields. The partition is due again from the next invocation.
+
+  A throw mid-run leaves the checkpoint at the last completed page. The lease expires after 5 minutes, and the next invocation resumes at that page. A backfill of N pages takes ceil(N / `pages_per_invocation`) invocations plus retries.
+- **Writes.** `INSERT OR IGNORE` keyed on source, subject, quantity, observation time and value:
+  - replays, provider retries, out-of-order pages and duplicated pages add nothing;
+  - a restated value is a second revision with its own `ingested_at`. Consumers choose by the #111 policy.
+- **Gaps.** A page the source cannot serve after `gap_after` attempts is recorded as `{ page, reason, at }` and skipped. The backfill then ends as `completed_with_gaps`. Public series show such a window as `unavailable`, never interpolated.
+- **Reorg hook.** On a chain-derived page (one with `block`), a `parent_hash` that differs from the stored block hash rewinds the partition by `rewind_pages`, and the rewritten pages are idempotent. A re-delivered block and the page after a gap are not treated as reorganisations. Finality depth is #115.
+- **Shared budget.** The backfill runs after forward ingestion in the same tick, on the budget forward left over, capped by `BACKFILL_SUBREQUEST_BUDGET` when that is set. Forward ingestion is never starved.
+
+States:
+- **Backfill:** `planned`, `running`, `paused`, `completed`, `completed_with_gaps`, `cancelled`, `failed`.
+- **Partition:** `pending`, `leased`, `done`, `gap`, `rewound`.
+
+## Runbook
+
+1. **Plan.** Call `planBackfill(env, { id, source_id, adapter, partitions, pages_per_invocation, pages_hint, gap_after, rewind_pages })`. It returns a dry run with the partitions, estimated calls and invocations per partition. Planning the same `id` twice changes nothing.
+2. **Start.** Call `controlBackfill(env, id, "start")`. The backfill runs on the `*/30` ingestion tick, and only while `INGEST_ENABLED=1`.
+3. **Monitor.** `backfillReport(env, id)` gives the status, plus next page, pages, rows, gaps and rewinds per partition. `job_runs` rows for `ingest` carry the backfill's subrequests.
+4. **Pause or resume.** Call `controlBackfill(env, id, "pause" | "resume")`. A pause takes effect at the next invocation.
+5. **Cancel.** Call `controlBackfill(env, id, "cancel")`. Rows already written stay; they are append-only and keyed.
+6. **Verify completeness.** The status should be `completed`, or `completed_with_gaps` with every gap listed and its reason. `exportRows(env, source_id)` gives a deterministic export to compare two runs byte for byte.
+
+Rollback: pause every running backfill and revert the handler. A later re-run is safe.
+
+## Not yet covered (next slice)
+
+- Admin-only HTTP controls (start, pause, resume, cancel, dry run) with an audit entry. These need the admin router in `worker/index.js`, registered through #200.
+- Moving the approval-scan cursor from KV to D1. The plan: read D1 first, fall back to KV once, then write D1.

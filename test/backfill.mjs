@@ -1,0 +1,253 @@
+/* Checkpointed, idempotent, resumable backfill (#145).
+ *
+ * A synthetic source with 10 pages, served by a stubbed fetch through the
+ * real fixture adapter, on the D1 shim (migrations through 0026). The
+ * issue's seven fixtures:
+ *   1. kill after page 4: the next invocation resumes at page 5, and the
+ *      final rows equal a clean run's;
+ *   2. the whole backfill run twice: a byte-equal export;
+ *   3. pages delivered out of order, and one page twice: the same result;
+ *   4. page 7 fails permanently: completed with one recorded gap, the
+ *      other pages present;
+ *   5. a restated value on replay: both revisions kept, with distinct
+ *      ingestion times;
+ *   6. two invocations race for one partition: one wins, no double advance;
+ *   7. a block-hash mismatch at the checkpoint: the partition rewinds and
+ *      rewrites idempotently.
+ * Also checked: the number of invocations is ceil(N / pages-per-invocation),
+ * no invocation exceeds its budget, forward ingestion keeps its share, and
+ * pause / resume / cancel. Synthetic data only.
+ */
+import { D1, KV } from "./d1.mjs";
+import { fixtureAdapter, FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
+import { planBackfill, controlBackfill, runBackfillTick, backfillReport, exportRows, dryRun } from "../worker/lib/backfill.js";
+import { runScheduledIngest } from "../worker/handlers/ingest.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const T = 1_800_000_000_000, DAY = 86_400_000, LEASE = 5 * 60_000 + 1;
+const hashOf = (n, alt = "") => "0x" + (alt + String(n)).padStart(64, "0");
+let served = [];          // page keys the source answered, in order
+let tweak = () => null;   // per-test override: (partition, page, count) → body | "throw" | null
+const seen = {};
+function pageBody(partition, n, restated = false) {
+  return {
+    observations: [
+      { subject_id: `asset:${partition}:a`, quantity: "close_usd", value: restated && n === 2 ? "999.00" : `${100 + n}.00`, unit: "USD", observed_at: T - (11 - n) * DAY },
+      { subject_id: `asset:${partition}:b`, quantity: "close_usd", value: `${200 + n}.00`, unit: "USD", observed_at: T - (11 - n) * DAY },
+    ],
+    next_page: n < 10 ? n + 1 : null,
+    as_of: T - (11 - n) * DAY,
+    block: { number: 1000 + n, hash: hashOf(1000 + n), parent_hash: hashOf(999 + n) },
+  };
+}
+globalThis.fetch = async (input) => {
+  const u = new URL(typeof input === "string" ? input : input.url);
+  if (!u.href.startsWith(FIXTURE_BASE)) return new Response("offline fixture", { status: 503 });
+  const p = u.searchParams.get("partition"), n = Number(u.searchParams.get("page"));
+  const k = `${p}:${n}`;
+  seen[k] = (seen[k] || 0) + 1;
+  const t = tweak(p, n, seen[k]);
+  if (t === "error") { served.push(`${k}!`); return new Response("upstream error", { status: 502 }); }
+  served.push(k);
+  return Response.json(t || pageBody(p, n));
+};
+let throwOn = null;
+const adapter = {
+  id: "fx", costPerPage: 1,
+  async fetchObservations(source, partition, cursor, ctx) {
+    if (throwOn && throwOn(partition, Number(cursor))) { throwOn = null; throw new Error("worker killed mid-run"); }
+    return fixtureAdapter.fetchObservations(source, partition, cursor, ctx);
+  },
+};
+const ADAPTERS = { fx: adapter };
+const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", ...extra });
+const reset = () => { served = []; tweak = () => null; throwOn = null; for (const k of Object.keys(seen)) delete seen[k]; };
+const spec = (id, extra = {}) => ({ id, source_id: "hist-src", adapter: "fx", partitions: ["hist"], pages_per_invocation: 3, pages_hint: 10, gap_after: 2, rewind_pages: 2, ...extra });
+async function runToEnd(env, id, { budget = 100, start = T, max = 40 } = {}) {
+  let ticks = 0, now = start;
+  const used = [];
+  while (ticks < max) {
+    const rep = await backfillReport(env, id);
+    if (rep.status !== "running") break;
+    const r = await runBackfillTick(env, { adapters: ADAPTERS, budget, now, owner: `o${ticks}` });
+    used.push(r.subrequests);
+    ticks++; now += 1;
+  }
+  return { ticks, used, report: await backfillReport(env, id) };
+}
+
+/* ---------- clean run: invocations, budget, completion ---------- */
+let cleanExport;
+{
+  reset();
+  const env = envOf();
+  const plan = await planBackfill(env, spec("clean"), { now: T });
+  check("dry run reports partitions and estimated calls", plan.dry_run.estimated_calls === 10 && plan.dry_run.invocations_per_partition === 4, plan.dry_run);
+  check("a planned backfill does not run before start", (await runBackfillTick(env, { adapters: ADAPTERS, now: T })).outcome === "skipped" && served.length === 0);
+  await controlBackfill(env, "clean", "start", { now: T });
+  const { ticks, report } = await runToEnd(env, "clean");
+  check("10 pages at 3 per invocation finish in ceil(10/3) = 4 invocations", ticks === 4 && report.status === "completed", { ticks, status: report.status });
+  check("pages were requested 1..10 in order, never restarting from page 1",
+    served.join() === Array.from({ length: 10 }, (_, i) => `hist:${i + 1}`).join(), served);
+  check("the completion record has per-partition counts and no gaps", report.rows === 20 && report.partitions[0].pages_done === 10 && report.gaps.length === 0, report);
+  cleanExport = await exportRows(env, "hist-src");
+
+  /* 2. the whole backfill twice: byte-equal export */
+  await planBackfill(env, spec("clean-again"), { now: T + DAY });
+  await controlBackfill(env, "clean-again", "start");
+  await runToEnd(env, "clean-again", { start: T + DAY });
+  check("2: running the whole backfill twice gives a byte-equal export", await exportRows(env, "hist-src") === cleanExport);
+}
+
+/* ---------- budget per invocation ---------- */
+{
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("budget"), { now: T });
+  await controlBackfill(env, "budget", "start");
+  const { used, report } = await runToEnd(env, "budget", { budget: 2 });
+  check("no invocation exceeds the configured subrequest budget (2)", used.every((u) => u <= 2) && report.status === "completed", used);
+  check("a budget-limited run still ends with the same rows", await exportRows(env, "hist-src") === cleanExport);
+}
+
+/* ---------- 1. kill after page 4 ---------- */
+{
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("kill", { pages_per_invocation: 10 }), { now: T });
+  await controlBackfill(env, "kill", "start");
+  throwOn = (_p, page) => page === 5;
+  let threw = null;
+  try { await runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "a" }); } catch (e) { threw = e; }
+  const mid = await backfillReport(env, "kill");
+  check("1: a throw at page 5 leaves the checkpoint at page 5", threw && mid.partitions[0].next_page === "5" && mid.partitions[0].pages_done === 4, mid.partitions[0]);
+  const blocked = await runBackfillTick(env, { adapters: ADAPTERS, now: T + 1, owner: "b" });
+  check("1: the killed invocation's lease is respected until it expires", blocked.pages === 0, blocked);
+  await runBackfillTick(env, { adapters: ADAPTERS, now: T + LEASE, owner: "c" });
+  check("1: the next invocation resumes at page 5, and rows equal a clean run",
+    served.join() === "hist:1,hist:2,hist:3,hist:4,hist:5,hist:6,hist:7,hist:8,hist:9,hist:10" && await exportRows(env, "hist-src") === cleanExport, served);
+}
+
+/* ---------- 3. out of order, and one page twice ---------- */
+{
+  reset();
+  const env = envOf();
+  tweak = (p, n, count) => {
+    if (n === 3) return { ...pageBody(p, 4), next_page: 4, block: pageBody(p, 3).block };
+    if (n === 4) return { ...pageBody(p, 3), next_page: 5, block: pageBody(p, 4).block };
+    if (n === 5 && count === 1) return { ...pageBody(p, 5), next_page: 5 };
+    return null;
+  };
+  await planBackfill(env, spec("ooo"), { now: T });
+  await controlBackfill(env, "ooo", "start");
+  const { report } = await runToEnd(env, "ooo");
+  check("3: out-of-order pages and a page delivered twice give the same rows", report.status === "completed" && await exportRows(env, "hist-src") === cleanExport && seen["hist:5"] === 2, { status: report.status, seen5: seen["hist:5"] });
+}
+
+/* ---------- 4. permanent error at page 7 ---------- */
+{
+  reset();
+  const env = envOf();
+  tweak = (_p, n) => (n === 7 ? "error" : null);
+  await planBackfill(env, spec("gap"), { now: T });
+  await controlBackfill(env, "gap", "start");
+  const { report } = await runToEnd(env, "gap");
+  const rows = JSON.parse(await exportRows(env, "hist-src"));
+  check("4: completes with exactly one recorded gap at page 7, with its reason",
+    report.status === "completed_with_gaps" && report.gaps.length === 1 && report.gaps[0].page === "7" && report.gaps[0].reason === "http_502", report.gaps);
+  check("4: the other nine pages are present, and nothing is written for page 7",
+    rows.length === 18 && !rows.some((r) => r.observed_at === T - 4 * DAY), rows.length);
+  check("4: the failing page was tried gap_after (2) times before being recorded", served.filter((s) => s === "hist:7!").length === 2, served);
+}
+
+/* ---------- 5. restatement on replay ---------- */
+{
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("r1"), { now: T });
+  await controlBackfill(env, "r1", "start");
+  await runToEnd(env, "r1");
+  tweak = (p, n) => (n === 2 ? pageBody(p, 2, true) : null);
+  await planBackfill(env, spec("r2"), { now: T + DAY });
+  await controlBackfill(env, "r2", "start");
+  await runToEnd(env, "r2", { start: T + DAY });
+  const revs = (await env.HEALTH_DB.prepare(
+    "SELECT value, ingested_at FROM ingest_staging WHERE subject_id = 'asset:hist:a' AND observed_at = ? ORDER BY ingested_at",
+  ).bind(T - 9 * DAY).all()).results;
+  check("5: a restated value keeps both revisions, with distinct ingestion times",
+    revs.length === 2 && revs[0].value === "102.00" && revs[1].value === "999.00" && revs[0].ingested_at < revs[1].ingested_at, revs);
+  const total = (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM ingest_staging").first()).n;
+  check("5: unchanged values are not duplicated by the replay", total === 21, total);
+}
+
+/* ---------- 6. race for one partition ---------- */
+{
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("race"), { now: T });
+  await controlBackfill(env, "race", "start");
+  const [a, b] = await Promise.all([
+    runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "racer-a" }),
+    runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "racer-b" }),
+  ]);
+  const cp = await env.HEALTH_DB.prepare("SELECT version FROM job_checkpoints WHERE job = 'backfill' AND partition_key = 'race:hist'").first();
+  check("6: two racing invocations: only one leases the partition", (a.pages > 0) !== (b.pages > 0) && a.pages + b.pages === 3, { a: a.pages, b: b.pages });
+  check("6: no double advance (checkpoint version = 1 + pages, and pages fetched once)", cp.version === 4 && new Set(served).size === served.length, { version: cp.version, served });
+}
+
+/* ---------- 7. block-hash mismatch ---------- */
+{
+  reset();
+  const env = envOf();
+  tweak = (p, n, count) => (n === 6 && count === 1 ? { ...pageBody(p, 6), block: { number: 1006, hash: hashOf(1006, "f"), parent_hash: hashOf(1005, "f") } } : null);
+  await planBackfill(env, spec("reorg"), { now: T });
+  await controlBackfill(env, "reorg", "start");
+  const { report } = await runToEnd(env, "reorg");
+  check("7: a parent-hash mismatch rewinds the partition by rewind_pages (2)",
+    report.partitions[0].rewinds === 1 && served.indexOf("hist:4", served.indexOf("hist:6")) > 0, { served, rewinds: report.partitions[0].rewinds });
+  check("7: the rewritten pages are idempotent and the backfill completes", report.status === "completed" && await exportRows(env, "hist-src") === cleanExport, report.status);
+}
+
+/* ---------- controls ---------- */
+{
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("ctl"), { now: T });
+  check("an invalid transition is refused", (await controlBackfill(env, "ctl", "resume")).error === "invalid_transition");
+  await controlBackfill(env, "ctl", "start");
+  await runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "x" });
+  await controlBackfill(env, "ctl", "pause");
+  const n = served.length;
+  const paused = await runBackfillTick(env, { adapters: ADAPTERS, now: T + 1, owner: "y" });
+  check("pause takes effect at the next invocation", paused.outcome === "skipped" && served.length === n && n === 3, { paused, n });
+  await controlBackfill(env, "ctl", "resume");
+  await runBackfillTick(env, { adapters: ADAPTERS, now: T + 2, owner: "z" });
+  check("resume continues from the checkpoint", served[3] === "hist:4", served);
+  await controlBackfill(env, "ctl", "cancel");
+  check("cancel stops further work", (await runBackfillTick(env, { adapters: ADAPTERS, now: T + 3, owner: "w" })).outcome === "skipped" && (await backfillReport(env, "ctl")).status === "cancelled");
+  check("planning the same id twice changes nothing", (await planBackfill(env, spec("ctl"), { now: T })).state === "exists");
+}
+
+/* ---------- forward ingestion keeps its share ---------- */
+{
+  reset();
+  const env = envOf({ INGEST_SUBREQUEST_BUDGET: "3" });
+  await planBackfill(env, spec("shared"), { now: T });
+  await controlBackfill(env, "shared", "start");
+  const fwdPages = { "fwd:1": { observations: [{ subject_id: "asset:fwd", quantity: "close_usd", value: "1", observed_at: T }], next_page: 2 }, "fwd:2": { observations: [], next_page: null } };
+  tweak = (p, n) => fwdPages[`${p}:${n}`] || null;
+  const r = await runScheduledIngest(env, null, { adapters: ADAPTERS, sources: [{ source_id: "fwd-src", adapter: "fx", partitions: ["fwd"] }], now: T });
+  check("with a backfill running, forward ingestion completes its partition first", served.slice(0, 2).join() === "fwd:1,fwd:2" && r.partitions[0].state === "fresh", { served, r });
+  check("the backfill gets only what forward left (3 − 2 = 1 subrequest)", r.backfill?.subrequests === 1 && r.subrequests === 3, r.backfill);
+}
+
+check("dryRun is pure and needs no database", dryRun(spec("x")).estimated_calls === 10);
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} backfill checks passed`);
+process.exit(failed.length ? 1 : 0);

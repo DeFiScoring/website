@@ -16,6 +16,7 @@
 //       status: "ok" | "empty" | "partial" | "unavailable",
 //       reason?: string,              // for partial / unavailable: timeout, http_429, malformed, …
 //       subrequests: number,          // actually used
+//       block?: { number, hash, parent_hash },  // chain-derived pages only
 //     }
 //   }
 // A source error is returned as status "unavailable", never thrown and never
@@ -75,6 +76,9 @@ export const fixtureAdapter = Object.freeze({
       observations, status, reason: status === "partial" ? "invalid_rows" : undefined,
       nextCursor: body.next_page == null ? null : String(body.next_page),
       asOf: Number.isFinite(body.as_of) ? body.as_of : null, subrequests: 1,
+      // Chain-derived pages may name the block they were read at; backfill
+      // (#145) uses it to detect a reorganisation between pages.
+      ...(body.block && body.block.hash ? { block: { number: body.block.number, hash: body.block.hash, parent_hash: body.block.parent_hash ?? null } } : {}),
     };
   },
 });

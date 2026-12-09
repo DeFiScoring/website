@@ -27,6 +27,7 @@
 // it (#80). Set INGEST_ALLOW_NON_PRODUCTION=1 only for an isolated database.
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { ADAPTERS } from "../lib/ingest-adapters.js";
+import { runBackfillTick } from "../lib/backfill.js";
 
 export const INGEST_JOB = "ingest";
 export const PARTITION_STATES = ["never_ingested", "fresh", "partial", "unavailable", "disabled"];
@@ -84,7 +85,20 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     if (!adapter || s.enabled === false) continue;
     for (const p of s.partitions || [""]) work.push({ source: s.source_id, partition: p, adapter, key: `${s.source_id}:${p}` });
   }
-  if (!work.length) return { ok: true, skipped: "no_sources", outcome: "skipped" };
+  // Backfill (#145) runs after forward ingestion, on what forward left of
+  // this tick's budget, so it can never starve the forward schedule.
+  const withBackfill = async (fwd) => {
+    if (opts.backfill === false) return fwd;
+    const left = Math.max(0, budget - (fwd.subrequests || 0));
+    const cap = env.BACKFILL_SUBREQUEST_BUDGET != null ? Math.min(left, Number(env.BACKFILL_SUBREQUEST_BUDGET)) : left;
+    if (cap <= 0 || fwd.outcome === "aborted") return { ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } };
+    const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run });
+    if (bf.outcome === "skipped") return { ...fwd, backfill: bf };
+    const outcome = fwd.outcome === "skipped" ? (bf.outcome === "failed" ? "failed" : bf.outcome) : fwd.outcome;
+    return { ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf };
+  };
+
+  if (!work.length) return withBackfill({ ok: true, skipped: "no_sources", outcome: "skipped", subrequests: 0 });
 
   // Least recently advanced first; never-ingested partitions lead.
   const cps = await Promise.all(work.map((w) => readCheckpoint(env, INGEST_JOB, w.key)));
@@ -148,12 +162,12 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     : failedParts.length === attempted.length ? "failed"
     : failedParts.length || attempted.some((r) => r.state === "partial") ? "partial"
     : "ok";
-  return {
+  return withBackfill({
     ok: outcome !== "failed", outcome, attempted: attempted.length, succeeded: attempted.length - failedParts.length,
     failed: failedParts.length, subrequests: used, written, partitions: report,
     resume_after: aborted ? report.find((r) => r.reason === "budget")?.partition ?? null : null,
     errorClass: failedParts[0]?.reason ?? null,
-  };
+  });
 }
 
 /** Per-partition state for admin views: never_ingested, fresh, partial, unavailable, disabled. */
