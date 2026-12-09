@@ -336,6 +336,7 @@ async function caseDrawer(browser, base) {
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
     }
+    await require("./account-login-ui.cjs")(browser, base);
     console.log("\nmobile drawer");
     await caseDrawer(browser, base);
   } finally {

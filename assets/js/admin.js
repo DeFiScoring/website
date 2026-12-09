@@ -1,7 +1,10 @@
 /* DeFiScoring – Admin SPA (vanilla JS, no build step)
  *
- * Reads SIWE session via the existing /api/auth/me cookie flow. If the
- * caller's user.is_admin !== 1 we render a lockout card and stop. Every
+ * Reads SIWE session via the existing /api/auth/me cookie flow. The wire
+ * type of user.is_admin is a JSON boolean (api.md); only `true` opens the
+ * console, anything else (missing, 1, "true") renders the lockout card. If
+ * any /api/admin/* call later answers 401/403 (session expired, flag
+ * revoked) the page drops what it rendered and returns to the gate. Every
  * mutation goes through the /api/admin/* endpoints; this file is purely
  * a thin presentation layer over them.
  */
@@ -61,6 +64,9 @@
       const err = new Error(msg);
       err.status = res.status;
       err.body = body;
+      if ((res.status === 401 || res.status === 403) && String(path).startsWith("/api/admin/")) {
+        authLost(res.status);
+      }
       throw err;
     }
     return body;
@@ -76,7 +82,7 @@
         "Go to dashboard to sign in", "/dashboard/");
       return;
     }
-    if (!me.user || me.user.is_admin !== 1) {
+    if (!isAdminSession(me)) {
       showGate("Admin access only",
         "This area is restricted to operators of DeFi Scoring. " +
         "If you believe this is a mistake, contact support.",
@@ -88,6 +94,33 @@
     wireFilters();
     // Initial load: users tab
     loadUsers();
+  }
+
+  // The one place the wire contract is interpreted: boolean true, nothing else.
+  function isAdminSession(me) {
+    return !!(me && me.success !== false && me.user && me.user.is_admin === true);
+  }
+
+  // A privileged call was refused mid-session. Remove every rendered row,
+  // modal and detail pane so no admin data stays on screen, then gate.
+  let gated = false;
+  function authLost(status) {
+    if (gated) return;
+    gated = true;
+    $$(".ds-admin__panel tbody").forEach((tb) => { tb.innerHTML = ""; });
+    ["#health-body", "#modal-body"].forEach((sel) => { const el = $(sel); if (el) el.innerHTML = ""; });
+    const modal = $("#admin-modal");
+    if (modal) modal.hidden = true;
+    if (status === 401) {
+      showGate("Sign in required",
+        "Your session has ended. Open the dashboard, connect your wallet, then come back here.",
+        "Go to dashboard to sign in", "/dashboard/");
+    } else {
+      showGate("Admin access only",
+        "This account no longer has access to this area. " +
+        "If you believe this is a mistake, contact support.",
+        "Back to dashboard", "/dashboard/");
+    }
   }
 
   function showGate(title, msg, ctaText, ctaHref) {
@@ -160,7 +193,7 @@
     tbody.innerHTML = `<tr><td colspan="9" style="color:var(--ds-muted)">Loading…</td></tr>`;
     let body;
     try { body = await api(`/api/admin/users?limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`); }
-    catch (e) { tbody.innerHTML = `<tr><td colspan="9" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
+    catch (e) { if (gated) return; tbody.innerHTML = `<tr><td colspan="9" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
     const rows = body.users || [];
     if (!rows.length) { tbody.innerHTML = `<tr><td colspan="9" style="color:var(--ds-muted)">No users.</td></tr>`; return; }
     tbody.innerHTML = rows.map((u) => `
@@ -272,7 +305,7 @@
     if (status) qs.set("status", status);
     let body;
     try { body = await api(`/api/admin/subscriptions?${qs.toString()}`); }
-    catch (e) { tbody.innerHTML = `<tr><td colspan="8" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
+    catch (e) { if (gated) return; tbody.innerHTML = `<tr><td colspan="8" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
     const rows = body.subscriptions || [];
     if (!rows.length) { tbody.innerHTML = `<tr><td colspan="8" style="color:var(--ds-muted)">No subscriptions match.</td></tr>`; return; }
     tbody.innerHTML = rows.map((s) => `
@@ -357,7 +390,7 @@
     if (status) qs.set("status", status);
     let body;
     try { body = await api(`/api/admin/alerts/deliveries?${qs.toString()}`); }
-    catch (e) { tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
+    catch (e) { if (gated) return; tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
     const rows = body.deliveries || [];
     if (!rows.length) { tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-muted)">No deliveries yet.</td></tr>`; return; }
     tbody.innerHTML = rows.map((d) => `
@@ -401,7 +434,7 @@
     if (opted) qs.set("optedOut", opted);
     let body;
     try { body = await api(`/api/admin/leads?${qs.toString()}`); }
-    catch (e) { tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
+    catch (e) { if (gated) return; tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
     const rows = body.leads || [];
     if (!rows.length) { tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-muted)">No leads match.</td></tr>`; return; }
     tbody.innerHTML = rows.map((l) => `
@@ -478,7 +511,7 @@
     if (target) qs.set("target", target);
     let body;
     try { body = await api(`/api/admin/audit?${qs.toString()}`); }
-    catch (e) { tbody.innerHTML = `<tr><td colspan="6" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
+    catch (e) { if (gated) return; tbody.innerHTML = `<tr><td colspan="6" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
     const rows = body.entries || [];
     if (!rows.length) { tbody.innerHTML = `<tr><td colspan="6" style="color:var(--ds-muted)">No audit entries match.</td></tr>`; return; }
     tbody.innerHTML = rows.map((r) => `
@@ -527,6 +560,7 @@
       const r = await api("/api/admin/health");
       h = r && r.success ? r : null;
     } catch (_) { h = null; }
+    if (gated) return;
     if (!h) { body.innerHTML = "<p>Could not load health.</p>"; return; }
 
     let out = "";

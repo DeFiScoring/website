@@ -28,7 +28,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   requestIdentity, identityKey, isSecretParamName, findCredentialDeep, REDACTED,
 } from "../worker/lib/request-identity.js";
-import { COMMITTABLE_LICENCE_CLASSES, LICENCE_CLASSES } from "../worker/lib/evidence.js";
+import { COMMITTABLE_LICENCE_CLASSES, LICENCE_CLASSES } from "../worker/lib/licence-class.js";
 
 export const RECORDER = "scripts/record-dataset.mjs@1";
 const ADDRESS_RE = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;

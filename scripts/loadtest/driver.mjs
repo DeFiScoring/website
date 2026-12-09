@@ -25,7 +25,7 @@ import { applyBatch } from "../../worker/lib/ingest-contract.js";
 import {
   newCohort, addItem, finalize, emptyPointer, promote, selectServed, serializeCohort, deserializeCohort,
 } from "../../worker/lib/cohorts.js";
-import { requestIdentity } from "../../worker/lib/request-identity.js";
+import { safeLocator } from "../../worker/lib/evidence.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DRIVER_VERSION = "1";
@@ -105,7 +105,7 @@ function cohortFromStore(store, dataset, cohortId, asOf, subjects) {
   return c;
 }
 
-const ENV_BASE = { taxonomy_version: "1", licence_id: "synthetic-v1", licence_class: "synthetic", raw_ref: null, evidence_type: "market_feed", sub_kind: "spot_price", dataset: "price_usd", unit: "USD", status: "observed" };
+const ENV_BASE = { licence_id: "synthetic-v1", raw_ref: null, evidence_type: "market_feed", sub_kind: "spot_price", dataset: "price_usd", unit: "USD", status: "observed" };
 
 /** Ingest one generated scenario through the replay fetch; returns counters and the store. */
 async function ingest(scenario, { cohort, seed = 199, store = createFakeObservationStore(), run_id, ingested_at = AS_OF, log }) {
@@ -122,9 +122,8 @@ async function ingest(scenario, { cohort, seed = 199, store = createFakeObservat
       const r = await rf.fetch(url);
       if (!r.ok) { failures++; continue; }
       const j = await r.json();
-      const id = requestIdentity(url);
       items.push({ envelope: { ...ENV_BASE, source_id: "synthetic_feed_a", subject_id: s, observed_at: j.observed_at, value: j.price_usd,
-        locator: { method: id.method, host: id.host, path: id.path, query: id.query } } });
+        locator: safeLocator("GET", url) } });
     } catch { failures++; }
   }
   const res = await applyBatch(store, items, { run_id, attempt_id: `${run_id}/1`, ingested_at });
