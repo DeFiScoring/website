@@ -309,4 +309,8 @@ export async function relationshipsAsOf(db, subjectId, opts) {
   return { status: 'ok', relationships: results };
 }
 
-export const _internals = { AS_OF_SQL };
+// Building blocks for multi-row operations (worker/lib/registry-lifecycle.js).
+export const _internals = {
+  AS_OF_SQL, asOfBinds, times, eventStmt, eventExists, provValues, PROV_SQL, PROV_QS, classify,
+  requireId, validateEvent, TOKEN_STANDARD_BY_NAMESPACE,
+};

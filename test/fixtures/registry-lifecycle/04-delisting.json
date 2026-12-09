@@ -1,0 +1,88 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "04-delisting",
+  "description": "Delisted by every provider at T0+2d; the ID keeps resolving.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_5e4jgy24dbanc4h525pcd1386d"
+  },
+  "events": [
+    {
+      "eventKey": "04-delisting#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_5e4jgy24dbanc4h525pcd1386d",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:04-delisting#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "04-delisting#2",
+      "op": "add-mapping",
+      "reason": "provider A maps",
+      "args": {
+        "provider": "synthetic-a",
+        "providerId": "syn-a-1",
+        "subjectId": "ast_5e4jgy24dbanc4h525pcd1386d",
+        "method": "exact_contract",
+        "validFrom": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:04-delisting#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "04-delisting#3",
+      "op": "add-mapping",
+      "reason": "provider B maps",
+      "args": {
+        "provider": "synthetic-b",
+        "providerId": "syn-b-1",
+        "subjectId": "ast_5e4jgy24dbanc4h525pcd1386d",
+        "method": "steward_decision",
+        "validFrom": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000180000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:04-delisting#3",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "04-delisting#4",
+      "op": "delist",
+      "reason": "all providers stopped coverage",
+      "args": {
+        "assetId": "ast_5e4jgy24dbanc4h525pcd1386d",
+        "effectiveAt": 1700172800000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700172800000,
+        "recordedAt": 1700172860000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:04-delisting#4",
+        "evidenceHash": null
+      }
+    }
+  ]
+}
