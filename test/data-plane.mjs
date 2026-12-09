@@ -1,0 +1,112 @@
+/* Data-plane architecture decision record (#193): facts test.
+ *
+ * Reads docs/architecture/data-plane.json (the tables) and data-plane.md
+ * (the prose), plus wrangler.jsonc. It fails when:
+ *   - a binding type in wrangler.jsonc is not listed for the current phase;
+ *   - a component, phase, data class or retention row is missing;
+ *   - a confirmed limit cell lacks a value, plan, Cloudflare docs link or
+ *     date read;
+ *   - the record says "accepted" while any limit cell is unconfirmed.
+ * While the record is "proposed", unconfirmed limit cells are reported but
+ * do not fail.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+/** JSONC → JSON: drops // and /* *\/ comments outside strings, and trailing commas. */
+export function parseJsonc(text) {
+  let out = "", i = 0, str = false;
+  while (i < text.length) {
+    const c = text[i], n = text[i + 1];
+    if (str) { out += c; if (c === "\\") { out += n; i += 2; continue; } if (c === '"') str = false; i++; continue; }
+    if (c === '"') { str = true; out += c; i++; continue; }
+    if (c === "/" && n === "/") { while (i < text.length && text[i] !== "\n") i++; continue; }
+    if (c === "/" && n === "*") { i = text.indexOf("*/", i + 2) + 2; continue; }
+    out += c; i++;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+const rec = JSON.parse(read("docs/architecture/data-plane.json"));
+const md = read("docs/architecture/data-plane.md");
+const wrangler = parseJsonc(read("wrangler.jsonc"));
+
+const COMPONENTS = ["pages", "workers_api", "scheduled_triggers", "queues", "d1", "r2", "kv"];
+const PHASES = ["M0", "M1", "M2", "M3"];
+const CLASSES = ["registry and configuration", "indexed snapshots", "raw evidence", "model artifacts", "replay datasets", "hot reads"];
+const RETENTION = ["raw evidence", "normalized observations", "published snapshots", "model artifacts", "replay datasets", "job logs", "caches"];
+// wrangler.jsonc keys that are configuration, not bindings or deployed surface.
+const NOT_BINDINGS = new Set(["$schema", "name", "compatibility_date", "compatibility_flags", "account_id", "workers_dev", "build", "vars"]);
+
+check("status is proposed, accepted or superseded", ["proposed", "accepted", "superseded"].includes(rec.status), rec.status);
+check("all four phases are described", PHASES.every((p) => rec.phases?.[p]));
+check("all seven components are present", COMPONENTS.every((c) => rec.components?.[c]), Object.keys(rec.components || {}));
+const empty = COMPONENTS.flatMap((c) => PHASES.filter((p) => !String(rec.components[c]?.by_phase?.[p] || "").trim()).map((p) => `${c}.${p}`));
+check("no component × phase cell is empty", empty.length === 0, empty);
+check("every component states responsibility, data classes and the phase it is introduced",
+  COMPONENTS.every((c) => rec.components[c].responsibility && rec.components[c].data_classes?.length && PHASES.includes(rec.components[c].introduced)));
+check("#79, #80 and #81 are the frontend and API baseline, in the record and the prose",
+  ["#79", "#80", "#81"].every((i) => rec.frontend_api_baseline.includes(i) && md.includes(i)));
+
+// --- bindings in wrangler.jsonc vs the current phase -----------------------
+const present = Object.keys(wrangler).filter((k) => !NOT_BINDINGS.has(k));
+const allowed = new Set(rec.binding_types_by_phase?.[rec.current_phase] || []);
+const unlisted = present.filter((k) => !allowed.has(k));
+check(`every wrangler.jsonc binding type is listed for the current phase (${rec.current_phase})`, unlisted.length === 0, unlisted);
+const owned = new Set(COMPONENTS.flatMap((c) => rec.components[c].binding_types || []));
+check("every binding type listed for any phase belongs to a component",
+  PHASES.every((p) => (rec.binding_types_by_phase[p] || []).every((b) => owned.has(b))));
+check("phases only add binding types", PHASES.slice(1).every((p, i) => rec.binding_types_by_phase[PHASES[i]].every((b) => rec.binding_types_by_phase[p].includes(b))));
+
+// --- M1 availability ---------------------------------------------------------
+const m1 = COMPONENTS.filter((c) => rec.components[c].introduced === "M1");
+check("every component introduced in M1 states plan availability and, unless available, an interim path on existing bindings",
+  m1.length > 0 && m1.every((c) => {
+    const x = rec.components[c];
+    return ["available", "owner action needed", "unconfirmed"].includes(x.m1_availability) && (x.m1_availability === "available" || String(x.m1_interim_path || "").length > 20);
+  }), m1.map((c) => [c, rec.components[c].m1_availability]));
+
+// --- limits -----------------------------------------------------------------
+const limits = rec.limits || [];
+check("limits cover every component that has a platform limit", ["workers_api", "scheduled_triggers", "queues", "d1", "r2", "kv"].every((c) => limits.some((l) => l.component === c)));
+check("limit ids are unique", new Set(limits.map((l) => l.id)).size === limits.length);
+check("every limit cell links to current Cloudflare docs", limits.every((l) => /^https:\/\/developers\.cloudflare\.com\//.test(l.url)), limits.filter((l) => !/^https:\/\/developers\.cloudflare\.com\//.test(l.url)).map((l) => l.id));
+const badConfirmed = limits.filter((l) => l.status === "confirmed" && !(l.value != null && l.value !== "" && l.plan && /^\d{4}-\d{2}-\d{2}$/.test(l.read_on || ""))).map((l) => l.id);
+check("every confirmed limit cell has a value, plan and date read", badConfirmed.length === 0, badConfirmed);
+check("limit status is confirmed, unconfirmed or not applicable", limits.every((l) => ["confirmed", "unconfirmed", "not applicable"].includes(l.status)));
+check("no unconfirmed cell carries a value (nothing from memory or code comments)", limits.every((l) => l.status !== "unconfirmed" || l.value == null));
+const unconfirmed = limits.filter((l) => l.status === "unconfirmed").map((l) => l.id);
+check("an accepted record has no unconfirmed limit cell", rec.status !== "accepted" || unconfirmed.length === 0, unconfirmed);
+if (unconfirmed.length) console.log(`NOTE  ${unconfirmed.length}/${limits.length} limit cells unconfirmed; the record stays "proposed" until each is read from the linked page`);
+
+// --- data classes, retention, cost, nodes -----------------------------------
+check("each data class has exactly one system of record, and it is a component",
+  CLASSES.every((k) => COMPONENTS.includes(rec.system_of_record?.[k])) && Object.keys(rec.system_of_record).length === CLASSES.length);
+check("no irreplaceable class has KV as its system of record", CLASSES.filter((k) => k !== "hot reads").every((k) => rec.system_of_record[k] !== "kv"));
+check("retention is stated for all seven data classes", RETENTION.every((k) => rec.retention?.[k]?.rule && COMPONENTS.includes(rec.retention[k].store)), RETENTION.filter((k) => !rec.retention?.[k]));
+const cm = rec.cost_model || {};
+check("the cost ceiling is owner-approved, or explicitly to be set after a linked baseline measurement",
+  (cm.approved_by && cm.ceiling) || (cm.ceiling === "to be set after baseline measurement" && /^#\d+$/.test(cm.measurement_issue || "")));
+check("the cost model names its five inputs and the alarm action reduces crawl frequency before evidence",
+  ["assets", "sources", "observations per day", "evidence bytes per observation", "reads per day"].every((i) => cm.inputs?.includes(i)) && /crawl frequency/.test(cm.alarm_action || ""));
+check("M0-M2 depend on no owner-operated node, and the later attachment point is #115",
+  ["M0", "M1", "M2"].every((p) => rec.node_independence?.[p] && !/own(er)?[- ]operated node/i.test(rec.node_independence[p])) && /#115/.test(rec.node_independence?.attachment_point || ""));
+check("rejected alternatives include Durable Objects, Analytics Engine and a second D1 database",
+  ["Durable Objects", "Analytics Engine", "second D1"].every((o) => rec.rejected_alternatives?.some((r) => r.option.includes(o) && r.reason)));
+
+// --- prose agrees with the tables ------------------------------------------
+check("the prose states the same status", md.includes(`Status: **${rec.status}**`));
+check("the prose names every component and every limit id", COMPONENTS.every((c) => md.includes(`\`${c}\``)) && limits.every((l) => md.includes(`\`${l.id}\``)));
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} data-plane checks passed`);
+process.exit(failed.length ? 1 : 0);

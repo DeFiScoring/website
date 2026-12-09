@@ -32,6 +32,7 @@ const SUITES = [
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
+  ["data-plane", "architecture decision record: components by phase, wrangler bindings listed, limit cells sourced, retention per class"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],
