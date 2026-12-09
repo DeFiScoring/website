@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — RWA export from a typed snapshot (#120)
+
+- New `assets/js/rwa-report-snapshot.js`: modules publish results to
+  `window.DefiRwaReport`; the audit toolkit and the RWA chatbot read one typed
+  snapshot (`schema_version: "rwa-report/1"`, schema in
+  `docs/rwa-report-snapshot.md`). No export code reads module markup.
+- **JSON export shape changed**: it is now the snapshot (adds
+  `schema_version`, `status_version`, per-module `status`, `as_of`, `source`,
+  `model_version`, `coverage`; `composite.included` / `of`; holdings
+  `total_status`, `unpriced_count`). CSV gains status/source columns.
+- A connected wallet whose scan found nothing exports an empty report (it used
+  to export five invented holdings worth $346,000 under the wallet's label); an
+  unpriced holding is listed as unpriced and excluded from totals (it used to
+  be given a value of $100,000 or less by position); a module that did not
+  report is `unavailable` (numbers in prose or error text used to be read as
+  scores). With no wallet the report is a watermarked sample and is never
+  logged as an export event.
+- Until modules publish (#121, #122, #128), every module is reported as
+  `unavailable` and the composite is withheld.
+
 ## Unreleased — Data-status contract; protocol score abstains (#119)
 
 - New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):
