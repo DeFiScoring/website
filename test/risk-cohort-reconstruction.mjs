@@ -3,13 +3,17 @@
  * observation expires or is unavailable. Real migrations on the node:sqlite D1 shim.
  * The protocol-token gate is signed by a synthetic fixture reviewer role, for this
  * fixture only; the real gate (#400) is unsigned. Every value is invented.
+ * Section 5: identifiers agree (S05-066), a fresh process rebuilds from the export file alone
+ * (S05-062), and a later-learned observation is not read at the original cutoff (S05-065).
  * Standalone: `node test/risk-cohort-reconstruction.mjs`.
  */
 import fs from "node:fs";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
-import { registerFamily, registerVersion, transition, registerLegacyModels, canonicalJson } from "../worker/lib/model-registry.js";
+import { registerFamily, registerVersion, transition, registerLegacyModels, canonicalJson, paramsHash } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS } from "../worker/lib/class-gate.js";
 import { recordObservation, recordFeature, lineageChain } from "../worker/lib/lineage.js";
 import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
@@ -196,6 +200,67 @@ for (const id of ["stb_ref", "nat_ref"]) {
 check("exactly one outcome per member in each snapshot",
   [s1, s2].every((s) => s.items.length === MEMBERS.length && new Set(s.items.map((i) => i.subject.id)).size === MEMBERS.length));
 check("no snapshot output reads as a forecast or guarantee", !/guarantee|forecast|will default|safe to hold/i.test(JSON.stringify([s1, s2])));
+
+// ── 5. identifiers agree; fresh-process recompute; cutoff (S05-066, S05-062, S05-065) ──
+{
+  // S05-066: the item, its evaluation, the model version and the export name the same version and parameters.
+  const row = await db.prepare("SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_id = 'tok_ref'").bind(p1.snapshot_id).first();
+  const ev = await db.prepare("SELECT * FROM model_evaluations WHERE evaluation_id = ?").bind(row.evaluation_id).first();
+  const mv = await db.prepare("SELECT * FROM model_versions WHERE version_id = ?").bind(row.version_id).first();
+  const exp = JSON.parse(JSON.stringify(await evidenceExport(db, p1.snapshot_id, "asset", "tok_ref")));
+  const published = item(s1, "tok_ref");
+  const snap = await db.prepare("SELECT model_versions_json, as_of FROM risk_snapshots WHERE snapshot_id = ?").bind(p1.snapshot_id).first();
+  const pinned = JSON.parse(snap.model_versions_json);
+  const ids = { item_version: row.version_id, evaluation_version: ev.version_id, item_model: published.model_version, export_model: `${exp.model.family_id}@${exp.model.version}`,
+    evaluation_params_hash: ev.params_hash, version_params_hash: paramsHash(JSON.parse(mv.params_json)), export_params_hash: paramsHash(exp.model.params) };
+  check("S05-066: snapshot item, evaluation and model version carry one version id",
+    ids.item_version === ids.evaluation_version && ids.item_version === mv.version_id && JSON.stringify(pinned).includes(mv.version_id), { ids, pinned });
+  check("S05-066: the published model_version and the export name the same family@version", ids.item_model === ids.export_model, ids);
+  check("S05-066: the evaluation's parameter hash equals the registered version's and the export's", ids.evaluation_params_hash === ids.version_params_hash && ids.export_params_hash === ids.version_params_hash, ids);
+  check("S05-066: evaluation, item and snapshot share one as-of", ev.as_of === row.as_of && row.as_of === snap.as_of, { ev: ev.as_of, item: row.as_of, snap: snap.as_of });
+  check("S05-066: the export's evidence set is the evaluation's lineage input (same digest)", inputDigest(exp.features) === inputDigest((await lineageChain(db, row.evaluation_id)).features) && inputDigest(exp.features) === DIGEST);
+
+  // S05-062: a separate node process, given only the export file, reproduces the published item.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "s05-062-"));
+  const file = path.join(dir, "export.json");
+  fs.writeFileSync(file, JSON.stringify(exp));
+  const script = `import fs from "node:fs";
+    const { recomputeFromExport, protocolTokenFeatureEvaluator, inputDigest } = await import(${JSON.stringify(path.join(root, "worker/lib/risk-cohort.js"))});
+    const e = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const r = recomputeFromExport(e, protocolTokenFeatureEvaluator);
+    process.stdout.write(JSON.stringify({ equal: r.equal, state: r.recomputed.state, overall: r.recomputed.overall, digest: inputDigest(e.features), pid: process.pid }));`;
+  const run = (f) => spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", script, f], { encoding: "utf8", env: { PATH: process.env.PATH } });
+  const child = run(file);
+  const out = child.status === 0 ? JSON.parse(child.stdout) : { error: child.stderr };
+  check("S05-062: a fresh process with only the export file reproduces the published item and its input digest",
+    out.equal === true && out.state === published.state && canonicalJson(out.overall) === canonicalJson(published.overall) && out.digest === DIGEST && out.pid !== process.pid, out);
+  const t = JSON.parse(JSON.stringify(exp)); t.features.find((f) => f.feature_key === "pt.liq_ref_cost_bps").value_text = "900";
+  fs.writeFileSync(file, JSON.stringify(t));
+  const tampered = run(file);
+  const tout = tampered.status === 0 ? JSON.parse(tampered.stdout) : { error: tampered.stderr };
+  check("S05-062: the same fresh process does not reproduce it from a tampered export", tout.equal === false && tout.digest !== DIGEST, tout);
+  fs.rmSync(dir, { recursive: true, force: true });
+
+  // S05-065: an observation learned after the evaluation time (backfilled for an earlier window) is not read.
+  const LEARNED = plus(PUB, 1);
+  const o = await recordObservation(db, { subject_type: "asset", subject_id: "tok_ref", metric_key: "pt.liq_ref_cost_bps", unit: PT_FEATURES["pt.liq_ref_cost_bps"], ...SOURCE,
+    value_text: "900", status: "observed", observed_at: AT, ingested_at: LEARNED });
+  await recordFeature(db, { subject_type: "asset", subject_id: "tok_ref", feature_key: "pt.liq_ref_cost_bps", definition_version: "1", value_text: "900",
+    unit: PT_FEATURES["pt.liq_ref_cost_bps"], status: "observed", window_start: AT, window_end: AT, sampling: {}, computed_at: LEARNED,
+    age_seconds: 0, missingness: [], disagreement: null }, [o.observation_id]);
+  const again = await runPublicationJob(db, { cohort_id: "reconstruction-synthetic", familyFor: (c) => FAMILY[c],
+    subjects: MEMBERS.map((m) => ({ subject_type: "asset", subject_id: m.id })), as_of: PUB, published_at: plus(PUB, 2), evaluators: EVAL,
+    contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+  check("S05-065: re-running the evaluation at the original cutoff, after a later-learned observation, yields the original snapshot id",
+    again.state === "published" && again.snapshot_id === p1.snapshot_id && again.created === false, { again, first: p1.snapshot_id });
+  const r = await both(p1.snapshot_id, "tok_ref");
+  check("S05-065: the original item still reconstructs from the original digest", r.viaDb.equal && r.dbDigest === DIGEST && r.expDigest === DIGEST, { db: r.dbDigest });
+  const after = await runPublicationJob(db, { cohort_id: "reconstruction-synthetic-later", familyFor: (c) => FAMILY[c],
+    subjects: [{ subject_type: "asset", subject_id: "tok_ref" }], as_of: plus(PUB, 2), published_at: plus(PUB, 2), evaluators: EVAL,
+    contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+  const ra = await both(after.snapshot_id, "tok_ref");
+  check("S05-065: an evaluation after the observation was learned does read it (the cutoff, not the value, decides)", ra.dbDigest !== DIGEST && ra.viaDb.chain.features.some((f) => f.value_text === "900"), { digest: ra.dbDigest });
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
