@@ -28,7 +28,7 @@ Snapshots, items and pointer events refuse `UPDATE` and `DELETE`. A correction i
 | `GET /api/v1/snapshots/{id}/items/{type}/{subject}` | One item: snapshot id, as-of, published-at, model version, dimensions, reasons, evidence links, stable URL; `item_withheld`, `subject_not_in_cohort` |
 | `GET …/reconstruct` | The observation → feature → evaluation chain, recomputed values, and `equal` |
 
-Reads by id are cached as immutable, keyed by id. A revised snapshot's cache is short, because its superseded marker appears after publication. `latest` is cached for 60 seconds.
+Reads by id are keyed by id (snapshots) or item hash (items) and cached for five minutes: values never change, but a superseded marker (revision) or a model-withdrawn marker (rollback, #185) can appear after publication. Reconstruction results are cached as immutable. `latest` is cached for 60 seconds.
 
 ## Reconstruction
 
