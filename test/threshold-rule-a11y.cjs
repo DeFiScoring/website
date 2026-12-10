@@ -59,7 +59,11 @@ const settled = (page) => page.waitForFunction(() => {
   const el = document.getElementById("tr-body");
   return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
 }, null, { timeout: 10000 });
-const live = (page) => page.evaluate(() => (document.querySelector("#threshold-rule [data-defi-live]") || {}).textContent || "");
+// DefiStatus.announce clears the live region and writes the message on the
+// next animation frame (so a repeated message is spoken again), so the text
+// is waited for, not read in the same frame as the action. False if it never
+// arrives.
+const announced = (page, re) => page.waitForFunction((src) => new RegExp(src).test((document.querySelector("#threshold-rule [data-defi-live]") || {}).textContent || ""), re.source, { timeout: 5000 }).then(() => true, () => false);
 const writes = (st) => st.calls.filter((c) => c.method !== "GET");
 const url = (type, id) => `/research/alerts/rule/?subject_type=${type}&subject_id=${id}`;
 
@@ -134,7 +138,7 @@ async function formFlow(browser, base, vp) {
     (await page.getAttribute("#tr-errsum a", "href")) === "#tr-clear" && (await page.getAttribute("#tr-clear", "aria-invalid")) === "true" && !writes(st).length);
   ok(`${vp.name} validation: the clear field is described by its hint and its error`, (await page.getAttribute("#tr-clear", "aria-describedby")) === "tr-clear-hint tr-clear-err");
   ok(`${vp.name} validation: entries kept`, (await page.inputValue("#tr-clear")) === "70" && (await page.inputValue("#tr-trigger")) === "80");
-  ok(`${vp.name} validation announced`, /not saved/.test(await live(page)));
+  ok(`${vp.name} validation announced`, await announced(page, /not saved/));
 
   // Replay.
   await page.fill("#tr-clear", "85");
@@ -152,7 +156,7 @@ async function formFlow(browser, base, vp) {
   const post = writes(st).filter((c) => c.method === "POST" && c.path === "/api/v1/alerts/rules").pop();
   ok(`${vp.name} save: payload is subject-typed with numbers, channels and coverage flag`, post.body.subject_type === "asset" && post.body.subject_id === F.ids.AUR && post.body.metric === "coverage" &&
     post.body.comparator === "below" && post.body.trigger === 80 && post.body.clear === 85 && post.body.notify_coverage_loss === true, post.body);
-  ok(`${vp.name} save: new rule focused and announced`, (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_5" && /Rule saved/.test(await live(page)));
+  ok(`${vp.name} save: new rule focused and announced`, (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_5" && (await announced(page, /Rule saved/)));
 
   // Duplicate.
   st.fail["POST /api/v1/alerts/rules"] = { status: 409, body: { error: "duplicate_rule" } };
@@ -162,7 +166,8 @@ async function formFlow(browser, base, vp) {
 
   // Pause and delete.
   await page.click('[data-rule-id="rule_armed"] [data-pause]');
-  await page.waitForFunction(() => /Paused/.test(document.querySelector('[data-rule-id="rule_armed"]').textContent));
+  // The list is redrawn after the PUT (loading block in between), so the row is briefly absent.
+  await page.waitForFunction(() => { const li = document.querySelector('[data-rule-id="rule_armed"]'); return !!li && /Paused/.test(li.textContent); });
   ok(`${vp.name} pause: PUT status paused, button now Resume`, writes(st).some((c) => c.method === "PUT" && c.body.status === "paused") && /Resume/.test(await page.textContent('[data-rule-id="rule_armed"] [data-pause]')));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-rule-id="rule_breached"] [data-delete-rule]')) && !writes(st).some((c) => c.method === "DELETE"));
