@@ -24,6 +24,8 @@ function json(body, status, cache, etag) {
 const NO_STORE = 'no-store';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const LATEST = 'public, max-age=60';
+// Values never change, but markers do (superseded by a revision #179, model withdrawn by rollback #185), so reads by id stay short.
+const MARKED = 'public, max-age=300';
 
 export async function handleSnapshots(request, env, { evaluators = {}, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
   const url = new URL(request.url);
@@ -43,8 +45,7 @@ export async function handleSnapshots(request, env, { evaluators = {}, now = () 
   if (parts.length === 1) {
     const r = await getSnapshot(db, id);
     if (r.status === 'unknown_id') return json({ status: 'unknown_id' }, 404, NO_STORE);
-    // A superseded marker can appear later, so an older snapshot is not cached as immutable once revised.
-    return json(r, 200, r.snapshot.superseded ? 'public, max-age=300' : IMMUTABLE, id);
+    return json(r, 200, MARKED, id);
   }
   if (parts[1] === 'items' && (parts.length === 4 || (parts.length === 5 && parts[4] === 'reconstruct'))) {
     const [, , type, sid] = parts;
@@ -55,7 +56,7 @@ export async function handleSnapshots(request, env, { evaluators = {}, now = () 
     }
     const r = await getItem(db, id, type, sid);
     if (r.status === 'unknown_id' || r.status === 'subject_not_in_cohort') return json({ status: r.status }, 404, NO_STORE);
-    return json(r, 200, r.superseded ? 'public, max-age=300' : IMMUTABLE, r.item.item_hash);
+    return json(r, 200, MARKED, r.item.item_hash);
   }
   return json({ error: 'not_found' }, 404, NO_STORE);
 }
