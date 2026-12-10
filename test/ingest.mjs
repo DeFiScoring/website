@@ -91,8 +91,10 @@ const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, e
   const r1 = await runScheduledIngest(env, null, { sources: src("p1", "empty"), now: T });
   check("normal and empty pages: outcome ok, five rows written across two pages", r1.outcome === "ok" && r1.written === 5 && await count(env) === 5, r1);
   const st = await ingestStatus(env, src("p1", "empty"));
-  check("both partitions are fresh; the empty one is a verified empty, not unavailable",
-    st.every((s) => s.state === "fresh") && st.find((s) => s.partition.endsWith(":empty")).last_complete_as_of === T - 30_000, st);
+  const e = st.find((s) => s.partition.endsWith(":empty"));
+  check("p1 is fresh; the empty partition is verified_empty (evidence, with its as-of), not unavailable",
+    st.find((s) => s.partition.endsWith(":p1")).state === "fresh" && e.state === "verified_empty" &&
+    e.last_complete_as_of === T - 30_000 && e.observed_empty_at === T && e.attempts === 0 && e.next_attempt_at === null, st);
   const r2 = await runScheduledIngest(env, null, { sources: src("p1", "empty"), now: T });
   check("replaying the same tick leaves row counts unchanged", r2.outcome === "ok" && r2.written === 0 && await count(env) === 5, r2);
   const row = await env.HEALTH_DB.prepare("SELECT source_id, observed_at, locator, status FROM ingest_staging WHERE subject_id = 'coingecko:alpha'").first();

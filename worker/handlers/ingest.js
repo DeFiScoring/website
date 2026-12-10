@@ -10,7 +10,8 @@
 // here cannot change a re-score tick: scheduled() runs them as separate
 // waitUntil promises, each with its own catch.
 //
-// Each tick serves partitions least-recently-updated first. Within a
+// Each tick serves partitions mid-cycle first, then never-ingested, then
+// least-recently-updated. Within a
 // partition it pages until the cycle completes or the budget runs out. The
 // checkpoint stores the next page, so an aborted tick resumes there. A page
 // that fails leaves the cursor where it was. Rows already stored stay
@@ -21,6 +22,20 @@
 // value): replaying a tick changes no row counts, and a restated value is
 // kept as a new revision rather than overwriting.
 //
+// Retry is bounded per partition. A failed page sets attempts and
+// next_attempt_at (exponential backoff from INGEST_RETRY_BASE_SEC, capped at
+// INGEST_RETRY_MAX_SEC, never sooner than a source's Retry-After). Until then
+// the partition is not requested at all. After INGEST_MAX_ATTEMPTS
+// consecutive failures it is "exhausted": one probe per
+// INGEST_EXHAUSTED_COOLDOWN_SEC, and the partition reports exhausted until a
+// page succeeds. Exhausted is not empty: it never advances
+// last_complete_as_of.
+//
+// A cycle that completes with zero observations is "verified_empty": the
+// source answered, completely, that it has nothing. That IS evidence (it
+// advances last_complete_as_of and records observed_empty_at) and it is not
+// retried early. Unavailable and exhausted are absence of evidence.
+//
 // Off by default: INGEST_ENABLED must be "1". It also refuses to run when
 // ENVIRONMENT is set to anything other than "production", so that a preview
 // or branch deployment bound to the production database cannot ingest into
@@ -30,9 +45,34 @@ import { ADAPTERS } from "../lib/ingest-adapters.js";
 import { runBackfillTick } from "../lib/backfill.js";
 
 export const INGEST_JOB = "ingest";
-export const PARTITION_STATES = ["never_ingested", "fresh", "partial", "unavailable", "disabled"];
+export const PARTITION_STATES = ["never_ingested", "fresh", "verified_empty", "partial", "unavailable", "exhausted", "disabled"];
 const DEFAULT_BUDGET = 30;
 const DEFAULT_MAX_PAGES = 50;
+
+export function retryPolicy(env = {}) {
+  const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+  return {
+    baseSec: num(env.INGEST_RETRY_BASE_SEC, 300),
+    maxSec: num(env.INGEST_RETRY_MAX_SEC, 6 * 3600),
+    maxAttempts: Math.floor(num(env.INGEST_MAX_ATTEMPTS, 5)),
+    exhaustedCooldownSec: num(env.INGEST_EXHAUSTED_COOLDOWN_SEC, 24 * 3600),
+  };
+}
+
+// The state a failed page leaves behind. Pure, so the schedule is testable.
+export function failureState(st, page, now, policy) {
+  const attempts = Math.min((st.attempts || 0) + 1, policy.maxAttempts);
+  const exhausted = attempts >= policy.maxAttempts;
+  let delaySec = exhausted ? policy.exhaustedCooldownSec : Math.min(policy.maxSec, policy.baseSec * 2 ** (attempts - 1));
+  const hint = Number(page.retryAfterSec);
+  if (Number.isFinite(hint) && hint > delaySec) delaySec = Math.min(hint, policy.exhaustedCooldownSec);
+  return {
+    ...st, state: exhausted ? "exhausted" : "unavailable", error: page.reason || "unavailable",
+    failed_at: now, attempts, next_attempt_at: now + delaySec * 1000,
+  };
+}
+
+const isDue = (st, now) => !(Number.isFinite(st.next_attempt_at) && st.next_attempt_at > now);
 
 function parseSources(env) {
   if (!env.INGEST_SOURCES) return [];
@@ -103,16 +143,24 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   // Least recently advanced first; never-ingested partitions lead.
   const cps = await Promise.all(work.map((w) => readCheckpoint(env, INGEST_JOB, w.key)));
   if (cps.some((c) => c.available === false)) return { ok: false, outcome: "failed", errorClass: "tables_missing" };
-  work.forEach((w, i) => { w.cp = cps[i]; });
-  work.sort((a, b) => (a.cp.updatedAt ?? -1) - (b.cp.updatedAt ?? -1) || a.key.localeCompare(b.key));
+  const policy = retryPolicy(env);
+  work.forEach((w, i) => { w.cp = cps[i]; w.st = decodeState(cps[i]); });
+  // Order: a cycle in progress resumes first (its saved cursor), then
+  // never-ingested partitions, then least recently advanced. Without the
+  // first two keys a completed partition could take the whole budget on
+  // every tick and starve a half-read one.
+  const rank = (w) => (w.st.cursor ? 0 : w.st.state === "never_ingested" ? 1 : 2);
+  work.sort((a, b) => rank(a) - rank(b) || (a.cp.updatedAt ?? -1) - (b.cp.updatedAt ?? -1) || a.key.localeCompare(b.key));
 
   let used = 0, pages = 0, written = 0, aborted = false;
   const report = [];
   for (const w of work) {
     let cp = w.cp;
-    let st = decodeState(cp);
+    let st = w.st;
     const r = { partition: w.key, pages: 0, written: 0, state: st.state, reason: null };
     report.push(r);
+    // Backing off (or exhausted and not yet at its probe time): no request.
+    if (!isDue(st, now)) { r.reason = "backing_off"; r.next_attempt_at = st.next_attempt_at; continue; }
     while (true) {
       if (used + w.adapter.costPerPage > budget || pages >= maxPages) { aborted = true; r.reason = "budget"; break; }
       let page;
@@ -127,19 +175,28 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
 
       let next;
       if (page.status === "unavailable") {
-        next = { ...st, state: "unavailable", error: page.reason || "unavailable", failed_at: now };
+        next = failureState(st, page, now, policy);
       } else {
         const n = await writeObservations(env, w.source, w.partition, page.observations || [], runId, now);
         written += n; r.written += n;
         const pagePartial = page.status === "partial" || (st.cycle_partial && st.cursor);
+        // Rows the source returned this cycle (received, not newly written:
+        // a replayed page writes nothing but is still not empty).
+        const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
         if (page.nextCursor == null) {
+          const empty = !pagePartial && cycleRows === 0;
           next = {
-            cursor: null, state: pagePartial ? "partial" : "fresh", error: page.status === "partial" ? page.reason : null,
-            last_complete_as_of: page.asOf ?? now, cycle_partial: false,
+            cursor: null, state: pagePartial ? "partial" : empty ? "verified_empty" : "fresh",
+            error: page.status === "partial" ? page.reason : null,
+            last_complete_as_of: page.asOf ?? now, cycle_partial: false, cycle_rows: 0,
+            attempts: 0, next_attempt_at: null,
+            ...(empty ? { observed_empty_at: now } : {}),
           };
         } else {
-          next = { ...st, cursor: page.nextCursor, cycle_partial: !!pagePartial, error: null };
-          if (st.state === "never_ingested" || st.state === "unavailable") next.state = st.state === "unavailable" ? "partial" : "never_ingested";
+          next = { ...st, cursor: page.nextCursor, cycle_partial: !!pagePartial, cycle_rows: cycleRows, error: null, attempts: 0, next_attempt_at: null };
+          if (st.state === "never_ingested" || st.state === "unavailable" || st.state === "exhausted") {
+            next.state = st.state === "never_ingested" ? "never_ingested" : "partial";
+          }
         }
       }
       const adv = await advanceCheckpoint(env, INGEST_JOB, w.key, {
@@ -156,7 +213,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   }
 
   const attempted = report.filter((r) => r.pages > 0);
-  const failedParts = attempted.filter((r) => r.state === "unavailable");
+  const failedParts = attempted.filter((r) => r.state === "unavailable" || r.state === "exhausted");
   const outcome = aborted ? "aborted"
     : !attempted.length ? "skipped"
     : failedParts.length === attempted.length ? "failed"
@@ -166,6 +223,8 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     ok: outcome !== "failed", outcome, attempted: attempted.length, succeeded: attempted.length - failedParts.length,
     failed: failedParts.length, subrequests: used, written, partitions: report,
     resume_after: aborted ? report.find((r) => r.reason === "budget")?.partition ?? null : null,
+    backing_off: report.filter((r) => r.reason === "backing_off").length,
+    exhausted: attempted.filter((r) => r.state === "exhausted").length,
     errorClass: failedParts[0]?.reason ?? null,
   });
 }
@@ -180,8 +239,59 @@ export async function ingestStatus(env, sources = parseSources(env), adapters = 
       const cp = await readCheckpoint(env, INGEST_JOB, key);
       if (cp.available === false) return { available: false };
       const st = decodeState(cp);
-      out.push({ partition: key, state: st.state, last_complete_as_of: st.last_complete_as_of ?? null, error: st.error ?? null, cursor: st.cursor ?? null });
+      out.push({
+        partition: key, state: st.state, last_complete_as_of: st.last_complete_as_of ?? null, error: st.error ?? null,
+        cursor: st.cursor ?? null, attempts: st.attempts || 0, next_attempt_at: st.next_attempt_at ?? null,
+        observed_empty_at: st.observed_empty_at ?? null, updated_at: cp.updatedAt ?? null,
+      });
     }
   }
   return out;
+}
+
+/**
+ * Queue state for operators: how many partitions are in each state, how many
+ * are due now, backing off or mid-cycle, and the oldest complete as-of.
+ * rows: ingestStatus() output.
+ */
+export function ingestQueueSummary(rows, now = Date.now()) {
+  if (!Array.isArray(rows)) return { available: false };
+  const by = Object.fromEntries(PARTITION_STATES.map((s) => [s, 0]));
+  let due = 0, backingOff = 0, midCycle = 0, oldest = null, nextAttempt = null;
+  for (const r of rows) {
+    by[r.state] = (by[r.state] || 0) + 1;
+    if (r.state === "disabled") continue;
+    if (r.cursor) midCycle++;
+    if (Number.isFinite(r.next_attempt_at) && r.next_attempt_at > now) {
+      backingOff++;
+      nextAttempt = nextAttempt === null ? r.next_attempt_at : Math.min(nextAttempt, r.next_attempt_at);
+    } else due++;
+    if (r.last_complete_as_of != null) oldest = oldest === null ? r.last_complete_as_of : Math.min(oldest, r.last_complete_as_of);
+  }
+  return {
+    available: true, partitions: rows.length, by_state: by, due, backing_off: backingOff, mid_cycle: midCycle,
+    oldest_complete_as_of: oldest, next_attempt_at: nextAttempt,
+  };
+}
+
+/**
+ * Local, deterministic drain: run ticks at a fixed clock until nothing is
+ * due, a tick completes without hitting the budget, or maxTicks is reached. For replays and operator reruns against an isolated database; the
+ * scheduled trigger never calls it. Every tick goes through the same guards.
+ */
+export async function drainIngest(env, opts = {}) {
+  const maxTicks = Math.max(1, Number(opts.maxTicks ?? 20));
+  const ticks = [];
+  for (let i = 0; i < maxTicks; i++) {
+    const r = await runScheduledIngest(env, null, opts);
+    ticks.push(r);
+    if (r.skipped) break;
+    // Nothing was due (everything settled or backing off): done.
+    if (!(r.partitions || []).some((p) => p.pages > 0)) break;
+    // A tick that was not cut short by the budget gave every due partition
+    // its full turn; another tick at the same clock would only repeat it.
+    if (r.outcome !== "aborted") break;
+  }
+  const status = await ingestStatus(env, opts.sources || parseSources(env), opts.adapters || ADAPTERS);
+  return { ticks: ticks.length, last: ticks.at(-1), status, summary: ingestQueueSummary(status, opts.now ?? Date.now()) };
 }
