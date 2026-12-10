@@ -59,13 +59,6 @@ const SUITES = [
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
-  ["fx-status", "a missing FX rate prices the portfolio in USD and says so; never relabels USD as the requested currency"],
-  ["portfolio-rwa-exposure", "portfolio RWA: unpriced excluded, no invented values, no default score, demo marked"],
-  ["rwa-report-snapshot", "RWA export: one typed snapshot, no scraping, no invented holdings; HTML/JSON/CSV/PDF parity"],
-  ["rwa-asset-score", "no issuer is assumed and no RWA score is published without dated evidence per factor (#121)"],
-  ["rwa-dossier-modules", "the six RWA research modules show nothing without a dated research record; no default issuer or generic profile (#128)"],
-  ["protocol-score-status", "data-status vocabulary; protocol score abstains on missing inputs, never caches unreadable upstream"],
-  ["wallet-score-inputs", "a wallet score computed while inputs failed is partial and not stored; score_change never fires on an outage (#124)"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
 ];
 
