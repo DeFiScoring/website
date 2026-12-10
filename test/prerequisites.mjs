@@ -12,6 +12,7 @@
  */
 import fs from "node:fs";
 import { validate, render, loadRegister, MD_PATH } from "../scripts/prerequisites.mjs";
+import { releaseRecord, preflight, loadWrangler, bindingTypes } from "../scripts/footprint.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -66,6 +67,54 @@ check("a review is planned at the M1, M2 and M3 gates", ["M1", "M2", "M3"].every
 {
   const r = clone(); r.pending_before_gate.push({ issue: "#999", milestone: "M2", row: "isolated-environment", note: "x" });
   check("a pending entry that no longer matches a blocker is reported stale", validate(r).includes("pending:#999:isolated-environment:stale"));
+}
+
+/* ---------- release footprint (#202 acceptance: bindings used vs the register) ---------- */
+{
+  const w = loadWrangler();
+  const rec = releaseRecord(w, reg);
+  check("release record: today's wrangler.jsonc uses only phase-one binding types, none gated by an undecided row",
+    rec.ok && rec.beyond_phase_one.length === 0 && rec.bindings_used.includes("d1_databases") && rec.crons.length >= 3, rec);
+  const withR2 = { ...w, r2_buckets: [{ binding: "EVIDENCE_BUCKET", bucket_name: "evidence" }] };
+  const r2 = releaseRecord(withR2, reg);
+  check("release record: adding an R2 bucket while paid-platform-features is undecided fails",
+    !r2.ok && r2.findings.some((f) => f.type === "r2_buckets" && f.problem === "register_row_undecided"), r2.findings);
+  const approved = clone();
+  const row = approved.rows.find((r) => r.id === "paid-platform-features");
+  row.status = "approved"; row.decision = { date: "2027-01-01", scope: "fixture", by: "designated owner" };
+  check("release record: the same R2 bucket passes once that row is approved with a decision", releaseRecord(withR2, approved).ok);
+  check("release record: a second wrangler environment is gated by isolated-environment",
+    releaseRecord({ ...w, env: { staging: {} } }, reg).findings.some((f) => f.row === "isolated-environment"));
+  check("release record: an unclassified binding type fails rather than passing silently",
+    releaseRecord({ ...w, mtls_certificates: [{ binding: "X" }] }, reg).findings.some((f) => f.problem === "unclassified_binding_type"));
+  check("binding types: empty arrays are not counted as used", !bindingTypes({ name: "x", queues: [], r2_buckets: [] }).length);
+}
+
+/* ---------- non-production preflight (isolated-environment row, #80/#203) ---------- */
+{
+  const w = loadWrangler();
+  check("preflight: no isolated env is configured today (not ready: env_missing)", preflight(w, "loadtest").reasons.join() === "env_missing");
+  const good = {
+    vars: { ENVIRONMENT: "loadtest" },
+    kv_namespaces: w.kv_namespaces.map((k, i) => ({ binding: k.binding, id: "isolated-kv-" + i })),
+    d1_databases: w.d1_databases.map((d) => ({ binding: d.binding, database_name: "isolated-db", database_id: "isolated-d1" })),
+    routes: [{ pattern: "loadtest.example-isolated.dev/*" }],
+  };
+  const pf = (e) => preflight({ ...w, env: { loadtest: e } }, "loadtest");
+  check("preflight: an env with its own ids, a non-production name and no production route is ready", pf(good).ready, pf(good));
+  check("preflight: reusing the production D1 id is refused",
+    pf({ ...good, d1_databases: [{ ...good.d1_databases[0], database_id: w.d1_databases[0].database_id }] }).reasons.some((r) => r.startsWith("shares_production_binding:d1")));
+  check("preflight: reusing a production KV namespace id is refused",
+    pf({ ...good, kv_namespaces: [{ ...good.kv_namespaces[0], id: w.kv_namespaces[0].id }, ...good.kv_namespaces.slice(1)] }).reasons.some((r) => r.startsWith("shares_production_binding:kv")));
+  check("preflight: an env that omits a binding (so it would not be isolated) is refused",
+    pf({ ...good, kv_namespaces: good.kv_namespaces.slice(1) }).reasons.some((r) => r.startsWith("binding_not_declared:kv")));
+  check("preflight: ENVIRONMENT=production or missing is refused",
+    !pf({ ...good, vars: { ENVIRONMENT: "production" } }).ready && pf({ ...good, vars: {} }).reasons.includes("environment_var_missing"));
+  check("preflight: a route on the production zone is refused",
+    pf({ ...good, routes: [{ pattern: "staging.defiscoring.com/*" }] }).reasons.some((r) => r.startsWith("production_route:")));
+  check("preflight: ingestion enabled without INGEST_ALLOW_NON_PRODUCTION is refused",
+    pf({ ...good, vars: { ENVIRONMENT: "loadtest", INGEST_ENABLED: "1" } }).reasons.includes("ingest_enabled_without_non_production_allowance") &&
+    pf({ ...good, vars: { ENVIRONMENT: "loadtest", INGEST_ENABLED: "1", INGEST_ALLOW_NON_PRODUCTION: "1" } }).ready);
 }
 
 const failed = results.filter((r) => !r.ok);

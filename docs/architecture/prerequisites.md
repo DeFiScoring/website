@@ -54,3 +54,21 @@ The designated owner makes the final activation decision. The details live in th
 | M3 | pending | — | — |
 
 The M1 release record states which bindings and platform features M1 used and confirms that none of them is an undecided row here (`docs/architecture/data-plane.json`, #193).
+
+## Release record and non-production preflight
+
+`node scripts/footprint.mjs` prints the release record (`defiscoring.release-footprint/1`), and exits 1 when the record fails. The record lists:
+- every binding type and platform feature that `wrangler.jsonc` uses;
+- which of them were adopted for phase one;
+- every finding where a binding type is gated by a row here that is not approved.
+
+The `prerequisites` suite fails if today's configuration produces a finding. Adding an R2 bucket, a queue or a second environment therefore needs the matching row approved first.
+
+`node scripts/footprint.mjs --preflight <env>` checks a proposed isolated environment, the evidence for **isolated-environment**, before any load test or ingestion rerun uses it. The env is ready only when all of these hold:
+- it exists;
+- its `ENVIRONMENT` is set and is not `production`;
+- it declares its own id for every KV and D1 binding, and reuses no production id or name;
+- it serves no route on the production zone;
+- ingestion is off, unless `INGEST_ALLOW_NON_PRODUCTION` is set.
+
+Today it reports `env_missing`. The command is read-only.
