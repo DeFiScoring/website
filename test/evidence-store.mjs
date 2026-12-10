@@ -135,9 +135,24 @@ for (const [cls, c] of Object.entries(OBJECT_CLASSES)) {
 }
 check("no wrangler binding is added by this slice", !/"r2_buckets"/.test(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8")));
 
-const nfail = results.filter((r) => !r.ok).length;
-console.log(`\n${results.length - nfail}/${results.length} passed`);
-process.exit(nfail ? 1 : 0);/* ---------- provisional licence classes (worker/lib/licence-class.js) ---------- */
+/* ---------- expiry failures: tombstone first, adapter errors become stable reasons ---------- */
+{
+  const s = mk();
+  const a = await putObject(s, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  const opts = { rule: "evidence_raw:retention", reason: "past retention (#193)", now: "2027-12-01T00:00:00Z" };
+  s.manifest.failTombstones(1);
+  const t = await expire(s, a.ref, opts);
+  check("a failed tombstone keeps the bytes and the stored row", t.ok === false && t.reason === "manifest_tombstone_failed" && !!(await s.bucket.head(a.key)) && (await readObject(s, a.ref)).state === READ_STATE.OK, t);
+  s.bucket.failDeletes(1);
+  const d = await expire(s, a.ref, opts);
+  check("a failed byte delete leaves an expired row (never 'stored' without bytes)", d.ok === true && d.bytes_deleted === false && d.reason === "bucket_delete_failed" && (await readObject(s, a.ref)).state === READ_STATE.EXPIRED, d);
+  const again = await expire(s, a.ref, opts);
+  check("expiring again completes the pending delete", again.ok === true && again.reason === "pending_delete_completed" && !(await s.bucket.head(a.key)), again);
+  check("…and a further call reports already_expired", (await expire(s, a.ref, opts)).reason === "already_expired");
+  check("the tombstone kept rule and reason through the retries", s.manifest.all()[0].tombstone_rule === opts.rule && s.manifest.all()[0].tombstone_reason === opts.reason);
+}
+
+/* ---------- provisional licence classes (worker/lib/licence-class.js) ---------- */
 check("five licence classes", Object.keys(LICENCE_CLASSES).length === 5, Object.keys(LICENCE_CLASSES));
 check("committable classes are a subset of the classes", COMMITTABLE_LICENCE_CLASSES.every((c) => c in LICENCE_CLASSES));
 check("restricted and unknown are never committable", !isCommittable("vendor_terms_restricted") && !isCommittable("unknown"));
@@ -147,4 +162,6 @@ check("pit-archive (#245, on main) maps exactly these licence classes",
 check("pit-archive never keeps values for non-committable classes",
   Object.keys(LICENCE_CLASSES).filter((c) => !isCommittable(c)).every((c) => STORAGE_CLASS_FOR_LICENCE[c] === "hash_only"));
 
-
+const nfail = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - nfail}/${results.length} passed`);
+process.exit(nfail ? 1 : 0);

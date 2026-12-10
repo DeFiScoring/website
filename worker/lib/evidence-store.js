@@ -160,14 +160,37 @@ export async function publicReference({ manifest }, ref) {
   };
 }
 
-/** Lifecycle deletion: removes bytes, keeps the manifest row as a tombstone. */
+/**
+ * Lifecycle deletion: keeps the manifest row as a tombstone, then removes
+ * the bytes. The tombstone is written first, so a failure never leaves a
+ * "stored" row whose bytes are gone. If the byte delete fails, the row is
+ * already expired and calling expire() again finishes the delete.
+ * Adapter errors become stable reasons; this module owns every outcome code.
+ * Returns { ok, reason?, bytes_deleted? }.
+ */
 export async function expire({ bucket, manifest }, ref, { rule, reason, now }) {
   if (!rule || !reason) throw new TypeError("expire: rule and reason required");
   const row = await manifest.get(ref);
-  if (!row || row.state === OBJECT_STATE.EXPIRED) return { ok: false, reason: row ? "already_expired" : "missing" };
-  await bucket.delete(row.key);
-  await manifest.tombstone(ref, { rule, reason, at: now });
-  return { ok: true };
+  if (!row) return { ok: false, reason: "missing" };
+  if (row.state === OBJECT_STATE.EXPIRED) {
+    // Finish a delete that failed after the tombstone was written.
+    let lingering;
+    try { lingering = await bucket.head(row.key); } catch { return { ok: false, reason: "bucket_unavailable" }; }
+    if (!lingering) return { ok: false, reason: "already_expired" };
+    try { await bucket.delete(row.key); } catch { return { ok: false, reason: "bucket_delete_failed" }; }
+    return { ok: true, reason: "pending_delete_completed", bytes_deleted: true };
+  }
+  try {
+    await manifest.tombstone(ref, { rule, reason, at: now });
+  } catch {
+    return { ok: false, reason: "manifest_tombstone_failed", bytes_deleted: false };
+  }
+  try {
+    await bucket.delete(row.key);
+  } catch {
+    return { ok: true, reason: "bucket_delete_failed", bytes_deleted: false };
+  }
+  return { ok: true, bytes_deleted: true };
 }
 
 /**
