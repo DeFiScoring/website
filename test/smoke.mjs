@@ -112,6 +112,43 @@ const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: propagating, ...fast });
   check("a release that propagates within the settle window passes", out.ok, out.results);
 
+  // ---- propagation of the static build (#77): the previous version has no
+  // release.json at all, so the first answer is the HTML fallback; then the
+  // new build answers. The a7d354c deploy failed exactly here on its first read.
+  const siteEnv = makeEnv({ siteSha: null });
+  let siteCalls = 0;
+  const sitePropagating = async (url, init) => {
+    if (new URL(url).pathname === "/release.json" && siteCalls++ >= 1) siteEnv.ASSETS = makeEnv().ASSETS;
+    return through(siteEnv)(url, init);
+  };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: sitePropagating, ...fast });
+  const srp = out.results.find((r) => r.name === "site-release");
+  check("an old build without release.json, then the new build, passes site-release within the settle window",
+    out.ok && /settled after 1 re-check/.test(srp.detail), out.results);
+  check("…and it was re-polled rather than failed on the first HTML answer", siteCalls >= 2, siteCalls);
+
+  // Persisting fallback still fails, naming the fallback and the re-checks.
+  let fallbackCalls = 0;
+  const alwaysFallback = async (url, init) => {
+    if (new URL(url).pathname === "/release.json") fallbackCalls++;
+    return through(makeEnv({ siteSha: null }))(url, init);
+  };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: alwaysFallback, ...fast });
+  const srf = out.results.find((r) => r.name === "site-release");
+  check("an HTML fallback that persists past the settle window still fails site-release",
+    !srf.ok && /HTML fallback/.test(srf.detail) && /after 2 re-check/.test(srf.detail) && fallbackCalls === 1 + fast.settle, { srf, fallbackCalls });
+
+  // A different wrong answer (404 / other type) is not re-polled.
+  let notFoundCalls = 0;
+  const notFound = (p, res) => {
+    if (p !== "/release.json") return res;
+    notFoundCalls++;
+    return new Response("nope", { status: 404, headers: { "content-type": "text/plain" } });
+  };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), notFound), ...fast });
+  check("a non-fallback wrong answer (404) fails site-release at once, without re-polling",
+    failedNames(out).join() === "site-release" && notFoundCalls === 1, { failed: failedNames(out), notFoundCalls });
+
   // ---- transient vs wrong
   let calls = 0;
   const flaky = (inner) => async (url, init) => {

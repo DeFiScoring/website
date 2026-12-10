@@ -85,18 +85,35 @@ export const CHECKS = [
     name: "site-release",
     what: "the static site being served is the build that was just deployed",
     async run(ctx) {
+      // Either the parsed stamp, or the HTML fallback (a version published
+      // without release.json — e.g. by the Git-integration publisher — still
+      // answering during propagation). Anything else is a wrong answer now.
       const read = async () => {
         const r = await ctx.get("/release.json");
+        if (r.res.status === 200 && mime(r.res) === "text/html") return { fallback: r };
         expectStatusAndMime(r, 200, "application/json");
-        try { return JSON.parse(r.body); } catch { throw new Error(`body is not JSON: ${short(r.body)}`); }
+        try { return { j: JSON.parse(r.body) }; } catch { throw new Error(`body is not JSON: ${short(r.body)}`); }
       };
-      let j = await read();
-      if (!ctx.sha) return "no --sha given; not checked";
-      for (let i = 0; j.sha !== ctx.sha && i < ctx.settle; i++) { await ctx.wait(); j = await read(); }
-      if (j.sha !== ctx.sha) {
-        throw new Error(`/release.json reports ${JSON.stringify(j.sha ?? null)}, expected ${ctx.sha} after ${ctx.settle} re-check(s)`);
+      let got = await read();
+      if (!ctx.sha) {
+        if (got.fallback) expectStatusAndMime(got.fallback, 200, "application/json");
+        return "no --sha given; not checked";
       }
-      return ctx.sha.slice(0, 7);
+      // Same rule as worker-release: an older answer — a different stamp OR
+      // no stamp at all — is re-polled within the settle window (#77); one
+      // that is still wrong after it is a real failure.
+      const settled = () => !got.fallback && got.j.sha === ctx.sha;
+      let i = 0;
+      for (; !settled() && i < ctx.settle; i++) { await ctx.wait(); got = await read(); }
+      if (got.fallback) {
+        try { expectStatusAndMime(got.fallback, 200, "application/json"); } catch (e) {
+          throw new Error(`${e.message} (still after ${i} re-check(s))`);
+        }
+      }
+      if (got.j.sha !== ctx.sha) {
+        throw new Error(`/release.json reports ${JSON.stringify(got.j.sha ?? null)}, expected ${ctx.sha} after ${ctx.settle} re-check(s)`);
+      }
+      return ctx.sha.slice(0, 7) + (i ? ` (settled after ${i} re-check(s))` : "");
     },
   },
   {
