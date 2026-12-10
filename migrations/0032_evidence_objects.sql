@@ -1,4 +1,4 @@
--- 0034_evidence_objects.sql — evidence store manifest (#196).
+-- 0032_evidence_objects.sql — evidence store manifest (#196).
 --
 -- One row per stored object, written by worker/lib/evidence-store.js through
 -- the D1 adapter in worker/lib/evidence-runtime.js. Columns are exactly the

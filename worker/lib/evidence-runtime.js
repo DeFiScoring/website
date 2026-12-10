@@ -5,7 +5,7 @@
 // module supplies the production implementations:
 //
 //   createD1EvidenceManifest(db)  get / insertIfAbsent / tombstone over the
-//                                 evidence_objects table (migration 0034)
+//                                 evidence_objects table (migration 0032)
 //   createR2EvidenceBucket(r2)    head / get / put / delete over an R2 binding,
 //                                 with put made create-only
 //
@@ -42,7 +42,7 @@ export function createD1EvidenceManifest(db) {
       return Number(r?.meta?.changes || 0) === 1;
     },
     // The one permitted state change. The WHERE clause makes it a no-op on an
-    // already-expired row; migration 0034's trigger refuses anything else.
+    // already-expired row; migration 0032's trigger refuses anything else.
     async tombstone(ref, { rule, reason, at }) {
       const r = await db.prepare(
         "UPDATE evidence_objects SET state = 'expired', tombstone_rule = ?, tombstone_reason = ?, expired_at = ? WHERE ref = ? AND state = 'stored'"

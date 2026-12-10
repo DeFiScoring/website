@@ -2,7 +2,7 @@
 
 `worker/lib/evidence-store.js` (#369, Session 12) defines the store: content-addressed create-only objects, redaction before write, verify on read, tombstoned expiry, and no publication without evidence. It works through two injected interfaces, `{ bucket, manifest }`. This document covers their production implementations in `worker/lib/evidence-runtime.js`, and the table they write.
 
-## Manifest: `createD1EvidenceManifest(db)` and migration `0034`
+## Manifest: `createD1EvidenceManifest(db)` and migration `0032`
 
 | Method | SQL |
 |---|---|
@@ -10,7 +10,7 @@
 | `insertIfAbsent(row)` | `INSERT … ON CONFLICT(ref) DO NOTHING`; true when this call created the row |
 | `tombstone(ref, {rule, reason, at})` | `UPDATE … SET state='expired', … WHERE ref = ? AND state = 'stored'`; throws when no stored row matched |
 
-The columns of `evidence_objects` are exactly the row `putObject` builds. Migration `0034` enforces the store's rules in the database as well:
+The columns of `evidence_objects` are exactly the row `putObject` builds. Migration `0032` enforces the store's rules in the database as well:
 - **No deletes.** A trigger refuses every `DELETE`.
 - **One state change.** A trigger refuses every `UPDATE` except `stored` → `expired`, and that update may change only the tombstone columns. Provenance cannot be rewritten, and an expired row cannot be revived.
 - **A complete tombstone.** An expired row must carry `tombstone_rule`, `tombstone_reason` and `expired_at`.

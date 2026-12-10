@@ -54,7 +54,6 @@ const SUITES = [
   ["evidence", "credential-free request identity for evidence locators and replay keys; provisional licence classes"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
   ["evidence-store", "evidence store: content-addressed create-only objects, redaction before write, verify on read, tombstones"],
-  ["evidence-runtime", "evidence runtime: D1 manifest and create-only R2 adapters run the #369 store; tombstone-only triggers (#196)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

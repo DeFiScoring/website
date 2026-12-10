@@ -1,5 +1,5 @@
 /* Evidence store runtime (#196): the #369 store run against the production
- * adapters — the D1 manifest over migration 0034 (node:sqlite shim) and the
+ * adapters — the D1 manifest over migration 0032 (node:sqlite shim) and the
  * create-only R2 bucket (a conditional-put R2 shim defined below).
  * Same behaviours the fakes prove, now through the real SQL and the real
  * R2 condition. Offline; synthetic data.
@@ -125,7 +125,7 @@ function mk() {
   check("adapter tombstone on an already-expired row throws rather than rewriting it", err && /no stored row/.test(err.message));
 }
 
-/* ---------- migration 0034 guards ---------- */
+/* ---------- migration 0032 guards ---------- */
 {
   const { db, store } = mk();
   const a = await putObject(store, { body: BODY, envelope: ENV }, { now: NOW });
