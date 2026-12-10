@@ -1,0 +1,312 @@
+/* DeFi Scoring – reviewer-incident.js
+ *
+ * Reviewer incident view (#225 frames; data #232/#234/#235) at
+ * /research/review/incident/?id=inc_…  It renders session 11's reviewer
+ * handler outputs (PR #422, docs/data-contracts/reviewer-api.md; payloads in
+ * test/fixtures/reviewer-api/payloads.golden.json) and sends actions. State
+ * changes, scope checks, CAS and the append-only history are the server's.
+ *
+ * Routes it calls (proposed to session 11; #422 has handlers, no routes):
+ *   GET  /api/v1/review/incidents/{id}                → { incident }
+ *   POST /api/v1/review/incidents/{id}/actions        If-Match: <version>
+ *        { type: acknowledge|disposition|reopen, code?, reason?, follow_up_at? }
+ *        → { incident, audit } | 401 | 403 out_of_scope | 404 | 409 stale_version
+ *          { current_version } | 409 invalid_transition | 422 code_required |
+ *          reason_required | invalid_follow_up_at
+ *   POST /api/v1/review/incidents/{id}/attribution/replay → { matches, stored, replayed }
+ *   GET  /api/v1/review/history?ref=incident:{id}     → { entries[], chain }
+ *
+ * Rules kept: the attribution parts are shown with their sum and the page
+ * says so if they do not add up; a refused action is shown in the history,
+ * not hidden; after a stale-version refusal the reviewer's entries are kept;
+ * a broken hash chain is an error. No browser storage is written.
+ */
+(function (root) {
+  "use strict";
+
+  var MINUS = "−";
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function when(ms) {
+    if (ms == null) return "not set";
+    var d = new Date(typeof ms === "number" ? ms : Date.parse(ms));
+    return isNaN(d) ? String(ms) : d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  }
+  function signed(n) { return n == null ? "no value" : (n > 0 ? "+" : n < 0 ? MINUS : "") + Math.abs(n); }
+
+  var CODES = ["market_movement", "model_revision", "evidence_loss", "data_error", "false_positive", "unresolved", "escalated"];
+  var CODE_LABEL = {
+    market_movement: "Market movement", model_revision: "Model revision", evidence_loss: "Evidence lost",
+    data_error: "Data error", false_positive: "False positive", unresolved: "Unresolved", escalated: "Escalated"
+  };
+  var STATUS_LABEL = { open: "Open", acknowledged: "Acknowledged", dispositioned: "Dispositioned", reopened: "Reopened" };
+  var REFUSED = {
+    out_of_scope: "refused: outside the reviewer's scope",
+    not_found: "refused: not visible to this user",
+    code_required: "refused: no disposition code",
+    reason_required: "refused: no reason given",
+    stale_version: "refused: someone else changed it first",
+    invalid_transition: "refused: not allowed from that status",
+    invalid_follow_up_at: "refused: follow-up date not valid"
+  };
+  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened" };
+
+  /* ---------- attribution ---------- */
+  function attribution(a) {
+    if (!a) return '<p data-attribution="none">No attribution is stored for this incident.</p>';
+    var h = '<p class="ri-change">Rating <strong>' + esc(a.before && a.before.rating) + " → " + esc(a.after && a.after.rating) + "</strong> (" + esc(signed(a.total_delta)) + "). " +
+      "Snapshot " + esc(a.before && a.before.snapshot_id) + " (model " + esc(a.before && a.before.model_version) + ") → " +
+      esc(a.after && a.after.snapshot_id) + " (model " + esc(a.after && a.after.model_version) + ").</p>";
+    if (a.status === "unavailable") return h + '<p data-attribution="unavailable">Attribution not available: ' + esc(a.reason || "no reason given") + ".</p>";
+    var sum = (a.model_delta || 0) + (a.coverage_delta || 0) + (a.input_delta || 0);
+    var adds = sum === a.total_delta;
+    h += '<div class="ri-scroll" role="region" tabindex="0" aria-label="Attribution of the change"><table class="pf-table ri-attr" data-attribution="' + esc(a.status) + '"><caption>What the change is made of (' + esc(a.method) + ")</caption>" +
+      '<thead><tr><th scope="col">Cause</th><th scope="col" class="pf-num">Change</th></tr></thead><tbody>' +
+      '<tr data-part="model"><th scope="row">Model revision</th><td class="pf-num">' + esc(signed(a.model_delta)) + "</td></tr>" +
+      '<tr data-part="coverage"><th scope="row">Coverage</th><td class="pf-num">' + esc(signed(a.coverage_delta)) + "</td></tr>" +
+      '<tr data-part="inputs"><th scope="row">Input values</th><td class="pf-num">' + esc(signed(a.input_delta)) + "</td></tr></tbody>" +
+      '<tfoot><tr data-part="total"><th scope="row">Total</th><td class="pf-num">' + esc(signed(a.total_delta)) + "</td></tr></tfoot></table></div>";
+    h += adds ? '<p class="ri-note" data-sum="ok">The three parts add up to the total.</p>'
+      : '<p class="ri-error" role="alert" data-sum="mismatch">The parts add up to ' + esc(signed(sum)) + ", not " + esc(signed(a.total_delta)) + ". This attribution is inconsistent; do not rely on it.</p>";
+    if (a.status === "partial") h += '<p data-attribution-partial>Partial: some dimensions could not be attributed (listed below).</p>';
+    var cc = a.coverage_changes || {};
+    if ((cc.lost || []).length || (cc.gained || []).length) {
+      h += '<p data-coverage-changes>' + ((cc.lost || []).length ? "Inputs no longer covered: " + esc(cc.lost.join(", ")) + ". " : "") +
+        ((cc.gained || []).length ? "Inputs newly covered: " + esc(cc.gained.join(", ")) + "." : "") + "</p>";
+    }
+    var dims = a.by_dimension || [];
+    if (dims.length) {
+      var t = '<table class="pf-table"><caption>By dimension</caption><thead><tr><th scope="col">Dimension</th><th scope="col" class="pf-num">Total</th><th scope="col" class="pf-num">Model</th><th scope="col" class="pf-num">Coverage</th><th scope="col" class="pf-num">Inputs</th></tr></thead><tbody>';
+      dims.forEach(function (d) {
+        t += '<tr data-dimension="' + esc(d.dimension) + '"><th scope="row">' + esc(d.dimension) + "</th>" + (d.status === "unavailable"
+          ? '<td colspan="4">Not attributed: ' + esc(d.reason || "unavailable") + "</td>"
+          : '<td class="pf-num">' + esc(signed(d.total_delta)) + '</td><td class="pf-num">' + esc(signed(d.model_delta)) + '</td><td class="pf-num">' + esc(signed(d.coverage_delta)) + '</td><td class="pf-num">' + esc(signed(d.input_delta)) + "</td>") + "</tr>";
+      });
+      h += '<div class="ri-scroll" role="region" tabindex="0" aria-label="Attribution by dimension">' + t + "</tbody></table></div>";
+    }
+    return h;
+  }
+
+  function replayText(r) {
+    if (!r) return "";
+    if (r.matches === true) return '<p data-replay="match">Replay reproduces the stored attribution exactly.</p>';
+    var rp = r.replayed || {};
+    if (rp.status === "unavailable") return '<p data-replay="unavailable">Replay not available: ' + esc(rp.reason || "the model no longer runs") + ". The stored attribution is unchanged.</p>";
+    return '<p class="ri-error" data-replay="differs">Replay differs from the stored attribution: total ' + esc(signed((r.stored || {}).total_delta)) + " stored, " + esc(signed(rp.total_delta)) + " replayed. Record this before dispositioning.</p>";
+  }
+
+  /* ---------- history ---------- */
+  function history(hst) {
+    if (!hst) return '<p data-history="unavailable">History could not be loaded.</p>';
+    var h = '<ol class="ri-history">' + (hst.entries || []).map(function (x) {
+      var e = x.entry || {};
+      var what = e.refused
+        ? '<span class="ri-refused">' + esc((e.action || "action") + " " + (REFUSED[e.refused] || "refused: " + e.refused)) + "</span>"
+        : esc(ACTION_LABEL[e.action] || e.action) + (e.before && e.after ? ": " + esc(STATUS_LABEL[e.before.status] || e.before.status) + " → " + esc(STATUS_LABEL[e.after.status] || e.after.status) : "") +
+          (e.code ? ", " + esc(CODE_LABEL[e.code] || e.code) : "") + (e.reason ? " — “" + esc(e.reason) + "”" : "");
+      return '<li data-seq="' + esc(x.seq) + '"' + (e.refused ? ' data-refused="' + esc(e.refused) + '"' : "") + "><span class=\"ri-when\">" + esc(when(e.at)) + "</span> " +
+        esc(e.actor || "unknown") + (e.role ? " (" + esc(e.role) + ")" : "") + ": " + what + "</li>";
+    }).join("") + "</ol>";
+    var c = hst.chain || {};
+    h += c.ok ? '<p class="ri-note" data-chain="ok">Append-only record: hash chain verified, ' + esc(c.length) + " entries.</p>"
+      : '<p class="ri-error" role="alert" data-chain="broken">The history hash chain is broken' + (c.broken_at != null ? " at entry " + esc(c.broken_at) : "") + ". Treat this record as unreliable and escalate.</p>";
+    return h;
+  }
+
+  /* ---------- action form ---------- */
+  function validate(v) {
+    var e = {};
+    if (v.type === "disposition" && CODES.indexOf(v.code) < 0) e.code = "Choose a disposition code.";
+    if ((v.type === "disposition" || v.type === "reopen") && !String(v.reason || "").trim()) e.reason = "Give a reason.";
+    if (v.follow_up && !/^\d{4}-\d{2}-\d{2}$/.test(v.follow_up)) e.follow_up = "Use the date picker or YYYY-MM-DD.";
+    return e;
+  }
+  function form(inc, v, errs) {
+    v = v || {}; errs = errs || {};
+    var st = inc.status;
+    if (st === "dispositioned") {
+      var d = (inc.dispositions || [])[inc.dispositions.length - 1] || {};
+      return '<p data-disposition="' + esc(d.code) + '">Dispositioned as <strong>' + esc(CODE_LABEL[d.code] || d.code) + "</strong> by " + esc(d.actor) + " on " + esc(when(d.at)) +
+        (d.reason ? ": “" + esc(d.reason) + "”" : "") + ".</p>" +
+        '<form id="ri-form" novalidate data-type="reopen"><input type="hidden" name="type" value="reopen">' + errSummary(errs) +
+        field("reason", "Reason to reopen", '<textarea id="ri-reason" name="reason" rows="2"' + aria("reason", errs) + ">" + esc(v.reason || "") + "</textarea>", errs) +
+        '<button type="submit" class="pf-act">Reopen incident</button></form>';
+    }
+    var h = '<form id="ri-form" novalidate data-type="disposition">';
+    h += errSummary(errs);
+    if (st === "open" || st === "reopened") h += '<p><button type="button" class="pf-act" data-ack>Acknowledge</button> <span class="ri-note">Tells other reviewers you are looking at it. You can disposition without acknowledging.</span></p>';
+    h += '<input type="hidden" name="type" value="disposition"><fieldset id="ri-codes" tabindex="-1" class="ri-codes"' + (errs.code ? ' aria-invalid="true" aria-describedby="ri-code-err"' : "") + '><legend>Disposition code</legend>' +
+      CODES.map(function (c) { return '<label><input type="radio" name="code" value="' + c + '"' + (v.code === c ? " checked" : "") + "> " + esc(CODE_LABEL[c]) + "</label>"; }).join("") +
+      (errs.code ? '<p class="tr-err" id="ri-code-err">' + esc(errs.code) + "</p>" : "") + "</fieldset>";
+    h += field("reason", "Reason", '<textarea id="ri-reason" name="reason" rows="3"' + aria("reason", errs) + ">" + esc(v.reason || "") + "</textarea>", errs);
+    h += field("follow_up", "Follow-up date (optional)", '<input type="date" id="ri-follow_up" name="follow_up" value="' + esc(v.follow_up || "") + '"' + aria("follow_up", errs) + ">", errs);
+    return h + '<button type="submit" class="pf-act">Record disposition</button></form>';
+  }
+  function aria(k, errs) { return errs[k] ? ' aria-invalid="true" aria-describedby="ri-' + k + '-err"' : ""; }
+  function field(k, label, input, errs) {
+    return '<div class="tr-field"><label for="ri-' + k + '">' + esc(label) + "</label>" + input + (errs[k] ? '<p class="tr-err" id="ri-' + k + '-err">' + esc(errs[k]) + "</p>" : "") + "</div>";
+  }
+  function errSummary(errs) {
+    var k = Object.keys(errs);
+    if (!k.length) return "";
+    return '<div class="tr-errsum" id="ri-errsum" tabindex="-1" role="group" aria-labelledby="ri-errsum-h"><p id="ri-errsum-h"><strong>The action was not sent.</strong></p><ul>' +
+      k.map(function (x) { return '<li><a href="#' + (x === "code" ? "ri-codes" : "ri-" + x) + '">' + esc(errs[x]) + "</a></li>"; }).join("") + "</ul></div>";
+  }
+
+  function header(inc) {
+    return '<dl class="pf-facts" data-incident-status="' + esc(inc.status) + '">' +
+      '<div><dt>Subject</dt><dd><a href="/research/asset/?id=' + encodeURIComponent(inc.subject) + '">' + esc(inc.subject) + "</a></dd></div>" +
+      "<div><dt>Status</dt><dd><strong>" + esc(STATUS_LABEL[inc.status] || inc.status) + "</strong> (version " + esc(inc.version) + ")</dd></div>" +
+      "<div><dt>Kind</dt><dd>" + esc(inc.kind) + (inc.rating_change_asserted ? ", rating changed" : "") + "</dd></div>" +
+      "<div><dt>Severity</dt><dd>" + esc(inc.severity) + "</dd></div>" +
+      "<div><dt>Opened</dt><dd>" + esc(when(inc.opened_at)) + "</dd></div>" +
+      "<div><dt>Events</dt><dd>" + esc((inc.event_ids || []).length) + ", last " + esc(when(inc.last_event_at)) + "</dd></div></dl>";
+  }
+
+  root.DefiReviewerIncident = { attribution: attribution, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
+
+  /* ---------------- page ---------------- */
+  var doc = root.document;
+  var view = doc && doc.getElementById("reviewer-incident");
+  var S = root.DefiStatus, A = root.DefiAccess;
+  if (!view || !S || !A) return;
+  var body = doc.getElementById("ri-body"), banners = doc.getElementById("ri-banners");
+  var id = (new URLSearchParams(root.location.search).get("id") || "").match(/^inc_[A-Za-z0-9]{1,64}$/);
+  id = id ? id[0] : "";
+  var state = { inc: null, hist: null, replay: null };
+  function say(m) { S.announce(view, m); }
+  function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/review"; }
+  async function call(method, path, bodyObj, headers) {
+    try {
+      var res = await root.fetch(base() + path, { method: method, credentials: "include",
+        headers: Object.assign(bodyObj ? { "content-type": "application/json" } : {}, headers || {}), body: bodyObj ? JSON.stringify(bodyObj) : undefined });
+      var j = null;
+      try { j = await res.json(); } catch (e) { j = null; }
+      return { ok: res.ok, status: res.status, body: j || {} };
+    } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
+  }
+  function read(f) {
+    var fd = new FormData(f);
+    return { type: fd.get("type"), code: fd.get("code") || "", reason: fd.get("reason") || "", follow_up: fd.get("follow_up") || "" };
+  }
+
+  function draw(v, errs) {
+    var inc = state.inc;
+    body.innerHTML = header(inc) +
+      '<section aria-labelledby="ri-attr-h" data-section="attribution"><h2 id="ri-attr-h">What changed</h2>' + attribution(inc.attribution) +
+      '<p><button type="button" class="pf-act" data-replay-btn>Replay the attribution</button></p><div id="ri-replay" aria-live="off">' + replayText(state.replay) + "</div></section>" +
+      '<section aria-labelledby="ri-act-h" data-section="action"><h2 id="ri-act-h">Your decision</h2>' + form(inc, v, errs) + "</section>" +
+      '<section aria-labelledby="ri-hist-h" data-section="history"><h2 id="ri-hist-h">History</h2>' + history(state.hist) + "</section>";
+    wire();
+  }
+  function wire() {
+    var f = doc.getElementById("ri-form");
+    if (f) f.addEventListener("submit", function (ev) { ev.preventDefault(); send(read(f)); });
+    var ack = body.querySelector("[data-ack]");
+    if (ack) ack.addEventListener("click", function () { send({ type: "acknowledge" }, ack); });
+    var rb = body.querySelector("[data-replay-btn]");
+    if (rb) rb.addEventListener("click", replay);
+  }
+
+  async function replay() {
+    var rb = body.querySelector("[data-replay-btn]");
+    rb.setAttribute("aria-busy", "true");
+    var r = await call("POST", "/incidents/" + encodeURIComponent(id) + "/attribution/replay");
+    rb.removeAttribute("aria-busy");
+    var out = doc.getElementById("ri-replay");
+    if (!r.ok) { out.innerHTML = '<p data-replay="error">Replay could not run (' + esc(r.status || "no answer") + "). The stored attribution is unchanged.</p>"; say("Replay could not run."); return; }
+    state.replay = r.body;
+    out.innerHTML = replayText(r.body);
+    say(r.body.matches ? "Replay matches the stored attribution." : "Replay differs from the stored attribution.");
+  }
+
+  async function send(v, focusBack) {
+    banners.innerHTML = "";
+    var errs = validate(v);
+    if (Object.keys(errs).length) { draw(v, errs); doc.getElementById("ri-errsum").focus(); say("Not sent: " + Object.keys(errs).length + " field(s) need attention."); return; }
+    var payload = { type: v.type };
+    if (v.code) payload.code = v.code;
+    if (v.reason) payload.reason = v.reason.trim();
+    if (v.follow_up) payload.follow_up_at = Date.parse(v.follow_up + "T00:00:00Z");
+    var r = await call("POST", "/incidents/" + encodeURIComponent(id) + "/actions", payload, { "if-match": String(state.inc.version) });
+    if (r.ok && r.body.incident) {
+      state.inc = r.body.incident;
+      await loadHistory();
+      draw({}, {});
+      var h = doc.getElementById("ri-act-h"); h.tabIndex = -1; h.focus();
+      say((ACTION_LABEL[v.type] || "Done") + ". Incident is now " + (STATUS_LABEL[state.inc.status] || state.inc.status) + ", version " + state.inc.version + ".");
+      return;
+    }
+    var e = r.body.error;
+    await loadHistory();
+    if (r.status === 409 && e === "stale_version") {
+      banners.innerHTML = '<div class="rs-historical" data-banner="stale" role="status"><strong>Someone else changed this incident first</strong> (now version ' + esc(r.body.current_version) +
+        "). Your entries are kept below. <button type=\"button\" class=\"pf-act\" data-reload>Load their change</button></div>";
+      draw(v, {});
+      banners.querySelector("[data-reload]").addEventListener("click", async function () { await load(v); });
+      banners.querySelector("[data-reload]").focus();
+      say("Not saved: someone else changed this incident. Your entries are kept.");
+      return;
+    }
+    if (r.status === 403 || r.status === 401) {
+      banners.innerHTML = A.html(r.status === 401 ? r : { status: 403, body: { error: e } }, { feature: "Reviewing this incident" }) +
+        (e === "out_of_scope" ? '<p data-banner="out-of-scope">This subject is outside your review scope. The refusal is recorded in the history.</p>' : "");
+      draw(v, {});
+      say(e === "out_of_scope" ? "Refused: outside your review scope." : "Sign in to review.");
+      return;
+    }
+    if (r.status === 422) {
+      var map = { code_required: { code: "Choose a disposition code." }, reason_required: { reason: "Give a reason." }, invalid_follow_up_at: { follow_up: "The follow-up date was not accepted." } };
+      draw(v, map[e] || { reason: "The server refused this action (" + e + ")." });
+      doc.getElementById("ri-errsum").focus();
+      say("Not saved: the server asked for a change.");
+      return;
+    }
+    banners.innerHTML = '<div class="rs-historical" data-banner="failed" role="status"><strong>Not saved</strong> (' + esc(e || r.status || "no answer") + "). Your entries are kept.</div>";
+    draw(v, {});
+    say("Not saved. Your entries are kept.");
+    if (focusBack) focusBack.focus();
+  }
+
+  async function loadHistory() {
+    var h = await call("GET", "/history?ref=" + encodeURIComponent("incident:" + id));
+    state.hist = h.ok ? h.body : null;
+  }
+
+  async function load(keep) {
+    if (!id) {
+      body.removeAttribute("aria-busy");
+      body.innerHTML = S.block("empty", { title: "Incident", detail: "No incident chosen. Open one from your review queue." });
+      say("No incident chosen.");
+      return;
+    }
+    S.render(body, "loading", { title: "Incident", view: view });
+    var r = await call("GET", "/incidents/" + encodeURIComponent(id));
+    banners.innerHTML = "";
+    var done = function () { body.removeAttribute("aria-busy"); };
+    if (r.status === 401) { done(); body.innerHTML = A.html(r, { feature: "Reviewer tools" }); say("Sign in to review."); return; }
+    if ((r.status === 404 && r.body.error === "not_found") || r.status === 403) {
+      // Not yours and missing read the same (no existence leak).
+      done();
+      body.innerHTML = S.block("empty", { title: "Incident not found", detail: "There is no incident with this link that you can review." });
+      say("Incident not found.");
+      return;
+    }
+    if (!r.ok || !r.body.incident) {
+      done();
+      body.innerHTML = S.block("unavailable", { title: "Incident", missing: r.status === 0 || r.status === 404 ? "The review service is not available yet." : "The review service did not answer (" + r.status + ").",
+        rely: "Nothing was changed.", action: { label: "Try again", href: root.location.href } });
+      say("Review service unavailable.");
+      return;
+    }
+    state.inc = r.body.incident;
+    await loadHistory();
+    draw(keep || {}, {});
+    done();
+    say("Incident " + (STATUS_LABEL[state.inc.status] || state.inc.status) + ". Rating change " + signed((state.inc.attribution || {}).total_delta) + ".");
+  }
+  load();
+})(typeof window !== "undefined" ? window : globalThis);
