@@ -164,6 +164,34 @@ for (const [name, entry] of Object.entries(HAND)) {
 check("a labelled entry inside the window is replayable",
   isReplayableNftEntry({ status: "observed_zero", collections: [], as_of: new Date(clock - 10e3).toISOString(), source: "alchemy" }, clock));
 
+// --- genuine zero after a nonzero reading (S02-084) -----------------------------------------
+// docs/data-status.md: observed_zero is a real answer, usable as 0. After the
+// cached nonzero reading expires, a verified-empty answer replaces it; a failure
+// at the same point is unavailable and never becomes zero.
+{
+  reservoir = () => J({ collections: [COL] });
+  const env = { DEFI_CACHE: new NoTtlKV() };
+  const before = (await api(env)).body;
+  clock += 301 * 1000;                     // past the replay window
+  reservoir = () => J({ collections: [] });
+  const after = (await api(env)).body;
+  const s = await stored(env);
+  check("zero after nonzero: 3 → verified empty is observed_zero with totals 0, a new as_of, not the old count (S02-084)",
+    before.status === "observed" && before.totalNfts === 3 && after.status === "observed_zero" &&
+    after.totalNfts === 0 && after.totalFloorEth === 0 && after.as_of === new Date(clock).toISOString(), { before, after });
+  check("zero after nonzero: the stored entry is replaced by the observed_zero answer (S02-084)",
+    s && s.status === "observed_zero" && Array.isArray(s.collections) && s.collections.length === 0, s);
+
+  const env2 = { DEFI_CACHE: new TtlKV() };
+  reservoir = () => J({ collections: [COL] });
+  await api(env2);
+  clock += 301 * 1000;
+  reservoir = timeoutErr;
+  const down = (await api(env2)).body;
+  check("nonzero then outage: unavailable with null totals, never observed_zero (S02-084)",
+    down.status === "unavailable" && down.totalNfts === null && down.chains[0].status !== "observed_zero", down);
+}
+
 // --- vocabulary and absent consumers --------------------------------------------------------
 {
   reservoir = () => J({ collections: [COL] });
