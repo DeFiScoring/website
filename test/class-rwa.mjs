@@ -12,6 +12,7 @@ import {
   cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
+import { SOURCES_BY_FACTOR, RECOURSE_KINDS } from "../worker/lib/class-rwa.js";
 import { FACTOR_GROUPS, SIZE_FIELDS, evaluateRwa, toDecideInput, selectSubjects, unsetThresholds } from "../worker/lib/class-rwa.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, complete, daysBefore } from "./fixtures/class-rwa/dossiers.mjs";
 
@@ -231,6 +232,46 @@ check("every reason the module can give for exclusion is in the exclusions artif
     && ev(withNav("rwa_nav_zero", 1, { frequency_days: 0 })).notes.includes("nav_disclosed_frequency_unstated"));
   const none = ev(complete("rwa_nav_none", {}, (l) => l.filter((e) => e.factor !== "nav_valuation")));
   check("NAV: no NAV evidence withholds the NAV-derived size (nav_undocumented)", none.display.size.nav_total === null && none.display.nav_total_withheld === "nav_undocumented");
+}
+
+// ── S05-036: settlement and recourse rest on dated documentary terms ───────
+{
+  const ev = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const D = (e, k) => e.dimensions.find((d) => d.key === k);
+  const edit = (factor, fn) => (l) => l.map((e) => (e.factor === factor ? fn(e) : e));
+  const art = Object.fromEntries(ART.source_hierarchy.features.map((f) => [f.feature, f.sources]));
+  check("each factor's readable source classes equal the class source hierarchy artifact",
+    FACTOR_GROUPS.every((f) => JSON.stringify(SOURCES_BY_FACTOR[f]) === JSON.stringify(art[f])), { code: SOURCES_BY_FACTOR, art });
+  const base = ev(complete("rwa_terms_base"));
+  check("terms read are published with document ref, date and source", D(base, "settlement").terms?.document_ref === "synthetic-doc/rwa_terms_base/e_settle"
+    && D(base, "settlement").terms.source_class === "issuer_filing" && D(base, "gates_recourse").terms?.document_date === daysBefore(20) && base.ignored_evidence.length === 0);
+  const chain = ev(complete("rwa_terms_chain", {}, edit("settlement", (e) => ({ ...e, source_class: "indexer" }))));
+  check("a settlement term from a chain read is not read (source_not_in_hierarchy); the factor is undocumented",
+    D(chain, "settlement").state === "insufficient" && chain.ignored_evidence.some((i) => i.id === "e_settle" && i.reason === "source_not_in_hierarchy"), chain.ignored_evidence);
+  const gateRpc = ev(complete("rwa_terms_gaterpc", {}, edit("gates_recourse", (e) => ({ ...e, source_class: "node_rpc" }))));
+  check("gate rights and recourse from a node read are not terms (terms_need_documentary_source); gates used still come from dated events",
+    D(gateRpc, "gates_recourse").state === "insufficient" && gateRpc.ignored_evidence.some((i) => i.reason === "terms_need_documentary_source"), gateRpc.ignored_evidence);
+  const future = ev(complete("rwa_terms_future", {}, (l) => [...edit("settlement", (e) => e)(l),
+    { ...l.find((e) => e.factor === "settlement"), id: "e_settle_new", document_date: daysBefore(3), finding: { settlement_days: 10, restricted: true, effective_from: daysBefore(-30) } }]));
+  check("amended terms published before the as-of but effective after it are not read; the terms in force are",
+    D(future, "settlement").terms.document_ref.endsWith("/e_settle") && D(future, "settlement").severity === D(base, "settlement").severity
+    && future.ignored_evidence.some((i) => i.id === "e_settle_new" && i.reason === "terms_not_yet_effective"), D(future, "settlement"));
+  const inForce = ev(complete("rwa_terms_inforce", {}, (l) => [...l,
+    { ...l.find((e) => e.factor === "settlement"), id: "e_settle_new", document_date: daysBefore(3), finding: { settlement_days: 10, restricted: true, effective_from: daysBefore(1) } }]));
+  check("once effective, the amended terms are read", D(inForce, "settlement").terms.effective_from === daysBefore(1) && D(inForce, "settlement").severity > D(base, "settlement").severity);
+  const expired = ev(complete("rwa_terms_expired", {}, edit("gates_recourse", (e) => ({ ...e, finding: { ...e.finding, effective_until: daysBefore(2) } }))));
+  check("terms whose effective period ended are not read (terms_expired)", D(expired, "gates_recourse").state === "insufficient" && expired.ignored_evidence.some((i) => i.reason === "terms_expired"));
+  const badDate = ev(complete("rwa_terms_baddate", {}, edit("settlement", (e) => ({ ...e, finding: { ...e.finding, effective_from: "soon" } }))));
+  check("an unparseable effective date is not read (terms_effective_date_invalid)", badDate.ignored_evidence.some((i) => i.reason === "terms_effective_date_invalid"));
+  const noDays = ev(complete("rwa_terms_nodays", {}, edit("settlement", (e) => ({ ...e, finding: { restricted: false } }))));
+  check("an unstated settlement period is insufficient (settlement_indicator_unstated), not scored as the worst case",
+    D(noDays, "settlement").state === "insufficient" && D(noDays, "settlement").severity === undefined && D(noDays, "settlement").missing_indicators.join() === "settlement_days" && noDays.notes.includes("settlement_indicator_unstated"));
+  const noRestr = ev(complete("rwa_terms_norestr", {}, edit("settlement", (e) => ({ ...e, finding: { settlement_days: 2 } }))));
+  check("an unstated transfer restriction is insufficient, not read as unrestricted", D(noRestr, "settlement").missing_indicators?.join() === "restricted");
+  const oddRecourse = ev(complete("rwa_terms_recourse", {}, edit("gates_recourse", (e) => ({ ...e, finding: { gate_right: false, recourse: "best_efforts" } }))));
+  check(`a recourse value outside ${RECOURSE_KINDS.join("/")} is insufficient, not read as recourse`, D(oddRecourse, "gates_recourse").state === "insufficient" && D(oddRecourse, "gates_recourse").missing_indicators.join() === "recourse");
+  const noGateRight = run(complete("rwa_terms_nogate", {}, edit("gates_recourse", (e) => ({ ...e, finding: { recourse: "claim_on_issuer" } }))));
+  check("an unstated gate right withholds the rating (required_dimension_insufficient)", noGateRight.dec?.state !== "rated" && noGateRight.dec?.reasons?.includes("required_dimension_insufficient"), noGateRight.dec?.reasons);
 }
 
 const failed = results.filter((r) => !r.ok);
