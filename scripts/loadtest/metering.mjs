@@ -39,8 +39,10 @@ export function meterD1(db, counts) {
       const v = target[prop];
       if (typeof v !== "function") return v;
       if (prop === "prepare") return (...a) => meterStmt(v.apply(target, a), counts);
-      // batch() runs each metered statement's run(), which counts it, so
-      // batch itself is passed through uncounted.
+      // batch() executes its statements itself (D1 sends them as one
+      // request; the local shim runs them inside one transaction) without
+      // calling each statement's run(), so count every statement here.
+      if (prop === "batch") return (stmts, ...a) => { counts.d1_statements += stmts.length; return v.call(target, stmts, ...a); };
       if (prop === "exec") return (...a) => { counts.d1_statements++; return v.apply(target, a); };
       return v.bind(target);
     },
