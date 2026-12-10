@@ -94,7 +94,9 @@ and never reads it as a number.
 **Stale.** A failed read may serve the last observed value as `stale` within
 a stated budget. A stale response carries its original `as_of`, `age_seconds`
 and the failure `reason`. Beyond the budget the value is `unavailable`. The
-protocol score's budget is `SCORE_STALE_MAX_SECONDS`, default 7 days.
+protocol score's budget is the `protocol_catalog` withhold budget in the
+freshness registry (`worker/lib/freshness.js`, #146), currently 3 days; an
+`as_of` that is unreadable or in the future is `unavailable`.
 
 **Exposure index.** The wallet exposure scanner (`handleExposure` in
 `worker/index.js`) gives each row the protocol's `status`, `reason`,
