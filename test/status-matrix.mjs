@@ -357,6 +357,36 @@ const sc = (v) => ({ score: v == null ? null : { value: v } });
   down.delete("m-race");
 }
 
+// ===== A late valid response after an unavailable one (S02-21) ===================================
+{
+  for (const k of [...env.DEFI_CACHE.m.keys()]) if (/m-race|0{38}e7/.test(k)) env.DEFI_CACHE.m.delete(k);
+  let release; raceGate = { promise: new Promise((r) => { release = r; }) };
+  const tA = clock;
+  const slow = api("m-race");                       // the feed answers at tA; Etherscan is held
+  await new Promise((r) => setTimeout(r, 20));
+  clock += 60e3; down.add("m-race");                // one minute later the feed is down
+  const tB = clock;
+  const outage = await api("m-race");
+  release();
+  const late = await slow;                          // the slow refresh finishes after the outage report
+  check("late valid · the read during the outage is unavailable with no number (nothing older to serve)",
+    outage.status === 502 && outage.body.status === "unavailable" && outage.body.score === null, outage.body);
+  check("late valid · the late answer is observed and dated tA, before the outage report at tB, not its finish time",
+    late.body.status === "observed" && late.body.as_of === new Date(tA).toISOString() && Date.parse(late.body.as_of) < tB, late.body.as_of);
+  const lg = await env.DEFI_CACHE.get("score:lastgood:v2:m-race", "json");
+  const sc = await cacheEntry("m-race");
+  check("late valid · the stored score and last-good copy are dated tA", lg && sc && lg.as_of === late.body.as_of && sc.as_of === late.body.as_of,
+    { lg: lg && lg.as_of, sc: sc && sc.as_of });
+  const hit = await api("m-race");
+  check("late valid · a read while the feed is still down is a labelled cache hit dated tA, never 'now'",
+    hit.body.cached === true && hit.body.as_of === late.body.as_of, hit.body);
+  clock = tA + 7 * 3600e3;
+  const st = await api("m-race");
+  check("late valid · past the score cache, the stale replay's age is measured from tA (exactly 7h)",
+    st.body.status === "stale" && st.body.as_of === late.body.as_of && st.body.age_seconds === 7 * 3600, { as_of: st.body.as_of, age: st.body.age_seconds });
+  down.delete("m-race");
+}
+
 Date.now = realNow;
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
