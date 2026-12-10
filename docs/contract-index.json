@@ -934,103 +934,183 @@
       "route": "/api/v1/assets",
       "method": "GET",
       "owner_issue": 157,
-      "pr": 378,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 378,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/assets/{id}",
       "method": "GET",
       "owner_issue": 157,
-      "pr": 378,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 378,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/resolve",
       "method": "GET",
       "owner_issue": 157,
-      "pr": 378,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 378,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/excluded",
       "method": "GET",
       "owner_issue": 157,
-      "pr": 378,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 378,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/entities/{id}",
       "method": "GET",
       "owner_issue": 157,
-      "pr": 378,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 378,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/registry/changes",
       "method": "GET",
       "owner_issue": 157,
-      "pr": 378,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 378,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/corrections",
       "method": "POST",
       "owner_issue": 158,
-      "pr": 385,
+      "pr": 266,
       "status": "planned",
-      "note": "public intake; behind the per-IP limiter"
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
+      "merged_via": 385
     },
     {
       "route": "/api/v1/corrections",
       "method": "GET",
       "owner_issue": 158,
-      "pr": 385,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 385,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/assets/{id}/corrections",
       "method": "GET",
       "owner_issue": 158,
-      "pr": 385,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 385,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/rankings/{cohort}",
       "method": "GET",
       "owner_issue": 166,
-      "pr": 394,
+      "pr": 266,
       "status": "planned",
-      "note": "ranking-row composition overlap (#166/#217) still open"
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
+      "merged_via": 394
     },
     {
       "route": "/api/v1/rankings/{cohort}/snapshots",
       "method": "GET",
       "owner_issue": 166,
-      "pr": 394,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 394,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/assets/{id}/capitalization",
       "method": "GET",
       "owner_issue": 166,
-      "pr": 394,
-      "status": "planned"
+      "pr": 266,
+      "status": "planned",
+      "merged_via": 394,
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
     {
       "route": "/api/v1/assets/{id}/capitalization/history",
       "method": "GET",
       "owner_issue": 166,
-      "pr": 394,
+      "pr": 266,
       "status": "planned",
-      "note": "model and coverage history routes overlap still open"
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
+      "merged_via": 394
     },
     {
       "route": "/api/v1/coverage",
       "method": "GET",
       "owner_issue": 167,
-      "pr": 397,
+      "pr": 266,
       "status": "planned",
-      "note": "model and coverage history routes overlap still open"
+      "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
+      "merged_via": 397
+    },
+    {
+      "route": "/api/v1/models",
+      "method": "GET",
+      "owner_issue": 176,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+    },
+    {
+      "route": "/api/v1/models/{id}",
+      "method": "GET",
+      "owner_issue": 176,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+    },
+    {
+      "route": "/api/v1/models/{id}/transitions",
+      "method": "GET",
+      "owner_issue": 176,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+    },
+    {
+      "route": "/api/v1/snapshots/latest",
+      "method": "GET",
+      "owner_issue": 179,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+    },
+    {
+      "route": "/api/v1/snapshots/{id}",
+      "method": "GET",
+      "owner_issue": 179,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+    },
+    {
+      "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}",
+      "method": "GET",
+      "owner_issue": 179,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
+    },
+    {
+      "route": "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
+      "method": "GET",
+      "owner_issue": 179,
+      "pr": 331,
+      "status": "planned",
+      "note": "not routed yet; must be added to V1_ROUTES in #266's handleV1 (it answers a typed 404 for any /api/v1 path it does not own), not as a second /api/v1 branch in worker/index.js"
     }
   ],
   "contracts": [
@@ -2409,28 +2489,19 @@
     },
     {
       "file": "worker/index.js",
-      "entry": "handleV1Directory (/api/v1 assets, resolve, excluded, entities, registry/changes)",
-      "pr": 378,
+      "entry": "handleV1: the single /api/v1 dispatcher (all V1_ROUTES; #331 models/snapshots join V1_ROUTES)",
+      "pr": 266,
       "status": "requested",
-      "note": "behind the per-IP limiter; order: corrections, rankings, coverage, directory"
-    },
-    {
-      "file": "worker/index.js",
-      "entry": "handleV1Rankings",
-      "pr": 394,
-      "status": "requested"
-    },
-    {
-      "file": "worker/index.js",
-      "entry": "handleV1Coverage",
-      "pr": 397,
-      "status": "requested"
-    },
-    {
-      "file": "worker/index.js",
-      "entry": "handleV1Corrections",
-      "pr": 385,
-      "status": "requested"
+      "merged_via": [
+        378,
+        394,
+        397,
+        385
+      ],
+      "also": [
+        331
+      ],
+      "note": "#455's dispatcher, carried by #266 @c328d4b4. One prefix branch in worker/index.js; replaces the four per-handler requests from #378, #385, #394, #397"
     },
     {
       "file": "wrangler.jsonc",
