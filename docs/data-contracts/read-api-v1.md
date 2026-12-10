@@ -100,6 +100,12 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 - **Divergent definitions.** The latest supply observation per (definition, source) known at the snapshot time is listed, with `spread_bps` = (largest − smallest) × 10000 / smallest in whole-token units, floored, computed in exact integer arithmetic. The block lists alternatives; it never picks one.
 - **Licence withholding.** `opts.withheldFields` may name `price`, `supply`, `fx`, `circulating_market_cap` or `fully_diluted_valuation`; the value is `null` with reason `licence` and the observation id stays. A row's `inputs.licence` does the same per observation.
 
+**Measured cost** (`node test/read-api-v1-caps.mjs`, `MEASURE rankings` line, node:sqlite shim):
+- A ranking page is 4 D1 statements at 25 and at 100 rows (11.6 KB and 41.3 KB). #167 adds one statement for `coverage_metrics`.
+- The snapshot's content hash is the same for forward, reversed and shuffled member order.
+- Exact ties are ordered by subject id.
+- A 7-row cursor walk visits every rank once, in order.
+
 Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`.
 
 ## Measured cost, for #114
