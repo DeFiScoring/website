@@ -74,7 +74,9 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
     if (new Set(ps.map((p) => p.venue)).size < min_venues) continue;
     const prices = ps.map((p) => p.price);
     if ((Math.max(...prices) - Math.min(...prices)) / reference_value > max_venue_spread) { conflicted++; continue; }
-    usable.push({ t, dev: Math.abs(median(prices) / reference_value - 1) });
+    // Rounded to 10 decimals (as max_deviation is published), so a price exactly at tolerance is
+    // within tolerance on both sides of the peg: |0.995 - 1| is 0.0050000000000000044 in binary floats.
+    usable.push({ t, dev: Number(Math.abs(median(prices) / reference_value - 1).toFixed(10)) });
   }
   const base = { venues, as_of: ts.length ? ts[ts.length - 1] : null };
   if (!usable.length) return { ...base, state: conflicted ? 'conflicting' : 'insufficient_venues', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
