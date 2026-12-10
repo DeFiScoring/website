@@ -16,6 +16,7 @@ import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels, canonicalJson, paramsHash } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS } from "../worker/lib/class-gate.js";
 import { recordObservation, recordFeature, lineageChain } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, getItem, reconstruct } from "../worker/lib/snapshot.js";
 import { PT_FEATURES, protocolTokenFeatureEvaluator, evidenceExport, recomputeFromExport, inputDigest } from "../worker/lib/risk-cohort.js";
 import { FIXTURE_PARAMS, DECIDE_PARAMS } from "./fixtures/class-protocol-token/dossiers.mjs";
@@ -59,7 +60,7 @@ const MEMBERS = [
   { id: "stb_ref", cls: "stablecoin", rows: [] },
   { id: "nat_ref", cls: "native_crypto", rows: [] },
 ];
-const SOURCE = { source_id: "synthetic_collector", source_class: "indexer" };
+const SOURCE = { source_id: "synthetic_collector", source_class: "indexer", evidence: syntheticEvidence("indexer") };
 const DIGEST = inputDigest(MEMBERS[0].rows);
 
 // ── registry: protocol token ready (fixture sign-off); stablecoin, native draft ──

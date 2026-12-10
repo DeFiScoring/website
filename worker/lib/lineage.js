@@ -1,9 +1,11 @@
 /* Risk lineage (#175): observation → feature → model evaluation → dimension.
  *
- * Library over migrations/0020_risk_lineage.sql. Writes only (INSERT OR
- * IGNORE); the schema refuses UPDATE and DELETE. Every id is a content hash of
- * the row's natural key and content, so replaying the same inputs is a no-op
- * and yields byte-identical rows.
+ * Library over migrations/0020_risk_lineage.sql. Observations are written only
+ * through the #197 contract (applyBatch over observation-store-d1.js); the
+ * other tables are written here, INSERT OR IGNORE only, and the schema refuses
+ * UPDATE and DELETE. Every id is a content hash of the row's natural key and
+ * content, so replaying the same inputs is a no-op and yields byte-identical
+ * rows.
  *
  * Decimals travel as exact strings. Arithmetic needed for disagreement checks
  * (spread) is done in floating point for the comparison only; no computed
@@ -13,6 +15,9 @@
 
 import { canonicalJson, paramsHash as hashOf } from './model-registry.js';
 import { isHorizon } from './quantity.js';
+import { applyBatch, attemptIdFor, contentHash, observationKey, BATCH_STATUS } from './ingest-contract.js';
+import { validateEnvelope } from './evidence.js';
+import { d1ObservationStore } from './observation-store-d1.js';
 
 export const OBSERVATION_STATUSES = Object.freeze(['observed', 'observed_zero', 'stale', 'partial', 'unavailable', 'insufficient', 'conflicting', 'superseded']);
 export const VALUED = Object.freeze(['observed', 'observed_zero', 'stale']);
@@ -28,10 +33,21 @@ export function isDecimalString(v) { return typeof v === 'string' && DECIMAL.tes
 // ── observations ────────────────────────────────────────────────────────────
 
 /**
- * Record one observation. Idempotent on (natural key, content): the same
- * observation delivered twice, in any order, is one row. A different value for
- * an existing natural key is a restatement: a new row that supersedes the
- * latest earlier one; both stay readable as of their ingestion times.
+ * Record one observation through the #197 ingestion contract: lineage builds
+ * a #194 envelope and hands it to applyBatch() over the D1 store
+ * (observation-store-d1.js); nothing here writes the observations table.
+ *
+ * `o.evidence` carries the envelope provenance the lineage fields do not:
+ * evidence_type, licence_id, locator, raw_ref (null until #196), sub_kind
+ * and the type's required fields. Lineage sets source_id, subject, dataset
+ * (= metric_key), unit, status, value and times itself.
+ *
+ * Contract semantics: the same fact delivered again (any ingestion time) is no
+ * new row; a different value under the same key is a restatement, revision
+ * n+1, superseding the previous one, both readable as of their ingestion
+ * times; two different values at one ingested_at are refused as ambiguous.
+ * The envelope's subject_id is `<subject_type>:<subject_id>`, because the
+ * contract's key has no subject type.
  */
 export async function recordObservation(db, o) {
   if (!OBSERVATION_STATUSES.includes(o.status) || o.status === 'superseded') throw new LineageError('bad_status', o.status);
@@ -42,36 +58,50 @@ export async function recordObservation(db, o) {
   for (const k of ['subject_type', 'subject_id', 'metric_key', 'unit', 'source_id', 'source_class', 'observed_at', 'ingested_at']) {
     if (!o[k]) throw new LineageError('field_missing', k);
   }
-  const natural = { subject_type: o.subject_type, subject_id: o.subject_id, metric_key: o.metric_key, source_id: o.source_id, observed_at: o.observed_at };
-  const value_hash = hashOf({ value_text: valued ? o.value_text : null, unit: o.unit, status: o.status, effective_at: o.effective_at || null });
-  const observation_id = hashOf({ ...natural, value_hash });
-  const exists = await db.prepare('SELECT observation_id FROM observations WHERE observation_id = ?').bind(observation_id).first();
-  if (exists) return { observation_id, inserted: false, supersedes_id: null };
-  const prev = await db.prepare(
-    `SELECT observation_id FROM observations WHERE subject_type = ? AND subject_id = ? AND metric_key = ? AND source_id = ? AND observed_at = ?
-     ORDER BY ingested_at DESC, rowid DESC LIMIT 1`,
-  ).bind(natural.subject_type, natural.subject_id, natural.metric_key, natural.source_id, natural.observed_at).first();
-  const supersedes_id = prev ? prev.observation_id : null;
-  await db.prepare(
-    `INSERT OR IGNORE INTO observations (observation_id, subject_type, subject_id, metric_key, value_text, unit, status, source_id, source_class,
-       observed_at, effective_at, ingested_at, raw_pointer, raw_hash, job_run_id, value_hash, supersedes_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).bind(observation_id, o.subject_type, o.subject_id, o.metric_key, valued ? o.value_text : null, o.unit, o.status, o.source_id, o.source_class,
-    o.observed_at, o.effective_at || null, o.ingested_at, o.raw_pointer || null, o.raw_hash || null, o.job_run_id || null, value_hash, supersedes_id).run();
-  return { observation_id, inserted: true, supersedes_id };
+  if (!o.evidence || typeof o.evidence !== 'object') throw new LineageError('evidence_missing');
+  const clash = LINEAGE_ENVELOPE_FIELDS.filter((k) => k in o.evidence);
+  if (clash.length) throw new LineageError('evidence_overrides_lineage_field', clash.join(','));
+  const envelope = {
+    ...o.evidence, source_id: o.source_id, source_class: o.source_class, subject_type: o.subject_type,
+    subject_id: envelopeSubject(o), dataset: o.metric_key, unit: o.unit, status: o.status, observed_at: o.observed_at,
+    ...(o.effective_at ? { effective_at: o.effective_at } : {}), ...(valued ? { value: o.value_text } : {}),
+  };
+  const v = validateEnvelope({ ...envelope, ingested_at: o.ingested_at });
+  if (v.result === 'rejected') throw new LineageError('invalid_envelope', v.reasons.join(','));
+  const items = [{ envelope }];
+  const key = observationKey(envelope);
+  const store = d1ObservationStore(db);
+  const res = await applyBatch(store, items, {
+    run_id: o.job_run_id || 'lineage', ingested_at: o.ingested_at,
+    attempt_id: await attemptIdFor({ source_id: o.source_id, partition: 'lineage', cursor: key, as_of: o.ingested_at }, items),
+  });
+  if (res.status === BATCH_STATUS.FAILED || res.status === BATCH_STATUS.REFUSED) {
+    throw new LineageError(res.status === BATCH_STATUS.REFUSED ? res.reason : 'ambiguous_restatement', key);
+  }
+  const hash = await contentHash(envelope);
+  const row = await db.prepare('SELECT observation_id, supersedes_id FROM observations WHERE obs_key = ? AND content_hash = ? ORDER BY revision DESC LIMIT 1')
+    .bind(key, hash).first();
+  const inserted = !res.replayed_attempt && (res.counts.new + res.counts.revision) === 1;
+  return { observation_id: row.observation_id, inserted, supersedes_id: inserted ? row.supersedes_id : null };
 }
+
+/** Envelope fields lineage sets itself; `evidence` may not carry them. */
+export const LINEAGE_ENVELOPE_FIELDS = Object.freeze(['source_id', 'source_class', 'subject_type', 'subject_id', 'dataset', 'unit', 'status', 'observed_at', 'effective_at', 'ingested_at', 'value']);
+
+function envelopeSubject({ subject_type, subject_id }) { return `${subject_type}:${subject_id}`; }
 
 /**
  * Observations of one metric as known at `as_of` (ingestion time): for each
- * (source, observed_at) the latest row ingested at or before as_of.
+ * (source, observed_at) the latest row ingested at or before as_of. Orphaned
+ * (reorged) rows are never returned.
  */
 export async function observationsAsOf(db, { subject_type, subject_id, metric_key }, as_of) {
   const { results } = await db.prepare(
     `SELECT * FROM observations o
-     WHERE subject_type = ? AND subject_id = ? AND metric_key = ? AND ingested_at <= ?
+     WHERE subject_type = ? AND subject_id = ? AND metric_key = ? AND ingested_at <= ? AND state <> 'orphaned'
        AND NOT EXISTS (SELECT 1 FROM observations n WHERE n.supersedes_id = o.observation_id AND n.ingested_at <= ?)
      ORDER BY source_id, observed_at`,
-  ).bind(subject_type, subject_id, metric_key, as_of, as_of).all();
+  ).bind(subject_type, envelopeSubject({ subject_type, subject_id }), metric_key, as_of, as_of).all();
   return results;
 }
 

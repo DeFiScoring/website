@@ -9,6 +9,7 @@ import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, classReadiness, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { bandFor, REFERENCE_BANDS, BAND_LABELS } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
@@ -50,9 +51,9 @@ check("the first version of a class reaches active through the readiness gate al
 async function ingest(day) {
   for (let i = 0; i < SUBJECTS.length; i++) {
     const S = SUBJECTS[i], inp = inputsFor(i, { day });
-    for (const [src, val] of inp.price) await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed",
+    for (const [src, val] of inp.price) await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
       value_text: val, status: "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
-    await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer",
+    await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
       value_text: inp.share, status: "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
     for (const [metric, feature_key, sources, min_sources] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2], ["top10_share", "top10_share", ["indexer_a"], 1]]) {
       const obs = (await observationsAsOf(db, { ...S, metric_key: metric }, T(day, 12))).filter((o) => o.observed_at === T(day, 11));

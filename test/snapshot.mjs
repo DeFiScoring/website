@@ -8,6 +8,7 @@ import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, paramsHash } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
@@ -35,10 +36,10 @@ async function ingest(day, opts = {}) {
     const S = SUBJECTS[i];
     const inp = inputsFor(i, { day, ...opts });
     for (const [src, val] of inp.price) {
-      await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed",
+      await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
         value_text: val, status: val == null ? "unavailable" : "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
     }
-    await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer",
+    await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
       value_text: inp.share, status: "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
     for (const [metric, feature_key, sources, min_sources] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2], ["top10_share", "top10_share", ["indexer_a"], 1]]) {
       const obs = (await observationsAsOf(db, { ...S, metric_key: metric }, as_of)).filter((o) => o.observed_at === T(day, 11));
@@ -104,8 +105,8 @@ check("(c) an aged-by-time snapshot is reported as such", (await currentSnapshot
 // Restate subject 5's feed_b price for day 0 and recompute that feature (superseding the original).
 {
   const S = SUBJECTS[5];
-  await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: "feed_b", source_class: "market_feed",
-    value_text: "0.9850", status: "observed", observed_at: T(0, 11), ingested_at: T(0, 11) });
+  await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: "feed_b", source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
+    value_text: "0.9850", status: "observed", observed_at: T(0, 11), ingested_at: T(0, 12) }); // a later ingestion: the #197 contract refuses two values at one ingested_at
   const old = db.db.prepare("SELECT feature_id FROM features WHERE subject_id = ? AND feature_key = 'price_consensus' AND computed_at = ?").get(S.subject_id, T(0, 11));
   const obs = (await observationsAsOf(db, { ...S, metric_key: "price_usd" }, T(0, 12))).filter((o) => o.observed_at === T(0, 11));
   const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD",

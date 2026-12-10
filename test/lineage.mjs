@@ -11,6 +11,7 @@ import {
   recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature, recordEvaluation, lineageChain,
   samplingFor, LineageError,
 } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -22,7 +23,10 @@ async function rejects(fn, re) { try { await fn(); return false; } catch (e) { r
 const LINEAGE_TABLES = ["observations", "features", "feature_inputs", "model_evaluations", "evaluation_inputs", "dimension_values"];
 
 const S = { subject_type: "asset", subject_id: "asset:eip155:1/erc20:0xstable" };
-const base = (over) => ({ ...S, metric_key: "price_usd", unit: "USD", source_class: "market_feed", ingested_at: "2026-12-01T00:05:00Z", ...over });
+const base = (over) => {
+  const o = { ...S, metric_key: "price_usd", unit: "USD", source_class: "market_feed", ingested_at: "2026-12-01T00:05:00Z", ...over };
+  return { ...o, evidence: syntheticEvidence(o.source_class) };
+};
 
 async function setup() {
   const db = new D1(path.join(root, "migrations"));
@@ -93,8 +97,8 @@ async function setup() {
   const unavail = await db.prepare("SELECT value_text FROM observations WHERE source_id = 'feed_c'").first();
   check("(b) the unavailable observation is stored with no value", unavail.value_text === null);
   check("(b) schema refuses a value on an unavailable observation", await rejects(() =>
-    db.prepare("INSERT INTO observations (observation_id,subject_type,subject_id,metric_key,value_text,unit,status,source_id,source_class,observed_at,ingested_at,value_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind("f".repeat(64), "asset", "x", "m", "50", "USD", "unavailable", "s", "c", "t", "t", "0".repeat(64)).run(), /CHECK constraint/));
+    db.prepare("INSERT INTO observations (observation_id,obs_key,series_key,revision,content_hash,state,late,envelope_json,subject_type,subject_id,metric_key,evidence_type,value_text,unit,status,source_id,source_class,observed_at,ingested_at,job_run_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind("f".repeat(64), "k", "s", 1, "h", "current", 0, "{}", "asset", "x", "m", "market_feed", "50", "USD", "unavailable", "s", "c", "t", "t", "r").run(), /CHECK constraint/));
   check("(b) library refuses a placeholder value for a missing input", await rejects(() =>
     recordObservation(db, base({ source_id: "feed_d", value_text: "50", status: "unavailable", observed_at: "2026-12-01T00:00:00Z" })), /missing_input_carries_value/));
   check("(b) fewer than min_sources → insufficient, no value", (() => {

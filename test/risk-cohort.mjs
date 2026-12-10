@@ -11,6 +11,7 @@ import { registerFamily, registerVersion, transition, registerLegacyModels } fro
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS, classReadiness, gateMissing } from "../worker/lib/class-gate.js";
 import { REASONS } from "../worker/lib/asset-bands.js";
 import { recordObservation, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { PT_FEATURES, protocolTokenFeatureEvaluator, cohortOutcomes, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
 import { FIXTURE_PARAMS, DECIDE_PARAMS } from "./fixtures/class-protocol-token/dossiers.mjs";
@@ -53,7 +54,7 @@ async function store(fresh) {
     for (const [key, [value, at]] of Object.entries(m.features(fresh))) {
       const t = at === fresh ? fresh : at;
       const o = await recordObservation(db, { subject_type: "asset", subject_id: m.subject_id, metric_key: key, unit: PT_FEATURES[key], source_id: "synthetic_collector",
-        source_class: "indexer", value_text: value, status: "observed", observed_at: t, ingested_at: t });
+        source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text: value, status: "observed", observed_at: t, ingested_at: t });
       await recordFeature(db, { subject_type: "asset", subject_id: m.subject_id, feature_key: key, definition_version: "1", value_text: value, unit: PT_FEATURES[key], status: "observed",
         window_start: t, window_end: t, sampling: {}, computed_at: t, age_seconds: 0, missingness: [], disagreement: null }, [o.observation_id]);
     }
