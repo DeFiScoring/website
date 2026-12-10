@@ -1,0 +1,19 @@
+{
+  "//": "Pinned by #131: a PR that changes any of these in wrangler.jsonc must change this file too, so the change is visible in review. Checked by scripts/check-dryrun.mjs.",
+  "compatibility_date": "2025-04-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "crons": [
+    "*/15 * * * *",
+    "*/5 * * * *",
+    "17 3 * * *"
+  ],
+  "bindings": [
+    "AI",
+    "ASSETS",
+    "DEFI_CACHE",
+    "HEALTH_DB",
+    "PROFILE_CACHE"
+  ]
+}

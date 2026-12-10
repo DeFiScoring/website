@@ -1,0 +1,51 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197",
+    "#111"
+  ],
+  "description": "Ten subjects. Odd-numbered ones are rate limited (429, Retry-After 30). The cohort result is partial.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "observed": [
+      "0xd77b073501af1a79ccd1660b03fcf4ef3a1ac6d9",
+      "0x614e7694795295a33213b69f3a745567384cf945",
+      "0x3a5592e4c5e9d3b82b9e4998b065cc196cbe5687",
+      "0x9ab11c9a2b36b0c5adb0b65708bb1cb930afddc2",
+      "0x6ad3ed6afdc318a98c304f9f0af11322bf2516cb"
+    ],
+    "status": "partial",
+    "unavailable": [
+      "0x7a21c22b655b3aa5699824e1ee0bcc2efc52f5cf",
+      "0xdab1b1109f37d6506c9a5818159fe95ecee77c24",
+      "0x15aaf4f4709cc00fb3489383355a0b7d1a917707",
+      "0x9fdc05b4866fde1bf93cdb7e6d2f3d5bf11f3d86",
+      "0x6dd20c6394482c060a668e29a4a1f0bbb042672e"
+    ]
+  },
+  "files": {
+    "responses.json": "sha256:4cf4b6481d78e1caa136e0615e2b8cb0b4fa87b1adbe4f64eb20bbadda7b62d8"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7105
+  },
+  "id": "partial",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [
+    "0xd77b073501af1a79ccd1660b03fcf4ef3a1ac6d9",
+    "0x7a21c22b655b3aa5699824e1ee0bcc2efc52f5cf",
+    "0x614e7694795295a33213b69f3a745567384cf945",
+    "0xdab1b1109f37d6506c9a5818159fe95ecee77c24",
+    "0x3a5592e4c5e9d3b82b9e4998b065cc196cbe5687",
+    "0x15aaf4f4709cc00fb3489383355a0b7d1a917707",
+    "0x9ab11c9a2b36b0c5adb0b65708bb1cb930afddc2",
+    "0x9fdc05b4866fde1bf93cdb7e6d2f3d5bf11f3d86",
+    "0x6ad3ed6afdc318a98c304f9f0af11322bf2516cb",
+    "0x6dd20c6394482c060a668e29a4a1f0bbb042672e"
+  ],
+  "version": 1
+}
