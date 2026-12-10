@@ -1,5 +1,57 @@
 # Changelog
 
+## Unreleased — Real outputs through the release-contract evaluator (#83, #106)
+
+- **The evidence adapter passes the asset module's own `score` (S02-089).**
+  `test/causal-outage.mjs` used to send `score: null` to the
+  `no_fabrication` gate for the RWA asset module, whatever the module
+  produced. A withheld module that also emitted a number in `score`
+  therefore passed (75/75 under that mutation). The three asset entries
+  now pass `module.score ?? null`, and the same mutation fails the gate
+  with "asset/empty: score 640 beside insufficient".
+- `test/causal-outage.mjs` now builds a `release-evidence/1` bundle from the
+  payloads it really receives from the worker and the browser modules, and
+  judges it with `scripts/release-gates.mjs` (#314). Covered: the
+  `no_fabrication` gate over all five paths (wallet, protocol, asset, NFT,
+  export) and the `data_status`, `genuine_zero`, `freshness`, `withheld` and
+  `export_reproducible` contracts. Freshness is judged at each value's own
+  time against the `worker/lib/freshness.js` budgets. 11 new checks,
+  including a negative control: putting back a zero for an outage and a
+  carried-over row makes the same bundle block.
+- Gates other sessions own (`control_plane` #236; flag-gated provenance,
+  top-25, workflows, restore) get no evidence here and are checked not to
+  pass. `CAUSAL_EVIDENCE_OUT=<file>` writes the bundle so the release job
+  (#107, Session 03) can evaluate it; nothing is wired into CI here.
+- The first run found four #119 gaps in real outputs, fixed in their own
+  PRs: #362, #281 and #390.
+
+## Unreleased — One outage followed end to end (#124)
+
+- **Regression fixtures added to the same scenario (64 checks):**
+  - An RWA token held while its issuer has no evidence record.
+  - The evidence file absent (404). In both cases the asset score is
+    withheld (no value or grade, excluded from the composite), and the
+    holding stays listed with its contract and exact base-unit quantity,
+    unpriced.
+  - A partial scan exports its own source, ISO `as_of`, reason and reported
+    coverage.
+  - Day 4 (T2) pins the registry's 3-day protocol budget.
+- New `test/causal-outage.mjs`, 57 checks. A single wallet and a single
+  clock. DeFiLlama, Reservoir and the wallet RPC fail by timeout, by HTTP
+  error and with a malformed body; then Etherscan and the price feeds fail.
+  It checks:
+  - the protocol score cache and its last-good copy;
+  - `/api/score`, the exposure row and the risk badge;
+  - `/api/nfts`;
+  - `/api/wallet-score`, the stored row and the `score_change` alert;
+  - the RWA asset score and its report snapshot in JSON, CSV, PDF and HTML.
+
+  It also covers the stale budget, recovery, partial reads, a garbage RPC
+  answer, verified-empty (`observed_zero`) sources and conflicting sources.
+  Stale data keeps its own time and source, and never introduces holdings.
+- It found two defects, each fixed in its own PR: a partial wallet scan was
+  exported as complete or as `$0`, and a wallet score alert fired on an
+  outage. Without those fixes, 5 checks fail.
 ## Unreleased — Status-matrix: recovery chronology and the withhold edge (#124)
 
 - Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
@@ -213,6 +265,22 @@
   **Changed assertions:** the parity tests now also compare `contract` and
   `quantity_raw` across JSON, CSV, PDF and HTML (stricter). The toolkit PDF
   text pattern includes the two new columns.
+
+## Unreleased — An outage no longer fires a wallet score alert (#124)
+
+- **Bug.** During a provider outage, failed reads were scored as empty
+  ("No positions found", a neutral pillar). With the account age still
+  cached, the wallet got a number different from its real score (593
+  instead of 543 in the fixture). That row was persisted, so `score_change`
+  fired on the outage (+50) and again on recovery (−50).
+- **Fix.** `GET /api/wallet-score` now adds `status`: `observed`, or
+  `partial` together with `inputs_failed`, which lists failure classes only.
+  A `partial` score is not persisted, so history, the badge and the cron's
+  `score_change` input only compare complete observations. Existing fields
+  are unchanged. This is interim until a stored row can carry its own
+  status, which needs a migration slot via #200.
+- New `worker/lib/score-inputs.js`. Tests: `test/wallet-score-inputs.mjs`,
+  15 checks; 6 of them fail against the old handler.
 
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 
