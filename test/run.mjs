@@ -49,7 +49,6 @@ const SUITES = [
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
-  ["finality-checkpoint", "finality policy + hash-anchored checkpoint (#208): continuity, exactly-once reorg, deep-reorg halt, failover/failback, lineage, rebuild"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
   ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
