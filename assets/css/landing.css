@@ -306,6 +306,15 @@ code {
   padding: 18px 22px;
   margin: 18px 0;
 }
+.account-access [hidden] { display: none; }
+.account-access h2 { margin-top: 0; }
+.account-access button { margin: 3px 4px 3px 0; min-height: 44px; cursor: pointer; white-space: normal; }
+.account-access button:disabled { opacity: .55; cursor: default; }
+.account-access label { display: block; font-weight: 600; margin-bottom: .35rem; }
+.account-access input { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: .6rem; font: inherit; color: var(--ds-text); background: var(--ds-bg); border: 1px solid var(--ds-text-muted); border-radius: 6px; }
+.account-access :is(a, button, input):focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 3px; }
+.account-access #account-error:empty, .account-access #account-availability:empty { display: none; }
+.account-access #account-status { overflow-wrap: anywhere; }
 .account-card h3 {
   margin: 0 0 6px;
   font-size: 17px;
