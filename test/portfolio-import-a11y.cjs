@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+// Portfolio import preview (/research/portfolio/import/) in a real Chromium at
+// 1280px, 390px and 200% zoom. The proposed preview route answers with the
+// real validateImport output recorded from PR #426 for the pasted text
+// (test/fixtures/portfolio-import/recorded.json).
+//
+// Flows: nothing pasted (field marked), mixed file → preview (focus on the
+// summary, announced), confirm blocked with links to each decision, choices
+// and merge by keyboard, confirm sends file hash + choices + merge once;
+// refusals (invalid rows, unsupported chain, unknown columns, too large
+// without any upload), signed-out, service missing, no portfolio chosen.
+// No horizontal overflow; no browser storage.
+//
+// Not part of `npm test`. Locally: bundle exec jekyll build && node test/portfolio-import-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+H.requireBuilt("research/portfolio/import/index.html");
+const T = H.counter();
+const ok = T.check;
+const F = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/portfolio-import/recorded.json"), "utf8"));
+const C = F.cases;
+const ID = "prt_fixture1";
+const VIEWPORTS = [
+  { name: "1280px", width: 1280, height: 900 },
+  { name: "390px", width: 390, height: 844 },
+  { name: "200% zoom", width: 640, height: 450 },
+];
+
+function stub(o) {
+  o = o || {};
+  const st = { calls: [] };
+  st.api = async (u, route) => {
+    const req = route.request(), body = req.postData() ? JSON.parse(req.postData()) : null;
+    st.calls.push({ path: u.pathname, body });
+    const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
+    if (o.status) return json(o.status, o.body || {});
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports/preview`) {
+      const c = Object.values(C).find((x) => x.input === body.text);
+      if (!c) return json(400, { ok: false, error: "invalid_format", reason: "unknown" });
+      return json(c.result.ok ? 200 : c.result.http, c.result);
+    }
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports/confirm`) return json(201, { import_id: "imp_1", positions: [1, 2, 3] });
+    return json(404, { error: "stubbed" });
+  };
+  return st;
+}
+const heard = (page, re) => page.waitForFunction((src) => new RegExp(src).test((document.querySelector("#portfolio-import [data-defi-live]") || {}).textContent || ""), re.source, { timeout: 3000 }).then(() => true, () => false);
+async function open(browser, base, vp, st, id = ID) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st ? st.api : undefined });
+  await page.goto(`${base}/research/portfolio/import/${id ? "?id=" + id : ""}`);
+  await page.waitForLoadState("load");
+  return { ctx, page, errors };
+}
+async function check(page, text) {
+  await page.fill("#pi-paste", text);
+  await page.focus('#pi-form button[type="submit"]');
+  await page.keyboard.press("Enter");
+}
+
+async function run(browser, base, vp) {
+  let { ctx, page } = await open(browser, base, vp, stub(), "");
+  ok(`${vp.name} no portfolio: empty state, no form`, !!(await page.$('#pi-out [data-state="empty"]')) && (await page.$eval("#pi-form", (f) => f.hidden)));
+  await ctx.close();
+
+  const st = stub();
+  const r = await open(browser, base, vp, st);
+  page = r.page; ctx = r.ctx;
+  ok(`${vp.name} back link carries the portfolio`, (await page.getAttribute("#pi-back", "href")) === `/research/portfolio/?id=${ID}`);
+  await page.focus('#pi-form button[type="submit"]');
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} nothing pasted: field marked and focused, nothing sent`, (await page.evaluate(() => document.activeElement.id)) === "pi-paste" && (await page.getAttribute("#pi-paste", "aria-invalid")) === "true" && !st.calls.length);
+
+  await check(page, C.mixed.input);
+  await page.waitForSelector('[data-section="summary"]');
+  ok(`${vp.name} preview: focus on the summary, announced with decisions needed`, (await page.evaluate(() => document.activeElement.id)) === "pi-sum-h" && (await heard(page, /Preview ready\. 4 position\(s\); 2 decision\(s\) needed\./)));
+  ok(`${vp.name} preview: sent once with format and the exact text`, st.calls.length === 1 && st.calls[0].body.format === "csv" && st.calls[0].body.text === C.mixed.input);
+  ok(`${vp.name} preview: unknown kept, duplicates flagged, quantities exact`, !!(await page.$('tr[data-row="4"][data-unknown]')) && (await page.$$("tr[data-duplicate]")).length === 2 && (await page.textContent('tr[data-row="2"] [data-quantity]')) === "0.25");
+  ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+
+  // Confirm while blocked: list of decisions, focus on it, nothing sent.
+  await page.focus("[data-confirm]");
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} blocked confirm: decisions listed with links, focused, nothing sent`, (await page.evaluate(() => document.activeElement.id)) === "pi-blockers" &&
+    (await page.$$eval("#pi-blockers a", (l) => l.map((a) => a.getAttribute("href")))).join() === "#pi-choice-3,#pi-merge-ast_stab1" && st.calls.length === 1);
+
+  // Decide by keyboard: choose the bridged asset, then tick merge.
+  await page.focus('input[name="choice-3"][value="ast_stab1"]');
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => document.activeElement && document.activeElement.name === "choice-3");
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => document.activeElement && document.activeElement.value === "ast_stabb1" && document.activeElement.checked);
+  ok(`${vp.name} choice: keyboard selection kept across redraw with focus`, await page.isChecked('input[name="choice-3"][value="ast_stabb1"]'));
+  await page.focus('input[name="merge"]');
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => document.activeElement && document.activeElement.name === "merge" && document.activeElement.checked);
+  ok(`${vp.name} merge: exact merged lot shown`, (await page.getAttribute("[data-merged]", "data-merged")) === "1000.25");
+  ok(`${vp.name} nothing left to decide`, !(await page.$("#pi-blockers")) && !(await page.$('[data-confirm][aria-disabled="true"]')));
+  await page.click("[data-confirm]");
+  await page.waitForSelector('[data-banner="imported"]');
+  const conf = st.calls.find((c) => c.path.endsWith("/confirm"));
+  ok(`${vp.name} confirm: file hash, choice and merge sent once`, st.calls.filter((c) => c.path.endsWith("/confirm")).length === 1 && conf.body.file_sha256 === C.mixed.result.provenance.file_sha256 &&
+    JSON.stringify(conf.body.choices) === '[{"row":3,"asset_id":"ast_stabb1"}]' && JSON.stringify(conf.body.merge) === '["ast_stab1"]', conf && conf.body);
+  ok(`${vp.name} imported: focus on the result, link to exposure`, (await page.evaluate(() => document.activeElement.id)) === "pi-done" && !!(await page.$(`#pi-done a[href="/research/portfolio/?id=${ID}"]`)));
+  ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
+  await ctx.close();
+
+  // Refusals.
+  for (const [k, re] of [["invalid_row", /4 rows need fixing/], ["unsupported_chain", /not supported yet/], ["invalid_format", /Unknown column: ticker/]]) {
+    const s2 = stub();
+    ({ ctx, page } = await open(browser, base, vp, s2));
+    await check(page, C[k].input);
+    await page.waitForSelector(`[data-refusal="${k}"]`);
+    ok(`${vp.name} ${k}: nothing imported, problem named, focus on it`, /Nothing was imported/.test(await page.textContent("#pi-out")) && re.test(await page.textContent("#pi-out")) &&
+      (await page.evaluate(() => document.activeElement.hasAttribute("data-refusal"))) && !s2.calls.some((c) => c.path.endsWith("/confirm")));
+    await ctx.close();
+  }
+  const s3 = stub();
+  ({ ctx, page } = await open(browser, base, vp, s3));
+  await page.evaluate(() => { document.getElementById("pi-paste").value = "quantity\n" + "1\n".repeat(270000); });
+  await page.click('#pi-form button[type="submit"]');
+  await page.waitForSelector('[data-refusal="file_too_large"]');
+  ok(`${vp.name} too large: refused before any upload`, !s3.calls.length && /512 KB/.test(await page.textContent("#pi-out")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
+  await check(page, C.clean.input);
+  await page.waitForSelector('[data-access-reason="sign_in_required"]');
+  ok(`${vp.name} signed-out: sign-in refusal`, true);
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, null));
+  await check(page, C.clean.input);
+  await page.waitForSelector('#pi-out [data-state="unavailable"]');
+  ok(`${vp.name} service missing: unavailable, nothing imported`, /Nothing was imported/.test(await page.textContent("#pi-out")));
+  await ctx.close();
+}
+
+(async () => {
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try { for (const vp of VIEWPORTS) await run(browser, base, vp); }
+  finally { await browser.close(); server.close(); }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  if (T.failed) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });

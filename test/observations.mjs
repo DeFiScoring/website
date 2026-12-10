@@ -1,0 +1,208 @@
+// Price, supply, FX and capitalization observations (#160). Synthetic values only.
+import { readFileSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import {
+  OBSERVATION_STATUSES, STATUS_EXTENSIONS, appendPrice, appendSupply, appendFx, appendTvl,
+  computeCap, computeFdv, latestPrice, latestSupply, capInputs, NAMED_QUERIES,
+} from "../worker/lib/observations.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+async function typeErr(p) { try { await p; return false; } catch (e) { return e instanceof TypeError; } }
+function sqlRejects(db, sql, ...args) { try { db.db.prepare(sql).run(...args); return false; } catch { return true; } }
+
+const db = new D1(path.join(root, "migrations"));
+const TABLES = ["price_observations", "supply_observations", "fx_observations", "tvl_observations", "cap_observations", "fdv_observations"];
+const T = Date.UTC(2026, 11, 1, 12);
+const H = 3600000;
+const A = { subject_type: "asset", subject_id: "ast_" + "1".repeat(26) };
+const B = { subject_type: "asset", subject_id: "ast_" + "2".repeat(26) };
+const P = { subject_type: "protocol", subject_id: "prt_" + "3".repeat(26) };
+const ev = { evidence_locator: "r2://fixtures/obs/1.json", evidence_hash: "a".repeat(64) };
+const px = (o) => appendPrice(db, { subject: A, quote_currency: "USD", source_kind: "aggregator", source_id: "src:agg-a", observed_at: T - H, ingested_at: T - H + 5000, status: "observed", ...ev, ...o });
+const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", decimals: 18, units: "token", attribution: "issuer_reported", methodology_ref: "https://issuer.example/supply", source_id: "src:issuer", observed_at: T - H, ingested_at: T - H + 5000, status: "observed", ...ev, ...o });
+
+// ---- 1. schema shape -------------------------------------------------------------------
+{
+  const cols = (t) => db.db.prepare(`PRAGMA table_info(${t})`).all();
+  const real = TABLES.flatMap((t) => cols(t).filter((c) => /REAL|FLOAT|DOUBLE|NUMERIC/i.test(c.type)).map((c) => t + "." + c.name));
+  check("no REAL/float column for money or quantities", real.length === 0, real);
+  check("every table carries subject_type/subject_id (#156)", TABLES.every((t) => ["subject_type", "subject_id"].every((n) => cols(t).some((c) => c.name === n))));
+  const named = { observed_at: "price_observations", ingested_at: "supply_observations", effective_at: "cap_observations", units: "supply_observations",
+    fx_date: "fx_observations", definition: "supply_observations", price_staleness_ms: "cap_observations", supply_staleness_ms: "cap_observations",
+    fx_staleness_ms: "cap_observations", exclusion_reason: "cap_observations" };
+  const missing = Object.entries(named).filter(([c, t]) => !cols(t).some((x) => x.name === c));
+  check("named columns: observation/ingestion time, effective date, units, FX date, definition, staleness, exclusion reason", missing.length === 0, missing);
+  const capCols = cols("cap_observations").map((c) => c.name);
+  check("cap_observations has no FDV or TVL column", !capCols.some((c) => /fdv|tvl|diluted/i.test(c)), capCols);
+  check("FDV and TVL have their own tables", cols("fdv_observations").length > 0 && cols("tvl_observations").some((c) => c.name === "tvl_usd"));
+}
+
+// ---- 2. vocabulary (#119) ---------------------------------------------------------------
+{
+  const shared = path.join(root, "worker/lib/data-status.js");
+  if (existsSync(shared)) {
+    const { STATUSES } = await import(shared);
+    const persisted = STATUSES.filter((s) => s !== "unpriced" && s !== "demo");
+    check("statuses equal #119's shared vocabulary (minus unpriced/demo)", JSON.stringify([...persisted].sort()) === JSON.stringify([...OBSERVATION_STATUSES].sort()), { persisted, OBSERVATION_STATUSES });
+  } else {
+    // #265 not merged yet: pin the spellings it freezes (STATUS_VERSION "1").
+    const pinned = ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "conflicting"];
+    check("statuses equal the spellings #265 freezes (pinned until it merges)", JSON.stringify(OBSERVATION_STATUSES) === JSON.stringify(pinned));
+  }
+  check("documented extensions are exactly superseded/computed/withheld/restated", STATUS_EXTENSIONS.join() === "superseded,computed,withheld,restated");
+  check("helper: a status outside the vocabulary is a TypeError", await typeErr(px({ price: "1", status: "ok" })));
+  check("schema: a status outside the vocabulary is rejected",
+    sqlRejects(db, "INSERT INTO price_observations (obs_id, subject_type, subject_id, observed_at, ingested_at, clock_skew, source_id, evidence_locator, status, quote_currency, price, source_kind) VALUES ('x', 'asset', 'a', 1, 2, 0, 's', 'e', 'fresh', 'USD', '1', 'venue')"));
+}
+
+// ---- 3. zero vs unavailable; absence ------------------------------------------------------
+{
+  const z = await px({ subject: B, price: "0", status: "observed_zero", observed_at: T - 2 * H, ingested_at: T - 2 * H });
+  const u = await px({ subject: B, price: null, status: "unavailable", reason: "http_503", observed_at: T - H, ingested_at: T - H });
+  const zr = await db.prepare("SELECT status, price FROM price_observations WHERE obs_id = ?").bind(z.obs_id).first();
+  const ur = await db.prepare("SELECT status, price, reason FROM price_observations WHERE obs_id = ?").bind(u.obs_id).first();
+  check("observed_zero stores price '0'; unavailable stores no price and a reason", zr.price === "0" && zr.status === "observed_zero" && ur.price === null && ur.reason === "http_503");
+  const latest = await latestPrice(db, B, { asOf: T });
+  check("reader: the latest row is unavailable, not a zero", latest.status === "unavailable" && latest.price === null);
+  check("reader: no rows → status 'none', never zero", (await latestPrice(db, { subject_type: "asset", subject_id: "ast_" + "9".repeat(26) }, { asOf: T })).status === "none");
+  check("helper: a zero price without observed_zero is refused", await typeErr(px({ price: "0.000" })));
+  check("helper: unavailable with a value is refused", await typeErr(px({ price: "1", status: "unavailable", reason: "x" })));
+  check("schema: observed_zero with a non-zero value is rejected",
+    sqlRejects(db, "INSERT INTO price_observations (obs_id, subject_type, subject_id, observed_at, ingested_at, clock_skew, source_id, evidence_locator, status, quote_currency, price, source_kind) VALUES ('y', 'asset', 'a', 1, 2, 0, 's', 'e', 'observed_zero', 'USD', '1', 'venue')"));
+}
+
+// ---- 4. exactness ---------------------------------------------------------------------------
+{
+  const big = "123456789012345678901234567890"; // 30 integer digits
+  const s = await sup({ amount_base: big });
+  const back = await db.prepare("SELECT amount_base FROM supply_observations WHERE obs_id = ?").bind(s.obs_id).first();
+  check("a 30-digit supply round-trips unchanged through D1", back.amount_base === big && typeof back.amount_base === "string");
+  const read = await latestSupply(db, A, "circulating", { asOf: T });
+  check("…and through the read helper", read.amount_base === big);
+  check("helper: a JavaScript number supply is a TypeError", await typeErr(sup({ amount_base: 1e21 })));
+  check("helper: a JavaScript number price is a TypeError", await typeErr(px({ price: 1.5 })));
+  check("helper: a fractional base-unit amount is refused", await typeErr(sup({ amount_base: "1.5" })));
+  check("helper: decimal strings are stored canonically", (await (async () => { const r = await px({ subject: { subject_type: "asset", subject_id: "ast_" + "4".repeat(26) }, price: "2.5000" }); return (await db.prepare("SELECT price FROM price_observations WHERE obs_id = ?").bind(r.obs_id).first()).price; })()) === "2.5");
+
+  // Two caps that differ only beyond 15 significant digits.
+  const s1 = await sup({ subject: B, amount_base: "1000000000000000000000000", decimals: 18 }); // 1e6 whole
+  const p1 = await px({ subject: B, price: "1.000000000000000001", observed_at: T - H / 2, ingested_at: T - H / 2 });
+  const c1 = await computeCap(db, { subject: B, effective_at: T, price_obs_id: p1.obs_id, supply_obs_id: s1.obs_id, recorded_at: T });
+  const p2 = await px({ subject: B, price: "1.000000000000000002", observed_at: T - H / 2 + 1, ingested_at: T - H / 2 + 1 });
+  const c2 = await computeCap(db, { subject: B, effective_at: T, price_obs_id: p2.obs_id, supply_obs_id: s1.obs_id, recorded_at: T });
+  const rows = (await db.prepare("SELECT cap_id, exact FROM cap_observations WHERE cap_id IN (?, ?) ORDER BY sort_key DESC").bind(c1.cap_id, c2.cap_id).all()).results;
+  check("caps equal to 15 significant digits sort correctly by sort_key in SQL", rows[0].cap_id === c2.cap_id && rows[1].cap_id === c1.cap_id, rows);
+  check("…where JavaScript numbers would tie", Number(rows[0].exact) === Number(rows[1].exact));
+}
+
+// ---- 5. append-only ---------------------------------------------------------------------------
+{
+  const p = await px({ price: "3" });
+  const s = await sup({ amount_base: "5000000000000000000" });
+  const f = await appendFx(db, { base: "EUR", quote: "USD", rate: "1.08", fx_date: "2026-12-01", source_id: "src:ecb", observed_at: T - H, ingested_at: T - H, status: "observed", ...ev });
+  const t = await appendTvl(db, { subject: P, tvl_usd: "1000000.5", source_id: "src:llama", observed_at: T - H, ingested_at: T - H, status: "observed", ...ev });
+  const c = await computeCap(db, { subject: A, effective_at: T, price_obs_id: p.obs_id, supply_obs_id: s.obs_id, recorded_at: T });
+  const ids = { price_observations: ["obs_id", p.obs_id], supply_observations: ["obs_id", s.obs_id], fx_observations: ["obs_id", f.obs_id], tvl_observations: ["obs_id", t.obs_id], cap_observations: ["cap_id", c.cap_id] };
+  for (const [tbl, [col, id]] of Object.entries(ids)) {
+    check(`trigger: UPDATE on ${tbl} is rejected`, sqlRejects(db, `UPDATE ${tbl} SET status = status WHERE ${col} = ?`, id));
+    check(`trigger: DELETE on ${tbl} is rejected`, sqlRejects(db, `DELETE FROM ${tbl} WHERE ${col} = ?`, id));
+  }
+}
+
+// ---- 6. FDV and TVL never enter the circulating-cap path ----------------------------------------
+{
+  const p = await px({ price: "2" });
+  const total = await sup({ definition: "total", amount_base: "9000000000000000000" });
+  const max = await sup({ definition: "max", amount_base: "10000000000000000000" });
+  check("helper: a cap from a total-supply observation is a TypeError", await typeErr(computeCap(db, { subject: A, effective_at: T, price_obs_id: p.obs_id, supply_obs_id: total.obs_id })));
+  check("helper: a TVL value cannot be passed to computeCap", await typeErr(computeCap(db, { subject: A, effective_at: T, tvl_usd: "5" })));
+  check("helper: an FDV value cannot be passed to computeCap", await typeErr(computeCap(db, { subject: A, effective_at: T, value: "5", measure: "fully_diluted_valuation" })));
+  check("schema: a cap row referencing a non-circulating supply is rejected by trigger",
+    sqlRejects(db, "INSERT INTO cap_observations (cap_id, subject_type, subject_id, effective_at, measure, value, exact, sort_key, price_obs_id, supply_obs_id, price_staleness_ms, supply_staleness_ms, arithmetic_version, status, recorded_at) VALUES ('cx', 'asset', 'a', 1, 'circulating_market_cap', '1', '1', 'k', ?, ?, 0, 0, '1.0.0', 'computed', 1)", p.obs_id, total.obs_id));
+  check("schema: the cap measure cannot be FDV", sqlRejects(db, "INSERT INTO cap_observations (cap_id, subject_type, subject_id, effective_at, measure, arithmetic_version, status, exclusion_reason, recorded_at) VALUES ('cy', 'asset', 'a', 1, 'fully_diluted_valuation', '1.0.0', 'withheld', 'no-price', 1)"));
+  const fdv = await computeFdv(db, { subject: A, effective_at: T, price_obs_id: p.obs_id, supply_obs_id: max.obs_id, recorded_at: T });
+  check("FDV is computed into its own table from a max supply", fdv.status === "computed" && fdv.value === "20.000000", fdv);
+  const circ = await sup({ amount_base: "1" });
+  check("helper: FDV from a circulating supply is a TypeError", await typeErr(computeFdv(db, { subject: A, effective_at: T, price_obs_id: p.obs_id, supply_obs_id: circ.obs_id })));
+  check("helper: TVL must belong to a protocol subject", await typeErr(appendTvl(db, { subject: A, tvl_usd: "1", source_id: "s", observed_at: T, ingested_at: T, status: "observed", ...ev })));
+}
+
+// ---- 7. clock skew --------------------------------------------------------------------------------
+{
+  const r = await px({ price: "4", observed_at: T + 10000, ingested_at: T });
+  const row = await db.prepare("SELECT observed_at, ingested_at, clock_skew FROM price_observations WHERE obs_id = ?").bind(r.obs_id).first();
+  check("observation later than ingestion: stored as given and flagged, not swapped", r.clock_skew && row.observed_at === T + 10000 && row.ingested_at === T && row.clock_skew === 1, row);
+  check("schema: the skew flag cannot disagree with the times",
+    sqlRejects(db, "INSERT INTO price_observations (obs_id, subject_type, subject_id, observed_at, ingested_at, clock_skew, source_id, evidence_locator, status, quote_currency, price, source_kind) VALUES ('z', 'asset', 'a', 5, 2, 0, 's', 'e', 'observed', 'USD', '1', 'venue')"));
+}
+
+// ---- 8. cap computation outcomes ---------------------------------------------------------------------
+{
+  const C = { subject_type: "asset", subject_id: "ast_" + "5".repeat(26) };
+  const s = await sup({ subject: C, amount_base: "100", decimals: 0, observed_at: T - H, ingested_at: T - H });
+  const eur = await px({ subject: C, price: "2", quote_currency: "EUR", observed_at: T - H, ingested_at: T - H });
+  const noFx = await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id });
+  check("EUR price without FX → withheld no-fx (no 1:1 fallback)", noFx.status === "withheld" && noFx.exclusion_reason === "no-fx");
+  const f = await appendFx(db, { base: "EUR", quote: "USD", rate: "1.1", fx_date: "2026-12-01", source_id: "src:ecb", observed_at: T - H, ingested_at: T - H, status: "observed", ...ev });
+  const ok = await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id, fx_obs_id: f.obs_id, max_age_ms: 2 * H });
+  check("EUR price with fiat FX → computed 220", ok.status === "computed" && ok.value === "220.000000", ok);
+  const stamped = await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id, fx_obs_id: f.obs_id, source_policy_version: "1.0.0-fixture" });
+  check("the #161 source-policy version is stamped on the cap row", (await db.prepare("SELECT source_policy_version FROM cap_observations WHERE cap_id = ?").bind(stamped.cap_id).first()).source_policy_version === "1.0.0-fixture");
+  const stale = await computeCap(db, { subject: C, effective_at: T + 5 * H, price_obs_id: eur.obs_id, supply_obs_id: s.obs_id, fx_obs_id: f.obs_id, max_age_ms: 2 * H });
+  check("an input older than max age → withheld stale-input, staleness recorded", stale.status === "withheld" && stale.exclusion_reason === "stale-input");
+  const row = await db.prepare("SELECT price_staleness_ms FROM cap_observations WHERE cap_id = ?").bind(stale.cap_id).first();
+  check("…staleness of each input at effective time is stored", row.price_staleness_ms === 6 * H, row);
+  const un = await px({ subject: C, price: null, status: "unavailable", reason: "timeout" });
+  check("unavailable price → withheld price-unusable", (await computeCap(db, { subject: C, effective_at: T, price_obs_id: un.obs_id, supply_obs_id: s.obs_id })).exclusion_reason === "price-unusable");
+  check("no supply → withheld no-supply", (await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id })).exclusion_reason === "no-supply");
+  const ins = await capInputs(db, ok.cap_id);
+  check("capInputs returns the price, supply and FX it was computed from", ins.price.obs_id === eur.obs_id && ins.supply.obs_id === s.obs_id && ins.fx.obs_id === f.obs_id && ins.state === "computed");
+
+  // Restatement: corrected supply, new cap superseding the old.
+  const s2 = await sup({ subject: C, amount_base: "110", decimals: 0, observed_at: T - H, ingested_at: T + H, supersedes: s.obs_id, status: "observed" });
+  check("reader: before the restatement is ingested, the original supply is latest", (await latestSupply(db, C, "circulating", { asOf: T })).obs_id === s.obs_id);
+  check("reader: after it, the restatement is latest", (await latestSupply(db, C, "circulating", { asOf: T + 2 * H })).obs_id === s2.obs_id);
+  const ok2 = await computeCap(db, { subject: C, effective_at: T, price_obs_id: eur.obs_id, supply_obs_id: s2.obs_id, fx_obs_id: f.obs_id, supersedes: ok.cap_id, recorded_at: T + 2 * H });
+  const after = await capInputs(db, ok.cap_id);
+  check("restated cap: the original reads as restated, linked to its replacement", after.state === "restated" && after.restated_by === ok2.cap_id && after.cap.value === "220.000000");
+}
+
+// ---- 9. indexed access -------------------------------------------------------------------------------
+{
+  const plan = (sql, n) => db.db.prepare("EXPLAIN QUERY PLAN " + sql).all(...Array(n).fill("x")).map((r) => r.detail);
+  const pp = plan(NAMED_QUERIES.latestPriceBySource, 6);
+  check("EXPLAIN: latest price per subject/source as of T uses idx_price_obs_latest, no table scan",
+    pp.some((d) => d.includes("idx_price_obs_latest")) && !pp.some((d) => /^SCAN (o|price_observations)\b/.test(d)), pp);
+  const sp = plan(NAMED_QUERIES.latestSupplyBySource, 7);
+  check("EXPLAIN: latest supply per subject/definition/source uses idx_supply_obs_latest",
+    sp.some((d) => d.includes("idx_supply_obs_latest")) && !sp.some((d) => /^SCAN (o|supply_observations)\b/.test(d)), sp);
+  const cp = plan(NAMED_QUERIES.capInputs, 1);
+  check("EXPLAIN: all inputs of cap X are primary-key lookups", cp.length === 4 && cp.every((d) => d.startsWith("SEARCH")), cp);
+}
+
+// ---- 10. contract document ------------------------------------------------------------------------------
+{
+  const doc = readFileSync(path.join(root, "docs/data-contracts/capitalization.md"), "utf8");
+  const missing = [];
+  for (const t of TABLES) {
+    if (!doc.includes("`" + t + "`")) missing.push(t);
+    for (const c of db.db.prepare(`PRAGMA table_info(${t})`).all()) if (!doc.includes("`" + c.name + "`")) missing.push(t + "." + c.name);
+  }
+  const idx = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%obs%'").all().map((r) => r.name);
+  for (const i of idx) if (!doc.includes("`" + i + "`")) missing.push(i);
+  check("contract names every table, column and index", missing.length === 0, missing);
+  check("contract: 'what exists today' lists KV spot prices, provider TVL and the mcap pass-through", /What exists today/.test(doc) && doc.includes("llama.mcap") && doc.includes("prices.js") && doc.includes("protocols.js"));
+  check("contract: retention class per table", TABLES.every((t) => new RegExp("\\| `" + t + "` \\| (hot|archive)", "i").test(doc)));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

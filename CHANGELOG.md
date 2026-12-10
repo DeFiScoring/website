@@ -4,6 +4,27 @@
 
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
 - Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
+
+## Unreleased — Read-only feed monitor logic (#201)
+
+- New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
+  reachability, latency, attempts, schema conformance, value and the data's
+  own timestamp, and store the #194 `safeLocator` identity, never a URL.
+  Data staleness is judged only by the injected #146 `freshness()`.
+- `aggregate()` keeps four questions apart. Source state is ok, degraded,
+  rate-limited, failing, misconfigured, schema-drift, diverging,
+  not-configured or unknown. `data_status` is observed, observed_zero, stale
+  or none. `licence` is reported, and an unknown licence is never an outage.
+  A retry that recovers is not a failure.
+- An upstream error envelope (HTTP 200 with `status: "0"`) is classified as
+  `rate_limited` or `upstream_error`, never as schema drift. A verified
+  empty answer and stale data from a healthy source open no incident.
+- `incidentUpdates()` notifies once per incident, and
+  `probeRequestsPerDay()` checks worst-case probe volume (counting retries)
+  against each budget. The suite runs on #332 replay datasets only.
+- Persistence, admin health, cron and notification wiring are separate.
+  Contract in `docs/data-contracts/source-monitor.md`.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
@@ -22,6 +43,21 @@
 - A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
   `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
   page identity plus digest. Found by session 07 with #351's scheduler.
+
+## Unreleased — Token prices come from the token's own contract (#155)
+
+- Some long-tail tokens now show as **unpriced** instead of an approximate
+  price. When a token's contract was missing from the price providers'
+  per-chain indexes, the portfolio used to look the token up by its ticker and
+  take the first match, so an unrelated or worthless token calling itself, say,
+  `ABC` (or one whose symbol was unknown) was valued at another asset's price
+  and inflated the portfolio total. That ticker lookup is removed. Every price
+  now comes from a source keyed by the token's contract (CoinGecko by contract,
+  then DefiLlama by chain and contract).
+- `GET /api/portfolio` marks each holding `priceStatus: "priced" | "unpriced"`
+  with an `unpricedReason`, adds `unpricedCount` per chain and for the whole
+  response, and a `pricingStatus` of `complete` or `partial`. Unpriced holdings
+  add nothing to `portfolioFiat`. Legacy `positions[]` rows gain `price_status`.
 
 ## Unreleased — Wallet backend fixes
 

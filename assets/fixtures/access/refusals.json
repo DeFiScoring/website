@@ -1,0 +1,100 @@
+{
+ "note": "One synthetic refusal envelope per typed reason (#223). upgrade_required is the legacy 402 body from worker/lib/tiers.js requireTier(); clients read it as tier_required.",
+ "envelopes": [
+  {
+   "reason": "sign_in_required",
+   "http": 401,
+   "body": {
+    "success": false,
+    "error": "sign_in_required",
+    "feature": "feature.asset-watchlist",
+    "sign_in_url": "/account/"
+   }
+  },
+  {
+   "reason": "tier_required",
+   "http": 402,
+   "body": {
+    "success": false,
+    "error": "tier_required",
+    "feature": "feature.threshold-alerts",
+    "current_tier": "free",
+    "required_tier": "pro",
+    "quota_key": "alerts.rules",
+    "limit": 0,
+    "pricing_url": "/pricing/"
+   }
+  },
+  {
+   "reason": "tier_required",
+   "alias_of_legacy": true,
+   "http": 402,
+   "body": {
+    "success": false,
+    "error": "upgrade_required",
+    "current_tier": "free",
+    "required_tier": "pro",
+    "upgrade_url": "/pricing/"
+   }
+  },
+  {
+   "reason": "quota_exhausted",
+   "http": 429,
+   "body": {
+    "success": false,
+    "error": "quota_exhausted",
+    "feature": "feature.asset-watchlist",
+    "quota_key": "watchlist.size",
+    "used": 5,
+    "limit": 5,
+    "reset_at": null
+   }
+  },
+  {
+   "reason": "quota_exhausted",
+   "http": 429,
+   "body": {
+    "success": false,
+    "error": "quota_exhausted",
+    "feature": "feature.stress-lab",
+    "quota_key": "simulator.runs.day",
+    "used": 10,
+    "limit": 10,
+    "reset_at": "2026-12-11T09:30:00Z"
+   }
+  },
+  {
+   "reason": "rate_limited",
+   "http": 429,
+   "headers": {
+    "retry-after": "30"
+   },
+   "body": {
+    "success": false,
+    "error": "rate_limited",
+    "retry_after_seconds": 30
+   }
+  },
+  {
+   "reason": "subscription_lapsed",
+   "http": 402,
+   "body": {
+    "success": false,
+    "error": "subscription_lapsed",
+    "feature": "feature.threshold-alerts",
+    "subscription_status": "past_due",
+    "data_retained": true,
+    "pricing_url": "/pricing/"
+   }
+  },
+  {
+   "reason": "billing_unavailable",
+   "http": 503,
+   "body": {
+    "success": false,
+    "error": "billing_unavailable",
+    "feature": "feature.threshold-alerts"
+   }
+  }
+ ]
+}

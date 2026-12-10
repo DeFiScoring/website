@@ -1,0 +1,200 @@
+#!/usr/bin/env node
+// Production release attestation, independent of any deploy run (#133).
+//
+//   node scripts/attest.mjs --base https://defiscoring.com --repo owner/name --main <sha> [--json out.json]
+//
+// Reads GET /health (Worker `release`) and GET /release.json (static stamp),
+// asks GitHub how each commit relates to main, and reports one state:
+//
+//   match                 Worker and static build both report main's head
+//   behind                both report the same older commit that IS on main
+//   ahead/unknown-commit  a reported commit is not in main's history (a
+//                         branch build, or a publish from outside Actions)
+//   unknown-release       `release` is null, /release.json is the HTML
+//                         fallback or not JSON: an unidentifiable publisher
+//   mixed                 Worker and static build report different commits
+//   unreachable           no answer (network); never reported as a mismatch
+//
+// Read-only: two public GETs and the GitHub compare API. No deploy credential.
+// `attest` is pure (fetch and the commit relation are injected) so
+// test/attest.mjs drives every state with fixtures.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const STATES = ["match", "behind", "ahead/unknown-commit", "unknown-release", "mixed", "unreachable"];
+const SHA_RE = /^[0-9a-f]{7,40}$/i;
+
+async function get(fetchImpl, url, { timeoutMs, retries, retryDelayMs }) {
+  let last;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const res = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      if (res.status >= 500 && i < retries) { last = new Error(`HTTP ${res.status}`); }
+      else return { status: res.status, type: (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase(), body: await res.text() };
+    } catch (e) { last = e; }
+    if (i < retries) await new Promise((r) => setTimeout(r, retryDelayMs * (i + 1)));
+  }
+  return { error: `no answer after ${retries + 1} attempt(s): ${last && last.message}` };
+}
+
+// What one endpoint says: { sha } | { unknown: reason } | { unreachable: reason }
+export function readWorker(r) {
+  if (r.error) return { unreachable: r.error };
+  if (r.status >= 500) return { unreachable: `HTTP ${r.status}` };
+  if (r.status !== 200 || r.type !== "application/json") return { unknown: `/health answered ${r.status} ${r.type || "no type"}` };
+  let j; try { j = JSON.parse(r.body); } catch { return { unknown: "/health body is not JSON" }; }
+  if (!j.release) return { unknown: "/health reports release null (deployed without RELEASE_SHA)" };
+  if (!SHA_RE.test(j.release)) return { unknown: `/health release ${JSON.stringify(j.release)} is not a commit id` };
+  return { sha: j.release.toLowerCase() };
+}
+export function readSite(r) {
+  if (r.error) return { unreachable: r.error };
+  if (r.status >= 500) return { unreachable: `HTTP ${r.status}` };
+  if (r.status === 200 && r.type === "text/html") return { unknown: "/release.json is the HTML fallback (a build without the release stamp)" };
+  if (r.status !== 200 || r.type !== "application/json") return { unknown: `/release.json answered ${r.status} ${r.type || "no type"}` };
+  let j; try { j = JSON.parse(r.body); } catch { return { unknown: "/release.json body is not JSON" }; }
+  if (!j.sha || !SHA_RE.test(j.sha)) return { unknown: `/release.json sha ${JSON.stringify(j.sha ?? null)} is not a commit id` };
+  return { sha: j.sha.toLowerCase() };
+}
+
+// relation(sha) → "identical" (is main's head) | "behind" (an ancestor of main)
+//               | "not-on-main" (diverged, ahead, or unknown to the repository)
+//               | "error" (could not ask)
+export async function attest({ base, mainSha, fetchImpl = fetch, relation, timeoutMs = 10000, retries = 2, retryDelayMs = 2000,
+                               at = new Date().toISOString() }) {
+  const b = base.replace(/\/+$/, "");
+  const opts = { timeoutMs, retries, retryDelayMs };
+  const worker = readWorker(await get(fetchImpl, `${b}/health`, opts));
+  const site = readSite(await get(fetchImpl, `${b}/release.json`, opts));
+  const out = { schema: 1, base: b, main: mainSha, checked_at: at, worker, site, relation: {}, state: null, reason: null };
+
+  if (worker.unreachable || site.unreachable) {
+    out.state = "unreachable";
+    out.reason = [worker.unreachable && `worker: ${worker.unreachable}`, site.unreachable && `site: ${site.unreachable}`].filter(Boolean).join("; ");
+    return out;
+  }
+  if (worker.unknown || site.unknown) {
+    out.state = "unknown-release";
+    out.reason = [worker.unknown, site.unknown].filter(Boolean).join("; ");
+    return out;
+  }
+  const same = worker.sha.startsWith(site.sha) || site.sha.startsWith(worker.sha);
+  // relation() may answer a bare state, or { relation, missing } where
+  // missing describes what main has that this commit lacks (the "missing
+  // diff": commit count, newest subjects, migrations not yet shipped).
+  for (const sha of new Set([worker.sha, site.sha])) {
+    const r = await relation(sha);
+    out.relation[sha] = typeof r === "string" ? r : r?.relation ?? "error";
+    if (r && typeof r === "object" && r.missing) (out.missing ??= {})[sha] = r.missing;
+  }
+  const rel = Object.values(out.relation);
+  if (rel.includes("error")) {
+    // Could not ask GitHub: identity is known, its place in history is not.
+    out.state = "unreachable";
+    out.reason = "GitHub compare API did not answer; production identity read but not placed in main's history";
+    return out;
+  }
+  if (rel.includes("not-on-main")) {
+    out.state = "ahead/unknown-commit";
+    out.reason = Object.entries(out.relation).filter(([, r]) => r === "not-on-main").map(([s]) => `${s.slice(0, 12)} is not in main's history`).join("; ");
+    return out;
+  }
+  if (!same) {
+    out.state = "mixed";
+    out.reason = `Worker reports ${worker.sha.slice(0, 12)}, static build reports ${site.sha.slice(0, 12)}`;
+    return out;
+  }
+  if (rel.every((r) => r === "identical")) { out.state = "match"; out.reason = `both report main's head ${mainSha.slice(0, 12)}`; return out; }
+  out.state = "behind";
+  out.reason = `both report ${worker.sha.slice(0, 12)}, an ancestor of main's head ${mainSha.slice(0, 12)}`;
+  const m = out.missing?.[worker.sha];
+  if (m) out.reason += `; ${m.commits} commit(s) not deployed${m.migrations.length ? `, including migration(s) ${m.migrations.join(", ")}` : ""}`;
+  return out;
+}
+
+// GitHub compare: base=<production commit>, head=<main>. "identical" or
+// "ahead" (main is ahead of it) place the commit on main; "behind" or
+// "diverged" mean main does not contain it; 404 means GitHub does not know it.
+export function githubRelation({ repo, mainSha, token, fetchImpl = fetch }) {
+  return async (sha) => {
+    try {
+      const res = await fetchImpl(`https://api.github.com/repos/${repo}/compare/${sha}...${mainSha}`, {
+        headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.status === 404 || res.status === 422) return "not-on-main";
+      if (!res.ok) return "error";
+      const j = await res.json();
+      if (j.status === "identical") return "identical";
+      if (j.status === "ahead") return { relation: "behind", missing: missingDiff(j) };
+      return "not-on-main";
+    } catch { return "error"; }
+  };
+}
+
+// What main has that production lacks, from a compare response. GitHub
+// lists at most 250 commits and 300 files; `truncated` says so rather than
+// presenting a partial list as complete.
+export function missingDiff(j) {
+  const commits = Array.isArray(j.commits) ? j.commits : [];
+  const files = Array.isArray(j.files) ? j.files : [];
+  return {
+    commits: j.ahead_by ?? commits.length,
+    newest: commits.slice(-10).reverse().map((c) => ({ sha: String(c.sha).slice(0, 12), subject: String(c.commit?.message ?? "").split("\n")[0] })),
+    files: files.length,
+    migrations: files.map((f) => f.filename).filter((f) => /^migrations\/\d{4}_.+\.sql$/.test(f)).sort(),
+    truncated: (j.ahead_by ?? 0) > commits.length || files.length >= 300,
+  };
+}
+
+function missingSection(a) {
+  const m = a.state === "behind" && a.worker?.sha ? a.missing?.[a.worker.sha] : null;
+  if (!m) return [];
+  return [
+    `### Not deployed: ${m.commits} commit(s), ${m.files}${m.truncated ? "+" : ""} file(s)`,
+    "",
+    m.migrations.length ? `**Migrations on main but not behind production's commit:** ${m.migrations.map((f) => `\`${f}\``).join(", ")}. Apply them before (or with) the next deploy.` : "No migration files in the difference.",
+    "",
+    ...m.newest.map((c) => `- \`${c.sha}\` ${c.subject}`),
+    m.truncated ? "- _…list truncated by the compare API_" : "",
+  ];
+}
+
+export function summaryMarkdown(a) {
+  const icon = { match: "✅", behind: "🟡", "ahead/unknown-commit": "❌", "unknown-release": "❌", mixed: "❌", unreachable: "⚪" }[a.state];
+  const show = (x) => (x.sha ? `\`${x.sha.slice(0, 12)}\`` : x.unknown ? `unknown — ${x.unknown}` : `unreachable — ${x.unreachable}`);
+  return [
+    `## ${icon} Production release: \`${a.state}\``,
+    "",
+    a.reason ? `${a.reason}.` : "",
+    "",
+    "| | |", "|---|---|",
+    `| Target | \`${a.base}\` |`,
+    `| main head | \`${String(a.main).slice(0, 12)}\` |`,
+    `| Worker (/health) | ${show(a.worker)} |`,
+    `| Static build (/release.json) | ${show(a.site)} |`,
+    `| Checked at | ${a.checked_at} |`,
+    "",
+    a.state === "unreachable" ? "_Unreachable is not a mismatch; the next scheduled run re-checks._" : "",
+    ...missingSection(a),
+  ].join("\n");
+}
+
+// Exit code: 0 for match; 0 with a warning for unreachable (network is not a
+// release finding); 1 for every state that says production is not main.
+export const exitCodeFor = (state) => (state === "match" || state === "unreachable" ? 0 : 1);
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const arg = (k, d = "") => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
+  const base = arg("--base"), repo = arg("--repo"), mainSha = arg("--main");
+  if (!base || !repo || !mainSha) { console.error("usage: attest.mjs --base <url> --repo <owner/name> --main <sha> [--json <file>]"); process.exit(2); }
+  const a = await attest({ base, mainSha, relation: githubRelation({ repo, mainSha, token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN }) });
+  const md = summaryMarkdown(a);
+  console.log(md);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+  if (arg("--json")) fs.writeFileSync(arg("--json"), JSON.stringify(a, null, 2) + "\n");
+  if (a.state === "unreachable") console.log(`::warning::production attestation unreachable: ${a.reason}`);
+  else if (a.state !== "match") console.log(`::error::production release is ${a.state}: ${a.reason}`);
+  process.exit(exitCodeFor(a.state));
+}

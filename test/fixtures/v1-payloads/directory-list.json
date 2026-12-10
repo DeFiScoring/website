@@ -1,0 +1,245 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets?limit=3"
+  },
+  "handler": "handleV1Directory",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"b92a4e54c4675c5e070fe13297ee1ef4\""
+  },
+  "body": {
+    "data": [
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_02053gr4j9xgxs3snbjpe9346r"
+        },
+        "id": "ast_02053gr4j9xgxs3snbjpe9346r",
+        "canonical_path": "/api/v1/assets/ast_02053gr4j9xgxs3snbjpe9346r",
+        "status": "active",
+        "lifecycle": "active",
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "ticker": "PL1",
+        "display_name": null,
+        "class": null,
+        "classification_status": "unclassified",
+        "labels": [],
+        "chains": [],
+        "inclusion": {
+          "decision": "included",
+          "reasons": [],
+          "policy_version": "1.0.0",
+          "decided_at": "2026-11-01T00:00:00.000Z",
+          "policy_url": "/docs/methodology/inclusion-policy/"
+        },
+        "null_reasons": {
+          "display_name": "not-recorded",
+          "class": "not-recorded"
+        },
+        "provenance": [
+          {
+            "field": "subject",
+            "source_ref": "steward",
+            "observed_at": "2026-10-03T00:00:00.000Z",
+            "recorded_at": "2026-10-03T00:00:01.000Z",
+            "evidence_locator": "fixture:v1-payloads#c1",
+            "evidence_hash": null
+          },
+          {
+            "field": "ticker",
+            "source_ref": "steward",
+            "observed_at": "2026-10-03T00:00:00.000Z",
+            "recorded_at": "2026-10-03T00:00:01.000Z",
+            "evidence_locator": "fixture:v1-payloads#t1",
+            "evidence_hash": null
+          }
+        ]
+      },
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_04pvya12yfqj9vzcrt2dxemdfj"
+        },
+        "id": "ast_04pvya12yfqj9vzcrt2dxemdfj",
+        "canonical_path": "/api/v1/assets/ast_04pvya12yfqj9vzcrt2dxemdfj",
+        "status": "active",
+        "lifecycle": "active",
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "ticker": "PL5",
+        "display_name": null,
+        "class": null,
+        "classification_status": "unclassified",
+        "labels": [],
+        "chains": [],
+        "inclusion": {
+          "decision": "included",
+          "reasons": [],
+          "policy_version": "1.0.0",
+          "decided_at": "2026-11-01T00:00:00.000Z",
+          "policy_url": "/docs/methodology/inclusion-policy/"
+        },
+        "null_reasons": {
+          "display_name": "not-recorded",
+          "class": "not-recorded"
+        },
+        "provenance": [
+          {
+            "field": "subject",
+            "source_ref": "steward",
+            "observed_at": "2026-10-03T00:00:00.000Z",
+            "recorded_at": "2026-10-03T00:00:01.000Z",
+            "evidence_locator": "fixture:v1-payloads#c5",
+            "evidence_hash": null
+          },
+          {
+            "field": "ticker",
+            "source_ref": "steward",
+            "observed_at": "2026-10-03T00:00:00.000Z",
+            "recorded_at": "2026-10-03T00:00:01.000Z",
+            "evidence_locator": "fixture:v1-payloads#t5",
+            "evidence_hash": null
+          }
+        ]
+      },
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_2e190n8mp5mfk1vxz20fct2wnq"
+        },
+        "id": "ast_2e190n8mp5mfk1vxz20fct2wnq",
+        "canonical_path": "/api/v1/assets/ast_2e190n8mp5mfk1vxz20fct2wnq",
+        "status": "excluded",
+        "lifecycle": "active",
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "ticker": null,
+        "display_name": null,
+        "class": null,
+        "classification_status": "unclassified",
+        "labels": [],
+        "chains": [],
+        "inclusion": {
+          "decision": "excluded",
+          "reasons": [
+            "ticker-clone-impersonation"
+          ],
+          "policy_version": "1.0.0",
+          "decided_at": "2026-11-01T00:00:00.000Z",
+          "policy_url": "/docs/methodology/inclusion-policy/"
+        },
+        "null_reasons": {
+          "ticker": "not-recorded",
+          "display_name": "not-recorded",
+          "class": "not-recorded"
+        },
+        "provenance": [
+          {
+            "field": "subject",
+            "source_ref": "steward",
+            "observed_at": "2026-10-03T00:00:00.000Z",
+            "recorded_at": "2026-10-03T00:00:01.000Z",
+            "evidence_locator": "fixture:v1-payloads#cx",
+            "evidence_hash": null
+          }
+        ]
+      }
+    ],
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1.0.0",
+      "methodology_url": "/methodology/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": {
+        "scope": "catalogue",
+        "wording": "counts are of catalogued subjects, not of every asset that exists",
+        "catalogued": 11,
+        "matched": 11,
+        "included": 6,
+        "unranked": 0,
+        "excluded": 1,
+        "pending": 4
+      }
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/assets?limit=3",
+      "next": "/api/v1/assets?limit=3&cursor=eyJhZnRlciI6ImFzdF8yZTE5MG44bXA1bWZrMXZ4ejIwZmN0MnducSIsImFzX29mIjoxNzkzNzUwNDAwMDAwLCJrbm93bl9hdCI6MTc5Mzc1MDQwMDAwMH0"
+    }
+  },
+  "shape": {
+    "data": [
+      {
+        "as_of": "string",
+        "canonical_path": "string",
+        "chains": [
+          "empty"
+        ],
+        "class": "null",
+        "classification_status": "string",
+        "display_name": "null",
+        "id": "string",
+        "inclusion": {
+          "decided_at": "string",
+          "decision": "string",
+          "policy_url": "string",
+          "policy_version": "string",
+          "reasons": "[\"empty\"]|[\"string\"]"
+        },
+        "labels": [
+          "empty"
+        ],
+        "lifecycle": "string",
+        "null_reasons": {
+          "class": "string",
+          "display_name": "string",
+          "ticker": "string"
+        },
+        "provenance": [
+          {
+            "evidence_hash": "null",
+            "evidence_locator": "string",
+            "field": "string",
+            "observed_at": "string",
+            "recorded_at": "string",
+            "source_ref": "string"
+          }
+        ],
+        "status": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
+        "ticker": "\"null\"|\"string\""
+      }
+    ],
+    "links": {
+      "next": "string",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": {
+        "catalogued": "number",
+        "excluded": "number",
+        "included": "number",
+        "matched": "number",
+        "pending": "number",
+        "scope": "string",
+        "unranked": "number",
+        "wording": "string"
+      },
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}
