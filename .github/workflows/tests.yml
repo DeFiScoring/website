@@ -171,6 +171,9 @@ jobs:
       - name: Portfolio exposure view (browser, #224)
         run: node test/portfolio-analysis-a11y.cjs
 
+      - name: Portfolio import preview (browser, #224)
+        run: node test/portfolio-import-a11y.cjs
+
       - name: Reviewer incident view (browser, #225)
         run: node test/reviewer-incident-a11y.cjs
 

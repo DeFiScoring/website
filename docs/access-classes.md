@@ -39,6 +39,7 @@ Rules:
 | `page.threshold-rule` | /research/alerts/rule/ | #227 | paid (from pro) | `alerts.rules` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
 | `page.saved-views` | /research/views/ | #233 | signed_in | `saved_views.count` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.portfolio-analysis` | /research/portfolio/ | #224 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `tier_required`, `subscription_lapsed` |
+| `page.portfolio-import` | /research/portfolio/import/ | #224 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.reviewer-incident` | /research/review/incident/ | #225 | signed_in | none (reviewer role and scope, provisional) | `sign_in_required`, `subscription_lapsed`; out of scope reads as not found |
 | `page.report-record` | /research/review/report/ | #225 | signed_in | none (owner or reviewer scope, provisional) | `sign_in_required`, `subscription_lapsed`; not yours reads as not found |
 | `page.report-verify` | /research/review/verify/ | #225 | public | none | `rate_limited` |

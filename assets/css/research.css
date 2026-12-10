@@ -255,6 +255,16 @@
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
 .pf-rules-wrap:empty { display: none; }
 
+/* ---- portfolio import preview (#224/#229) ---- */
+#portfolio-import textarea { display: block; width: 100%; max-width: 40rem; font-family: ui-monospace, monospace; }
+#portfolio-import [aria-disabled="true"] { opacity: .65; }
+#pi-out code { overflow-wrap: anywhere; word-break: break-all; }
+.pi-note { color: var(--defi-muted, #5b6472); font-size: .875rem; }
+.pi-error { color: #991b1b; background: #fef2f2; border-left: 4px solid #991b1b; padding: .5rem .75rem; font-weight: 600; }
+.pi-codes { border: 1px solid var(--defi-border, #d8dde5); padding: .5rem .75rem; margin: .5rem 0; min-width: 0; }
+.pi-codes legend { white-space: normal; }
+.pi-codes label { display: block; padding: .3rem 0; min-height: 24px; overflow-wrap: anywhere; }
+
 /* ---- reviewer incident (#225) ---- */
 .ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .ri-scroll:focus-visible { outline: 3px solid var(--defi-focus, #1d4ed8); outline-offset: 2px; }
