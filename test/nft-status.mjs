@@ -69,6 +69,29 @@ for (const [name, [fn, reason]] of Object.entries(TIER_FAILURES)) {
     JSON.stringify(r.tiers) === JSON.stringify([{ source: "alchemy", reason: "not_configured" }, { source: "moralis", reason: "not_configured" }, { source: "reservoir", reason }]), r.tiers);
   check(`${name}: nothing cached`, env.DEFI_CACHE.m.size === 0, [...env.DEFI_CACHE.m.keys()]);
 }
+// S02-066: a collection whose count is missing or unreadable stays listed with count null and is
+// counted in no total; it never becomes 0, NaN or "no NFTs".
+{
+  reset();
+  const bad = (id, tokenCount) => ({ ownership: tokenCount === undefined ? {} : { tokenCount },
+    collection: { id: "0x" + id.repeat(40), name: "Col " + id, floorAskPrice: { amount: { decimal: 0.5 } } } });
+  behaviour["api.reservoir.tools"] = () => J({ collections: [bad("a", "abc"), bad("b", undefined), bad("c", "3")] });
+  const { res, body } = await nfts(`wallet=${W}&chains=ethereum`, freshEnv());
+  const ch = body.chains[0];
+  check("unreadable counts: all three collections listed, unknown counts null (was: two silently dropped)",
+    ch.collections.length === 3 && ch.collections.filter((c) => c.count === null).length === 2, ch.collections);
+  check("unreadable counts: totals over the readable one only (3 NFTs, 1.5 ETH), excluded count stated",
+    body.totalNfts === 3 && body.totalFloorEth === 1.5 && body.count_excluded === 2 && ch.count_excluded === 2 &&
+    Number.isFinite(body.totalFloorEth), body);
+  reset();
+  behaviour["api.reservoir.tools"] = () => J({ collections: [bad("d", "NaN")] });
+  const only = (await nfts(`wallet=${W}&chains=ethereum`, freshEnv())).body;
+  check("a wallet whose only collection has an unreadable count is not 'no NFTs' (was observed_zero): partial, coverage 0",
+    only.status === "partial" && only.reason === "some_counts_unreadable" && only.coverage === 0 &&
+    only.chains[0].collections.length === 1 && only.count_excluded === 1, only);
+  check("unreadable counts: response partial with coverage 1/3 and reason some_counts_unreadable",
+    body.status === "partial" && body.coverage === 0.3333 && body.reason === "some_counts_unreadable", body);
+}
 {
   reset();
   behaviour["api.reservoir.tools"] = () => J({ collections: [] });
