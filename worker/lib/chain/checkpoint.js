@@ -33,7 +33,7 @@
 // (migration slot pending on #200).
 // ----------------------------------------------------------------------------
 
-import { targetPointer, publishable } from "./finality.js";
+import { targetPointer, publishable, FinalityError } from "./finality.js";
 
 export const CHECKPOINT_STATES = Object.freeze([
   "advancing", "waiting_for_finality", "rewinding", "rebuilding", "halted", "failed_over", "failing_back",
@@ -104,6 +104,9 @@ export function createCheckpointer(opts) {
     batch = 64, health = () => ({}),
   } = opts;
   if (!Array.isArray(sources) || !sources.length) throw new TypeError("sources required");
+  // Finality is a per-chain rule (#208): another chain's policy, even an
+  // approved one, must never decide what is final here.
+  if (policy && policy.chain_id !== chainId) throw new FinalityError("policy_chain_mismatch", `policy is for ${policy.chain_id}, checkpointer is for ${chainId}`);
   const st = {
     round: 0, serving: 0, status: "advancing", haltReason: null,
     refused: new Map(),          // source index -> reason (permanent for this checkpointer)
