@@ -84,6 +84,21 @@ Visible in the deployed bundle. Not secret. Edit `wrangler.jsonc` and redeploy.
 | `AUDIT_MAX_SOURCE_CHARS` | Audit input cap |
 | `GITHUB_REPO_OWNER`, `GITHUB_REPO_NAME` | Issue target for `/api/report-issue` |
 
+### Customer sign-in rollout
+
+Wallet SIWE uses the existing session configuration. Email codes and Google sign-in are independently opt-in. Apply and verify migration `0015_account_identities.sql` on a populated staging copy first. Its preflight query checks ambiguous wallet ownership. Reserve enough D1 space for the copied account-dependent tables and verify row counts and foreign keys after the migration. A staging backup and restore rehearsal should precede a production rollout.
+
+| Setting | Use |
+|---|---|
+| `ACCOUNT_APP_ORIGIN`, `ACCOUNT_API_ORIGIN` | Exact HTTPS application and API origins, without paths. Use the same origin for Google sign-in. Configure the app origin in the existing CORS policy for a split-origin email deployment. |
+| `AUTH_EMAIL_ENABLED` | Set to `true` after configuring the Gmail sender above. This sender delivers verification codes to supported email addresses. |
+| `AUTH_GOOGLE_ENABLED` | Set to `true` after registering the Google web OAuth client. Register the exact API origin followed by `/api/auth/google/callback` as its authorized redirect. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Set the web client ID and store its secret as a Worker secret. Use a separate client for staging. |
+
+Wallet API clients adding another wallet must fetch a nonce while signed in using `GET /api/auth/nonce?intent=link&address=…`. Submit the resulting wallet proof to `POST /api/wallets/link` in the same recent session. Ordinary SIWE sign-in retains its existing nonce URL.
+
+The credential-free Worker tests use locally signed test tokens and a mailbox transport fixture. On a staging binding with synthetic accounts, exercise SIWE, a delivered email code, and a real Google callback. Verify the same account after explicit linking, safe rejection for a method claimed elsewhere, and continued access to signed-out research. Check `/api/auth/methods` and authenticated `/api/auth/me` from a clean browser session. Turning off a provider flag stops further sign-ins through that provider; existing sessions follow their normal expiration or explicit revocation.
+
 ## 3. KV / D1 / R2 / AI bindings (`wrangler.jsonc`)
 
 The IDs (`5ff718ea7c8d4df1b23b2924dec9bf91`, etc.) identify Cloudflare resources. Cloudflare's threat model treats these as non-secret — access is gated by your Cloudflare account, not the ID. Leave them in `wrangler.jsonc`.
@@ -97,6 +112,21 @@ Set at: *Repo → Settings → Secrets and variables → Actions → New reposit
 | `CLOUDFLARE_API_TOKEN` | `.github/workflows/deploy.yml` | Auth for `cloudflare/wrangler-action@v3`. Create at https://dash.cloudflare.com/profile/api-tokens with the **"Edit Cloudflare Workers"** template scoped to the `defiscoring` account. |
 
 `CLOUDFLARE_ACCOUNT_ID` is **not** a secret — it's already public in `wrangler.jsonc` line 7.
+
+### 4a. Pages (`.github/workflows/pages.yml`) — environment secrets, not repository secrets
+
+| Name | Where | Scope |
+|---|---|---|
+| `CLOUDFLARE_PAGES_API_TOKEN` | Environment secret in **`pages-preview`** and **`pages-production`** | *Account › Cloudflare Pages › Edit* on the `defiscoring` account only. Separate from the Worker's `CLOUDFLARE_API_TOKEN`; never a repository secret. |
+
+Owner setup (Settings → Environments), done **after** the workflow's guard has merged:
+
+- `pages-production`: deployment branches **main only**; add required reviewers if production uploads should be approved too.
+- `pages-preview`: **required reviewers**. A preview runs only for a same-repository PR that has the `pages-preview` label while the repository variable `PAGES_PREVIEWS` is `true`. The upload job runs the base branch's lockfile Wrangler with `--ignore-scripts`, so the reviewer only has to read the PR's `pages.yml` diff.
+- Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
+- `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
+
+A missing token fails the job before upload, naming the environment, and never prints a value.
 
 ## 5. Local development (`.env.example` → `.env`)
 

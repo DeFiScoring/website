@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { build, renderMarkdown } from "../scripts/build-site.mjs";
+import { build, renderMarkdown, releaseIdentity, checkPublishManifest } from "../scripts/build-site.mjs";
 import { compare, normalise } from "../scripts/parity.mjs";
 
 const OUT = "test-dist-build";
@@ -32,6 +32,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   "assets/favicon/site.webmanifest"];
 
 (async () => {
+  delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
   process.env.GITHUB_SHA = "0123456789abcdef0123456789abcdef01234567";
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
@@ -67,6 +68,39 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("canonical/titles render (home page has a <title>)", /<title>[^<]+<\/title>/.test(read("index.html")));
   check("release.json carries the commit", JSON.parse(read("release.json")).sha === process.env.GITHUB_SHA);
 
+  // ---- release identity: one revision, the exact checkout (pull_request runs
+  // build GitHub's merge commit, whose SHA differs from the PR head)
+  const MERGE = "abd0927" + "0".repeat(33), HEAD = "b6a874a" + "f".repeat(33);
+  const pr = releaseIdentity({ GITHUB_SHA: MERGE, RELEASE_SHA: MERGE, RELEASE_HEAD_SHA: HEAD });
+  check("head ≠ merge: release sha is the built merge commit, the PR head is recorded separately",
+    pr.sha === MERGE && pr.head_sha === HEAD, pr);
+  const stale = releaseIdentity({ GITHUB_SHA: HEAD, RELEASE_SHA: MERGE });
+  check("RELEASE_SHA (the verified checkout) wins over GITHUB_SHA", stale.sha === MERGE && !("head_sha" in stale), stale);
+  check("on main (head = merge) no separate head_sha is written",
+    !("head_sha" in releaseIdentity({ RELEASE_SHA: MERGE, RELEASE_HEAD_SHA: MERGE })));
+  check("no revision at all is recorded as null (local builds)", releaseIdentity({}).sha === null);
+  let threw = null;
+  try { releaseIdentity({ RELEASE_SHA: "abd0927" }); } catch (e) { threw = e.message; }
+  check("an abbreviated revision is refused", /full 40-hex/.test(threw || ""), threw);
+  process.env.RELEASE_SHA = MERGE; process.env.RELEASE_HEAD_SHA = HEAD; process.env.GITHUB_SHA = HEAD;
+  const r2 = await build({ out: OUT + "-pr", time: "2026-12-08T00:00:00Z" });
+  const rel2 = JSON.parse(fs.readFileSync(path.join(path.resolve(OUT + "-pr"), "release.json"), "utf8"));
+  check("a PR build stamps the merge commit it built, not GITHUB_SHA or the head", rel2.sha === MERGE && rel2.head_sha === HEAD, rel2);
+  fs.rmSync(path.resolve(OUT + "-pr"), { recursive: true, force: true });
+  delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
+
+  // ---- publish manifest: the allowlist behind the denylist
+  const published = fs.readdirSync(DIST, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => path.relative(DIST, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/"));
+  check("every published file is inside the publish manifest", checkPublishManifest(published).length === 0,
+    checkPublishManifest(published).slice(0, 5));
+  check("the build reports the file count it checked", r2.files > 1000, r2.files);
+  const additions = ["NOTES.md", "ops-runbook/index.html", "internal/plan.txt", "assets/js/build.mjs", "assets/dump.sql",
+    "assets/.env", "dashboard/.git/config", "wrangler.jsonc", "assets/app.js.map", "migrations/0001_init.sql"];
+  const caught = checkPublishManifest([...published, ...additions]);
+  check("representative internal additions are refused by the manifest", additions.every((a) => caught.includes(a)),
+    additions.filter((a) => !caught.includes(a)));
+
   // ---- markdown: a fence's language cannot break out of its class attribute
   const fenced = renderMarkdown('```x" onmouseover="alert(1)\ncode\n```\n');
   check("a quote in a code fence's language stays inside the class attribute",
@@ -76,7 +110,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
 
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");
-  for (const id of ["api-documentation", "general-information", "authentication", "a-protocol-risk-score", "b-wallet-credit-score", "webhooks-plus-and-enterprise"])
+  for (const id of ["api-documentation", "general-information", "authentication", "a-protocol-safety-score", "b-wallet-credit-score", "webhooks-plus-and-enterprise"])
     check(`api page has heading id #${id} (as kramdown produced it)`, apiPage.includes(`id="${id}"`));
   check("the markdown=\"1\" attribute is consumed, as kramdown did", !/markdown="1"/.test(apiPage));
   const meth = read("methodology/index.html");

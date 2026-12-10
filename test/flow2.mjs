@@ -271,13 +271,13 @@ function makeCall(env, base = ORIGIN) {
     await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier='pro' WHERE user_id=?").bind(uid).run();
 
     const b = addrFor(32);
-    const n2 = await c.call("GET", "/api/auth/nonce?address=" + b);
-    const m2 = siwe({ address: n2.json.address_checksum, nonce: n2.json.nonce });
+    const n2 = await c.call("GET", "/api/auth/nonce?intent=link&address=" + b);
+    const m2 = siwe({ address: n2.json.address_checksum, nonce: n2.json.nonce, statement: "Link this wallet to your DeFi Scoring account." });
     const link = await c.call("POST", "/api/wallets/link", { message: m2, signature: signRaw(m2, 32) });
     check("second wallet links on pro tier", link.json.success, link.json);
 
-    const dup = await c.call("GET", "/api/auth/nonce?address=" + b);
-    const mdup = siwe({ address: dup.json.address_checksum, nonce: dup.json.nonce });
+    const dup = await c.call("GET", "/api/auth/nonce?intent=link&address=" + b);
+    const mdup = siwe({ address: dup.json.address_checksum, nonce: dup.json.nonce, statement: "Link this wallet to your DeFi Scoring account." });
     const relink = await c.call("POST", "/api/wallets/link", { message: mdup, signature: signRaw(mdup, 32) });
     check("re-linking the same wallet is idempotent",
       relink.json.success && relink.json.already_linked === true, relink.json);

@@ -3,7 +3,13 @@
 Internal runbook. `docs/` is no longer published (it was, under Jekyll).
 
 Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
-#78 (protection).
+#78 (protection). Workflow repair: #467 (stacked on #86).
+
+> **Status: candidate, not cut over.** The apex is served by the
+> `defiscoring` Worker from Jekyll's `_site`. No Pages preview or production
+> upload has run with real credentials, and no live publisher is enabled by
+> this branch. The target is Node `dist/` on Cloudflare Pages, with dynamic
+> routes reaching the Worker through the `API` service binding.
 
 ## What exists now
 
@@ -14,7 +20,32 @@ Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
 | Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 76/81 requests identical to production end to end; the other 5 are the documented deviations |
 | Preview isolation | same router | no binding → every dynamic route answers `503 api_not_bound` |
 | Real runtime | `wrangler pages dev` (workerd) | `scripts/verify-pages.mjs` 8/8 against the bundle |
-| Publish once, verify, keep bytes identical | `.github/workflows/pages.yml` | runs on the PR |
+| Publish once, verify, keep bytes identical | `.github/workflows/pages.yml` | `test/pages-workflow.mjs` (structure + the workflow's shell on fixtures) |
+| One identity end to end: event SHA = release marker = upload commit; build digest = upload subject | same | `test/pages-pipeline.mjs`: the workflow's steps in order, fake Wrangler, uploaded `_worker.js` serving the uploaded bytes |
+| Stop cases: fork, disabled, missing credential, wrong artifact, wrong commit, unexpected binding | same | `test/pages-pipeline.mjs`, `test/pages-workflow.mjs` |
+| Nothing unlisted is published | `scripts/publish-manifest.json` | `test/site-build.mjs` |
+| Read-only public smoke matrix | `docs/pages-smoke-matrix.json`, `scripts/pages-smoke-matrix.mjs` | `test/pages-pipeline.mjs` (unbound and bound stages) |
+
+## Publishers and ownership today (main `727df06`)
+
+Derived from `wrangler.jsonc`, the workflows and the check runs on `727df06`.
+
+| Publisher | What it publishes | Trigger | Owner lane | State |
+|---|---|---|---|---|
+| Worker `defiscoring` via `.github/workflows/deploy.yml` | API **and** the Jekyll `_site` (assets binding, SPA fallback) on `defiscoring.com/*` and `www.defiscoring.com/*` routes | push to main | Worker deploy: #284, #285, #468 | live |
+| Workers Builds (Cloudflare Git integration, check run "Workers Builds: defiscoring") | the same Worker, again, with no `RELEASE_SHA` | push to main (and PR previews) | owner decision in #468 (`docs/release-publisher.md`) | live; succeeded on `727df06` while Tests was red |
+| GitHub Pages (`pages-build-deployment`) | Jekyll build of the repository | push to main | owner (repository Settings › Pages) | live |
+| Cloudflare Pages `defiscoring-web` via `.github/workflows/pages.yml` | Node `dist/` + `_worker.js` router | PR (opt-in preview), push to main | this runbook: #86, #467 | **not on main**; never uploaded |
+
+After the cutover, ownership by path is what `routeFor()` in
+`functions-src/pages-router.js` decides, and what every row's `owner` in
+`docs/pages-smoke-matrix.json` records: **Pages** answers static pages,
+assets, `release.json` and 404s. The **Worker** answers `/health`, `/api/*`
+(except the `/api/` docs page), `/onchain/*`, `/badge/*` (except the
+`/badge/` page), `/card/*` and `/share/*`, every non-GET/HEAD request, and its
+crons. Release identity: Pages stamps `release.json` with the build revision;
+the Worker reports its own `RELEASE_SHA` on `/health`. They are separate
+releases with separate rollbacks.
 
 ## Cloudflare Pages project — `defiscoring-web`
 
@@ -38,27 +69,65 @@ other Worker is `defiscoring.guillaumelauzier.workers.dev`, which is the same
 Worker with production D1, KV and secrets. Binding a preview to it would not be
 isolation. A real staging API needs its own D1/KV and secrets (#80).
 
-## GitHub settings
+## Protected-environment configuration — outstanding (owner)
 
-1. **Secret** `CLOUDFLARE_PAGES_API_TOKEN` — API token with *Account ›
-   Cloudflare Pages › Edit*, limited to the defiscoring account. Keep it separate
-   from `CLOUDFLARE_API_TOKEN` (Workers deploy).
-2. **Environments** `pages-preview` and `pages-production` (the workflow
-   references them; GitHub creates them on first use). Restrict
-   `pages-production` to `main`. Put the secret in both, or at repository level.
-3. **Variable** `PAGES_API_BOUND=true` — only after the production service
-   binding above exists. It switches the post-deploy check from "must be
-   isolated" to "must reach the API".
+None of this exists yet. Do it **after** #467's guard is on the branch that
+runs, never before. The workflow fails closed without it: with no token, the
+upload jobs stop at the preflight and name the missing environment.
+
+| Item | Setting | Checked by |
+|---|---|---|
+| Environment `pages-preview` | **required reviewers**; secret `CLOUDFLARE_PAGES_API_TOKEN` | preflight names `pages-preview` when the secret is missing |
+| Environment `pages-production` | deployment branches: **main only**; secret `CLOUDFLARE_PAGES_API_TOKEN` | the job's `if` + current-main guard |
+| Token | *Account › Cloudflare Pages › Edit*, defiscoring account only; **not** a repository secret; separate from the Worker's `CLOUDFLARE_API_TOKEN` | `test/pages-workflow.mjs` (only this secret, only in the upload jobs) |
+| Variable `PAGES_PREVIEWS` | `true` to allow previews at all; with the `pages-preview` label on a same-repo PR | the `intent` job summary: `requested` / `disabled` / `fork` |
+| Variable `PAGES_API_BOUND` | `true` only once the production service binding exists | production verification `bound` vs `unbound` |
+| Pages project bindings | production: `API` → `defiscoring`; preview: **none** | `verify-pages.mjs --api unbound` fails a preview that reaches an API |
+| Branch protection on main | require the `Pages` and `Tests` checks | #468 reports main unprotected today |
 
 ## Verifying
 
-- **Preview:** each same-repo PR uploads to a branch preview and prints the URL
-  in the *Preview (isolated)* job summary, then runs
-  `verify-pages.mjs --api unbound`.
-- **Pages production** (`defiscoring-web.pages.dev`): after a push to main,
-  `verify-pages.mjs --api unbound|bound` per `PAGES_API_BOUND`.
-- By hand, from anywhere:
-  `node scripts/verify-pages.mjs --base https://defiscoring-web.pages.dev --sha <commit> --api bound`
+- **Preview** (opt-in): a same-repo PR labelled `pages-preview` while
+  `PAGES_PREVIEWS=true`. After a reviewer approves `pages-preview`, the upload
+  goes to branch `pr-<number>`. *Verify preview* then checks Wrangler's
+  deployment record and runs `verify-pages.mjs --api unbound` against the
+  immutable URL and the `pr-<n>` alias. Forks and unlabelled PRs build, test
+  and run parity only.
+- **Pages production** (`defiscoring-web.pages.dev`): after a push to main
+  that is still main's tip, the immutable release URL is verified first, then
+  the alias at the same revision, `--api unbound|bound` per `PAGES_API_BOUND`.
+  Until the binding exists, production is a **static-only milestone**.
+- By hand, read-only, from anywhere:
+  `node scripts/verify-pages.mjs --base https://defiscoring-web.pages.dev --sha <40-hex revision> --api bound --project defiscoring-web`
+  and `node scripts/pages-smoke-matrix.mjs --stage pages_bound --base https://defiscoring-web.pages.dev --project defiscoring-web`.
+
+## Real-preview evidence — not yet produced
+
+Attach these to #86 once the configuration above exists. Until then the only
+evidence is local (`wrangler pages dev`) and offline (`test/pages-pipeline.mjs`).
+
+- [ ] Run URL of a labelled same-repo PR: the `intent` summary says `requested`, and the `pages-preview` approval is recorded.
+- [ ] *Preview upload* log: artifact digest re-check passed; Wrangler `--commit-hash` = the build revision (the merge SHA, not the PR head).
+- [ ] *Verify preview*: the record check passed (`pr-<n>` alias, `environment: preview`), and `verify-pages` passed 8/8 on the immutable URL and the alias.
+- [ ] `pages-smoke-matrix.mjs --stage pages_unbound` against the preview: all rows pass.
+- [ ] A fork PR run: `intent` = `fork`, and no upload job started.
+- [ ] A run with the secret removed from `pages-preview`: fails at *Pre-upload — credential present*, with nothing uploaded.
+
+## Public smoke matrix (read-only)
+
+`docs/pages-smoke-matrix.json` lists GET/HEAD requests with the expected answer
+in three stages: `worker_today` (the apex now, documentation), `pages_unbound`
+(previews, and production before the binding) and `pages_bound` (the cutover
+target). Each row's `owner` must equal `routeFor()` (enforced by test).
+Mutating checks (the Stripe webhook, legacy `POST /`) are deliberately not in
+the matrix; they are owner steps.
+
+| When | Command |
+|---|---|
+| before the cutover (baseline) | `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex` |
+| preview | `… --stage pages_unbound --base <pr-n alias> --project defiscoring-web` |
+| Pages production, bound | `… --stage pages_bound --base https://defiscoring-web.pages.dev --project defiscoring-web` |
+| after the cutover | `… --stage pages_bound --base https://defiscoring.com --apex` (and `www`) |
 
 ## Intentional differences from today's production
 
@@ -76,8 +145,11 @@ that copy is removed (below) they become the API's 404.
 
 ## Cutover — owner, in this order
 
-Do not start until a preview has passed and `defiscoring-web.pages.dev` passes
-`--api bound`.
+Do not start until: the real-preview evidence above is attached; a
+production upload has passed `--api bound` and `pages-smoke-matrix.mjs --stage
+pages_bound` on `defiscoring-web.pages.dev`; and the owner has decided #468's
+publisher question (`deploy.yml` vs Workers Builds). Otherwise a second
+publisher can redeploy the Worker with its routes mid-cutover.
 
 1. **Record the before state**: the Worker's routes (Workers & Pages ›
    defiscoring › Settings › Domains & Routes), the current Worker version id,
@@ -93,25 +165,52 @@ Do not start until a preview has passed and `defiscoring-web.pages.dev` passes
 4. **Add custom domains** `defiscoring.com` and `www.defiscoring.com` to
    `defiscoring-web`; wait for the certificate to show *Active*.
 5. **Verify the apex**:
-   `verify-pages.mjs --base https://defiscoring.com --sha <main> --api bound`,
-   then the Worker canary (`scripts/smoke.mjs`, PR #85).
+   `pages-smoke-matrix.mjs --stage pages_bound --base https://defiscoring.com --apex`
+   (and `www`), `release.json` = the Pages build revision, then the Worker
+   canary (`scripts/smoke.mjs`). `verify-pages.mjs` accepts only pages.dev
+   hosts by design, so the apex is checked by the matrix.
 6. **Stripe**: send a test event from the dashboard to
    `https://defiscoring.com/api/webhooks/stripe` and confirm a 200. The router
    forwards the raw body unchanged (`test/pages-router.mjs`), but this is the one
    path where a byte change breaks the signature.
-7. **Retire** GitHub Pages publishing, the Worker's `assets` binding, Ruby and
-   the `parity` job (#81).
+7. **Retire** — only after the cutover has held (see the next section).
+
+## Retirement plan — after the cutover only
+
+Parity with Jekyll is **temporary evidence**: it proves the Node build matches
+what production serves today. It stays until there is no Jekyll production left
+to compare with. Each step is its own PR, in this order, and each is gated:
+
+| # | Retire | Gate | Rollback impact |
+|---|---|---|---|
+| R1 | GitHub Pages publishing (Settings › Pages: unpublish) | apex on Pages and the `pages_bound` matrix green for 7 days | none: it never served the apex |
+| R2 | The Worker's `assets` binding and `build.command` (`bundle exec jekyll build`) in `wrangler.jsonc` | R1, plus the decision that whole-frontend rollback to the Worker is no longer needed | **removes** the instant whole-frontend rollback below; after R2, rollback is Pages deployment rollback only |
+| R3 | The `parity` job, `scripts/parity.mjs`, Jekyll's `_config.yml` exclusions that only parity needs | R2 (nothing left to be at parity with) | none |
+| R4 | Ruby: `Gemfile`, `Gemfile.lock`, `.ruby-version`, the Jekyll steps in `tests.yml` and `deploy.yml` | R3, plus no workflow still installing Ruby | none |
 
 ## Rollback
 
-- **Whole frontend, instantly:** remove the Pages custom domains and re-add the
-  Worker route `defiscoring.com/*`. The Worker still carries the last Jekyll
-  site in its assets binding until step 7, so it serves exactly what it served
-  before the cutover.
-- **A bad Pages deploy only:** Pages › defiscoring-web › Deployments › the last
-  good one › *Rollback to this deployment*.
-- **The API Worker only:** `wrangler rollback <version-id>` — independent of
-  the frontend.
+Record first (cutover step 1): the Worker's routes, the Worker version id, and
+the last good Pages deployment id. Each path below ends with a read-only check.
+
+**Whole frontend back to the Worker** (valid until retirement step R2):
+1. Pause publishers that could interfere: hold merges to main, so neither
+   `pages.yml` nor the Worker publishers run mid-rollback.
+2. Remove the `defiscoring.com` and `www` custom domains from `defiscoring-web`.
+3. Re-add the Worker routes `defiscoring.com/*` and `www.defiscoring.com/*`
+   (or redeploy the recorded Worker version whose `wrangler.jsonc` still lists them).
+4. Check: `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex`.
+   The Worker serves its last Jekyll `_site`, exactly as before the cutover.
+
+**A bad Pages deploy only:** Pages › defiscoring-web › Deployments › the
+recorded good deployment › *Rollback to this deployment*. Check:
+`/release.json` shows that deployment's revision, and the `pages_bound`
+matrix passes. Then fix forward on main. The current-main guard stops an
+older re-run from republishing over it.
+
+**The API Worker only:** `wrangler rollback <version-id>`, independent of the
+frontend. Check: `/health` `release` = that version's `RELEASE_SHA`, and the
+Worker rows of the `pages_bound` matrix pass.
 
 Not yet exercised anywhere: the service binding in the real runtime (locally
 it needs the API Worker running under `wrangler dev` with its D1), and the

@@ -89,6 +89,7 @@ defaults:
 exclude:
   - README.md
   - SECURITY.md
+  - docs/release-publisher.md
   - Gemfile
   - Gemfile.lock
   - vendor
@@ -98,6 +99,7 @@ exclude:
   - migrations
   - scripts
   - test
+  - validation
   - wrangler.jsonc
   - cloudflare.toml
   - netlify.toml

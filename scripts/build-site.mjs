@@ -343,11 +343,52 @@ export async function build({
     minify: false, legalComments: "none", logLevel: "warning",
   });
 
-  // Identifies this build to the production canary (scripts/smoke.mjs).
+  // Identifies this build to the production canary (scripts/smoke.mjs) and
+  // to scripts/verify-pages.mjs.
+  const release = releaseIdentity();
   fs.writeFileSync(path.join(OUT, "release.json"),
-    JSON.stringify({ sha: process.env.GITHUB_SHA || process.env.RELEASE_SHA || null, built_at: BUILD_TIME.toISOString() }) + "\n");
+    JSON.stringify({ ...release, built_at: BUILD_TIME.toISOString() }) + "\n");
 
-  return { pages: docs.length, statics: statics.length, out: OUT };
+  // Nothing outside the publish manifest may reach dist/ (see below).
+  const files = fs.readdirSync(OUT, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile()).map((e) => path.relative(OUT, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/"));
+  const unexpected = checkPublishManifest(files);
+  if (unexpected.length)
+    throw new Error(`dist/ holds files outside the publish manifest (scripts/publish-manifest.json): ${unexpected.slice(0, 10).join(", ")}`);
+
+  return { pages: docs.length, statics: statics.length, out: OUT, release, files: files.length };
+}
+
+// ---------------------------------------------------------------- release identity
+//
+// One build revision: the commit that was checked out and built. On a
+// pull_request run that is GitHub's merge commit, NOT the PR head, so the
+// workflow passes `git rev-parse HEAD` as RELEASE_SHA and the PR head as
+// RELEASE_HEAD_SHA. RELEASE_SHA wins over GITHUB_SHA: on pull_request events
+// GITHUB_SHA is also the merge commit, but RELEASE_SHA is what the workflow
+// verified against the checkout, so it is the one release.json, Wrangler's
+// commit metadata and the verifier all share.
+const FULL_SHA = /^[0-9a-f]{40}$/;
+export function releaseIdentity(env = process.env) {
+  const sha = env.RELEASE_SHA || env.GITHUB_SHA || null;
+  const head = env.RELEASE_HEAD_SHA || null;
+  for (const [k, v] of [["RELEASE_SHA/GITHUB_SHA", sha], ["RELEASE_HEAD_SHA", head]])
+    if (v !== null && !FULL_SHA.test(v)) throw new Error(`${k} must be a full 40-hex commit, got ${JSON.stringify(v)}`);
+  return head && head !== sha ? { sha, head_sha: head } : { sha };
+}
+
+// ---------------------------------------------------------------- publish manifest
+//
+// PUBLIC_EXCLUDE is a denylist, so a new top-level file or directory would be
+// published by default. The manifest is the allowlist that closes that gap:
+// every top-level entry of dist/ must be listed, and no source-type file may
+// appear at any depth. Publishing something new is then a reviewed change to
+// scripts/publish-manifest.json.
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/publish-manifest.json"), "utf8"));
+export function checkPublishManifest(files, manifest = MANIFEST) {
+  const top = new Set(manifest.top_level);
+  const banned = new RegExp(`\\.(${manifest.forbidden_extensions.join("|")})$`, "i");
+  return files.filter((f) => !top.has(f.split("/")[0]) || banned.test(f) || f.split("/").some((p) => /^\./.test(p)));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
