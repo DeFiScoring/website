@@ -94,6 +94,9 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { runScheduledIngest } from "./handlers/ingest.js";
+import { runScheduledJob } from "./lib/scheduled-run.js";
+import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
@@ -106,6 +109,7 @@ import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/a
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -2411,6 +2415,7 @@ export default {
   //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
+  //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -2423,32 +2428,42 @@ export default {
     //
     // Naming the job keeps the attribution the bare form throws away. This does
     // not swallow anything: it logs at error level with the original message.
-    const track = (job, p) =>
+    //
+    // Every job also writes exactly one job_runs row (outcome, counts,
+    // subrequests; a throw is recorded as `failed`) and one structured
+    // `job_run` log line via runScheduledJob (#142, #148).
+    const track = (job, fn) =>
       ctx.waitUntil(
-        Promise.resolve(p).catch((e) =>
+        runScheduledJob(env, job, fn, { scheduledTime: event.scheduledTime ?? null }).catch((e) =>
           console.error(`[scheduled:${job}] threw:`, (e && e.stack) || (e && e.message) || String(e))
         )
       );
 
     if (event.cron === "17 3 * * *") {
-      track("retention-prune", runRetentionPrune(env));
+      track("retention-prune", () => runRetentionPrune(env));
       // Same daily tick refreshes the sanctions overlay. Independent of the
       // prune: a failure in either must not skip the other, and the refresh
       // reports rather than throws.
-      track(
-        "sanctions-refresh",
+      track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));
+          return r;
         })
       );
       return;
     }
     if (event.cron === "*/5 * * * *") {
-      track("alert-scan", scanAlertRules(env, ctx));
+      track("alert-scan", () => scanAlertRules(env, ctx));
       return;
     }
     if (event.cron === "*/15 * * * *") {
-      track("rescore", runScheduledRescore(env, ctx));
+      track("rescore", () => runScheduledRescore(env, ctx));
+      return;
+    }
+    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
+    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    if (event.cron === "*/30 * * * *") {
+      track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -2668,6 +2683,14 @@ async function runRetentionPrune(env) {
   } catch (e) {
     summary.ok = false;
     summary.health_scores_error = e && e.message ? e.message : String(e);
+  }
+  // job_runs (#142): keeps each job's latest success whatever its age.
+  try {
+    const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
+    if (r.available) summary.deleted.job_runs = r.deleted || 0;
+  } catch (e) {
+    summary.ok = false;
+    summary.job_runs_error = e && e.message ? e.message : String(e);
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row
@@ -3284,6 +3307,9 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (url.pathname === "/api/admin/audit" && request.method === "GET") {
       return handleAdminAuditList(request, env, url);
+    }
+    if (url.pathname === "/api/admin/backfill" || url.pathname.startsWith("/api/admin/backfill/")) {
+      return handleAdminBackfill(request, env, url);
     }
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Pass runRetentionPrune as a fn since it lives in this same file.
