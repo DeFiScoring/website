@@ -64,6 +64,7 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["cohorts", "last complete cohort preserved on a failed crawl; CAS promotion; as-of cache never stores a failure as data"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
