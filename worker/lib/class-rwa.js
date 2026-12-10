@@ -159,13 +159,20 @@ export function evaluateRwa(d, P, { as_of }) {
     { nav_age_days, nav_source: nav.latest?.finding?.nav_source || null });
 
   // 4. Reserve attestations: lapsed → stale.
+  // Age runs from the end of the period the attestation covers, not from when it was published;
+  // scope other than full holdings lowers confidence (S05-035).
   const att = factors.reserve_attestation;
+  let attestation = null;
   if (att.latest) {
-    const age = days(att.latest.document_date, as_of);
+    const f = att.latest.finding || {};
+    const period_end = f.period_end && !Number.isNaN(ms(f.period_end)) ? f.period_end : null;
+    const age = days(period_end || att.latest.document_date, as_of);
+    attestation = { period_end, published: att.latest.document_date, scope: f.scope || null, age_days: Math.round(age * 100) / 100 };
     if (age > P.attestation.lapse_days) att.state = 'stale';
     else if (age > P.attestation.confidence_age_days) { lower++; notes.push('attestation_past_confidence_limit'); }
+    if (f.scope !== 'holdings') { lower++; notes.push(f.scope ? 'attestation_scope_partial' : 'attestation_scope_unstated'); }
   }
-  dim('reserve_attestation', att, () => P.attestation.type_severity[att.latest.finding?.type] ?? 100);
+  dim('reserve_attestation', att, () => P.attestation.type_severity[att.latest.finding?.type] ?? 100, { attestation });
 
   // 5. Settlement: cycle length and transfer restrictions.
   dim('settlement', factors.settlement, () => {
