@@ -15,6 +15,12 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 
+// Every suite runs with test/lib/net-guard.mjs preloaded: a connection to
+// anything but loopback is refused and fails the suite (#199). These suites
+// still make unstubbed upstream reads through /api/wallet-score, so the
+// guard only reports them. Remove each entry once its reads are stubbed.
+const NET_GUARD_WARN = new Set(["api-keys", "sanctions"]);
+
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
@@ -46,6 +52,7 @@ const SUITES = [
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
+  ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
@@ -65,8 +72,9 @@ let failed = 0;
 for (const [name, desc] of SUITES) {
   console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
   const code = await new Promise((resolve) => {
-    const p = spawn(process.execPath, ["--no-warnings", path.join(here, `${name}.mjs`)], {
+    const p = spawn(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
       cwd: repoRoot, stdio: "inherit",
+      env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
     });
     p.on("close", resolve);
   });
