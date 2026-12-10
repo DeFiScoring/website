@@ -13,7 +13,7 @@ import {
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
 import {
-  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL, dedupeSales,
+  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL, dedupeSales, BID_METHODS,
   washFilter, bidDepth, holderConcentration, floorView, holdingsFigure, evaluateNftCollection, toDecideInput, unsetThresholds,
 } from "../worker/lib/class-nft.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, WASH_HAND } from "./fixtures/class-nft/collections.mjs";
@@ -165,6 +165,46 @@ check("source hierarchy covers every dimension and the floor", [...DIMENSIONS, "
   check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 check("card claims no price view, valuation or safety", !/price target|fair value is|\bis safe\b|worth \$/i.test(CARD));
+
+// ── S05-058: bid depth states size, age and observation method ────────────
+{
+  const ev = (d) => evaluateNftCollection(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const b = ev(healthy("col_bm")).factors.bid_depth;
+  check("S05-058: bid depth is reported per size with the method, observation time and age",
+    b.depth.map((x) => x.quantity).join() === FIXTURE_PARAMS.bids.quantities.join() && b.method === "order_book_snapshot" && b.observed_at === healthy("x").bids.as_of &&
+    b.age_seconds === (Date.parse(AS_OF) - Date.parse(healthy("x").bids.as_of)) / 1000, b);
+  const un = ev(healthy("col_bu", { bids: { ...healthy("x").bids, method: undefined } }));
+  check("S05-058: an unstated method is published as null, noted, and lowers confidence",
+    un.factors.bid_depth.method === null && un.notes.includes("bid_depth_method_unstated") && un.confidence_level !== ev(healthy("col_bm")).confidence_level, { f: un.factors.bid_depth.method, c: un.confidence_level });
+  const odd = ev(healthy("col_bo", { bids: { ...healthy("x").bids, method: "floor_price" } }));
+  check("S05-058: a method outside the list (e.g. a floor price) is not accepted as a bid observation method", odd.factors.bid_depth.method === null && odd.notes.includes("bid_depth_method_unstated") && BID_METHODS.join() === "order_book_snapshot,marketplace_offers_api");
+  const none = ev(healthy("col_bn", { bids: { ...healthy("x").bids, levels: [] } }));
+  check("S05-058: \"no executable bid\" also carries the method and age", none.factors.bid_depth.state === "observed_none" && none.factors.bid_depth.method === "order_book_snapshot" && Number.isFinite(none.factors.bid_depth.age_seconds));
+}
+
+// ── S05-059: sparse or sampled holder data ─────────────────────────────────
+{
+  const ev = (d) => evaluateNftCollection(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const full = ev(healthy("col_hf"));
+  const fc = full.factors.ownership_concentration;
+  check("S05-059: holder data covering the whole supply is a census: coverage 1, nothing unseen, confidence not lowered for it",
+    fc.supply_coverage === 1 && fc.items_unseen === 0 && fc.top_share_upper_bound === fc.top_share && !full.notes.includes("holder_coverage_partial"), fc);
+  // Only 300 of the 1,000-item supply seen: 10 holders of 30 (top share 0.1 of what was seen).
+  const sparseH = { ...healthy("x").holders, balances: Array.from({ length: 10 }, (_, i) => ({ holder: `0xs${i}`, count: 30, kind: "eoa" })) };
+  const sp = ev(healthy("col_hs", { holders: sparseH }));
+  const c = sp.factors.ownership_concentration;
+  check("S05-059: sparse holder data reports coverage and unseen items and lowers confidence",
+    c.supply_coverage === 0.3 && c.items_unseen === 700 && sp.notes.includes("holder_coverage_partial") && sp.confidence_level !== full.confidence_level, c);
+  check("S05-059: severity uses the upper bound (unseen items could be one holder), never the favourable seen-only share",
+    c.top_share === 0.1 && c.top_share_upper_bound === 0.7 &&
+    sp.dimensions.find((d) => d.key === "ownership_concentration").severity === Math.min(100, Math.round(0.7 / FIXTURE_PARAMS.concentration.full_severity_top_share * 100)), c);
+  const sample = ev(healthy("col_hm", { holders: { ...healthy("x").holders, method: "sample" } }));
+  check("S05-059: a sample is not a census: noted and confidence lowered even with full coverage",
+    sample.factors.ownership_concentration.sampled === true && sample.notes.includes("holder_sample_not_census") && sample.confidence_level !== full.confidence_level);
+  const nosupply = ev(healthy("col_hn", { supply: undefined }));
+  check("S05-059: with the supply unknown, coverage is unknown and confidence is lowered",
+    nosupply.factors.ownership_concentration?.supply_coverage == null && (nosupply.notes.includes("holder_coverage_partial") || nosupply.factors.ownership_concentration?.state !== "assessed"), nosupply.factors.ownership_concentration);
+}
 
 // ── S05-060: a sale or bid recorded twice is counted once ──────────────────
 {

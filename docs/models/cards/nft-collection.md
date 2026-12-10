@@ -52,9 +52,9 @@ Count, volume, median price, tokens traded, share of supply traded and last sale
 - **No sales:** a collection with trading history but no sale in the window is `observed_none`, with a dated statement and a severity that is never favourable.
 - **Severity** is the shortfall of the share of supply traded (filtered) against the healthy share, and time since the last filtered sale.
 
-**ownership_concentration** (#177 `concentration`). The largest holder's share and the count of unique holders, with marketplace escrow, staking and bridge contracts excluded. No countable holder is unavailable, never zero concentration.
+**ownership_concentration** (#177 `concentration`). The largest holder's share and the count of unique holders, with marketplace escrow, staking and bridge contracts excluded. No countable holder is unavailable, never zero concentration. Holder data that does not cover the supply reports `supply_coverage` and `items_unseen`, lowers confidence (`holder_coverage_partial`), and scores the upper bound (`top_share_upper_bound`: every unseen item held by one holder), never the seen-only share. A sample rather than a census (`method: sample`) also lowers confidence (`holder_sample_not_census`).
 
-**bid_depth** (#177 `liquidity`). Executable collection bids walked best first, reported at no fewer than three quantities: the value and average price obtainable for each.
+**bid_depth** (#177 `liquidity`). Executable collection bids walked best first, reported at no fewer than three quantities: the value and average price obtainable for each. Each estimate states its size (one row per quantity), its observation time and age (`observed_at`, `age_seconds`), and how the book was observed (`order_book_snapshot` or `marketplace_offers_api`). Any other method, or none, is published as null and lowers confidence (`bid_depth_method_unstated`).
 - A quantity beyond depth is `insufficient_depth`.
 - **Severity** is the discount of the average bid at the reference quantity to the filtered median sale, or maximum severity when the reference quantity cannot be filled.
 - No executable bid is `observed_none`, dated, and never favourable.
