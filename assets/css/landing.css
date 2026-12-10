@@ -495,6 +495,12 @@ code {
 .ds-nav__links a:hover { color: var(--ds-text); }
 .ds-nav__links a[aria-current="page"] { color: var(--ds-text); text-decoration: underline; text-underline-offset: 6px; }
 .ds-nav__links .ds-btn { color: var(--ds-text); }
+/* Just above the 720px collapse the full link row is wider than the viewport
+   at the 28px gap; tighten it so the row fits without a horizontal scroll
+   and does not wrap any taller than the flag-off nav. */
+@media (min-width: 721px) and (max-width: 900px) {
+  .ds-nav__links { gap: 14px; }
+}
 
 .ds-nav__toggle {
   display: none;

@@ -353,7 +353,7 @@ This version documents what the code computes. Where version 1.0 described signa
 
 ## 6. Asset risk ratings (demo model) {#asset-risk}
 
-The asset research pages show risk ratings for individual assets. **They run on a demo model with synthetic data.** Every asset, figure and source behind them is invented, and none of them is a live or published rating.
+Asset risk ratings for individual assets are being built on a **demo model with synthetic data**. Where they appear, on the asset research pages, every asset, figure and source behind them is invented, and none of them is a live or published rating.
 
 An asset risk rating is a **risk severity from 0 to 100** for one asset, as of a stated date, over a stated horizon (30 days in the demo data). **Higher means more risk.** That is the opposite direction to the Protocol Safety Score in [section 3](#protocol-safety-score-0100), where higher means safer, and it is a different subject and scale from the 300–850 wallet score. A severity is never compared with, or combined into, either of them.
 

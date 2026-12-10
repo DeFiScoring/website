@@ -70,8 +70,11 @@ defi:
 # research pages at /research/ from the landing nav, the default-layout nav,
 # the home hero, the dashboard sidebar and the signed-out dashboard landing.
 # It gates those links only; it does not create, index or publish the pages.
-# Leave it false until research/index.html is on this branch:
-# test/research-entry.mjs fails if it is true while that page is missing.
+# The owner decides when to turn it on. research/index.html keeps that page out
+# of the nav while it runs on demo fixtures (#111); setting this true overrides
+# that rule on purpose, so turn it on only when the owner accepts linking to the
+# demo-labelled index. It can never be true without the page:
+# test/research-entry.mjs fails if it is true while research/index.html is missing.
 # Rollback: set false, or delete this key and the blocks guarded by it.
 research_entry: false
 
