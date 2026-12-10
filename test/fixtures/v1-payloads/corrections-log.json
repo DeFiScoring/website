@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"d3b2584053473d96dd561b2d1be4bf82\""
+    "etag": "\"f89a7f4d0707768d3acd0bb9e063dfba\""
   },
   "body": {
     "data": [
@@ -32,7 +32,12 @@
         "lifecycle_event_key": "corr:crq_hwqexpqx278cda5cckwcxa5j6d",
         "evidence_locator": "fixture:v1-payloads#corr",
         "restatement_ref": null,
-        "reporter_kind": "anonymous"
+        "reporter_kind": "anonymous",
+        "known_at": "2026-11-02T02:00:01.000Z",
+        "links": {
+          "before": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj?known_at=1793584800999",
+          "after": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj?known_at=1793584801000"
+        }
       },
       {
         "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
@@ -49,7 +54,9 @@
         "lifecycle_event_key": null,
         "evidence_locator": null,
         "restatement_ref": null,
-        "reporter_kind": "anonymous"
+        "reporter_kind": "anonymous",
+        "known_at": null,
+        "links": null
       }
     ],
     "meta": {
@@ -83,7 +90,9 @@
         "effective_at": "\"null\"|\"string\"",
         "evidence_locator": "\"null\"|\"string\"",
         "field": "string",
+        "known_at": "\"null\"|\"string\"",
         "lifecycle_event_key": "\"null\"|\"string\"",
+        "links": "\"null\"|{\"after\":\"string\",\"before\":\"string\"}",
         "new_value": "\"null\"|{\"corrects\":\"number\",\"value\":\"string\"}",
         "old_value": "\"null\"|{\"value\":\"string\"}",
         "reason_category": "string",

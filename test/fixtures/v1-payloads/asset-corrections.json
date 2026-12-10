@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"d0052bd6d20d706c87491a35e3ba42ab\""
+    "etag": "\"e32544a16f83e82c9266e35707866f74\""
   },
   "body": {
     "data": {
@@ -31,7 +31,9 @@
           "lifecycle_event_key": null,
           "evidence_locator": null,
           "restatement_ref": null,
-          "reporter_kind": "anonymous"
+          "reporter_kind": "anonymous",
+          "known_at": null,
+          "links": null
         }
       ]
     },
@@ -58,7 +60,9 @@
           "effective_at": "null",
           "evidence_locator": "null",
           "field": "string",
+          "known_at": "null",
           "lifecycle_event_key": "null",
+          "links": "null",
           "new_value": "null",
           "old_value": "null",
           "reason_category": "string",
