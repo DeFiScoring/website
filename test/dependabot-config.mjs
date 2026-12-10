@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { FIXTURE_WORKFLOW, FIXTURE_JEKYLL_WORKFLOW } from "./fixtures/workflow-paths.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -187,13 +188,13 @@ check(`bundler: ${bv.verdict} (consumers: ${bv.consumers.join(", ") || "none"})`
   const gems = { Gemfile: "", "Gemfile.lock": "" };
   const v = (files, c) => bundlerVerdict(files, c).verdict;
   check("removal condition: a Jekyll build in wrangler build.command keeps Bundler", v({ ...gems, "wrangler.jsonc": '"build": { "command": "bundle exec jekyll build" }' }, ent) === "keep");
-  check("removal condition: a workflow Jekyll baseline for parity keeps Bundler", v({ ...gems, ".github/workflows/pages.yml": "- run: bundle exec jekyll build\n- run: node scripts/parity.mjs" }, ent) === "keep");
+  check("removal condition: a workflow Jekyll baseline for parity keeps Bundler", v({ ...gems, [FIXTURE_JEKYLL_WORKFLOW]: "- run: bundle exec jekyll build\n- run: node scripts/parity.mjs" }, ent) === "keep");
   check("removal condition: with the last consumer gone, the entry and both Gem files must go (remove)",
     v({ ...gems, "wrangler.jsonc": '"build": { "command": "node scripts/build-site.mjs" }', ".github/workflows/tests.yml": "- run: npm ci" }, ent) === "remove");
   check("removal condition: removing only the entry, or only the Gem files, is inconsistent",
-    v({ ...gems, ".github/workflows/x.yml": "" }, none) === "inconsistent" && v({ ".github/workflows/x.yml": "" }, ent) === "inconsistent");
-  check("removal condition: no consumer, no Gem files, no entry is done", v({ ".github/workflows/x.yml": "- run: npm ci" }, none) === "done");
-  check("removal condition: a consumer left after the entry was removed is inconsistent", v({ ...gems, ".github/workflows/x.yml": "uses: ruby/setup-ruby@v1" }, none) === "inconsistent");
+    v({ ...gems, [FIXTURE_WORKFLOW]: "" }, none) === "inconsistent" && v({ [FIXTURE_WORKFLOW]: "" }, ent) === "inconsistent");
+  check("removal condition: no consumer, no Gem files, no entry is done", v({ [FIXTURE_WORKFLOW]: "- run: npm ci" }, none) === "done");
+  check("removal condition: a consumer left after the entry was removed is inconsistent", v({ ...gems, [FIXTURE_WORKFLOW]: "uses: ruby/setup-ruby@v1" }, none) === "inconsistent");
 }
 
 // ── 6. the parser refuses what it does not read ──────────────────────────────

@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
+import { FIXTURE_WORKFLOW } from "./fixtures/workflow-paths.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const WF = readFileSync(join(ROOT, ".github/workflows/security-quality.yml"), "utf8");
@@ -82,12 +83,12 @@ const M = [
   // [scenario, change, expected {ws, syntax, pins}]
   ["normal PR: source and test edits", { "assets/js/app.js": "window.x = 2;\n", "test/unit.mjs": "export const a = 2;\n" }, { ws: "pass", syntax: "pass", pins: "pass" }],
   ["dependency-only PR: package.json bump", { "package.json": '{ "name": "x", "type": "module", "dependencies": { "a": "1.0.1" } }\n' }, { ws: "pass", syntax: "pass", pins: "pass" }],
-  ["workflow-only PR: new action pinned to a SHA", { ".github/workflows/x.yml": wf(`actions/checkout@${SHA} # v4.2.2`) }, { ws: "pass", syntax: "pass", pins: "pass" }],
-  ["workflow-only PR: new action on a floating tag", { ".github/workflows/x.yml": wf("actions/checkout@v4") }, { ws: "pass", syntax: "pass", pins: "fail" }],
-  ["workflow-only PR: quoted floating tag", { ".github/workflows/x.yml": wf('"actions/checkout@v4"') }, { ws: "pass", syntax: "pass", pins: "fail" }],
-  ["workflow-only PR: short SHA is not a pin", { ".github/workflows/x.yml": wf("actions/checkout@11bd719") }, { ws: "pass", syntax: "pass", pins: "fail" }],
-  ["workflow-only PR: local action and docker digest", { ".github/workflows/x.yml": wf("./.github/actions/local") + "      - uses: docker://alpine@sha256:" + "a".repeat(64) + "\n" }, { ws: "pass", syntax: "pass", pins: "pass" }],
-  ["Dependabot-style PR: SHA bump with version comment", { ".github/workflows/x.yml": wf(`actions/checkout@${"b".repeat(40)} # v4.3.0`) }, { ws: "pass", syntax: "pass", pins: "pass" }],
+  ["workflow-only PR: new action pinned to a SHA", { [FIXTURE_WORKFLOW]: wf(`actions/checkout@${SHA} # v4.2.2`) }, { ws: "pass", syntax: "pass", pins: "pass" }],
+  ["workflow-only PR: new action on a floating tag", { [FIXTURE_WORKFLOW]: wf("actions/checkout@v4") }, { ws: "pass", syntax: "pass", pins: "fail" }],
+  ["workflow-only PR: quoted floating tag", { [FIXTURE_WORKFLOW]: wf('"actions/checkout@v4"') }, { ws: "pass", syntax: "pass", pins: "fail" }],
+  ["workflow-only PR: short SHA is not a pin", { [FIXTURE_WORKFLOW]: wf("actions/checkout@11bd719") }, { ws: "pass", syntax: "pass", pins: "fail" }],
+  ["workflow-only PR: local action and docker digest", { [FIXTURE_WORKFLOW]: wf("./.github/actions/local") + "      - uses: docker://alpine@sha256:" + "a".repeat(64) + "\n" }, { ws: "pass", syntax: "pass", pins: "pass" }],
+  ["Dependabot-style PR: SHA bump with version comment", { [FIXTURE_WORKFLOW]: wf(`actions/checkout@${"b".repeat(40)} # v4.3.0`) }, { ws: "pass", syntax: "pass", pins: "pass" }],
   ["edit near an existing floating tag (owner's line untouched)", { ".github/workflows/tests.yml": BASE[".github/workflows/tests.yml"].replace("echo hi", "echo hello") }, { ws: "pass", syntax: "pass", pins: "pass" }],
   ["syntax error in a CommonJS browser test", { "test/browser-a11y.cjs": "const x = require('node:path'\n" }, { ws: "pass", syntax: "fail", pins: "pass" }],
   ["syntax error under validation/", { "validation/lib/canonical.js": "export function f( { return 1; }\n" }, { ws: "pass", syntax: "fail", pins: "pass" }],
@@ -101,7 +102,7 @@ for (const [name, change, want] of M) {
   check(`matrix: ${name} → ${keys.map((k) => k + " " + want[k]).join(", ")}`, keys.every((k) => got[k] === want[k]),
     Object.fromEntries(keys.filter((k) => got[k] !== want[k]).map((k) => [k, got[k] + ": " + got[k + "Out"].slice(0, 300)])));
 }
-const pinFail = run({ ".github/workflows/x.yml": wf("actions/checkout@v4") });
+const pinFail = run({ [FIXTURE_WORKFLOW]: wf("actions/checkout@v4") });
 check("pin failure names the line and the fix", /\+\s+- uses: actions\/checkout@v4/.test(pinFail.pinsOut) && /::error::Pin each added action to a full commit SHA/.test(pinFail.pinsOut), pinFail.pinsOut);
 const synFail = run({ "test/browser-a11y.cjs": "const x = require('node:path'\n" });
 check("syntax failure names the file", /test\/browser-a11y\.cjs/.test(synFail.syntaxOut), synFail.syntaxOut);
