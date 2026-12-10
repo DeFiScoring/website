@@ -54,6 +54,7 @@ const SUITES = [
   ["reconcile", "provider crosswalk: contract-exact proposals only, conflicts block, outages never delist (#154)"],
   ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
   ["inclusion", "inclusion policy: pure evaluator, one current decision, queue never empty-on-failure, counts reconcile (#153)"],
+  ["read-api-v1", "public directory read API v1 (#157): envelope, tombstones, ambiguity, as_of, pagination, licence withholding"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],

@@ -1,0 +1,271 @@
+/* Public directory read projection, /api/v1 (#157).
+ *
+ * Drives worker/handlers/v1/assets.js directly (router registration is a
+ * coordinated follow-up through #200) over a synthetic registry: the
+ * #152 lifecycle fixtures replayed through applyEvent, inclusion decisions
+ * from #153, and generated assets for pagination and measurement.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { handleV1Directory } from "../worker/handlers/v1/assets.js";
+import { DATA_STATUS, decodeCursor } from "../worker/lib/read-envelope.js";
+import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { createAsset, createEntity, addRelationship, addName } from "../worker/lib/registry.js";
+import { recordDecision, evaluate } from "../worker/lib/inclusion.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 600)));
+}
+const SCHEMA = JSON.parse(fs.readFileSync(path.join(root, "docs/data-contracts/schemas/read-api-v1.schema.json"), "utf8"));
+const FX = Object.fromEntries(fs.readdirSync(path.join(root, "test/fixtures/registry-lifecycle")).filter((f) => f.endsWith(".json"))
+  .map((f) => { const j = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/registry-lifecycle", f), "utf8")); return [j.name, j]; }));
+const DAY = 86400000;
+const T0 = 1700000000000;
+const NOW = T0 + 30 * DAY;
+const MIG = path.join(root, "migrations");
+
+/* ---------- a tiny validator for the schema subset the contract uses ---------- */
+function validate(schema, v, at = "$", errs = []) {
+  if (schema.$ref) return validate(SCHEMA.$defs[schema.$ref.split("/").pop()], v, at, errs);
+  if (schema.type) {
+    const types = [].concat(schema.type);
+    const t = v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
+    const ok = types.includes(t) || (t === "integer" && types.includes("number"));
+    if (!ok) { errs.push(`${at}: ${t} not ${types}`); return errs; }
+  }
+  if (schema.enum && !schema.enum.includes(v)) errs.push(`${at}: ${JSON.stringify(v)} not in enum`);
+  if (schema.pattern && typeof v === "string" && !new RegExp(schema.pattern).test(v)) errs.push(`${at}: ${v} !~ ${schema.pattern}`);
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    for (const k of schema.required || []) if (!(k in v)) errs.push(`${at}: missing ${k}`);
+    for (const [k, s] of Object.entries(schema.properties || {})) if (k in v) validate(s, v[k], `${at}.${k}`, errs);
+    if (schema.additionalProperties === false) for (const k of Object.keys(v)) if (!(k in (schema.properties || {}))) errs.push(`${at}: extra ${k}`);
+    else if (typeof schema.additionalProperties === "object") for (const [k, x] of Object.entries(v)) if (!(k in (schema.properties || {}))) validate(schema.additionalProperties, x, `${at}.${k}`, errs);
+  }
+  if (Array.isArray(v) && schema.items) v.forEach((x, i) => validate(schema.items, x, `${at}[${i}]`, errs));
+  return errs;
+}
+const def = (n) => ({ $ref: `#/$defs/${n}` });
+
+/* ---------- harness ---------- */
+const prov = (t, tag) => ({ sourceRef: "steward", observedAt: t, recordedAt: t + 1000, recordedBy: "steward:fixture", evidenceLocator: `fixture:read-api-v1#${tag}` });
+async function get(db, url, { now = NOW, headers = {}, method = "GET", withheldFields, counter } = {}) {
+  const req = new Request("https://defiscoring.test" + url, { method, headers });
+  const env = { HEALTH_DB: counter ? counter(db) : db };
+  const res = await handleV1Directory(req, env, { now: () => now, withheldFields });
+  if (!res) return null;
+  const text = res.status === 304 ? "" : await res.text();
+  return { status: res.status, headers: res.headers, text, body: text ? JSON.parse(text) : null };
+}
+const good = (o = {}) => ({ identity: "resolved", class: "protocol_token", independent_sources: 3, supply_attributable: true,
+  data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...o });
+
+async function seeded() {
+  const db = new D1(MIG);
+  for (const n of ["01-ticker-collision", "02-contract-migration", "03-redenomination", "04-delisting"]) {
+    for (const e of FX[n].events) { const r = await applyEvent(db, e); if (!["applied", "no-op"].includes(r.status)) throw new Error(`${n}: ${JSON.stringify(r)}`); }
+  }
+  const A1 = FX["01-ticker-collision"].ids.A, B1 = FX["01-ticker-collision"].ids.B, A2 = FX["02-contract-migration"].ids.A;
+  const s = (id) => ({ subject_type: "asset", subject_id: id });
+  await recordDecision(db, { subject: s(A1), result: evaluate(good()), decided_at: T0 + DAY, decided_by: "job:fixture", class: "protocol_token", chains: ["eip155:1"] });
+  await recordDecision(db, { subject: s(B1), result: evaluate(good({ supply_attributable: false })), decided_at: T0 + DAY, decided_by: "job:fixture", class: "protocol_token", chains: [] });
+  await recordDecision(db, { subject: s(A2), result: evaluate(good({ symbol: "ETH", name: "Visit eth-claim.com to claim", independent_sources: 0 })), decided_at: T0 + DAY, decided_by: "job:fixture", class: "protocol_token", chains: ["eip155:990001"] });
+  // An issuer entity linked to A1.
+  const E = await mintRegistryId(db, "entity");
+  await createEntity(db, { id: E, kind: "issuer", validFrom: T0 }, prov(T0, "e1"), { reason: "issuer", eventKey: "rapi:e1" });
+  await addName(db, { subjectId: E, nameKind: "legal_name", value: "Fixture Issuer Ltd", validFrom: T0 }, prov(T0, "e2"), { reason: "name", eventKey: "rapi:e2" });
+  await addRelationship(db, { kind: "issued_by", fromId: A1, toId: E, validFrom: T0 }, prov(T0, "e3"), { reason: "issuer link", eventKey: "rapi:e3" });
+  return { db, A1, B1, A2, E };
+}
+
+/* ---------- routing, method, availability ---------- */
+{
+  const db = new D1(MIG);
+  check("paths outside /api/v1 directory fall through (null)", (await get(db, "/api/score/aave")) === null && (await get(db, "/api/v1/unknown")) === null);
+  const r = await get(db, "/api/v1/assets", { method: "POST" });
+  check("non-GET is 405 with an error envelope", r.status === 405 && r.body.status === "error");
+  const e = await get(db, "/api/v1/assets");
+  check("empty registry → 200, data [], status empty", e.status === 200 && Array.isArray(e.body.data) && e.body.data.length === 0 && e.body.status === "empty", e.body);
+  check("…with zero counts stated, not omitted", e.body.meta.coverage.catalogued === 0 && e.body.meta.coverage.matched === 0);
+  const broken = { prepare() { throw new Error("D1_ERROR: network"); } };
+  const u = await handleV1Directory(new Request("https://x.test/api/v1/assets"), { HEALTH_DB: broken }, { now: () => NOW });
+  const ub = await u.json();
+  check("D1 failure → 503 status unavailable (distinct from empty)", u.status === 503 && ub.status === "unavailable" && u.headers.get("cache-control") === "no-store", ub);
+  const noDb = await handleV1Directory(new Request("https://x.test/api/v1/assets"), {}, { now: () => NOW });
+  check("no database binding → 503", noDb.status === 503);
+  const src = fs.readFileSync(path.join(root, "worker/handlers/v1/assets.js"), "utf8");
+  check("public reads: the handler reads no cookie, session or key", !/cookie|authorization|x-api-key|session/i.test(src.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "")));
+}
+
+const { db, A1, B1, A2, E } = await seeded();
+
+/* ---------- list, coverage, schema ---------- */
+const list = await get(db, "/api/v1/assets");
+{
+  check("list: 200 populated", list.status === 200 && list.body.status === "populated", list.body.status);
+  const errs = validate(def("envelope"), list.body);
+  list.body.data.forEach((it, i) => validate(def("directoryItem"), it, `data[${i}]`, errs));
+  check("list envelope and every item validate against the schema", errs.length === 0, errs);
+  const c = list.body.meta.coverage;
+  check("coverage counts reconcile: included + unranked + excluded + pending = matched", c.included + c.unranked + c.excluded + c.pending === c.matched && c.matched === list.body.data.length, c);
+  check("coverage says 'catalogue', never 'all assets'", c.scope === "catalogue" && /not of every asset/.test(c.wording));
+  const st = Object.fromEntries(list.body.data.map((x) => [x.id, x.status]));
+  check("item status follows the inclusion decision", st[A1] === "active" && st[B1] === "unranked" && st[A2] === "excluded", st);
+  const redenominated = FX["03-redenomination"].ids.A;
+  check("a subject retired before as_of is not listed as current", !(redenominated in st));
+  const nullsOk = list.body.data.every((it) => ["ticker", "display_name", "class", "inclusion"].every((k) => it[k] !== null || it.null_reasons[k]));
+  check("every null field carries a reason", nullsOk);
+  check("no item field is numeric 0 standing for unknown", list.body.data.every((it) => !Object.values(it).some((v) => v === 0)));
+  check("each item carries subject, status, as_of and provenance", list.body.data.every((it) => it.subject && it.status && it.as_of && it.provenance.length >= 1));
+}
+
+/* ---------- detail, tombstones, as_of ---------- */
+{
+  const d = await get(db, `/api/v1/assets/${A1}`);
+  const errs = validate(def("envelope"), d.body); validate(def("directoryItem"), d.body.data, "data", errs);
+  check("detail validates; issuer, facets, relationships, inclusion present", errs.length === 0 && d.body.data.issuer?.id === E &&
+    d.body.data.control_facets.length === 4 && d.body.data.relationships.some((r) => r.kind === "issued_by"), { errs, data: d.body.data });
+  check("corrections marker is explicit (not available until #158)", d.body.data.corrections === null && d.body.data.null_reasons.corrections === "not-available");
+  const R3 = FX["03-redenomination"].ids;
+  const t = await get(db, `/api/v1/assets/${R3.A}`);
+  const terrs = validate(def("tombstone"), t.body.data);
+  check("a redenominated id is a 200 tombstone with a successor link, never 404", t.status === 200 && t.body.data.status === "tombstoned" &&
+    t.body.data.tombstone.successors.includes(R3.S) && t.body.data.tombstone.successor_links[0] === `/api/v1/assets/${R3.S}` && terrs.length === 0, { t: t.body.data, terrs });
+  const before = await get(db, `/api/v1/assets/${R3.A}?as_of=${T0 + DAY}`);
+  check("…and as of before the redenomination it is the live asset", before.status === 200 && before.body.data.status !== "tombstoned");
+  const dl = await get(db, `/api/v1/assets/${FX["04-delisting"].ids.A}`);
+  check("a delisted id is a 200, never 404", dl.status === 200 && ["delisted", "tombstoned"].includes(dl.body.data.status), dl.body.data?.status);
+  const R2 = FX["02-contract-migration"].ids;
+  const old = await get(db, `/api/v1/assets/${R2.A}?as_of=${T0 + DAY}`);
+  const now = await get(db, `/api/v1/assets/${R2.A}`);
+  const addr = (r) => r.body.data.deployments.map((x) => x.address.toLowerCase());
+  check("as_of before a contract migration returns the old deployment", addr(old).includes(R2.C1.toLowerCase()) && !addr(old).includes(R2.C2.toLowerCase()), addr(old));
+  check("…and now returns the new one", addr(now).includes(R2.C2.toLowerCase()), addr(now));
+  check("an explicit past as_of is cached long; a current read is short", old.headers.get("cache-control").includes("86400") && now.headers.get("cache-control").includes("max-age=60"));
+  const bad = await get(db, "/api/v1/assets/not-an-id");
+  check("a malformed id is 400 invalid_id", bad.status === 400 && bad.body.data.error.code === "invalid_id");
+  const never = await get(db, "/api/v1/assets/ast_00000000000000000000000000");
+  check("a well-formed id never issued is 404 (only that case)", never.status === 404 && never.body.data.error.code === "not_found");
+  const badAsOf = await get(db, "/api/v1/assets?as_of=yesterday");
+  check("an invalid as_of is 400 invalid_as_of", badAsOf.status === 400 && badAsOf.body.data.error.code === "invalid_as_of");
+}
+
+/* ---------- resolve ---------- */
+{
+  const amb = await get(db, `/api/v1/resolve?ticker=abc&as_of=${T0 + 1.5 * DAY}`);
+  check("duplicate ticker → ambiguous with both candidates and no single subject", amb.body.data.resolution === "ambiguous" &&
+    amb.body.data.candidates.length === 2 && amb.body.data.subject_id === null && validate(def("resolution"), amb.body.data).length === 0, amb.body.data);
+  const one = await get(db, `/api/v1/resolve?ticker=abc`);
+  check("after the rename the ticker resolves to one subject", one.body.data.resolution === "resolved" && one.body.data.subject_id === B1, one.body.data);
+  const R2 = FX["02-contract-migration"].ids;
+  const oldC = await get(db, `/api/v1/resolve?chain=eip155:${R2.CHAIN}&address=${R2.C1}`);
+  check("the migrated-away contract resolves as tombstoned to its asset", ["tombstoned", "resolved-historical"].includes(oldC.body.data.resolution) && oldC.body.data.candidates[0]?.id === R2.A, oldC.body.data);
+  const newC = await get(db, `/api/v1/resolve?chain=eip155:${R2.CHAIN}&address=${R2.C2.toUpperCase().replace("0X", "0x")}`);
+  check("the current contract resolves (any address case)", newC.body.data.resolution === "resolved" && newC.body.data.subject_id === R2.A, newC.body.data);
+  const nf = await get(db, "/api/v1/resolve?ticker=NOPE");
+  check("unknown ticker → not-found, 200", nf.status === 200 && nf.body.data.resolution === "not-found");
+  const none = await get(db, "/api/v1/resolve");
+  check("resolve without a key is 400", none.status === 400);
+  const M4 = FX["04-delisting"].events.find((e) => e.op === "add-mapping").args;
+  const pm = await get(db, `/api/v1/resolve?provider=${M4.provider}&provider_id=${encodeURIComponent(M4.providerId)}&as_of=${T0 + 0.5 * DAY}`);
+  check("provider id resolves through a mapping valid at as_of", pm.body.data.resolution === "resolved" && pm.body.data.subject_id === FX["04-delisting"].ids.A, pm.body.data);
+  const pmNow = await get(db, `/api/v1/resolve?provider=${M4.provider}&provider_id=${encodeURIComponent(M4.providerId)}`);
+  check("…and not after the delisting closed it", pmNow.body.data.resolution === "not-found", pmNow.body.data);
+}
+
+/* ---------- excluded queue, entity, change feed ---------- */
+{
+  const x = await get(db, "/api/v1/excluded");
+  const ids = x.body.data.map((r) => r.subject.subject_id);
+  check("excluded queue lists excluded and unranked with reasons", ids.includes(A2) && ids.includes(B1) && x.body.data.every((r) => r.reasons.length >= 1), x.body.data);
+  const c = x.body.meta.coverage;
+  check("queue counts reconcile to the catalogue", c.included + c.unranked + c.excluded + c.pending === c.catalogued, c);
+  const en = await get(db, `/api/v1/entities/${E}`);
+  check("entity read lists its linked assets", en.status === 200 && en.body.data.kind === "issuer" && en.body.data.assets.some((a) => a.id === A1 && a.relationship === "issued_by") && en.body.data.legal_name === "Fixture Issuer Ltd", en.body.data);
+  const notEnt = await get(db, `/api/v1/entities/${A1}`);
+  check("an asset id at /entities is 400", notEnt.status === 400);
+  let next = "/api/v1/registry/changes?limit=5", seen = [], pages = 0;
+  while (next && pages < 50) { const r = await get(db, next); seen.push(...r.body.data.map((e) => e.seq)); next = r.body.links.next; pages++; }
+  const total = db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n;
+  check("change feed pages over every event exactly once", seen.length === total && new Set(seen).size === total && pages > 1, { seen: seen.length, total });
+  const since = await get(db, `/api/v1/registry/changes?since=${T0 + 2 * DAY}`);
+  check("?since= returns only later events", since.body.data.every((e) => Date.parse(e.recorded_at) > T0 + 2 * DAY) && since.body.data.length > 0);
+}
+
+/* ---------- licence withholding, ETag ---------- */
+{
+  const R2 = FX["02-contract-migration"].ids;
+  const w = await get(db, `/api/v1/assets/${R2.A}`, { withheldFields: ["deployments.decimals", "display_name"] });
+  check("a non-redistributable field is null with reason licence", w.body.data.deployments.every((d) => d.decimals === null) &&
+    w.body.data.null_reasons["deployments.decimals"] === "licence" && w.body.data.display_name === null && w.body.data.null_reasons.display_name === "licence", w.body.data);
+  const a = await get(db, `/api/v1/assets/${A1}`, { now: NOW });
+  const b = await get(db, `/api/v1/assets/${A1}`, { now: NOW });
+  check("same read → same ETag (generated_at excluded)", a.headers.get("etag") && a.headers.get("etag") === b.headers.get("etag"));
+  const nm = await get(db, `/api/v1/assets/${A1}`, { headers: { "if-none-match": a.headers.get("etag") } });
+  check("If-None-Match with the ETag → 304", nm.status === 304);
+}
+
+/* ---------- #119 vocabulary ---------- */
+{
+  const p = path.join(root, "worker/lib/data-status.js");
+  if (fs.existsSync(p)) {
+    const m = await import(p);
+    const words = Object.values(m.DATA_STATUS || m.STATUS || {}).filter((x) => typeof x === "string");
+    check("#119 status words match worker/lib/data-status.js", DATA_STATUS.every((w) => words.includes(w)), words);
+  } else {
+    check("#119 status words pinned (data-status.js not on this base yet)", DATA_STATUS.length === 9 && DATA_STATUS.includes("observed_zero"));
+  }
+}
+
+/* ---------- pagination with a mid-walk insert; size and statements for #114 ---------- */
+async function bulk(n) {
+  const d = new D1(MIG);
+  const ids = [];
+  for (let i = 0; i < n; i++) {
+    const id = await mintRegistryId(d, "asset");
+    await createAsset(d, { id, status: "active", validFrom: T0 }, prov(T0 + i, `b${i}`), { reason: "bulk", eventKey: `rapi:b${i}` });
+    await addName(d, { subjectId: id, nameKind: "ticker", value: `T${i}`, validFrom: T0 }, prov(T0 + i, `n${i}`), { reason: "ticker", eventKey: `rapi:n${i}` });
+    ids.push(id);
+  }
+  return { d, ids };
+}
+{
+  const { d, ids } = await bulk(30);
+  let next = "/api/v1/assets?limit=7", seen = [], first = true, pages = 0;
+  while (next && pages < 20) {
+    const r = await get(d, next);
+    seen.push(...r.body.data.map((x) => x.id));
+    if (first) {
+      first = false;
+      const late = await mintRegistryId(d, "asset");
+      await createAsset(d, { id: late, status: "active", validFrom: T0 }, { ...prov(T0, "late"), recordedAt: NOW + 5 }, { reason: "late", eventKey: "rapi:late" });
+      ids.push(late);
+    }
+    next = r.body.links.next; pages++;
+  }
+  check("pagination visits each of 30 assets exactly once while one is inserted mid-walk", seen.length === 30 && new Set(seen).size === 30 && pages === 5, { n: seen.length, pages });
+  check("the cursor pins known_at, so the mid-walk insert is not in this walk", !seen.includes(ids[30]));
+  const c = decodeCursor(new URL("https://x" + (await get(d, "/api/v1/assets?limit=7")).body.links.next).searchParams.get("cursor"));
+  check("the cursor carries after, as_of and known_at", c && c.known_at === NOW && c.as_of === NOW);
+  const bc = await get(d, "/api/v1/assets?cursor=@@@");
+  check("a corrupt cursor is 400 invalid_cursor", bc.status === 400 && bc.body.data.error.code === "invalid_cursor");
+}
+const measured = {};
+for (const n of [25, 100]) {
+  const { d } = await bulk(n);
+  let statements = 0;
+  const counter = (inner) => ({ prepare(sql) { statements++; return inner.prepare(sql); }, batch: (s) => inner.batch(s) });
+  const r = await get(d, `/api/v1/assets?limit=${n}`, { counter });
+  const one = await get(d, `/api/v1/assets/${r.body.data[0].id}`, { counter: (x) => x });
+  measured[n] = { list_bytes: Buffer.byteLength(r.text), list_statements: statements, detail_bytes: Buffer.byteLength(one.text) };
+}
+console.log("MEASURE (#114)", JSON.stringify(measured));
+check("response size and statements per request measured for 25 and 100 assets", measured[25].list_bytes > 0 && measured[100].list_statements > measured[25].list_statements, measured);
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} read-api-v1 checks passed`);
+process.exit(failed.length ? 1 : 0);
