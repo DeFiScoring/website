@@ -64,9 +64,11 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("every dashboard page is noindex", noRobots.length === 0, noRobots);
   check("public pages are indexable", !/name="robots" content="noindex/.test(read("pricing/index.html")));
   const sitemap = read("sitemap.xml");
-  check("the sitemap lists public pages and audits, never the dashboard or admin",
+  check("the sitemap lists public pages and audits, never the dashboard, admin or internal docs",
     sitemap.includes("<loc>https://defiscoring.com/pricing/</loc>") && sitemap.includes("/audits/aave-v3-openzeppelin/") &&
-      !sitemap.includes("/dashboard/") && !sitemap.includes("/admin/"), sitemap.slice(0, 300));
+      !sitemap.includes("/dashboard/") && !sitemap.includes("/admin/") && !sitemap.includes("/docs/"), sitemap.slice(0, 300));
+  check("the sitemap template skips /docs/, which the Pages build does not publish",
+    fs.readFileSync(new URL("../sitemap.xml", import.meta.url), "utf8").includes('contains "/docs/"'));
   check("robots.txt points at the sitemap", read("robots.txt").includes("Sitemap: https://defiscoring.com/sitemap.xml"));
   check("canonical/titles render (home page has a <title>)", /<title>[^<]+<\/title>/.test(read("index.html")));
   check("release.json carries the commit", JSON.parse(read("release.json")).sha === process.env.GITHUB_SHA);
