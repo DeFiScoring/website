@@ -1,7 +1,7 @@
 {
   "schema": "evidence-manifest/1",
   "issue": 182,
-  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence.",
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; an unset budget is budget_unset and never fresh.",
   "classes": {
     "protocol_token": {
       "issue": 188,
