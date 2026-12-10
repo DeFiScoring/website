@@ -1,0 +1,59 @@
+# Finality policy and hash-anchored checkpoints (#208)
+
+Owner: #208.
+
+| Part | Location |
+|---|---|
+| Finality policy | `worker/lib/chain/finality.js` |
+| Checkpoint engine | `worker/lib/chain/checkpoint.js` |
+| Tests | `test/finality-checkpoint.mjs` (offline) |
+
+The tests drive the #206 fixture chain (session 13, `test/sim/`) through the #205 interface adapter (`test/sim/adapter-205.mjs`).
+
+## Policy (per chain)
+
+| Field | Meaning |
+|---|---|
+| `method` | `finalized_tag` (the source's native finalized head; route it only to sources with `finalized_block` verified) or `confirmation_depth` (head minus `depth`) |
+| `depth` | Used only with `confirmation_depth` |
+| `max_reorg_depth` | The deepest rewind allowed when following `latest`. A deeper reorganization halts. |
+| `rollup_notion` | Optional for rollups: `l2_finalized`, `l1_finalized` or `sequencer_soft` |
+| `source_ref` | Required. A citation of the network's own documentation. No values are asserted in code; policies are data reviewed per chain. |
+| `status` | `draft`, `approved` (needs `approved_by` and `approved_at`) or `suspended` |
+
+A chain without an approved policy feeds no published chain-derived data. `coverage()` reports it as `unavailable`, and a published checkpointer halts with `policy_not_approved`.
+
+**Read classes:**
+- **`published`:** finalized blocks only.
+- **`interactive`:** `latest`, labelled as not final.
+
+## Checkpoint engine
+
+There is one checkpointer per (chain, dataset). Its sources are #205 adapters in order of preference.
+
+| Rule | Behaviour |
+|---|---|
+| Continuity | Block *n* is applied only if its `parentHash` equals the checkpoint hash. |
+| Exactly once | Observations are keyed by `blockHash:index`. Replaying a range applies nothing new. |
+| Reorg, interactive | Rewind to the last common ancestor. Orphaned observations are kept, not deleted. Re-apply, and record the depth. It halts with one alert when the depth exceeds `max_reorg_depth`, or when the rewind would cross the policy's finalized block. |
+| Mismatch, published | A block treated as final is never rewound. If another source agrees with the stored hash, the serving source is refused (`finalized_mismatch`) and the engine switches. Otherwise it halts with `reorg_below_final` and one alert. |
+| Failover | Triggered by an error from the serving source, or an `unhealthy` signal from #209. A candidate is used only when all of these hold: its network and genesis are correct; its head is at or past the checkpoint; its block hash at the checkpoint matches. A hash mismatch or wrong network refuses that source for good. When no source is eligible, the engine halts with `no_eligible_endpoint` and one alert, then retries each round. |
+| Failback | Only to the preferred source, and only after it passes the same check for `healthyRounds` consecutive rounds. It is suppressed when the window already holds `maxSwitches - 1` switches, so a flapping source causes at most `maxSwitches` switches per window. |
+| Lineage | Every block and observation records `endpoint_id` and `attempt_id`. `lineage()` returns ranges per endpoint, plus any gaps, overlaps and unattributed rows. |
+| Rebuild | `rebuildFrom(store, N, make)` copies blocks below N as evidence, follows into a fresh store, and compares canonical rows (lineage excluded) byte for byte. Promote only when `equal`. |
+
+**States:**
+- `advancing`
+- `waiting_for_finality`
+- `rewinding`
+- `rebuilding`
+- `halted`, with `halt_reason`
+- `failed_over`
+- `failing_back`
+
+## Not yet covered
+
+- **D1 persistence** of policies, checkpoints, block lineage and events. This needs a migration slot (requested on #200) and coordination with #109 `job_checkpoints`. The in-memory store has a fixed shape.
+- **The approval cursor:** migrating `cron.js`'s per-wallet KV cursor onto this engine (with #109).
+- **Router integration** (a shared-router edit, deferred until allocated), and evidence-first rebuild from the #196 store.
+- **Admin read endpoint** for checkpoints, routed through #200.
