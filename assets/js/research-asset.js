@@ -74,10 +74,16 @@
     p.delete("symbol");
     return location.pathname + "?" + p.toString();
   }
-  function fmtValue(v, unit) {
+  // Plain text, for callers that compose a sentence and escape it once.
+  function fmtValueText(v, unit) {
     if (v == null) return null;
     if (unit === "USD") return "$" + groupDigits(v);
-    return esc(v) + (unit === "%" ? "%" : unit ? " " + esc(unit) : "");
+    return String(v) + (unit === "%" ? "%" : unit ? " " + unit : "");
+  }
+  // The same value as markup-safe HTML.
+  function fmtValue(v, unit) {
+    var t = fmtValueText(v, unit);
+    return t == null ? null : esc(t);
   }
 
   // ---- Header -----------------------------------------------------------------
@@ -172,7 +178,7 @@
       var st = stateOf(d);
       var noValue = !S.isUsable(st);
       var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
-        esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValue(x.value, x.unit).replace(/<[^>]+>/g, ""); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
+        esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValueText(x.value, x.unit); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
       h.push('<tr data-dim="' + esc(d.key) + '"><th scope="row">' + esc(d.label) + "</th>" +
         "<td>" + (st ? S.badge(st) : "Observed") + (d.stale_note ? '<span class="rs-reason">' + esc(d.stale_note) + "</span>" : "") + "</td>" +
         '<td class="num">' + (noValue || d.severity == null ? S.badge(st || "insufficient", { text: "No value" }) : esc(d.severity)) + "</td>" +
