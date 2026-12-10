@@ -1,0 +1,178 @@
+// One exact-revision release contract for the API Worker (deploy audit, S04).
+//
+// Nonproduction fixtures only: stub HTTP answers and temporary directories.
+// No credential, no network, no Cloudflare. Each case the release gate must
+// handle is driven through the real modules the workflow runs:
+//
+//   scripts/release-assets.mjs  candidate built once, carried to upload unchanged
+//   scripts/smoke.mjs           both public markers name the exact commit
+//   scripts/release-record.mjs  one end state per run, plus the rollback record
+//
+// A release of commit C is accepted only if the build job built C, the
+// upload job uploaded those same bytes, and production then answers
+// /health release == C and /release.json sha == C, each through a healthy
+// HTTP 200 JSON response. A successful build somewhere else (for example a
+// green "Workers Builds" check) is not evidence of what production serves.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildManifest, verifyAgainst } from "../scripts/release-assets.mjs";
+import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
+import { uploadSummary, uploadStage, buildRecord, summaryMarkdown, endState } from "../scripts/release-record.mjs";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const C = "0123456789abcdef0123456789abcdef01234567";      // the candidate
+const PREV = "fedcba9876543210fedcba9876543210fedcba98";   // last verified release
+const NEWER = "1111111111111111111111111111111111111111";  // main moved on
+const VID = "9387077e-4093-436c-8fc9-535904364882";
+const PREV_VID = "58fc0123-e2d6-474d-9b56-a727dc08b82b";
+const BASE = "https://defiscoring.com";
+const HOME = "<!doctype html><title>DeFi Scoring</title>";
+const fast = { timeoutMs: 1000, retries: 0, retryDelayMs: 0, settle: 2, settleDelayMs: 0 };
+
+// Production as a stub: what /health and /release.json answer, plus the
+// fixed routes the other smoke checks read.
+function production({ worker = C, site = C, siteMissing = false } = {}) {
+  return async (url) => {
+    const u = new URL(url);
+    const json = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
+    if (u.hostname === "www.defiscoring.com") return new Response(null, { status: 301, headers: { location: `${BASE}${u.pathname}${u.search}` } });
+    if (u.pathname === "/health") return json({ ok: true, release: worker });
+    if (u.pathname === "/release.json") {
+      return siteMissing ? new Response(HOME, { headers: { "content-type": "text/html" } }) : json({ sha: site });
+    }
+    if (u.pathname.startsWith("/badge/")) {
+      return new Response('<svg xmlns="http://www.w3.org/2000/svg" aria-label="DeFi score: no scan yet"></svg>', { headers: { "content-type": "image/svg+xml" } });
+    }
+    return new Response(`<html><head><title>DeFi Scoring</title></head></html>`, {
+      headers: { "content-type": "text/html", "strict-transport-security": "max-age=63072000" } });
+  };
+}
+const smokeOf = async (prod) => {
+  const out = await runSmoke({ base: BASE, sha: C, fetchImpl: prod, ...fast });
+  return { out, rec: smokeRecord(out, { base: BASE, sha: C }) };
+};
+const failing = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
+const okUpload = uploadSummary({ commit: C, outcome: "success", attempt: 1,
+  wranglerOutput: JSON.stringify({ type: "deploy", version_id: VID, targets: ["defiscoring.com/*"] }), log: "" });
+const prior = { commit: PREV, run: { id: "4242" }, upload: { version_id: PREV_VID }, end_state: "published-verified" };
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "release-contract-"));
+const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } return dir; };
+
+try {
+  // ---- the happy path: exact revision, both markers ----
+  const site = mk(path.join(tmp, "site"), { "index.html": HOME, "release.json": `{"sha":"${C}"}\n` });
+  const bundle = mk(path.join(tmp, "bundle"), { "index.js": "export default {}", "README.md": "generated at t1" });
+  const m = buildManifest({ sha: C, site, bundle });
+  const expect = { site: m.site.sha256, bundle: m.bundle.sha256 };
+  check("contract: the built candidate, carried unchanged, passes the upload check against the build job's recorded digests",
+    verifyAgainst(m, { sha: C, site, bundle, expect }).length === 0, verifyAgainst(m, { sha: C, site, bundle, expect }));
+  let s = await smokeOf(production());
+  let rec = buildRecord({ commit: C, test: "success", build: "success", upload: "success", verify: "success", uploadRecord: okUpload, smoke: s.rec, lastVerified: PREV });
+  check("contract: both markers on the exact commit → published-verified, no rollback record", s.out.ok && rec.end_state === "published-verified" && rec.rollback === null, { s: s.out.results, rec });
+
+  // ---- build success is not the served revision ----
+  // What production showed on 2026-12-10: Workers Builds reported success on
+  // main 727df06, but /health said release:null and /release.json was the HTML
+  // fallback. A version uploaded without the markers is never credited.
+  s = await smokeOf(production({ worker: null, siteMissing: true }));
+  check("served ≠ built: a version without release markers (a Git-integration build) fails both identity checks",
+    JSON.stringify(failing(s.out)) === '["worker-release","site-release"]', failing(s.out));
+  s = await smokeOf(production({ worker: C, site: PREV }));
+  check("served ≠ built: the Worker on C but the static site still on the previous build fails site-release",
+    JSON.stringify(failing(s.out)) === '["site-release"]', failing(s.out));
+
+  // ---- cancelled candidate ----
+  check("cancelled candidate: tests or build cancelled → not-published (wrangler never ran with the token)",
+    endState({ test: "cancelled", upload: "skipped", verify: "skipped" }) === "not-published" &&
+    endState({ test: "success", build: "cancelled", upload: "skipped", verify: "skipped" }) === "not-published");
+  const cancelledMidUpload = uploadSummary({ commit: C, outcome: "cancelled", attempt: 1, wranglerOutput: "", log: "" });
+  check("cancelled candidate: upload cancelled while wrangler ran, no version id → outcome-uncertain, never 'nothing was published'",
+    endState({ test: "success", upload: "cancelled", verify: "skipped", uploadRecord: cancelledMidUpload }) === "outcome-uncertain" &&
+    !/nothing was published/i.test(uploadStage(cancelledMidUpload)), uploadStage(cancelledMidUpload));
+
+  // ---- stale candidate ----
+  const stale = uploadSummary({ commit: C, outcome: "skipped", attempt: 1, superseded: NEWER, wranglerOutput: "", log: "" });
+  rec = buildRecord({ commit: C, test: "success", build: "success", upload: "success", verify: "skipped", uploadRecord: stale, lastVerified: PREV });
+  check("stale candidate: commit no longer main's head → superseded, upload skipped, nothing to roll back",
+    rec.end_state === "superseded" && rec.rollback === null && /not the head of main/.test(summaryMarkdown(rec)), rec);
+  check("stale candidate: an artifact built for another commit is refused before upload",
+    verifyAgainst(m, { sha: NEWER, site, bundle, expect }).some((p) => /manifest is for/.test(p)));
+
+  // ---- wrong artifact ----
+  // A different candidate that carries its own, self-consistent manifest: only
+  // the build job's recorded digests catch it.
+  const otherSite = mk(path.join(tmp, "other-site"), { "index.html": "<html>other</html>", "release.json": `{"sha":"${C}"}\n` });
+  const otherBundle = mk(path.join(tmp, "other-bundle"), { "index.js": "export default {evil:1}" });
+  const otherManifest = buildManifest({ sha: C, site: otherSite, bundle: otherBundle });
+  check("wrong artifact: self-consistent on its own manifest (why the manifest alone is not enough)",
+    verifyAgainst(otherManifest, { sha: C, site: otherSite, bundle: otherBundle }).length === 0);
+  const wrong = verifyAgainst(otherManifest, { sha: C, site: otherSite, bundle: otherBundle, expect });
+  check("wrong artifact: refused against the build job's recorded digests, naming both", wrong.filter((p) => /wrong or replaced artifact/.test(p)).length === 2, wrong);
+  check("wrong artifact: refused when the build job recorded no digests at all",
+    verifyAgainst(m, { sha: C, site, bundle, expect: { site: "", bundle: "" } }).some((p) => /nothing vouches/.test(p)));
+
+  // ---- partial upload ----
+  const partialWithId = { ...okUpload, outcome: "failure" };
+  rec = buildRecord({ commit: C, test: "success", build: "success", upload: "failure", verify: "skipped", uploadRecord: partialWithId,
+    lastVerified: PREV, lastVerifiedRecord: prior });
+  check("partial upload: wrangler failed AFTER Cloudflare returned a version id → published-unverified, version named",
+    rec.end_state === "published-unverified" && rec.upload.version_id === VID && uploadStage(partialWithId).includes(VID), rec);
+  const partialNoId = uploadSummary({ commit: C, outcome: "failure", attempt: 1, wranglerOutput: "", log: "✘ [ERROR] A request to the Cloudflare API failed" });
+  rec = buildRecord({ commit: C, test: "success", build: "success", upload: "failure", verify: "skipped", uploadRecord: partialNoId,
+    lastVerified: PREV, lastVerifiedRecord: prior });
+  check("partial upload: wrangler failed with no version id → outcome-uncertain, with the read-only state check and rollback record",
+    rec.end_state === "outcome-uncertain" && rec.state_check && rec.rollback?.target_version_id === PREV_VID, rec);
+
+  // ---- smoke mismatch ----
+  s = await smokeOf(production({ worker: PREV }));
+  rec = buildRecord({ commit: C, test: "success", build: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: s.rec,
+    lastVerified: PREV, lastVerifiedRecord: prior, lastVerifiedRun: "4242" });
+  check("smoke mismatch: the previous Worker still answering after the settle window → published-unverified, failing check named",
+    rec.end_state === "published-unverified" && rec.verify.failing_checks.join() === "worker-release", rec.verify);
+
+  // ---- missing stamp ----
+  const unstamped = mk(path.join(tmp, "unstamped"), { "index.html": HOME });
+  let err = null; try { buildManifest({ sha: C, site: unstamped, bundle }); } catch (e) { err = e.message; }
+  check("missing stamp: the build job refuses a _site without release.json", /release\.json is null/.test(err || ""), err);
+  fs.rmSync(path.join(site, "release.json"));
+  check("missing stamp: the upload job refuses a candidate whose release.json went missing",
+    verifyAgainst(m, { sha: C, site, bundle, expect }).some((p) => /release\.json is null/.test(p)));
+  fs.writeFileSync(path.join(site, "release.json"), `{"sha":"${C}"}\n`);
+  s = await smokeOf(production({ siteMissing: true }));
+  check("missing stamp: production serving the HTML fallback for /release.json fails site-release after the settle window",
+    JSON.stringify(failing(s.out)) === '["site-release"]' && /HTML fallback/.test(s.out.results.find((r) => r.name === "site-release").detail), s.out.results);
+
+  // ---- rollback record ----
+  s = await smokeOf(production({ worker: PREV }));
+  rec = buildRecord({ commit: C, test: "success", build: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: s.rec,
+    lastVerified: PREV, lastVerifiedRecord: prior, lastVerifiedRun: "4242" });
+  const md = summaryMarkdown(rec);
+  check("rollback record: names the last verified commit, its Cloudflare version id and run, owner-only",
+    rec.rollback?.target_commit === PREV && rec.rollback.target_version_id === PREV_VID && rec.rollback.target_run_id === "4242" && rec.rollback.owner_only === true, rec.rollback);
+  check("rollback record: steps are the dashboard/CLI rollback, then verify_only on the target, then the D1 caveat",
+    rec.rollback.steps.length === 3 && rec.rollback.steps[0].includes(`wrangler rollback ${PREV_VID}`) &&
+    rec.rollback.steps[1].includes(`commit=${PREV}`) && /D1 is not rolled back/.test(rec.rollback.steps[2]), rec.rollback.steps);
+  check("rollback record: shown in the summary", md.includes(`version \`${PREV_VID}\``), md);
+  rec = buildRecord({ commit: C, test: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: s.rec,
+    lastVerified: PREV, lastVerifiedRecord: { ...prior, commit: NEWER } });
+  check("rollback record: a fetched record for a different commit is not trusted for the version id",
+    rec.rollback.target_commit === PREV && rec.rollback.target_version_id === null && /Find the version/.test(rec.rollback.steps[0]), rec.rollback);
+  rec = buildRecord({ commit: C, test: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: s.rec, lastVerified: null });
+  check("rollback record: with no verified release on record, it says so instead of inventing a target",
+    rec.rollback.target_commit === null && /No verified release/.test(rec.rollback.steps[0]), rec.rollback);
+  rec = buildRecord({ commit: C, test: "success", build: "failure", upload: "skipped", verify: "skipped", lastVerified: PREV, lastVerifiedRecord: prior });
+  check("rollback record: none when publication never started", rec.end_state === "not-published" && rec.rollback === null, rec);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
