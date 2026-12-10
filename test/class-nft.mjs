@@ -13,7 +13,7 @@ import {
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
 import {
-  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL, dedupeSales, BID_METHODS,
+  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL, dedupeSales, BID_METHODS, isItemBid,
   washFilter, bidDepth, holderConcentration, floorView, holdingsFigure, evaluateNftCollection, toDecideInput, unsetThresholds,
 } from "../worker/lib/class-nft.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, WASH_HAND } from "./fixtures/class-nft/collections.mjs";
@@ -165,6 +165,20 @@ check("source hierarchy covers every dimension and the floor", [...DIMENSIONS, "
   check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 check("card claims no price view, valuation or safety", !/price target|fair value is|\bis safe\b|worth \$/i.test(CARD));
+
+// ── S05-056: token-level observations stay out of the collection rating ──
+{
+  const ev = (d) => evaluateNftCollection(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const base = ev(healthy("col_tl"));
+  const withItem = ev(healthy("col_tl", { bids: { ...healthy("x").bids, levels: [...healthy("x").bids.levels,
+    { price: 50, quantity: 30, token_id: "7" }, { price: 40, quantity: 30, trait: "gold" }, { price: 30, quantity: 30, scope: "item" }] } }));
+  const dim = (e) => JSON.stringify(e.dimensions.find((d) => d.key === "bid_depth"));
+  check("S05-056: offers on one token, a trait or an item scope do not count as collection depth",
+    dim(withItem) === dim(base) && JSON.stringify(withItem.factors.bid_depth.depth) === JSON.stringify(base.factors.bid_depth.depth) && withItem.factors.bid_depth.item_bids_excluded === 3, withItem.factors.bid_depth);
+  check("S05-056: a level marked collection scope is collection depth", !isItemBid({ price: 1, quantity: 1, scope: "collection" }) && isItemBid({ price: 1, quantity: 1, token_id: 0 }));
+  const onlyItem = ev(healthy("col_ti", { bids: { ...healthy("x").bids, levels: [{ price: 50, quantity: 30, token_id: "7" }] } }));
+  check("S05-056: a book holding only item offers is \"no executable collection bid\", not deep", onlyItem.factors.bid_depth.state === "observed_none", onlyItem.factors.bid_depth);
+}
 
 // ── S05-058: bid depth states size, age and observation method ────────────
 {
