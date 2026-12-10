@@ -59,6 +59,37 @@ node scripts/node-manifest-check.mjs test/fixtures/node-manifests/staging.desire
 
 Exit codes: 0 for `ready`/`isolated`, 2 for `awaiting_binding`/`drifted`, 1 for `blocked` or invalid input.
 
+### Revocation across a restore, against the real credential table (#210)
+
+`test/node-restore-credentials.mjs` runs the rehearsal against the real
+`worker/lib/chain/credentials.js` and migration `0033` (#360) over the D1
+shim, with fake values made at runtime. On a base without #360 its module
+checks are reported **not applicable**, not passed.
+
+The restore is simulated as a freshly migrated database holding the backup's
+rows. A point-in-time restore replaces the database, so the table's triggers
+never see it. `test/sim/restore-credentials.mjs` is fixture-only glue:
+`snapshotTables`, `restoreInto` and `applyRehearsalStates`, which applies the
+rehearsal's credential states downgrade-only and through the table's own edges
+(active → retiring → retired; any live state → revoked).
+
+| Step | What runs | Result |
+| --- | --- | --- |
+| live | real `withCredential`, `resolveCredential`, 0033 triggers | revoked in flight → `revoked_in_flight`; next resolve → `no_active_credential`; raising it again → `credential_transition` |
+| plain restore | real `resolveCredential` on the restored rows | **observation**: the revoked reference resolves again and its fingerprint still matches, because revocation lives only in the restored table and the secret value is still in the secret store |
+| guarded restore (staging) | real `credentialInventory` → `revokedSince` → `rehearseRestore` → `applyRehearsalStates` | the revoked reference stays refused, an unrevoked one still resolves, routing stays off until fresh revalidation, and revalidation does not revive the revoked reference |
+| isolated restore (preview) | same | every manifest reference is lowered; targets become simulator targets; a new reference is needed |
+| production class | real `resolveCredential` | `production_not_enabled` until step-up is enforced |
+
+The plain-restore observation is recorded, not asserted. It is for #210's owner to
+decide, for example: revoke by also deleting the secret value; keep a
+revocation list outside the restorable database; or require the guarded
+order above in the restore runbook.
+
+```bash
+NODE_RESTORE_CRED_OUT=restore-cred-ledger.json node test/node-restore-credentials.mjs
+```
+
 **Limits.** The manifest format (`node-control-plane-manifest/1`) is a
 proposal. The real manifests, bindings, credential handling, the read-only
 reconciliation job, the authorized apply path and CI wiring belong to the
