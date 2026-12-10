@@ -1,0 +1,28 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197",
+    "#198"
+  ],
+  "description": "A protocol TVL is restated: the first read returns one value, every later read a lower one.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "first": 3533659,
+    "keep_both": true,
+    "restated": 3356976
+  },
+  "files": {
+    "responses.json": "sha256:45e52e0547d06de19661c9cdf09d8f1bb91d5fbcef0b37b8f14f44d1033633a8"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7107
+  },
+  "id": "restatement",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [],
+  "version": 1
+}
