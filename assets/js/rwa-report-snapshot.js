@@ -133,9 +133,14 @@
         reason: priced ? null : (r.reason || "no_price"),
       };
     });
+    // A partial or stale scan keeps its status: a scan where some reads failed
+    // and none of the answered reads found a balance is not "no holdings", and
+    // a partial scan with rows is not complete (#124).
+    const scanGap = h.status === "partial" || h.status === "stale" ? h.status : null;
     return {
-      status: rows.length ? "observed" : "observed_zero",
-      as_of: h.as_of || null, source: h.source || null, reason: null, rows,
+      status: scanGap || (rows.length ? "observed" : "observed_zero"),
+      as_of: h.as_of || null, source: h.source || null,
+      reason: scanGap ? (h.reason || (scanGap === "partial" ? "some_reads_failed" : "stale_scan")) : null, rows,
     };
   }
 
@@ -164,7 +169,10 @@
       total = 0; totalStatus = "observed_zero";
     } else {
       total = priced.reduce((s, r) => s + r.value_usd, 0);
-      totalStatus = hold.status === "demo" ? "demo" : (unpricedCount ? "partial" : (total === 0 ? "observed_zero" : "observed"));
+      totalStatus = hold.status === "demo" ? "demo"
+        : hold.status === "partial" || unpricedCount ? "partial"
+        : hold.status === "stale" ? "stale"
+        : (total === 0 ? "observed_zero" : "observed");
     }
     hold.rows.forEach((r) => {
       r.share_pct = r.value_usd != null && total ? Number(((r.value_usd / total) * 100).toFixed(2)) : null;
@@ -223,7 +231,8 @@
   function totalText(s) {
     const h = s.holdings;
     if (h.total_usd == null) return "not available (" + h.total_status + ")";
-    return usd(h.total_usd) + (h.total_status === "demo" ? " (sample)" : "");
+    const note = { demo: " (sample)", partial: " (partial: a floor, not a complete total)", stale: " (stale)" }[h.total_status] || "";
+    return usd(h.total_usd) + note;
   }
   function moduleValueText(m) { return m.value == null ? "—" : String(m.value); }
   function compositeText(c) { return c.value == null ? "withheld" : c.value + " " + c.grade + " · " + c.tier; }
@@ -292,7 +301,9 @@
       holdingRows: s.holdings.rows.map((r) => [r.asset, r.issuer || "—", usd(r.value_usd),
         r.share_pct == null ? "—" : r.share_pct.toFixed(2) + "%", r.status]),
       emptyHoldingsText: s.holdings.rows.length ? null
-        : (s.holdings.status === "observed_zero" ? "Wallet scanned: no RWA holdings found." : "Holdings not available (" + s.holdings.reason + ")."),
+        : (s.holdings.status === "observed_zero" ? "Wallet scanned: no RWA holdings found."
+          : s.holdings.status === "partial" ? "Wallet partly scanned: no RWA holdings found in the reads that answered (" + s.holdings.reason + ")."
+          : "Holdings not available (" + s.holdings.reason + ")."),
       methodology: s.methodology,
     };
   }

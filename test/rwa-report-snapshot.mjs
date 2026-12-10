@@ -69,6 +69,29 @@ const allStatuses = (s) => {
   check("wallet connected, scan never reported: unavailable, total null, no rows",
     s.holdings.status === "unavailable" && s.holdings.total_usd === null && s.holdings.rows.length === 0, s.holdings);
 }
+// --- partial / stale scan keeps its status in every format (#124 causal fixture) -----------
+{
+  const formats = (s) => ({ json: JSON.parse(R.toJson(s)).holdings, csv: R.toCsv(s), pdf: R.toPdfModel(s), html: R.toHtmlSummary(s) });
+  const empty = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", rows: [], as_of: AT, source: "wallet:eth_call" } });
+  const f = formats(empty);
+  check("partial scan, no rows: holdings partial, not observed_zero (was: 'no RWA holdings found', $0)",
+    empty.holdings.status === "partial" && empty.holdings.total_status === "partial" && empty.holdings.reason === "some_calls_failed", empty.holdings);
+  check("partial scan, no rows: no format says the wallet has no holdings",
+    !/no RWA holdings found\./.test(f.pdf.emptyHoldingsText) && /partly scanned/.test(f.pdf.emptyHoldingsText) &&
+    !/Wallet scanned: no RWA holdings found/.test(f.html) && !/holdings,total_usd,0,observed_zero/.test(f.csv) &&
+    f.json.status === "partial", { pdf: f.pdf.emptyHoldingsText, csv: f.csv.match(/holdings,total_usd[^\n]*/) });
+  const some = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", as_of: AT, source: "wallet:eth_call",
+    rows: [{ asset: "FIXT", issuer: "Fixture Issuer", value_usd: 1000, status: "observed" }] } });
+  const g = formats(some);
+  check("partial scan with rows: total is a floor marked partial in JSON, CSV and HTML (was presented as complete)",
+    some.holdings.total_usd === 1000 && some.holdings.total_status === "partial" &&
+    /holdings,total_usd,1000,partial/.test(g.csv) && /partial: a floor/.test(g.html) && g.json.total_status === "partial", g.json);
+  check("partial scan: the report is not marked complete", some.status !== "observed", some.status);
+  const stale = snap({ wallet: WALLET, holdings: { status: "stale", reason: "scan_failed_serving_last", as_of: "2026-12-08T12:00:00.000Z",
+    source: "wallet:eth_call", rows: [{ asset: "FIXT", value_usd: 1000, status: "observed" }] } });
+  check("stale scan: status and total stale, own as_of kept", stale.holdings.status === "stale" && stale.holdings.total_status === "stale" &&
+    stale.holdings.as_of === "2026-12-08T12:00:00.000Z" && /holdings,total_usd,1000,stale/.test(R.toCsv(stale)), stale.holdings);
+}
 // --- B: one detected holding with no price ------------------------------------------------
 {
   const s = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet-scan",
@@ -175,7 +198,7 @@ const stripTags = (t) => {
   return out;
 };
 const unesc = (t) => String(t).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-const numOrNull = (t) => (t === "" || t == null || /not available|withheld|—/.test(t) ? null : Number(String(t).replace(/[$,]|\s*\(sample\)/g, "")));
+const numOrNull = (t) => (t === "" || t == null || /not available|withheld|—/.test(t) ? null : Number(String(t).replace(/[$,]|\s*\([^)]*\)/g, "")));
 
 function canonical(fromFmt, s) {
   // Returns {subject, currency, total, unpriced, composite, included, modules:{k:[value,status,source,model,as_of]}, holdings:[[asset,issuer,value,status]]}
