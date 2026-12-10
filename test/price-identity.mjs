@@ -32,8 +32,12 @@ const allTokens = [...fx.tokens, ...fx.unknownTokens,
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
   log.push(u);
+  // Route on the parsed hostname, never on a substring of the whole URL.
+  let host = "";
+  try { host = new URL(u).hostname; } catch { /* not an absolute URL */ }
+  const onHost = (domain) => host === domain || host.endsWith("." + domain);
   // CoinGecko by-contract: knows only the contract-priced token.
-  if (u.includes("coingecko.com") && u.includes("/simple/token_price/")) {
+  if (onHost("coingecko.com") && u.includes("/simple/token_price/")) {
     const asked = (new URL(u).searchParams.get("contract_addresses") || "").toLowerCase().split(",");
     const out = {};
     if (asked.includes(fx.contractPriced.contract)) out[fx.contractPriced.contract] = { usd: fx.contractPriced.usd };
@@ -41,12 +45,12 @@ globalThis.fetch = async (input, init) => {
   }
   // The ticker route that used to be consulted — it would answer with two
   // coins carrying the colliding symbol.
-  if (u.includes("coingecko.com") && u.includes("/search")) return J(fx.searchResult);
-  if (u.includes("coingecko.com") && u.includes("/simple/price")) {
+  if (onHost("coingecko.com") && u.includes("/search")) return J(fx.searchResult);
+  if (onHost("coingecko.com") && u.includes("/simple/price")) {
     return J({ "synthetic-abc-one": { usd: fx.searchHitPriceUsd }, "synthetic-abc-two": { usd: 1 },
       "synthetic-unknown": { usd: 99 }, ethereum: { usd: 3000 }, "usd-coin": { usd: 1 } });
   }
-  if (u.includes("coins.llama.fi")) {
+  if (host === "coins.llama.fi") {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) {
@@ -55,7 +59,7 @@ globalThis.fetch = async (input, init) => {
     }
     return J({ coins });
   }
-  if (u.includes(".g.alchemy.com")) {
+  if (host.endsWith(".g.alchemy.com")) {
     const body = JSON.parse(init.body);
     const answer = (req) => {
       if (req.method === "eth_getBalance") return { jsonrpc: "2.0", id: req.id, result: "0x0" };
