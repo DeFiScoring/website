@@ -137,7 +137,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(fam).first();
       if (!latest) throw new SnapshotError('family_has_no_versions', fam);
       const reason = LOOKUP_TO_REASON[lookup.status] || 'class_model_not_ready';
-      items.push({ ...s, version_id: latest.version_id, evaluation_id: null, model_role: 'active',
+      items.push({ ...s, class_label: cls, version_id: latest.version_id, evaluation_id: null, model_role: 'active',
         decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
       continue;
     }
@@ -168,7 +168,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
         direction: 'higher_is_more_risk', horizon: params.horizon, top_features: d.top_features || [] })),
       overall: decision.overall,
     });
-    items.push({ ...s, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
+    items.push({ ...s, class_label: cls, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
       model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
   }
   if (revision_of) return publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items });
@@ -182,6 +182,7 @@ function buildItem(it) {
     overall: it.decision.overall,
     dimensions: it.decision.dimensions,
     label: it.decision.label,
+    ...(it.class_label ? { class_label: it.class_label } : {}),
     decision_inputs: it.decision_inputs,
     ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
     ...(it.attribution ? { attribution: it.attribution } : {}),
@@ -336,6 +337,9 @@ function publicItem(snap, r, withdrawn = null) {
     overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
     evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
     model_role: item.model_role || 'active', attribution: item.attribution || null, overrides: item.overrides || [],
+    // S05-068: class, model and coverage stay visible on every public item, rated or withheld.
+    class_label: item.class_label ?? item.decision_inputs?.subject?.class ?? null,
+    coverage: item.decision_inputs ? { value: item.decision_inputs.coverage ?? null, sources: item.decision_inputs.sources ?? null, history_days: item.decision_inputs.history_days ?? null } : null,
     ...(withdrawn && withdrawn.has(r.version_id) ? { model_withdrawn: true } : {}),
   };
 }

@@ -79,6 +79,16 @@ for (const m of MEMBERS) {
 check("no member is rated by a model for another class", o1.cross_class_ratings.length === 0);
 check("outcome counts are reported (rated 2; withheld by reason)",
   o1.counts.rated === 2 && o1.counts["withheld:class_model_not_ready"] === 3 && o1.counts["withheld:input_stale"] === 1 && o1.counts["withheld:required_dimension_insufficient"] === 1, o1.counts);
+// S05-068: class, model and coverage fields survive into the public projection for every member.
+{
+  const bad = s1.items.filter((it) => it.class_label !== classOf[it.subject.id] || !it.model_version || versionClass[it.model_version] !== classOf[it.subject.id]
+    || (it.reasons?.[0] !== "class_model_not_ready" && !(it.coverage && it.coverage.value === 1 && it.coverage.sources === 3 && it.coverage.history_days === 60))
+    || (it.reasons?.[0] === "class_model_not_ready" && it.coverage !== null));
+  check("S05-068: every public item names its class, its model version (of that class) and, once evaluated, its coverage",
+    !bad.length, bad.map((it) => ({ id: it.subject.id, class_label: it.class_label, model_version: it.model_version, coverage: it.coverage })));
+  check("S05-068: the snapshot projection keeps the pinned model versions and the coverage summary",
+    Array.isArray(s1.snapshot.model_versions) || typeof s1.snapshot.model_versions === "object" ? Object.keys(s1.snapshot.model_versions).length > 0 && s1.snapshot.coverage.subjects === s1.items.length : false, s1.snapshot);
+}
 check("snapshot coverage summary agrees with the outcomes", s1.snapshot.coverage.subjects === 7 && s1.snapshot.coverage.rated === 2, s1.snapshot.coverage);
 {
   const wrong = await runPublicationJob(db, { cohort_id: "misconfigured", familyFor: (c) => (c === "stablecoin" ? "protocol-token-risk" : FAMILY[c]),
@@ -121,6 +131,28 @@ check("the pointer names the second snapshot current", cur.snapshot?.snapshot_id
 const again = await getSnapshot(db, p1.snapshot_id);
 check("the first snapshot is still readable, with the dropped member's rating", again.items.some((i) => i.subject.id === "tok_dropped" && i.state === "rated"));
 check("the dropped member still reconstructs from the first snapshot", (await reconstruct(db, p1.snapshot_id, "asset", "tok_dropped", EVAL)).equal);
+
+// ── 3b. corrected issuer mapping (S05-067): a revision, with the original kept ──
+{
+  // The issuer map first placed tok_full under a protocol-token issuer; research corrects it to a stablecoin issuer.
+  const subjects = [{ subject_type: "asset", subject_id: "tok_full" }];
+  const ctx = (cls) => async () => ({ class: cls, coverage: 1, sources: 3, history_days: 60 });
+  const orig = await runPublicationJob(db, { cohort_id: "issuer-correction", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: AS_OF_2, evaluators: EVAL, contextFor: ctx("protocol_token") });
+  const fixedAt = new Date(Date.parse(AS_OF_2) + 3600000).toISOString();
+  const rev = await runPublicationJob(db, { cohort_id: "issuer-correction", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: fixedAt, evaluators: EVAL,
+    contextFor: ctx("stablecoin"), revision_of: orig.snapshot_id, revision_reason: "issuer_mapping_corrected" });
+  const o = await getSnapshot(db, orig.snapshot_id), r = await getSnapshot(db, rev.snapshot_id);
+  const oi = o.items[0], ri = r.items[0];
+  check("S05-067: the correction is a revision of the original snapshot, with its reason, at the same as-of",
+    rev.snapshot_id !== orig.snapshot_id && r.snapshot.revision_of === orig.snapshot_id && r.snapshot.revision_reason === "issuer_mapping_corrected" && r.snapshot.as_of === o.snapshot.as_of, r.snapshot);
+  check("S05-067: the original stays readable as published and is marked superseded by the revision",
+    oi.state === "rated" && oi.class_label === "protocol_token" && o.snapshot.superseded === true && o.snapshot.superseded_by.join() === rev.snapshot_id, { oi: oi.state, sb: o.snapshot.superseded_by });
+  check("S05-067: the revised item carries the corrected class and that class's model, and is not rated by the old one",
+    ri.class_label === "stablecoin" && versionClass[ri.model_version] === "stablecoin" && ri.state !== "rated" && ri.reasons[0] === "class_model_not_ready", ri);
+  check("S05-067: the original item still reconstructs exactly from its own lineage", (await reconstruct(db, orig.snapshot_id, "asset", "tok_full", EVAL)).equal);
+  const cur = await currentSnapshot(db, "issuer-correction", fixedAt);
+  check("S05-067: the cohort pointer names the revision current", cur.snapshot?.snapshot_id === rev.snapshot_id, cur.snapshot);
+}
 
 // ── 4. labelling ────────────────────────────────────────────────────────────
 {
