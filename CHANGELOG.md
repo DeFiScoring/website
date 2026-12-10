@@ -47,6 +47,9 @@
   - A partial portfolio aggregate stays `partial`, with its coverage, in the CSV, JSON and HTML exports.
   - Portfolio exposure scores by issuer: ticker case and spacing do not matter, and a ticker alone or under an
     unknown issuer is not scored as the known issuer.
+  - An expired redemption review is `stale` (`review_expired`) and withholds the score. An active, dated
+    restriction is `observed` at its own rating. A known issuer with no NAV evidence gets no score. A holding
+    observed at $0 is listed as `$0` and counted as priced, not unpriced.
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
