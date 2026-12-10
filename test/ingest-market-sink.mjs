@@ -200,7 +200,8 @@ const rB = await tick(dbB, reg);
   const tr = recordedTransport({ [rec.url]: { status: 200, text: JSON.stringify(body) } });
   await tick(db, marketRegistrations(srcs().slice(0, 1), { subjects: FX.subjects, allowRecorded: true, transport: tr }));
   const st = await partState(db, "src:feed-a:price");
-  check("malformed record: cycle ends partial (malformed_records)", st.state === "partial" && st.error === "malformed_records", st);
+  check("malformed record: cycle ends partial (malformed_records) and is not promoted", st.state === "partial" && st.error === "malformed_records" &&
+    st.last_complete_as_of == null && st.last_partial_as_of != null, st);
   check("malformed record: the other 24 rows are written, no zero for the bad one",
     one(db, "SELECT COUNT(*) n FROM price_observations").n === 24 && one(db, "SELECT COUNT(*) n FROM price_observations WHERE price = '0'").n === 0);
 }
