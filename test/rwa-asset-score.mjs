@@ -175,6 +175,24 @@ const { lib } = await load({ feed: [] });
   check("redemption restriction keeps its own as_of and source, distinct from the issuer factor (S02-36)",
     rf.source === "fixture://doc/redemption-gate-notice" && String(rf.as_of).startsWith("2026-11-15") &&
     isf.source !== rf.source && !String(isf.as_of).startsWith("2026-11-15"), { rf, isf });
+  // S02-N37: an expired redemption review and an active (dated, current) restriction keep separate reasons.
+  const base = { issuer: fac("strong"), nav: fac("strong"), custody: fac("strong"), oracle: fac("strong") };
+  const exp = lib.scoreAsset({ record: { issuer: "Fixture Issuer Six", factors: { ...base,
+    redemption: fac("strong", "2025-01-01", "2026-01-01") } }, tvl: 3e9, now: NOW });
+  const act = lib.scoreAsset({ record: { issuer: "Fixture Issuer Six", factors: { ...base,
+    redemption: { rating: "weak", as_of: "2026-11-15", review_by: "2027-05-15", source: "fixture://doc/redemption-gate-notice" } } }, tvl: 3e9, now: NOW });
+  const er = exp.factors.find((f) => f.key === "redemption"), ar = act.factors.find((f) => f.key === "redemption");
+  check("expired redemption review: stale with review_expired, overall withheld as evidence_stale (S02-N37)",
+    er.status === "stale" && er.reason === "review_expired" && exp.score === null && exp.reason === "evidence_stale", { er, s: exp.reason });
+  check("active redemption restriction: observed and counted at its own rating, not a staleness reason",
+    ar.status === "observed" && ar.reason !== "review_expired" && typeof act.score === "number" && ar.points < er.points, { ar, er });
+  // S02-N33: a known issuer with no NAV (valuation) evidence withholds the figure.
+  const noNav = lib.scoreAsset({ record: { issuer: "Fixture Issuer Seven", factors: { issuer: fac("strong"), redemption: fac("strong"),
+    custody: fac("strong"), oracle: fac("strong") } }, tvl: 3e9, now: NOW });
+  const nf = noNav.factors.find((f) => f.key === "nav");
+  check("known issuer without valuation evidence: NAV insufficient, no points, score/grade/tier withheld (S02-N33)",
+    nf.status === "insufficient" && nf.points === null && noNav.score === null && noNav.grade === null && noNav.tier === null &&
+    noNav.missing.some((m) => m.key === "nav"), { nf, noNav });
   // S02-37: a known issuer whose observations are all ineligible (expired, future-dated, undated).
   const none = lib.scoreAsset({ record: { issuer: "Fixture Issuer Four", factors: {
     issuer: fac("strong", "2025-01-01", "2026-01-01"), nav: fac("strong", "2027-12-01"),

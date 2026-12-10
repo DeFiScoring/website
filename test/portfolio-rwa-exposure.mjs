@@ -97,6 +97,15 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("a canonical ticker under an unknown issuer is excluded, partial (not scored as the known issuer)",
     look.status === "partial" && look.unassignedCount === 1 && look.basisCount === 1 && look.reason === "unassigned_issuers_excluded", look);
 }
+// S02-N43: an observed zero-value holding stays visible as $0 (not "unpriced", not dropped) and is priced.
+{
+  const { r, html } = await run({ wallet: WALLET, walletAssets: [
+    { symbol: "BUIDL", issuer: "BlackRock / Securitize", value: 0 }, { symbol: "USDC", issuer: "Circle", value: 1000 }] });
+  const row = (html.match(/BUIDL[\s\S]{0,900}?<\/tr>/) || [""])[0];
+  check("observed zero holding: listed with $0, counted as priced, not unpriced (S02-N43)",
+    r.unpricedCount === 0 && r.totalValue === 1000 && r.holdings.some((h) => h.value === 0) && />\$0</.test(row) && !/unpriced/.test(row),
+    { unpriced: r.unpricedCount, row: row.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 160) });
+}
 // all unpriced
 {
   const { r } = await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "BlackRock / Securitize" }, { symbol: "USDC", issuer: "Circle" }] });
