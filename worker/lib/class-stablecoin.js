@@ -52,8 +52,9 @@ function median(xs) {
  * timestamp the cross-venue median is compared with `reference_value`; the
  * value holds until the next timestamp (the last until window end).
  *
- * Returns { state, max_deviation, seconds_beyond_tolerance, recovery_seconds,
- * episodes, venues, as_of }. Times are exact sums of step intervals.
+ * Returns { state, max_deviation, seconds_beyond_tolerance, seconds_unobserved,
+ * gaps, recovery_seconds, episodes, venues, as_of }. Time beyond tolerance counts
+ * only observed time (each point covers at most max_age_seconds); the rest is a gap. Times are exact sums of step intervals.
  */
 export function pegFeatures(points, { reference_currency, reference_value = 1, tolerance, window, min_venues, max_venue_spread, max_age_seconds, as_of }) {
   for (const k of ['tolerance', 'min_venues', 'max_venue_spread', 'max_age_seconds']) {
@@ -83,18 +84,35 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
   if (as_of && ms(as_of) - ms(usable[usable.length - 1].t) > max_age_seconds * 1000) {
     return { ...base, state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
   }
-  let max_deviation = 0, beyond = 0;
-  const episodes = [];
+  // An observation vouches for at most max_age_seconds after it. Time past that,
+  // before the next usable observation, is an explicit gap: neither below peg nor recovered.
+  let max_deviation = 0, beyond = 0, unobserved = 0;
+  const episodes = [], gaps = [];
   let open = null;
+  if (ms(usable[0].t) > ms(window.start)) {
+    const g = (ms(usable[0].t) - ms(window.start)) / 1000;
+    gaps.push({ start: window.start, end: usable[0].t, seconds: g });
+    unobserved += g;
+  }
   for (let i = 0; i < usable.length; i++) {
     const { t, dev } = usable[i];
     const until = i + 1 < usable.length ? ms(usable[i + 1].t) : ms(window.end);
+    const covered = Math.min(until, ms(t) + max_age_seconds * 1000);
+    if (until > covered) {
+      const g = (until - covered) / 1000;
+      gaps.push({ start: new Date(covered).toISOString(), end: new Date(until).toISOString(), seconds: g });
+      unobserved += g;
+      if (open) open.unobserved_seconds += g;
+    }
     max_deviation = Math.max(max_deviation, dev);
     if (dev > tolerance) {
-      beyond += (until - ms(t)) / 1000;
-      if (!open) open = { start: t, end: null };
+      beyond += (covered - ms(t)) / 1000;
+      if (!open) open = { start: t, end: null, unobserved_seconds: 0 };
     } else if (open) {
-      open.end = t; open.recovery_seconds = (ms(t) - ms(open.start)) / 1000; episodes.push(open); open = null;
+      open.end = t; open.recovery_seconds = (ms(t) - ms(open.start)) / 1000;
+      // With a gap inside the episode the recovery time is only an upper bound.
+      if (open.unobserved_seconds > 0) open.recovery_bound = 'upper';
+      episodes.push(open); open = null;
     }
   }
   if (open) episodes.push({ ...open, recovery_seconds: null });
@@ -103,7 +121,7 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
   return {
     ...base,
     state: unrecovered ? 'depegged_in_window' : episodes.length ? 'deviating' : 'within_tolerance',
-    max_deviation: Number(max_deviation.toFixed(10)), seconds_beyond_tolerance: beyond,
+    max_deviation: Number(max_deviation.toFixed(10)), seconds_beyond_tolerance: beyond, seconds_unobserved: unobserved, gaps,
     recovery_seconds: recovered.length ? Math.max(...recovered) : null, episodes,
   };
 }
@@ -160,6 +178,7 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
   const peg = pegFeatures(d.prices || [], { reference_currency: d.labels.reference_currency, reference_value: d.labels.reference_value ?? 1,
     tolerance: P.peg.tolerance, window, min_venues: P.peg.min_venues, max_venue_spread: P.peg.max_venue_spread, max_age_seconds: P.peg.max_age_seconds, as_of });
   const dims = [];
+  const pegGaps = peg.seconds_unobserved > 0; // unobserved peg time lowers confidence, never severity
   const pegState = { within_tolerance: 'assessed', deviating: 'assessed', depegged_in_window: 'assessed', insufficient_venues: 'insufficient',
     stale: 'stale', conflicting: 'conflicting', reference_mismatch: 'insufficient', parameters_unset: 'insufficient' }[peg.state];
   dims.push({ key: 'peg_stress', state: pegState, as_of: peg.as_of || as_of,
@@ -200,7 +219,7 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
     dims.push({ key: 'oracle_dependence', state: 'assessed', as_of: d.oracle.as_of, severity: clamp(P.oracle.severity_per_dependency * (d.oracle.dependencies || []).length) });
   }
   const venues = peg.venues?.length || 0;
-  const confidence_level = confidenceLowered || venues < P.confidence.high_min_venues ? (venues < P.peg.min_venues ? 'Low confidence' : 'Medium confidence') : 'High confidence';
+  const confidence_level = confidenceLowered || pegGaps || venues < P.confidence.high_min_venues ? (venues < P.peg.min_venues ? 'Low confidence' : 'Medium confidence') : 'High confidence';
   return { group: g.group, subject_state: 'assessable', dimensions: dims, confidence_level, features };
 }
 
