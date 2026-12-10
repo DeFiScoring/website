@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+// Public asset index (#217) in a real Chromium, at 1280px and 390px.
+//
+// Signed out, no API except what each case serves. The demo fixtures are the
+// default source; cases that need a state the fixtures do not show (slow,
+// failed, empty, stale, an API order that differs from rank) replace the
+// fixture or switch the page to live mode and answer /api/v1/rankings/*.
+//
+// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
+// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-index-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const FIX = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/rankings-fungible-2026-12-01.json"), "utf8"));
+const VPS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }];
+
+async function open(browser, base, vp, url, { route, live, init } = {}) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: route && route.api });
+  if (route && route.fixture) await ctx.route("**/assets/fixtures/research/rankings-*", route.fixture);
+  if (live) await ctx.addInitScript(() => { window.DEFI_RESEARCH_LIVE = true; });
+  if (init) await ctx.addInitScript(init);
+  await page.goto(base + url);
+  return { ctx, page, errors };
+}
+const settled = (page) => page.waitForFunction(() => {
+  const r = document.getElementById("rs-results");
+  return r && !r.hasAttribute("aria-busy") && r.innerHTML.trim() !== "";
+}, null, { timeout: 10000 });
+const rowIds = (page) => page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => tr.dataset.asset));
+const liveText = (page) => page.evaluate(() => (document.querySelector("#research-index [data-defi-live]") || {}).textContent || "");
+const fits = async (page, vp) => {
+  const w = await page.evaluate(() => document.documentElement.scrollWidth);
+  return { ok: w <= vp.width, w };
+};
+
+async function loaded(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  ok(`${vp.name}: loads signed-out with no onboarding dialog or wallet prompt`,
+    !(await page.$("#defi-ob:not([hidden])")) && !(await page.isVisible("text=Connect a wallet").catch(() => false)));
+  ok(`${vp.name}: default order is the published rank order`,
+    JSON.stringify(await rowIds(page)) === JSON.stringify(FIX.rows.slice(0, 25).map((r) => r.asset_id)));
+  const strip = await page.$eval("#rs-strip", (el) => ({ text: el.innerText, visible: el.offsetParent !== null }));
+  ok(`${vp.name}: snapshot date, universe, tie policy and both coverage figures above the table`,
+    strip.visible && /2026-12-01/.test(strip.text) && /30 assets ranked/.test(strip.text) && /27 of 30 rated/.test(strip.text) &&
+    /96\.2% of cohort capitalization/.test(strip.text) && /shares a rank/.test(strip.text), strip.text);
+  ok(`${vp.name}: demo label and partial-coverage banner present`,
+    !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
+  const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
+    const sev = tr.querySelector('[data-label="Risk severity"]'), cap = tr.querySelector('[data-label="Circulating cap"]');
+    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: [...sev.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" "), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
+      capText: cap.innerText, capTime: !!cap.querySelector("time"), rank: tr.querySelector('[data-label="Rank"]').innerText, asset: tr.querySelector("th").innerText };
+  }));
+  ok(`${vp.name}: every rating cell is dated, cited (#220) and links to the rating details`, cells.every((c) => c.sevTime && c.cite && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
+  ok(`${vp.name}: every priced cap cell exposes its as-of`, cells.filter((c) => /\$/.test(c.capText)).every((c) => c.capTime));
+  const flx = cells.find((c) => /Fluxion/.test(c.asset));
+  ok(`${vp.name}: withheld row shows a reason and no severity number`,
+    flx && /Not scored/.test(flx.sevText) && /reviewer/.test(flx.sevText) && !/\/100/.test(flx.sevText), flx);
+  const tbl = cells.find((c) => /Tessera/.test(c.asset));
+  ok(`${vp.name}: partially assessed row says so, with its reason`, tbl && /Partially assessed/.test(tbl.sevText) && /required dimension/i.test(tbl.sevText), tbl);
+  ok(`${vp.name}: tied ranks are marked`, cells.filter((c) => /tied/.test(c.rank)).length === 2);
+  const kel = cells.filter((c) => /KEL ·/.test(c.asset));
+  ok(`${vp.name}: duplicate ticker disambiguated by identifier`, kel.length === 2 && kel.every((c) => /shared by another asset/.test(c.asset)) &&
+    kel[0].asset !== kel[1].asset, kel.map((c) => c.asset));
+  const stale = cells.find((c) => /Tidewater/.test(c.asset));
+  ok(`${vp.name}: stale cap is labelled Stale with its date`, stale && /Stale/.test(stale.capText) && /2026-11-27/.test(stale.capText), stale);
+  ok(`${vp.name}: result count announced in the live region`, /30 of 30 assets, page 1 of 2/.test(await liveText(page)), await liveText(page));
+  const f = await fits(page, vp);
+  ok(`${vp.name}: no horizontal page scroll`, f.ok, f.w);
+  if (vp.width < 760) {
+    const more = page.locator("#rs-table tbody tr").first().locator("details.rs-more summary");
+    ok(`${vp.name}: secondary columns are in an expandable row`, await more.isVisible());
+    await more.click();
+    ok(`${vp.name}: expanded row shows coverage and identifier`, /Coverage\s*96%/.test(await page.locator("#rs-table tbody tr").first().locator("details.rs-more").innerText()));
+  }
+
+  // Page 2 holds the unranked row with its reason and no number.
+  await page.click("#rs-pager a[data-page='2']");
+  await settled(page);
+  const last = await page.$eval("#rs-table tbody tr:last-child", (tr) => ({ rank: tr.querySelector('[data-label="Rank"]').innerText, cap: tr.querySelector('[data-label="Circulating cap"]').innerText }));
+  ok(`${vp.name}: unranked row on page 2 shows a reason and no rank or cap number`,
+    /Unranked/.test(last.rank) && /supply is not published/.test(last.rank) && !/\d/.test(last.rank.replace(/Unranked/, "")) && !/\$/.test(last.cap), last);
+  ok(`${vp.name}: paging moves focus to the table and updates the URL`,
+    (await page.evaluate(() => document.activeElement && document.activeElement.id)) === "rs-table" && /page=2/.test(page.url()));
+  ok(`${vp.name}: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function keyboardAndDeepLink(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  // Reach the filters by keyboard and filter by class.
+  await page.focus("#rs-class");
+  await page.selectOption("#rs-class", "rwa");
+  await page.focus("#rs-q");
+  await page.keyboard.type("t");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  ok(`${vp.name}: filter by keyboard narrows the rows and announces the count`,
+    /of 30 assets/.test(await liveText(page)) && (await rowIds(page)).length < 30, await liveText(page));
+  // Sort by severity from the header button.
+  if (vp.width >= 760) {
+    await page.focus('#rs-table th[data-key="severity"] .rs-sort');
+    await page.keyboard.press("Enter");
+    await settled(page);
+    await page.waitForFunction(() => /Sorted by/.test((document.querySelector("[data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 });
+    const sortState = await page.$$eval("#rs-table thead th", (ths) => ths.map((t) => t.getAttribute("aria-sort")).filter(Boolean));
+    ok(`${vp.name}: sort by keyboard sets aria-sort on that column only`,
+      sortState.length === 1 && sortState[0] === "ascending" && (await page.getAttribute('#rs-table th[data-key="severity"]', "aria-sort")) === "ascending", sortState);
+    ok(`${vp.name}: focus stays on the sort control after re-render`,
+      await page.evaluate(() => document.activeElement.closest("th") && document.activeElement.closest("th").dataset.key === "severity"));
+    ok(`${vp.name}: sort announced`, /Sorted by Risk severity, ascending/.test(await liveText(page)), await liveText(page));
+  }
+  const url = page.url();
+  const before = await rowIds(page);
+  ok(`${vp.name}: URL carries filters and sort`, /class=rwa/.test(url) && /q=t/.test(url) && (vp.width < 760 || /sort=severity/.test(url)), url);
+  await page.reload();
+  await settled(page);
+  ok(`${vp.name}: reloading the URL reproduces the same rows`, JSON.stringify(await rowIds(page)) === JSON.stringify(before));
+  // Open a row from the keyboard.
+  const link = page.locator("#rs-table tbody tr th a").first();
+  const href = await link.getAttribute("href");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.pathname.startsWith("/research/asset/"), { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name}: Enter on an asset opens its detail route`, new URL(page.url()).pathname === "/research/asset/" && page.url().endsWith(href.replace(/^\//, "")), page.url());
+  await ctx.close();
+
+  // Deep link with as_of + page + sort.
+  const d = await open(browser, base, vp, "/research/?as_of=2026-11-24&sort=-rank&page=2");
+  await settled(d.page);
+  const banner = await d.page.$eval("#rs-banners", (el) => el.innerText);
+  ok(`${vp.name}: historical snapshot deep link shows its banner and date`, /Historical snapshot/.test(banner) && /2026-11-24/.test(banner), banner);
+  ok(`${vp.name}: historical view does not call itself the latest`, !(await d.page.$eval("#rs-results", (el) => /most recent/i.test(el.innerText))));
+  ok(`${vp.name}: deep link restores page 2 of the descending sort`, /page 2 of 2/.test(await liveText(d.page)) && (await d.page.inputValue("#rs-asof")) === "2026-11-24");
+  await d.ctx.close();
+}
+
+async function states(browser, base, vp) {
+  // Slow: busy, count hidden.
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let o = await open(browser, base, vp, "/research/", { route: { fixture: async (route) => { await gate; return route.continue(); } } });
+  await o.page.waitForSelector('#rs-results[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
+  ok(`${vp.name} loading: results busy, loading block shown, count hidden`, await o.page.$eval("#rs-count", (el) => el.hidden));
+  release();
+  await settled(o.page);
+  ok(`${vp.name} loading → loaded: busy cleared, table present`, !!(await o.page.$("#rs-table")));
+  await o.ctx.close();
+
+  // Failed snapshot: unavailable, last complete snapshot offered.
+  o = await open(browser, base, vp, "/research/", { route: { fixture: (route) => route.request().url().includes("2026-12-01")
+    ? route.fulfill({ status: 500, body: "boom" }) : route.continue() } });
+  await settled(o.page);
+  let txt = await o.page.$eval("#rs-results", (el) => el.innerText);
+  ok(`${vp.name} unavailable: labelled, no ranks or dollar figures, last good snapshot offered`,
+    !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !/\$\d/.test(txt) && /2026-11-24/.test(txt) && !(await o.page.$("#rs-table")), txt);
+  await o.page.click('#rs-results a:has-text("last complete snapshot")');
+  await settled(o.page);
+  ok(`${vp.name} unavailable → last good: historical snapshot loads with its date`, /as_of=2026-11-24/.test(o.page.url()) && !!(await o.page.$("#rs-table")));
+  await o.ctx.close();
+
+  // Empty snapshot.
+  o = await open(browser, base, vp, "/research/", { route: { fixture: (route) => route.fulfill({ contentType: "application/json",
+    body: JSON.stringify({ snapshot: { ...FIX.snapshot, coverage: { ...FIX.snapshot.coverage, entities_rated: 0, entities_total: 0 } }, rows: [] }) }) } });
+  await settled(o.page);
+  ok(`${vp.name} empty snapshot: empty state, no table`, !!(await o.page.$('#rs-results [data-state="empty"]')) && !(await o.page.$("#rs-table")));
+  await o.ctx.close();
+
+  // Zero matches.
+  o = await open(browser, base, vp, "/research/?q=zzzz");
+  await settled(o.page);
+  ok(`${vp.name} zero matches: empty state with Clear filters`, /No matches/.test(await o.page.$eval("#rs-results", (el) => el.innerText)) &&
+    !!(await o.page.$('#rs-results a:has-text("Clear filters")')));
+  ok(`${vp.name} zero matches announced`, /0 assets match/.test(await liveText(o.page)));
+  await o.page.click('#rs-results a:has-text("Clear filters")');
+  await settled(o.page);
+  ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
+  await o.ctx.close();
+
+  // Live mode: the page shows the API's order, whatever it is, and a stale
+  // non-demo snapshot gets the stale banner.
+  const shuffled = [FIX.rows[3], FIX.rows[0], FIX.rows[29], FIX.rows[1], FIX.rows[2]];
+  const apiCalls = [];
+  o = await open(browser, base, vp, "/research/?sort=severity", { live: true, route: { api: (u, route) => {
+    apiCalls.push(u.pathname + u.search);
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      snapshot: { ...FIX.snapshot, demo: false, id: "snap-live-test", as_of: "2026-12-01T00:00:00Z", freshness_budget_hours: 24, corrections: [] },
+      rows: shuffled, total: 5, unfiltered: 30, page: 1, pages: 1, latest: true, snapshots: ["2026-12-01"],
+      cohorts: [{ id: "fungible", label: "Fungible tokens" }], classes: ["native"] }) });
+  } } });
+  await settled(o.page);
+  ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)));
+  ok(`${vp.name} live: sort and cohort are sent to the API`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?") && /sort=severity/.test(c)), apiCalls);
+  ok(`${vp.name} live: an old non-demo snapshot shows the stale banner and no demo label`,
+    !!(await o.page.$('#rs-banners [data-state="stale"]')) && !(await o.page.$('#rs-banners [data-state="demo"]')));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => route.fulfill({ status: 503, body: "{}" }) } });
+  await settled(o.page);
+  ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));
+  await o.ctx.close();
+
+  // NFT cohort switch.
+  o = await open(browser, base, vp, "/research/");
+  await settled(o.page);
+  await o.page.selectOption("#rs-cohort", "nft");
+  await o.page.waitForFunction(() => /NFT collections/.test((document.querySelector("#rs-table caption") || {}).textContent || ""), null, { timeout: 5000 });
+  ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /universe of 4/.test(await o.page.$eval("#rs-table caption", (c) => c.textContent)) && /cohort=nft/.test(o.page.url()));
+  const f = await fits(o.page, vp);
+  ok(`${vp.name} NFT cohort: no horizontal page scroll`, f.ok, f.w);
+  await o.ctx.close();
+}
+
+// Compare tray (#219): pick by keyboard, keep the selection across pages
+// and reload, cap at four, remove from the tray, hand off in pick order.
+async function compareTray(browser, base, vp) {
+  const sym = (x) => FIX.rows.find((r) => r.symbol === x && !/Bridged/.test(r.name)).asset_id;
+  const [HLC, AUR, BSL, KUSD, MIN] = ["HLC", "AUR", "BSL", "KUSD", "MIN"].map(sym);
+  const { ctx, page, errors } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  ok(`${vp.name} tray: hidden until something is picked`, await page.$eval("#rs-tray", (t) => t.hidden));
+  const box = (id) => `input[data-compare="${id}"]`;
+  ok(`${vp.name} tray: each row's checkbox is named for its asset`, /Compare\s+Halcyon/.test(await page.$eval(box(HLC), (b) => b.closest("label").textContent)));
+  await page.focus(box(HLC));
+  await page.keyboard.press("Space");
+  await page.waitForSelector("#rs-tray:not([hidden])");
+  ok(`${vp.name} tray: one picked asks for another, no compare link yet`, /Select at least one more/.test(await page.textContent("#rs-tray")) && !(await page.$("#rs-tray a")) &&
+    (await page.evaluate(() => document.activeElement.dataset.compare)) === HLC);
+  await page.focus(box(AUR));
+  await page.keyboard.press("Space");
+  await page.waitForSelector("#rs-tray a.rs-tray-go");
+  ok(`${vp.name} tray: compare link keeps pick order, not rank order`, (await page.getAttribute("#rs-tray a.rs-tray-go", "href")) === `/research/compare/?ids=${HLC}%2C${AUR}`);
+  // announce() clears the live region and sets the message on the next frame;
+  // the tray link above is already in the DOM by then, so wait for the message.
+  await page.waitForFunction(() => /2 of 4 selected/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} tray: selection in the URL, announced`, new URL(page.url()).searchParams.get("compare") === `${HLC},${AUR}` && /2 of 4 selected/.test(await liveText(page)), await liveText(page));
+  // Page 2 and back: the selection survives; MIN (page 2) can be picked too.
+  await page.click('#rs-pager a[data-page="2"]');
+  await page.waitForFunction(() => /page 2 of/.test(document.getElementById("rs-count").textContent));
+  ok(`${vp.name} tray: selection kept on page 2`, (await page.$$eval("#rs-tray li", (l) => l.length)) === 2);
+  await page.focus(box(MIN));
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => document.querySelectorAll("#rs-tray li").length === 3);
+  await page.goBack();
+  await settled(page);
+  await page.reload();
+  await settled(page);
+  ok(`${vp.name} tray: reload restores picks (checked boxes and tray)`, (await page.$eval(box(HLC), (b) => b.checked)) && (await page.$eval(box(AUR), (b) => b.checked)) &&
+    (await page.$$eval("#rs-tray li", (l) => l.length)) >= 2);
+  // Fill to four from the current URL state, then everything else is disabled.
+  const cur = new URL(page.url()).searchParams.get("compare").split(",");
+  for (const id of [BSL, KUSD]) if (cur.length < 4 && !cur.includes(id)) { await page.check(box(id)); cur.push(id); }
+  await page.waitForFunction(() => document.querySelectorAll("#rs-tray li").length === 4);
+  ok(`${vp.name} tray: at four, unpicked boxes disabled and the tray says why`,
+    (await page.$$eval("input[data-compare]:not(:checked)", (bs) => bs.every((b) => b.disabled))) && /At most 4 assets/.test(await page.textContent("#rs-tray-note")));
+  await page.focus(`#rs-tray [data-unpick="${AUR}"]`);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#rs-tray li").length === 3);
+  ok(`${vp.name} tray: remove from the tray unchecks the row and focuses it`, !(await page.$eval(box(AUR), (b) => b.checked)) &&
+    (await page.evaluate(() => document.activeElement.dataset.compare)) === AUR && !(await page.$eval(box(AUR), (b) => b.disabled)));
+  ok(`${vp.name} tray: no horizontal page scroll`, (await fits(page, vp)).ok);
+  const href = await page.getAttribute("#rs-tray a.rs-tray-go", "href");
+  await page.click("#rs-tray a.rs-tray-go");
+  await page.waitForSelector("#rc-table", { timeout: 10000 });
+  const cols = await page.$$eval("#rc-table thead th[data-subject]", (t) => t.map((x) => x.dataset.subject));
+  ok(`${vp.name} tray: hands off to the comparison in the same order`, cols.join(",") === decodeURIComponent(href.split("ids=")[1]), { cols, href });
+  ok(`${vp.name} tray: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function zoom(browser, base) {
+  // 200% zoom on a 1280px window lays out as 640 CSS px.
+  const vp = { name: "200% zoom", width: 640, height: 450 };
+  const { ctx, page } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  const f = await fits(page, vp);
+  ok(`200% zoom: no horizontal page scroll`, f.ok, f.w);
+  ok(`200% zoom: reasons wrap, not truncated`, await page.$eval("#rs-table", (t) => [...t.querySelectorAll(".rs-reason")].every((r) => r.scrollWidth <= r.clientWidth + 1)));
+  await ctx.close();
+}
+
+(async () => {
+  H.requireBuilt("research/index.html");
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    for (const vp of VPS) {
+      console.log(`\n${vp.name}`);
+      await loaded(browser, base, vp);
+      await keyboardAndDeepLink(browser, base, vp);
+      await states(browser, base, vp);
+      await compareTray(browser, base, vp);
+    }
+    console.log("\n200% zoom");
+    await zoom(browser, base);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

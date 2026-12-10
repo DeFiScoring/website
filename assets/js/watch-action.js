@@ -1,0 +1,76 @@
+/* DeFi Scoring – watch-action.js
+ *
+ * The "Watch" control on index rows, the asset page and compare columns
+ * (#226). A <details> disclosure: nothing is fetched until it is opened. Once
+ * open it lists the signed-in user's asset watchlists as checkboxes; ticking
+ * one adds the asset (PUT …/items/{asset_id}), clearing it removes it. A
+ * failed write puts the checkbox back and says why. Signed-out it explains
+ * and links to sign-in; nothing is kept in the browser.
+ *
+ *   DefiWatch.html({ asset_id, name })  → the disclosure markup
+ *   DefiWatch.wire(rootEl)               → one listener for every disclosure
+ * Needs DefiWatchlist.api (asset-watchlist.js) and DefiAccess.
+ */
+(function (root) {
+  "use strict";
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+
+  function html(a) {
+    return '<details class="defi-watch" data-watch="' + esc(a.asset_id) + '" data-watch-name="' + esc(a.name) + '"><summary>Watch<span class="defi-sr-only"> ' + esc(a.name) + "</span></summary>" +
+      '<div class="defi-watch__body"></div></details>';
+  }
+
+  async function open(d) {
+    var W = root.DefiWatchlist, A = root.DefiAccess, box = d.querySelector(".defi-watch__body");
+    var id = d.getAttribute("data-watch"), name = d.getAttribute("data-watch-name");
+    box.innerHTML = '<p class="rs-sub">Loading your lists…</p>';
+    var r = await W.api("GET", "");
+    if (r.status === 401) { box.innerHTML = A.html(r, { feature: "Watching an asset" }); return; }
+    if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {
+      box.innerHTML = '<p class="rs-sub" data-watch-state="unavailable">Asset watchlists are not available right now. Nothing was saved.</p>';
+      return;
+    }
+    var lists = r.body.lists;
+    if (!lists.length) {
+      box.innerHTML = '<p>You have no asset watchlists yet. <a href="/research/watchlists/">Create a list</a>, then come back to watch ' + esc(name) + ".</p>";
+      return;
+    }
+    box.innerHTML = '<fieldset><legend>Watch ' + esc(name) + " on</legend>" + lists.map(function (l) {
+      var on = l.items.some(function (x) { return x.asset_id === id; });
+      return '<label><input type="checkbox" data-watch-list="' + esc(l.list_id) + '"' + (on ? " checked" : "") + "> " + esc(l.name) + "</label>";
+    }).join("") + '</fieldset><div data-watch-msg></div><p><a href="/research/watchlists/">Manage asset watchlists</a></p>';
+  }
+
+  async function toggle(cb) {
+    var d = cb.closest(".defi-watch"), W = root.DefiWatchlist, A = root.DefiAccess;
+    var id = d.getAttribute("data-watch"), name = d.getAttribute("data-watch-name"), list = cb.getAttribute("data-watch-list");
+    var msg = d.querySelector("[data-watch-msg]"), want = cb.checked, label = cb.parentNode.textContent.trim();
+    if (cb.getAttribute("aria-busy") === "true") { cb.checked = !want; return; }
+    cb.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
+    msg.innerHTML = "";
+    var r = await W.api(want ? "PUT" : "DELETE", "/" + encodeURIComponent(list) + "/items/" + encodeURIComponent(id), want ? {} : null);
+    cb.removeAttribute("aria-busy");
+    if (r.ok || (want && r.status === 409)) {
+      msg.innerHTML = '<p class="rs-sub" role="status">' + esc(name) + (want ? " added to " : " removed from ") + esc(label) + ".</p>";
+      return;
+    }
+    cb.checked = !want; // the server did not change: show what is true
+    msg.innerHTML = r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Watching an asset" })
+      : '<p class="aw-err" role="alert">' + esc(name) + " was not " + (want ? "added to " : "removed from ") + esc(label) + (r.status === 404 ? ": the list or asset no longer exists." : ". Try again.") + "</p>";
+    cb.focus();
+  }
+
+  function wire(rootEl) {
+    if (!rootEl || rootEl.__defiWatch) return;
+    rootEl.__defiWatch = true;
+    rootEl.addEventListener("toggle", function (e) {
+      var d = e.target;
+      if (d.classList && d.classList.contains("defi-watch") && d.open && !d.__loaded) { d.__loaded = true; open(d).then(function () { d.__loaded = false; }); }
+    }, true);
+    rootEl.addEventListener("change", function (e) {
+      if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-watch-list")) toggle(e.target);
+    });
+  }
+
+  root.DefiWatch = { html: html, wire: wire };
+})(typeof window !== "undefined" ? window : globalThis);

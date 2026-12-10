@@ -1,0 +1,78 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "06-reorganization",
+  "description": "A provisional deployment's creating event is reorganized away at T0+1d.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_3j47z1cmem7fqz6fct26ehm5j6",
+    "D1": "dep_5ptzx5ph52ggydcx1azgtyjesr",
+    "C1": "0x5555555555555555555555555555555555555555",
+    "CHAIN": "990001"
+  },
+  "events": [
+    {
+      "eventKey": "06-reorganization#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_3j47z1cmem7fqz6fct26ehm5j6",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:06-reorganization#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "06-reorganization#2",
+      "op": "add-deployment",
+      "reason": "seen before finality",
+      "args": {
+        "deployment": {
+          "id": "dep_5ptzx5ph52ggydcx1azgtyjesr",
+          "assetId": "ast_3j47z1cmem7fqz6fct26ehm5j6",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x5555555555555555555555555555555555555555",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:unfinalized",
+          "finalized": false
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:06-reorganization#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "06-reorganization#3",
+      "op": "withdraw-deployment",
+      "reason": "creating block orphaned",
+      "args": {
+        "deploymentId": "dep_5ptzx5ph52ggydcx1azgtyjesr",
+        "effectiveAt": 1700086400000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700086400000,
+        "recordedAt": 1700086460000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:06-reorganization#3",
+        "evidenceHash": null
+      }
+    }
+  ]
+}

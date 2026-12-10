@@ -19,6 +19,11 @@ import path from "node:path";
 import { buildManifest, verifyAgainst } from "../scripts/release-assets.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 import { uploadSummary, uploadStage, buildRecord, summaryMarkdown, endState } from "../scripts/release-record.mjs";
+import { evaluateSchemaGate, migrationFiles, suggestFromDump } from "../scripts/release-schema-gate.mjs";
+import { releaseConfig } from "../scripts/release-assets.mjs";
+import { parseJsonc, configFacts } from "../scripts/check-dryrun.mjs";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 const results = [];
 function check(name, cond, detail) {
@@ -169,8 +174,152 @@ try {
     rec.rollback.target_commit === null && /No verified release/.test(rec.rollback.steps[0]), rec.rollback);
   rec = buildRecord({ commit: C, test: "success", build: "failure", upload: "skipped", verify: "skipped", lastVerified: PREV, lastVerifiedRecord: prior });
   check("rollback record: none when publication never started", rec.end_state === "not-published" && rec.rollback === null, rec);
+
+  // ---- upload succeeded, then verification failed (S04-05) ----
+  s = await smokeOf(production({ worker: C, site: C, siteMissing: false }));
+  const badVerify = await smokeOf(production({ worker: C, site: PREV }));
+  rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", upload: "success", verify: "failure",
+    uploadRecord: okUpload, smoke: badVerify.rec, lastVerified: PREV, lastVerifiedRecord: prior, lastVerifiedRun: "4242" });
+  check("upload success → verification failure: published-unverified, the uploaded version id kept, failing check and rollback named",
+    rec.end_state === "published-unverified" && rec.upload.version_id === VID && rec.verify.failing_checks.join() === "site-release" &&
+    rec.rollback?.target_version_id === PREV_VID && /is live/.test(summaryMarkdown(rec)), rec);
+
+  // ---- D1 schema readiness refuses before any upload step (S04-06) ----
+  // main@f879b98's real slot pattern: 0001-0017 dense, then 0023, 0028, 0038.
+  const dense = Array.from({ length: 17 }, (_, i) => `${String(i + 1).padStart(4, "0")}_m${i + 1}.sql`);
+  const files = [...dense, "0023_rank_snapshots.sql", "0028_admin_audit_durable.sql", "0038_endpoint_hosting.sql"];
+  const ATT = "0001-0017,0023,0028,0038";
+  let g = evaluateSchemaGate({ files, readyThrough: ATT });
+  check("schema gate: every candidate slot listed in the attestation → ready", g.ok && g.state === "ready" && g.ready_through === ATT, g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028" });
+  check("schema gate: a migration the attestation does not list is refused, named", !g.ok && g.state === "refused" && g.pending.join() === "0038_endpoint_hosting.sql", g);
+  const stacked = [...files, "0018_registry.sql", "0024_inclusion_decisions.sql"].sort();
+  g = evaluateSchemaGate({ files: stacked, readyThrough: ATT });
+  check("schema gate: out-of-order slots BELOW the newest attested one (0018, 0024 after 0038 shipped) are refused, named",
+    !g.ok && g.pending.join() === "0018_registry.sql,0024_inclusion_decisions.sql", g);
+  g = evaluateSchemaGate({ files, readyThrough: "0038" });
+  check("schema gate: a bare high-water mark over a gapped history is refused as ambiguous, with the list to set instead",
+    !g.ok && /ambiguous/.test(g.reason) && g.reason.includes(`"${ATT}"`), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0038" });
+  check("schema gate: a range spanning empty slots is refused as ambiguous (a later 0018 would pass unapplied)", !g.ok && /range 0001-0038 is ambiguous/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: dense, readyThrough: "0017_m17.sql" });
+  check("schema gate: a bare mark over a dense history (one file per slot from 0001) is accepted", g.ok && g.state === "ready", g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028,0030_step_up.sql" });
+  check("schema gate: an attestation naming no file in the candidate (renamed/renumbered slot) is refused, never guessed", !g.ok && /not in this candidate/.test(g.reason), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028,0030,0038" });
+  check("schema gate: an attested slot number with no file in the candidate is refused", !g.ok && /slot 0030/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"].sort(), readyThrough: ATT });
+  check("schema gate: two files sharing a slot attested only by number are both pending (which one was applied is unknown)", !g.ok && g.pending.join() === "0038_endpoint_hosting.sql,0038_endpoint_hosting_b.sql", g);
+  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"].sort(), readyThrough: `${ATT.replace(",0038", "")},0038_endpoint_hosting.sql,0038_endpoint_hosting_b.sql` });
+  check("schema gate: both files sharing a number, each attested by name → ready", g.ok, g);
+  g = evaluateSchemaGate({ files, readyThrough: "through 0038" });
+  check("schema gate: a malformed attestation is refused", !g.ok && /malformed/.test(g.reason), g);
+  // Precise refusals (S04-N13): the exact token, both overlapping entries, the files sharing a slot.
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028,0038x" });
+  check("schema gate: a malformed entry is named exactly", !g.ok && g.reason.includes('entry "0038x"'), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0017-0001,0023" });
+  check("schema gate: a backwards range is refused, named", !g.ok && g.reason.includes('range "0017-0001" runs backwards'), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,,0023" });
+  check("schema gate: a stray comma is refused", !g.ok && /empty entry/.test(g.reason), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0010-0012,0023,0028,0038" });
+  check("schema gate: overlapping ranges are refused, naming both entries", !g.ok && /slot 0010 is attested twice, by "0001-0017" and "0010-0012"/.test(g.reason), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0023_rank_snapshots.sql,0028,0038" });
+  check("schema gate: a slot attested by number and again by file name is refused", !g.ok && /slot 0023 is attested twice/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"].sort(), readyThrough: "0001-0038" });
+  check("schema gate: a range over a shared slot names both files", !g.ok && g.reason.includes("0038 (0038_endpoint_hosting.sql, 0038_endpoint_hosting_b.sql)"), g);
+
+  // #266's actual candidate tree (2be1c54): the gate names every unapplied migration (S04-N12, N14, N16).
+  const pr266 = [...dense.slice(0, 17), "0018_registry.sql", "0023_rank_snapshots.sql", "0024_inclusion_decisions.sql", "0027_cap_observations.sql",
+    "0028_admin_audit_durable.sql", "0036_correction_requests.sql", "0037_coverage_metrics.sql", "0038_endpoint_hosting.sql"];
+  const STACK = "0018_registry.sql,0024_inclusion_decisions.sql,0027_cap_observations.sql,0036_correction_requests.sql,0037_coverage_metrics.sql";
+  g = evaluateSchemaGate({ files: pr266, readyThrough: ATT });
+  check("schema gate on #266: today's production attestation names all five unapplied stack migrations, in order", !g.ok && g.pending.join() === STACK, g);
+  g = evaluateSchemaGate({ files: pr266, readyThrough: "0001-0018,0023-0024,0027-0028,0036-0038" });
+  check("schema gate on #266: the sparse list after migrate:remote → ready", g.ok, g);
+  g = evaluateSchemaGate({ files: pr266, readyThrough: "0001-0038" });
+  check("schema gate on #266: a dense range over its empty slots (0019-0022, 0025-0026, 0029-0035) is still refused", !g.ok && /0019-0022,0025-0026,0029-0035 have no file/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: pr266, readyThrough: "" });
+  check("schema gate on #266: an empty attestation is reported as unchecked, not as ready", g.ok && g.state === "unattested" && /25 migration file\(s\) in this candidate are unchecked/.test(g.reason), g);
+  check("schema gate on #266: an empty attestation with --require refuses", !evaluateSchemaGate({ files: pr266, readyThrough: "", require: true }).ok);
+
+  // #391 stays the source of truth (S04-N15): the gate only transcribes the dump it reads.
+  const mainRecorded = files.slice();
+  let sug = suggestFromDump({ migrations: mainRecorded }, pr266);
+  check("suggest: a #391 dump of today's d1_migrations → the attestation, and #266's five files as pending", sug.ok && sug.attestation === ATT && sug.pending.join() === STACK, sug);
+  check("suggest → gate round trip refuses #266 until migrate:remote", !evaluateSchemaGate({ files: pr266, readyThrough: sug.attestation }).ok);
+  sug = suggestFromDump({ migrations: [...mainRecorded, "0030_step_up.sql"] }, pr266);
+  check("suggest: a recorded name the candidate lacks is #391's drift: no attestation is offered", !sug.ok && /0030_step_up\.sql/.test(sug.reason) && /drift/.test(sug.reason), sug);
+  sug = suggestFromDump({ migrations: [...mainRecorded, "0038_endpoint_hosting_b.sql"] }, [...files, "0038_endpoint_hosting_b.sql"].sort());
+  check("suggest: a shared slot is transcribed by file name, and the gate accepts it", sug.ok && /0038_endpoint_hosting\.sql,0038_endpoint_hosting_b\.sql/.test(sug.attestation) &&
+    evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"].sort(), readyThrough: sug.attestation }).ok, sug);
+  check("suggest: a dump without a migrations list is refused", !suggestFromDump({}, files).ok);
+  g = evaluateSchemaGate({ files, readyThrough: "" });
+  check("schema gate: no attestation → reported, not enforced (owner turns enforcement on by setting the variable)", g.ok && g.state === "unattested", g);
+  check("schema gate: no attestation with --require → refused", !evaluateSchemaGate({ files, readyThrough: "", require: true }).ok);
+  check("schema gate: the real migrations/ directory is read (sorted, .sql only)", migrationFiles().length > 0 && migrationFiles().every((f) => /^\d{4}_.+\.sql$/.test(f)));
+  rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "failure", schema: "refused", upload: "skipped", verify: "skipped",
+    lastVerified: PREV, lastVerifiedRecord: prior });
+  check("schema gate refusal → not-published: the candidate job failed, the upload job never started, no rollback needed",
+    rec.end_state === "not-published" && rec.rollback === null && /D1 schema readiness refused/.test(summaryMarkdown(rec)), summaryMarkdown(rec));
+
+  // ---- superseded before the production lane ----
+  rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", candidateSuperseded: NEWER, upload: "skipped", verify: "skipped",
+    artifactId: "5123456789", artifactDigest: "sha256:7e67cb44", lastVerified: PREV });
+  check("candidate superseded before production: end state superseded with no upload record; artifact id/digest kept as evidence",
+    rec.end_state === "superseded" && rec.candidate.superseded_by === NEWER && rec.candidate.artifact_id === "5123456789" &&
+    /not the head of main \(head: `111111111111`\)/.test(summaryMarkdown(rec)), summaryMarkdown(rec));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// ---- production routes and bindings are never substituted (S04-07) ----
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const cfg = parseJsonc(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
+  const rel = releaseConfig(cfg);
+  check("config: no `env` or `previews` block that could swap bindings or routes per environment",
+    !("env" in cfg) && !("previews" in cfg) && !("env" in rel), Object.keys(cfg));
+  check("config: the release config keeps exactly the production routes (apex and www, zone defiscoring.com)",
+    JSON.stringify(rel.routes) === JSON.stringify([{ pattern: "defiscoring.com/*", zone_name: "defiscoring.com" }, { pattern: "www.defiscoring.com/*", zone_name: "defiscoring.com" }]), rel.routes);
+  const ids = (c) => JSON.stringify({ kv: c.kv_namespaces, d1: c.d1_databases, ai: c.ai, assets: c.assets, vars: c.vars ?? null });
+  check("config: the release config keeps every binding and resource id unchanged", ids(rel) === ids(cfg) && JSON.stringify(configFacts(rel)) === JSON.stringify(configFacts(cfg)));
+  check("config: no preview_id / preview_database_id that would point a preview at other data than declared",
+    !(cfg.kv_namespaces || []).some((k) => "preview_id" in k) && !(cfg.d1_databases || []).some((d) => "preview_database_id" in d));
+}
+
+// ---- Browser tooling retry, run offline (S04-N19) ----
+// The real `run:` block of deploy.yml's install step, executed with stub
+// `npx` and `sleep` first on PATH: no network, no browser download, no wait.
+{
+  const wf = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github/workflows/deploy.yml"), "utf8");
+  const block = (wf.match(/\n( +)for i in 1 2 3; do\n[\s\S]*?\n\1exit 1\n/) || [""])[0].replace(/^ +/gm, "");
+  check("retry: the install step's loop is found in deploy.yml", /npx playwright install --with-deps chromium && exit 0/.test(block), block);
+  const run = (failures) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pw-retry-"));
+    fs.writeFileSync(path.join(dir, "npx"), `#!/bin/bash\necho "$*" >> "${dir}/calls"\nn=$(wc -l < "${dir}/calls")\n[ "$n" -gt ${failures} ]\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "sleep"), `#!/bin/bash\necho "$1" >> "${dir}/sleeps"\n`, { mode: 0o755 });
+    const r = spawnSync("bash", ["-c", block], { env: { PATH: `${dir}:/usr/bin:/bin` }, encoding: "utf8" });
+    const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n") : []);
+    const out = { status: r.status, calls: read("calls"), sleeps: read("sleeps"), stdout: r.stdout };
+    fs.rmSync(dir, { recursive: true, force: true });
+    return out;
+  };
+  let r = run(0);
+  check("retry: a first-time install succeeds with one call and no wait", r.status === 0 && r.calls.length === 1 && r.sleeps.length === 0, r);
+  r = run(2);
+  check("retry: two transient failures, then success → exit 0 after 3 calls, waits 15 s and 30 s", r.status === 0 && r.calls.length === 3 && r.sleeps.join() === "15,30" &&
+    (r.stdout.match(/::warning::Playwright install attempt/g) || []).length === 2, r);
+  r = run(3);
+  check("retry: three failures → the step fails (exit 1): the candidate never reaches upload", r.status === 1 && r.calls.length === 3, r);
+  const runsOn = [...wf.matchAll(/^\s+runs-on:\s*(\S+)/gm)].map((m) => m[1]);
+  check("runner: every deploy.yml job runs on one pinned image, never a moving -latest label (run #111: 26.04 broke --with-deps)",
+    runsOn.length >= 5 && runsOn.every((r) => r === "ubuntu-24.04"), runsOn);
+  check("retry: every attempt installs the same thing (chromium with deps; version from the lockfile, no @version)",
+    r.calls.every((c) => c === "playwright install --with-deps chromium"), r.calls);
+  const lock = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package-lock.json"), "utf8"));
+  const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8"));
+  const pinned = { ...pkg.dependencies, ...pkg.devDependencies }.playwright;
+  check("retry: playwright is pinned exactly and the lockfile agrees", /^\d+\.\d+\.\d+$/.test(pinned) && lock.packages["node_modules/playwright"]?.version === pinned, pinned);
 }
 
 const failed = results.filter((r) => !r.ok).length;
