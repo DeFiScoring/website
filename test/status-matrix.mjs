@@ -210,6 +210,9 @@ const NUM_RE = /\b\d{1,3}\b/;
   const r = reconcile(obs, { tolerance: 0.05 });
   check("6 conflicting · beyond tolerance: conflicting, value null (abstain), no source wins", r.status === "conflicting" &&
     r.value === null && r.reason === "sources_disagree" && r.sources.join() === "a,b", r);
+  check("6 conflicting · each source's reading is kept, labelled, in observations (S02-015, #416 ruling)",
+    r.observations.length === 2 && r.observations[0].value === 1.0e9 && r.observations[0].source === "a" &&
+    r.observations[1].value === 1.3e9 && r.observations[1].as_of === "2026-12-08", r.observations);
   const ok = reconcile([{ value: 1.0e9, source: "a" }, { value: 1.02e9, source: "b" }], { tolerance: 0.05 });
   check("6 conflicting · within tolerance: observed, median", ok.status === "observed" && ok.value === 1.01e9, ok);
   let threw = false;
