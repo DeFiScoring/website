@@ -31,6 +31,19 @@ import { containsCredential } from "../worker/lib/evidence.js";
 
 const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
 const SECRET_PARAM = /([?&;][\w-]*?(?:api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=)[^&\s"'\\]*/gi;
+// Credentials that carry no parameter name (#194 containsCredential shapes).
+// A response can echo them without the developer having listed them.
+const SECRET_SHAPES = [
+  // Alchemy-style path key (also covers /nft/v3/<key>). An address segment is
+  // not a key: it is left for the ADDRESS pseudonymisation below, so two
+  // wallets keep two distinct locators.
+  [/(\/v[23]\/)(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$|["'\s?])/g, "$1<redacted>"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted>"],
+  [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g, "<redacted>"],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/g, "<redacted>"],
+  [/(\bbearer\s+)[A-Za-z0-9._-]+/gi, "$1<redacted>"],
+  [/("[\w-]*?(?:api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*")(?!0x[0-9a-fA-F]*")[^"]{6,}"/gi, '$1<redacted>"'],
+];
 
 /** Replace secrets and personal addresses in a string. */
 export function scrubText(text, { secrets = [], keep = [], salt, seen }) {
@@ -38,6 +51,7 @@ export function scrubText(text, { secrets = [], keep = [], salt, seen }) {
   for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join("<redacted>");
   // A response can echo a request URL. Redact credential-shaped parameters there too.
   out = out.replace(SECRET_PARAM, "$1<redacted>");
+  for (const [re, to] of SECRET_SHAPES) out = out.replace(re, to);
   const keepSet = new Set(keep.map((a) => a.toLowerCase()));
   out = out.replace(ADDRESS, (a) => {
     if (keepSet.has(a.toLowerCase())) return a;

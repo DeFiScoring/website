@@ -20,6 +20,24 @@
   `scored` is false. `health-score.js` share link no longer references an
   undefined `band`.
 - Test: `test/legacy-health-score.mjs` (28 checks; 5 pass on main).
+## Unreleased — Reproducible integration evidence (#200)
+
+- New `scripts/integration-evidence.mjs`. It merges given local refs onto a
+  base in a throwaway worktree, runs named suites under the network guard,
+  and prints a JSON report with SHAs. `--union <file>` keeps both sides of
+  listed files only, such as stacked CHANGELOG sections. Recorded runs and
+  commands are in `docs/architecture/integration-evidence.md`. The new
+  `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
+
+## Unreleased — Ingestion idempotency contract (#197)
+
+- New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.
+- `test/ingest-contract.mjs` runs the contract on the canonical #332 datasets (`clean-cohort-25`, `out-of-order-pages`, `reorganization`, `restatement`, `malformed-body`) through `createReplay`, with `test/lib/fake-observation-store.mjs` modelling one D1 batch.
+- Contract in `docs/data-contracts/ingestion-idempotency.md`. No migration and no job wiring.
+- Re-lands #368, which merged into a branch base and never reached `main`.
+- A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
+  `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
+  page identity plus digest. Found by session 07 with #351's scheduler.
 
 ## Unreleased — Wallet backend fixes
 
