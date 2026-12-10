@@ -55,6 +55,7 @@ export const ACTIONS = Object.freeze({
   "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
   // A revocation re-applied after a database restore (S08-25): the restored
   // assignment row was active although the audit log records it revoked.
+  "credential.restore_guard": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "from_state", "to_state", "by_audit_seq", "version"] },
   "role.restore_guard": { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "status", "revoked_by_audit", "revoked_at"] },
   "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind"] },
   // Credential references (#210): never a value; fingerprint at most.

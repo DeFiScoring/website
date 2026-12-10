@@ -305,3 +305,53 @@ export async function credentialInventory(db, { now = Date.now(), unusedMs = INV
     return { ...v, flags };
   });
 }
+
+// ---- after an offline restore (S08-N50) ----------------------------------------------
+// A restore from a backup taken before a revocation brings the reference back
+// as active, and since the secret still exists in the store its fingerprint
+// matches and it resolves again. The durable audit log records every
+// credential.change; this re-applies the ones that ended a reference
+// (revoked or retired), lowering only, through the table's own transition
+// edges (trg_chain_credentials_transition). It does not read the live
+// inventory, which a restore has replaced. Run it through
+// lib/restore-guard.js, which first checks that the audit log can be trusted.
+const LOWER_PATH = Object.freeze({
+  revoked: { active: ["revoked"], retiring: ["revoked"], pending_verification: ["revoked"] },
+  retired: { active: ["retiring", "retired"], retiring: ["retired"], pending_verification: ["revoked"] },
+});
+export async function reapplyCredentialEndsAfterRestore(env, { now = Date.now(), request = null } = {}) {
+  const db = env.HEALTH_DB;
+  const actor = { id: "system:restore-guard", role: "system" };
+  const rows = (await db.prepare(
+    "SELECT chain_seq, target_id, actor_id, created_at, after_json FROM admin_audit_log WHERE action = 'credential.change' AND outcome = 'succeeded' AND chain_seq IS NOT NULL ORDER BY chain_seq"
+  ).all()).results || [];
+  const ends = [];
+  for (const r of rows) {
+    let a = null; try { a = JSON.parse(r.after_json); } catch { a = null; }
+    if (a && (a.to_state === "revoked" || a.to_state === "retired")) ends.push({ ...r, to: a.to_state });
+  }
+  const lowered = [];
+  for (const end of ends) {
+    const cur = await db.prepare("SELECT * FROM chain_credentials WHERE ref = ?").bind(end.target_id).first();
+    const steps = cur && LOWER_PATH[end.to][cur.state];
+    if (!steps) continue; // absent (created after the backup) or already at or below the audited state
+    const statements = []; let from = cur.state;
+    for (const s of steps) {
+      const col = s === "revoked" ? "revoked_at" : s === "retired" ? "retired_at" : null;
+      statements.push(db.prepare(`UPDATE chain_credentials SET state = ?${col ? `, ${col} = ?` : ""}, version = version + 1 WHERE ref = ? AND state = ?`)
+        .bind(...(col ? [s, end.created_at, cur.ref, from] : [s, cur.ref, from])));
+      from = s;
+    }
+    const to = steps[steps.length - 1];
+    const row = buildAuditRow(env, {
+      actor, action: "credential.restore_guard", targetId: cur.ref,
+      before: { ref: cur.ref, endpoint_id: cur.endpoint_id, from_state: cur.state, version: cur.version },
+      after: { ref: cur.ref, endpoint_id: cur.endpoint_id, to_state: to, by_audit_seq: end.chain_seq, version: cur.version + steps.length },
+      reason: `restored reference was ${cur.state}; credential.change to ${end.to} (audit #${end.chain_seq}, ${end.created_at}) by ${end.actor_id} re-applied`,
+      request, now,
+    });
+    await commitAudited(env, row, statements);
+    lowered.push({ ref: cur.ref, from: cur.state, to, by_audit_seq: end.chain_seq });
+  }
+  return { checked: ends.length, lowered };
+}
