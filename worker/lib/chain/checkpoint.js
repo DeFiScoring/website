@@ -198,7 +198,11 @@ export function createCheckpointer(opts) {
   }
 
   async function commonAncestor(a) {
-    for (let m = store.checkpoint.number; m >= 0; m--) {
+    // Start at the source's head when it is below the checkpoint (a shorter
+    // replacement chain has no block at the checkpoint height).
+    const h = await a.getHead({ tag: "latest" });
+    const top = h.ok ? Math.min(store.checkpoint.number, h.value.number) : store.checkpoint.number;
+    for (let m = top; m >= 0; m--) {
       const mine = store.blocks.get(m);
       if (!mine) return { ancestor: -1 };
       const b = await a.getBlock({ block: m });
@@ -329,10 +333,19 @@ export function createCheckpointer(opts) {
     if (readClass === "published") st.finalizedFloor = Math.max(st.finalizedFloor, store.checkpoint.number);
     // In interactive mode, a reorg can also replace the checkpoint itself.
     if (readClass === "interactive" && advanced === 0) {
-      const b = await a.getBlock({ block: store.checkpoint.number });
-      if (b.ok && b.value.hash !== store.checkpoint.hash) {
-        const parent = store.blocks.get(store.checkpoint.number - 1);
-        if (parent) { await onMismatch(a); return status(); }
+      if (t.number < store.checkpoint.number) {
+        // The source's head is below the checkpoint: it lags, or a reorg replaced
+        // the tip with a shorter chain. Compare at its head: a different hash there
+        // is a reorg (rewind now); the same hash is lag, left to health.
+        const mine = store.blocks.get(t.number);
+        const b = await a.getBlock({ block: t.number });
+        if (mine && b.ok && b.value.hash !== mine.hash) { await onMismatch(a); return status(); }
+      } else {
+        const b = await a.getBlock({ block: store.checkpoint.number });
+        if (b.ok && b.value.hash !== store.checkpoint.hash) {
+          const parent = store.blocks.get(store.checkpoint.number - 1);
+          if (parent) { await onMismatch(a); return status(); }
+        }
       }
     }
     if (st.status !== "halted") st.status = store.checkpoint.number >= t.number ? (st.serving === 0 ? "waiting_for_finality" : "failed_over") : (st.serving === 0 ? "advancing" : "failed_over");
