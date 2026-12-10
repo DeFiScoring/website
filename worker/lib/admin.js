@@ -39,7 +39,7 @@ export async function requireAdmin(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
   if (!auth.user || auth.user.is_admin !== 1) return forbidden("not_admin");
-  return auth;
+  return { ...auth, user: { ...auth.user, role: "legacy_admin" } };
 }
 
 /**
@@ -58,7 +58,22 @@ export async function requirePrincipal(request, env) {
     await expireDue(env, auth.user.id, now).catch(() => {});
     principal.assignments = await loadAssignments(env.HEALTH_DB, auth.user.id);
   }
-  return { ...auth, principal, mode };
+  return { ...auth, user: { ...auth.user, role: actorRoleOf(principal, mode) }, principal, mode };
+}
+
+/**
+ * The role in force for an audit row (admin_audit_log.actor_role, #236):
+ *   legacy: "legacy_admin" for the flag holder, else null;
+ *   roles:  the live assignments' role ids, sorted and joined with "+";
+ *   dual:   both, since both had to allow.
+ * Null means no role was in force (the request is then refused anyway).
+ */
+export function actorRoleOf(principal, mode) {
+  const roles = [...new Set((principal.assignments || []).map((a) => a.role_id))].sort();
+  const flag = principal.is_admin === 1 ? "legacy_admin" : null;
+  if (mode === "roles") return roles.join("+") || null;
+  if (mode === "dual") return [...roles, ...(flag ? [flag] : [])].join("+") || null;
+  return flag;
 }
 
 /**
