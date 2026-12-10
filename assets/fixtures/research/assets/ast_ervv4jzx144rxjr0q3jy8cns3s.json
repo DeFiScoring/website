@@ -56,7 +56,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.3",
      "contribution": null,
@@ -95,16 +95,18 @@
        "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "no_attestation"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "no_attestation"
     },
     {
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.2",
      "contribution": null,
@@ -129,7 +131,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.2",
      "contribution": null,
@@ -160,7 +162,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 10000000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_d192df8b675e",
@@ -170,7 +172,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 30.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_38b8bc073f89",
@@ -180,7 +182,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 46 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   },
@@ -214,7 +216,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.3",
      "contribution": null,
@@ -253,16 +255,18 @@
        "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-11-24T00:00:00Z"
+       "observed_at": "2026-11-24T00:00:00Z",
+       "reason": "no_attestation"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "no_attestation"
     },
     {
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.2",
      "contribution": null,
@@ -287,7 +291,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.2",
      "contribution": null,
@@ -318,7 +322,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 10000000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_8a1ef48a7045",
@@ -328,7 +332,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 30.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_cd1e2f1a78a5",
@@ -338,7 +342,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 46 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   }
@@ -359,7 +363,7 @@
      "ev_8a1ef48a7045",
      "ev_cd1e2f1a78a5"
     ],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_8cns3s_02",
@@ -371,7 +375,7 @@
     "summary": "Model asset-2026.12-demo replaced asset-2026.11-demo",
     "attribution": null,
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_8cns3s_04",
@@ -383,7 +387,7 @@
     "summary": "Overall rating withheld: required_dimension_insufficient",
     "attribution": null,
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    }
   ],
   "coverage": {

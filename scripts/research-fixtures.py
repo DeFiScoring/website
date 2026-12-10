@@ -160,10 +160,10 @@ SPECIAL_SEVS={  # (12-01 sevs, 11-24 sevs)
 def contrib(w,s): return f"{w*s:.1f}"
 def mkdim(key,label,sev,w,status,as_of,evid,feature_value,extra=None):
     name,unit,etype,src,window=FEATURES[key]
-    d={"key":key,"label":label,"required":True,"status":status,"severity":sev if status in("assessed","stale") else None,
+    d={"key":key,"label":label,"required":True,"status":status,"severity":sev if status in("observed","stale") else None,
        "weight":f"{w:.1f}","contribution":None,"evidence_ids":evid,
        "features":[{"key":key+"_f1","label":name,"value":feature_value if status!="insufficient" else None,"unit":unit,
-                    "status":"observed" if status=="assessed" else ("stale" if status=="stale" else "insufficient"),
+                    "status":status,
                     "source":src,"window":window,"observed_at":as_of}],
        "disagreement":None}
     if extra: d.update(extra)
@@ -178,8 +178,8 @@ def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
         eid=f"ev_{hashlib.sha256((row['asset_id']+k+day).encode()).hexdigest()[:12]}"
         name,unit,etype,src,window=FEATURES[k]
         ev.append({"id":eid,"type":etype,"source":src,"observed_at":as_of,"ingested_at":as_of.replace("00:00:00","00:20:00"),
-                   "doc_url":"/methodology/#sources","summary":f"{name}: {fv[i]} {unit}","status":"current"})
-        dims.append(mkdim(k,label,sevs[i],weights[i],"assessed",as_of,[eid],fv[i]))
+                   "doc_url":"/methodology/#sources","summary":f"{name}: {fv[i]} {unit}","status":"observed"})
+        dims.append(mkdim(k,label,sevs[i],weights[i],"observed",as_of,[eid],fv[i]))
     if g["status"]=="rated":
         for i,d in enumerate(dims): d["contribution"]=contrib(weights[i],sevs[i])
     snap={"snapshot_id":snap_id,"as_of":as_of,"model_version":model,"aggregation":"weighted_mean",
@@ -190,38 +190,42 @@ def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
 def tweak(key, snap, day):
     dims={d["key"]:d for d in snap["dimensions"]}
     if key=="CVO":
-        dims["market_liquidity"]["disagreement"]={"status":"resolved","sources":[
+        # #119: the feature is `conflicting` (both values kept); the dimension is
+        # `partial` because the documented rule supplied the value it uses.
+        dims["market_liquidity"].update({"status":"partial","reason":"sources_in_conflict_rule_applied"})
+        dims["market_liquidity"]["features"][0].update({"status":"conflicting","reason":"sources_in_conflict"})
+        dims["market_liquidity"]["disagreement"]={"resolution":"rule_applied","sources":[
             {"source":"Demo market feed A","value":"10000000","unit":"USD"},{"source":"Demo market feed B","value":"4100000","unit":"USD"}],
             "rule":"Sources differ by more than the 25% tolerance; the more conservative value is used and the disagreement is recorded."}
         snap["evidence"].append({"id":"ev_cvo_feedb_"+day.replace("-",""),"type":"market_feed","source":"Demo market feed B","observed_at":snap["as_of"],
-            "ingested_at":snap["as_of"],"doc_url":"/methodology/#sources","summary":"Two-percent order-book depth: 4,100,000 USD","status":"counter"})
+            "ingested_at":snap["as_of"],"doc_url":"/methodology/#sources","summary":"Two-percent order-book depth: 4,100,000 USD","status":"observed","role":"counterevidence"})
         dims["market_liquidity"]["evidence_ids"].append("ev_cvo_feedb_"+day.replace("-",""))
     if key=="TWC" and day=="2026-12-01":
-        dims["custody_control"]["status"]="stale"; dims["custody_control"]["features"][0]["status"]="stale"
+        dims["custody_control"].update({"status":"stale","reason":"budget_exceeded"}); dims["custody_control"]["features"][0].update({"status":"stale","reason":"budget_exceeded"})
         dims["custody_control"]["features"][0]["observed_at"]="2026-11-27T00:00:00Z"
         dims["custody_control"]["stale_note"]="Issuer NAV filing is 4 days old against a 2-day budget"
         for e in snap["evidence"]:
             if e["id"] in dims["custody_control"]["evidence_ids"]:
-                e.update({"type":"issuer_filing","source":"Demo issuer filings","observed_at":"2026-11-27T00:00:00Z","status":"stale"})
+                e.update({"type":"issuer_filing","source":"Demo issuer filings","observed_at":"2026-11-27T00:00:00Z","status":"stale","reason":"budget_exceeded"})
     if key=="TBL26":
-        r=dims["custody_control"]; r.update({"key":"reserve_attestation","label":"Reserve attestation","status":"insufficient","severity":None})
-        r["features"][0].update({"label":"Reserve attestation age","value":None,"unit":"days","status":"insufficient"})
+        r=dims["custody_control"]; r.update({"key":"reserve_attestation","label":"Reserve attestation","status":"insufficient","reason":"no_attestation","severity":None})
+        r["features"][0].update({"label":"Reserve attestation age","value":None,"unit":"days","status":"insufficient","reason":"no_attestation"})
         r["evidence_ids"]=[]
         snap["evidence"]=[e for e in snap["evidence"] if "Validator" not in e["summary"]]
     if key=="FLX" and day=="2026-12-01":
         for d in snap["dimensions"]:
-            d.update({"status":"withheld","severity":None,"contribution":None,"evidence_ids":[]})
-            d["features"][0].update({"value":None,"status":"withheld"})
+            d.update({"status":"insufficient","reason":"override_withholding","severity":None,"contribution":None,"evidence_ids":[]})
+            d["features"][0].update({"value":None,"status":"insufficient","reason":"override_withholding"})
         snap["evidence"]=[]
     if key=="MIN":
         for d in snap["dimensions"]:
-            d.update({"status":"insufficient","severity":None,"contribution":None,"evidence_ids":[]})
-            d["features"][0].update({"value":None,"status":"insufficient"})
+            d.update({"status":"insufficient","reason":"below_onboarding_threshold","severity":None,"contribution":None,"evidence_ids":[]})
+            d["features"][0].update({"value":None,"status":"insufficient","reason":"below_onboarding_threshold"})
         snap["evidence"]=[]
     return snap
-def ev(tid, typ, at, summary, snap_id=None, model=None, attribution=None, status="recorded", evidence_ids=None, amends=None):
+def ev(tid, typ, at, summary, snap_id=None, model=None, attribution=None, record="recorded", evidence_ids=None, amends=None):
     e={"id":tid,"type":typ,"occurred_at":at,"recorded_at":at,"snapshot_id":snap_id,"model_version":model,"summary":summary,
-       "attribution":attribution,"evidence_ids":evidence_ids or [],"status":status}
+       "attribution":attribution,"evidence_ids":evidence_ids or [],"record":record}
     if amends: e["amends"]=amends
     return e
 os.makedirs(OUT+"assets",exist_ok=True)

@@ -65,10 +65,12 @@
        "status": "insufficient",
        "source": "Demo market feed A",
        "window": "P1D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     },
     {
      "key": "custody_control",
@@ -88,10 +90,12 @@
        "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     },
     {
      "key": "holder_concentration",
@@ -111,10 +115,12 @@
        "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     },
     {
      "key": "contract_upgrade",
@@ -134,10 +140,12 @@
        "status": "insufficient",
        "source": "Demo research desk",
        "window": "P90D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     }
    ],
    "evidence": []
@@ -185,10 +193,12 @@
        "status": "insufficient",
        "source": "Demo market feed A",
        "window": "P1D",
-       "observed_at": "2026-11-24T00:00:00Z"
+       "observed_at": "2026-11-24T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     },
     {
      "key": "custody_control",
@@ -208,10 +218,12 @@
        "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-11-24T00:00:00Z"
+       "observed_at": "2026-11-24T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     },
     {
      "key": "holder_concentration",
@@ -231,10 +243,12 @@
        "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-11-24T00:00:00Z"
+       "observed_at": "2026-11-24T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     },
     {
      "key": "contract_upgrade",
@@ -254,10 +268,12 @@
        "status": "insufficient",
        "source": "Demo research desk",
        "window": "P90D",
-       "observed_at": "2026-11-24T00:00:00Z"
+       "observed_at": "2026-11-24T00:00:00Z",
+       "reason": "below_onboarding_threshold"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "below_onboarding_threshold"
     }
    ],
    "evidence": []
