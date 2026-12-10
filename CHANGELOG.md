@@ -2,6 +2,12 @@
 
 ## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
 
+- **Repeated failures do not extend last-good (S02-069).** Pinned in
+  `test/status-matrix.mjs` row 4. Across failures on day 1 and day 2 the
+  stale replay keeps the original `as_of`, its age keeps growing, and the
+  stored last-good stays byte-identical. The score is withheld one second
+  after the 3-day `protocol_catalog` budget, counted from the original
+  observation. No handler change: the failure path never writes.
 - **Overlapping refreshes (S02-028).** A protocol score's `as_of` is now the
   time DeFiLlama answered, not the time the handler finished after its
   Etherscan reads. An older observation never replaces a newer stored score
