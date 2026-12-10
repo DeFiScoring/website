@@ -26,7 +26,7 @@
  *   - The output is deeply frozen.
  */
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
 import { lookThrough, concentration, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
 import { runScenario, canonicalJson } from "./scenarios.js";

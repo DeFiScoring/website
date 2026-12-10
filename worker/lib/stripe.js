@@ -16,8 +16,8 @@
  * worker stays bootable without billing configured.
  */
 
-import { hmac } from "@noble/hashes/hmac";
-import { sha256 } from "@noble/hashes/sha256";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 const STRIPE_API = "https://api.stripe.com/v1";
 

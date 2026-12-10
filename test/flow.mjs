@@ -1,7 +1,7 @@
 // End-to-end exercise of the wallet/auth backend against a real SQLite DB.
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { toChecksumAddress } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
 
