@@ -173,7 +173,7 @@
       "owner_issue": 258,
       "pr": 307,
       "merged_via": 320,
-      "note": "#320 merged into chain-interface; carried by #307 (and #438)"
+      "note": "#320 merged into chain-interface; carried by #307 @5ff18b43"
     },
     {
       "slot": "0023",
@@ -188,8 +188,9 @@
       "file": "0024_inclusion_decisions.sql",
       "status": "planned",
       "owner_issue": 153,
-      "pr": 342,
-      "note": "#342 merged after its base had merged down; stranded on the relaxed-sagan stack. Recovery (clean, 49/49 suites) requested on #266, comment 7598002728"
+      "pr": 266,
+      "note": "stranded on the relaxed-sagan stack; recovered by #266 @2be1c54c (all 11 stranded branches covered; 163-cap-math's remainder is superseded by #401)",
+      "merged_via": 342
     },
     {
       "slot": "0025",
@@ -212,7 +213,8 @@
       "file": "0027_cap_observations.sql",
       "status": "planned",
       "owner_issue": 160,
-      "pr": 347
+      "pr": 347,
+      "note": "byte-identical in #293 and #347 (blob 6625a5d9); whichever lands second carries it unchanged"
     },
     {
       "slot": "0028",
@@ -227,25 +229,27 @@
       "file": "0029_roles.sql",
       "status": "planned",
       "owner_issue": 239,
-      "pr": 340,
+      "pr": 359,
       "merged_via": 292,
-      "note": "#292 merged into durable-audit-main after it reached main; carried by #340 (and #359)"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
     },
     {
       "slot": "0030",
       "file": "0030_step_up.sql",
       "status": "planned",
       "owner_issue": 242,
-      "pr": 340
+      "pr": 359,
+      "merged_via": 340,
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
     },
     {
       "slot": "0031",
       "file": "0031_owner_lifecycle.sql",
       "status": "planned",
       "owner_issue": 243,
-      "pr": 340,
+      "pr": 359,
       "merged_via": 358,
-      "note": "#358 merged into step-up; carried by #340 (and #359)"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
     },
     {
       "slot": "0032",
@@ -263,7 +267,7 @@
       "owner_issue": 210,
       "pr": 359,
       "merged_via": 360,
-      "note": "#360 merged into enrollment; carried by #359"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
     },
     {
       "slot": "0034",
@@ -277,23 +281,26 @@
       "file": "0035_endpoint_enrollment.sql",
       "status": "planned",
       "owner_issue": 214,
-      "pr": 359
+      "pr": 359,
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
     },
     {
       "slot": "0036",
       "file": "0036_correction_requests.sql",
       "status": "planned",
       "owner_issue": 158,
-      "pr": 385,
-      "note": "#385 merged after its base had merged down; stranded on the relaxed-sagan stack. Recovery (clean, 49/49 suites) requested on #266, comment 7598002728"
+      "pr": 266,
+      "note": "stranded on the relaxed-sagan stack; recovered by #266 @2be1c54c (all 11 stranded branches covered; 163-cap-math's remainder is superseded by #401)",
+      "merged_via": 385
     },
     {
       "slot": "0037",
       "file": "0037_coverage_metrics.sql",
       "status": "planned",
       "owner_issue": 167,
-      "pr": 397,
-      "note": "#397 merged after its base had merged down; stranded on the relaxed-sagan stack. Recovery (clean, 49/49 suites) requested on #266, comment 7598002728"
+      "pr": 266,
+      "note": "stranded on the relaxed-sagan stack; recovered by #266 @2be1c54c (all 11 stranded branches covered; 163-cap-math's remainder is superseded by #401)",
+      "merged_via": 397
     },
     {
       "slot": "0038",
@@ -311,7 +318,7 @@
       "owner_issue": 208,
       "pr": 307,
       "merged_via": 464,
-      "note": "slot granted on #200 (comment 7573033652); #464 merged into finality, carried only by #307"
+      "note": "#464 merged into finality; carried by #307 @5ff18b43"
     }
   ],
   "tables": [
@@ -1219,7 +1226,8 @@
       "entry": "admin-authz",
       "test": "test/admin-authz.mjs",
       "pr": 296,
-      "status": "unrequested"
+      "status": "unrequested",
+      "note": "#296 merged into roles @4a155f8; carried to main by #359 @b530f45c"
     },
     {
       "file": "test/run.mjs",
