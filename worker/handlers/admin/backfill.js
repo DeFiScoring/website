@@ -10,7 +10,7 @@
  * claim.
  */
 import { requireAdmin, auditLog } from "../../lib/admin.js";
-import { planBackfill, controlBackfill, backfillReport, readPlan, dryRun } from "../../lib/backfill.js";
+import { planBackfill, controlBackfill, backfillReport, readPlan, dryRun, specProblems } from "../../lib/backfill.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const ACTIONS = new Set(["start", "pause", "resume", "cancel"]);
@@ -25,6 +25,9 @@ export async function handleAdminBackfill(request, env, url) {
     let spec;
     try { spec = await request.json(); } catch { return json({ success: false, error: "invalid_json" }, 400); }
     if (!spec || !Array.isArray(spec.partitions)) return json({ success: false, error: "invalid_spec" }, 400);
+    // Refuse a malformed spec before a dry run, a plan or an audit row.
+    const problems = specProblems(spec);
+    if (problems.length) return json({ success: false, error: "invalid_spec", reasons: problems }, 400);
     if (url.searchParams.get("dry_run") === "1") {
       try { return json({ success: true, dry_run: dryRun({ ...spec, partitions: spec.partitions }) }); } catch (e) { return json({ success: false, error: e.message }, 400); }
     }

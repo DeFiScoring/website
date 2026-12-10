@@ -28,6 +28,7 @@
 // "plan:<id>"), so this needs no migration beyond 0016 and 0026.
 import { readCheckpoint, advanceCheckpoint, upsertWorkItem, claimDue, completeItem } from "./jobs.js";
 import { writeObservations } from "../handlers/ingest.js";
+import { ADAPTERS } from "./ingest-adapters.js";
 
 export const BACKFILL_JOB = "backfill";
 export const BACKFILL_STATES = ["planned", "running", "paused", "completed", "completed_with_gaps", "cancelled", "failed"];
@@ -49,6 +50,32 @@ function validId(id) {
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(String(id || ""))) throw new Error("backfill: id must be 1-64 chars of a-z 0-9 . _ -");
 }
 
+/**
+ * Spec problems, each a stable reason; empty when the spec can be planned.
+ * Checked before anything is written, audited or estimated, so a bad spec
+ * never becomes a plan whose dry run reports negative or doubled work, and
+ * an unknown adapter fails here rather than at the first tick.
+ */
+export function specProblems(spec, { adapters = ADAPTERS } = {}) {
+  const out = [];
+  if (!spec || typeof spec !== "object") return ["spec_not_object"];
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(String(spec.id || ""))) out.push("invalid_id");
+  if (!spec.source_id || typeof spec.source_id !== "string") out.push("missing_source_id");
+  if (!spec.adapter) out.push("missing_adapter");
+  else if (!adapters[spec.adapter]) out.push("unknown_adapter");
+  if (!Array.isArray(spec.partitions) || !spec.partitions.length) out.push("missing_partitions");
+  else {
+    if (spec.partitions.some((p) => typeof p !== "string" || !p.trim())) out.push("empty_partition");
+    if (new Set(spec.partitions).size !== spec.partitions.length) out.push("duplicate_partition");
+  }
+  const posInt = (v) => v == null || (Number.isInteger(Number(v)) && Number(v) >= 1);
+  if (!posInt(spec.pages_hint)) out.push("invalid_pages_hint");
+  if (!posInt(spec.pages_per_invocation)) out.push("invalid_pages_per_invocation");
+  if (!posInt(spec.gap_after)) out.push("invalid_gap_after");
+  if (spec.rewind_pages != null && !(Number.isInteger(Number(spec.rewind_pages)) && Number(spec.rewind_pages) >= 0)) out.push("invalid_rewind_pages");
+  return out;
+}
+
 /** Pure: what a plan would do. estimated_calls counts one subrequest per page when the window is known. */
 export function dryRun(plan) {
   const pages = Number(plan.pages_hint) || null;
@@ -61,9 +88,11 @@ export function dryRun(plan) {
 }
 
 /** Create a backfill in state "planned". Idempotent per id: a second plan with the same id changes nothing. */
-export async function planBackfill(env, spec, { now = Date.now() } = {}) {
+export async function planBackfill(env, spec, { now = Date.now(), adapters = ADAPTERS } = {}) {
   validId(spec.id);
   if (!spec.source_id || !spec.adapter || !Array.isArray(spec.partitions) || !spec.partitions.length) throw new Error("backfill: source_id, adapter and partitions are required");
+  const problems = specProblems(spec, { adapters });
+  if (problems.length) throw new Error("backfill: invalid spec: " + problems.join(","));
   const plan = {
     id: spec.id, source_id: spec.source_id, adapter: spec.adapter, partitions: [...spec.partitions],
     pages_per_invocation: Math.max(1, Number(spec.pages_per_invocation) || 2),

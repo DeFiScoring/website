@@ -20,7 +20,7 @@
  */
 import { D1, KV } from "./d1.mjs";
 import { fixtureAdapter, FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
-import { planBackfill, controlBackfill, runBackfillTick, backfillReport, exportRows, dryRun } from "../worker/lib/backfill.js";
+import { planBackfill, controlBackfill, runBackfillTick, backfillReport, exportRows, dryRun, specProblems } from "../worker/lib/backfill.js";
 import { runScheduledIngest } from "../worker/handlers/ingest.js";
 
 const results = [];
@@ -86,7 +86,7 @@ let cleanExport;
 {
   reset();
   const env = envOf();
-  const plan = await planBackfill(env, spec("clean"), { now: T });
+  const plan = await planBackfill(env, spec("clean"), { now: T, adapters: ADAPTERS });
   check("dry run reports partitions and estimated calls", plan.dry_run.estimated_calls === 10 && plan.dry_run.invocations_per_partition === 4, plan.dry_run);
   check("a planned backfill does not run before start", (await runBackfillTick(env, { adapters: ADAPTERS, now: T })).outcome === "skipped" && served.length === 0);
   await controlBackfill(env, "clean", "start", { now: T });
@@ -98,7 +98,7 @@ let cleanExport;
   cleanExport = await exportRows(env, "hist-src");
 
   /* 2. the whole backfill twice: byte-equal export */
-  await planBackfill(env, spec("clean-again"), { now: T + DAY });
+  await planBackfill(env, spec("clean-again"), { now: T + DAY, adapters: ADAPTERS });
   await controlBackfill(env, "clean-again", "start");
   await runToEnd(env, "clean-again", { start: T + DAY });
   check("2: running the whole backfill twice gives a byte-equal export", await exportRows(env, "hist-src") === cleanExport);
@@ -108,7 +108,7 @@ let cleanExport;
 {
   reset();
   const env = envOf();
-  await planBackfill(env, spec("budget"), { now: T });
+  await planBackfill(env, spec("budget"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "budget", "start");
   const { used, report } = await runToEnd(env, "budget", { budget: 2 });
   check("no invocation exceeds the configured subrequest budget (2)", used.every((u) => u <= 2) && report.status === "completed", used);
@@ -119,7 +119,7 @@ let cleanExport;
 {
   reset();
   const env = envOf();
-  await planBackfill(env, spec("kill", { pages_per_invocation: 10 }), { now: T });
+  await planBackfill(env, spec("kill", { pages_per_invocation: 10 }), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "kill", "start");
   throwOn = (_p, page) => page === 5;
   let threw = null;
@@ -143,7 +143,7 @@ let cleanExport;
     if (n === 5 && count === 1) return { ...pageBody(p, 5), next_page: 5 };
     return null;
   };
-  await planBackfill(env, spec("ooo"), { now: T });
+  await planBackfill(env, spec("ooo"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "ooo", "start");
   const { report } = await runToEnd(env, "ooo");
   check("3: out-of-order pages and a page delivered twice give the same rows", report.status === "completed" && await exportRows(env, "hist-src") === cleanExport && seen["hist:5"] === 2, { status: report.status, seen5: seen["hist:5"] });
@@ -154,7 +154,7 @@ let cleanExport;
   reset();
   const env = envOf();
   tweak = (_p, n) => (n === 7 ? "error" : null);
-  await planBackfill(env, spec("gap"), { now: T });
+  await planBackfill(env, spec("gap"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "gap", "start");
   const { report } = await runToEnd(env, "gap");
   const rows = JSON.parse(await exportRows(env, "hist-src"));
@@ -169,11 +169,11 @@ let cleanExport;
 {
   reset();
   const env = envOf();
-  await planBackfill(env, spec("r1"), { now: T });
+  await planBackfill(env, spec("r1"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "r1", "start");
   await runToEnd(env, "r1");
   tweak = (p, n) => (n === 2 ? pageBody(p, 2, true) : null);
-  await planBackfill(env, spec("r2"), { now: T + DAY });
+  await planBackfill(env, spec("r2"), { now: T + DAY, adapters: ADAPTERS });
   await controlBackfill(env, "r2", "start");
   await runToEnd(env, "r2", { start: T + DAY });
   const revs = (await env.HEALTH_DB.prepare(
@@ -189,7 +189,7 @@ let cleanExport;
 {
   reset();
   const env = envOf();
-  await planBackfill(env, spec("race"), { now: T });
+  await planBackfill(env, spec("race"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "race", "start");
   const [a, b] = await Promise.all([
     runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "racer-a" }),
@@ -205,7 +205,7 @@ let cleanExport;
   reset();
   const env = envOf();
   tweak = (p, n, count) => (n === 6 && count === 1 ? { ...pageBody(p, 6), block: { number: 1006, hash: hashOf(1006, "f"), parent_hash: hashOf(1005, "f") } } : null);
-  await planBackfill(env, spec("reorg"), { now: T });
+  await planBackfill(env, spec("reorg"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "reorg", "start");
   const { report } = await runToEnd(env, "reorg");
   check("7: a parent-hash mismatch rewinds the partition by rewind_pages (2)",
@@ -217,7 +217,7 @@ let cleanExport;
 {
   reset();
   const env = envOf();
-  await planBackfill(env, spec("ctl"), { now: T });
+  await planBackfill(env, spec("ctl"), { now: T, adapters: ADAPTERS });
   check("an invalid transition is refused", (await controlBackfill(env, "ctl", "resume")).error === "invalid_transition");
   await controlBackfill(env, "ctl", "start");
   await runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "x" });
@@ -230,14 +230,14 @@ let cleanExport;
   check("resume continues from the checkpoint", served[3] === "hist:4", served);
   await controlBackfill(env, "ctl", "cancel");
   check("cancel stops further work", (await runBackfillTick(env, { adapters: ADAPTERS, now: T + 3, owner: "w" })).outcome === "skipped" && (await backfillReport(env, "ctl")).status === "cancelled");
-  check("planning the same id twice changes nothing", (await planBackfill(env, spec("ctl"), { now: T })).state === "exists");
+  check("planning the same id twice changes nothing", (await planBackfill(env, spec("ctl"), { now: T, adapters: ADAPTERS })).state === "exists");
 }
 
 /* ---------- forward ingestion keeps its share ---------- */
 {
   reset();
   const env = envOf({ INGEST_SUBREQUEST_BUDGET: "3" });
-  await planBackfill(env, spec("shared"), { now: T });
+  await planBackfill(env, spec("shared"), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "shared", "start");
   const fwdPages = { "fwd:1": { observations: [{ subject_id: "asset:fwd", quantity: "close_usd", value: "1", observed_at: T }], next_page: 2 }, "fwd:2": { observations: [], next_page: null } };
   tweak = (p, n) => fwdPages[`${p}:${n}`] || null;
@@ -247,6 +247,33 @@ let cleanExport;
 }
 
 check("dryRun is pure and needs no database", dryRun(spec("x")).estimated_calls === 10);
+
+/* ---------- malformed specs are refused before anything is written ---------- */
+{
+  const env = envOf();
+  const bad = {
+    negative_pages: [spec("v1", { pages_hint: -5 }), "invalid_pages_hint"],
+    nan_pages: [spec("v2", { pages_hint: "abc" }), "invalid_pages_hint"],
+    duplicate_partitions: [spec("v3", { partitions: ["hist", "hist"] }), "duplicate_partition"],
+    unknown_adapter: [spec("v4", { adapter: "nope" }), "unknown_adapter"],
+    fractional_window: [spec("v5", { pages_per_invocation: 2.5 }), "invalid_pages_per_invocation"],
+    empty_partition: [spec("v6", { partitions: [" "] }), "empty_partition"],
+    negative_rewind: [spec("v7", { rewind_pages: -1 }), "invalid_rewind_pages"],
+  };
+  const wrong = [];
+  for (const [label, [sp, reason]] of Object.entries(bad)) {
+    const probs = specProblems(sp, { adapters: ADAPTERS });
+    let threw = null;
+    try { await planBackfill(env, sp, { now: T, adapters: ADAPTERS }); } catch (e) { threw = e.message; }
+    if (!probs.includes(reason) || !threw || !threw.includes(reason)) wrong.push({ label, probs, threw });
+  }
+  const written = (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM job_checkpoints WHERE job = 'backfill'").first()).n;
+  check("malformed specs (negative/non-integer pages, duplicate or empty partitions, unknown adapter, negative rewind) are refused with their reason",
+    wrong.length === 0, wrong);
+  check("…and a refused spec writes no plan, partition or work item", written === 0
+    && (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM work_items WHERE job LIKE 'backfill:%'").first()).n === 0, written);
+  check("the default spec in this suite has no problems", specProblems(spec("ok"), { adapters: ADAPTERS }).length === 0);
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} backfill checks passed`);

@@ -23,6 +23,24 @@ States:
 - **Backfill:** `planned`, `running`, `paused`, `completed`, `completed_with_gaps`, `cancelled`, `failed`.
 - **Partition:** `pending`, `leased`, `done`, `gap`, `rewound`.
 
+**Spec validation.** `specProblems(spec)` runs before any dry run, plan or audit row. It returns stable reasons:
+
+| Reason | Meaning |
+|---|---|
+| `invalid_id` | the id is not valid |
+| `missing_source_id` | no source id |
+| `missing_adapter` | no adapter named |
+| `unknown_adapter` | not in the registry |
+| `missing_partitions` | no partitions listed |
+| `empty_partition` | a partition name is empty |
+| `duplicate_partition` | a partition is listed twice |
+| `invalid_pages_hint` | not an integer of at least 1 |
+| `invalid_pages_per_invocation` | not an integer of at least 1 |
+| `invalid_gap_after` | not an integer of at least 1 |
+| `invalid_rewind_pages` | not an integer of at least 0 |
+
+`planBackfill` throws `backfill: invalid spec: <reasons>`, and `POST /api/admin/backfill` answers `400 { error: "invalid_spec", reasons }`. Nothing is written in either case.
+
 ## Runbook
 
 1. **Plan.** Use `POST /api/admin/backfill` or call `planBackfill(env, { id, source_id, adapter, partitions, pages_per_invocation, pages_hint, gap_after, rewind_pages })`. It returns a dry run with the partitions, estimated calls and invocations per partition. Planning the same `id` twice changes nothing.

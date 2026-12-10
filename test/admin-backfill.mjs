@@ -43,6 +43,11 @@ await env.HEALTH_DB.prepare("UPDATE users SET is_admin = 1 WHERE primary_wallet 
 const dry = await (await call("/api/admin/backfill?dry_run=1", { method: "POST", body: JSON.stringify(SPEC), headers: { cookie } })).json();
 check("dry run reports partitions and estimated calls without writing", dry.dry_run?.estimated_calls === 20 && (await call("/api/admin/backfill/hist-1", { headers: { cookie } })).status === 404, dry);
 
+const badSpec = await call("/api/admin/backfill?dry_run=1", { method: "POST", body: JSON.stringify({ ...SPEC, pages_hint: -5, partitions: [...SPEC.partitions, SPEC.partitions[0]] }), headers: { cookie } });
+const badBody = await badSpec.json();
+check("a malformed spec is refused (400) with its reasons before any dry run, plan or audit row",
+  badSpec.status === 400 && badBody.error === "invalid_spec" && badBody.reasons.includes("invalid_pages_hint") && badBody.reasons.includes("duplicate_partition"), badBody);
+
 const plan = await call("/api/admin/backfill", { method: "POST", body: JSON.stringify(SPEC), headers: { cookie } });
 check("admin can plan a backfill (201)", plan.status === 201, plan.status);
 check("planning the same id again conflicts", (await call("/api/admin/backfill", { method: "POST", body: JSON.stringify(SPEC), headers: { cookie } })).status === 409);
