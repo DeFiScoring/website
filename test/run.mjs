@@ -51,8 +51,9 @@ const SUITES = [
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
-  ["evidence", "credential-free request identity for evidence locators and replay keys"],
+  ["evidence", "credential-free request identity for evidence locators and replay keys; provisional licence classes"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["replay", "replay datasets: hash-verified manifests, deterministic scenarios, fail-closed replay fetch, recorder redaction, network guard"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
