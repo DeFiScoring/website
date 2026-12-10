@@ -2,6 +2,13 @@
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
+- **`provider-matrix` follows the #123 NFT reader (integration with #329).**
+  The two NFT `error-envelope` entries in KNOWN_DEFECTS are removed, as the
+  suite asks once a fix lands: a 200 error body is now `unavailable` and the
+  next tier is tried. The NFT invoker compares an observed answer by its
+  collections, and `classify()` reads an outage as `status-unavailable`,
+  the result the inventory documents. 15/15; before this, 12/17 on the
+  merged tree.
 - **NFT: a genuine zero after a nonzero reading (S02-084).** Following the
   documented `observed_zero` rule, a verified-empty answer after a cached
   count of 3 is `observed_zero` with totals 0 and a new `as_of`, and it
