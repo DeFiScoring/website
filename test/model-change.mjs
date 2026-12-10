@@ -13,7 +13,7 @@ import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "..
 import { bandFor, REFERENCE_BANDS, BAND_LABELS } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import {
-  paramDiff, reviewChange, runShadow, canarySubset, startCanary, canaryPlan, checkGuardrails, canaryObservations,
+  paramDiff, reviewChange, runShadow, canarySubset, startCanary, canaryPlan, checkGuardrails, canaryObservations, canaryVsControl,
   promote, rollback, listTransitionsPublic, changelog, candidateState, ChangeControlError,
 } from "../worker/lib/model-change.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
@@ -150,6 +150,23 @@ check("the canary snapshot serves the subset on the candidate and the rest on th
 const prevLabels = new Map((await getSnapshot(db, (await currentSnapshot(db, COHORT, T(1, 13))).snapshot.snapshot_id)).items.map((i) => [i.subject.id, i.label]));
 const obs = canaryObservations(cs.items, prevLabels);
 const g = await checkGuardrails(db, { version_id: v2, stage: "canary", observed: obs, snapshot_id: cs.snapshot.snapshot_id, at: T(3, 1) });
+// S05-083: canary against an eligible control in the same snapshot
+{
+  const cmp = canaryVsControl(cs.items, prevLabels);
+  check("S05-083: canary and control are the candidate- and active-served items of one snapshot, both eligible (previous label known)",
+    cmp.comparable && cmp.canary.n === subset.length && cmp.canary.n + cmp.control.n + cmp.ineligible.length === cs.items.length, cmp);
+  check("S05-083: the excess is the canary's band-change share minus the control's", Math.abs(cmp.excess_band_change_share - (cmp.canary.band_change_share - cmp.control.band_change_share)) < 1e-12, cmp);
+  // Synthetic: a market move shifts every subject one band; the candidate adds nothing.
+  const it = (id, role, label) => ({ subject: { id }, model_role: role, state: "rated", label });
+  const prev = new Map(["a", "b", "c", "d"].map((x) => [x, "Low risk"]));
+  const market = canaryVsControl([it("a", "canary", "Moderate risk"), it("b", "canary", "Moderate risk"), it("c", "active", "Moderate risk"), it("d", "active", "Moderate risk")], prev);
+  check("S05-083: a market move seen equally in canary and control gives no excess (raw canary share alone would read 100%)",
+    market.canary.band_change_share === 1 && market.excess_band_change_share === 0, market);
+  const model = canaryVsControl([it("a", "canary", "Moderate risk"), it("b", "canary", "Low risk"), it("c", "active", "Low risk"), it("d", "active", "Low risk")], prev);
+  check("S05-083: a change only in the canary shows as excess", model.excess_band_change_share === 0.5, model);
+  const noControl = canaryVsControl([it("a", "canary", "Low risk"), it("e", "active", "Low risk")], prev);
+  check("S05-083: without an eligible control the comparison is not comparable (null, never 0)", noControl.comparable === false && noControl.excess_band_change_share === null && noControl.ineligible.join() === "e", noControl);
+}
 check("within the declared limits the canary is not halted", g.halted === false && (await candidateState(db, v2)) === "canary", { obs, g });
 
 // promotion

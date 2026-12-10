@@ -225,6 +225,29 @@ export function canaryObservations(items, previousLabels) {
   };
 }
 
+/**
+ * Canary against an eligible control (S05-083): the active-served items of the same snapshot,
+ * same class, that had a previous label. A market move shifts both groups; only the canary's
+ * excess over the control is attributable to the candidate. Eligible = has a previous label.
+ */
+export function canaryVsControl(items, previousLabels, { class_label = null } = {}) {
+  const eligible = (i) => previousLabels.has(i.subject.id) && (!class_label || i.class_label === undefined || i.class_label === class_label);
+  const group = (role) => {
+    const g = items.filter((i) => i.model_role === role && eligible(i));
+    const moved = g.filter((i) => previousLabels.get(i.subject.id) !== i.label).length;
+    const withheld = g.filter((i) => i.state !== 'rated').length;
+    return { n: g.length, band_change_share: g.length ? moved / g.length : null, abstention_rate: g.length ? withheld / g.length : null };
+  };
+  const canary = group('canary'), control = group('active');
+  const comparable = canary.n > 0 && control.n > 0;
+  return {
+    canary, control, comparable,
+    excess_band_change_share: comparable ? canary.band_change_share - control.band_change_share : null,
+    excess_abstention_rate: comparable ? canary.abstention_rate - control.abstention_rate : null,
+    ineligible: items.filter((i) => !eligible(i)).map((i) => i.subject.id).sort(),
+  };
+}
+
 // ── 4. promotion ───────────────────────────────────────────────────────────
 
 /**

@@ -32,7 +32,7 @@ For a change, the database (not just the code) refuses each transition below unt
    - `max_evaluation_failures`
 
    The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
-4. **Guardrails** (`checkGuardrails`). Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
+4. **Guardrails** (`checkGuardrails`). Read the canary against an eligible control (`canaryVsControl`, S05-083): the active-served items of the same snapshot that had a previous label. A market move shifts both groups; only the canary's excess over the control (`excess_band_change_share`, `excess_abstention_rate`) is attributable to the candidate. With no eligible control the comparison is `null`, never 0. The declared guardrails still use the canary's own shares. Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
 5. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Then one batch does all of the following:
    - writes the promotion row with its changelog (`what`, `why`, `expected_effect`);
    - retires the previous active version;
