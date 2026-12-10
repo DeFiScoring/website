@@ -6,7 +6,8 @@
 //   GET /api/v1/rankings/{cohort}/snapshots          published snapshots, newest first
 //   GET /api/v1/assets/{id}/capitalization           latest published cap with inputs
 //   GET /api/v1/assets/{id}/capitalization/history   one point per published snapshot
-// Returns null for any other path.
+// Returns null for any other path. opts: { now, withheldFields, staleAfterSeconds,
+//   currentSnapshotId: { [cohort]: snapshot_id } (rollback alias, #170) }
 //
 // Everything is read from frozen rank snapshots (#165) and the observation
 // rows they reference (#160). Nothing here computes a capitalization: a
@@ -76,6 +77,13 @@ async function snapshotFor(ctx, cohort) {
   if (q.get('snapshot')) {
     const h = await header(ctx.db, q.get('snapshot'));
     return h && h.cohort_id === cohort ? { h, addressed: true } : { missing: true };
+  }
+  // Rollback alias (#170): a configured snapshot id for the current read,
+  // e.g. the last cohort size that met its gates. Never alters a snapshot.
+  const pinned = ctx.opts.currentSnapshotId?.[cohort];
+  if (pinned && !q.get('as_of') && !q.get('known_at')) {
+    const h = await header(ctx.db, pinned);
+    return h && h.cohort_id === cohort ? { h, addressed: false, pinned: true } : { none: true };
   }
   const asOf = parseAsOf(q.get('as_of'), ctx.now);
   const knownAt = parseAsOf(q.get('known_at'), ctx.now);
@@ -218,6 +226,7 @@ async function rankings(ctx, cohort) {
   const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
   const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
   const meta = snapshotMeta(h, prev);
+  meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
     data: page.map((x) => rowOut(x.r, { tieValues, prevRanks })), status,
