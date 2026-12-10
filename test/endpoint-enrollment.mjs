@@ -121,6 +121,12 @@ r = await retire(env, O, H, { reason: "decommissioned" });
 const retired = await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(H).first();
 check("retire → retired, locator reference cleared, history kept", r.state === "retired" && retired.locator_ref === null && (await history(db, H)).length === 10, (await history(db, H)).length);
 check("retired is final", (await code(() => startVerification(env, O, H, { reason: "x" }))) === "invalid_transition");
+// S08-N18: a retired source keeps its history and registry row but never returns to candidate selection.
+{
+  const reg = await loadRegistry(db);
+  check("S08-N18: retired endpoint stays in the registry and history but is not a candidate",
+    reg.endpoints.some((e) => e.id === H && e.enrollment_state === "retired") && (await history(db, H)).length === 10 && !(await routableFor(H)));
+}
 
 const hist = await history(db, H);
 const aud = await audits(H);
