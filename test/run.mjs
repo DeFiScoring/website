@@ -41,6 +41,8 @@ const SUITES = [
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
+  ["provider-matrix", "every read x chain x failure kind: documented failure result, tier fallback, no outage read as data"],
+  ["job-matrix", "scheduled jobs × provider faults: outcome, nothing fabricated, others processed, retry state, budget (#147)"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
   ["report-record", "report records: canonical JSON, content hash, regenerate-and-verify, status, public verify"],
