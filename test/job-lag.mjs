@@ -172,6 +172,9 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
     res.status === 200 && body.job_queues.length === Object.keys(JOB_CATALOG).length && rq
       && ["depth", "oldest_due_age_ms", "last_invocation_at", "last_success_at", "recent_runs", "state"].every((k) => k in rq)
       && rq.depth === 1 && rq.recent_runs[0].status === "ok", body.job_queues);
+  const ing = (body.job_queues || []).find((j) => j.job === "ingest");
+  check("the ingest row is read from its partitions (job_checkpoints), not work_items (#144)",
+    ing && ing.queue_detail?.available === true && "by_state" in ing.queue_detail, ing);
   check("legacy jobs{} keeps its fields; jobs with no run yet do not add top-level warnings",
     body.jobs && "scores_last_24h" in body.jobs && !body.warnings.some((w) => /no run has been recorded/.test(w)), body.warnings);
   check("no wallet address appears in the job section", !JSON.stringify(body.job_queues).includes(addr(0xdef).slice(2)));

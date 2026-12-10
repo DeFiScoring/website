@@ -13,8 +13,9 @@
  */
 import { D1, KV } from "./d1.mjs";
 import {
-  runScheduledIngest, ingestStatus, ingestQueueSummary, drainIngest, retryPolicy, failureState, SINKS,
+  runScheduledIngest, ingestStatus, ingestQueueSummary, drainIngest, retryPolicy, failureState, SINKS, ingestLagQueue,
 } from "../worker/handlers/ingest.js";
+import { jobLag } from "../worker/lib/job-lag.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
 import * as jobs from "../worker/lib/jobs.js";
 
@@ -225,6 +226,40 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
   check("a sink receives the page identity, and the re-read after a sink failure carries the same identity",
     pagesSeen.length === 3 && pagesSeen[0] === pagesSeen[1] && JSON.parse(pagesSeen[0]).cursor === null
       && JSON.parse(pagesSeen[0]).next_cursor != null && JSON.parse(pagesSeen[2]).cursor === JSON.parse(pagesSeen[0]).next_cursor, pagesSeen);
+}
+
+/* ---------- job-lag sees ingestion's partitions (#148) ---------- */
+{
+  const env = envOf();
+  const sources = src("lagok", "lagdead");
+  behaviour.lagok = "ok"; behaviour.lagdead = "timeout";
+  let now = T0;
+  // Every tick is recorded as a run; the job succeeds overall because one
+  // partition answers, while the other dies and becomes exhausted.
+  for (let i = 0; i < 12; i++) {
+    const run = await jobs.beginRun(env, "ingest", { now });
+    await quiet(() => runScheduledIngest(env, null, { sources, now }));
+    await jobs.finishRun(env, run, { outcome: "ok", attempted: 2, succeeded: 1, now: now + 1000 });
+    now += 6 * 60 * MIN;
+  }
+  now -= 6 * 60 * MIN;
+  const queue = (e, t) => ingestLagQueue(e, t, sources);
+  const blind = await jobLag(env, "ingest", { now: now + 2000 });
+  const seen = await jobLag(env, "ingest", { now: now + 2000, queue });
+  check("without the ingestion queue reader, job-lag reports ingest as idle with depth 0 (the gap this closes)",
+    blind.depth === 0 && blind.state === "idle", { state: blind.state, depth: blind.depth });
+  check("with it: depth 1, parked 1 (exhausted), and the oldest outstanding partition's age",
+    seen.depth === 1 && seen.parked === 1 && seen.queued_total === 2 && seen.oldest_due_age_ms != null && seen.queue_detail?.by_state?.exhausted === 1,
+    { depth: seen.depth, parked: seen.parked, total: seen.queued_total, age: seen.oldest_due_age_ms, detail: seen.queue_detail });
+  check("a partition that has never completed while the job keeps succeeding reads as lagging, with a backlog warning",
+    seen.state === "lagging" && /backlog is growing/.test(seen.warning || ""), { state: seen.state, warning: seen.warning });
+  behaviour.lagdead = "ok";
+  now += 25 * 60 * MIN;
+  const run = await jobs.beginRun(env, "ingest", { now });
+  await quiet(() => runScheduledIngest(env, null, { sources, now }));
+  await jobs.finishRun(env, run, { outcome: "ok", attempted: 2, succeeded: 2, now: now + 1000 });
+  const healed = await jobLag(env, "ingest", { now: now + 2000, queue });
+  check("…and returns to idle once every partition has a complete cycle", healed.depth === 0 && healed.state === "idle", { state: healed.state, depth: healed.depth });
 }
 
 const failed = results.filter((r) => !r.ok);
