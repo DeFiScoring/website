@@ -28,9 +28,12 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
+  let host = "";
+  try { host = new URL(u).hostname; } catch { /* not a URL */ }
+  const on = (d) => host === d || host.endsWith("." + d);
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   if (mode === "down") {
-    if (u.includes("snapshot.org") || u.includes("etherscan") || u.includes("coingecko") || u.includes("llama.fi")) return J({ error: "down" }, 500);
+    if (on("snapshot.org") || on("etherscan.io") || on("coingecko.com") || on("llama.fi")) return J({ error: "down" }, 500);
     throw new TypeError("fetch failed");
   }
   if (u.startsWith("https://api.etherscan.io/v2/api")) {
@@ -47,15 +50,15 @@ globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "No records found", result: [] });
   }
-  if (u.includes("coingecko.com")) {
+  if (on("coingecko.com")) {
     const q = new URL(u).searchParams;
     const ids = (q.get("ids") || "").split(",");
     const out = {};
     if (ids.includes("ethereum")) out.ethereum = { usd: ETH_USD };
     return J(out);
   }
-  if (u.includes("llama.fi")) return J({ coins: {} });
-  if (u.includes("snapshot.org")) {
+  if (on("llama.fi")) return J({ coins: {} });
+  if (on("snapshot.org")) {
     if (mode === "snapshot-error") return J({ errors: [{ message: "Too many requests" }] });
     if (mode === "healthy") return J({ data: { votes: Array.from({ length: 4 }, (_, i) => ({ id: "v" + i, created: nowSec() - 86400 * (10 + i), space: { id: "s" + i } })) } });
     return J({ data: { votes: [] } });
