@@ -47,6 +47,17 @@ For a change, the database (not just the code) refuses each transition below unt
    - The next publication attributes items exactly as after a promotion, with `cause: "rollback"` and `previous_version_id` naming the **withdrawn** version, so a band reverting after a rollback is not read as a market move.
    - Snapshots produced by the withdrawn version stay readable, and their items show `model_withdrawn: true`. Because that marker can appear after publication, reads by id are cached for five minutes rather than as immutable.
 
+## Operating constraints seen in shadow and canary evaluation (S05-095)
+
+Observed on the synthetic fixtures; not measured on real data.
+
+- **Shadow cost.** `runShadow` evaluates the active and the candidate version for every subject in every cycle, and records one lineage evaluation per candidate decision. Two cycles of 25 subjects write 50 candidate evaluations (`test/model-change.mjs`). Size the cohort and cycle count with that row growth in mind.
+- **Same features only.** Shadow and attribution compare versions on the stored features as of each cycle (`featuresAsOf`). A shadow run cannot show the effect of inputs that are not yet collected: classes whose licensed inputs are missing (`docs/models/phases.md`) stay withheld under both versions, and the impact report shows no change for them.
+- **Canary subset.** The subset is a deterministic hash of version id and subject id below the fraction. Small cohorts give a subset whose size only approximates the fraction, so guardrail shares on a few items are coarse. The plan and guardrails must be written before the canary starts.
+- **Attribution after a change.** After a promotion or a rollback, each publication evaluates the replaced or withdrawn version once more per item, to attribute model-caused changes. This cost lasts until the next change. Data attribution (S05-088) reads the previous snapshot's items once per publication.
+- **Approval binding.** A candidate approved against one active version must be reviewed again if another promotion or a rollback happens first, or if its card is re-recorded (S05-081). Serialise changes per class.
+- **Re-runs.** Re-running a cutoff reproduces the same snapshot id only while no evidence computed at or before that cutoff changes. Evidence learned later is ignored (S05-065).
+
 ## Candidate states
 `candidateState` derives the display state from the registry state and the change-control records:
 
