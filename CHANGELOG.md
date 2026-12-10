@@ -22,6 +22,8 @@
 - Test: `test/legacy-health-score.mjs` (28 checks; 5 pass on main).
 - Test: an unscored legacy answer keeps the legacy fields, reads `score_band: "unscored"`, and has the
   same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
+- Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
+  pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
 
 ## Unreleased — Reproducible integration evidence (#200)
 

@@ -114,6 +114,21 @@ for (const [name, m, scored, reason] of CASES) {
     L.json.scored === C.json.scored && (L.json.reason || null) === (C.json.reason || null) &&
     (L.json.scored !== false) === scored && (L.json.reason || null) === reason,
     { legacy: [L.json.scored, L.json.reason, L.json.score], current: [C.json.scored, C.json.reason, C.json.score] });
+  // S02-N44: numeric contract on both score surfaces: no NaN/Infinity text, scores are integers in
+  // 300..850 or null, coverage and pillar weights in [0, 1], weights summing to 1.
+  for (const [route, j] of [["legacy", L.json], ["wallet-score", C.json]]) {
+    const bad = [];
+    (function walk(v, at) {
+      if (typeof v === "number" && !Number.isFinite(v)) bad.push(at);
+      else if (typeof v === "string" && /^(NaN|-?Infinity|undefined)$/.test(v)) bad.push(at + "=" + v);
+      else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, at + "." + k);
+    })(j, route);
+    const w = Object.values(j.pillars || {}).map((p) => p.weight);
+    check(`${name}: ${route} numbers are finite, score an integer in 300..850 or null, coverage and weights in [0,1] (S02-N44)`,
+      bad.length === 0 && (j.score === null || (Number.isInteger(j.score) && j.score >= 300 && j.score <= 850)) &&
+      (j.coverage == null || (j.coverage >= 0 && j.coverage <= 1)) && w.every((x) => x >= 0 && x <= 1) &&
+      Math.abs(w.reduce((a, b) => a + b, 0) - 1) < 1e-9, { bad, score: j.score, coverage: j.coverage, w });
+  }
   if (!scored) {
     check(`${name}: no number (was 520 / 575 · Poor)`, L.json.score === null && L.json.persisted === false, { score: L.json.score });
     check(`${name}: zero rows written`, (await rows(a)).length === 0, await rows(a));
