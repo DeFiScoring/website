@@ -55,7 +55,8 @@ export function loadProductionIdentity(path = new URL("../../wrangler.jsonc", im
 }
 
 function isProductionHost(host, ident) {
-  const h = String(host || "").toLowerCase().replace(/:\d+$/, "");
+  // A trailing dot (fully qualified name) resolves to the same host.
+  const h = String(host || "").toLowerCase().replace(/:\d+$/, "").replace(/\.+$/, "");
   if (!h) return false;
   if (ident.hosts.has(h)) return true;
   for (const p of ident.hosts) if (h.endsWith("." + p)) return true;

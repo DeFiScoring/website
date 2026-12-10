@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Load-test guard refuses trailing-dot production hosts (#203)
+
+- `scripts/loadtest/guard.mjs` strips a trailing dot before comparing hosts,
+  so `https://defiscoring.com./`, which resolves to production, is refused.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a

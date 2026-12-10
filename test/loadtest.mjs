@@ -36,7 +36,7 @@ const localTarget = () => createLocalTarget({
 const iso = { kind: "http", url: "https://loadtest.example-isolated.dev", bindings: { HEALTH_DB: "isolated-d1" } };
 check("guard: isolated remote target with declared bindings is accepted", checkIsolation(iso, ident).ok, checkIsolation(iso, ident));
 check("guard: local target is accepted", checkIsolation({ kind: "local" }, ident).ok);
-for (const url of ["https://defiscoring.com", "https://www.defiscoring.com/api", "https://DEFISCORING.COM", "https://api.defiscoring.com", "https://defiscoring.someacct.workers.dev"]) {
+for (const url of ["https://defiscoring.com", "https://www.defiscoring.com/api", "https://DEFISCORING.COM", "https://api.defiscoring.com", "https://defiscoring.someacct.workers.dev", "https://defiscoring.com./", "https://www.defiscoring.com.:443/x", "https://defiscoring.someacct.workers.dev./"]) {
   const r = checkIsolation({ ...iso, url }, ident);
   check("guard: refuses production host " + url, !r.ok && r.reasons.some((x) => x.startsWith("production_hostname")), r);
 }
