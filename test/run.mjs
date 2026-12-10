@@ -8,18 +8,19 @@
 // JSON-RPC) is the only thing stubbed.
 //
 // Requires Node >= 22.5 for node:sqlite.
-import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runSuite, report } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 
 // Every suite runs with test/lib/net-guard.mjs preloaded: a connection to
-// anything but loopback is refused and fails the suite (#199). These suites
-// still make unstubbed upstream reads through /api/wallet-score, so the
-// guard only reports them. Remove each entry once its reads are stubbed.
-const NET_GUARD_WARN = new Set(["api-keys", "sanctions"]);
+// anything but loopback is refused and fails the suite (#199). The list of
+// suites that may only warn is empty: api-keys and sanctions now answer
+// /api/wallet-score from test/lib/wallet-score-upstream.mjs. Keep it empty;
+// a suite that needs the network stubs it instead.
+const NET_GUARD_WARN = new Set([]);
 
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
@@ -70,18 +71,18 @@ if (maj < 22 || (maj === 22 && min < 5)) {
   process.exit(1);
 }
 
-let failed = 0;
+// Each suite's output is streamed as before; test/lib/run-summary.mjs also
+// keeps its check count and first failing check for the summary below.
+const results = [];
 for (const [name, desc] of SUITES) {
   console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
-  const code = await new Promise((resolve) => {
-    const p = spawn(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
-      cwd: repoRoot, stdio: "inherit",
-      env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
-    });
-    p.on("close", resolve);
+  const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
+    cwd: repoRoot,
+    env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
   });
-  if (code !== 0) failed++;
+  results.push({ name, ...r });
 }
 
+const failed = report(results);
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);
