@@ -121,6 +121,28 @@ The list loads names, labels, published deployments and inclusion decisions for 
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
+## Router registration (proposal for #200)
+
+`worker/handlers/v1/index.js` exports `handleV1(request, env, opts)` and `V1_ROUTES`, the 14 method/path/handler rows. `test/v1-dispatch.mjs` proves that:
+- every route is owned by exactly one handler, and the dispatcher reaches it;
+- reads issue no writes and set no cookies;
+- an unknown `/api/v1` path is a typed 404;
+- a non-`/api/v1` path falls through;
+- `POST /api/v1/corrections` fails closed (503) without a limiter or without `DEFI_CACHE`, and gives 429 over the limit.
+
+The only change `worker/index.js` needs, applied by Session 03:
+
+```js
+import { handleV1 } from "./handlers/v1/index.js";
+// before the existing /api/* routes:
+if (url.pathname.startsWith("/api/v1/")) {
+  const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
+  if (res) return res;
+}
+```
+
+No other file registers `/api/v1`. I scanned every open PR's `worker/index.js` patch at the time of the proposal.
+
 ## Follow-ups (not in this module)
 - **Router entries in `worker/index.js`**, plus `api.md` examples replayed by the `api-contract` suite. Both go through #200.
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
