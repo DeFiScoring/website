@@ -11,6 +11,8 @@ import {
   putObject, readObject, publicReference, expire, publishWithEvidence, objectKey,
 } from "../worker/lib/evidence-store.js";
 import { createFakeR2 } from "./lib/fake-r2.mjs";
+import { LICENCE_CLASSES, COMMITTABLE_LICENCE_CLASSES, licenceClassOf, isCommittable } from "../worker/lib/licence-class.js";
+import { STORAGE_CLASS_FOR_LICENCE } from "../validation/lib/pit-archive.js";
 import { createFakeEvidenceManifest } from "./lib/fake-evidence-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -135,4 +137,14 @@ check("no wrangler binding is added by this slice", !/"r2_buckets"/.test(fs.read
 
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
-process.exit(nfail ? 1 : 0);
+process.exit(nfail ? 1 : 0);/* ---------- provisional licence classes (worker/lib/licence-class.js) ---------- */
+check("five licence classes", Object.keys(LICENCE_CLASSES).length === 5, Object.keys(LICENCE_CLASSES));
+check("committable classes are a subset of the classes", COMMITTABLE_LICENCE_CLASSES.every((c) => c in LICENCE_CLASSES));
+check("restricted and unknown are never committable", !isCommittable("vendor_terms_restricted") && !isCommittable("unknown"));
+check("an unrecognised class falls back to unknown (restricted)", licenceClassOf("cc0-ish") === "unknown" && !isCommittable("cc0-ish") && !isCommittable(undefined));
+check("pit-archive (#245, on main) maps exactly these licence classes",
+  JSON.stringify(Object.keys(STORAGE_CLASS_FOR_LICENCE).sort()) === JSON.stringify(Object.keys(LICENCE_CLASSES).sort()), Object.keys(STORAGE_CLASS_FOR_LICENCE));
+check("pit-archive never keeps values for non-committable classes",
+  Object.keys(LICENCE_CLASSES).filter((c) => !isCommittable(c)).every((c) => STORAGE_CLASS_FOR_LICENCE[c] === "hash_only"));
+
+
