@@ -68,6 +68,23 @@ for (const it of items) {
     permalinks.has(it.path) || value === "false", { ...it, value });
 }
 
+// The sidebar and the breadcrumb must both honour `flag:`. Without the guard
+// a flagged item renders unconditionally, which is the dead link the flag
+// exists to prevent.
+{
+  const sb = fs.readFileSync(path.join(root, "_includes/dashboard/sidebar.html"), "utf8");
+  const wb = fs.readFileSync(path.join(root, "_includes/dashboard/wallet-bar.html"), "utf8");
+  const guard = /\{%-?\s*if item\.flag and site\[item\.flag\] != true\s*-?%\}\s*\{%-?\s*continue\s*-?%\}/g;
+  const sbLoops = (sb.match(/\{%-?\s*for item in group\.items\s*-?%\}/g) || []).length;
+  const sbGuards = (sb.match(guard) || []).length;
+  check("sidebar skips flagged-off items in every item loop", sbLoops > 0 && sbGuards === sbLoops, { sbLoops, sbGuards });
+  check("sidebar skips a group whose items are all flagged off",
+    /\{%-?\s*if group_visible == 0\s*-?%\}\s*\{%-?\s*continue\s*-?%\}/.test(sb), null);
+  const wbLoops = (wb.match(/\{%-?\s*for item in group\.items\s*-?%\}/g) || []).length;
+  const wbGuards = (wb.match(guard) || []).length;
+  check("breadcrumb skips flagged-off items", wbLoops > 0 && wbGuards === wbLoops, { wbLoops, wbGuards });
+}
+
 // Operator pages stay out of public navigation (#135). The marker is the
 // page's own `audience: admin` front matter, not its prose.
 const frontMatter = (s) => (s.match(/^---\n([\s\S]*?)\n---/) || [])[1] || "";

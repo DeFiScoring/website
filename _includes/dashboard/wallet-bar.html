@@ -6,7 +6,8 @@
 
   Stream A: a "Section / Page" breadcrumb is rendered above the H1, derived
   from `_data/nav.yml` by matching the current page.dashboard_section
-  against each item's `match`. Pure-Liquid; no JS required.
+  against each item's `match`. Pure-Liquid; no JS required. Items whose
+  `flag:` setting is off are skipped, as in the sidebar.
 
   A page that is deliberately not in the nav (an operator page such as
   /dashboard/market-intel/) can name its own crumb with `crumb_section` and
@@ -17,6 +18,7 @@
 {%- assign crumb_page = page.crumb_page | default: '' -%}
 {%- for group in site.data.nav.groups -%}
   {%- for item in group.items -%}
+    {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
     {%- if item.match == sec -%}
       {%- assign crumb_section = group.label | default: 'Dashboard' -%}
       {%- assign crumb_page = item.label -%}

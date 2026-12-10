@@ -66,6 +66,15 @@ defi:
     arbitrum: ""
     polygon: ""
 
+# Public research entry points (#136). When true, the site links to the asset
+# research pages at /research/ from the landing nav, the default-layout nav,
+# the home hero, the dashboard sidebar and the signed-out dashboard landing.
+# It gates those links only; it does not create, index or publish the pages.
+# Leave it false until research/index.html is on this branch:
+# test/research-entry.mjs fails if it is true while that page is missing.
+# Rollback: set false, or delete this key and the blocks guarded by it.
+research_entry: false
+
 # Build settings
 plugins:
   - jekyll-feed

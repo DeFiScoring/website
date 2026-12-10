@@ -9,17 +9,32 @@
 #                   renders a provenance banner (assets/js/rwa-provenance.js)
 #                   saying so; the grouping makes the distinction legible
 #                   before a reader clicks, not only after.
+#   Research        the public asset index. Needs no wallet or account, so it
+#                   comes first. Its item carries `flag: research_entry` and
+#                   renders only when _config.yml sets that flag (#136).
 #   Reference       the audit directory.
 #   Account         settings, plan, privacy, and reporting a problem.
 #
 # `match` is the page.dashboard_section value used to highlight the active
 # item and auto-open the parent group. NO URL is changed by regrouping.
 #
+# `flag` (optional) names a boolean in _config.yml. The sidebar and the
+# breadcrumb skip the item unless that setting is true, and the sidebar skips
+# a group whose items are all skipped. Keep `flag:` between `path:` and
+# `match:` so test/nav.mjs parses the line.
+#
 # Operator pages (front matter `audience: admin`) never appear here.
 # /dashboard/market-intel/ (usage telemetry) is linked only from the admin
 # console (#135); test/nav.mjs enforces both.
 
 groups:
+  - id: research
+    label: Research
+    icon: search
+    default_open: true
+    items:
+      - { id: assets, label: Asset index, path: /research/, icon: list-ordered, flag: research_entry, match: research }
+
   - id: scoring
     label: Wallet Scoring
     icon: layout-dashboard
