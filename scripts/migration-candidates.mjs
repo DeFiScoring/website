@@ -17,6 +17,8 @@
 //   --index <rev:path>   check the composition against a contract index
 //                        (#380's docs/contract-index.json): each planned slot
 //                        must be carried under exactly its allocated file name.
+//   --write-dir <dir>    also write the composed migrations/ there (for #391's
+//                        readiness check or a local wrangler dry run).
 //   --rename PR:old=new  simulate a renumbering the ledger owner has ruled but
 //                        the carrier has not pushed yet. Reported as simulated;
 //                        this script never edits a PR.
@@ -26,7 +28,7 @@
 // bodies under two different names are reported as a stale copy of a renumber.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +45,7 @@ const optVal = new Set();
 const opts = (flag) => argv.flatMap((a, i) => (a === flag ? (optVal.add(i + 1), [argv[i + 1]]) : []));
 if (bi >= 0) optVal.add(bi + 1);
 const indexSpec = opts("--index")[0];
+const writeDir = opts("--write-dir")[0];
 const renames = opts("--rename").map((r) => {
   const m = /^#?(\d+):([^=]+)=(.+)$/.exec(r || "");
   if (!m) { console.error(`bad --rename ${r}; want PR:old=new`); process.exit(2); }
@@ -116,6 +119,7 @@ if (indexSpec) {
 const dir = mkdtempSync(path.join(tmpdir(), "migcand-"));
 try {
   for (const [name, f] of files) writeFileSync(path.join(dir, name), f.sql);
+  if (writeDir) { mkdirSync(writeDir, { recursive: true }); for (const [name, f] of files) writeFileSync(path.join(writeDir, name), f.sql); }
   const migs = loadDir(dir);
   const ord = checkOrdering(migs.map((m) => m.name));
   const up = checkPopulatedUpgrade(migs);
