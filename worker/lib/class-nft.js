@@ -119,12 +119,18 @@ export function salesSummary(trades, supply) {
   };
 }
 
-/** Value obtainable selling q items into executable bids, best first. Bids: [{ price, quantity }]. */
+/**
+ * A bid on one token or on a trait is a token-level observation: it cannot absorb an arbitrary
+ * item of the collection, so it never counts as collection depth (S05-056).
+ */
+export const isItemBid = (l) => l?.token_id != null || l?.trait != null || (l?.scope != null && l.scope !== 'collection');
+
+/** Value obtainable selling q items into executable collection bids, best first. Bids: [{ price, quantity }]. */
 export function bidDepth(levels, quantities) {
   // The same order seen twice (order_id) is one bid, not two.
   const ids = new Set();
   const once = (levels || []).filter((l) => { if (l?.order_id == null) return true; if (ids.has(l.order_id)) return false; ids.add(l.order_id); return true; });
-  const lv = once.filter((l) => fin(l.price) && l.price > 0 && Number.isInteger(l.quantity) && l.quantity > 0).sort((a, b) => b.price - a.price);
+  const lv = once.filter((l) => !isItemBid(l) && fin(l.price) && l.price > 0 && Number.isInteger(l.quantity) && l.quantity > 0).sort((a, b) => b.price - a.price);
   const total = lv.reduce((s, l) => s + l.quantity, 0);
   return quantities.map((q) => {
     if (q > total) return { quantity: q, state: 'insufficient_depth', fillable: total, value: null, avg_price: null };
@@ -258,7 +264,7 @@ export function evaluateNftCollection(d, P, { as_of }) {
     // S05-058: every depth estimate states its size (quantity rows), its age and how the book was observed.
     const method = BID_METHODS.includes(B.method) ? B.method : null;
     if (!method) { lower++; notes.push('bid_depth_method_unstated'); }
-    const obsMeta = { method, observed_at: B.as_of, age_seconds: Math.round((ms(as_of) - ms(B.as_of)) / 1000) };
+    const obsMeta = { method, observed_at: B.as_of, age_seconds: Math.round((ms(as_of) - ms(B.as_of)) / 1000), item_bids_excluded: B.levels.filter(isItemBid).length };
     if (!depth.some((x) => x.fillable > 0)) push('bid_depth', 'observed_none', P.bids.no_bids_severity, { depth, ...obsMeta, statement: `No executable bid recorded as of ${B.as_of.slice(0, 10)}.`, as_of: B.as_of, source: B.source });
     else {
       const ref = depth.find((x) => x.quantity === P.bids.reference_quantity);
