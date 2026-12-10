@@ -93,6 +93,7 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} FLX withheld: reason given, dimensions and evidence withheld`, /reviewer/.test(rating) && (await o.page.$$("tr[data-dim]")).length === 0 &&
     !!(await o.page.$('#ra-body [data-state="withheld"]')));
   const meta = await o.page.$$eval('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]', (ms) => ms.map((m) => m.content).join(" "));
+  ok(`${vp.name} FLX withheld: model version and methodology link kept`, /asset-/.test(rating) && (await o.page.getAttribute("#ra-body [data-methodology]", "href")) === "/methodology/#model-versioning");
   ok(`${vp.name} FLX withheld: share metadata carries no score`, !/\b\d{1,3}\s*\/\s*100\b/.test(meta) && !/severity \d/.test(meta), meta);
   await o.ctx.close();
 

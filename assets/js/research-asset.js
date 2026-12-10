@@ -128,7 +128,8 @@
       "<div><dt>Horizon</dt><dd>" + esc(HORIZON[g.horizon] || g.horizon) + "</dd></div>" +
       "<div><dt>Confidence</dt><dd>" + esc(g.confidence) + "</dd></div>" +
       "<div><dt>Coverage</dt><dd>" + esc(pct(g.coverage) || "n/a") + " of required inputs</dd></div>" +
-      '<div><dt>Model</dt><dd class="rs-id">' + esc(snap.model_version) + "</dd></div>" +
+      // Kept when the score is withheld: the method still applies to this asset.
+      '<div><dt>Model</dt><dd><span class="rs-id">' + esc(snap.model_version) + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a></dd></div>' +
       "<div><dt>As of</dt><dd>" + when(g.as_of) + "</dd></div>" +
       '<div><dt>Snapshot</dt><dd><span class="rs-id">' + esc(snap.snapshot_id) + '</span> · <a href="' + esc(permalink) + '" data-permalink>Permalink</a></dd></div></dl>';
     var head;

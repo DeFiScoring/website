@@ -100,7 +100,7 @@
       demo: !!ans.demo,
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
       subject: { subject_type: a.subject_type || "asset", asset_id: a.asset_id, name: a.name, symbol: a.symbol, classes: a.classes || [], issuer: a.issuer || null },
-      snapshot: { snapshot_id: snapId, as_of: s.as_of, model_version: model, model_card_url: "/methodology/#asset-risk",
+      snapshot: { snapshot_id: snapId, as_of: s.as_of, model_version: model, model_card_url: "/methodology/#model-versioning",
         aggregation: s.aggregation, superseded_by: ans.superseded_by || null },
       capitalization: {
         value: measure(s.cap_usd, "USD", { status: s.cap_status, reason: s.cap_status === "observed" ? undefined : (s.rank_reason || "budget_exceeded"),
