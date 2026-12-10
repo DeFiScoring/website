@@ -1,0 +1,44 @@
+{
+  "schema": "ai-output-inventory/1",
+  "issue": 181,
+  "as_of_commit": "8ef5c9a",
+  "note": "Every place a language-model output reaches a user. test/ai-narrative.mjs fails on an unlisted env.AI.run call site or an unlisted client consumer, and on an open defect whose content has changed (fixed or moved): update this file in the same change.",
+  "call_sites": [
+    { "id": "profile", "file": "worker/index.js", "handler": "handleProfile", "route": "POST /api/profile (also POST / and /profile)",
+      "model": "@cf/meta/llama-3.1-8b-instruct-fast", "prompt_version": null, "cache": "PROFILE_CACHE key profile:sha256(wallet|deFiScore|activity), TTL CACHE_TTL_SECONDS (600 s); key omits model and prompt version",
+      "fields": ["riskProfile", "summary", "recommendations[].project", "recommendations[].reason", "recommendations[].riskLevel"],
+      "model_originated_classifications": ["riskProfile", "recommendations[].riskLevel"],
+      "rule": "relabel_as_narrative", "rule_detail": "riskProfile and riskLevel are model text, not ratings: show only inside the narrative block with provenance; no default on failure; recommendations are not advice." },
+    { "id": "audit", "file": "worker/index.js", "handler": "handleAudit", "route": "POST /api/audit",
+      "model": "@cf/meta/llama-3.1-8b-instruct-fast", "prompt_version": null, "cache": "DEFI_CACHE key audit:v1:<chain>:<address>, TTL AUDIT_CACHE_TTL_SECONDS (30 days) when safetyScore present; key omits model and prompt version",
+      "fields": ["safetyScore", "adminPrivileges.score", "adminPrivileges.finding", "upgradeability.score", "upgradeability.finding", "oracleReliance.score", "oracleReliance.finding", "summary", "tags"],
+      "model_originated_numbers": ["safetyScore", "adminPrivileges.score", "upgradeability.score", "oracleReliance.score"],
+      "rule": "remove_numbers", "rule_detail": "Drop the four model numbers; keep findings, summary and tags as narrative with provenance and an explicit partial-input statement when source is truncated." },
+    { "id": "chatbot", "file": "worker/index.js", "handler": "handleChatbotMessage", "route": "POST /api/chatbot/message",
+      "model": "@cf/meta/llama-3.1-8b-instruct-fast", "prompt_version": null, "cache": "DEFI_CACHE chatbot:<session> transcript, 1 h; final report persisted to chatbot_leads.last_risk_profile",
+      "fields": ["reply", "finalReport.riskProfile", "finalReport.summary", "finalReport.recommendations[]", "finalReport.pdfTitle", "finalReport.overallPortfolioScore (rwa-chatbot context only)"],
+      "model_originated_classifications": ["finalReport.riskProfile", "finalReport.recommendations[].riskLevel"],
+      "model_originated_numbers": ["finalReport.overallPortfolioScore"],
+      "rule": "relabel_as_narrative", "rule_detail": "Profile is model text inside the narrative block; overallPortfolioScore is removed; module results come from typed objects (#120), withheld passed as withheld." },
+    { "id": "explain", "file": "worker/handlers/explain.js", "handler": "handleScoreExplanation", "route": "GET /api/score-explanation",
+      "model": "@cf/meta/llama-3.1-8b-instruct-fast", "prompt_version": null, "cache": "DEFI_CACHE key explain:v1:<wallet>:<computed_at>:<score model>; key omits the language model id and prompt version",
+      "fields": ["explanation", "based_on.score", "based_on.computed_at", "based_on.model", "based_on.coverage"],
+      "model_originated_numbers": [],
+      "rule": "keep_as_narrative", "rule_detail": "Already narrator-not-scorer over persisted numbers; add language-model id, prompt version, generated_at and input hash." }
+  ],
+  "client_consumers": [
+    { "file": "assets/js/ai-auditor.js", "endpoint": "audit", "renders": ["safetyScore as number with Low/Medium/High risk band", "three sub-scores with bands", "summary", "tags"], "surface": "AI Insights box on every dashboard page (_layouts/dashboard.html)" },
+    { "file": "assets/js/risk-chatbot.js", "endpoint": "chatbot", "renders": ["riskProfile chip", "recommendations with riskLevel chips", "summary", "PDF export of riskProfile"], "surface": "risk profiler chatbot and PDF" },
+    { "file": "assets/js/rwa-chatbot.js", "endpoint": "chatbot", "renders": ["Profile chip", "AI score chip (overallPortfolioScore)", "PDF AI score", "context: scraped three-digit numbers averaged into a composite"], "surface": "RWA chatbot and PDF" },
+    { "file": "assets/js/dashboard-score.js", "endpoint": "explain", "renders": ["explanation text under the score"], "surface": "dashboard score page" }
+  ],
+  "open_defects": [
+    { "id": "profile_default_moderate", "file": "worker/index.js", "content": "riskProfile: \"Moderate\",", "acceptance": "Unparseable output yields unavailable; no default and no success." },
+    { "id": "audit_model_score", "file": "worker/index.js", "content": "\"  \\\"safetyScore\\\": 0-100,\\n\" +", "acceptance": "No model-originated number rendered as a score." },
+    { "id": "audit_cache_unversioned", "file": "worker/index.js", "content": "const cacheKey = \"audit:v1:\" + chainId + \":\" + address.toLowerCase();", "acceptance": "Cache keys include model id and prompt version." },
+    { "id": "auditor_band_from_model", "file": "assets/js/ai-auditor.js", "content": "const score = typeof a.safetyScore === \"number\" ? a.safetyScore : null;", "acceptance": "No band derived from model output." },
+    { "id": "rwa_chatbot_scraper", "file": "assets/js/rwa-chatbot.js", "content": "const m = c.textContent && c.textContent.match(/\\b([3-8]\\d{2})\\b/);", "acceptance": "Module results from typed objects (#120), never scraped." },
+    { "id": "rwa_chatbot_ai_score_chip", "file": "assets/js/rwa-chatbot.js", "content": "AI score ${esc(String(report.overallPortfolioScore))}", "acceptance": "No AI score chip." },
+    { "id": "explain_cache_no_llm_version", "file": "worker/handlers/explain.js", "content": "const cacheKey = `explain:v1:${wallet}:${row.computed_at}:${src.model || \"unversioned\"}`;", "acceptance": "Cache key carries the language-model id and prompt version." }
+  ]
+}
