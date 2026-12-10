@@ -10,10 +10,12 @@
 //     database; a table belongs to the first migration after which it exists
 //     (a rebuild through a temporary table keeps its original owner);
 //   - routes: every "/api/v1/..." string literal under worker/;
-//   - contract docs: the files the index names.
+//   - contract docs: the files the index names;
+//   - checksums: sha256 of each migration's bytes, against the index (#82).
 // Ordering, gaps and the populated upgrade are #299's (migrations-order);
 // this checks allocation and ownership only. Pure checks are exported so the
 // test drives them with fixtures.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,10 +64,13 @@ export function routesInWorker(root) {
   return [...found].sort();
 }
 
+export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+
 export async function readFacts(root) {
   const files = migrationFiles(root);
   return {
     migrationFiles: files,
+    checksums: Object.fromEntries(files.map((f) => [f, sha256(fs.readFileSync(path.join(root, "migrations", f)))])),
     tables: await tablesByMigration(root, files),
     routes: routesInWorker(root),
     exists: (p) => fs.existsSync(path.join(root, p)),
@@ -101,8 +106,18 @@ export function checkIndex(index, facts) {
     const m = bySlot.get(slot);
     if (!m) add("migration-unlisted", `${f} is in migrations/ but not in the index`);
     else if (m.file !== f) add("migration-slot-mismatch", `${slot}: index says ${m.file}, migrations/ has ${f}`);
-    else if (m.status === "planned") stale.push(`${f}: planned → main`);
+    else if (m.status === "planned") stale.push(`${f}: planned → main (record its sha256)`);
     else if (m.status !== "main") add("migration-status", `${f} is in migrations/ but the index says ${m.status}`);
+  }
+  // Historical migrations are immutable (#82): production may have applied
+  // them, and D1 never re-runs an applied file, so an edit silently forks
+  // the schema. A main migration without a recorded checksum is stale.
+  for (const m of bySlot.values()) {
+    const actual = facts.checksums?.[m.file];
+    if (m.status === "main" && actual) {
+      if (!m.sha256) stale.push(`${m.file}: record its sha256`);
+      else if (m.sha256 !== actual) add("migration-modified", `${m.file} changed after it reached main (recorded ${m.sha256.slice(0, 12)}, now ${actual.slice(0, 12)}); add a new migration instead`);
+    }
   }
   for (const m of bySlot.values()) {
     if (m.status === "main" && !diskSlots.has(m.slot)) add("migration-missing", `${m.file} is marked main but is not in migrations/ (an applied migration must never be renumbered or removed)`);

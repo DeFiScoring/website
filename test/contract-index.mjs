@@ -38,7 +38,7 @@ for (const c of cases) {
 const landed = checkIndex(base, factsFor({ migrationFiles: ["0001_init.sql", "0002_jobs.sql", "0003_registry.sql"],
   tables: { "0001_init.sql": ["users"], "0002_jobs.sql": ["jobs"], "0003_registry.sql": ["registry_assets"] } }));
 check("fixture: a planned migration landing as allocated is stale (needs promoting), not a failure",
-  landed.ok && landed.stale.join() === "0003_registry.sql: planned → main,registry_assets: planned → implemented", landed);
+  landed.ok && landed.stale.join() === "0003_registry.sql: planned → main (record its sha256),registry_assets: planned → implemented", landed);
 check("fixtures: every failing fixture #200 names is present", cases.filter((c) => c.issue200).length >= 5);
 
 // ---- facts: a table rebuilt through a temporary copy keeps its first owner ----
@@ -55,6 +55,17 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ---- historical migrations are immutable (#82) ----
+const withSums = structuredClone(base);
+withSums.migrations[0].sha256 = "a".repeat(64);
+withSums.migrations[1].sha256 = "b".repeat(64);
+const sumFacts = (over) => ({ ...factsFor(), checksums: { "0001_init.sql": "a".repeat(64), "0002_jobs.sql": "b".repeat(64), ...over } });
+check("checksum: recorded and unchanged → clean", checkIndex(withSums, sumFacts()).ok);
+const edited = checkIndex(withSums, sumFacts({ "0002_jobs.sql": "c".repeat(64) }));
+check("checksum (#82): an edited historical migration fails, naming the file", !edited.ok && edited.problems.some((p) => p.code === "migration-modified" && p.detail.startsWith("0002_jobs.sql")), edited.problems);
+const unrecorded = checkIndex(base, sumFacts());
+check("checksum: a main migration with no recorded sha256 is stale, not failed", unrecorded.ok && unrecorded.stale.some((x) => /0001_init\.sql: record its sha256/.test(x)), unrecorded);
+
 // ---- the repository ----
 const index = JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
 const facts = await readFacts(root);
@@ -67,6 +78,18 @@ const planned = index.migrations.filter((m) => m.status === "planned");
 check("repo: each planned slot names its PR and owning issue", planned.every((m) => Number.isInteger(m.pr) && Number.isInteger(m.owner_issue)), planned.filter((m) => !m.pr));
 check("repo: the #200 duplicate rulings are recorded (0030 step_up, 0032 endpoint_enrollment; overrides → 0034, evidence → 0035)",
   ["0030_step_up.sql", "0032_endpoint_enrollment.sql", "0034_risk_overrides.sql", "0035_evidence_objects.sql"].every((f) => index.migrations.some((m) => m.file === f)));
+check("repo: every migration on main has a recorded sha256 that matches its bytes (#82)",
+  index.migrations.filter((m) => m.status === "main").every((m) => m.sha256 && m.sha256 === facts.checksums[m.file]));
+{
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "contract-index-sum-"));
+  try {
+    fs.cpSync(path.join(root, "migrations"), path.join(tmp2, "migrations"), { recursive: true });
+    fs.mkdirSync(path.join(tmp2, "worker"));
+    fs.appendFileSync(path.join(tmp2, "migrations/0016_job_state.sql"), "\n-- harmless-looking edit\n");
+    const r = checkIndex(index, { ...(await readFacts(tmp2)), exists: facts.exists });
+    check("repo (#82): a one-line edit to a shipped migration (0016) is caught", !r.ok && r.problems.some((p) => p.code === "migration-modified" && /0016_job_state/.test(p.detail)), r.problems);
+  } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
+}
 check("repo: shared integration files each have one integrator", index.shared_files.every((s) => s.integrator) && new Set(index.shared_files.map((s) => s.path)).size === index.shared_files.length);
 check("repo: no /api/v1 route is exposed that the index omits", !codes(repo).includes("route-unlisted"), facts.routes);
 

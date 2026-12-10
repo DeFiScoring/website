@@ -5,113 +5,131 @@
     "migration_allocation": "Ask on #200 before using a slot. The first request in that thread keeps a contested slot; a later one moves to the next free number. A slot on main is never renumbered or removed, because production may have applied it (migrations are applied by hand with npm run migrate:remote).",
     "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
     "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
-    "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it."
+    "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it.",
+    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one."
   },
   "migrations": [
     {
       "slot": "0001",
       "file": "0001_init.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "ec0c9c8a46dcc94a50d6ada548a6e3fce2152c56110ce524ffaef5b1e713e53a"
     },
     {
       "slot": "0002",
       "file": "0002_watchlists.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "b0dfe42826d9abbaf7e79972dd2162aef13097d752fe9cad86197aa41f8adfc0"
     },
     {
       "slot": "0003",
       "file": "0003_community_votes.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "4328ccdc65e77ff2d308c61573f247958f9aa1f0fa26f60876784836e6824200"
     },
     {
       "slot": "0004",
       "file": "0004_market_intel.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "6fdf6fe73e99e03a9a6c8febec919cf1565b20cc10b2f3cde7a25d7c9a9deba6"
     },
     {
       "slot": "0005",
       "file": "0005_risk_chatbot.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "81b8af6f43efbd518115caedbc476fca98cbe6cddd382d560de954ff344e5876"
     },
     {
       "slot": "0006",
       "file": "0006_auth_subscriptions.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "8d37d6038906ccaf5e043dc80180d802f68f45897834d1c1f193d99dc75e804b"
     },
     {
       "slot": "0007",
       "file": "0007_alerts.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "6abfb4a4a7fd5c5da8f197818bc548deae617f34420d67e3cda1c57955680129"
     },
     {
       "slot": "0008",
       "file": "0008_address_book.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "e979cda38795fc86deecd8b2205b61f532930c763ce50762f12944abc0076151"
     },
     {
       "slot": "0009",
       "file": "0009_admin.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "8249195ed6c0f6d1d6b9c4d1a1b05a197f4419dc95fede8c5c7e39abdd9ca2f4"
     },
     {
       "slot": "0010",
       "file": "0010_alert_webhooks.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "380969948e66697a02cdd706ceac335e0270f3a6938788d8ee4c0d43624850bb"
     },
     {
       "slot": "0011",
       "file": "0011_alert_deliveries_audit.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "af81c81e485824cb2a3736278e4b6d2d155baf242f8d45821bd04d5a314e536f"
     },
     {
       "slot": "0012",
       "file": "0012_watched_wallets.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "960018c73e353486c010045fda74e1772f2c33ad5cbfb5c6fd4e9490d712efce"
     },
     {
       "slot": "0013",
       "file": "0013_api_keys.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "5288de66662a4ccbd1026bde8a5b679cd9060e9ef7a740a0cb931a7eafc7b60a"
     },
     {
       "slot": "0014",
       "file": "0014_stripe_events.sql",
       "status": "main",
-      "owner_issue": "legacy"
+      "owner_issue": "legacy",
+      "sha256": "2ccf3e4d2814be6e5664591af72f34d157ba82ad6c0ae0f99142f5f08ec2454e"
     },
     {
       "slot": "0015",
       "file": "0015_account_identities.sql",
       "status": "main",
       "owner_issue": 255,
-      "pr": 256
+      "pr": 256,
+      "sha256": "5e093458470d2abfa7b2a3527989692e1a43914e6691b79328df3a741754cbae"
     },
     {
       "slot": "0016",
       "file": "0016_job_state.sql",
       "status": "main",
       "owner_issue": 142,
-      "pr": 273
+      "pr": 273,
+      "sha256": "9ec264a7232cd05d883879906d0d7d5218a2be9d3ee087b3fce2bf2a6fef32a4"
     },
     {
       "slot": "0017",
       "file": "0017_provider_registry.sql",
       "status": "main",
       "owner_issue": 204,
-      "pr": 270
+      "pr": 270,
+      "sha256": "5b8405fbeb5d0bdf24ebd4d69a22233de0db993299e1319144e8330b3bb40210"
     },
     {
       "slot": "0018",
@@ -153,7 +171,8 @@
       "file": "0023_rank_snapshots.sql",
       "status": "main",
       "owner_issue": 165,
-      "pr": 321
+      "pr": 321,
+      "sha256": "21054c71089520dc352d82e148fbd68b0ce01e6f46d99272d62c46137837f487"
     },
     {
       "slot": "0024",
