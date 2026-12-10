@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { manifestProblems, manifestGaps, uncoveredFactors, coverageRecord, INPUT_STATES } from "../worker/lib/evidence-manifest.js";
+import { manifestProblems, manifestGaps, uncoveredFactors, coverageRecord, INPUT_STATES, CHAIN_READ_CLASSES } from "../worker/lib/evidence-manifest.js";
 import { FACTOR_GROUPS } from "../worker/lib/class-protocol-token.js";
 import { FIXTURES } from "./fixtures/class-protocol-token/dossiers.mjs";
 
@@ -86,6 +86,27 @@ check("every protocol-token factor group has at least one manifest entry", uncov
   const stale = coverageRecord(M, "protocol_token", "tok_s", { ...all, "pt.ladder_depth": { value: 1, as_of: "2026-11-20T00:00:00.000Z" } }, { as_of: AS_OF, budgets, licences });
   check("input older than its budget → stale, cannot rate", !stale.can_rate && stale.inputs.find((i) => i.id === "pt.ladder_depth").state === "stale");
   check("every input state is in the contract vocabulary", [ok, unset, today, oneMissing, zero, failed, partial, stale].every((r) => r.inputs.every((i) => INPUT_STATES.includes(i.state))));
+
+  // S05-049: chain reads for a family whose read capability is not published never count.
+  // A protocol token issued on a non-EVM chain; circulating supply is a chain read (node_rpc/indexer).
+  const R = "pt.circulating_supply";
+  const nb = budgets, nl = licences;
+  const nat = (sc, extra = {}) => Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z", source_class: id === R ? sc : "curated_research", ...(id === R ? extra : {}) }]));
+  const st = (r) => r.inputs.find((i) => i.id === R).state;
+  const utxo = coverageRecord(M, "protocol_token", "ast_utxo", nat("node_rpc"), { as_of: AS_OF, budgets: nb, licences: nl, chain_family: "utxo", published_reads: ["evm"] });
+  check("S05-049: a node read for a non-EVM family with no published read is read_unpublished, and the subject cannot rate",
+    st(utxo) === "read_unpublished" && !utxo.can_rate && utxo.factors.supply_unlocks !== "present", utxo.inputs);
+  const zeroUtxo = coverageRecord(M, "protocol_token", "ast_utxo", nat("indexer", { value: 0 }), { as_of: AS_OF, budgets: nb, licences: nl, chain_family: "utxo", published_reads: ["evm"] });
+  check("S05-049: a zero from an unpublished read is never observed_zero", st(zeroUtxo) === "read_unpublished");
+  const unknown = coverageRecord(M, "protocol_token", "ast_unk", nat("node_rpc"), { as_of: AS_OF, budgets: nb, licences: nl, published_reads: ["evm", "utxo"] });
+  check("S05-049: a chain read with the family unknown is read_unpublished", st(unknown) === "read_unpublished");
+  const published = coverageRecord(M, "protocol_token", "ast_utxo", nat("node_rpc"), { as_of: AS_OF, budgets: nb, licences: nl, chain_family: "utxo", published_reads: ["evm", "utxo"] });
+  check("S05-049: once that family's read is published, the same observation counts", st(published) === "present" && published.can_rate, published.inputs);
+  const curated = coverageRecord(M, "protocol_token", "ast_utxo", nat("curated_research"), { as_of: AS_OF, budgets: nb, licences: nl, chain_family: "utxo" });
+  check("S05-049: curated research is not a chain read and is unaffected", st(curated) === "present");
+  check("S05-049: an unavailable read stays unavailable (the failure is reported, not reclassified)",
+    coverageRecord(M, "protocol_token", "ast_utxo", { ...nat("node_rpc"), [R]: { state: "unavailable", source_class: "node_rpc" } }, { as_of: AS_OF, budgets: nb, licences: nl, chain_family: "utxo" }).inputs.find((i) => i.id === R).state === "unavailable");
+  check("S05-049: read_unpublished is in the contract vocabulary and chain-read classes are listed", INPUT_STATES.includes("read_unpublished") && CHAIN_READ_CLASSES.join() === "node_rpc,indexer");
 }
 
 const failed = results.filter((r) => !r.ok);
