@@ -1,7 +1,7 @@
 {
   "schema": "evidence-manifest/1",
   "issue": 182,
-  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049).",
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032).",
   "classes": {
     "protocol_token": {
       "issue": 188,
@@ -269,13 +269,12 @@
       "card": "docs/models/cards/rwa.md",
       "factor": "legal_claim",
       "dossier_path": "evidence[factor=legal_claim]",
-      "observation_type": "document_evidence",
+      "observation_type": "claim_priority_finding",
       "feature": "class-rwa legal_claim (dated evidence item, counterevidence and second review)",
-      "unit": "document reference + document_date",
+      "unit": "finding.position (claim priority, a key of legal_claim.position_severity) + document reference + document_date",
       "window_param": "review cadence (review.next_review_at)",
       "source_classes": [
         "issuer_filing",
-        "attestation",
         "curated_research"
       ],
       "freshness_budget_ref": null,
@@ -309,7 +308,6 @@
       "window_param": "review cadence (review.next_review_at)",
       "source_classes": [
         "issuer_filing",
-        "attestation",
         "curated_research"
       ],
       "freshness_budget_ref": null,
@@ -337,20 +335,20 @@
       "card": "docs/models/cards/rwa.md",
       "factor": "nav_valuation",
       "dossier_path": "evidence[factor=nav_valuation]",
-      "observation_type": "document_evidence",
+      "observation_type": "nav_report",
       "feature": "class-rwa nav_valuation (dated evidence item, counterevidence and second review)",
-      "unit": "document reference + document_date",
+      "unit": "finding.valuation_at, finding.nav_source, finding.frequency_days and optional publication_lag_days (disclosed) + document reference + document_date; age = as_of - valuation_at",
       "window_param": "review cadence (review.next_review_at)",
       "source_classes": [
         "issuer_filing",
-        "attestation",
-        "curated_research"
+        "node_rpc",
+        "indexer"
       ],
       "freshness_budget_ref": null,
       "freshness_param": "nav.abstain_age_days",
       "licence_record_ref": null,
       "availability": "issuer_published; licence or access terms per document (#195)",
-      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower",
+      "confidence_effect": "undocumented → insufficient (withhold); older than the disclosed frequency (+ lag) or nav.abstain_age_days → stale (withhold, nav_total hidden); past nav.confidence_age_days or frequency unstated → one step lower",
       "collector": {
         "kind": "curated_record",
         "status": "not_built",
@@ -376,8 +374,8 @@
       "unit": "document reference + document_date",
       "window_param": "review cadence (review.next_review_at)",
       "source_classes": [
-        "issuer_filing",
         "attestation",
+        "issuer_filing",
         "curated_research"
       ],
       "freshness_budget_ref": null,
@@ -405,20 +403,19 @@
       "card": "docs/models/cards/rwa.md",
       "factor": "settlement",
       "dossier_path": "evidence[factor=settlement]",
-      "observation_type": "document_evidence",
+      "observation_type": "settlement_terms",
       "feature": "class-rwa settlement (dated evidence item, counterevidence and second review)",
-      "unit": "document reference + document_date",
+      "unit": "finding.settlement_days (days, required), finding.restricted (boolean, required), optional effective_from / effective_until + document reference + document_date",
       "window_param": "review cadence (review.next_review_at)",
       "source_classes": [
         "issuer_filing",
-        "attestation",
         "curated_research"
       ],
       "freshness_budget_ref": null,
       "freshness_param": "review.expiry_grace_days",
       "licence_record_ref": null,
       "availability": "issuer_published; licence or access terms per document (#195)",
-      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower; terms not in force at as_of or from a non-documentary source → not read (ignored_evidence); an unstated required indicator → insufficient (withhold)",
       "collector": {
         "kind": "curated_record",
         "status": "not_built",
@@ -439,20 +436,20 @@
       "card": "docs/models/cards/rwa.md",
       "factor": "gates_recourse",
       "dossier_path": "evidence[factor=gates_recourse]",
-      "observation_type": "document_evidence",
+      "observation_type": "redemption_terms",
       "feature": "class-rwa gates_recourse (dated evidence item, counterevidence and second review)",
-      "unit": "document reference + document_date",
+      "unit": "finding.gate_right (boolean, required), finding.recourse (one of RECOURSE_KINDS), optional effective_from / effective_until + document reference + document_date",
       "window_param": "review cadence (review.next_review_at)",
       "source_classes": [
         "issuer_filing",
-        "attestation",
+        "node_rpc",
         "curated_research"
       ],
       "freshness_budget_ref": null,
       "freshness_param": "review.expiry_grace_days",
       "licence_record_ref": null,
       "availability": "issuer_published; licence or access terms per document (#195)",
-      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower; terms not in force at as_of or from a non-documentary source → not read (ignored_evidence); an unstated required indicator → insufficient (withhold)",
       "collector": {
         "kind": "curated_record",
         "status": "not_built",

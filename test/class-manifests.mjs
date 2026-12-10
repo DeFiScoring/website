@@ -135,6 +135,22 @@ check("every class in the manifest header names its card and PR", ["rwa", "stabl
     M.entries.every((e) => e.collector.status === "not_built") ? /no claim of coverage is made/.test(PH) && !/\bcovered\b|\d+% coverage/i.test(PH) : true);
 }
 
+// ── S05-032: RWA entries match what class-rwa.js reads ──────────────────────
+{
+  const { SOURCES_BY_FACTOR, RECOURSE_KINDS } = await import("../worker/lib/class-rwa.js");
+  const rwa = M.entries.filter((e) => e.class_label === "rwa" && e.id !== "rwa.gate_events" && SOURCES_BY_FACTOR[e.factor]);
+  const off = rwa.filter((e) => JSON.stringify(e.source_classes) !== JSON.stringify(SOURCES_BY_FACTOR[e.factor])).map((e) => e.id);
+  check("S05-032: every RWA factor entry lists exactly the source classes the evaluator reads (SOURCES_BY_FACTOR)", rwa.length === 6 && off.length === 0, off);
+  const by = Object.fromEntries(M.entries.map((e) => [e.id, e]));
+  check("S05-032: NAV age entry names valuation time and the disclosed frequency and lag",
+    /valuation_at/.test(by["rwa.nav_valuation"].unit) && /frequency_days/.test(by["rwa.nav_valuation"].unit) && /publication_lag_days/.test(by["rwa.nav_valuation"].unit)
+    && by["rwa.nav_valuation"].freshness_param === "nav.abstain_age_days" && /disclosed frequency/.test(by["rwa.nav_valuation"].confidence_effect));
+  check(`S05-032: recourse entry names gate_right, recourse (${RECOURSE_KINDS.length} kinds) and the effective period`,
+    by["rwa.gates_recourse"].observation_type === "redemption_terms" && /gate_right/.test(by["rwa.gates_recourse"].unit) && /RECOURSE_KINDS/.test(by["rwa.gates_recourse"].unit) && /effective_from/.test(by["rwa.gates_recourse"].unit));
+  check("S05-032: claim priority entry names the position the severity table reads", by["rwa.legal_claim"].observation_type === "claim_priority_finding" && /finding\.position/.test(by["rwa.legal_claim"].unit));
+  check("S05-032: settlement entry names its required indicators and effective period", /settlement_days/.test(by["rwa.settlement"].unit) && /restricted/.test(by["rwa.settlement"].unit) && /effective_until/.test(by["rwa.settlement"].unit));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
