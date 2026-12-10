@@ -213,6 +213,80 @@ check("other paths fall through (null)", (await call("GET", "/api/v1/assets")) =
     (await stewardAction(cdb, r3, { state: "rejected", actor: "steward:c", reason: "out-of-scope" })).status === "rejected");
 }
 
+/* ---------- public effect of corrections, as seen through the directory (S04-031..039) ---------- */
+{
+  const pdb = new D1(path.join(root, "migrations"));
+  for (const n of Object.keys(FX)) for (const e of FX[n].events) await applyEvent(pdb, e);
+  const dir = async (u, now = NOW + 10 * DAY) => {
+    const r = await handleV1Directory(new Request("https://defiscoring.test" + u), { HEALTH_DB: pdb }, { now: () => now });
+    return r.json();
+  };
+  const pcall = (m, u, o = {}) => call(m, u, { env: { HEALTH_DB: pdb }, ...o });
+  // The published record without the correction marker or generation times.
+  const record = async (id, now) => { const b = await dir(`/api/v1/assets/${id}`, now); const { corrections, as_of, ...rest } = b.data; return JSON.stringify(rest); };
+  const baseA = await record(A1), baseB = await record(B1);
+
+  // S04-031: an intake changes no published value; only the marker shows.
+  const rA = await pcall("POST", "/api/v1/corrections", { body: { subject_id: A1, field: "ticker", claimed_value: "NEW", evidence_links: ["https://x.example.invalid/031"] } });
+  check("S04-031: a proposed correction changes no published value", rA.status === 202 && (await record(A1)) === baseA);
+  check("S04-031: …the subject shows correction-open, and the public log has no entry yet",
+    (await dir(`/api/v1/assets/${A1}`)).data.corrections.marker === "correction-open" &&
+    !(await pcall("GET", "/api/v1/corrections")).body.data.some((e) => e.request_id === rA.body.data.request_id));
+
+  // S04-033: rejected and withdrawn requests leave the directory as it was.
+  await stewardAction(pdb, rA.body.data.request_id, { state: "rejected", actor: "steward:s1", reason: "evidence-insufficient" }, { now: NOW + DAY });
+  const rB = await pcall("POST", "/api/v1/corrections", { body: { subject_id: B1, field: "ticker", claimed_value: "XYZ", evidence_links: ["https://x.example.invalid/033"] } });
+  await withdraw(pdb, rB.body.data.request_id, { now: NOW + DAY });
+  check("S04-033: after a rejection and a withdrawal the published records are unchanged", (await record(A1)) === baseA && (await record(B1)) === baseB);
+  check("S04-033: …and both markers are clear", (await dir(`/api/v1/assets/${A1}`)).data.corrections.marker === "none" && (await dir(`/api/v1/assets/${B1}`)).data.corrections.marker === "none");
+  check("S04-033: the withdrawn request is not in the public decision log", !(await pcall("GET", "/api/v1/corrections")).body.data.some((e) => e.request_id === rB.body.data.request_id));
+
+  // S04-034: the value changes after the request was opened; acceptance replaces the value current at acceptance.
+  const rC = await pcall("POST", "/api/v1/corrections", { body: { subject_id: B1, field: "ticker", claimed_value: "ABD", evidence_links: ["https://x.example.invalid/034"] } }, );
+  const tRename = NOW + 2 * DAY;
+  await applyEvent(pdb, { eventKey: "s04-034:rename", op: "rename", reason: "independent rename", args: { subjectId: B1, nameKind: "ticker", value: "abz", effectiveAt: tRename },
+    prov: { sourceRef: "steward", observedAt: tRename, recordedAt: tRename + 1000, recordedBy: "steward:fixture", evidenceLocator: "fixture:corrections#034-rename" } });
+  const tAcc = NOW + 4 * DAY;
+  const acc = await stewardAction(pdb, rC.body.data.request_id, { state: "accepted", actor: "steward:s1", reason: "applied-as-requested",
+    apply: { op: "correct", reason: "corrections #158", args: { subjectId: B1, nameKind: "ticker", value: "ABD" },
+      prov: { sourceRef: "steward", observedAt: tAcc, recordedAt: tAcc + 1000, recordedBy: "steward:s1", evidenceLocator: "https://x.example.invalid/034" } } }, { now: tAcc + 2000 });
+  const entry = (await pcall("GET", `/api/v1/assets/${B1}/corrections`, { now: tAcc + DAY })).body.data.entries.find((e) => e.request_id === rC.body.data.request_id);
+  check("S04-034: acceptance after an intervening change records it as the old value", acc.status === "recorded" && entry?.old_value?.value === "abz" && entry?.new_value?.value === "ABD", entry);
+  check("S04-034: the intervening value is still what was published before the correction was known",
+    (await dir(`/api/v1/assets/${B1}?as_of=${tAcc}&known_at=${tAcc}`, tAcc + DAY)).data.ticker === "abz", await dir(`/api/v1/assets/${B1}?as_of=${tAcc}&known_at=${tAcc}`, tAcc + DAY));
+
+  // S04-035: the entry's times give stable as-of URLs on either side of the correction.
+  check("S04-035: an accepted entry states when the correction became known, with before/after record links",
+    entry.known_at && entry.links?.before?.startsWith(`/api/v1/assets/${B1}?known_at=`) && entry.links?.after, entry);
+  const b1 = (await dir(entry.links.before, tAcc + DAY)).data.ticker, a1 = (await dir(entry.links.after, tAcc + DAY)).data.ticker;
+  const b2 = (await dir(entry.links.before, tAcc + 30 * DAY)).data.ticker, a2 = (await dir(entry.links.after, tAcc + 30 * DAY)).data.ticker;
+  check("S04-035: the links resolve to the old and new value, and keep doing so later", b1 === "abz" && a1 === "ABD" && b2 === b1 && a2 === a1, { b1, a1, b2, a2 });
+  const rej = (await pcall("GET", "/api/v1/corrections", { now: tAcc + DAY })).body.data.find((e) => e.request_id === rA.body.data.request_id);
+  check("S04-035: a rejected entry changed nothing, so it has no known_at or links", rej && rej.known_at === null && rej.links === null, rej);
+
+  // S04-038: an accepted entry names a published subject and a public registry event.
+  const changes = (await dir(`/api/v1/registry/changes?limit=200`, tAcc + DAY)).data;
+  check("S04-038: the accepted entry's subject and evidence match a public registry change",
+    changes.some((c) => c.subject_id === B1 && c.evidence_locator === entry.evidence_locator && c.recorded_at === entry.known_at), { entry, changes: changes.filter((c) => c.subject_id === B1) });
+  check("S04-038: intake refuses ids that are not published subjects",
+    (await pcall("POST", "/api/v1/corrections", { body: { subject_id: "ast_" + "9".repeat(26), field: "ticker", evidence_links: ["https://x.example.invalid/x"] } })).status === 400 &&
+    (await pcall("POST", "/api/v1/corrections", { body: { subject_id: "BTC", field: "ticker" } })).status === 400);
+
+  // S04-039: no public route can act as a steward.
+  const nActions = pdb.db.prepare("SELECT COUNT(*) n FROM correction_actions").get().n;
+  const forged = await pcall("POST", "/api/v1/corrections", { body: { request_id: rA.body.data.request_id, state: "accepted", actor: "steward:evil", subject_id: A1, field: "ticker", evidence_links: ["https://x.example.invalid/039"] } });
+  const after039 = pdb.db.prepare("SELECT state, actor FROM correction_actions WHERE request_id = ? ORDER BY action_id DESC LIMIT 1").get(rA.body.data.request_id);
+  check("S04-039: a POST carrying steward fields is treated as a new intake, never a disposition",
+    after039.state === "rejected" && after039.actor === "steward:s1" && (forged.status !== 202 || forged.body.data.request_id !== rA.body.data.request_id));
+  check("S04-039: …it records at most the intake's own action, and no steward action", pdb.db.prepare("SELECT COUNT(*) n FROM correction_actions WHERE actor_kind = 'steward' AND actor = 'steward:evil'").get().n === 0 &&
+    pdb.db.prepare("SELECT COUNT(*) n FROM correction_actions").get().n <= nActions + 1);
+  for (const m of ["PUT", "PATCH", "DELETE"]) {
+    const r = await pcall(m, `/api/v1/corrections`, { body: { state: "accepted" } });
+    check(`S04-039: ${m} /api/v1/corrections → 405`, r.status === 405);
+  }
+  check("S04-039: the public log reads need no credential and set no cookie", !(await pcall("GET", "/api/v1/corrections")).headers.get("set-cookie"));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} corrections checks passed`);
 process.exit(failed.length ? 1 : 0);

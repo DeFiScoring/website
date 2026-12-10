@@ -219,6 +219,9 @@ const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 // The public projection of one decided request. Reporter contact, note and
 // claimed value never appear here; old and new values come from the
 // registry event that applied the correction.
+// Where a subject's public record lives, for as-published links.
+const RECORD_BASE = { asset: '/api/v1/assets/', nft_collection: '/api/v1/assets/', entity: '/api/v1/entities/' };
+
 function publicEntry(row, evs) {
   // A lifecycle operation may write several events (key, key#1, …): the old
   // value is the first event's before, the new value the last event's after.
@@ -236,6 +239,14 @@ function publicEntry(row, evs) {
     evidence_locator: ev?.evidence_locator ?? null,
     restatement_ref: row.restatement_ref ?? null,
     reporter_kind: row.reporter_kind,
+    // When the registry recorded the change: reading the subject with
+    // ?known_at= just before / at this time reproduces the record as it was
+    // published without / with the correction (S04-035). Null if rejected.
+    known_at: iso(lastEv?.recorded_at ?? null),
+    links: lastEv?.recorded_at != null && RECORD_BASE[row.subject_type]
+      ? { before: `${RECORD_BASE[row.subject_type]}${row.subject_id}?known_at=${lastEv.recorded_at - 1}`,
+        after: `${RECORD_BASE[row.subject_type]}${row.subject_id}?known_at=${lastEv.recorded_at}` }
+      : null,
   };
 }
 
@@ -247,7 +258,7 @@ const DECIDED_SQL = `SELECT q.request_id, q.subject_id, q.subject_type, q.field,
 
 async function eventsOf(db, key) {
   const { results } = await db.prepare(
-    `SELECT event_key, before_json, after_json, evidence_locator, observed_at FROM registry_events
+    `SELECT event_key, before_json, after_json, evidence_locator, observed_at, recorded_at FROM registry_events
       WHERE event_key = ? OR (substr(event_key, 1, ?) = ? AND substr(event_key, ?) GLOB '[0-9]*') ORDER BY id`,
   ).bind(key, key.length + 1, key + '#', key.length + 2).all();
   return results;
