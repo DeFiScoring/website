@@ -59,6 +59,7 @@ const SUITES = [
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
   ["pages-router", "route parity: production Worker vs Pages router + API binding, isolation, headers, webhook bytes"],
   ["pages-workflow", "Pages workflow: credential boundary, preview intent, build revision, artifact digest, deployment record"],
+  ["pages-pipeline", "Pages pipeline offline: event SHA = release marker = upload commit, artifact digest = upload subject, stop cases"],
   ["verify-pages", "Pages verifier: required revision, pages.dev host check, internal paths 404, bounded transient retries"],
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],

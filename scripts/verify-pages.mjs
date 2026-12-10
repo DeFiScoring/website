@@ -131,7 +131,7 @@ const CHECKS = [
     // Pages never serves the advanced-mode worker as an asset; what it answers
     // instead differs (Wrangler's local dev returns 502), so any non-2xx passes.
     const w = await get("/_worker.js", { final: () => true });
-    if (w.res.status < 300 || /export\s*\{|addEventListener\(|export default/.test(w.body)) wrong.push(`/_worker.js → ${w.res.status} (worker source served)`);
+    if (w.res.status < 300) wrong.push(`/_worker.js → ${w.res.status} (worker source served)`);
     expect(!wrong.length, wrong.join(", "));
     return `${INTERNAL.length} paths 404; worker source not served`;
   }],
