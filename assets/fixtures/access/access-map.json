@@ -164,6 +164,22 @@
    ]
   },
   {
+   "id": "page.reviewer-incident",
+   "kind": "page",
+   "route": "/research/review/incident/",
+   "issue": "#225",
+   "class": "signed_in",
+   "role": "reviewer, scoped by subject (provisional session.scope in #422 until #239 / PR #292 settles roles)",
+   "data": "personal",
+   "quota_key": null,
+   "quota_status": "none",
+   "limit_source": "no quota; access is by role and scope",
+   "refusals": [
+    "sign_in_required",
+    "subscription_lapsed"
+   ]
+  },
+  {
    "id": "page.methodology",
    "kind": "page",
    "route": "/methodology/",

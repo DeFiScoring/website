@@ -70,15 +70,15 @@
     function render(r) {
       if (r.status === 401) return A.html(r, { feature: "Saving views" }).replace("Sign in to use this", "Sign in to save views") + copyBlock();
       if (!r.ok || !Array.isArray(r.body.views)) return '<p class="rs-sub" data-vw-state="unavailable">Saved views are not available right now. The link below still opens exactly this screen.</p>' + copyBlock();
-      var views = r.body.views, q = r.body.quota || {};
+      var views = r.body.views, q = r.body.quota;
       var asOf = view.dataset.asOf || "";
       var h = views.length ? '<ul class="vw-list">' + views.map(function (v) {
         return '<li><button type="button" class="vw-open" data-vw-open="' + esc(v.id) + '"' + (v.id === viewId ? ' aria-current="true"' : "") + ">" + esc(v.name) + "</button> " +
           '<span class="rs-sub" style="display:inline">' + esc(pinLabel(v)) + (v.is_default ? " · default" : "") + "</span></li>";
       }).join("") + "</ul>" : '<p class="rs-sub" data-vw-empty>No saved views for the ' + esc(KIND[kind]) + " yet.</p>";
       h += '<div data-vw-notice></div>';
-      var atLimit = q.limit != null && q.used >= q.limit;
-      h += atLimit ? A.html({ body: { error: "limit_reached", quota_key: "saved_views.count", used: q.used, limit: q.limit } }, { feature: "Saved views" })
+      var refusal = A.quotaRefusal(q, "saved_views.count", "Saved views");
+      h += refusal ? refusal
         : '<form data-vw-save><fieldset><legend>Save current view</legend><label for="vw-name-' + kind + '">Name</label> <input id="vw-name-' + kind + '" name="name" maxlength="60" required>' +
           '<div class="vw-pin"><label><input type="radio" name="pin" value="live" checked> Live: always the latest snapshot</label>' +
           '<label><input type="radio" name="pin" value="pinned"' + (asOf ? "" : " disabled") + "> Pinned to the snapshot of " + esc(asOf || "(loading)") + "</label></div>" +

@@ -40,6 +40,7 @@ Rules:
 | `page.saved-views` | /research/views/ | #233 | signed_in | `saved_views.count` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.portfolio-analysis` | /research/portfolio/ | #224 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `tier_required`, `subscription_lapsed` |
 | `page.portfolio-import` | /research/portfolio/import/ | #224 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `page.reviewer-incident` | /research/review/incident/ | #225 | signed_in | none (reviewer role and scope, provisional) | `sign_in_required`, `subscription_lapsed`; out of scope reads as not found |
 | `page.methodology` | /methodology/ | #220 | public | — | — |
 | `feature.evidence-export` | /research/asset/#export | #222 | public | — | `rate_limited` |
 | `api.assets` | GET /api/v1/assets | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
