@@ -256,6 +256,42 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("non-GET is a 405", post.status === 405);
 }
 
+
+// Measured cost (#114) and permutation stability (#165/#166), on 25- and 100-row snapshots.
+{
+  const measured = {};
+  for (const n of [25, 100]) {
+    const mdb = new D1(MIG);
+    const ids = Array.from({ length: n }, () => mintId("asset"));
+    // Prices repeat every 5 so ranks contain exact ties broken by subject id.
+    const mk = (order) => order.map((x, i) => ({ subject_type: "asset", subject_id: ids[x], decision: "eligible",
+      price: { amount: String(1 + (x % 5)), currency: "USD", observed_at: iso(T1) }, supply: { base: "1000" + E18, decimals: 18, observed_at: iso(T1) }, inputs: null }));
+    const fwd = [...ids.keys()], rev = [...fwd].reverse(), shuf = [...fwd].sort((a, b) => ((a * 7919) % n) - ((b * 7919) % n));
+    const builds = await Promise.all([fwd, rev, shuf].map((o) => buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: mk(o) })));
+    measured[n] = { same_hash_across_input_orders: new Set(builds.map((b) => b.header.content_hash)).size === 1 };
+    await persistSnapshot(mdb, builds[0], { now: iso(T1 + H) });
+    let statements = 0;
+    const env = { HEALTH_DB: { prepare(sql) { statements++; return mdb.prepare(sql); }, batch: (x) => mdb.batch(x) } };
+    const t0 = performance.now();
+    const res = await handleV1Rankings(new Request(`https://x.test/api/v1/rankings/fungible?limit=${n}`), env, { now: () => NOW });
+    const text = await res.text();
+    measured[n].ms_node_sqlite = Math.round((performance.now() - t0) * 10) / 10;
+    measured[n].statements = statements; measured[n].bytes = Buffer.byteLength(text);
+    const rows = JSON.parse(text).data;
+    measured[n].ties_by_id = rows.every((r, i) => i === 0 || BigInt(rows[i - 1][MEASURE_KEY].value.replace(".", "")) > BigInt(r[MEASURE_KEY].value.replace(".", ""))
+      || (rows[i - 1][MEASURE_KEY].value === r[MEASURE_KEY].value && rows[i - 1].subject.subject_id < r.subject.subject_id));
+    // Historical pages: walk a pinned snapshot 7 rows at a time.
+    let next = `/api/v1/rankings/fungible?limit=7`, seen = [], pages = 0;
+    while (next) { const p = JSON.parse(await (await handleV1Rankings(new Request("https://x.test" + next), { HEALTH_DB: mdb }, { now: () => NOW + pages })).text()); seen.push(...p.data.map((r) => r.rank)); next = p.links.next; pages++; }
+    measured[n].cursor_walk_ok = seen.length === n && seen.every((r, i) => r === i + 1);
+  }
+  console.log("MEASURE rankings (#114)", JSON.stringify(measured));
+  check("rankings read cost is constant in snapshot size", measured[25].statements === measured[100].statements && measured[100].statements <= 10, measured);
+  check("snapshot hash is identical across input orderings (25 and 100)", measured[25].same_hash_across_input_orders && measured[100].same_hash_across_input_orders);
+  check("exact ties are ordered by subject id, descending value otherwise", measured[25].ties_by_id && measured[100].ties_by_id);
+  check("cursor walk over a snapshot visits every rank once, in order", measured[25].cursor_walk_ok && measured[100].cursor_walk_ok, measured);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);
