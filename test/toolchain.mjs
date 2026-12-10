@@ -128,6 +128,31 @@ const pre = deploy.indexOf("scripts/toolchain-check.mjs");
 const up = deploy.indexOf("npx --no-install wrangler deploy");
 check("deploy.yml: toolchain preflight runs before the upload", pre > 0 && up > pre, { pre, up });
 
+// ---- automation that the repo claims must exist (#84) ----
+// `_data/scores.yml` once named a six-hour workflow that was never in
+// .github/workflows/. Any tracked file that names a workflow path must
+// name a real one, so a claim of automation can't outlive (or predate) it.
+const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" });
+const missingRefs = [];
+if (tracked.status === 0) {
+  for (const f of tracked.stdout.split("\0").filter(Boolean)) {
+    if (!/\.(ya?ml|md|py|m?js|json|jsonc|html|txt|toml|sh)$/.test(f) || f.startsWith("test/fixtures/")) continue;
+    let text;
+    try { text = fs.readFileSync(path.join(root, f), "utf8"); } catch { continue; }
+    for (const m of text.matchAll(/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml/g)) {
+      if (!fs.existsSync(path.join(root, m[0]))) missingRefs.push(`${f}: ${m[0]}`);
+    }
+  }
+}
+check("repo: tracked files list (git ls-files)", tracked.status === 0, tracked.stderr);
+check("repo: every .github/workflows/*.yml a file names exists", missingRefs.length === 0, missingRefs);
+const scoresHead = fs.readFileSync(path.join(root, "_data/scores.yml"), "utf8").split("\n").filter((l) => l.startsWith("#")).join("\n");
+const refresher = fs.readFileSync(path.join(root, "scripts/refresh_scores.py"), "utf8");
+check("_data/scores.yml: header claims no schedule (no workflow refreshes it)",
+  !/every\s+\d+\s+hours|scheduled|refresh-scores\.yml/i.test(scoresHead), scoresHead);
+check("refresh_scores.py: the header it writes claims no schedule either",
+  !/Refreshed every|refresh-scores\.yml/.test(refresher));
+
 // ---- the script itself, end to end, with a Node the fixture repo refuses ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "toolchain-"));
 try {
