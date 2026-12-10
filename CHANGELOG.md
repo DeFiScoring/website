@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Reproducible integration evidence (#200)
+
+- New `scripts/integration-evidence.mjs`. It merges given local refs onto a
+  base in a throwaway worktree, runs named suites under the network guard,
+  and prints a JSON report with SHAs. `--union <file>` keeps both sides of
+  listed files only, such as stacked CHANGELOG sections. Recorded runs and
+  commands are in `docs/architecture/integration-evidence.md`. The new
+  `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
+
 ## Unreleased — Ingestion idempotency contract (#197)
 
 - New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.
