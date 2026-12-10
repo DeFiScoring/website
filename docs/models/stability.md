@@ -28,6 +28,22 @@ On the #251 baselines:
 - a decision-day gap record makes the subject abstain (`unavailable` / `provider_outage`);
 - depth exactly 2 days old is ranked, and 1 ms older abstains as `stale`.
 
+## Class drafts: relational checks
+
+`validation/lib/class-robustness.js` extends the families above to the feature functions of the class drafts. Those drafts are the stablecoin model (#189, PR #379), the RWA model (#190, PR #383) and the common dimensions (#177, PR #395). These drafts take venue prices, dossiers and order books rather than #119 input objects, so the checks are metamorphic: transform the input in a way that must not matter, or that may only move the output one way, and compare the two outputs.
+
+| Relation | Checker | Must hold |
+|---|---|---|
+| Order | `checkPermutationInvariance` | Shuffling an unordered list (venue points, evidence, bids, venues, holders, controls, observations) changes nothing. Shuffles are seeded. |
+| Redelivery | `checkRedeliveryInvariance` | Duplicating an identical record changes nothing. This matches the #245 archive rule that a redelivery collapses. |
+| Point in time | `checkFutureInvisible` | A record dated after the evaluation time is invisible. |
+| Unit | `checkScaleInvariance` | Rescaling prices and the reference together (another quote unit) leaves unit-free outputs (bps, deviation, volatility, drawdown) unchanged, within a stated relative tolerance. |
+| Monotone stress / clock | `checkMonotone` | A larger peg shock never lowers peg severity. A later clock with no new data never makes data fresher or confidence higher. |
+
+The cases live in `validation/fixtures/class-robustness/cases.mjs`. They use their own invented dossiers and fixture-only parameters. They do not reuse the drafts' fixtures, and the draft modules are not changed. `test/validation-class-robustness.mjs` first checks each relation on toy functions: one that must pass and one that must be caught. It then runs the case set for each module it finds, either in `worker/lib/` or in a directory named by `CLASS_ROBUSTNESS_MODULES`. The directory form is for pinned runs against unmerged drafts. Failures listed in `known-findings.json` print as `KNOWN`. Any other failure fails the suite. Once a known finding passes, the suite tells you to remove it from the list.
+
+Pinned run (module blobs from PR heads 59737dd, 526a921 and 30e372b): 28 relations; 19 hold; 9 are known findings (6 substantive, 1 metadata, 1 display, 1 possibly by design). See the findings file for each one. These are harness findings on invented fixtures, not ratings.
+
 ## Boundaries with other work
 
 - **HTTP-level provider faults** belong to #147 (session 07, `test/lib/provider-faults.mjs`). Its `FAULT_KINDS` map to the model-input modes here: `timeout` → timeout; `http429`, `http429-retry-after`, `http5xx` and `error-envelope` → error; `malformed` → malformed.
