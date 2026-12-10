@@ -54,6 +54,7 @@ const SUITES = [
   ["evidence", "credential-free request identity for evidence locators and replay keys; provisional licence classes"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
   ["evidence-store", "evidence store: content-addressed create-only objects, redaction before write, verify on read, tombstones"],
+  ["replay", "replay datasets: hash-verified manifests, deterministic scenarios, fail-closed replay fetch, recorder redaction, network guard"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

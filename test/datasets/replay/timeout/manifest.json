@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "timeout",
+  "version": 1,
+  "state": "frozen",
+  "description": "feed_a times out for ~30% of subjects (the replay fetch rejects with a TimeoutError); feed_b is clean.",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:749677a7a8e2d9c4a5f643829e5220d807ad25bb621f14b892d35fb7edbaff1d"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:260a0cc1accc88eea6b6807715c1b506945cf60f5d6c6c10146512551096e221"
+    }
+  ],
+  "dataset_hash": "sha256:a88a4c5e29abcd74fc302020f32d9edf6b305c8e28c9763b6a55d271cd121a65"
+}

@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "redacted",
+  "version": 1,
+  "state": "frozen",
+  "description": "feed_a requests carry an API key in the query; entries are keyed with it redacted, and a response echoes a wallet that was pseudonymized at capture. Proves keys never reach a dataset and matching ignores the key value.",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:e39479167cd5d64c921b6ee88e620bfbed6f3078657d03f0daf21d12a572a954"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:69f9914701fa808ea407589d225acdcdd0be9afe99c45bbf77e49336e7b3f95c"
+    }
+  ],
+  "dataset_hash": "sha256:4fdc763c640c1da9a0b5804654ace2ab7a3125ba1132e404e362f3fc7f69f309"
+}

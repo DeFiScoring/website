@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "empty",
+  "version": 1,
+  "state": "frozen",
+  "description": "Verified empty: both feeds answer 200 with an explicit empty result for every subject (found: false). A real answer, not a failure.",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:9e4859211bae529edad7e5930da48807f0cae027c3171dcf2407183d1ebdbfa7"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:8c067487d7756927d75f1a90ceb4dadf28f1f82a0759ca14a662013642b03d9f"
+    }
+  ],
+  "dataset_hash": "sha256:c49061beeea211894dfa9fb72597ad4d11fbe27bd6f5efc69f9d390abcfbfc28"
+}
