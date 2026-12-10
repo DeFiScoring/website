@@ -1,8 +1,12 @@
 # Node operations: design role map vs the #292 matrix (owner decision)
 
-Status: **open, owner decision.** Nothing is changed until it is made: the
-server keeps enforcing #292's `MATRIX` (`worker/lib/permissions.js`), and the
-read-only nodes view (#438) only renders what the server returns.
+Status: **decided 2026-12-10 by the repository owner: keep #292 (option 1).**
+The server keeps enforcing #292's `MATRIX` (`worker/lib/permissions.js`):
+the infrastructure operator runs nodes, the owner governs. The nodes console
+(#438) stays read-only for now and renders what the server returns; node
+actions are rehearsed at API level (#359) until action UI is reconsidered
+after router wiring. The #214 role map is a design input, not policy:
+`node-ops-payloads` keeps reporting the 12 cells as observations.
 
 ## Where they differ
 
