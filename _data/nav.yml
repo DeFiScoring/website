@@ -9,11 +9,15 @@
 #                   renders a provenance banner (assets/js/rwa-provenance.js)
 #                   saying so; the grouping makes the distinction legible
 #                   before a reader clicks, not only after.
-#   Reference       audit directory and market data.
+#   Reference       the audit directory.
 #   Account         settings, plan, privacy, and reporting a problem.
 #
 # `match` is the page.dashboard_section value used to highlight the active
 # item and auto-open the parent group. NO URL is changed by regrouping.
+#
+# Operator pages (front matter `audience: admin`) never appear here.
+# /dashboard/market-intel/ (usage telemetry) is linked only from the admin
+# console (#135); test/nav.mjs enforces both.
 
 groups:
   - id: scoring
@@ -64,7 +68,6 @@ groups:
     icon: book-open
     items:
       - { id: audits, label: Audit Directory,  path: /dashboard/audits/,      icon: book-open, match: audits }
-      - { id: market, label: Live Market Data, path: /dashboard/market-intel/, icon: radio,    match: intel }
 
   - id: account
     label: Account

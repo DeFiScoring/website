@@ -1,17 +1,39 @@
 ---
 layout: dashboard
 permalink: /dashboard/market-intel/
-title: Market Intelligence – DeFi Scoring
+title: Usage telemetry – DeFi Scoring
 dashboard_section: intel
-dashboard_title: Market Intelligence Hub
-dashboard_subtitle: Aggregated, anonymized usage data. Admin-only.
+dashboard_title: Usage telemetry
+dashboard_subtitle: Aggregated, anonymized usage events from users who opted in. Operator page.
+# Operator-only. Never listed in _data/nav.yml (test/nav.mjs fails if it is);
+# the only link to it is inside the admin console at /admin/ (#135). The URL
+# is unchanged so operator bookmarks keep working.
+audience: admin
+crumb_section: Admin
+crumb_page: Usage telemetry
 sitemap: false
 robots: noindex,nofollow
 ---
 
+{%- comment -%}
+  The explanation comes first, before any credential field, so a visitor who
+  reaches this URL learns what the page is and where operators work (#135).
+{%- endcomment %}
+<section class="defi-section" style="margin-bottom:18px" aria-labelledby="intel-operator-title">
+  <div class="defi-card">
+    <h2 class="defi-card__title" id="intel-operator-title" style="margin-top:0">This is an operator page</h2>
+    <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:14px;line-height:1.6">
+      It counts anonymized usage events (score views, profiler runs and
+      approval scans) from users who opted in. It is not market data. Loading
+      it needs an operator token; operators open it from the
+      <a href="/admin/">admin console</a>.
+    </p>
+  </div>
+</section>
+
 <section class="defi-section" style="margin-bottom:18px">
   <div class="defi-card">
-    <div class="defi-card__title">Admin only</div>
+    <div class="defi-card__title">Load telemetry</div>
     <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:14px;line-height:1.6">
       This page reads aggregated, opt-in telemetry from D1. The Worker
       requires an <code>ADMIN_TOKEN</code> bearer token; paste it below
