@@ -222,6 +222,70 @@ check("NFT coverage counts reconcile to the denominator; reference not named →
 check("NFT cohort is partial (some withheld) with ranks 1..n by exact value",
   N.status === COHORT_STATUS.partial && N.ranked.every((r, i) => r.rank === i + 1 && (i === 0 || N.ranked[i - 1].value.sortKey >= r.value.sortKey)));
 
+// ---- sale vs stale floor, bid-depth safety, FDV ---------------------------------------
+{
+  const SAFE = col(Cl("SAFE")), CQ = col(Cl("SAFE-CRYPTO"));
+  const old = AS_OF - 10 * DAY;
+  const eq = (a, b) => { const f = (x) => { const [i, d = ""] = String(x).split("."); return i.replace(/^0+(?=\d)/, "") + "." + d.replace(/0+$/, ""); }; return f(a) === f(b); };
+  const obs = (over = {}) => [
+    n(SAFE.id, "floor", over.floorAt ?? fresh, { amount: "50", currency: "USD" }),
+    n(SAFE.id, "eligible", fresh, { base: over.eligible ?? "1000" }),
+    n(SAFE.id, "sales", over.salesAt ?? fresh, { window: "30d", count: over.count ?? "25", volume: { amount: "1000", currency: "USD" } }),
+    n(SAFE.id, "bids", over.bidsAt ?? fresh, { levels: over.levels ?? [{ price: "50", quantity: "2" }], ...(over.bidUnit || {}) }),
+  ];
+  const row = (o, c = SAFE) => nftRow(c, o, { asOf: AS_OF, floorBudgetMs: FLOOR_BUDGET });
+
+  const staleSales = row(obs({ salesAt: old }));
+  check("fresh floor, stale sales → partial: value kept (50 × 1,000), sales marked stale, not used",
+    staleSales.status === ROW_STATUS.partial && staleSales.sales.status === "stale" && staleSales.missing.includes("sales") && staleSales.value.value === "50000.000000", staleSales.sales);
+  const staleFloor = row(obs({ floorAt: old }));
+  check("stale floor with a fresh sale → still stale-floor: a sale never refreshes or replaces the floor", staleFloor.status === ROW_STATUS.staleFloor && !staleFloor.value);
+  check("average executed price beside the floor, evidence only: 1,000 / 25 = 40 vs 50 → 0.800000; value unchanged",
+    nf(nft.blue).sales.averageToFloor === "0.800000" && nf(nft.blue).value.value === "500000.000000", nf(nft.blue).sales);
+  check("…for a crypto-quoted floor it is taken against the USD floor at the floor time: 0.5 / 600 → 0.000833",
+    nf(nft.crypto).sales.averageToFloor === "0.000833", nf(nft.crypto).sales);
+  const badCount = row(obs({ count: "2.5" }));
+  check("sales count that is not a whole number → rejected-input, listed as missing", badCount.sales.status === "rejected-input" && badCount.missing.includes("sales"));
+
+  const staleBids = row(obs({ bidsAt: old }));
+  check("stale bid book → partial, bids stale, no depth computed", staleBids.status === ROW_STATUS.partial && staleBids.bids.status === "stale" && !staleBids.bids.depth);
+  let threw = false, bad;
+  try { bad = row(obs({ levels: [{ price: "50", quantity: "1.5" }] })); } catch { threw = true; }
+  check("a bid level with a fractional quantity → rejected-input, never a throw", !threw && bad.bids.status === "rejected-input" && bad.missing.includes("bids"), bad?.bids);
+  const neg = row(obs({ levels: [{ price: "-50", quantity: "1" }] }));
+  check("a bid level with a negative price → rejected-input", neg.bids.status === "rejected-input");
+  const over = row(obs({ eligible: "3", levels: [{ price: "50", quantity: "5" }] }));
+  check("more bids at the floor (5) than eligible items (3) → shown and flagged, not capped; value still 50 × 3",
+    over.bids.absorbableFloorSales === "5" && over.bids.exceedsEligibleSupply === true && over.value.value === "150.000000", over.bids);
+  check("…and a book smaller than supply is not flagged", nf(nft.blue).bids.exceedsEligibleSupply === false);
+  check("bids stated in USD for a USD floor are accepted", row(obs({ bidUnit: { currency: "USD" } })).bids.status === "observed");
+  check("bids stated in another currency than the floor → unit-mismatch, not compared",
+    row(obs({ bidUnit: { currency: "EUR" } })).bids.status === "unit-mismatch");
+
+  // Crypto-quoted floor: bids in the same quote asset are converted at the floor's quote price.
+  const cq = [
+    n(CQ.id, "floor", fresh, { amount: "0.5", quoteAssetId: QUOTE }), n(CQ.id, "eligible", fresh, { base: "100" }),
+    n(CQ.id, "sales", fresh, { window: "30d", count: "1", volume: { amount: "0.4", quoteAssetId: QUOTE } }),
+    n(CQ.id, "bids", fresh, { levels: [{ price: "0.5", quantity: "2" }, { price: "0.45", quantity: "3" }, { price: "0.3", quantity: "9" }] }),
+    n(QUOTE, "price", fresh - 60_000, { amount: "1200" }),
+  ];
+  const c = row(cq, CQ);
+  const d = Object.fromEntries(c.bids.depth.map((x) => [x.level, x]));
+  check("crypto-quoted bids are converted at the floor's quote price: at floor (600) 2 × 600 = 1,200; at 0.9 (540) + 3 × 540 = 2,820",
+    d["1"].quantity === "2" && eq(d["1"].value, "1200") && d["0.9"].quantity === "5" && eq(d["0.9"].value, "2820") && d["0.8"].quantity === "5" && c.bids.absorbableFloorSales === "2", c.bids.depth);
+  check("…and the quote-unit sales volume is converted the same way: 0.4 × 1,200 / 600 → 0.800000", c.sales.averageToFloor === "0.800000", c.sales);
+  const mixed = row(cq.map((o) => (o.kind === "bids" ? { ...o, currency: "USD" } : o)), CQ);
+  check("USD bids against a crypto-quoted floor → unit-mismatch (never compared across units)", mixed.bids.status === "unit-mismatch");
+
+  // Market cap vs FDV: no cohort here measures either; an FDV row is refused everywhere.
+  const fdvRow = { id: A("FDV"), measure: "fully_diluted_valuation", status: ROW_STATUS.computed, value: nf(nft.blue).value };
+  check("an FDV (or circulating market cap) row cannot be ranked in any RWA or NFT cohort",
+    ["rwa-distributed", "rwa-represented", "rwa-nav", "nft-indicative"].every((k) => throwsType(() => rankCohort(k, [fdvRow]))
+      && throwsType(() => rankCohort(k, [{ ...fdvRow, measure: "circulating_market_cap" }]))));
+  check("no cohort here is measured as FDV or circulating market cap (those stay with the fungible snapshot, #165)",
+    !Object.values(MEASURE).some((m) => m === "fully_diluted_valuation" || m === "circulating_market_cap"));
+}
+
 // ---- determinism, purity -----------------------------------------------------------------
 {
   let seed = 172;

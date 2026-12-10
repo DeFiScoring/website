@@ -344,15 +344,46 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   const value = { ...v, measure };
 
   const parts = [];
+  // Sales and bids are evidence beside the indicative value; they never
+  // change it. Each is used only when fresh against the same budget as the
+  // floor, in the floor's unit (bids without a stated unit are quoted like the
+  // floor), and well-formed. Otherwise it is listed as missing, with a reason.
+  const stale = (o) => floorBudgetMs != null && asOf != null && asOf - o.observed_at > floorBudgetMs;
+  const unitOf = (o) => (o.currency ? { currency: o.currency } : o.quoteAssetId ? { quoteAssetId: o.quoteAssetId } : null);
+  const floorUnit = fl.quoteAssetId ? { quoteAssetId: fl.quoteAssetId } : { currency: fl.currency };
+  const sameUnit = (u) => !u || (u.currency && u.currency === floorUnit.currency) || (u.quoteAssetId && u.quoteAssetId === floorUnit.quoteAssetId);
+  const toUsd = (amount) => (usd.quotePrice ? mulDec(amount, usd.quotePrice.amount) : amount);
+  const DEC = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/, INT = /^(0|[1-9][0-9]*)$/;
+
   const sl = latest(observations, collection.id, 'sales', asOf);
-  const sales = !sl || sl.status === 'unavailable'
-    ? (parts.push('sales'), { status: 'unavailable' })
-    : { status: sl.count === '0' ? 'observed-zero' : 'observed', window: sl.window, count: sl.count, volume: sl.volume ?? null, observedAt: sl.observed_at, source: sl.source ?? null, washTradingFlag: null /* reserved for #113 */ };
+  let sales;
+  if (!sl || sl.status === 'unavailable') { parts.push('sales'); sales = { status: 'unavailable' }; }
+  else if (stale(sl)) { parts.push('sales'); sales = { status: 'stale', reason: 'sales observation older than budget', observedAt: sl.observed_at }; }
+  else if (!INT.test(String(sl.count))) { parts.push('sales'); sales = { status: 'rejected-input', reason: 'sales count not a whole number', observedAt: sl.observed_at }; }
+  else {
+    sales = { status: sl.count === '0' ? 'observed-zero' : 'observed', window: sl.window, count: sl.count, volume: sl.volume ?? null, observedAt: sl.observed_at, source: sl.source ?? null, washTradingFlag: null /* reserved for #113 */ };
+    // Average executed price against the floor: evidence only, no threshold
+    // (a threshold would be an invented number; #113 owns manipulation).
+    const vol = sl.volume;
+    if (sl.count !== '0' && vol && DEC.test(String(vol.amount))) {
+      const volUsd = vol.currency === 'USD' ? vol.amount : sameUnit(unitOf(vol)) && unitOf(vol) ? toUsd(vol.amount) : null;
+      const f = parseDecimal(usd.amount), v = volUsd && parseDecimal(volUsd);
+      sales.averageToFloor = v && f.int > 0n
+        ? formatFixed(roundHalfEven((v.int * 10n ** BigInt(f.scale + 30)) / (BigInt(sl.count) * f.int * 10n ** BigInt(v.scale)), 30, 6), 6)
+        : null;
+      if (!v) sales.averageToFloorReason = 'sales volume in a unit that cannot be converted at the floor time';
+    }
+  }
+
   const bd = latest(observations, collection.id, 'bids', asOf);
   let bids;
   if (!bd || bd.status === 'unavailable') { parts.push('bids'); bids = { status: 'unavailable' }; }
-  else {
-    const levels = bd.levels || [];
+  else if (stale(bd)) { parts.push('bids'); bids = { status: 'stale', reason: 'bid book older than budget', observedAt: bd.observed_at }; }
+  else if (!sameUnit(unitOf(bd))) { parts.push('bids'); bids = { status: 'unit-mismatch', reason: 'bids quoted in a different unit from the floor', observedAt: bd.observed_at }; }
+  else if (!(bd.levels || []).every((b) => b && DEC.test(String(b.price)) && INT.test(String(b.quantity)))) {
+    parts.push('bids'); bids = { status: 'rejected-input', reason: 'bid level without a decimal price and a whole quantity', observedAt: bd.observed_at };
+  } else {
+    const levels = (bd.levels || []).map((b) => ({ price: toUsd(String(b.price)), quantity: String(b.quantity) }));
     const floorUsdAmt = usd.amount;
     const depth = bidLevels.map((lv) => {
       const threshold = mulDec(floorUsdAmt, lv);
@@ -361,7 +392,12 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
       return { level: lv, minPrice: threshold, quantity: qty.toString(), value: value0 };
     });
     const atFloor = levels.reduce((q, b) => (cmpDec(b.price, floorUsdAmt) >= 0 ? q + BigInt(b.quantity) : q), 0n);
-    bids = { status: levels.length ? 'observed' : 'observed-zero', currency: 'USD', depth, absorbableFloorSales: atFloor.toString(), observedAt: bd.observed_at, source: bd.source ?? null };
+    bids = {
+      status: levels.length ? 'observed' : 'observed-zero', currency: 'USD', depth, absorbableFloorSales: atFloor.toString(),
+      // More bids at the floor than items exist: the book cannot all fill. Shown, not capped.
+      exceedsEligibleSupply: atFloor > BigInt(el.base),
+      observedAt: bd.observed_at, source: bd.source ?? null,
+    };
   }
   return {
     ...base, value, floor: { ...floor, usd: usd.amount, quotePrice: usd.quotePrice ?? null },
