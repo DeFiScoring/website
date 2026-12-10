@@ -1,0 +1,88 @@
+{
+  "_fixture": "Role/action map transcribed from the #214 frame index (Readiness frame, 2026-12-09). 'Super Admin' is the owner role. Each design action is mapped to the #292 permission a console route would check; the mapping is a proposal.",
+  "source": "#214 frame index, Readiness frame role/action map",
+  "roles": {
+    "Super Admin": "owner",
+    "Infrastructure operator": "infra_operator",
+    "Auditor": "auditor"
+  },
+  "actions": [
+    {
+      "action": "Register a node · issue or revoke a pairing code · verify · start shadow",
+      "permission": "registry.endpoint.update",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "step_up",
+        "auditor": "no"
+      }
+    },
+    {
+      "action": "Approve canary · change allocation",
+      "permission": "traffic.allocate",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "no",
+        "auditor": "no"
+      }
+    },
+    {
+      "action": "Roll back",
+      "permission": "endpoint.quarantine",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "no",
+        "auditor": "no"
+      }
+    },
+    {
+      "action": "Quarantine",
+      "permission": "endpoint.quarantine",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "no",
+        "auditor": "no"
+      }
+    },
+    {
+      "action": "Rotate credential reference · revoke one connector instance",
+      "permission": "credentials.rotate",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "no",
+        "auditor": "no"
+      }
+    },
+    {
+      "action": "Retire",
+      "permission": "registry.endpoint.update",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "no",
+        "auditor": "no"
+      }
+    },
+    {
+      "action": "Read evidence, revisions, receipts",
+      "permission": "registry.read",
+      "design": {
+        "owner": "yes",
+        "infra_operator": "yes",
+        "auditor": "yes"
+      }
+    },
+    {
+      "action": "Export redacted audit",
+      "permission": "audit.read",
+      "design": {
+        "owner": "yes",
+        "infra_operator": "read_only",
+        "auditor": "yes"
+      }
+    }
+  ],
+  "decisions": {
+    "fleet_read_only_for_every_role": "Owner decision 2026-12-09: Fleet has no action buttons; Quarantine stays a step-up action on Node detail.",
+    "customer_sees_not_found": "A customer account never reaches these pages; it sees Not found."
+  },
+  "_note_split": "Rows grouped in the frame (e.g. 'Quarantine · rotate credential reference · revoke one connector instance · retire') are split by permission; the design values are copied unchanged."
+}

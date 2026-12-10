@@ -148,8 +148,6 @@ export function fleetPayload(w, { role = "infra_operator", width = "desktop", at
   const rows = adminHealthView(w.recorder, w.registry.endpoints.filter((e) => e.chain_id === "jx-evm"), () => ({ max_head_lag_blocks: 2 }), at ?? w.nowMs()).map((h) => {
     const d = dimensions(w, h.endpoint_id, eff);
     const prov = w.registry.providers.find((p) => p.id === h.provider_id);
-    // Without #292 on the base the role filter cannot run: actions are listed unfiltered and the test reports role checks as not applicable.
-    const actions = width === "390" ? [] : Object.entries(nodeActions()).filter(([, perm]) => allowed(role, perm) !== false).map(([a]) => a);
     return {
       endpoint_id: h.endpoint_id, provider_id: h.provider_id, owner_class: prov.owner_class, is_simulator: prov.kind === "simulator",
       dimensions: { transport: d.transport, chain_verification: d.chain_verification, routing_eligibility: d.routing_eligibility, scoring_source: d.scoring_source },
@@ -158,10 +156,34 @@ export function fleetPayload(w, { role = "infra_operator", width = "desktop", at
       last_verified_block: h.metrics && h.metrics.last_verified ? h.metrics.last_verified.number : null,
       last_verified_text: h.metrics && h.metrics.last_verified ? null : glossary.unknown,
       fallback_state: h.metrics ? h.metrics.fallback.state : null,
-      actions,
+      actions: [],   // owner decision 2026-12-09: Fleet is read-only for every role
     };
   });
-  return { screen: "fleet", role, width, design: glossary.design_refs.fleet, effective_status: eff.status, rows };
+  return { screen: "fleet", role, width, read_only: true, design: glossary.design_refs.fleet, effective_status: eff.status, rows };
+}
+
+/** Node detail: the same row plus the actions this role may take here (none at 390px). */
+export function nodeDetailPayload(w, endpointId, { role = "infra_operator", width = "desktop" } = {}) {
+  const f = fleetPayload(w, { role, width });
+  if (f.denied) return { ...f, screen: "node_detail", endpoint_id: endpointId };
+  const row = f.rows.find((r) => r.endpoint_id === endpointId);
+  // Without #292 on the base the role filter cannot run: the list is unfiltered and the test reports role checks as not applicable.
+  const actions = width === "390" ? [] : Object.entries(nodeActions()).filter(([, perm]) => allowed(role, perm) !== false).map(([a, perm]) => ({ action: a, permission: perm }));
+  return { screen: "node_detail", role, width, design: glossary.design_refs.node, ...row, actions,
+    note: actions.length === 0 && width !== "390" ? glossary.auditor_note : null };
+}
+
+/** Design role map (#214 Readiness frame) vs #292's decisions, row by row. */
+export function roleMapComparison() {
+  const map = JSON.parse(fs.readFileSync(new URL("../fixtures/node-ops/design-role-map.json", import.meta.url), "utf8"));
+  if (!optional.permissions) return { ran: false, rows: [] };
+  const rows = [];
+  for (const a of map.actions) for (const [role, d] of Object.entries(a.design)) {
+    const code = allowed(role, a.permission);
+    const designAllows = d !== "no";
+    rows.push({ action: a.action, permission: a.permission, role, design: d, code: code ? "allow" : "deny", agrees: designAllows === !!code || (d === "read_only" && !!code) });
+  }
+  return { ran: true, rows, disagreements: rows.filter((r) => !r.agrees) };
 }
 
 /** Routing screen: the provider-chain choice that would serve now, and why the others don't. */

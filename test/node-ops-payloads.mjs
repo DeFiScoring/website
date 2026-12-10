@@ -3,6 +3,7 @@
 //
 //   node test/node-ops-payloads.mjs                         run the acceptance checks
 //   node test/node-ops-payloads.mjs --print fleet [--role infra_operator] [--width 390] [--variant steady]
+//   node test/node-ops-payloads.mjs --print node [--endpoint OWN] [--role auditor] [--width 390]
 //   node test/node-ops-payloads.mjs --print routing|maintenance|score [--variant no_spare|outage|stale]
 //   NODE_OPS_PAYLOADS_OUT=<dir>                              write every payload as JSON
 //
@@ -14,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  buildWorld, fleetPayload, routingPayload, maintenancePayload, scoreImpactPayload, readable, allowed, nodeActions, optional, HEALTH_STATES,
+  buildWorld, fleetPayload, nodeDetailPayload, roleMapComparison, principalFor, routingPayload, maintenancePayload, scoreImpactPayload, readable, allowed, nodeActions, optional, HEALTH_STATES,
 } from "./sim/ops-payloads.mjs";
 
 const realFetch = globalThis.fetch;
@@ -26,6 +27,7 @@ if (process.argv.includes("--print")) {
   const screen = arg("--print"), role = arg("--role", "infra_operator"), width = arg("--width", "desktop"), variant = arg("--variant", "steady");
   const w = await buildWorld(variant);
   const out = screen === "fleet" ? fleetPayload(w, { role, width })
+    : screen === "node" ? nodeDetailPayload(w, arg("--endpoint", "OWN"), { role, width })
     : screen === "routing" ? await routingPayload(w, { role })
     : screen === "maintenance" ? maintenancePayload(w, arg("--endpoint", "INC"), { role })
     : screen === "score" ? await scoreImpactPayload(w) : { error: "unknown screen" };
@@ -99,21 +101,29 @@ const rOut = await routingPayload(worlds.outage);
 check("routing in an outage: no choice, withheld with words", rOut.actual_choice.withheld && rOut.actual_choice.text === "Unreachable", rOut.actual_choice);
 
 // ---- roles (#292) ---------------------------------------------------------------------------
+check("Fleet is read-only for every role (owner decision 2026-12-09): no action on any row", ["infra_operator", "owner", "auditor"].every((role) => fleetPayload(worlds.steady, { role }).rows.every((r) => r.actions.length === 0)) && fleet.read_only);
 if (optional.permissions) {
   const roles = ["infra_operator", "owner", "auditor", "analyst", "support", "model_publisher"];
-  const matrix = Object.fromEntries(roles.map((role) => [role, fleetPayload(worlds.steady, { role })]));
-  for (const [role, p] of Object.entries(matrix)) payloads[`fleet.steady.${role}.desktop`] = p;
-  check("infra_operator: sees the fleet and gets node actions", !matrix.infra_operator.denied && matrix.infra_operator.rows[0].actions.length >= 5, matrix.infra_operator.rows[0].actions);
-  check("auditor: sees the fleet, with no action at all", !matrix.auditor.denied && matrix.auditor.rows.every((r) => r.actions.length === 0), matrix.auditor.rows[0]);
-  check("owner: not a day-to-day role — no node actions (recorded #239 decision)", matrix.owner.denied || matrix.owner.rows.every((r) => r.actions.length === 0), matrix.owner);
-  check("support: no endpoint data at all", matrix.support.denied && matrix.support.rows.length === 0, matrix.support);
-  check("model_publisher: may read the registry but takes no node action", !matrix.model_publisher.denied && matrix.model_publisher.rows.every((r) => r.actions.length === 0), matrix.model_publisher.rows[0]);
-  const perms = Object.values(nodeActions());
-  check("every node action's permission exists in #292's catalogue", perms.every((p) => optional.permissions.PERMISSIONS[p]), perms.filter((p) => !optional.permissions.PERMISSIONS[p]));
+  const detail = Object.fromEntries(roles.map((role) => [role, nodeDetailPayload(worlds.steady, "OWN", { role })]));
+  for (const [role, p] of Object.entries(detail)) payloads[`node.steady.OWN.${role}.desktop`] = p;
+  const acts = (role) => (detail[role].actions || []).map((a) => a.action);
+  check("infra_operator: node detail offers node actions, each with its #292 permission", !detail.infra_operator.denied && acts("infra_operator").length >= 5 && detail.infra_operator.actions.every((a) => optional.permissions.PERMISSIONS[a.permission]), detail.infra_operator.actions);
+  check("auditor: node detail is readable, no action, and says it can inspect but not change", !detail.auditor.denied && acts("auditor").length === 0 && /inspect but not change/.test(detail.auditor.note), detail.auditor);
+  check("support: no endpoint data at all", detail.support.denied && !("dimensions" in detail.support), detail.support);
+  check("model_publisher: reads, takes no node action", !detail.model_publisher.denied && acts("model_publisher").length === 0, detail.model_publisher.actions);
+  const customer = optional.permissions.authorizeRoles({ id: "customer", assignments: [] }, "registry.read", {}, { now: 1 }).allow;
+  check("a customer account (no role) is denied the registry read — the console shows Not found", customer === false);
   const m2 = maintenancePayload(worlds.steady, "INC", { role: "auditor" });
   check("auditor: maintenance preview is readable but drain is not permitted", m2.drain === "not_permitted", m2);
+  // Design role map vs #292: recorded, not asserted either way (an owner decision).
+  const cmp = roleMapComparison();
+  payloads["design-role-map-vs-292"] = cmp;
+  const designRows = JSON.parse(fs.readFileSync(new URL("./fixtures/node-ops/design-role-map.json", import.meta.url), "utf8")).actions.length * 3;
+  check("design role map compared with #292 for every (action, role) pair", cmp.ran && cmp.rows.length === designRows, cmp.rows.length);
+  for (const d of cmp.disagreements) console.log(`OBS   design says ${d.role} ${d.design} for "${d.action}" (${d.permission}); #292 says ${d.code}`);
 } else {
   na("role differences (#292)", "worker/lib/permissions.js absent on this base");
+  na("design role map vs #292", "worker/lib/permissions.js absent on this base");
 }
 if (optional.enrollment) check("node actions come from #359's TRANSITIONS", Object.keys(nodeActions()).includes("approve_canary") && Object.keys(nodeActions()).includes("guard_quarantine") === false);
 else na("node actions from #359 TRANSITIONS", "worker/lib/chain/enrollment.js absent; the fallback list with the same #292 names is used");
@@ -121,7 +131,9 @@ else na("node actions from #359 TRANSITIONS", "worker/lib/chain/enrollment.js ab
 // ---- 390px ---------------------------------------------------------------------------------------
 const mobile = fleetPayload(worlds.steady, { width: "390" });
 payloads["fleet.steady.infra_operator.390"] = mobile;
-check("390px: read-only — no action on any row, even for the infrastructure operator", mobile.rows.every((r) => r.actions.length === 0));
+const mobileDetail = nodeDetailPayload(worlds.steady, "OWN", { width: "390" });
+payloads["node.steady.OWN.infra_operator.390"] = mobileDetail;
+check("390px: node detail is read-only triage — no action, even for the infrastructure operator", mobileDetail.actions.length === 0 && mobile.rows.every((r) => r.actions.length === 0), mobileDetail.actions);
 check("390px: every row still has the four dimensions, health words and fallback state", mobile.rows.every((r) => Object.keys(r.dimensions).length === 4 && Array.isArray(r.health_text) && "fallback_state" in r));
 check("a source never verified shows 'Unknown' for its last verified block, not 0", byId.W.last_verified_block === null && /^Unknown/.test(byId.W.last_verified_text) && fleet.rows.filter((r) => r.last_verified_block != null).every((r) => r.last_verified_block > 0), byId.W);
 
