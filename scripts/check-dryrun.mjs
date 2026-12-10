@@ -4,6 +4,10 @@
 //   node scripts/check-dryrun.mjs --run --outdir <dir> [--summary]
 //       runs `wrangler deploy --dry-run` with the lockfile CLI (which also runs
 //       the static site build from wrangler.jsonc build.command), then checks it
+//   node scripts/check-dryrun.mjs --run --outdir <dir> --config <file> --json <file>
+//       the same gate against another config (the deploy job's build-free
+//       wrangler.release.jsonc, scripts/release-assets.mjs) and the verdict as
+//       JSON, so the bundle digest can be compared across jobs
 //   node scripts/check-dryrun.mjs --log <file> --exit <code> [--outdir <dir>] [--config <file>]
 //       checks a recorded run (used by test/dryrun.mjs fixtures)
 //
@@ -218,6 +222,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const r = analyzeDryRun({ ...run, ...ctx, outdir: outdir && path.resolve(outdir) });
   const md = summaryMarkdown(r);
   console.log("\n" + md);
+  if (arg("--json")) fs.writeFileSync(arg("--json"), JSON.stringify(r, null, 2) + "\n");
   if (process.argv.includes("--summary") && process.env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
   }
