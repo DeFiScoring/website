@@ -1,0 +1,10 @@
+{
+  "$comment": "Unit prices for the #203 cost model. Deliberately unfilled: a price is used only once someone has read it from the official pricing page and recorded the date. Until then the driver reports cost as 'unpriced' with the missing units. Confirm every value against the current Cloudflare pricing pages; do not copy from memory or third-party sites.",
+  "units": {
+    "worker_requests": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/workers/platform/pricing/", "read_on": null },
+    "subrequests": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/workers/platform/pricing/", "read_on": null, "note": "may be included in request pricing; record 0 with the date if so" },
+    "d1_rows_written": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": null },
+    "d1_rows_read": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": null },
+    "kv_reads": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": null }
+  }
+}
