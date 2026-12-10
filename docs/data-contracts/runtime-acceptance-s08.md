@@ -24,6 +24,20 @@ During the outage the follower serves the standby only up to the standby's stall
 
 To regenerate the fixture after a reviewed behaviour change, run `node test/runtime-acceptance-s08.mjs --write-fixture`. The suite fails whenever the fixture and the run disagree.
 
+## Time to recovery and observation gap (S08-094)
+
+These figures are measured from the fixture, in checkpointer rounds. The simulator has no round cadence, so wall-clock time depends on the deployed schedule and is not claimed here.
+
+| Measure | Value | From the fixture |
+|---|---|---|
+| Detection | Same round | The owner disconnects before round 4; failover to STB happens in round 4 (`reason: unavailable`), at checkpoint 24. |
+| Published progress during the outage | 24 → 27 | Serving STB, the follower publishes up to STB's stall (27) and no further. |
+| Observation gap at the end of the outage | 6 finalized blocks (28–33) | Finality is at 33 while the published checkpoint is 27 (`finalized_during_outage − during.checkpoint`). Those blocks are withheld, not guessed. |
+| Time to recovery after the owner returns | 3 rounds | The owner reconnects before round 7. Failback happens in round 9 (`reason: recovered`) after the configured healthy-round streak, at checkpoint 33. |
+| State after recovery | Serving OWN at 33 | Gap closed, no halt, one lineage per range. |
+
+The withheld blocks are recovered in full. No observation is dropped or applied twice; the same suite's S08-035 exactly-once checks show this.
+
 ## Defects this suite found
 
 The suite found two defects in the #381 checkpointer. Both are fixed on the finality branch, and each has its own regression check in `test/finality-checkpoint.mjs`:
