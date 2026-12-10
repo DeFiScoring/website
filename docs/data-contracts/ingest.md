@@ -31,6 +31,7 @@ Module: `worker/handlers/ingest.js`. Adapters: `worker/lib/ingest-adapters.js`. 
 `never_ingested`, `fresh`, `partial`, `unavailable`, `disabled` (`ingestStatus()`).
 - An `unavailable` partition keeps its cursor, so the same page is retried next tick.
 - It also keeps `last_complete_as_of`. Rows already stored stay readable with their original `observed_at`.
+- A cycle that ends `partial` (any page in it was partial) is stored but **not promoted**. `last_complete_as_of` stays at the last complete cycle, or `null` if there was none, so freshness and job-lag never treat an incomplete set as current. `last_partial_as_of` records the partial cycle's as-of, and `error` gives the reason. The next complete cycle promotes and clears it.
 
 Run outcomes:
 - `ok`;
