@@ -210,6 +210,57 @@ Index: `idx_registry_events_subject`.
 
 An empty registry (fresh database) is a valid state: reads return `ok` with empty lists.
 
+## Lifecycle operations (#152)
+
+`worker/lib/registry-lifecycle.js` builds on these tables. Every operation:
+
+- needs a reason, an evidence locator and an `eventKey`;
+- writes all of its row changes and their events in one batch, which is one D1 transaction;
+- turns a replayed `eventKey` into a `no-op`;
+- never deletes a row or edits an identity column.
+
+| Operation | Effect |
+|---|---|
+| `rename` | closes the open `registry_names` row of that kind and opens a new one. IDs are unchanged. |
+| `correct` | closes the wrong name row with a zero-length interval and inserts the corrected value over the same valid time. Reads with `knownAt` before the correction still return the old value. |
+| `add-deployment` | multichain issuance. A deployment is `provisional` unless its source reference is finalized. |
+| `migrate-contract` | adds a new deployment, deprecates and ends the old one, and adds a `migrated_to` edge |
+| `redenominate` | adds a successor asset, closes the old one as `redenominated`, and adds a `redenominated_to` edge with an exact ratio. Observations are never rescaled in place. |
+| `delist` | sets the status to `delisted` (the asset stays open and resolvable) and closes its current provider mappings |
+| `merge` / `split` | closes the old asset with `successor_id` and `merged_into` / `split_into` edges |
+| `withdraw-deployment` | for a reorganization: the deployment is `withdrawn` and ended |
+| `repoint-relationship` | `issued_by` / `custodied_by` only. It closes the current edge to `oldToId` at `effectiveAt` and opens one to `newToId`, as one event whose before/after are the old and new targets. That event is what a #158 issuer correction applies. It is refused unless the old edge is current and the new entity is registered. |
+
+Resolution results:
+
+- `resolved`, or `resolved-historical` when the subject was valid at `asOf` but is not now;
+- `tombstoned`, with a body giving the reason, `effective_at`, successor(s) and evidence. A tombstoned ID never answers 404 and is never reused (`mintRegistryId`);
+- `ambiguous`, for a ticker held by several subjects: every candidate is listed and none is chosen;
+- `provisional`, `not-found` or `unavailable`.
+
+Asset status at a time is rebuilt from the `effective_at` of its events. The replayable fixtures are in `test/fixtures/registry-lifecycle/`.
+
+## Crosswalk write side and attribution (#154 → #161)
+
+`worker/lib/reconcile.js` proposes contract-exact mappings and never writes anything. `worker/lib/crosswalk-apply.js` is the write side. Tests: `node test/crosswalk-apply.mjs`.
+
+**Acceptance.**
+- `applyAcceptedProposals(db, result, listings, { accepted, steward, recordedAt, sourceRefFor })` writes a mapping only for a proposal key a steward accepted. The actor must be `steward:<id>`; a job cannot accept.
+- The row keeps the listing's provenance:
+  - `source_ref`: the provider's source-register id;
+  - `observed_at` and `valid_from`: when the provider listed it;
+  - `recorded_by`: the steward;
+  - `evidence_locator`: `provider-listing:<provider>@<iso>#<provider_id>`;
+  - `evidence_hash`: sha256 of the canonical listing as received.
+- The event key is `xw:<provider>|<kind>|<id>-><subject>`, so a replay writes nothing.
+- A proposal is refused (`rejected-blocked`) when its subject is blocked by a conflict.
+- A proposal is refused (`rejected-stale`) when another current mapping now holds the provider id.
+
+**Attribution.**
+- `attributeObservation(db, obs)` attributes a provider observation to a subject only through a mapping that is non-disputed and valid at the observation's `observed_at`, as the registry knew it at the observation's `ingested_at`.
+- A later re-mapping or dispute therefore never re-attributes history.
+- The verdict is `attributed`, `unmapped`, `disputed`, `mismatch` or `ambiguous`. Only `attributed` is usable as a cap input under the #161 source policy, and the mapping's provenance comes back with the verdict.
+
 ## Compatibility and rollback
 
 - **Old Worker, new schema:** nothing reads these tables, and the existing suites run with the migration applied.
