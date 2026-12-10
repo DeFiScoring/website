@@ -1,0 +1,50 @@
+{
+ "note": "Synthetic demo peer groups; not #113 definitions.",
+ "freshness_budget_hours": 24,
+ "groups": [
+  {
+   "id": "pg_demo_l1_native",
+   "name": "Layer-1 native coins",
+   "model_family": "asset",
+   "definition_url": "/methodology/#peer-groups",
+   "definition": "Native coin of its own chain, not bridged or wrapped",
+   "members": [
+    "ast_xbc6mpn38wyyrvmpfhx3q9hfzr",
+    "ast_r1mf4gvxceey4pc2ntybgas549",
+    "ast_4gnqa1vt7zbckmeabzzmv76yyz",
+    "ast_hvrj48mf6z8vc4m3zdd002gggb",
+    "ast_z0m0rjcae9tfq1yy11x65esn73",
+    "ast_wxyfqehm918pqm1x7wjdke8anm",
+    "ast_kha34krs7f6g66468tk7afps5c",
+    "ast_hcs9pwbxp1rmfkqjn7xjasbaj3",
+    "ast_4tw37xsn6rw0bmrh9cnd0zq46f",
+    "ast_k54fw5qcn37sz6ce6684wngfbg",
+    "ast_8vcsbd8mk00ej4yczrez2z7gr6"
+   ]
+  },
+  {
+   "id": "pg_demo_usd_stable",
+   "name": "USD stablecoins",
+   "model_family": "asset",
+   "definition_url": "/methodology/#peer-groups",
+   "definition": "Fiat-referenced stablecoin redeemable for US dollars",
+   "members": [
+    "ast_q3hk77edr9byteq5z812g45k3r",
+    "ast_k4n6mwydtcazt8vt9t9mtmdcyt",
+    "ast_d1eec5h85awppx8ahsm9zha2bm"
+   ]
+  },
+  {
+   "id": "pg_demo_rwa_credit",
+   "name": "Tokenized credit and bills",
+   "model_family": "asset",
+   "definition_url": "/methodology/#peer-groups",
+   "definition": "Token representing a claim on short-dated debt or credit",
+   "members": [
+    "ast_ervv4jzx144rxjr0q3jy8cns3s",
+    "ast_69zq730gekkjv2ynmn4a2j9812",
+    "ast_a1yh55k12dnxyswj5d35xx6wkr"
+   ]
+  }
+ ]
+}

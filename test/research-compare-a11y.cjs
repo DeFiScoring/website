@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+// Peer comparison (#219) in a real Chromium, at 1280px, 390px and 200% zoom,
+// on the demo fixtures. Each #219 state is one case; the verdict shown must
+// be the adapter's, so one case edits the served peer groups and expects the
+// page to flip.
+//
+// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
+// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-compare-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const FIX = path.join(H.SITE, "assets/fixtures/research");
+const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
+const ID = Object.fromEntries(["AUR", "HLC", "BSL", "KUSD", "TBL26", "AGN", "TWC", "FLX", "CVO", "ORY", "QLN", "PLD"].map((s) => [s, id(s)]));
+const tomb = fs.readdirSync(path.join(FIX, "assets")).map((f) => JSON.parse(fs.readFileSync(path.join(FIX, "assets", f), "utf8"))).find((d) => d.asset.lifecycle.status === "tombstoned");
+const ids = (...syms) => syms.map((s) => ID[s] || s).join(",");
+const WINNER = /\b(winner|best|safest|safer|better|wins?)\b/i;
+
+async function open(browser, base, vp, url, route) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  if (route) await ctx.route(route.glob, route.handler);
+  await page.goto(base + url);
+  return { ctx, page, errors };
+}
+const settled = (page) => page.waitForFunction(() => {
+  const b = document.getElementById("rc-body");
+  return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]');
+}, null, { timeout: 10000 });
+const text = (page, sel) => page.$eval(sel, (el) => el.innerText);
+const fits = (page, vp) => page.evaluate((w) => document.documentElement.scrollWidth <= w, vp.width);
+const checks = (page) => page.$$eval(".rc-checks li", (lis) => Object.fromEntries(lis.map((li) => [li.dataset.check, li.dataset.ok === "true"])));
+const subjects = (page) => page.$$eval("#rc-table thead th[data-subject]", (ths) => ths.map((th) => th.dataset.subject));
+const warnings = (page) => page.$$eval("#rc-banners [data-check]", (els) => els.map((e) => e.dataset.check));
+const noWinner = async (page) => !WINNER.test(await text(page, "#research-compare"));
+
+async function comparable(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`);
+  await settled(page);
+  const c = await checks(page);
+  ok(`${vp.name} AUR+HLC: four checks, all passed, no warning`, Object.keys(c).length === 4 && Object.values(c).every(Boolean) && (await warnings(page)).length === 0, c);
+  ok(`${vp.name} AUR+HLC: columns in the order asked`, (await subjects(page)).join() === ids("AUR", "HLC"));
+  ok(`${vp.name} AUR+HLC: differing rows marked, caption says so`, (await page.$$("#rc-table tr[data-differs]")).length > 0 && /marked “Differs”/.test(await text(page, "#rc-cap")));
+  const sev = await page.$$eval('#rc-table tbody tr', (trs) => trs.find((tr) => /Overall risk severity/.test(tr.querySelector("th").innerText)).innerText);
+  ok(`${vp.name} AUR+HLC: severity row shows unit, direction, band text`, /higher = more risk/.test(sev) && /18/.test(sev) && /Low risk/.test(sev), sev);
+  ok(`${vp.name} AUR+HLC: demo labelled`, !!(await page.$('#rc-banners [data-state="demo"]')));
+  ok(`${vp.name} AUR+HLC: table region is focusable and named by its caption`, await page.$eval(".rc-wrap", (w) => w.tabIndex === 0 && w.getAttribute("aria-labelledby") === "rc-cap"));
+  ok(`${vp.name} AUR+HLC: column headers and row headers scoped`, await page.$$eval("#rc-table th", (ths) => ths.every((th) => th.getAttribute("scope") === "col" || th.getAttribute("scope") === "row")));
+  ok(`${vp.name} AUR+HLC: no winner language`, await noWinner(page));
+  ok(`${vp.name} AUR+HLC: no horizontal page scroll`, await fits(page, vp));
+  const share = await page.getAttribute("[data-share]", "href");
+  ok(`${vp.name} share link reproduces the selection and order`, share === `/research/compare/?ids=${encodeURIComponent(ids("AUR", "HLC"))}`, share);
+
+  // Add by keyboard: the picker offers peers first, labelled.
+  const groups = await page.$$eval("#rc-pick optgroup", (gs) => gs.map((g) => g.label));
+  ok(`${vp.name} picker: peers group first, non-peers labelled as such`, /^Peers in Layer-1 native coins/.test(groups[0]) && /^Not peers of Aurelia/.test(groups[1]), groups);
+  ok(`${vp.name} picker: non-peer options say why`, /not a peer: in USD stablecoins/.test(await page.$eval(`#rc-pick option[value="${ID.KUSD}"]`, (o) => o.textContent)));
+  await page.focus("#rc-pick");
+  await page.selectOption("#rc-pick", ID.ORY);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((n) => document.querySelectorAll("#rc-table thead th[data-subject]").length === n, 3, { timeout: 5000 });
+  ok(`${vp.name} add: appended last, URL updated, focus back on the picker`, (await subjects(page)).join() === ids("AUR", "HLC", "ORY") &&
+    page.url().includes(encodeURIComponent(ids("AUR", "HLC", "ORY"))) && (await page.evaluate(() => document.activeElement.id)) === "rc-pick");
+  await page.goBack();
+  await page.waitForFunction((n) => document.querySelectorAll("#rc-table thead th[data-subject]").length === n, 2, { timeout: 5000 });
+  ok(`${vp.name} back: previous selection restored`, (await subjects(page)).join() === ids("AUR", "HLC"));
+
+  // Remove by keyboard.
+  await page.focus(`#rc-table [data-remove="${ID.AUR}"]`);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((n) => document.querySelectorAll("#rc-table thead th[data-subject]").length === n, 1, { timeout: 5000 });
+  ok(`${vp.name} remove: one asset left, asks for another, no checks claimed`,
+    (await subjects(page)).join() === ID.HLC && /Add at least one more asset/.test(await text(page, "#rc-body")) && (await page.$$(".rc-checks li")).length === 0 &&
+    (await page.evaluate(() => document.activeElement.id)) === "rc-pick");
+  ok(`${vp.name} no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function notLikeForLike(browser, base, vp) {
+  const cases = [
+    ["AUR+HLC+KUSD (different peer groups)", ids("AUR", "HLC", "KUSD"), "peer_group", /USD stablecoins/],
+    ["AUR+BSL (mixed model versions)", ids("AUR", "BSL"), "model_version", /asset-2026\.11-demo/],
+    ["TBL26+AGN+TWC (ratings dated apart)", ids("TBL26", "AGN", "TWC"), "as_of_spread", /2026-11-27/],
+    ["AUR+CVO (no peer group)", ids("AUR", "CVO"), "peer_group", /has no peer group/],
+  ];
+  for (const [name, q, key, detail] of cases) {
+    const { ctx, page } = await open(browser, base, vp, `/research/compare/?ids=${q}`);
+    await settled(page);
+    const c = await checks(page);
+    const warn = await page.$(`#rc-banners [data-check="${key}"]`);
+    ok(`${vp.name} ${name}: ${key} fails, with a warning naming why`, c[key] === false && warn && detail.test(await warn.innerText()), c);
+    ok(`${vp.name} ${name}: values still side by side, nothing marked as differing`,
+      (await subjects(page)).length === q.split(",").length && (await page.$$("#rc-table tr[data-differs]")).length === 0 && /not marked/.test(await text(page, "#rc-cap")));
+    ok(`${vp.name} ${name}: no winner language, no page scroll`, (await noWinner(page)) && (await fits(page, vp)));
+    await ctx.close();
+  }
+
+  // The verdict is the adapter's: put KUSD in AUR's peer group and the page follows.
+  const groups = JSON.parse(fs.readFileSync(path.join(FIX, "peer-groups.json"), "utf8"));
+  groups.groups.forEach((g) => { g.members = g.members.filter((m) => m !== ID.KUSD); });
+  groups.groups[0].members.push(ID.KUSD);
+  const { ctx, page } = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC", "KUSD")}`,
+    { glob: "**/assets/fixtures/research/peer-groups.json", handler: (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(groups) }) });
+  await settled(page);
+  ok(`${vp.name} flipped peer groups: same selection now passes every check`, Object.values(await checks(page)).every(Boolean) && (await warnings(page)).length === 0);
+  await ctx.close();
+}
+
+async function edges(browser, base, vp) {
+  let o = await open(browser, base, vp, "/research/compare/");
+  await settled(o.page);
+  ok(`${vp.name} empty: asks for assets, offers the picker, no table`, /Choose two to four assets/.test(await text(o.page, "#rc-body")) &&
+    (await o.page.$$("#rc-pick option")).length >= 25 && !(await o.page.$("#rc-table")));
+  ok(`${vp.name} empty: no page scroll`, await fits(o.page, vp));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "FLX")}`);
+  await settled(o.page);
+  const col = await o.page.$$eval("#rc-table tbody tr", (trs, i) => trs.map((tr) => tr.children[i].innerText), 2);
+  ok(`${vp.name} withheld (FLX): no severity number, labelled with the reason`,
+    /Not scored/.test(col[3]) && /Withheld by a reviewer/.test(col[3]) && !/\d+\s*\/100/.test(col[3]), col[3]);
+  ok(`${vp.name} withheld (FLX): no dimension values`, (await o.page.$$eval("#rc-table tr[data-dim]", (trs) => trs.map((tr) => tr.children[2].innerText))).every((t) => /No value/.test(t)));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "ast_00000000000000000000000000", tomb.asset.asset_id)}`);
+  await settled(o.page);
+  ok(`${vp.name} not found: listed with a remove button, not tabulated`, !!(await o.page.$('[data-subject-problem="not_found"] [data-remove]')) && (await subjects(o.page)).join() === ID.AUR);
+  const succ = await o.page.getAttribute('[data-subject-problem="tombstoned"] a', "href");
+  ok(`${vp.name} tombstoned: retired notice links to the comparison with its successor`, succ && succ.includes(tomb.asset.lifecycle.successor_id) && !succ.includes(tomb.asset.asset_id), succ);
+  ok(`${vp.name} problem subjects: no checks claimed`, (await o.page.$$(".rc-checks li")).length === 0);
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("CVO", "AUR")}`);
+  await settled(o.page);
+  ok(`${vp.name} no peer group (CVO first): says so, suggests no peers`, /No peer group is published/.test(await text(o.page, "#rc-body")) &&
+    (await o.page.$$eval("#rc-pick optgroup", (gs) => gs.map((g) => g.label))).every((l) => /^Not peers/.test(l)));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC", "ORY", "QLN", "PLD")}`);
+  await settled(o.page);
+  ok(`${vp.name} five asked: four shown, trimmed banner names the fifth, URL rewritten`, (await subjects(o.page)).length === 4 &&
+    (await text(o.page, '[data-banner="trimmed"]')).includes(ID.PLD) && !o.page.url().includes(ID.PLD));
+  ok(`${vp.name} at the limit: picker disabled with the reason`, await o.page.$eval("#rc-pick", (s) => s.disabled) && /At most 4 assets/.test(await text(o.page, "#rc-add")));
+  ok(`${vp.name} four columns: no page scroll (table scrolls in its region)`, await fits(o.page, vp));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}&as_of=2026-11-30`);
+  await settled(o.page);
+  ok(`${vp.name} historical: banner, caption dated, earlier model shown, link back to latest`,
+    /Historical view/.test(await text(o.page, '[data-banner="historical"]')) && /2026-11-30/.test(await text(o.page, "#rc-cap")) &&
+    /asset-2026\.11-demo/.test(await text(o.page, "#rc-table")) && !(await o.page.getAttribute('[data-banner="historical"] a', "href")).includes("as_of"));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`, { glob: "**/assets/fixtures/research/assets/*", handler: (r) => r.fulfill({ status: 503, body: "" }) });
+  await settled(o.page);
+  ok(`${vp.name} unavailable: labelled, no table, no figure invented`, !!(await o.page.$('#rc-body [data-state="unavailable"]')) && !(await o.page.$("#rc-table")) && !/\$\d/.test(await text(o.page, "#rc-body")));
+  await o.ctx.close();
+
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`, { glob: "**/assets/fixtures/research/assets/*", handler: async (r) => { await gate; return r.continue(); } });
+  await o.page.waitForSelector('#rc-body[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
+  ok(`${vp.name} loading: busy with a loading block, no table yet`, !(await o.page.$("#rc-table")));
+  release();
+  await settled(o.page);
+  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && /2 assets compared\. All comparability checks passed\./.test(await o.page.evaluate(() => document.querySelector("#research-compare [aria-live]")?.textContent || "")));
+  await o.ctx.close();
+}
+
+(async () => {
+  H.requireBuilt("research/compare/index.html");
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }, { name: "200% zoom", width: 640, height: 450 }]) {
+      console.log(`\n${vp.name}`);
+      await comparable(browser, base, vp);
+      await notLikeForLike(browser, base, vp);
+      await edges(browser, base, vp);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
