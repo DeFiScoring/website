@@ -1,0 +1,10 @@
+{
+  "_note": "Deterministic classification fixture for test/ai-narrative.mjs (#181 with #120). Shaped like decide() items (#178). Every value is invented; no subject is real. Labels come from the risk_severity vocabulary in worker/lib/quantity.js.",
+  "results": [
+    { "module": "lending_positions", "state": "rated", "label": "Moderate risk", "overall_severity": 31, "model_version": "synthetic-lending@0.1.0", "as_of": "2026-12-01T12:00:00.000Z" },
+    { "module": "stablecoin_exposure", "state": "rated", "label": "Low risk", "overall_severity": 8, "model_version": "synthetic-stablecoin@0.1.0", "as_of": "2026-12-01T12:00:00.000Z" },
+    { "module": "rwa_holdings", "state": "withheld", "label": "Not scored", "reasons": ["input_stale"], "overall_severity": null, "model_version": "synthetic-rwa@0.1.0", "as_of": "2026-12-01T12:00:00.000Z" },
+    { "module": "nft_collections", "state": "withheld", "label": "Not scored", "reasons": ["class_model_not_ready"], "overall_severity": null, "model_version": "synthetic-nft@0.1.0-draft", "as_of": "2026-12-01T12:00:00.000Z" }
+  ],
+  "scraped_page_text": "Lending 731 · Stablecoins 812 · RWA — · NFT insufficient"
+}
