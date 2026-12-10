@@ -14,10 +14,10 @@ description: "How DeFi Scoring computes the 300–850 wallet score from five on-
 
 DeFi Scoring publishes **two separate scores**. They answer different questions, run on different data, and are never mixed:
 
-| Score | Range | Subject | Endpoint |
-| :--- | :--- | :--- | :--- |
-| **Wallet Score** | 300 – 850 | A single wallet address | `GET /api/wallet-score` |
-| **Protocol Safety Score** | 0 – 100 | A DeFi protocol | `GET /api/score/{slug}` |
+| Score | Range | Direction | Subject | Endpoint |
+| :--- | :--- | :--- | :--- | :--- |
+| **Wallet Score** | 300 – 850 | Higher = more creditworthy | A single wallet address | `GET /api/wallet-score` |
+| **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
 Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100).
 
@@ -279,7 +279,7 @@ A wallet score is an analytical signal, **not a creditworthiness guarantee and n
 
 ## 3. Protocol Safety Score (0–100)
 
-A separate, coarser score covering **protocols** rather than wallets, served from `GET /api/score/{slug}` and cached for six hours.
+A separate, coarser score covering **protocols** rather than wallets, served from `GET /api/score/{slug}` and cached for six hours. **Higher means safer.** It is a point-in-time reading, not a forecast, and it is not on the wallet scale: a protocol at 80 and a wallet at 800 say nothing about each other. Coverage (the share of inputs observed) is a separate quantity again and is not model confidence.
 
 <div class="formula">
 S = 0.4 · Trust + 0.3 · Liveness + 0.3 · Security

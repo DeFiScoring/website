@@ -1,0 +1,250 @@
+/* Account entry for SIWE, Google, and single-use email codes. */
+(function () {
+  "use strict";
+
+  var auth = window.DefiAuth;
+  var byId = function (id) { return document.getElementById(id); };
+  var methods = byId("account-methods");
+  var google = byId("account-google");
+  var wallet = byId("account-wallet");
+  var start = byId("account-email-start");
+  var verify = byId("account-email-verify");
+  var email = byId("account-email");
+  var code = byId("account-code");
+  var status = byId("account-status");
+  var error = byId("account-error");
+  var query = new URLSearchParams(location.search);
+  var returnKey = "defi.account.googleReturn";
+  var challengeId = null;
+  var emailAvailable = false;
+  var available = {};
+  var signedIn = false;
+
+  // Accept only app pages. In particular an auth redirect may never land on
+  // an API endpoint, an external URL or a protocol-relative URL.
+  function appDestination(path) {
+    if (!path || path[0] !== "/" || path[1] === "/") return null;
+    try {
+      var target = new URL(path, location.origin);
+      if (target.origin !== location.origin || !/^\/(dashboard|account|pricing)(\/|$)/.test(target.pathname)) return null;
+      if (target.pathname === "/account" || target.pathname === "/account/") return null;
+      return target.pathname + target.search + target.hash;
+    } catch (_) { return null; }
+  }
+
+  var destination = appDestination(query.get("next"));
+  if (query.has("signin") || query.has("auth_error")) {
+    try {
+      destination = appDestination(sessionStorage.getItem(returnKey));
+      sessionStorage.removeItem(returnKey);
+    } catch (_) { /* Return to this page if storage is unavailable. */ }
+    history.replaceState(null, "", location.pathname);
+  }
+
+  async function showSession(session) {
+    signedIn = session.isSignedIn;
+    byId("account-title").textContent = signedIn ? "Your account" : "Sign in to your account";
+    byId("account-session").hidden = !signedIn;
+    // Do not offer an already-linked method until its state is known.
+    methods.hidden = true;
+    status.textContent = signedIn ? "You are signed in." : "Choose a sign-in method. Use the same method each time, or link another from your account.";
+    var linked = {};
+    var summary = byId("account-linked");
+    if (signedIn) {
+      linked = await auth.identityMethods().catch(function () { return {}; });
+      if (!linked.success) {
+        summary.textContent = "Sign-in methods could not be loaded. Reload to try again.";
+        return;
+      }
+      var labels = [linked.wallet && "crypto wallet", linked.google && "Google", linked.email && "email"].filter(Boolean);
+      summary.textContent = "Linked sign-in methods: " + labels.join(", ") + ".";
+    }
+    verify.querySelector("button").textContent = signedIn ? "Verify and link email" : "Verify and sign in";
+    wallet.hidden = signedIn && linked.wallet;
+    byId("account-wallet-note").hidden = wallet.hidden;
+    wallet.textContent = signedIn ? "Link a crypto wallet" : "Sign in with a crypto wallet";
+    google.hidden = signedIn && linked.google;
+    google.disabled = available.google !== true;
+    google.textContent = signedIn ? "Link a Google account" : "Continue with Google";
+    emailAvailable = available.email === true && !linked.email;
+    resetEmail();
+    var missing = [!linked.google && google.disabled && "Google", !linked.email && available.email !== true && "email"].filter(Boolean);
+    byId("account-availability").textContent = missing.length ? missing.join(" and ") + " sign-in is currently unavailable." : "";
+    methods.hidden = Boolean(signedIn && linked.google && linked.email && linked.wallet);
+  }
+
+  async function completeSignIn() {
+    var session = await auth.refresh();
+    if (!session.isSignedIn) throw new Error("session_unavailable");
+    if (destination) location.replace(destination);
+    else await showSession(session);
+  }
+
+  function handleLinkError(result) {
+    if (!signedIn) return false;
+    if (result.__status === 409) {
+      error.textContent = "That method is already linked to an account. Use your existing sign-in method.";
+      return true;
+    }
+    if (result.__status === 401 || result.__status === 403) {
+      if (result.error === "invalid_or_expired_code") return false;
+      error.textContent = "Sign out and sign in again with your existing method before linking another.";
+      return true;
+    }
+    return false;
+  }
+
+  // Keep the initiating control disabled during one attempt. Alternative
+  // methods can be used as soon as the attempt finishes or is cancelled.
+  async function attempt(button, action, fallback) {
+    if (methods.getAttribute("aria-busy") === "true") return;
+    error.textContent = "";
+    methods.setAttribute("aria-busy", "true");
+    button.disabled = true;
+    try { await action(); }
+    catch (e) {
+      error.textContent = e.message === "session_unavailable"
+        ? "Your session could not be confirmed. Allow cookies for this site and try again."
+        : fallback;
+    } finally {
+      button.disabled = false;
+      methods.removeAttribute("aria-busy");
+    }
+  }
+
+  function resetEmail() {
+    challengeId = null;
+    code.value = "";
+    verify.hidden = true;
+    start.hidden = !emailAvailable;
+  }
+
+  start.addEventListener("submit", function (event) {
+    event.preventDefault();
+    attempt(start.querySelector("button"), async function () {
+      var result = await auth.startEmail(email.value.trim(), signedIn ? "link" : "login");
+      if (!result.success || !result.challenge_id) {
+        if (handleLinkError(result)) return;
+        if (result.__status === 429) {
+          error.textContent = "Too many requests. Wait a few minutes before requesting another code.";
+          return;
+        }
+        throw new Error("email_request_failed");
+      }
+      challengeId = result.challenge_id;
+      code.value = "";
+      start.hidden = true;
+      verify.hidden = false;
+      status.textContent = "Check " + email.value.trim() + " for a sign-in code. It expires in 10 minutes.";
+      code.focus();
+    }, "We could not send a code. Try again or choose another sign-in method.");
+  });
+
+  verify.addEventListener("submit", function (event) {
+    event.preventDefault();
+    attempt(verify.querySelector("button"), async function () {
+      var result = await auth.verifyEmail(challengeId, code.value.trim());
+      if (!result.success) {
+        if (handleLinkError(result)) return;
+        if (result.__status === 429) {
+          error.textContent = "Too many attempts. Request a new code after a few minutes.";
+          return;
+        }
+        throw new Error("verification_failed");
+      }
+      resetEmail();
+      email.value = "";
+      await completeSignIn();
+    }, "That code could not be verified. Check the digits or request a new code.");
+  });
+
+  byId("account-email-change").addEventListener("click", function () {
+    if (methods.getAttribute("aria-busy") === "true") return;
+    resetEmail();
+    error.textContent = "";
+    status.textContent = "Enter your email for a new code.";
+    email.focus();
+  });
+
+  google.addEventListener("click", function () {
+    if (methods.getAttribute("aria-busy") === "true") return;
+    try {
+      if (destination) sessionStorage.setItem(returnKey, destination);
+      else sessionStorage.removeItem(returnKey);
+    } catch (_) { /* Google can still complete the sign-in at /account/. */ }
+    location.assign(auth.googleStartUrl + (signedIn ? "?intent=link" : ""));
+  });
+
+  wallet.addEventListener("click", function () {
+    attempt(wallet, async function () {
+      var address = await window.DefiWallet.connect(wallet);
+      if (!address) { status.textContent = "Wallet connection cancelled. Choose a method to try again."; return; }
+      status.textContent = "Confirm the sign-in message in your wallet.";
+      if (signedIn) {
+        try {
+          await auth.linkWallet(address, window.DefiWallet.signMessage);
+        } catch (e) {
+          if (e.detail && handleLinkError(e.detail)) return;
+          throw e;
+        }
+      } else {
+        await auth.signIn(address, window.DefiWallet.signMessage);
+      }
+      await completeSignIn();
+    }, "Wallet sign-in did not finish. Try again or choose another method.");
+  });
+
+  byId("account-signout").addEventListener("click", function () {
+    attempt(this, async function () {
+      await auth.signOut();
+      window.DefiWallet.disconnect();
+      resetEmail();
+      email.value = "";
+      await showSession(auth.snapshot());
+      wallet.focus();
+    }, "Sign-out did not finish. Try again.");
+  });
+
+  var exportLink = byId("account-export");
+  exportLink.href = auth.accountExportUrl;
+  exportLink.addEventListener("click", async function (event) {
+    event.preventDefault();
+    error.textContent = "";
+    try {
+      var response = await fetch(auth.accountExportUrl, { credentials: "include" });
+      if (!response.ok) throw new Error("export_unavailable");
+      var url = URL.createObjectURL(await response.blob());
+      var download = document.createElement("a");
+      download.href = url;
+      download.download = "defiscoring-account.json";
+      download.click();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    } catch (_) {
+      error.textContent = "Your account data could not be downloaded. Try again.";
+    }
+  });
+
+  async function load() {
+    var responses = await Promise.all([auth.init(), auth.loginMethods().catch(function () { return {}; })]);
+    var session = responses[0];
+    available = responses[1];
+    if (session.isSignedIn && destination && !query.has("auth_error")) {
+      location.replace(destination);
+      return;
+    }
+    await showSession(session);
+    if (query.has("auth_error")) {
+      var reason = query.get("auth_error");
+      if (reason === "linked_conflict") error.textContent = "That Google account is already linked to an account.";
+      else if (reason === "reauth") error.textContent = "Sign out and sign in again with your existing method before linking Google.";
+      else error.textContent = "Google sign-in did not finish. Try again or use another method.";
+    }
+    if (query.get("signin") === "google" && !session.isSignedIn) {
+      error.textContent = "The returned session could not be confirmed. Allow cookies for this site and try again.";
+    }
+  }
+
+  load().catch(function () {
+    status.textContent = "Unable to load account access. Reload the page to try again.";
+  });
+})();
