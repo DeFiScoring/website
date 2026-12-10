@@ -73,3 +73,23 @@ export async function applyRehearsalStates(db, rehearsal, now) {
   }
   return changed;
 }
+
+/**
+ * Owner decision 2026-12-10 (2a): revoking a reference also deletes its secret
+ * value from the secret store. Deleting is safe only when no other live
+ * reference names the same secret (the schema does not make secret_name
+ * unique). Returns the live refs that would lose their value; [] = safe.
+ */
+export async function secretSharedByLive(db, ref) {
+  const row = await db.prepare("SELECT secret_name FROM chain_credentials WHERE ref = ?").bind(ref).first();
+  if (!row) return [];
+  return ((await db.prepare("SELECT ref FROM chain_credentials WHERE secret_name = ? AND ref <> ? AND state IN ('pending_verification','active','retiring') ORDER BY ref")
+    .bind(row.secret_name, ref).all()).results || []).map((r) => r.ref);
+}
+
+/** Fixture stand-in for `wrangler secret delete`: the value leaves the secret store. */
+export function deleteSecret(secrets, name) {
+  const had = Object.prototype.hasOwnProperty.call(secrets, name);
+  delete secrets[name];
+  return had;
+}

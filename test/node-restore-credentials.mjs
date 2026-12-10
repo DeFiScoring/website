@@ -21,7 +21,7 @@ import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { rehearseRestore, canRouteAfterRestore } from "../scripts/node-manifest-check.mjs";
-import { snapshotTables, restoreInto, applyRehearsalStates } from "./sim/restore-credentials.mjs";
+import { snapshotTables, restoreInto, applyRehearsalStates, secretSharedByLive, deleteSecret } from "./sim/restore-credentials.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -65,7 +65,10 @@ if (!C) {
   // Fake values, built at runtime; never in source, never printed.
   const fake = (tag) => "fixture-" + tag + "-" + randomBytes(12).toString("hex");
   const VA = fake("a"), VB = fake("b"), VOLD = fake("old"), VP = fake("prod");
-  const env = (db) => ({ HEALTH_DB: db, FIXTURE_STAGING_A: VA, FIXTURE_STAGING_B: VB, FIXTURE_STAGING_OLD: VOLD, FIXTURE_PROD: VP });
+  // The secret store, as the worker sees it. Decision 2a deletes from it.
+  const secrets = { FIXTURE_STAGING_A: VA, FIXTURE_STAGING_B: VB, FIXTURE_STAGING_OLD: VOLD, FIXTURE_PROD: VP };
+  const env = (db, store = secrets) => ({ HEALTH_DB: db, ...store });
+  const secretsRowOnly = { ...secrets };   // the store if revocation only changes the row
 
   const NET = "eip155:999999121", G = "0x" + "33".repeat(32);
   const T_BACKUP = 1_000_000, T_REVOKE = 2_000_000, T_RESTORE = 3_000_000, T_REVALIDATE = 3_500_000;
@@ -111,13 +114,33 @@ if (!C) {
   // ---- plain point-in-time restore: observation --------------------------------------
   {
     const plain = await restoreInto(fresh(), snap);
-    const got = await C.resolveCredential(env(plain), "ep-staging-node-a", { now: T_RESTORE }).catch((e) => ({ refused: e.detail && e.detail.reason }));
+    const got = await C.resolveCredential(env(plain, secretsRowOnly), "ep-staging-node-a", { now: T_RESTORE }).catch((e) => ({ refused: e.detail && e.detail.reason }));
     observe("O-plain-restore", {
       revoked_ref_resolves_again: !!(got && got.ref === "cred:STAGING_CONNECTOR_A"),
       fingerprint_still_matches: !!(got && got.fingerprint === fingerprint(VA)),
-      note: "revocation lives only in the restored table; the secret value is still in the secret store",
+      note: "row-only revocation: the secret value is still in the secret store (the hole decision 2a closes)",
     });
     check("plain: the observation was evaluated against the real module", observations.length === 1);
+  }
+
+  // ---- decision 2a: revocation also deletes the secret value ---------------------------------
+  {
+    const shared = await secretSharedByLive(live, "cred:STAGING_CONNECTOR_A");
+    check("2a: deleting the revoked reference's secret is safe (no live reference names the same secret)", shared.length === 0, shared);
+    check("2a: the secret value is deleted from the store at revocation", deleteSecret(secrets, "FIXTURE_STAGING_A") && !("FIXTURE_STAGING_A" in secrets));
+    const plain = await restoreInto(fresh(), snap);
+    const restoredRow = await plain.prepare("SELECT state FROM chain_credentials WHERE ref = 'cred:STAGING_CONNECTOR_A'").first("state");
+    const r = await reason(() => resolveCredential(env(plain), "ep-staging-node-a", { now: T_RESTORE }));
+    check("2a: a plain point-in-time restore brings the row back active, but it fails closed (secret_missing)", restoredRow === "active" && r === "secret_missing", { restoredRow, r });
+    const w = await reason(() => withCredential(env(plain), "ep-staging-node-a", async () => "never-called", { now: T_RESTORE, clock: () => T_RESTORE }));
+    check("2a: withCredential refuses before calling out", w === "secret_missing", w);
+    const b = await resolveCredential(env(plain), "ep-staging-node-b", { now: T_RESTORE });
+    check("2a: other endpoints' references are unaffected", b && b.ref === "cred:STAGING_RELAY_B");
+    // A second reference naming the same secret: deletion must be refused.
+    const db = await restoreInto(fresh(), snap);
+    await db.prepare(`INSERT INTO chain_credentials (ref, endpoint_id, secret_name, env_class, state, created_by, created_at) VALUES ('cred:STAGING_SHARED', 'ep-staging-node-b', 'FIXTURE_STAGING_B', 'fixture', 'pending_verification', 'fx', 0)`).run();
+    const sharedB = await secretSharedByLive(db, "cred:STAGING_RELAY_B");
+    check("2a: a secret another live reference names is reported, so its deletion is held", JSON.stringify(sharedB) === JSON.stringify(["cred:STAGING_SHARED"]), sharedB);
   }
 
   // ---- guarded restore into staging (same environment) -------------------------------

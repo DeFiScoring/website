@@ -76,15 +76,34 @@ rehearsal's credential states downgrade-only and through the table's own edges
 | Step | What runs | Result |
 | --- | --- | --- |
 | live | real `withCredential`, `resolveCredential`, 0033 triggers | revoked in flight → `revoked_in_flight`; next resolve → `no_active_credential`; raising it again → `credential_transition` |
-| plain restore | real `resolveCredential` on the restored rows | **observation**: the revoked reference resolves again and its fingerprint still matches, because revocation lives only in the restored table and the secret value is still in the secret store |
+| plain restore, row-only revocation | real `resolveCredential` on the restored rows | **observation**: the revoked reference resolves again and its fingerprint still matches, because revocation lives only in the restored table and the secret value is still in the secret store |
+| plain restore, secret deleted (2a) | real `resolveCredential` / `withCredential` | fails closed with `secret_missing`; other endpoints unaffected; deletion held while another live reference shares the secret |
 | guarded restore (staging) | real `credentialInventory` → `revokedSince` → `rehearseRestore` → `applyRehearsalStates` | the revoked reference stays refused, an unrevoked one still resolves, routing stays off until fresh revalidation, and revalidation does not revive the revoked reference |
 | isolated restore (preview) | same | every manifest reference is lowered; targets become simulator targets; a new reference is needed |
 | production class | real `resolveCredential` | `production_not_enabled` until step-up is enforced |
 
-The plain-restore observation is recorded, not asserted. It is for #210's owner to
-decide, for example: revoke by also deleting the secret value; keep a
-revocation list outside the restorable database; or require the guarded
-order above in the restore runbook.
+**Owner decision 2026-12-10: 2a plus 2c.**
+
+- **2a: revoking also deletes the secret value** from the secret store (`wrangler secret delete`, out of band; the worker cannot do it).
+  - A plain point-in-time restore then still brings the row back `active`, but it **fails closed** with `secret_missing`.
+  - `withCredential` refuses before any call goes out.
+  - Other endpoints are unaffected.
+  - Deleting is held when another live reference names the same secret (`secretSharedByLive`), because the schema does not make `secret_name` unique.
+
+  The row-only observation stays in the run, labelled as the hole 2a closes.
+- **2c: the restore runbook** below.
+
+### Restore runbook (non-production; decision 2c)
+
+1. **Before restoring:** export the credential inventory of the live database, `credentialInventory`. References revoked or retired since the backup become `revokedSince` and `retiredSince`.
+2. **Check the secret store.** Every revoked reference's secret must already be deleted (2a). If one is not, delete it now. Hold the deletion if `secretSharedByLive` names another live reference, and rotate that one first.
+3. **Rehearse:** `node scripts/node-manifest-check.mjs --restore backup.json --into <env> --revoked … --retired …`. Production is refused. A cross-environment restore must go into `preview` or `local-sim`.
+4. **Restore the database** (D1 Time Travel overwrites in place), with routing disabled.
+5. **Apply the rehearsal's credential states, downgrade-only**, through the table's own edges (active → retiring → retired; any live state → revoked). A revoked or retired reference is never raised again; a new reference is added instead.
+6. **Revalidate every network target after the restore**: identity `pass` and the same checkpoint hash (`canRouteAfterRestore`). Evidence from before the restore is stale.
+7. **Re-enable routing** as a separate, authorized step.
+
+`test/node-restore-credentials.mjs` runs steps 1, 2, 3, 5 and 6 against the real module. Step 4 is simulated, and step 7 belongs to the console. The real runbook, the secret deletion and the apply path belong to #210's owner (session 08) and the release lane. This is the order they have to keep.
 
 ```bash
 NODE_RESTORE_CRED_OUT=restore-cred-ledger.json node test/node-restore-credentials.mjs
