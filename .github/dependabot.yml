@@ -1,9 +1,18 @@
-# Version updates for GitHub's managed Dependabot updater. No workflow, token or
-# deploy permission is involved: bot PRs run the normal Tests and Dependency
-# review checks like any other PR, without deployment credentials.
+# Version updates for GitHub's managed Dependabot updater. There is no updater
+# workflow, token or deploy permission here: bot PRs run the normal Tests and
+# Dependency review checks like any other same-repo PR, with a read-only token
+# and no secrets (deploy.yml runs only on push to main or manual dispatch).
 #
-# Security updates are separate (repository security settings) and are not
-# grouped here. Each ecosystem starts at 3 open PRs.
+# Churn is capped three ways: weekly schedules, at most 3 open version-update
+# PRs per ecosystem, and a cooldown before a fresh release is proposed (longer
+# for majors). Minor and patch updates are grouped; majors never are.
+#
+# Security updates are not changed by this file: they keep their own limit,
+# skip the cooldown, and are not grouped (no group sets `applies-to`).
+#
+# test/dependabot-config.mjs checks this file against the repository: each
+# ecosystem has its manifests, Wrangler and Playwright stay out of groups, and
+# the bundler entry exists only while something still runs Bundler.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -11,26 +20,46 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 5
+      semver-major-days: 14
     groups:
-      # Minor and patch updates of ordinary packages arrive as one PR.
-      # Wrangler is excluded so every Wrangler update (major versions above
-      # all) is its own PR, reviewed against the lockfile-Wrangler dry-run
-      # gate and docs/release-toolchain.md. Playwright is pinned exactly
-      # because it fixes the Chromium the browser checks run, so it is kept
-      # separate too. Major versions of anything are never grouped.
+      # Wrangler and Playwright are excluded, so each of their updates is its
+      # own PR (majors above all): Wrangler is reviewed against the
+      # lockfile-Wrangler dry-run and docs/release-toolchain.md, and the exact
+      # Playwright pin fixes the Chromium the browser checks run.
       npm-minor-and-patch:
         patterns: ["*"]
         exclude-patterns: ["wrangler", "playwright"]
         update-types: ["minor", "patch"]
-
-  - package-ecosystem: "bundler"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 5
+      semver-major-days: 14
+    groups:
+      actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Transitional. Bundler is still run by the Jekyll build in wrangler.jsonc
+  # (build.command), the deploy and Tests dry-run jobs, and, while #86 lands,
+  # the Jekyll baseline for scripts/parity.mjs. Remove this entry together with
+  # Gemfile and Gemfile.lock in the PR that removes the last of them;
+  # test/dependabot-config.mjs fails until both happen together.
+  - package-ecosystem: "bundler"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 5
+      semver-major-days: 14
+    groups:
+      bundler-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
