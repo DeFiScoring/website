@@ -14,7 +14,9 @@
 
 export const COLLECTOR_KINDS = Object.freeze(['scheduled', 'curated_record']);
 export const COLLECTOR_STATUSES = Object.freeze(['not_built', 'built_shadow', 'running']);
-export const INPUT_STATES = Object.freeze(['present', 'observed_zero', 'stale', 'missing', 'unavailable', 'licence_missing', 'budget_unset']);
+export const INPUT_STATES = Object.freeze(['present', 'observed_zero', 'stale', 'missing', 'unavailable', 'read_unpublished', 'licence_missing', 'budget_unset']);
+/** Source classes that are reads of a chain: they count only where that chain family's read is published (S05-049). */
+export const CHAIN_READ_CLASSES = Object.freeze(['node_rpc', 'indexer']);
 const SOURCE_CLASSES = ['node_rpc', 'indexer', 'market_feed', 'issuer_filing', 'attestation', 'marketplace', 'curated_research'];
 const CURATED_FIELDS = ['as_of', 'review_by', 'source', 'author_role'];
 
@@ -65,14 +67,21 @@ export function uncoveredFactors(m, class_label, factorGroups) {
  *  budgets: { [entry_id]: seconds | null }
  *  licences: { [entry_id]: true } — licence records confirmed for this run, in
  *            addition to an entry's own licence_record_ref
+ *  chain_family: the subject's chain family (e.g. 'evm', 'utxo', 'move'), when known
+ *  published_reads: chain families whose read capability is published for this run.
+ *            A chain-read observation (source_class node_rpc or indexer) for a
+ *            family not listed is `read_unpublished`: it never counts, and a zero
+ *            from it is never `observed_zero`. With no chain_family and a
+ *            chain-read observation, the family is unknown and the same rule holds.
  */
-export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {} }) {
+export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {}, chain_family = null, published_reads = [] }) {
   const entries = m.entries.filter((e) => e.class_label === class_label);
   const inputs = entries.map((e) => {
     const o = observations[e.id];
     let state;
     if (!o) state = 'missing';
     else if (o.state === 'unavailable') state = 'unavailable';
+    else if (CHAIN_READ_CLASSES.includes(o.source_class) && !(chain_family && published_reads.includes(chain_family))) state = 'read_unpublished';
     else if (!e.licence_record_ref && licences[e.id] !== true) state = 'licence_missing';
     else if (!Number.isFinite(budgets[e.id])) state = 'budget_unset';
     else if ((Date.parse(as_of) - Date.parse(o.as_of)) / 1000 > budgets[e.id]) state = 'stale';
