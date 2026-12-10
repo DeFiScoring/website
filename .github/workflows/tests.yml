@@ -155,3 +155,6 @@ jobs:
 
       - name: Rating permalink and changelog pages (browser, #220)
         run: node test/research-rating-a11y.cjs
+
+      - name: Signed-out journey and access refusals (browser, #223)
+        run: node test/access-state-a11y.cjs

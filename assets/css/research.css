@@ -172,3 +172,9 @@
 .rl-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 @media (max-width: 480px) { .rr-meta { grid-template-columns: 1fr; } .rr-meta dt { margin-top: 6px; } }
 .rr-score .rs-sev { font-size: 28px; font-weight: 700; margin-right: 4px; }
+
+/* Access refusals (#223): inline, beside the refused feature. */
+.defi-access { border: 1px solid var(--ds-border, #2a2a3a); border-left: 3px solid var(--ds-amber, #f5b400); padding: 10px 12px; margin: 10px 0; max-width: 70ch; overflow-wrap: anywhere; }
+.defi-access p { margin: 4px 0; }
+.defi-access__rely { color: var(--ds-text-dim, #8b8b99); font-size: 12px; }
+.defi-access[data-access-reason="billing_unavailable"], .defi-access[data-access-reason="unknown"] { border-left-color: var(--ds-text-dim, #8b8b99); }
