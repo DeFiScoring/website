@@ -170,6 +170,23 @@ const observeStaging = (env, o = {}) => observeEffective(env, { desired: desired
   check("only the fully bound, marked staging is allowed by the runtime gate", variants.map((o) => dispatchGate(o, desiredStaging).allowed).join() === "true,false,false,false,false,false", variants.map((o) => dispatchGate(o, desiredStaging).reasons));
 }
 
+// ------------------------------------------------------------------ unknown or missing deployment environment (S08-062)
+{
+  const withDep = (dep) => observeEffective(stagingEnv({ extra: { CP_DEPLOYMENT: dep } }), { desired: desiredStaging, credentialStates: credsOf(desiredStaging), targets: desiredStaging.network_targets, migrationsBinding: "HEALTH_DB" });
+  const unknownEnv = await withDep(JSON.stringify({ ...deploymentOf(desiredStaging), environment: "qa-blue" }));
+  const noEnv = await withDep(JSON.stringify({ ...deploymentOf(desiredStaging), environment: undefined }));
+  const noDep = await observeEffective(stagingEnv({ drop: ["CP_DEPLOYMENT"] }), { desired: desiredStaging, credentialStates: credsOf(desiredStaging), targets: desiredStaging.network_targets, migrationsBinding: "HEALTH_DB" });
+  const junk = await withDep("{not json");
+  const all = { unknownEnv, noEnv, noDep, junk };
+  const gates = Object.fromEntries(Object.entries(all).map(([k, o]) => [k, dispatchGate(o, desiredStaging)]));
+  check("S08-062: an unknown, absent or unreadable deployment environment refuses dispatch (environment_mismatch)",
+    Object.values(gates).every((g) => !g.allowed && g.reasons.includes("environment_mismatch")), gates);
+  check("S08-062: #337 agrees: canDispatchRealWork refuses each of them too",
+    Object.values(all).every((o) => !canDispatchRealWork(desiredStaging, o.manifest).ok), Object.fromEntries(Object.entries(all).map(([k, o]) => [k, canDispatchRealWork(desiredStaging, o.manifest)])));
+  check("S08-062: an environment name the observer does not recognise is recorded as unknown, never as staging",
+    Object.values(all).every((o) => o.manifest.environment !== "staging"), Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.manifest.environment])));
+}
+
 const src = fs.readFileSync(new URL("../worker/lib/chain/control-plane.js", import.meta.url), "utf8");
 check("the observer has no write call, no network call and no import of test or script code", !/[A-Za-z_]\.(put|send|sendBatch|delete|writeDataPoint)\(|\b(b|v|db|env\[[^\]]+\])\.exec\(|fetch\(|from\s+["'][^"']*(test|scripts)\//.test(src), null);
 check("no env secret appears in any recorded result", !outputs.join("\n").includes(FAKE_SECRET), null);

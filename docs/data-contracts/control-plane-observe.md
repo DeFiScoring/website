@@ -61,6 +61,28 @@ objects built on `test/d1.mjs`. The fixtures are #337's
 - the gate is never looser than #337;
 - read-only and no-leak assertions.
 
+## Who may change an environment (S08-070)
+
+This code observes the effective configuration and refuses dispatch when the configuration is wrong. It never changes an environment. Each change listed below belongs to its owner and goes through that owner's existing controls:
+
+| Change | Made by | This code's part |
+|---|---|---|
+| Bind, rebind or remove a D1, KV, queue, service or analytics binding | Deployment owner, through the release lane (#78/#80/#134) | Reports missing, wrong-type, cross-environment or unexpected bindings, and refuses dispatch |
+| Set or change `CP_DEPLOYMENT` (environment, activation, service identity, consumers, triggers) | Deployment owner | An unknown, absent or unreadable environment reads as `unknown` and refuses dispatch (`environment_mismatch`, S08-062) |
+| Apply migrations | Migration owner (Session 03 ledger on #200), then the deployment owner | Reports a level behind as `drifted`, which refuses dispatch |
+| Activate, rotate, revoke or retire a credential reference | Credential owner, through #360 with step-up | Reports a retired or revoked reference found active, and blocks |
+| Re-enable routing after a restore | An authorized operator, after fresh revalidation (#424, #432) | Routing stays off until then |
+| Production secrets, accounts, Cloudflare resources | Production owners only | Never read. No secret or URL value reaches an observation; diagnostics name a path, never a value |
+
+Two rules follow from this split:
+- An observation or a test result is never an approval to change an environment.
+- A drift report is never applied automatically.
+
+**Evidence for S08-061 to S08-069:**
+- `test/control-plane-observe.mjs` (this PR), 30 checks.
+- `test/node-manifest.mjs` on #337 (67 checks) and #424 (95 checks).
+- `test/node-restore-credentials.mjs` on #432, composed with #360 credentials (`084312f`): 27/27, nothing skipped.
+
 ## Not in this slice (gated)
 
 - **A migration creating `cp_identity`** (for the D1 marker) needs a #200 slot.
