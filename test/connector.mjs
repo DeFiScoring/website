@@ -383,6 +383,38 @@ try {
     check("limits: a session within its duration is unaffected", late2.ok, late2);
   }
 
+  // ------------------------------------------------------------- late reply from a replaced session (S08-074)
+  {
+    const nl = await node(chainY, { id: "l-node" });
+    const kl = await enrolled("ep-l");
+    const isReply = (dir, text) => dir === "c2p" && text.includes('"t":"response"');
+    const waitFor = async (arr) => { for (let i = 0; i < 400 && !arr.length; i++) await new Promise((r) => setTimeout(r, 5)); };
+    const heldOld = [];
+    const s1 = await connect({ endpointId: "ep-l", ch: chainY, nodeHandle: nl, ...kl, tap: ({ dir, text }) => (isReply(dir, text) ? (heldOld.push(text), null) : text) });
+    const pOld = s1.platform.request("getHead", { tag: "latest" }, { timeoutMs: 3000 });
+    await waitFor(heldOld);
+    s1.disconnect();
+    const rOld = await pOld;
+    check("S08-074: the replaced session's in-flight read fails unavailable (disconnected)", !rOld.ok && rOld.error.code === "unavailable" && heldOld.length === 1, rOld);
+
+    const heldNew = [];
+    const s2 = await connect({ endpointId: "ep-l", ch: chainY, nodeHandle: nl, ...kl, tap: ({ dir, text }) => (isReply(dir, text) ? (heldNew.push(text), null) : text) });
+    const pNew = s2.platform.request("getBlock", { block: 1 }, { timeoutMs: 3000 });
+    await waitFor(heldNew);
+    await s2.platform.receive(heldOld[0]);                      // the old session's reply arrives late, on the new session
+    const late = events.filter((e) => e.type === "late_or_unknown_response" && e.sessionId === s2.platform.sessionId);
+    await s2.platform.receive(heldNew[0]);                      // then the new session's own reply
+    const rNew = await pNew;
+    const own = JSON.parse(heldNew[0]).envelope, stale = JSON.parse(heldOld[0]).envelope;
+    check("S08-074: a late reply from a replaced session is not accepted as the answer to the new session's read",
+      late.length === 1 && JSON.stringify(rNew) === JSON.stringify(own) && JSON.stringify(rNew) !== JSON.stringify(stale), { late: late.length, rNew, stale });
+    check("S08-074: request correlation ids are bound to their session (no id is valid on two sessions)",
+      JSON.parse(heldOld[0]).cid !== JSON.parse(heldNew[0]).cid && String(JSON.parse(heldNew[0]).cid).startsWith(s2.platform.sessionId), [JSON.parse(heldOld[0]).cid, JSON.parse(heldNew[0]).cid]);
+    const unasked = await (async () => { const before = events.length; await s2.platform.receive(JSON.stringify({ t: "response", cid: s2.platform.sessionId + ":999", envelope: { ok: true, value: "x" } })); return events.slice(before).map((e) => e.type); })();
+    check("S08-072: the server accepts no reply it did not ask for (an unrequested id is ignored and recorded)", unasked.join() === "late_or_unknown_response" && s2.platform.inflight === 0, unasked);
+    s2.disconnect();
+  }
+
   // ------------------------------------------------------------- hostile connector envelopes
   {
     const fake = { state: "serving", sessionId: "s-h", request: async () => ({ ok: false, error: { code: "not_a_code", detail: "see https://evil.invalid/" } }) };

@@ -205,7 +205,9 @@ export function createPlatformSession({ endpoint, platformKey, credentialState, 
       if (credentialState(endpoint.id) !== "active") { end("revoked", "credential_revoked"); return Promise.resolve({ ok: false, error: { code: "unavailable", detail: "revoked" } }); }
       if (clock() - servingAt >= L.maxSessionMs) { this.drain("max_session"); return Promise.resolve({ ok: false, error: { code: "unavailable", detail: "draining" } }); }
       if (pending.size >= L.maxInflight) return Promise.resolve({ ok: false, error: { code: "rate_limited", detail: "max_inflight" } });
-      const cid = "c" + (++cidSeq);
+      // Bound to this session: a late reply from a replaced session carries an id
+      // no other session issued, so it can never answer a new session's read (S08-074).
+      const cid = sessionId + ":" + (++cidSeq);
       return new Promise((resolve) => {
         const timer = setTimeout(() => { if (pending.delete(cid)) resolve({ ok: false, error: { code: "timeout", detail: "request_timeout" } }); }, timeoutMs);
         pending.set(cid, { resolve, timer });
