@@ -247,3 +247,9 @@ B change what can be deployed and what the database can store.
 
 Then redeploy once (`npm run deploy`) so the worker picks up the secret, and
 run this checklist top to bottom.
+
+## Wallet sign-in and linking
+
+Wallet sign-in uses the existing SIWE flow: request `GET /api/auth/nonce?address=<address>`, sign the message, then submit it to `POST /api/auth/verify`.
+
+To **link another wallet** after the account identity upgrade, request `GET /api/auth/nonce?intent=link&address=<address>` with a session authenticated within the last ten minutes. Have the wallet sign the returned nonce in a SIWE message with the statement `Link this wallet to your DeFi Scoring account.` Submit the message and signature to `POST /api/wallets/link` with the same session cookie. Existing linking clients must add the intent parameter. Each challenge is single-use and specific to its purpose. A wallet already owned by a different account returns HTTP 409. Removing a secondary wallet revokes sessions opened with it.
