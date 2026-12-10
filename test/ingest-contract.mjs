@@ -10,7 +10,7 @@ import { loadDataset, createReplay } from "./lib/replay.mjs";
 import { createFakeObservationStore } from "./lib/fake-observation-store.mjs";
 import {
   BATCH_STATUS, DEAD_LETTER_REASON, OBS_STATE,
-  applyBatch, reconcileReorg, latestOf, observationKey, seriesKey, contentHash,
+  applyBatch, attemptIdFor, reconcileReorg, latestOf, observationKey, seriesKey, contentHash,
 } from "../worker/lib/ingest-contract.js";
 import { safeLocator } from "../worker/lib/evidence.js";
 
@@ -70,6 +70,32 @@ async function readBalances(ids = balanceIds) {
   const again = await applyBatch(lost, batch, { ...ctx, attempt_id: "msg-2/a1" });
   check("[lost-ack] the repeated attempt returns its recorded result", again.status === BATCH_STATUS.DUPLICATE && again.replayed_attempt && again.original_status === first.status, again);
   check("[lost-ack] final contents byte-equal to one clean run", lost.export() === one.export());
+
+  /* ---------- a reused attempt id with different facts is refused, not replayed (#413 review) ---------- */
+  {
+    const st = createFakeObservationStore();
+    await applyBatch(st, batch, { ...ctx, attempt_id: "page-1" });
+    const before = st.export();
+    const restated = [{ envelope: { ...batch[0].envelope, value: "999" } }, ...batch.slice(1)];
+    const poisoned = [{ malformed: { reason: DEAD_LETTER_REASON.MALFORMED } }, ...batch.slice(1)];
+    const r1 = await applyBatch(st, restated, { ...ctx, ingested_at: "2026-01-01T00:06:00Z", attempt_id: "page-1" });
+    const r2 = await applyBatch(st, poisoned, { ...ctx, ingested_at: "2026-01-01T00:06:00Z", attempt_id: "page-1" });
+    check("[attempt reuse] a restated re-read under the same attempt id is refused, store unchanged",
+      r1.status === BATCH_STATUS.REFUSED && r1.reason === "attempt_id_reused" && st.export() === before, r1);
+    check("[attempt reuse] a poisoned re-read under the same attempt id is refused, no dead letter written",
+      r2.status === BATCH_STATUS.REFUSED && st.dead.length === 0, r2);
+    const moved = batch.map((it) => ({ envelope: { ...it.envelope, locator: it.envelope.locator + "&page=1", note: "re-read" } }));
+    const r3 = await applyBatch(st, [...moved].reverse(), { ...ctx, attempt_id: "page-1" });
+    check("[attempt reuse] the same facts in another order, with other locators, are still a replay",
+      r3.status === BATCH_STATUS.DUPLICATE && r3.replayed_attempt, r3);
+    const page = { source_id: "etherscan", partition: "eip155:1", cursor: "c0", as_of: "2026-01-01T00:00:00Z" };
+    const id1 = await attemptIdFor(page, batch), id1r = await attemptIdFor(page, [...batch].reverse()), id2 = await attemptIdFor(page, restated);
+    check("attemptIdFor: same page and facts, any order, same id; changed facts, new id", id1 === id1r && id1 !== id2 && id1.startsWith("etherscan|eip155:1|c0|"), [id1, id2]);
+    const st2 = createFakeObservationStore();
+    await applyBatch(st2, batch, { ...ctx, attempt_id: id1 });
+    const rr = await applyBatch(st2, restated, { ...ctx, ingested_at: "2026-01-01T00:06:00Z", attempt_id: id2 });
+    check("attemptIdFor: a restated re-read of the same page becomes revision 2", rr.status === BATCH_STATUS.SUCCESS && rr.counts.revision === 1, rr);
+  }
 
   /* ---------- interruption mid-batch: nothing half-written, retry completes ---------- */
   const intr = createFakeObservationStore();

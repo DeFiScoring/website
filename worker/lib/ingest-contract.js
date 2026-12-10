@@ -18,8 +18,11 @@
 //     different contents at one ingested_at are refused as ambiguous.
 //   - Attempt ledger: an attempt id that already completed returns its
 //     recorded result and writes nothing (lost acknowledgement, at-least-once
-//     queue delivery). Tick/run/checkpoint identity belongs to #142
-//     (worker/lib/jobs.js); this module only receives run_id and attempt_id.
+//     queue delivery), but only for the same facts: each attempt records a
+//     batchDigest, and a reused id with different content is refused
+//     (`refused`, attempt_id_reused), never swallowed as a replay.
+//     attemptIdFor(page, items) builds page identity + digest. Tick/run/
+//     checkpoint identity belongs to #142 (worker/lib/jobs.js).
 //   - Late: an observation whose time is at or before the published cohort's
 //     as_of is stored with late=true and never changes that cohort (#198).
 //   - Reorg: chain_state rows whose block hash no longer matches the
@@ -47,6 +50,10 @@ export const BATCH_STATUS = Object.freeze({
   PARTIAL: "partial",
   FAILED: "failed",
   DUPLICATE: "duplicate",
+  // The attempt id was seen before with different content. Nothing is
+  // written: a re-read that returned new facts must not be swallowed as a
+  // replay (restatement, reorg replacement, poisoned re-read).
+  REFUSED: "refused",
 });
 
 export const DEAD_LETTER_REASON = Object.freeze({
@@ -97,6 +104,31 @@ export function seriesKey(env) {
 // differ) are the same observation.
 export const NON_FACT_FIELDS = Object.freeze(["ingested_at", "locator", "raw_ref", "note"]);
 
+/**
+ * Digest of a batch's facts, independent of item order and of non-fact
+ * fields (locator, raw_ref, note, ingested_at), so a lost-ack retry of the
+ * same page digests the same, and any change of content does not.
+ */
+export async function batchDigest(items) {
+  const parts = (items || []).map((it) => {
+    if (it && it.malformed) return "malformed:" + canonical({ reason: it.malformed.reason ?? null, detail: it.malformed.detail ?? null });
+    const rest = {};
+    for (const [k, v] of Object.entries((it && it.envelope) || {})) if (!NON_FACT_FIELDS.includes(k)) rest[k] = v;
+    return "envelope:" + canonical(rest);
+  }).sort();
+  return sha256("batch/1:" + parts.join("\n"));
+}
+
+/**
+ * Recommended attempt id for a page: page identity plus the batch digest,
+ * so a re-read that returns different facts is a new attempt.
+ * page: { source_id, partition, cursor, as_of }.
+ */
+export async function attemptIdFor(page, items) {
+  const d = await batchDigest(items);
+  return [page.source_id, page.partition ?? "", page.cursor ?? "", page.as_of ?? "", d.slice("sha256:".length, "sha256:".length + 16)].join("|");
+}
+
 /** Content hash: canonical envelope without the non-fact fields. */
 export async function contentHash(env) {
   const rest = {};
@@ -123,8 +155,12 @@ function orderKey(row) {
 export async function applyBatch(store, items, ctx) {
   const { run_id, attempt_id, ingested_at } = ctx;
   if (!run_id || !attempt_id || !ingested_at) throw new TypeError("applyBatch: run_id, attempt_id and ingested_at required");
+  const digest = await batchDigest(items);
   return store.batch(async (tx) => {
     const prior = await tx.getAttempt(attempt_id);
+    if (prior && prior.batch_digest && prior.batch_digest !== digest) {
+      return { status: BATCH_STATUS.REFUSED, reason: "attempt_id_reused", attempt_id, replayed_attempt: false, counts: { new: 0, revision: 0, duplicate: 0, late: 0, dead_letter: 0 } };
+    }
     if (prior) return { ...prior, status: BATCH_STATUS.DUPLICATE, replayed_attempt: true, original_status: prior.status };
 
     const counts = { new: 0, revision: 0, duplicate: 0, late: 0, dead_letter: 0 };
@@ -176,7 +212,7 @@ export async function applyBatch(store, items, ctx) {
     }
     const wrote = counts.new + counts.revision + counts.duplicate;
     const status = counts.dead_letter === 0 ? BATCH_STATUS.SUCCESS : wrote > 0 ? BATCH_STATUS.PARTIAL : BATCH_STATUS.FAILED;
-    const result = { status, counts, attempt_id, replayed_attempt: false };
+    const result = { status, counts, attempt_id, replayed_attempt: false, batch_digest: digest };
     await tx.putAttempt(attempt_id, result);
     return result;
   });

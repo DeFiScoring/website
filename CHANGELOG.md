@@ -6,6 +6,9 @@
 - `test/ingest-contract.mjs` runs the contract on the canonical #332 datasets (`clean-cohort-25`, `out-of-order-pages`, `reorganization`, `restatement`, `malformed-body`) through `createReplay`, with `test/lib/fake-observation-store.mjs` modelling one D1 batch.
 - Contract in `docs/data-contracts/ingestion-idempotency.md`. No migration and no job wiring.
 - Re-lands #368, which merged into a branch base and never reached `main`.
+- A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
+  `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
+  page identity plus digest. Found by session 07 with #351's scheduler.
 
 ## Unreleased — Wallet backend fixes
 
