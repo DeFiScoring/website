@@ -9,6 +9,13 @@ import { evaluateProtocolToken } from "../worker/lib/class-protocol-token.js";
 import { evaluateRwa } from "../worker/lib/class-rwa.js";
 import { washFilter, salesSummary } from "../worker/lib/class-nft.js";
 import { lookthroughIndex, resolve, attributeExposure, parseDecimal, ratString } from "../worker/lib/lookthrough.js";
+import { CLASS_MAPPINGS, COMMON_DIMENSIONS } from "../worker/lib/common-dimensions.js";
+import { DIMENSIONS as STB_DIMS } from "../worker/lib/class-stablecoin.js";
+import { FACTOR_GROUPS as RWA_FACTORS } from "../worker/lib/class-rwa.js";
+import { FACTOR_GROUPS as NAT_FACTORS } from "../worker/lib/class-native.js";
+import { FACTOR_GROUPS as PT_FACTORS } from "../worker/lib/class-protocol-token.js";
+import { DIMENSIONS as DRV_DIMS } from "../worker/lib/lookthrough.js";
+import { DIMENSIONS as NFT_DIMS } from "../worker/lib/class-nft.js";
 import { FIXTURE_PARAMS as STB } from "./fixtures/class-stablecoin/dossiers.mjs";
 import { FIXTURE_PARAMS as PT, healthy as ptHealthy, AS_OF as PT_AS_OF, daysFrom as ptDays } from "./fixtures/class-protocol-token/dossiers.mjs";
 import { FIXTURE_PARAMS as RWA, complete, AS_OF as RWA_AS_OF, daysBefore } from "./fixtures/class-rwa/dossiers.mjs";
@@ -170,6 +177,18 @@ const H = 3600000, DAY = 86400000;
     lookthroughIndex([e("f1", "ast_basket", "ast_p", "0.25"), e("f2", "ast_basket", "ast_q", "0.75"), e("f3", "ast_p", "ast_base", "2"), { ...e("f4", "ast_q", "ast_base", "2"), state: "disputed" }], DRV_AS_OF), LIMITS);
   check("path: one unusable path leaves the whole holding unresolved, not partially attributed", broken.state === "partial" && !("ast_base" in broken.exposure), broken);
   check("path: exact decimal round-trip", ratString(parseDecimal("123.456000")) === "123.456" && parseDecimal("1e3") === null);
+}
+
+// ── 6. common-key mapping (#177) agrees with every class evaluator ─────────
+{
+  const stb = [...new Set(Object.values(STB_DIMS).flatMap((g) => [...g.required, ...g.optional]))];
+  const evaluators = { stablecoin: stb, rwa: RWA_FACTORS, native_crypto: NAT_FACTORS, protocol_token: PT_FACTORS, derivative_position: DRV_DIMS, nft_collection: NFT_DIMS };
+  for (const [track, dims] of Object.entries(evaluators)) {
+    const mapped = Object.keys(CLASS_MAPPINGS[track].factors).sort();
+    check(`mapping: ${track} maps exactly the evaluator's dimensions`, JSON.stringify(mapped) === JSON.stringify([...dims].sort()), { mapped, dims });
+  }
+  check("mapping: no class dimension is named like a common key but mapped elsewhere",
+    Object.values(CLASS_MAPPINGS).every((m) => Object.entries(m.factors).every(([k, v]) => !COMMON_DIMENSIONS.includes(k) || v.maps_to === k)));
 }
 
 const failed = results.filter((r) => !r.ok);
