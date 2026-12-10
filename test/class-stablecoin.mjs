@@ -195,6 +195,38 @@ for (const g of PEER_GROUPS) {
   check(`${g}: card claims no probability, calibration or accuracy`, !/probability of (default|depeg|loss) is|calibrated|accurate to/i.test(md));
 }
 
+// ── S05-023: time below peg is measured on dated observations; gaps are explicit ──
+{
+  const P = FIXTURE_PARAMS.groups.fiat_backed.peg;
+  const win = { start: hoursBefore(P.window_seconds / 3600), end: AS_OF };
+  const opts = { reference_currency: "USD", reference_value: 1, tolerance: P.tolerance, window: win, min_venues: P.min_venues,
+    max_venue_spread: P.max_venue_spread, max_age_seconds: P.max_age_seconds, as_of: AS_OF };
+  const pts = (hours, price) => hours.flatMap((h) => ["va", "vb"].map((v) => ({ t: hoursBefore(h), venue: v, price: price(h), quote: "USD" })));
+  const range = (a, b) => Array.from({ length: a - b + 1 }, (_, i) => a - i);
+  // Depegged at hours 32–30, then no data for 19 hours, recovered from hour 10.
+  const hrs = [...range(168, 30), ...range(10, 0)];
+  const r = pegFeatures(pts(hrs, (h) => (h >= 30 && h <= 32 ? 0.98 : 1)), opts);
+  const maxAgeH = P.max_age_seconds / 3600;
+  check("peg gap: time beyond tolerance counts only observed time (3 h of points + max-age cover), not the gap",
+    r.seconds_beyond_tolerance === (2 + maxAgeH) * 3600, r.seconds_beyond_tolerance);
+  check("peg gap: the unobserved stretch is listed with its start, end and length",
+    r.gaps.length === 1 && r.gaps[0].start === hoursBefore(30 - maxAgeH) && r.gaps[0].end === hoursBefore(10) && r.seconds_unobserved === (20 - maxAgeH) * 3600, r.gaps);
+  check("peg gap: an episode spanning a gap gives only an upper bound on recovery",
+    r.episodes.length === 1 && r.episodes[0].recovery_bound === "upper" && r.episodes[0].unobserved_seconds === r.seconds_unobserved, r.episodes);
+  const full = pegFeatures(pts(range(168, 0), () => 1), opts);
+  check("peg gap: a complete hourly series has no gap and no unobserved time", full.gaps.length === 0 && full.seconds_unobserved === 0);
+  const late = pegFeatures(pts(range(100, 0), () => 1), opts);
+  check("peg gap: a series starting after the window start reports the leading gap", late.gaps[0]?.start === win.start && late.gaps[0]?.end === hoursBefore(100) && late.seconds_unobserved === 68 * 3600, late.gaps);
+  const fx = FIXTURES.find((f) => f.expect?.confidence === "High confidence" && GROUP_OF_FIXTURE(f) === "fiat_backed");
+  if (fx) {
+    const d = structuredClone(fx.dossier);
+    d.prices = d.prices.filter((p) => !(Date.parse(p.t) < Date.parse(hoursBefore(10)) && Date.parse(p.t) > Date.parse(hoursBefore(40))));
+    const ev = evaluateStablecoin(d, FIXTURE_PARAMS, { as_of: AS_OF, hybrid_rules: HYBRID_RULES });
+    check("peg gap: unobserved peg time lowers confidence and never improves severity",
+      ev.confidence_level !== "High confidence" && ev.features.peg.seconds_unobserved > 0, { conf: ev.confidence_level, unobserved: ev.features.peg.seconds_unobserved });
+  } else check("peg gap: a high-confidence fiat fixture exists for the confidence check", false);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
