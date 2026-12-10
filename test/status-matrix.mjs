@@ -56,6 +56,8 @@ const FEEDS = {
   "m-partial":   { n: 0xe5, body: () => { const b = HEALTHY("Fixture Partial", 0xe5); delete b.audits; return b; } },
   "m-unlabelled":{ n: 0xe6, body: () => HEALTHY("Fixture Relabel", 0xe6) },
   "m-race":      { n: 0xe7, body: () => HEALTHY("Fixture Race", 0xe7) },
+  // S02-16: DeFiLlama knows the protocol only by name (no address, TVL or audits).
+  "m-nameonly":  { n: 0xe8, body: () => ({ name: "Fixture Name Only" }) },
 };
 // S02-028: hold the first source-code read of one contract until released, so two
 // refreshes of the same protocol can finish out of order.
@@ -267,6 +269,21 @@ const NUM_RE = /\b\d{1,3}\b/;
   check("badge: a missing band is a neutral 'Score', never 'Medium'", /Score 71/.test(nb.text) && !/Medium/.test(nb.text) &&
     /--unbanded/.test(nb.cls), nb);
 }
+// ===== Name-only protocol through the legacy consumers (S02-16) =================================
+{
+  const a = await api("m-nameonly");
+  check("name-only · /api/score withholds: 200, score and band null, status insufficient, with a reason",
+    a.status === 200 && a.body.score === null && a.body.band === null && a.body.status === "insufficient" && !!a.body.reason, a.body);
+  const e = await exposure("m-nameonly");
+  check("name-only · exposure row is unscored: score and band null, status insufficient, reason kept, not high-risk",
+    e.row && e.row.score === null && e.row.band === null && e.row.status === "insufficient" && e.row.reason === a.body.reason &&
+    e.row.high_risk === false, e.row);
+  check("name-only · exposure summary counts it as unscored and by its status, never as high risk",
+    e.body.summary.unscored >= 1 && e.body.summary.by_status.insufficient >= 1 && e.body.summary.high_risk === 0, e.body.summary);
+  const b = await badge(a);
+  check("name-only · the badge shows no number and no band colour", !/\b\d{1,3}\b/.test(b.text) && !/--(green|amber|red)\b/.test(b.cls) && /Not scored/.test(b.text), b);
+}
+
 // ===== Vocabulary on every payload ==================================================
 {
   const payloads = [];
