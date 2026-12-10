@@ -64,6 +64,17 @@ check("the report lists every partition", rep.backfill?.status === "paused" && r
 const audit = (await env.HEALTH_DB.prepare("SELECT action, target_id FROM admin_audit_log WHERE target_type = 'backfill' ORDER BY rowid").all()).results;
 check("every write left an audit entry (plan, start, pause), and refusals none",
   audit.map((a) => a.action).join() === "backfill.plan,backfill.start,backfill.pause" && audit.every((a) => a.target_id === "hist-1"), audit);
+{
+  // #236 contract: an admin write whose audit row cannot be committed is not
+  // reported as a success. Break the audit insert (a trigger that aborts it)
+  // and resume: 503 audit_unavailable, and no backfill audit row appears.
+  await env.HEALTH_DB.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_audit_log BEGIN SELECT RAISE(ABORT, 'fixture: audit store down'); END;");
+  const r = await call("/api/admin/backfill/hist-1/resume", { method: "POST", headers: { cookie } });
+  const body = await r.json();
+  await env.HEALTH_DB.exec("DROP TRIGGER fail_audit");
+  const n = (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'backfill.resume'").first()).n;
+  check("an audit write failure is a 503 audit_unavailable, not an unrecorded success", r.status === 503 && body.error === "audit_unavailable" && n === 0, { status: r.status, body, n });
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} admin-backfill checks passed`);

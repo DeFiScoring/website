@@ -4,18 +4,28 @@
  *   GET  /api/admin/backfill/:id             completion record (partitions, gaps, rows)
  *   POST /api/admin/backfill/:id/start|pause|resume|cancel
  *
- * Admin session only. Every write (plan and each control) appends an
- * admin_audit_log row with the before and after status. A pause takes
+ * Admin session only. Every write (plan and each control) commits an
+ * admin_audit_log row through recordAudited (#236) with the before and
+ * after status; if the audit row cannot be written the request fails (503)
+ * instead of succeeding unrecorded. The plan/control write itself is a
+ * checkpoint compare-and-swap in lib/jobs.js, committed just before the
+ * audit row, not in the same batch. A pause takes
  * effect at the next invocation: the tick re-reads the plan before each
  * claim.
  */
-import { requireAdmin, auditLog } from "../../lib/admin.js";
+import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { planBackfill, controlBackfill, backfillReport, readPlan, dryRun, specProblems } from "../../lib/backfill.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const ACTIONS = new Set(["start", "pause", "resume", "cancel"]);
 
 export async function handleAdminBackfill(request, env, url) {
+  try { return await route(request, env, url); }
+  catch (e) { if (e instanceof AuditError) return auditErrorResponse(e); throw e; }
+}
+
+async function route(request, env, url) {
   const auth = await requireAdmin(request, env);
   if (auth instanceof Response) return auth;
   const rest = url.pathname.slice("/api/admin/backfill".length).replace(/^\/|\/$/g, "");
@@ -35,7 +45,7 @@ export async function handleAdminBackfill(request, env, url) {
     try { r = await planBackfill(env, spec); } catch (e) { return json({ success: false, error: e.message }, 400); }
     if (r.available === false) return json({ success: false, error: "tables_missing" }, 503);
     if (!r.ok) return json({ success: false, error: r.state }, 409);
-    await auditLog(env, { actor: auth.user, action: "backfill.plan", targetType: "backfill", targetId: spec.id, before: null, after: { status: "planned", dry_run: r.dry_run }, request });
+    await recordAudited(env, request, auth, { action: "backfill.plan", targetId: spec.id, before: null, after: { status: "planned", dry_run: r.dry_run }, reason: readReason(request, spec) });
     return json({ success: true, plan: r.plan, dry_run: r.dry_run }, 201);
   }
   if (id && !action && request.method === "GET") {
@@ -48,7 +58,7 @@ export async function handleAdminBackfill(request, env, url) {
     const before = await readPlan(env, id);
     const r = await controlBackfill(env, id, action);
     if (!r.ok) return json({ success: false, ...r }, r.error === "not_found" ? 404 : 409);
-    await auditLog(env, { actor: auth.user, action: `backfill.${action}`, targetType: "backfill", targetId: id, before: { status: before.plan?.status ?? null }, after: { status: r.status }, request });
+    await recordAudited(env, request, auth, { action: `backfill.${action}`, targetId: id, before: { status: before.plan?.status ?? null }, after: { status: r.status }, reason: readReason(request, null) });
     return json({ success: true, status: r.status });
   }
   return json({ success: false, error: "not_found" }, 404);

@@ -22,7 +22,8 @@ Mandatory keys: `evidence_type`, `source_id`, `licence_id`, `observed_at`, `inge
 
 - Times are ISO-8601.
 - `status` is a #119 data-status word (`STATUS_VERSION` 1).
-- `locator` is the request identity **without credentials**, built by `safeLocator(method, url)`. It masks path keys, drops secret query parameters and sorts the rest.
+- `locator` is the request identity **without credentials**, built by `safeLocator(method, url)`. It masks path keys, drops secret query parameters and sorts the rest. A path segment after `/v2/` or `/v3/` is masked as `<key>` unless it is an address (`0x` and 40 hex digits). An address is a subject, so two wallets keep two identities.
+- `containsCredential` also refuses JWTs, Stripe and GitHub token shapes, and a JSON field whose **name ends in** a secret word (`api_key`, `apikey`, `access_token`, `client_secret`, `secret_key`, `private_key`, `password`, `passwd`) and whose value is not `0x`-hex or `<redacted>`. The match is on the field name, not on a substring of the value: `password_hint` or `token_symbol` is not a secret field.
 - `raw_ref` points to the immutable raw object (#196). It is `null` until that store exists, which gives a warning.
 - `licence_id` comes from the source register (#195). The value `"unregistered"` is allowed until the register exists, with a warning.
 - `chain_state` adds `chain_id`, `block_number`, `block_hash` (0x + 64 hex) and `finality` (`latest` | `safe` | `finalized` | `unknown`; the per-chain depth comes from #115).

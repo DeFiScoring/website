@@ -1,0 +1,226 @@
+// worker/lib/audit.js
+// ----------------------------------------------------------------------------
+// Durable, attributable audit for privileged mutations (#236).
+// Contract: docs/admin-audit.md.
+//
+// A critical mutation and its audit row commit together or not at all: they
+// go to D1 in one batch, and D1 runs a batch as a single transaction (a
+// failing statement rolls back the sequence). Where an external side effect
+// (Stripe, email, webhook) must happen first, an `intent` row is committed
+// *before* the effect and a `succeeded`/`failed` row completes it afterwards,
+// so an effect can never exist without a record of having been attempted.
+//
+// Every row carries: actor, role (#239, NULL until roles exist), scope
+// (environment, resource class, resource id), action, criticality, before,
+// after, reason, request id, outcome, timestamp — and a hash chain
+// (chain_seq, prev_hash, row_hash) that verifyAuditChain() re-computes to
+// detect an edited or deleted row.
+//
+// before/after are filtered through a per-action allowlist and then scrubbed:
+// a field outside the allowlist is dropped, and any value that looks like a
+// credential is replaced by a reference `redacted:<sha256-prefix>` so two
+// occurrences of the same secret can be correlated without storing it.
+// ----------------------------------------------------------------------------
+
+import { sha256 } from "@noble/hashes/sha256";
+import { newId } from "./auth.js";
+
+const enc = (s) => new TextEncoder().encode(s);
+const hex = (b) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
+export const sha256Hex = (s) => hex(sha256(enc(String(s))));
+
+/**
+ * Every privileged mutation, classified. `fields` is the allowlist for
+ * before/after. Adding a control-plane mutation means adding a row here;
+ * test/admin-audit.mjs fails for a mutating /api/admin/* route without one.
+ */
+export const ACTIONS = Object.freeze({
+  "user.patch":        { criticality: "critical", resource: "user",           fields: ["is_admin", "suspended_at", "note_added"] },
+  "user.note":         { criticality: "routine",  resource: "user",           fields: ["note_added"] },
+  "sub.cancel":        { criticality: "critical", resource: "subscription",   fields: ["cancel_at_period_end", "tier", "mode", "stripe_status", "error"], external: true },
+  "sub.refund":        { criticality: "critical", resource: "subscription",   fields: ["charge_id", "amount_cents", "refund_id", "refund_status", "error"], external: true },
+  "sub.tier_override": { criticality: "critical", resource: "subscription",   fields: ["tier", "manual_override"] },
+  "alert.replay":      { criticality: "routine",  resource: "alert_delivery", fields: ["new_delivery_id", "status", "error"], external: true },
+  "lead.opt_out":      { criticality: "routine",  resource: "lead",           fields: ["marketing_opt_out"] },
+  "lead.delete":       { criticality: "critical", resource: "lead",           fields: ["existed", "deleted"] },
+  "retention.run":     { criticality: "critical", resource: "retention",      fields: ["ok", "deleted", "cutoff_ms"] },
+  // Control plane (#204/#214): registry changes are versioned in
+  // provider_registry_versions and also audited here once routes exist.
+  "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
+  // Backfill controls (#145, worker/handlers/admin/backfill.js): operator
+  // state changes on an offline-planned job; no external effect.
+  "backfill.plan":     { criticality: "routine",  resource: "backfill",       fields: ["status", "dry_run"] },
+  "backfill.start":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.pause":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.resume":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.cancel":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+});
+
+export const REASON_MAX = 500;
+
+// Values that must never be stored, whatever field they arrive in.
+const SECRET_VALUE = [
+  /\b(sk|rk|pk)_(live|test)_[A-Za-z0-9]{6,}/,   // Stripe keys
+  /\bwhsec_[A-Za-z0-9]{6,}/,                      // webhook signing secrets
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/i,           // bearer tokens
+  /\bey[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, // JWT
+  /\b0x[0-9a-fA-F]{64}\b/,                         // 32-byte hex (private key / secret)
+  /:\/\/[^/\s:@]+:[^/\s@]+@/,                      // credentials in a URL
+  /\/v[0-9]+\/[A-Za-z0-9_-]{20,}/,                 // API key in a provider URL path
+];
+const SECRET_KEY = /(secret|password|passwd|token|api_?key|private_?key|authorization|cookie|credential)/i;
+
+function redactValue(v) {
+  if (v == null || typeof v === "number" || typeof v === "boolean") return v;
+  if (typeof v === "string") return SECRET_VALUE.some((re) => re.test(v)) ? "redacted:" + sha256Hex(v).slice(0, 12) : v;
+  if (Array.isArray(v)) return v.map(redactValue);
+  if (typeof v === "object") {
+    const out = {};
+    for (const [k, x] of Object.entries(v)) {
+      out[k] = SECRET_KEY.test(k) && x != null ? "redacted:" + sha256Hex(JSON.stringify(x)).slice(0, 12) : redactValue(x);
+    }
+    return out;
+  }
+  return null;
+}
+
+/** Allowlist, then scrub. Returns null for null/undefined input. */
+export function redact(action, snapshot) {
+  if (snapshot == null) return null;
+  const spec = ACTIONS[action];
+  const allowed = spec ? spec.fields : [];
+  const kept = {};
+  for (const k of allowed) if (Object.prototype.hasOwnProperty.call(snapshot, k)) kept[k] = snapshot[k];
+  return redactValue(kept);
+}
+
+export class AuditError extends Error {
+  constructor(code, status = 400) { super(code); this.code = code; this.status = status; }
+}
+
+/** Validate the reason for an action; returns the trimmed reason or null. */
+export function requireReason(action, reason) {
+  const spec = ACTIONS[action];
+  if (!spec) throw new AuditError("unknown_action", 500);
+  const r = typeof reason === "string" ? reason.trim().slice(0, REASON_MAX) : "";
+  if (spec.criticality === "critical" && !r) throw new AuditError("reason_required", 400);
+  return r || null;
+}
+
+// Fields covered by row_hash, in this order. Changing the list is a chain
+// format change; verifyAuditChain() must keep reading old rows.
+const HASHED = ["id", "chain_seq", "prev_hash", "actor_id", "actor_wallet", "actor_role", "action", "criticality",
+  "target_type", "target_id", "scope_env", "before_json", "after_json", "reason", "request_id", "outcome",
+  "completes_id", "created_at"];
+export function rowHash(row) {
+  return sha256Hex(JSON.stringify(HASHED.map((k) => row[k] ?? null)));
+}
+
+function requestId(request) {
+  return (request && (request.headers.get("cf-ray") || request.headers.get("x-request-id"))) || newId();
+}
+
+/**
+ * Build one audit row (not yet chained). `env.AUDIT_ENV` names the
+ * environment; absent, it is recorded as "unspecified", never guessed.
+ */
+export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId }) {
+  const spec = ACTIONS[action];
+  if (!spec) throw new AuditError("unknown_action", 500);
+  if (!actor || !actor.id) throw new AuditError("actor_required", 500);
+  const b = redact(action, before), a = redact(action, after);
+  return {
+    id: newId(),
+    actor_id: String(actor.id),
+    actor_wallet: actor.primary_wallet || "",
+    actor_role: actor.role || null,
+    action,
+    criticality: spec.criticality,
+    target_type: spec.resource,
+    target_id: targetId == null ? null : String(targetId),
+    scope_env: env.AUDIT_ENV || "unspecified",
+    before_json: b == null ? null : JSON.stringify(b),
+    after_json: a == null ? null : JSON.stringify(a),
+    reason: reason || null,
+    request_id: reqId || requestId(request),
+    outcome,
+    completes_id: completesId,
+    ip_hash: ipHash,
+    created_at: now,
+  };
+}
+
+const COLS = ["id", "actor_id", "actor_wallet", "actor_role", "action", "criticality", "target_type", "target_id",
+  "scope_env", "before_json", "after_json", "reason", "request_id", "outcome", "completes_id", "ip_hash",
+  "created_at", "chain_seq", "prev_hash", "row_hash"];
+
+async function chainHead(db) {
+  return db.prepare("SELECT chain_seq, row_hash FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1").first();
+}
+function insertStmt(db, row) {
+  return db.prepare(`INSERT INTO admin_audit_log (${COLS.join(", ")}) VALUES (${COLS.map(() => "?").join(", ")})`)
+    .bind(...COLS.map((k) => row[k] ?? null));
+}
+
+/**
+ * Commit `mutations` (prepared D1 statements) and the audit row in one batch.
+ * The audit row goes first, so even a store that applied statements one by
+ * one would stop before the change if the audit insert failed. A concurrent
+ * writer taking the same chain_seq makes the batch fail on the unique index;
+ * the whole batch (mutations included) is retried on the new head.
+ *
+ * Throws AuditError("audit_unavailable", 503) when the batch cannot commit:
+ * the change has not happened.
+ */
+export async function commitAudited(env, row, mutations = []) {
+  const db = env.HEALTH_DB;
+  if (!db) throw new AuditError("audit_unavailable", 503);
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const head = await chainHead(db);
+      const chained = { ...row, chain_seq: head ? head.chain_seq + 1 : 1, prev_hash: head ? head.row_hash : null };
+      chained.row_hash = rowHash(chained);
+      await db.batch([insertStmt(db, chained), ...mutations]);
+      return chained;
+    } catch (e) {
+      lastErr = e;
+      if (!/UNIQUE|constraint/i.test(String(e && e.message))) break;
+    }
+  }
+  console.warn("[audit] commit failed:", lastErr && lastErr.message ? lastErr.message : String(lastErr));
+  throw new AuditError("audit_unavailable", 503);
+}
+
+/**
+ * Re-compute the chain. Reports `edited` when a row's hash does not match its
+ * content, `broken_link` when prev_hash does not match the previous row, and
+ * `missing` for a gap in chain_seq. Legacy rows (chain_seq NULL) are skipped.
+ */
+export function verifyAuditChain(rows) {
+  const chained = rows.filter((r) => r.chain_seq != null).sort((a, b) => a.chain_seq - b.chain_seq);
+  const problems = [];
+  let prev = null;
+  for (const r of chained) {
+    if (prev && r.chain_seq !== prev.chain_seq + 1) problems.push({ seq: prev.chain_seq + 1, kind: "missing" });
+    if (!prev && r.chain_seq !== 1) problems.push({ seq: 1, kind: "missing" });
+    if (rowHash(r) !== r.row_hash) problems.push({ seq: r.chain_seq, kind: "edited" });
+    if ((prev ? prev.row_hash : null) !== (r.prev_hash ?? null) && (!prev || r.chain_seq === prev.chain_seq + 1)) {
+      problems.push({ seq: r.chain_seq, kind: "broken_link" });
+    }
+    prev = r;
+  }
+  return { ok: problems.length === 0, checked: chained.length, problems };
+}
+
+export async function verifyAuditStore(db) {
+  const rows = (await db.prepare(`SELECT ${COLS.join(", ")} FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq`).all()).results || [];
+  return verifyAuditChain(rows);
+}
+
+/** JSON error response for an AuditError. */
+export function auditErrorResponse(e) {
+  return new Response(JSON.stringify({ success: false, error: e.code }), {
+    status: e.status || 500, headers: { "content-type": "application/json" },
+  });
+}
