@@ -154,6 +154,15 @@ export function createCheckpointer(opts) {
     return { ok: true };
   }
 
+  async function identityOk(i) {
+    const id = await src(i).adapter.identifyNetwork({});
+    if (!id.ok) return { ok: false, reason: id.error.code, refuse: id.error.code === "wrong_network" };
+    if (expected && (id.value.networkId !== expected.networkId || String(id.value.genesisHash).toLowerCase() !== String(expected.genesisHash).toLowerCase())) {
+      return { ok: false, reason: "wrong_network", refuse: true };
+    }
+    return { ok: true };
+  }
+
   const switchesInWindow = () => st.switches.filter((r) => r > st.round - windowRounds).length;
 
   function switchTo(i, reason) {
@@ -265,9 +274,11 @@ export function createCheckpointer(opts) {
     }
     if (!(await anchor())) return status();
     // A restarted follower (stored checkpoint, fresh instance) re-verifies the
-    // serving source's identity and checkpoint hash before using it.
+    // serving source's network identity before using it. Only identity: a
+    // checkpoint hash that no longer matches is a reorg while down, which the
+    // advance loop rewinds and records; it must not refuse honest sources.
     if (!st.identityChecked && st.status !== "halted") {
-      const e = await eligible(st.serving);
+      const e = await identityOk(st.serving);
       if (!e.ok) {
         if (e.refuse) { st.refused.set(st.serving, e.reason); ev("source_refused", { source: src(st.serving).id, reason: e.reason, at: { ...store.checkpoint } }); }
         if (!(await failover(e.reason))) return status();
