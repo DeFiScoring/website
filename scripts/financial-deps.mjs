@@ -19,8 +19,15 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Roots on main, then roots that open PRs add. A root absent at a commit is
+// skipped, so listing it early is harmless; once it lands, the packages it
+// imports are compared like any other. Planned: asset-bands #331, fx and
+// protocol-score #265, score-inputs #392/#393, supply-netting and
+// cohort-transforms #401. Move a name up when its module reaches main.
+const lib = (n) => `worker/lib/${n}.js`;
+export const FINANCIAL_PLANNED = ["asset-bands", "fx", "protocol-score", "score-inputs", "supply-netting", "cohort-transforms"].map(lib);
 export const FINANCIAL = ["cap-math", "univ3-math", "score", "morpho", "prices", "quantity", "rank-snapshot", "bands", "defi", "freshness"]
-  .map((n) => `worker/lib/${n}.js`);
+  .map(lib).concat(FINANCIAL_PLANNED);
 export const RUNTIME_PACKAGES = ["wrangler", "esbuild"];
 
 const IMPORT = /^\s*(?:import|export)[^"';]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/gm;

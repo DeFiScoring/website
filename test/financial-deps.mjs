@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { closure, lockedVersions, runtimeOf, reviewFlags, gitSnapshot, summaryMarkdown, FINANCIAL } from "../scripts/financial-deps.mjs";
+import { closure, lockedVersions, runtimeOf, reviewFlags, gitSnapshot, summaryMarkdown, FINANCIAL, FINANCIAL_PLANNED } from "../scripts/financial-deps.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -53,12 +53,16 @@ check("compatibility_flags change → runtime review", r.flags.some((f) => f.sub
 r = reviewFlags(snap(), snap({ src: files({ "worker/lib/quantity.js": "export const q = 2;" }) }));
 check("an edit to a financial module alone is listed for context, not flagged as a dependency change",
   !r.review_required && r.changed_financial_modules.join() === "worker/lib/quantity.js", r);
+r = reviewFlags(snap(), snap({ src: files({ "worker/lib/supply-netting.js": `import Big from "big.js";\nimport { q } from "./quantity.js";` }) }));
+check("a planned root landing with a package import → review (package-entered); absent before, so skipped, not an error",
+  FINANCIAL_PLANNED.includes("worker/lib/supply-netting.js") && r.review_required && r.flags.some((f) => f.kind === "package-entered" && f.subject === "big.js"), r);
 check("summary: names each flagged subject", /\*\*\.node-version\*\*/.test(summaryMarkdown(reviewFlags(snap(), snap({ node: "24" })))));
 
 // ---- the repository ----
 const main = gitSnapshot("HEAD", root);
 const real = closure(main.read);
-check("repo: every financial root exists at HEAD", FINANCIAL.every((f) => main.read(f) != null), FINANCIAL.filter((f) => main.read(f) == null));
+const onMainRoots = FINANCIAL.filter((f) => !FINANCIAL_PLANNED.includes(f));
+check("repo: every financial root not marked planned exists at HEAD", onMainRoots.every((f) => main.read(f) != null), onMainRoots.filter((f) => main.read(f) == null));
 check("repo: the financial import closure imports no npm package today (so only the runtime can move the math)", real.packages.length === 0, real.packages);
 check("repo: HEAD against itself needs no review", !reviewFlags(main, main).review_required);
 const has = (ref) => { try { execFileSync("git", ["cat-file", "-e", `${ref}^{commit}`], { cwd: root, stdio: "ignore" }); return true; } catch { return false; } };
