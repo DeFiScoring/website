@@ -89,6 +89,23 @@ function decodeState(cp) {
   try { return { cursor: null, state: "never_ingested", last_complete_as_of: null, ...JSON.parse(cp.cursor) }; } catch { return { cursor: null, state: "never_ingested", last_complete_as_of: null }; }
 }
 
+// Sinks: where a page's observations are written. The scheduler owns the
+// trigger, budget, checkpoints, retry and order; a sink owns only the write.
+// Contract: async write(env, { source, partition, observations, runId, now })
+// → { written: number } and must be idempotent (a replayed page writes 0).
+// It throws only on a storage failure; the scheduler then leaves the
+// checkpoint where it was so the page is read again. A source names its sink
+// in INGEST_SOURCES ("sink": "<id>"); the default is the staging table.
+// #162 (market ingestion, #354) is expected to register its #160 writer here.
+export const SINKS = {
+  staging: {
+    id: "staging",
+    async write(env, { source, partition, observations, runId, now }) {
+      return { written: await writeObservations(env, source, partition, observations, runId, now) };
+    },
+  },
+};
+
 export async function writeObservations(env, sourceId, partition, observations, runId, now) {
   if (!observations.length) return 0;
   const stmt = env.HEALTH_DB.prepare(
@@ -102,7 +119,7 @@ export async function writeObservations(env, sourceId, partition, observations, 
 }
 
 /**
- * One ingestion tick. opts: { adapters, sources, now, fetch, run }.
+ * One ingestion tick. opts: { adapters, sinks, sources, now, fetch, run }.
  * Returns the job result shape withJobRun records.
  */
 export async function runScheduledIngest(env, ctx, opts = {}) {
@@ -111,6 +128,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     return { ok: true, skipped: "non_production", outcome: "skipped" };
   }
   const adapters = opts.adapters || ADAPTERS;
+  const sinks = opts.sinks || SINKS;
   const sources = opts.sources || parseSources(env);
   const now = opts.now ?? Date.now();
   const fetchImpl = opts.fetch || globalThis.fetch;
@@ -119,11 +137,17 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   const maxPages = Math.max(1, Number(env.INGEST_MAX_PAGES ?? DEFAULT_MAX_PAGES));
 
   const work = [];
+  const refused = [];
   for (const s of sources) {
     const adapter = adapters[s.adapter];
     if (!adapter || s.enabled === false) continue;
-    for (const p of s.partitions || [""]) work.push({ source: s.source_id, partition: p, adapter, key: `${s.source_id}:${p}` });
+    // An unknown sink is refused, never defaulted: writing a source's rows to
+    // the wrong table is worse than not writing them.
+    const sink = sinks[s.sink || "staging"];
+    if (!sink) { refused.push({ source: s.source_id, reason: "unknown_sink:" + s.sink }); continue; }
+    for (const p of s.partitions || [""]) work.push({ source: s.source_id, partition: p, adapter, sink, key: `${s.source_id}:${p}` });
   }
+  if (refused.length) console.warn("[ingest] sources refused:", JSON.stringify(refused));
   if (!work.length) return { ok: true, skipped: "no_sources", outcome: "skipped" };
 
   // Least recently advanced first; never-ingested partitions lead.
@@ -163,7 +187,16 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        const n = await writeObservations(env, w.source, w.partition, page.observations || [], runId, now);
+        let n;
+        try {
+          ({ written: n } = await w.sink.write(env, { source: w.source, partition: w.partition, observations: page.observations || [], runId, now }));
+        } catch (e) {
+          // Storage failed after a good page: the source is not at fault, so no
+          // backoff; the checkpoint stays put and the page is read again.
+          console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
+          r.reason = "sink_failed"; r.state = "sink_failed";
+          break;
+        }
         written += n; r.written += n;
         const pagePartial = page.status === "partial" || (st.cycle_partial && st.cursor);
         // Rows the source returned this cycle (received, not newly written:
@@ -199,7 +232,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   }
 
   const attempted = report.filter((r) => r.pages > 0);
-  const failedParts = attempted.filter((r) => r.state === "unavailable" || r.state === "exhausted");
+  const failedParts = attempted.filter((r) => r.state === "unavailable" || r.state === "exhausted" || r.state === "sink_failed");
   const outcome = aborted ? "aborted"
     : !attempted.length ? "skipped"
     : failedParts.length === attempted.length ? "failed"
@@ -212,6 +245,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     backing_off: report.filter((r) => r.reason === "backing_off").length,
     exhausted: attempted.filter((r) => r.state === "exhausted").length,
     errorClass: failedParts[0]?.reason ?? null,
+    refused,
   };
 }
 

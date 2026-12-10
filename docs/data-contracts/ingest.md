@@ -98,3 +98,15 @@ These are two different results, and the scheduler never treats one as the other
 It goes through the same off switch and production guard as the scheduled tick. Two drains over fresh databases end in identical state. The scheduled trigger never calls it.
 
 Tests: `test/ingest-retry.mjs`.
+
+## Sinks
+
+The scheduler owns the trigger, budget, checkpoints, retry and order. A **sink** owns only the write. Each source names its sink in `INGEST_SOURCES` (`"sink": "<id>"`); the default is `staging`, the `ingest_staging` table.
+
+Contract: `async write(env, { source, partition, observations, runId, now }) → { written }`.
+- It must be idempotent: a replayed page writes 0.
+- It throws only on a storage failure. The partition is then reported `sink_failed`, with no backoff because the source is not at fault, and the checkpoint stays put so the page is read again.
+
+An unknown sink id refuses the source; it is never defaulted to `staging`.
+
+This is the hook #162 (#354, Session 04) needs. Its #160 writer (natural-key dedupe, restatements by `supersedes`, no zeros) registers as a sink, and #144's single scheduler drives it. No change to `worker/index.js` or `wrangler.jsonc` is needed for that.

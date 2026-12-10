@@ -13,7 +13,7 @@
  */
 import { D1, KV } from "./d1.mjs";
 import {
-  runScheduledIngest, ingestStatus, ingestQueueSummary, drainIngest, retryPolicy, failureState,
+  runScheduledIngest, ingestStatus, ingestQueueSummary, drainIngest, retryPolicy, failureState, SINKS,
 } from "../worker/handlers/ingest.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
 import * as jobs from "../worker/lib/jobs.js";
@@ -194,6 +194,33 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
   check("drain: two runs over fresh databases end in identical state", strip(a) === strip(b));
   const off = await quiet(() => drainIngest({ HEALTH_DB: new D1("./migrations"), INGEST_ENABLED: "0" }, { sources: src("paged"), now: T0 }));
   check("drain respects the off switch (one skipped tick)", off.ticks === 1 && off.last.skipped === "disabled", off.last);
+}
+
+/* ---------- pluggable sinks (#162 writer hook) ---------- */
+{
+  const env = envOf();
+  behaviour.paged = "two-pages";
+  const seen = [];
+  const marketSink = { id: "market", async write(_env, { source, partition, observations }) { seen.push(...observations.map((o) => `${source}:${partition}:${o.subject_id}`)); return { written: observations.length }; } };
+  const sources = [{ source_id: "mk", adapter: "fixture", partitions: ["paged"], sink: "market" }];
+  const r = await quiet(() => runScheduledIngest(env, null, { sources, now: T0, sinks: { ...SINKS, market: marketSink } }));
+  check("a source's named sink receives its pages; the staging table gets nothing",
+    r.outcome === "ok" && r.written === 3 && seen.length === 3 && await rows(env) === 0, { r, seen });
+  const r2 = await quiet(() => runScheduledIngest(env, null, { sources: [{ ...sources[0], sink: "nope" }], now: T0 }));
+  check("an unknown sink refuses the source rather than defaulting to staging",
+    r2.skipped === "no_sources" && await rows(env) === 0, r2);
+
+  const env2 = envOf();
+  let fail = true;
+  const flaky = { id: "flaky", async write(e, args) { if (fail) throw new Error("D1 busy"); return SINKS.staging.write(e, args); } };
+  const S2 = [{ source_id: "fx", adapter: "fixture", partitions: ["paged"], sink: "flaky" }];
+  const f1 = await quiet(() => runScheduledIngest(env2, null, { sources: S2, now: T0, sinks: { flaky } }));
+  const st1 = await status(env2, src("paged"));
+  check("a sink failure fails the partition without backoff and without moving the checkpoint",
+    f1.outcome === "failed" && f1.partitions[0].reason === "sink_failed" && st1.paged.state === "never_ingested" && st1.paged.attempts === 0 && st1.paged.next_attempt_at === null, { f1, st1 });
+  fail = false;
+  await quiet(() => runScheduledIngest(env2, null, { sources: S2, now: T0 + MIN, sinks: { flaky } }));
+  check("…and the next tick re-reads and completes", (await status(env2, src("paged"))).paged.state === "fresh" && await rows(env2) === 3);
 }
 
 const failed = results.filter((r) => !r.ok);
