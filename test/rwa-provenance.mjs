@@ -158,6 +158,15 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     !/FICO for tokenized/.test(home) && !/institutional reports/.test(home) && /Research Export/.test(home));
 }
 
+// --- chatbot PDF methodology states the real provenance -------------------------------------
+{
+  const chat = fs.readFileSync(path.join(root, "assets/js/rwa-chatbot.js"), "utf8");
+  check("chatbot PDF does not claim a curated issuer registry behind AI recommendations (none exists in the prompt)",
+    !/curated 10-issuer registry/.test(chat) && /written by a language model/.test(chat) && /not DeFi Scoring ratings/.test(chat));
+  check("chatbot PDF states the composite rule of the snapshot (observed modules only), not a fixed module list",
+    !/available modules \(1, 3–8\)/.test(chat) && /modules that reported an observed score/.test(chat));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -22,6 +22,12 @@
   live source. `test/claims.mjs` (+12 checks) bars FICO, audit, resale and
   guarantee wording on these pages. 15 + 2 of the new checks fail on the
   previous copy.
+- **Chatbot PDF methodology.** It claimed that AI recommendations come "from
+  a curated 10-issuer registry"; the model's prompt has no such registry. It
+  also gave a fixed module list "(1, 3–8)" for the composite. The text now
+  says the recommendations are written by a language model and are not
+  DeFi Scoring ratings. It states the snapshot's own composite rule: the
+  mean of the modules that reported an observed score.
 
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 

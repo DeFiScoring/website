@@ -386,9 +386,10 @@
     const methodology = doc.splitTextToSize(
       "This personalised report combines a generative AI risk-advisor conversation with the live, deterministic module " +
       "scores rendered on the DeFi Scoring dashboard at the time of generation. Composite score is the unweighted mean " +
-      "of available modules (1, 3–8). Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. " +
-      "AI recommendations are produced from a curated 10-issuer registry covering BlackRock/Securitize, Ondo, Circle, " +
-      "Paxos, Tether, Franklin, WisdomTree, MakerDAO/Sky, Centrifuge, and Maple. " +
+      "of the modules that reported an observed score; modules without one are excluded and shown as not scored. " +
+      "Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. " +
+      "AI recommendations are written by a language model from this conversation and the module statuses above. " +
+      "They are not DeFi Scoring ratings, and no issuer is rated without a dated research record. " +
       "This report is for informational purposes only and is not investment, legal, or tax advice. " +
       "Full methodology at /methodology/.",
       PAGE_W - M * 2
