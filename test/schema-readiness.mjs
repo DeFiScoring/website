@@ -43,7 +43,7 @@ try {
   const upTo = (slot) => files.filter((f) => f.slice(0, 4) <= slot);
   r = await run({ apply: upTo("0014") });
   check("pending: schema matches the record; the unapplied files are listed in order",
-    r.state === "pending" && r.drift.length === 0 && r.pending[0].startsWith("0015_") && r.pending.length === files.length - upTo("0014").length, r);
+    r.state === "pending" && r.drift.length === 0 && r.pending[0].startsWith("0015_") && r.pending.length === files.length - upTo("0014").length && Object.keys(r.collides).length === 0, r);
 
   r = await run({ apply: upTo("0014"), record: upTo("0009") });
   check("drift (#45): tables exist that no recorded migration creates, naming the unrecorded migration",
@@ -55,6 +55,9 @@ try {
   r = await run({ apply: upTo("0014"), record: [...upTo("0013"), "0014_stripe_events_v2.sql"] });
   check("drift: a recorded name with no file (renamed after it was applied)",
     r.state === "drift" && kinds(r).includes("recorded-without-file"), r.drift);
+  check("drift: the renamed file is still pending and flagged as colliding with the tables it already made (the 0034→0030 step-up rename)",
+    r.pending.includes("0014_stripe_events.sql") && (r.collides["0014_stripe_events.sql"] ?? []).length > 0 &&
+    /0014_stripe_events\.sql` — do not apply yet: it creates/.test(summaryMarkdown(r)), { pending: r.pending, collides: r.collides });
 
   r = await run({ after: "ALTER TABLE watched_wallets ADD COLUMN hand_added TEXT" });
   check("drift: a column added by hand", r.state === "drift" && r.drift.some((d) => d.kind === "unexpected-column" && d.detail === "watched_wallets.hand_added"), r.drift);

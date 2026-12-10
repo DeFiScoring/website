@@ -126,15 +126,22 @@ export async function readiness(root, dump) {
       drift.push({ kind: "unexpected-table", detail: by ? `${t} exists but its migration ${by} is not recorded as applied` : `${t} is not created by any migration` });
     }
   }
+  // A pending file that creates a table the database already has would fail
+  // (or, with IF NOT EXISTS, silently skip its own definition) if applied:
+  // the usual sign of a migration recorded under an older name.
+  const collides = {};
+  for (const [t, f] of Object.entries(madeBy)) {
+    if (pending.includes(f) && actual[t]) (collides[f] ??= []).push(t);
+  }
   const state = drift.length ? "drift" : pending.length ? "pending" : "ready";
-  return { state, recorded: recorded.length, pending, drift };
+  return { state, recorded: recorded.length, pending, collides, drift };
 }
 
 export function summaryMarkdown(r) {
   const head = { ready: "✅ schema ready", pending: "🟡 migrations pending", drift: "❌ schema drift" }[r.state];
   return [`### ${head}`, "",
     `${r.recorded} migration(s) recorded in d1_migrations.`,
-    ...(r.pending.length ? ["", "Pending, in order (apply with `npm run migrate:remote`):", ...r.pending.map((f) => `- \`${f}\``)] : []),
+    ...(r.pending.length ? ["", "Pending, in order (apply with `npm run migrate:remote`):", ...r.pending.map((f) => `- \`${f}\`${r.collides?.[f] ? ` — do not apply yet: it creates ${r.collides[f].sort().map((t) => `\`${t}\``).join(", ")}, which already exist${r.collides[f].length > 1 ? "" : "s"}` : ""}`)] : []),
     ...(r.drift.length ? ["", "Record and schema disagree. Nothing was changed; resolve by hand:", ...r.drift.map((d) => `- **${d.kind}**: ${d.detail}`)] : []),
   ].join("\n");
 }
