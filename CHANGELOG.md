@@ -2,6 +2,13 @@
 
 ## Unreleased — Real outputs through the release-contract evaluator (#83, #106)
 
+- **The evidence adapter passes the asset module's own `score` (S02-089).**
+  `test/causal-outage.mjs` used to send `score: null` to the
+  `no_fabrication` gate for the RWA asset module, whatever the module
+  produced. A withheld module that also emitted a number in `score`
+  therefore passed (75/75 under that mutation). The three asset entries
+  now pass `module.score ?? null`, and the same mutation fails the gate
+  with "asset/empty: score 640 beside insufficient".
 - `test/causal-outage.mjs` now builds a `release-evidence/1` bundle from the
   payloads it really receives from the worker and the browser modules, and
   judges it with `scripts/release-gates.mjs` (#314). Covered: the

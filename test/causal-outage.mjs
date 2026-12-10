@@ -306,7 +306,7 @@ for (const kind of ["timeout", "http", "malformed"]) {
   evidence("no_fabrication", { path: "protocol", condition: cond, output: fresh.body });
   evidence("no_fabrication", { path: "protocol", condition: "stale", output: p.body });
   evidence("no_fabrication", { path: "nft", condition: cond, output: nftOut(n) });
-  evidence("no_fabrication", { path: "asset", condition: cond, output: { score: null, ...valueOf("asset", r.published.modules.assetRisk) } });
+  evidence("no_fabrication", { path: "asset", condition: cond, output: { score: r.published.modules.assetRisk.score ?? null, ...valueOf("asset", r.published.modules.assetRisk) } });
   evidence("no_fabrication", { path: "export", condition: cond, output: exportOut(r.json) });
   evidence("genuine_zero", { label: `nft ${kind}`, path: "nft", upstream: "unreadable", output: nftOut(n) });
   evidence("genuine_zero", { label: `rwa holdings, rpc down (${kind})`, path: "export", upstream: "unreadable", output: exportOut(r.json) });
@@ -486,7 +486,7 @@ for (const mode of ["unknown_issuer", "absent"]) {
     r.json.holdings.rows.length === 1 && r.json.holdings.rows[0].contract === TOKEN &&
     r.json.holdings.rows[0].quantity_raw === (10n ** 18n).toString() && r.json.holdings.rows[0].value_usd === null, r.json.holdings.rows);
   evidence("withheld", { label: `RWA asset module, evidence ${mode}`, output: { score: m.value, status: m.status, reason: m.reason, grade: r.published.modules.assetRisk.grade ?? null } });
-  evidence("no_fabrication", { path: "asset", condition: mode === "absent" ? "error" : "empty", output: { score: null, ...valueOf("asset", m) } });
+  evidence("no_fabrication", { path: "asset", condition: mode === "absent" ? "error" : "empty", output: { score: m.score ?? null, ...valueOf("asset", m) } });
 }
 evidenceMode = "present";
 
@@ -508,7 +508,7 @@ evidenceMode = "present";
     j.modules.assetRisk.status === "conflicting" && j.modules.assetRisk.value === null &&
     !(j.composite.included || []).includes("assetRisk"), j.modules.assetRisk);
   check("conflicting · alert holds the last observed score", !a.fire && a.held === true && a.snapshot.score === 700, a);
-  evidence("no_fabrication", { path: "asset", condition: "conflicting", output: { score: null, ...valueOf("asset", j.modules.assetRisk) } });
+  evidence("no_fabrication", { path: "asset", condition: "conflicting", output: { score: j.modules.assetRisk.score ?? null, ...valueOf("asset", j.modules.assetRisk) } });
 }
 
 // =============================================================================================
