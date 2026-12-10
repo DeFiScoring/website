@@ -316,7 +316,23 @@ async function divergence(db, subjectId, atMs) {
   }
 }
 
+const ROW_SQL = `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid, h.max_observation_age_s, h.source_policy_version, h.netting_policy_version
+       FROM rank_snapshot_rows r JOIN rank_snapshots h ON h.snapshot_id = r.snapshot_id WHERE r.subject_id = ? AND h.snapshot_id = ?`;
+
+// The row a capitalization read uses. Addressed (?snapshot=, ?as_of=,
+// ?known_at=): the subject's row in the snapshot those select, exactly as
+// rankings selects it, so a request pinned to an older snapshot shows the
+// rank it had there even if the subject has since left eligibility
+// (S04-067). Unaddressed: the latest published snapshot carrying it.
 async function capRowFor(ctx, subjectId, cohort) {
+  const q = ctx.url.searchParams;
+  if (q.get('snapshot') || q.get('as_of') || q.get('known_at')) {
+    const sel = await snapshotFor(ctx, cohort);
+    if (sel.bad) return { bad: true };
+    if (sel.missing) return { missing: true };
+    if (sel.none) return null;
+    return (await ctx.db.prepare(ROW_SQL).bind(subjectId, sel.h.snapshot_id).first()) || { absent: sel.h };
+  }
   return ctx.db.prepare(
     `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid, h.max_observation_age_s, h.source_policy_version, h.netting_policy_version
        FROM rank_snapshot_rows r JOIN rank_snapshots h ON h.snapshot_id = r.snapshot_id
@@ -331,6 +347,16 @@ async function capitalization(ctx, raw) {
   const cohort = ctx.url.searchParams.get('cohort') || (p.kind === 'collection' ? 'nft' : 'fungible');
   if (!COHORTS.has(cohort)) return ctx.fail('invalid_parameter', 'unknown cohort');
   const r = await capRowFor(ctx, p.id, cohort);
+  if (r?.bad) return ctx.fail('invalid_as_of', 'as_of must be ISO-8601 or unix ms');
+  if (r?.missing) return ctx.fail('not_found', 'no published snapshot with this id in this cohort');
+  if (r?.absent) {
+    const body = envelope({
+      data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, snapshot_id: r.absent.snapshot_id, effective_at: r.absent.snapshot_at,
+        rank: null, rank_status: 'not-catalogued', [MEASURE_KEY]: { value: null, unit: CAP_UNIT, reason: 'not-in-this-snapshot', cap_status: null } },
+      status: 'populated', asOf: ms(r.absent.snapshot_at), knownAt: ms(r.absent.published_at), now: ctx.now, self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+    });
+    return respond(body, { request: ctx.request });
+  }
   if (!r) {
     const body = envelope({
       data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, [MEASURE_KEY]: { value: null, unit: CAP_UNIT, reason: 'not-in-a-published-snapshot', cap_status: null } },
@@ -392,23 +418,49 @@ async function fdvFor(ctx, subjectId, atMs) {
   return f ? { value: ctx.withheld.has('fully_diluted_valuation') ? null : f.value, unit: f.currency, effective_at: iso(f.effective_at), fdv_id: f.fdv_id } : null;
 }
 
+// History: one point per snapshot time, oldest first, in the latest
+// revision public at K (?known_at=, default now). Paged by snapshot time
+// (limit default 100, max 500); the cursor carries K, so a snapshot or
+// restatement published mid-walk neither appears nor shifts a page (#166).
 async function history(ctx, raw) {
   const p = parseId(raw);
   if (p.status !== PARSE_STATUS.valid || !['asset', 'collection'].includes(p.kind)) return ctx.fail('invalid_id', 'not a canonical asset or collection id');
-  const cohort = ctx.url.searchParams.get('cohort') || (p.kind === 'collection' ? 'nft' : 'fungible');
+  const q = ctx.url.searchParams;
+  const cohort = q.get('cohort') || (p.kind === 'collection' ? 'nft' : 'fungible');
+  const limit = q.get('limit') == null ? DEFAULT_LIMIT : Number(q.get('limit'));
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return ctx.fail('invalid_parameter', `limit must be 1–${MAX_LIMIT}`);
+  let after = '', knownMs;
+  if (q.get('cursor')) {
+    const c = decodeCursor(q.get('cursor'));
+    if (!c || typeof c.after !== 'string' || !Number.isFinite(c.known_at)) return ctx.fail('invalid_cursor', 'cursor is not valid');
+    after = c.after; knownMs = c.known_at;
+  } else {
+    const k = parseAsOf(q.get('known_at'), ctx.now);
+    if (!k.ok) return ctx.fail('invalid_as_of', 'known_at must be ISO-8601 or unix ms');
+    knownMs = k.ms;
+  }
+  const K = iso(knownMs);
   const { results } = await ctx.db.prepare(
-    `SELECT h.snapshot_id, h.snapshot_at, h.revision, h.status AS snapshot_status, r.row_status, r.rank, r.reason, r.cap_value, r.cap_status
+    `SELECT h.snapshot_id, h.snapshot_at, h.revision, r.row_status, r.rank, r.reason, r.cap_value, r.cap_status
        FROM rank_snapshots h LEFT JOIN rank_snapshot_rows r ON r.snapshot_id = h.snapshot_id AND r.subject_id = ?
-      WHERE h.cohort_id = ? AND h.status = 'published' ORDER BY h.snapshot_at`,
-  ).bind(p.id, cohort).all();
-  const data = results.map((x) => ({
+      WHERE h.cohort_id = ? AND h.status IN ${PUBLIC_STATUSES} AND h.published_at <= ? AND h.snapshot_at > ?
+        AND NOT EXISTS (SELECT 1 FROM rank_snapshots h2 WHERE h2.cohort_id = h.cohort_id AND h2.snapshot_at = h.snapshot_at
+                          AND h2.revision > h.revision AND h2.status IN ${PUBLIC_STATUSES} AND h2.published_at <= ?)
+      ORDER BY h.snapshot_at LIMIT ?`,
+  ).bind(p.id, cohort, K, after, K, limit + 1).all();
+  const more = results.length > limit;
+  const page = results.slice(0, limit);
+  const data = page.map((x) => ({
     snapshot_id: x.snapshot_id, snapshot_at: x.snapshot_at, revision: x.revision,
     rank: x.rank ?? null, rank_status: x.row_status ?? 'not-catalogued',
     [MEASURE_KEY]: { value: x.cap_value ?? null, unit: CAP_UNIT, reason: x.cap_value == null ? (x.reason || (x.row_status ? 'not-computed' : 'not-catalogued')) : null },
   }));
+  const nextQ = new URLSearchParams(q);
+  nextQ.delete('known_at');
+  if (more) nextQ.set('cursor', encodeCursor({ after: page[page.length - 1].snapshot_at, as_of: ctx.now, known_at: knownMs }));
   const body = envelope({
-    data, status: data.length ? 'populated' : 'none-yet', asOf: ctx.now, knownAt: ctx.now, now: ctx.now,
-    self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+    data, status: data.length ? 'populated' : 'none-yet', asOf: ctx.now, knownAt: knownMs, now: ctx.now,
+    self: ctx.self, next: more ? `${ctx.url.pathname}?${nextQ}` : null, methodologyUrl: METHODOLOGY_URL,
   });
   return respond(body, { request: ctx.request });
 }
