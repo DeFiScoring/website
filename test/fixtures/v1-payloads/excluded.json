@@ -8,10 +8,27 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"7331c24bd2dd8df360ce47e30060d78b\""
+    "etag": "\"77a7e64813923d36e1a8b8022cc24ef3\""
   },
   "body": {
-    "data": [],
+    "data": [
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_2e190n8mp5mfk1vxz20fct2wnq"
+        },
+        "status": "excluded",
+        "reasons": [
+          "ticker-clone-impersonation"
+        ],
+        "policy_version": "1.0.0",
+        "decided_at": "2026-11-01T00:00:00.000Z",
+        "class": "protocol_token",
+        "chains": [
+          "eip155:990001"
+        ]
+      }
+    ],
     "meta": {
       "as_of": "2026-11-04T00:00:00.000Z",
       "known_at": "2026-11-04T00:00:00.000Z",
@@ -24,13 +41,13 @@
         "scope": "catalogue",
         "included": 6,
         "unranked": 0,
-        "excluded": 0,
-        "pending": 4,
-        "catalogued": 10,
-        "undecided": 4
+        "excluded": 1,
+        "pending": 5,
+        "catalogued": 12,
+        "undecided": 5
       }
     },
-    "status": "empty",
+    "status": "populated",
     "links": {
       "self": "/api/v1/excluded",
       "next": null
@@ -38,7 +55,22 @@
   },
   "shape": {
     "data": [
-      "empty"
+      {
+        "chains": [
+          "string"
+        ],
+        "class": "string",
+        "decided_at": "string",
+        "policy_version": "string",
+        "reasons": [
+          "string"
+        ],
+        "status": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        }
+      }
     ],
     "links": {
       "next": "null",

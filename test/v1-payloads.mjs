@@ -46,7 +46,7 @@ const E18 = "000000000000000000";
 const S = (id) => ({ subject_type: "asset", subject_id: id });
 const POL = { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" };
 const prov = (t, k) => ({ sourceRef: "steward", observedAt: t, recordedAt: t + 1000, recordedBy: "steward:fixture", evidenceLocator: `fixture:v1-payloads#${k}`, evidenceHash: null });
-const LC = Object.fromEntries(["01-ticker-collision", "03-redenomination"].map((n) =>
+const LC = Object.fromEntries(["01-ticker-collision", "02-contract-migration", "03-redenomination"].map((n) =>
   [n, JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/registry-lifecycle", `${n}.json`), "utf8"))]));
 const good = (o = {}) => ({ identity: "resolved", class: "protocol_token", independent_sources: 3, supply_attributable: true,
   data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...o });
@@ -93,6 +93,11 @@ async function world() {
   const legs = new Map(rows.filter((r) => r.row_status === "ranked").map((r) => [r.subject_id, [{ chain: "eip155:1", leg: "native", counted: true, supply: { base: "1000000" + E18, decimals: 18 } }]]));
   await persistCoverage(db, header, computeCoverage({ header, rows, chains: new Map(cands.map((c) => [c.id, ["eip155:1"]])), legs }), { now: iso(T + 2 * H) });
 
+  // An excluded asset (impersonating name, no independent sources) outside the cohort.
+  const X = await mintRegistryId(db, "asset", { random });
+  await applyEvent(db, { eventKey: "pl:create:x", op: "create-asset", reason: "payload fixture", args: { id: X, effectiveAt: T - 30 * DAY }, prov: prov(T - 30 * DAY, "cx") });
+  await recordDecision(db, { subject: S(X), result: evaluate(good({ symbol: "ETH", name: "Visit eth-claim.example to claim", independent_sources: 0 })), decided_at: T - DAY, decided_by: "job:fixture", class: "protocol_token", chains: ["eip155:990001"] });
+
   // Issuer entity for the first ranked candidate.
   const ranked = cands[0].id, withheld = cands[1].id;
   const E = await mintRegistryId(db, "entity", { random });
@@ -106,7 +111,7 @@ async function world() {
   const rq2 = (await submitRequest(db, { subject_id: B, field: "ticker", claimed_value: "ABD", evidence_links: ["https://x.example.invalid/b"] }, { now: T })).request_id;
   await stewardAction(db, rq2, { state: "accepted", actor: "steward:s1", reason: "applied-as-requested",
     apply: { op: "correct", reason: "corrections #158", args: { subjectId: B, nameKind: "ticker", value: "ABD" }, prov: prov(T + 2 * H, "corr") } }, { now: T + 2 * H });
-  return { db, ranked, withheld, E, B, tomb: LC["03-redenomination"].ids.A };
+  return { db, ranked, withheld, E, B, X, tomb: LC["03-redenomination"].ids.A, deployed: LC["02-contract-migration"].ids.A };
 }
 
 // Requests: every V1_ROUTES row at least once, plus the states Session 06 must render.
@@ -118,6 +123,9 @@ function requests(w) {
     g("asset-detail-tombstone", `/api/v1/assets/${w.tomb}`),
     g("asset-detail-corrected", `/api/v1/assets/${w.B}`),
     g("asset-detail-unknown", "/api/v1/assets/ast_00000000000000000000000000"),
+    { ...g("asset-detail-licence-withheld", `/api/v1/assets/${w.deployed}`), withheldFields: ["deployments.decimals", "display_name"] },
+    g("asset-detail-excluded", `/api/v1/assets/${w.X}`),
+    { ...g("asset-detail-unavailable", `/api/v1/assets/${w.ranked}`), broken: true },
     g("resolve", "/api/v1/resolve?ticker=PL0"),
     g("excluded", "/api/v1/excluded"),
     g("entity", `/api/v1/entities/${w.E}`),
@@ -128,6 +136,8 @@ function requests(w) {
     g("rankings-snapshots", "/api/v1/rankings/fungible/snapshots"),
     g("capitalization", `/api/v1/assets/${w.ranked}/capitalization`),
     g("capitalization-withheld", `/api/v1/assets/${w.withheld}/capitalization`),
+    { ...g("capitalization-price-licence-withheld", `/api/v1/assets/${w.ranked}/capitalization`), withheldFields: ["price"] },
+    { ...g("capitalization-unavailable", `/api/v1/assets/${w.ranked}/capitalization`), broken: true },
     g("capitalization-history", `/api/v1/assets/${w.ranked}/capitalization/history`),
     g("coverage", "/api/v1/coverage?cohort=fungible"),
     g("unknown-route", "/api/v1/nothing"),
@@ -156,6 +166,9 @@ function merge(a, b) {
   return [...alts].sort().join("|");
 }
 
+// Storage that cannot be read: every read must be a typed 503, never empty.
+const BROKEN = { prepare() { throw new Error("D1 unavailable (fixture)"); }, batch() { throw new Error("D1 unavailable (fixture)"); } };
+
 async function capture() {
   try { return await captureSeeded(); } finally { delete crypto.randomUUID; delete crypto.getRandomValues; }
 }
@@ -165,11 +178,11 @@ async function captureSeeded() {
   for (const r of requests(w)) {
     let routed = null;
     const res = await handleV1(new Request("https://defiscoring.test" + r.url, { method: r.method, body: r.body }),
-      { HEALTH_DB: w.db, DEFI_CACHE: { get: async () => null, put: async () => {} } },
-      { now: () => NOW, rateLimit: async () => null, onRoute: (n) => { routed = n; } });
+      { HEALTH_DB: r.broken ? BROKEN : w.db, DEFI_CACHE: { get: async () => null, put: async () => {} } },
+      { now: () => NOW, rateLimit: async () => null, onRoute: (n) => { routed = n; }, ...(r.withheldFields ? { withheldFields: r.withheldFields } : {}) });
     const text = await res.text();
     out[r.name] = ({
-      request: { method: r.method, url: r.url },
+      request: { method: r.method, url: r.url, ...(r.withheldFields ? { withheld_fields: r.withheldFields } : {}), ...(r.broken ? { storage: "unavailable" } : {}) },
       handler: routed,
       status: res.status,
       headers: Object.fromEntries(["content-type", "cache-control", "etag"].filter((h) => res.headers.get(h) != null).map((h) => [h, res.headers.get(h)])),

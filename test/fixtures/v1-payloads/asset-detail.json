@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"faab2bfa16e7e8a4abbdac67a0470b6c\""
+    "etag": "\"a3fe2e9fedcb360542c1832d8381f6bc\""
   },
   "body": {
     "data": {
@@ -60,8 +60,8 @@
       "legal_name": null,
       "deployments": [],
       "issuer": {
-        "id": "ent_2e190n8mp5mfk1vxz20fct2wnq",
-        "canonical_path": "/api/v1/entities/ent_2e190n8mp5mfk1vxz20fct2wnq"
+        "id": "ent_1pp8whwmv2eycssn5hmkt07vf7",
+        "canonical_path": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7"
       },
       "control_facets": [
         {
@@ -101,7 +101,7 @@
         {
           "kind": "issued_by",
           "from": "ast_5nq739atpdgetmqt0shkh58pwb",
-          "to": "ent_2e190n8mp5mfk1vxz20fct2wnq",
+          "to": "ent_1pp8whwmv2eycssn5hmkt07vf7",
           "ratio": null,
           "valid_from": "2026-10-03T00:00:00.000Z",
           "valid_to": null

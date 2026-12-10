@@ -150,11 +150,12 @@ No other file registers `/api/v1`. I scanned every open PR's `worker/index.js` p
 
 ## Pinned example payloads (adapter contract for Session 06)
 
-`test/fixtures/v1-payloads/` holds one response per case. There are 19 cases covering all 14 routes in `V1_ROUTES`:
-- directory: list with a cursor, detail, tombstone, corrected ticker, unknown id;
+`test/fixtures/v1-payloads/` holds one response per case. There are 24 cases covering all 14 routes in `V1_ROUTES`:
+- directory: list with a cursor, detail, tombstone, corrected ticker, excluded, licence-withheld fields, unknown id, storage unavailable (503);
 - registry: resolve, excluded, entity, registry changes;
 - corrections: global log, per-asset log with marker, intake receipt;
-- rankings: partial cohort with a withheld row, snapshots, capitalization (ranked and withheld), capitalization history;
+- rankings: partial cohort with a withheld row, snapshots, capitalization history;
+- capitalization: ranked, withheld, licence-withheld price, storage unavailable (503);
 - coverage;
 - an unknown `/api/v1` route.
 

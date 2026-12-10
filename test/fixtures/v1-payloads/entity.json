@@ -1,22 +1,22 @@
 {
   "request": {
     "method": "GET",
-    "url": "/api/v1/entities/ent_2e190n8mp5mfk1vxz20fct2wnq"
+    "url": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7"
   },
   "handler": "handleV1Directory",
   "status": 200,
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"601f8dddd814243c5018368946bc7e62\""
+    "etag": "\"c59929db60eb12f01e6106c40befebe9\""
   },
   "body": {
     "data": {
       "subject": {
         "subject_type": "entity",
-        "subject_id": "ent_2e190n8mp5mfk1vxz20fct2wnq"
+        "subject_id": "ent_1pp8whwmv2eycssn5hmkt07vf7"
       },
-      "id": "ent_2e190n8mp5mfk1vxz20fct2wnq",
+      "id": "ent_1pp8whwmv2eycssn5hmkt07vf7",
       "kind": "issuer",
       "status": "active",
       "as_of": "2026-11-04T00:00:00.000Z",
@@ -57,7 +57,7 @@
     },
     "status": "populated",
     "links": {
-      "self": "/api/v1/entities/ent_2e190n8mp5mfk1vxz20fct2wnq",
+      "self": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7",
       "next": null
     }
   },

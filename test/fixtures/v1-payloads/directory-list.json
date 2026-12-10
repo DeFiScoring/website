@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"90ba6a2f0fcfb8d4708f456b37cd2d03\""
+    "etag": "\"b92a4e54c4675c5e070fe13297ee1ef4\""
   },
   "body": {
     "data": [
@@ -107,27 +107,30 @@
       {
         "subject": {
           "subject_type": "asset",
-          "subject_id": "ast_3cy62fav4addjp93b11y6vt57v"
+          "subject_id": "ast_2e190n8mp5mfk1vxz20fct2wnq"
         },
-        "id": "ast_3cy62fav4addjp93b11y6vt57v",
-        "canonical_path": "/api/v1/assets/ast_3cy62fav4addjp93b11y6vt57v",
-        "status": "active",
+        "id": "ast_2e190n8mp5mfk1vxz20fct2wnq",
+        "canonical_path": "/api/v1/assets/ast_2e190n8mp5mfk1vxz20fct2wnq",
+        "status": "excluded",
         "lifecycle": "active",
         "as_of": "2026-11-04T00:00:00.000Z",
-        "ticker": "PL2",
+        "ticker": null,
         "display_name": null,
         "class": null,
         "classification_status": "unclassified",
         "labels": [],
         "chains": [],
         "inclusion": {
-          "decision": "included",
-          "reasons": [],
+          "decision": "excluded",
+          "reasons": [
+            "ticker-clone-impersonation"
+          ],
           "policy_version": "1.0.0",
           "decided_at": "2026-11-01T00:00:00.000Z",
           "policy_url": "/docs/methodology/inclusion-policy/"
         },
         "null_reasons": {
+          "ticker": "not-recorded",
           "display_name": "not-recorded",
           "class": "not-recorded"
         },
@@ -137,15 +140,7 @@
             "source_ref": "steward",
             "observed_at": "2026-10-03T00:00:00.000Z",
             "recorded_at": "2026-10-03T00:00:01.000Z",
-            "evidence_locator": "fixture:v1-payloads#c2",
-            "evidence_hash": null
-          },
-          {
-            "field": "ticker",
-            "source_ref": "steward",
-            "observed_at": "2026-10-03T00:00:00.000Z",
-            "recorded_at": "2026-10-03T00:00:01.000Z",
-            "evidence_locator": "fixture:v1-payloads#t2",
+            "evidence_locator": "fixture:v1-payloads#cx",
             "evidence_hash": null
           }
         ]
@@ -162,18 +157,18 @@
       "coverage": {
         "scope": "catalogue",
         "wording": "counts are of catalogued subjects, not of every asset that exists",
-        "catalogued": 9,
-        "matched": 9,
+        "catalogued": 11,
+        "matched": 11,
         "included": 6,
         "unranked": 0,
-        "excluded": 0,
-        "pending": 3
+        "excluded": 1,
+        "pending": 4
       }
     },
     "status": "populated",
     "links": {
       "self": "/api/v1/assets?limit=3",
-      "next": "/api/v1/assets?limit=3&cursor=eyJhZnRlciI6ImFzdF8zY3k2MmZhdjRhZGRqcDkzYjExeTZ2dDU3diIsImFzX29mIjoxNzkzNzUwNDAwMDAwLCJrbm93bl9hdCI6MTc5Mzc1MDQwMDAwMH0"
+      "next": "/api/v1/assets?limit=3&cursor=eyJhZnRlciI6ImFzdF8yZTE5MG44bXA1bWZrMXZ4ejIwZmN0MnducSIsImFzX29mIjoxNzkzNzUwNDAwMDAwLCJrbm93bl9hdCI6MTc5Mzc1MDQwMDAwMH0"
     }
   },
   "shape": {
@@ -193,9 +188,7 @@
           "decision": "string",
           "policy_url": "string",
           "policy_version": "string",
-          "reasons": [
-            "empty"
-          ]
+          "reasons": "[\"empty\"]|[\"string\"]"
         },
         "labels": [
           "empty"
@@ -203,7 +196,8 @@
         "lifecycle": "string",
         "null_reasons": {
           "class": "string",
-          "display_name": "string"
+          "display_name": "string",
+          "ticker": "string"
         },
         "provenance": [
           {
@@ -220,7 +214,7 @@
           "subject_id": "string",
           "subject_type": "string"
         },
-        "ticker": "string"
+        "ticker": "\"null\"|\"string\""
       }
     ],
     "links": {
