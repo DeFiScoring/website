@@ -19,6 +19,7 @@ node test/workerd-runtime.mjs                     # A+B+C+D+N, ~30 s
 ```
 ```bash
 node test/workerd-runtime.mjs --only N            # negative fixtures only
+node test/workerd-evidence.mjs                    # evidence store (#196) on workerd D1 + R2, with a cold restart
 ```
 ```bash
 node test/workerd-runtime.mjs --self-test         # the detectors can fail; no runtime
@@ -41,6 +42,7 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 | B | Static response vs API fallback | `/`, `/assets/*`, an unknown page, real API routes, an unknown `/api/*` (GET and POST) and an `OPTIONS` preflight, all through the real assets binding (`run_worker_first`, SPA not-found). |
 | C | Cron and replay with missing provider data | Every cron in `wrangler.jsonc`, then the same tick again. No secrets, and every outbound request fails. Checked: no job throws; no score or alert is written from missing data; only known provider hosts are called; the replay changes nothing; an unknown cron does nothing. |
 | D | Binding semantics | Probes run on workerd and on the shim, reported as a parity table. A real-KV rate limit trips at its limit. KV TTLs under 60 s are checked statically. |
+| evidence | #196 store on real bindings (`test/workerd-evidence.mjs`) | Runs the production `worker/lib/evidence-store.js` + `evidence-runtime.js` against workerd's D1 and R2, persisted with `resourcePersistencePath`. Covers: an R2 create followed by a failed manifest write (unavailable, then a retry with no second object write); different bytes at a content key are never replaced (the real R2 conditional put is refused) and the read reports tampered; a cold restart keeps class, state, tombstone and bytes; an in-order replay of an out-of-order first pass writes nothing. |
 | flow | discover → inspect → compare → export | Keyboard only, on `_site` served by the real Worker, at 1280×800 and 390×844. The unchanged `test/account-login-ui.cjs` also runs against the workerd-served site. |
 
 ## Findings (main @ `727df06`)
