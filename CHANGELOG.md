@@ -147,6 +147,12 @@
 
 ## Unreleased — Data-status contract; protocol score abstains (#119)
 
+- **Owner rulings on #416's findings.** A `partial` value object must carry
+  a `coverage` in [0, 1): `statusValue()` now accepts `coverage` and refuses
+  a `partial` without one. For `conflicting`, the value object's own `value`
+  is `null`, and the per-source readings are kept in `observations`. The docs
+  said "both values kept", which was ambiguous; the #314 gate's
+  null-value rule is the intended one.
 - New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):
   `observed`, `observed_zero`, `stale`, `partial`, `unavailable`,
   `insufficient`, `unpriced`, `demo`, `conflicting`. Contract in
