@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
+import { actorRoleOf } from "../worker/lib/admin.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import {
@@ -307,6 +308,15 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     rows.every((r) => r.actor_id && r.reason && r.after_json && r.outcome === "succeeded") &&
     rows[0].actor_id === owner.id && rows[3].actor_id === "system:expiry" && JSON.parse(rows[2].before_json).status === "active", rows.map((r) => [r.action, r.actor_id, r.reason]));
   check("audit: refused grants wrote no row", rows.length === 4, rows.length);
+  {
+    const P = (roles, flag) => ({ assignments: roles.map((role_id) => ({ role_id })), is_admin: flag });
+    check("actorRoleOf: roles mode joins live roles (sorted), ignores the flag; legacy reads the flag; dual records both",
+      actorRoleOf(P(["owner"], 0), "roles") === "owner" && actorRoleOf(P(["infra_operator", "auditor"], 0), "roles") === "auditor+infra_operator"
+      && actorRoleOf(P([], 1), "roles") === null && actorRoleOf(P([], 1), "legacy") === "legacy_admin" && actorRoleOf(P(["owner"], 0), "legacy") === null
+      && actorRoleOf(P(["owner"], 1), "dual") === "owner+legacy_admin");
+  }
+  check("audit: actor_role records the role in force (owner for grant/change/revoke, system for expiry)",
+    rows.slice(0, 3).every((r) => r.actor_role === "owner") && rows[3].actor_role === "system", rows.map((r) => [r.action, r.actor_role]));
   const all = (await db.prepare("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL").all()).results;
   check("audit: the chain still verifies", verifyAuditChain(all).ok, verifyAuditChain(all).problems);
 
