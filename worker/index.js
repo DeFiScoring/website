@@ -94,6 +94,7 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
@@ -108,6 +109,7 @@ import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/a
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -2413,6 +2415,7 @@ export default {
   //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
+  //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -2455,6 +2458,12 @@ export default {
     }
     if (event.cron === "*/15 * * * *") {
       track("rescore", () => runScheduledRescore(env, ctx));
+      return;
+    }
+    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
+    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    if (event.cron === "*/30 * * * *") {
+      track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -3298,6 +3307,9 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (url.pathname === "/api/admin/audit" && request.method === "GET") {
       return handleAdminAuditList(request, env, url);
+    }
+    if (url.pathname === "/api/admin/backfill" || url.pathname.startsWith("/api/admin/backfill/")) {
+      return handleAdminBackfill(request, env, url);
     }
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Pass runRetentionPrune as a fn since it lives in this same file.

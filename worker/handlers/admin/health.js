@@ -20,6 +20,7 @@ import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { sanctionsStatus } from "../../lib/sanctions.js";
 import { allJobLag } from "../../lib/job-lag.js";
+import { ingestLagQueue } from "../ingest.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -140,7 +141,7 @@ export async function handleAdminHealth(request, env) {
   // above keeps its meaning. Null when migration 0016 is not applied.
   let job_queues = null;
   try {
-    job_queues = await allJobLag(env, { now });
+    job_queues = await allJobLag(env, { now, queues: { ingest: ingestLagQueue } });
     if (job_queues.every((j) => j.available === false)) job_queues = null;
     for (const j of job_queues || []) if (j.warning && j.state !== "unknown") warnings.push(j.warning);
   } catch (e) {

@@ -15,7 +15,7 @@ export async function runScheduledJob(env, job, fn, { scheduledTime = null, cloc
   let result = null;
   let thrown = null;
   try {
-    result = await withJobRun(env, job, async (r) => { run = r; return fn(); }, {
+    result = await withJobRun(env, job, async (r) => { run = r; return fn(r); }, {
       trigger: "cron", scheduledAt: scheduledTime, release: env.RELEASE_SHA || null,
     });
     return result;
