@@ -61,6 +61,7 @@ const SUITES = [
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
+  ["price-identity", "a ticker never prices a contract: same-symbol tokens stay unpriced and are counted (#155)"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
