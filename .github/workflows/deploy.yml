@@ -179,7 +179,7 @@ jobs:
           node scripts/release-assets.mjs verify --manifest release-manifest.json --sha "$GITHUB_SHA" --site _site
           --expect-site "${{ steps.manifest.outputs.site_sha256 }}" --expect-bundle "${{ steps.manifest.outputs.bundle_sha256 }}"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deploy-candidate
           path: |
@@ -311,7 +311,7 @@ jobs:
           --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
           --out "upload-$GITHUB_RUN_ATTEMPT.json"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: release-upload-${{ github.run_attempt }}
@@ -341,7 +341,7 @@ jobs:
         run: >
           node scripts/smoke.mjs --base https://defiscoring.com --sha "$RELEASE_COMMIT"
           --json "verify-$GITHUB_RUN_ATTEMPT.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: release-verify-${{ github.run_attempt }}
@@ -412,7 +412,7 @@ jobs:
           --last-verified "${{ steps.last.outputs.sha }}" --last-verified-run "${{ steps.last.outputs.run }}"
           --last-verified-record "$RUNNER_TEMP/prior-record.json"
           --out release-record.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-record
           path: release-record.json
