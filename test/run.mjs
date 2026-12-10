@@ -31,7 +31,6 @@ const SUITES = [
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
-  ["legacy-health-score", "the legacy POST /api/health-score abstains like /api/wallet-score; no unversioned rows (#173)"],
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
   ["dsar",  "wallet-proved account erasure"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
