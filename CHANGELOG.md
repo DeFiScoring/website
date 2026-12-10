@@ -45,6 +45,8 @@
   - A known issuer whose evidence is all expired, future-dated or undated gets no score, grade or tier.
   - A redemption restriction keeps its own `as_of` and source, not the issuer factor's.
   - A partial portfolio aggregate stays `partial`, with its coverage, in the CSV, JSON and HTML exports.
+  - Portfolio exposure scores by issuer: ticker case and spacing do not matter, and a ticker alone or under an
+    unknown issuer is not scored as the known issuer.
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
