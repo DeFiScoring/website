@@ -27,6 +27,7 @@ const SUITES = [
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
   ["dsar",  "wallet-proved account erasure"],
+  ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
