@@ -9,7 +9,7 @@
 // Response shape (documented in api.md):
 //   {
 //     success, address, status, status_version,
-//     chains_requested, chains_observed,
+//     chains_requested, chains_observed, coverage, as_of, source, reason?,
 //     totalCollections, totalNfts, totalFloorEth, floor_excluded,   // null when no chain observed
 //     chains: [
 //       { chain, chainName, chainId, status, as_of, source, reason?, tiers?,
@@ -55,6 +55,14 @@ export async function handleNfts(request, env, baseHeaders = {}) {
   else if (observed.length < perChain.length) status = 'partial';
   else status = observed.every((c) => c.status === 'observed_zero') ? 'observed_zero' : 'observed';
   const any = observed.length > 0;
+  // The response is itself a #119 value object: an observed answer names its
+  // time and source, a partial one its coverage, an unavailable one its reason.
+  // The totals are only as recent as the oldest chain that answered.
+  const asOf = any ? observed.map((c) => c.as_of).filter(Boolean).sort()[0] || null : null;
+  const sources = [...new Set(observed.map((c) => c.source).filter(Boolean))].sort();
+  const reasons = [...new Set(perChain.filter((c) => !observed.includes(c)).map((c) => c.reason || 'unavailable'))];
+  const reason = status === 'unavailable' ? (reasons.length === 1 ? reasons[0] : 'all_chains_unavailable')
+    : status === 'partial' ? 'some_chains_unavailable' : null;
 
   return jsonRes({
     success: true,
@@ -63,6 +71,10 @@ export async function handleNfts(request, env, baseHeaders = {}) {
     status_version: STATUS_VERSION,
     chains_requested: perChain.length,
     chains_observed: observed.length,
+    coverage: perChain.length ? Math.round((observed.length / perChain.length) * 1e4) / 1e4 : 0,
+    as_of: asOf,
+    source: sources.length ? sources.join(',') : null,
+    ...(reason ? { reason } : {}),
     totalCollections: any ? observed.reduce((s, c) => s + c.collections.length, 0) : null,
     totalNfts:        any ? sum('totalCount') : null,
     totalFloorEth:    any ? sum('totalFloorEth') : null,
