@@ -164,6 +164,36 @@
    ]
   },
   {
+   "id": "page.report-record",
+   "kind": "page",
+   "route": "/research/review/report/",
+   "issue": "#225",
+   "class": "signed_in",
+   "role": "report owner, or a reviewer whose scope covers the subject (provisional until #239)",
+   "data": "personal",
+   "quota_key": null,
+   "quota_status": "none",
+   "limit_source": "no quota; access is by ownership or role",
+   "refusals": [
+    "sign_in_required",
+    "subscription_lapsed"
+   ]
+  },
+  {
+   "id": "page.report-verify",
+   "kind": "page",
+   "route": "/research/review/verify/",
+   "issue": "#225",
+   "class": "public",
+   "data": "public",
+   "quota_key": null,
+   "quota_status": "none",
+   "limit_source": "router per-IP rate limit only",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
    "id": "page.methodology",
    "kind": "page",
    "route": "/methodology/",
