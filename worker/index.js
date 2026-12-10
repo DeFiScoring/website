@@ -109,6 +109,7 @@ import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/a
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -3306,6 +3307,9 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (url.pathname === "/api/admin/audit" && request.method === "GET") {
       return handleAdminAuditList(request, env, url);
+    }
+    if (url.pathname === "/api/admin/backfill" || url.pathname.startsWith("/api/admin/backfill/")) {
+      return handleAdminBackfill(request, env, url);
     }
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Pass runRetentionPrune as a fn since it lives in this same file.
