@@ -169,7 +169,7 @@ let r = await get(`/api/v1/snapshots/latest?cohort=${COHORT}`);
 let body = await r.json();
 check("handler: latest returns the current snapshot with a short cache", r.status === 200 && body.snapshot.snapshot_id && /max-age=60/.test(r.headers.get("cache-control")));
 r = await get(`/api/v1/snapshots/${b.snapshot_id}`);
-check("handler: a snapshot by id is cached immutable, keyed by id", r.status === 200 && /immutable/.test(r.headers.get("cache-control")) && r.headers.get("etag") === `"${b.snapshot_id}"`);
+check("handler: a snapshot by id is cached briefly (markers can appear later), keyed by id", r.status === 200 && /max-age=300/.test(r.headers.get("cache-control")) && r.headers.get("etag") === `"${b.snapshot_id}"`);
 r = await get(`/api/v1/snapshots/${a.snapshot_id}`);
 body = await r.json();
 check("handler: an older, revised snapshot returns its values plus a superseded marker, not cached immutable",
