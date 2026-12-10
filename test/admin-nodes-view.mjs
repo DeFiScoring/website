@@ -3,7 +3,7 @@
 // Offline: no network, no DOM; the renderers return strings.
 import fs from "node:fs";
 import {
-  escapeHtml, redact, renderGate, renderFleet, renderNodeDetail, renderScoreSource, renderHistory,
+  escapeHtml, redact, renderGate, renderAuditReceipts, errorCode, renderFleet, renderNodeDetail, renderScoreSource, renderHistory,
   fromEnrollmentList, fromEnrollmentDetail,
 } from "../assets/js/admin-nodes-view.js";
 import { buildWorld, fleetPayload, nodeDetailPayload, scoreImpactPayload } from "./sim/ops-payloads.mjs";
@@ -69,7 +69,14 @@ const present = scores.filter((r) => r.p.value != null && r.p.status !== "withhe
 check("a served input shows its value and freshness", present.every((r) => r.html.includes('data-value="present"') && r.html.includes("Freshness:")), present.map((r) => r.v));
 
 // ---- gates ------------------------------------------------------------------------
-for (const s of [401, 403, 404]) check(`HTTP ${s} renders "Not found", never a sign-in prompt`, renderGate(s).includes("Not found") && !SIGN_IN.test(renderGate(s)));
+check("HTTP 401 renders the re-auth state (session ended), not Not found", renderGate(401).includes('data-gate="reauth"') && renderGate(401).includes("Session ended") && !renderGate(401).includes("Not found"));
+for (const s of [403, 404]) check(`HTTP ${s} with no known code renders "Not found", never a sign-in prompt`, renderGate(s).includes("Not found") && !SIGN_IN.test(renderGate(s)) && renderGate(s, { error: "forbidden" }).includes("Not found"));
+check("403 step_up_required/expired renders the step-up state", ["step_up_required", "step_up_expired"].every((c) => renderGate(403, { error: c }).includes('data-gate="step_up_expired"')));
+check("403 identity_* renders the identity state", ["identity_unverified", "identity_link_required", "identity_link_expired"].every((c) => renderGate(403, { error: c }).includes('data-gate="identity_unverified"')));
+check("a step-up code on 404 or 500 does not change the gate", renderGate(404, { error: "step_up_required" }).includes("Not found") && renderGate(500, { error: "identity_unverified" }).includes('data-gate="unavailable"'));
+const LEAK = "fx-" + Math.random().toString(36).slice(2);
+const leaky = [renderGate(403, { error: LEAK, message: LEAK, detail: LEAK }), renderGate(500, { error: "internal", message: LEAK, stack: LEAK }), renderGate(401, { message: LEAK }), renderGate(403, { error: "step_up_required", message: LEAK })];
+check("server error text and unknown codes are never echoed", leaky.every((h) => !h.includes(LEAK)) && errorCode({ error: LEAK }) === null && errorCode({ error: "step_up_required" }) === "step_up_required" && errorCode(null) === null && errorCode({ error: { x: 1 } }) === null);
 check("a denied payload renders Not found, not an empty fleet", renderFleet({ screen: "fleet", denied: true, rows: [] }).includes("Not found") && renderNodeDetail({ denied: true }).includes("Not found"));
 check("identity unverified, step-up expired and unavailable gates are worded", ["identity_unverified", "step_up_expired", "unavailable", 500].every((g) => !renderGate(g).includes("Not found")) && renderGate("identity_unverified").includes("Identity not verified"));
 
@@ -111,11 +118,27 @@ check("#359 detail: history shows the guard quarantine with actor, evidence and 
   dh.includes("system:guard") && dh.includes("shadow:r1") && dh.includes("2023-11-14T22:13:20Z") && dh.includes("2023-11-14T22:15:00Z"));
 check("history with no rows is worded", renderHistory([]).includes("No recorded changes"));
 
+// ---- audit receipts (#357 GET /api/admin/audit?target=&verify=1) ----------------------------
+const ents = [
+  { chain_seq: 7, created_at: 1700000000000, action: "node_quarantine", actor_id: "fixture:operator", actor_role: "infra_operator", outcome: "ok", reason: "drill", before_json: '{"x":"BEFORE-SNAPSHOT"}', after_json: '{"x":"AFTER-SNAPSHOT"}' },
+  { chain_seq: null, recorded: false, created_at: 1700000001000, action: "node_restore", actor_id: "fixture:operator", outcome: "denied", reason: "step_up_required" },
+];
+const rOk = renderAuditReceipts({ entries: ents, chain: { ok: true, checked: 12, problems: [] } });
+check("receipts: verified chain banner says hash-chained, not signed", rOk.includes('data-chain="ok"') && rOk.includes("12 rows") && rOk.includes("not signed"));
+check("receipts: chain position or 'not recorded in the chain'", rOk.includes("#7") && rOk.includes("not recorded in the chain"));
+check("receipts: before/after snapshots are not shown", !rOk.includes("BEFORE-SNAPSHOT") && !rOk.includes("AFTER-SNAPSHOT"));
+const rBad = renderAuditReceipts({ entries: ents, chain: { ok: false, checked: 12, problems: [{ kind: "missing", seq: 3 }, { kind: "missing", seq: 4 }, { kind: "edited", seq: 5, detail: LEAK }] } });
+check("receipts: a broken chain is counted by kind, marked unconfirmed, without problem detail", rBad.includes('data-chain="problems"') && rBad.includes("2 missing") && rBad.includes("1 edited") && rBad.includes("unconfirmed") && !rBad.includes(LEAK) && !rBad.includes('data-chain="ok"'), rBad.slice(0, 300));
+check("receipts: no chain result reads unverified; no entries is worded", renderAuditReceipts({ entries: [] }).includes('data-chain="unverified"') && renderAuditReceipts({ entries: [] }).includes("No audit entries"));
+const rEvil = renderAuditReceipts({ entries: [{ chain_seq: hostile, action: hostile, actor_id: hostile, actor_role: hostile, outcome: hostile, reason: hostile, created_at: hostile, api_key: LEAK }], chain: { ok: false, problems: [{ kind: hostile }] } });
+check("receipts: data is escaped and secret-shaped fields dropped", !/<img|<script/i.test(rEvil) && !rEvil.includes(LEAK) && !/<[^>]*\sonerror=/i.test(rEvil.replace(/"[^"]*"/g, '""')) && rEvil.includes("1 other"));
+
 // ---- the page script is read-only ---------------------------------------------------------
 const page = fs.readFileSync(new URL("../assets/js/admin-nodes.js", import.meta.url), "utf8");
 const html = fs.readFileSync(new URL("../admin/nodes.html", import.meta.url), "utf8");
-check("the page script only issues GET requests to the #359 read routes",
-  !/method\s*:/i.test(page) && (page.match(/fetch\(/g) || []).length === 1 && /"\/api\/admin\/nodes"/.test(page) && !/\/api\/(?!admin\/nodes)/.test(page));
+check("the page script only issues GET requests to the #359 node routes and the #357 audit route",
+  !/method\s*:/i.test(page) && (page.match(/fetch\(/g) || []).length === 1 && /"\/api\/admin\/nodes"/.test(page) && /"\/api\/admin\/audit\?verify=1&target="/.test(page) && !/\/api\/(?!admin\/nodes|admin\/audit\?)/.test(page));
+check("the page script passes the error body to the gate and re-auths on a 401 from the audit route", page.includes("renderGate(r.status, r.body)") && /audit\.status === 401\) html = renderGate\(401\)/.test(page));
 check("the page is noindex, has no inline script and no form controls", html.includes("noindex") && !/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !CONTROL.test(html));
 check("the page builds links with textContent and encodeURIComponent, not from markup", page.includes("textContent") && page.includes("encodeURIComponent"));
 

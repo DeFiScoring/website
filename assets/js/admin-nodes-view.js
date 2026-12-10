@@ -67,19 +67,67 @@ function actionsText(actions) {
   return `<section class="ds-nodes__actions" aria-label="Actions your role holds"><h3>Actions your role holds</h3><p>Listed for reference. This view does not perform them.</p><ul>${items}</ul></section>`;
 }
 
-/** Gate states. status: an HTTP status or one of the named gates. */
-export function renderGate(status) {
+/** Error codes a gate may act on. Anything else from the server is never shown. */
+const KNOWN_CODES = new Set(["step_up_required", "step_up_expired", "identity_unverified", "identity_link_required", "identity_link_expired",
+  "not_admin", "forbidden", "no_role", "unknown_action", "not_found"]);
+export function errorCode(body) {
+  const c = body && typeof body === "object" ? body.error : null;
+  return typeof c === "string" && KNOWN_CODES.has(c) ? c : null;
+}
+
+/**
+ * Gate states. `status` is an HTTP status or a gate name; `body` the parsed
+ * error body, if any. Only whitelisted codes are read; server text is never
+ * echoed. 401 means the session ended (sign in again, nothing about roles);
+ * 403 and 404 read "Not found" so a role denial reveals nothing, except the
+ * step-up and identity gates, which a signed-in operator can act on.
+ */
+export function renderGate(status, body = null) {
   const gates = {
-    identity_unverified: ["Identity not verified", "This deployment has not verified its control-plane identity. Node data is not shown until it does."],
-    step_up_expired: ["Step-up expired", "Confirm again to continue. Read-only pages do not need step-up."],
-    unavailable: ["Service unavailable", "Node data could not be loaded. Nothing has changed."],
-    not_found: ["Not found", "There is nothing here."],
+    reauth: ["Session ended", "Sign in again to continue. Nothing has changed.", { href: "/dashboard/", text: "Sign in from the dashboard" }],
+    identity_unverified: ["Identity not verified", "Node data is not shown until the identity check passes.", null],
+    step_up_expired: ["Step-up expired", "Confirm again to continue. Read-only pages do not need step-up.", null],
+    unavailable: ["Service unavailable", "Node data could not be loaded. Nothing has changed.", null],
+    not_found: ["Not found", "There is nothing here.", null],
   };
+  const code = errorCode(body);
   let key = status;
-  if (status === 401 || status === 403 || status === 404) key = "not_found";
+  if (status === 401) key = "reauth";
+  else if (status === 403 && (code === "step_up_required" || code === "step_up_expired")) key = "step_up_expired";
+  else if (status === 403 && code && code.startsWith("identity_")) key = "identity_unverified";
+  else if (status === 403 || status === 404) key = "not_found";
   else if (typeof status === "number") key = "unavailable";
-  const [title, msg] = gates[key] || gates.unavailable;
-  return `<section class="ds-nodes__gate" data-gate="${e(key)}"><h2>${e(title)}</h2><p>${e(msg)}</p></section>`;
+  const [title, msg, link] = gates[key] || gates.unavailable;
+  const a = link ? ` <a href="${e(link.href)}">${e(link.text)}</a>` : "";
+  return `<section class="ds-nodes__gate" data-gate="${e(gates[key] ? key : "unavailable")}"><h2>${e(title)}</h2><p>${e(msg)}${a}</p></section>`;
+}
+
+/**
+ * Audit receipts for one target from GET /api/admin/audit?target=<id>&verify=1
+ * (#357): each change with its position in the tamper-evident hash chain, and
+ * the server's verification of that chain. Before/after snapshots are not
+ * shown here. The receipt is hash-chained, not signed: it says so.
+ */
+const CHAIN_PROBLEMS = new Set(["missing", "edited", "broken_link"]);
+export function renderAuditReceipts(input) {
+  const p = redact(input || {});
+  const rows = (p.entries || []).map((r) => {
+    const pos = r.chain_seq != null ? `#${e(r.chain_seq)}` : "not recorded in the chain";
+    return `<tr data-seq="${e(r.chain_seq ?? "")}"><td>${e(when(r.created_at))}</td><td>${e(word(r.action))}</td><td>${e(r.actor_id || "")}${r.actor_role ? ` <small>(${e(word(r.actor_role))})</small>` : ""}</td><td>${e(word(r.outcome, "—"))}</td><td>${e(r.reason || "")}</td><td>${pos}</td></tr>`;
+  }).join("");
+  let banner;
+  const c = p.chain;
+  if (!c) banner = `<p class="ds-nodes__note" data-chain="unverified">Chain not verified in this view.</p>`;
+  else if (c.ok) banner = `<p class="ds-nodes__note" data-chain="ok">Audit chain verified by the server: ${e(c.checked)} rows, no gaps or edits. Receipts are hash-chained, not signed.</p>`;
+  else {
+    const kinds = {};
+    for (const x of c.problems || []) { const k = CHAIN_PROBLEMS.has(x && x.kind) ? x.kind : "other"; kinds[k] = (kinds[k] || 0) + 1; }
+    banner = `<p class="ds-nodes__warn" data-chain="problems">Audit chain verification found problems: ${Object.entries(kinds).map(([k, n]) => `${e(n)} ${e(word(k))}`).join(", ")}. Treat these receipts as unconfirmed and report it privately.</p>`;
+  }
+  const table = rows
+    ? `<div class="ds-admin__table-wrap"><table class="ds-admin__table"><thead><tr><th scope="col">When</th><th scope="col">Action</th><th scope="col">By</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">Chain position</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : `<p>No audit entries for this target.</p>`;
+  return `<section class="ds-nodes__receipts" data-screen="receipts"><h3>Audit receipts</h3>${banner}${table}</section>`;
 }
 
 function dimensionsCells(d = {}) {
