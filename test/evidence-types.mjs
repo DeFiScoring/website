@@ -1,0 +1,143 @@
+/* Evidence-type taxonomy and observation envelope (#194).
+ *
+ * One synthetic valid envelope per type; the five negative fixtures from the
+ * issue, each rejected with a distinct reason; the corroboration rule; a
+ * credential pattern test over every fixture locator; a classification for
+ * every fetch() call site in worker/; and the doc/version/changelog pin.
+ * Synthetic data only.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  EVIDENCE_TAXONOMY_VERSION, EVIDENCE_TYPES, TYPE_NAMES, CALL_SITES,
+  validateEnvelope, independent, containsCredential, safeLocator,
+} from "../worker/lib/evidence.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const HASH = "0x" + "ab".repeat(32);
+const base = (type, extra = {}) => ({
+  evidence_type: type, source_id: "src_synthetic", licence_id: "lic_synthetic",
+  observed_at: "2026-12-09T12:00:00Z", ingested_at: "2026-12-09T12:00:05Z", unit: "wei",
+  locator: "GET api.example.invalid/v1/thing?chainid=1", raw_ref: "raw/2026/12/09/abc", status: "observed", ...extra,
+});
+const VALID = {
+  chain_state: base("chain_state", { sub_kind: "account_balance", chain_id: 1, block_number: 20_000_000, block_hash: HASH, finality: "finalized" }),
+  chain_index: base("chain_index", { sub_kind: "transfer_history" }),
+  market_feed: base("market_feed", { sub_kind: "spot_price", unit: "usd" }),
+  protocol_aggregate: base("protocol_aggregate", { sub_kind: "tvl", unit: "usd" }),
+  marketplace: base("marketplace", { sub_kind: "listed_ask", venue: "venue_synthetic", unit: "eth" }),
+  issuer_disclosure: base("issuer_disclosure", { sub_kind: "attestation", document_date: "2026-11-30", document_hash: HASH, publisher: "issuer_synthetic", reviewer: "analyst_synthetic", unit: "usd" }),
+  curated_research: base("curated_research", { sub_kind: "dossier", reviewer: "analyst_synthetic", reviewed_at: "2026-12-01", unit: "n/a" }),
+  derived: base("derived", { sub_kind: "score", inputs: ["obs_1", "obs_2"], unit: "points" }),
+};
+
+check("taxonomy has exactly the eight #194 types", JSON.stringify(TYPE_NAMES) === JSON.stringify(
+  ["chain_state", "chain_index", "market_feed", "protocol_aggregate", "marketplace", "issuer_disclosure", "curated_research", "derived"]), TYPE_NAMES);
+for (const [t, env] of Object.entries(VALID)) {
+  const r = validateEnvelope(env);
+  check(`valid ${t} envelope is accepted`, r.result === "valid", r);
+}
+
+/* ---------- negatives, each with a distinct reason ---------- */
+const { block_hash, ...noHash } = VALID.chain_state;
+const { sub_kind, ...noSubKind } = VALID.marketplace;
+const { document_date, ...noDocDate } = VALID.issuer_disclosure;
+const credLocator = { ...VALID.market_feed, locator: "GET pro-api.example.invalid/api/v3/simple/price?ids=x&x_cg_pro_api_key=1&apikey=SECRETSECRET" };
+const negatives = [
+  ["chain_state without block hash", noHash, "chain_state_missing_block_hash"],
+  ["marketplace without sub-kind", noSubKind, "marketplace_missing_sub_kind"],
+  ["issuer_disclosure without document date", noDocDate, "issuer_disclosure_missing_document_date"],
+  ["market_feed with a credential in its locator", credLocator, "credential_in_locator"],
+  ["curated_research labelled live", { ...VALID.curated_research, live: true }, "curated_research_labelled_live"],
+  ["issuer_disclosure labelled live", { ...VALID.issuer_disclosure, live: true }, "issuer_disclosure_labelled_live"],
+  ["unknown evidence type", { ...VALID.chain_index, evidence_type: "rumour" }, "unknown_evidence_type"],
+  ["status outside the #119 vocabulary", { ...VALID.chain_index, status: "probably" }, "unknown_status"],
+  ["chain_state with a malformed block hash", { ...VALID.chain_state, block_hash: "0x1234" }, "chain_state_invalid_block_hash"],
+];
+const seen = new Set();
+for (const [name, env, reason] of negatives) {
+  const r = validateEnvelope(env);
+  check(`rejects ${name} (${reason})`, r.result === "rejected" && r.reasons.includes(reason), r);
+  seen.add(r.reasons.join("|"));
+}
+check("every negative fixture is rejected with a distinct reason", seen.size === negatives.length, [...seen]);
+
+const warn = validateEnvelope({ ...VALID.chain_index, vendor_hint: "x", raw_ref: null, licence_id: "unregistered" });
+check("unknown optional field, pending raw_ref (#196) and pending licence (#195) → accepted-with-warning",
+  warn.result === "accepted-with-warning" && ["unknown_field_vendor_hint", "raw_ref_pending_196", "licence_pending_195"].every((w) => warn.warnings.includes(w)), warn);
+
+/* ---------- corroboration ---------- */
+const a = { ...VALID.market_feed, source_id: "src_vendor_a", lineage: ["src_exchange_x"] };
+const b = { ...VALID.market_feed, source_id: "src_vendor_b", lineage: ["src_exchange_x", "src_exchange_y"] };
+const c = { ...VALID.market_feed, source_id: "src_vendor_c", lineage: ["src_exchange_z"] };
+const ab = independent(a, b);
+check("two observations sharing an upstream are not independent", ab.independent === false && ab.shared === "src_exchange_x", ab);
+check("observations with disjoint lineage are independent", independent(a, c).independent === true);
+check("two figures from the same source are never independent", independent(a, { ...a, lineage: [] }).independent === false);
+
+/* ---------- credentials ---------- */
+const fixtures = [...Object.values(VALID), ...negatives.map((n) => n[1]).filter((e) => e !== credLocator)];
+check("no fixture locator (other than the deliberate negative) contains a credential",
+  fixtures.every((e) => !containsCredential(e.locator)), fixtures.filter((e) => containsCredential(e.locator)).map((e) => e.locator));
+const samples = [
+  ["POST", "https://eth-mainnet.g.alchemy.com/v2/AbCdEfGhIjKlMnOpQrStUvWx"],
+  ["GET", "https://api.etherscan.io/v2/api?chainid=1&module=account&action=balance&address=0x00000000000000000000000000000000000000a1&apikey=FAKEKEY123456"],
+  ["GET", "https://eth-mainnet.g.alchemy.com/nft/v3/AbCdEfGhIjKlMnOpQrStUvWx/getContractsForOwner?owner=0x01"],
+  ["GET", "https://pro-api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&x_cg_pro_api_key=FAKE"],
+];
+const locs = samples.map(([m, u]) => safeLocator(m, u));
+check("safeLocator strips keys from paths and query strings",
+  locs.every((l) => !containsCredential(l) && !/FAKE|AbCdEf/.test(l)) && locs[0] === "POST eth-mainnet.g.alchemy.com/v2/<key>"
+    && locs[1].includes("action=balance") && locs[1].includes("chainid=1"), locs);
+check("safeLocator is stable: same request, same locator, regardless of parameter order",
+  safeLocator("GET", "https://x.invalid/p?b=2&a=1") === safeLocator("get", "https://x.invalid/p?a=1&b=2"));
+
+/* ---------- every fetch() call site is classified ---------- */
+function walk(dir) {
+  return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith(".js") ? [path.join(dir, d.name)] : []);
+}
+const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "function"]);
+const fnRe = /^\s*(?:export\s+)?(?:async\s+)?function\s+([\w$]+)|^\s*(?:export\s+)?(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>|^\s{2}(?:async\s+)?([\w$]+)\s*\([^)]*\)\s*\{/;
+const sites = new Set();
+for (const f of walk("worker")) {
+  let cur = "<module>";
+  for (const line of fs.readFileSync(path.join(root, f), "utf8").split("\n")) {
+    const m = line.match(fnRe);
+    const name = m && (m[1] || m[2] || m[3]);
+    if (name && !KEYWORDS.has(name)) cur = name;
+    if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
+    if (/^\s*async fetch\(/.test(line)) continue;          // the Worker's own handler
+    if (/(?<![.\w])fetch\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
+  }
+}
+const unclassified = [...sites].filter((s) => !CALL_SITES[s]);
+check(`every fetch() call site in worker/ (${sites.size}) is classified into one evidence type or non_evidence`,
+  unclassified.length === 0, { unclassified, hint: "add it to CALL_SITES in worker/lib/evidence.js" });
+const badType = Object.entries(CALL_SITES).filter(([, v]) => v.type !== "non_evidence" && !EVIDENCE_TYPES[v.type]);
+const badSub = Object.entries(CALL_SITES).filter(([, v]) => v.sub_kind && !EVIDENCE_TYPES[v.type]?.sub_kinds.includes(v.sub_kind));
+check("every classification names a known type and sub-kind", !badType.length && !badSub.length, { badType, badSub });
+const gone = Object.keys(CALL_SITES).filter((s) => !sites.has(s));
+if (gone.length) console.log("NOTE  classified call sites no longer present (remove when convenient):", gone.join(", "));
+for (const mod of ["worker/lib/providers.js", "worker/lib/prices.js", "worker/lib/nft.js"]) {
+  check(`${mod}: every call site classified`, [...sites].filter((s) => s.startsWith(mod)).every((s) => CALL_SITES[s]));
+}
+
+/* ---------- documentation, version, changelog ---------- */
+const doc = fs.readFileSync(path.join(root, "docs/data-contracts/evidence-types.md"), "utf8");
+check("the contract doc covers all eight types with can / cannot attest",
+  TYPE_NAMES.every((t) => doc.includes("`" + t + "`") && doc.includes(EVIDENCE_TYPES[t].can_attest) && doc.includes(EVIDENCE_TYPES[t].cannot_attest)));
+check(`the doc states taxonomy version ${EVIDENCE_TAXONOMY_VERSION} and has a changelog entry for it`,
+  doc.includes(`Version: \`${EVIDENCE_TAXONOMY_VERSION}\``) && new RegExp(`^- \\*\\*${EVIDENCE_TAXONOMY_VERSION}\\*\\*`, "m").test(doc.split("## Changelog")[1] || ""));
+check("the doc lists every classified call site", Object.keys(CALL_SITES).every((s) => doc.includes("`" + s + "`")));
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} evidence-types checks passed`);
+process.exit(failed.length ? 1 : 0);
