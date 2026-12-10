@@ -11,7 +11,7 @@ import { ROLES, authorize } from "./permissions.js";
 import { buildAuditRow, commitAudited, requireReason, AuditError } from "./audit.js";
 import { checkStepUp } from "./step-up.js";
 
-export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: "" });
+export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: "", role: "system" });
 
 export async function loadAssignments(db, principalId) {
   const r = await db.prepare(
