@@ -1,0 +1,125 @@
+{
+  "entries": [
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_blockNumber&chainid=1&module=proxy",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x14785c5"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getBlockByNumber&boolean=false&chainid=1&module=proxy&tag=0x14785c5",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": {
+              "hash": "0xa09251952eb1874032e2040899176a155ccf2ee8d319e3d38fc1e6162d50d9c1",
+              "number": "0x14785c5",
+              "parentHash": "0xc5d4241f62cf4d4e1c9eedda3dc2b5121adc8f7f29ac5103af5bf27b21b01593",
+              "timestamp": "0x6955b8f4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xaaa464cceff90fbd526a95402ff9dcc0c029e3a9&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xaaa464cceff90fbd526a95402ff9dcc0c029e3a9&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x716c7476208ffd91a54c4150a2bbadf1286d7a9a&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x716c7476208ffd91a54c4150a2bbadf1286d7a9a&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x5808e95c0457d883b31643471511a0fa26a33118&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x5808e95c0457d883b31643471511a0fa26a33118&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x21b11e787007b82c823d7320c107b8c8f9e58bb2&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x21b11e787007b82c823d7320c107b8c8f9e58bb2&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xb7504e3c5a660682133a08886f9411a9302daca0&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xb7504e3c5a660682133a08886f9411a9302daca0&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "timeout"
+        }
+      ]
+    },
+    {
+      "request": "GET api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd",
+      "responses": [
+        {
+          "json": {
+            "ethereum": {
+              "usd": 3975
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

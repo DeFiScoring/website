@@ -1,0 +1,22 @@
+{
+  "note": "Hand-computed known values for the synthetic rehearsal. Not observations of any real product.",
+  "cohort_size": 30,
+  "synthetic_product_a": {
+    "coverage": { "state": "assessed", "value": { "entity_share": "0.666667", "cap_weighted_share": "0.451613", "rated": 20, "cohort": 30 } },
+    "evidence_accessibility": { "state": "assessed", "value": { "sampled": 5, "reachable_signed_out": 4, "share": "0.800000", "median_steps": 2 } },
+    "freshness": { "state": "assessed", "value": { "sampled": 3, "undated": 0, "median_age_hours": 3, "max_age_hours": 6 } },
+    "replay": { "state": "assessed", "value": { "requested": 4, "retrieved": 0, "share": "0.000000" } },
+    "warning_precision": { "state": "not_assessed", "reason": "no_dated_history_published" },
+    "time_to_answer": { "state": "assessed", "value": { "sessions": 4, "succeeded": 3, "median_seconds": 50 } }
+  },
+  "synthetic_product_b": {
+    "coverage": { "state": "assessed", "value": { "entity_share": "0.333333", "cap_weighted_share": "0.548387", "rated": 10, "cohort": 30 } },
+    "evidence_accessibility": { "state": "assessed", "value": { "sampled": 5, "reachable_signed_out": 1, "share": "0.200000", "median_steps": 4 } },
+    "freshness": { "state": "assessed", "value": { "sampled": 3, "undated": 1, "median_age_hours": 36, "max_age_hours": 48 } },
+    "replay": { "state": "assessed", "value": { "requested": 4, "retrieved": 3, "share": "0.750000" } },
+    "warning_precision": { "state": "insufficient_data", "reason": "below_min_events", "counts": { "warnings": 4, "followed_by_event": 2, "events": 3, "horizon_hours": 72 } },
+    "time_to_answer": { "state": "not_assessed", "reason": "terms_do_not_permit" }
+  },
+  "synthetic_product_c": "all not_assessed: no_terms_review",
+  "raters": { "items": 10, "agreed": 9, "agreement_rate": "0.9000", "disputed_item": "i7", "resolved": "not_reachable" }
+}
