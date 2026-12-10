@@ -6,6 +6,7 @@
  * Pure functions on synthetic inputs; fixture parameters only (published drafts stay null).
  * Standalone: `node test/class-acceptance.mjs`.
  */
+import fs from "node:fs";
 import { pegFeatures } from "../worker/lib/class-stablecoin.js";
 import { evaluateProtocolToken } from "../worker/lib/class-protocol-token.js";
 import { evaluateRwa } from "../worker/lib/class-rwa.js";
@@ -283,6 +284,18 @@ const H = 3600000, DAY = 86400000;
   const pe = evals.derivative_position[1](structuredClone(perp.position));
   check("unsupported instrument: a perpetual is excluded with its reason, no dimension and no attributed weight (S05-055)",
     pe.subject_state === "excluded" && pe.reason_code === "subject_excluded" && pe.reason === "instrument_outside_model" && !pe.dimensions.length && !pe.weights.length && !("severity" in pe), pe);
+}
+
+// ── 9. one owner per class card (S05-094) ──────────────────────────────────
+{
+  const dir = new URL("../docs/models/cards/", import.meta.url);
+  const cards = fs.readdirSync(dir).filter((f) => f.endsWith(".md") && !f.startsWith("_"));
+  const owners = cards.map((f) => { const t = fs.readFileSync(new URL(f, dir), "utf8"); const o = t.match(/^Owner: (.*)$/gm) || []; return { f, n: o.length, line: o[0] || "", issue: (o[0] || "").match(/issue #(\d+)/)?.[1] }; });
+  check("S05-094: every class card names exactly one owner line, the Session 05 lane, and its class issue",
+    owners.length >= 6 && owners.every((o) => o.n === 1 && /Session 05 lane/.test(o.line) && o.issue), owners.filter((o) => !(o.n === 1 && /Session 05 lane/.test(o.line) && o.issue)));
+  const byIssue = {};
+  for (const o of owners) (byIssue[o.issue] ||= new Set()).add(o.f.replace(/-(fiat|crypto|algorithmic)\.md$/, "").replace(/\.md$/, ""));
+  check("S05-094: each class issue is owned by one class's cards (stablecoin peer-group cards share #189)", Object.values(byIssue).every((s) => s.size === 1) && Object.keys(byIssue).sort().join() === "187,188,189,190,191,192", byIssue);
 }
 
 const failed = results.filter((r) => !r.ok);
