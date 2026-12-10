@@ -4,6 +4,24 @@
 
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
 - Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
+## Unreleased — Reproducible integration evidence (#200)
+
+- New `scripts/integration-evidence.mjs`. It merges given local refs onto a
+  base in a throwaway worktree, runs named suites under the network guard,
+  and prints a JSON report with SHAs. `--union <file>` keeps both sides of
+  listed files only, such as stacked CHANGELOG sections. Recorded runs and
+  commands are in `docs/architecture/integration-evidence.md`. The new
+  `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
+
+## Unreleased — Ingestion idempotency contract (#197)
+
+- New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.
+- `test/ingest-contract.mjs` runs the contract on the canonical #332 datasets (`clean-cohort-25`, `out-of-order-pages`, `reorganization`, `restatement`, `malformed-body`) through `createReplay`, with `test/lib/fake-observation-store.mjs` modelling one D1 batch.
+- Contract in `docs/data-contracts/ingestion-idempotency.md`. No migration and no job wiring.
+- Re-lands #368, which merged into a branch base and never reached `main`.
+- A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
+  `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
+  page identity plus digest. Found by session 07 with #351's scheduler.
 
 ## Unreleased — Wallet backend fixes
 

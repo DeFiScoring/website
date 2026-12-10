@@ -1,9 +1,15 @@
 /* DeFiScoring – Admin: audit log read
  *
- *   GET /api/admin/audit?action=&actor=&target=&limit=&offset=
+ *   GET /api/admin/audit?action=&actor=&target=&limit=&offset=&verify=1
+ *
+ * Rows written before migration 0028 have no reason, scope, request id,
+ * outcome or chain position; they are returned with `recorded: false` and
+ * those fields null — never backfilled. `verify=1` re-computes the hash
+ * chain over every chained row and reports edited or missing rows (#236).
  */
 
 import { requireAdmin } from "../../lib/admin.js";
+import { verifyAuditStore } from "../../lib/audit.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -27,11 +33,15 @@ export async function handleAdminAuditList(request, env, url) {
 
   binds.push(limit, offset);
   const rows = await env.HEALTH_DB.prepare(
-    `SELECT id, actor_id, actor_wallet, action, target_type, target_id,
-            before_json, after_json, ip_hash, created_at
+    `SELECT id, actor_id, actor_wallet, actor_role, action, criticality, target_type, target_id,
+            scope_env, before_json, after_json, reason, request_id, outcome, completes_id,
+            chain_seq, ip_hash, created_at
      FROM admin_audit_log ${whereSql}
      ORDER BY created_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds).all();
 
-  return json({ success: true, entries: rows.results || [], limit, offset });
+  const entries = (rows.results || []).map((r) => ({ ...r, recorded: r.chain_seq != null }));
+  const out = { success: true, entries, limit, offset };
+  if (url.searchParams.get("verify") === "1") out.chain = await verifyAuditStore(env.HEALTH_DB);
+  return json(out);
 }
