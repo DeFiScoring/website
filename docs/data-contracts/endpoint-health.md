@@ -11,7 +11,7 @@ Owner: #209.
 
 | Group | Source |
 |---|---|
-| `last_verified` {number, hash, at} | Periodic probe: identity check, then `getHead` latest and finalized |
+| `last_verified` {number, hash, at} | Periodic probe: identity check, then `getHead` latest and finalized. On a `confirmation_depth` chain (no finalized tag, e.g. a UTXO network), `probeEndpoint(..., { policy })` takes finalized as head − depth from the same source through #208 `targetPointer`. Without a policy, finalized stays unknown rather than guessed |
 | `head_lag_blocks`, `finalized_lag_blocks` | Against the best verified head of the chain |
 | `reorg_depth` {latest, max} | #208 `reorg` events |
 | `latency[class].p95_ms` | Nearest-rank p95 per operation class over the window. Classes: head, block, state, logs, index. |

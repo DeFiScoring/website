@@ -53,6 +53,9 @@ export function traceInput({ inputId, chainId, routed, checkpoint, readClass = "
     input_id: inputId, chain_id: chainId, read_class: readClass,
     revision_id: t.revisionId, content_hash: t.contentHash,
     endpoint_id: t.endpointId, endpoint_version: t.endpointVersion, served_as: routed.routing.servedAs || null,
+    // The endpoint the revision chose first for this key; differs from
+    // endpoint_id exactly when the read fell back.
+    intended_endpoint_id: (routed.routing.attempts && routed.routing.attempts[0] && routed.routing.attempts[0].endpointId) || t.endpointId,
     fallback_reason: routed.routing.fallbackReason || null,
     attempts: routed.routing.attempts.map((a) => ({ endpoint_id: a.endpointId, ok: a.ok, code: a.code })),
     op: t.op, request: t.request, block: { number: t.block.number, hash: t.block.hash },
@@ -84,6 +87,52 @@ export async function reconstruct(record, adapters) {
     else if (c.value.hash !== record.checkpoint.hash) reasons.push("checkpoint_hash_differs");
   }
   return { reproduced: reasons.length === 0, reasons, endpoint_id: record.endpoint_id, block: record.block, checkpoint: record.checkpoint };
+}
+
+/**
+ * Compare a traced input with other endpoints at the same block and verified
+ * checkpoint (the console's "would another source have said the same?").
+ * Never reads above the record's block. Per endpoint:
+ *   agrees              same block hash and value digest
+ *   value_differs       same block hash, different value
+ *   block_hash_differs  a different history at that block
+ *   behind              its finalized head is below the block: no comparison
+ *   unavailable:<code>  the read failed
+ *   no_adapter
+ * → { block, checkpoint, results: [...], agree: [...], disagree: [...], unknown: [...] }
+ */
+export async function compareAtCheckpoint(record, adapters, endpointIds) {
+  const results = [];
+  for (const id of endpointIds) {
+    const a = adapters[id];
+    if (!a) { results.push({ endpoint_id: id, status: "no_adapter" }); continue; }
+    // Finalized head where the source has one; otherwise (e.g. a UTXO source
+    // with no finalized tag) its latest head: below the block means behind.
+    let fin = await a.getHead({ tag: "finalized" });
+    if (!fin.ok && fin.error && fin.error.code === "unsupported") fin = await a.getHead({ tag: "latest" });
+    if (fin.ok && fin.value.number < record.block.number) { results.push({ endpoint_id: id, status: "behind", head: fin.value.number }); continue; }
+    const req = { ...record.request };
+    delete req.tag;
+    req.block = record.block.number;
+    const r = await a[record.op](req, {});
+    if (!r.ok) { results.push({ endpoint_id: id, status: "unavailable:" + r.error.code }); continue; }
+    let status = "agrees";
+    if (!r.block || r.block.hash !== record.block.hash) status = "block_hash_differs";
+    else if (valueDigest(r.value) !== record.value_digest) status = "value_differs";
+    if (status === "agrees" && record.checkpoint && record.checkpoint.number !== record.block.number) {
+      const c = await a.getBlock({ block: record.checkpoint.number });
+      if (!c.ok) status = "unavailable:" + c.error.code;
+      else if (c.value.hash !== record.checkpoint.hash) status = "block_hash_differs";
+    }
+    results.push({ endpoint_id: id, status });
+  }
+  const by = (f) => results.filter(f).map((x) => x.endpoint_id);
+  return {
+    block: record.block, checkpoint: record.checkpoint, results,
+    agree: by((x) => x.status === "agrees"),
+    disagree: by((x) => x.status === "value_differs" || x.status === "block_hash_differs"),
+    unknown: by((x) => !["agrees", "value_differs", "block_hash_differs"].includes(x.status)),
+  };
 }
 
 /**

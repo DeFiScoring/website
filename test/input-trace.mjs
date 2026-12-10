@@ -16,7 +16,7 @@ import { loadRegistry } from "../worker/lib/provider-registry.js";
 import { propose, approve, apply, loadActive, diffContent, createPolicyRouter } from "../worker/lib/chain/routing-policy.js";
 import { validatePolicy } from "../worker/lib/chain/finality.js";
 import { createCheckpointer, headerDataset } from "../worker/lib/chain/checkpoint.js";
-import { traceInput, reconstruct, dependentsOf, ownerAdapterGaps, valueDigest, TraceError } from "../worker/lib/chain/input-trace.js";
+import { traceInput, reconstruct, compareAtCheckpoint, dependentsOf, ownerAdapterGaps, valueDigest, TraceError } from "../worker/lib/chain/input-trace.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -123,6 +123,40 @@ check("fallback: traced to the standby with the fallback reason and both attempt
 check("fallback: same input digest at the same checkpoint as the owner node", rec2.value_digest === rec.value_digest);
 check("fallback: reconstructed from the standby that actually served it", (await reconstruct(rec2, adapters)).reproduced);
 eOWN.reconnect();
+
+// ---- intended vs actual endpoint -----------------------------------------------------------
+check("intended vs actual: a primary read names the same endpoint twice", rec.intended_endpoint_id === "OWN" && rec.endpoint_id === "OWN");
+check("intended vs actual: a fallback names the endpoint the revision chose (OWN) and the one that served (TP)", rec2.intended_endpoint_id === "OWN" && rec2.endpoint_id === "TP" && rec2.fallback_reason === "unavailable");
+
+// ---- comparison with other sources at the same block and checkpoint ----------------------
+const eLAG = createEndpoint(chain, { id: "LAG", stalledAt: 20 });
+const eOFF = createEndpoint(chain, { id: "OFF" }); eOFF.disconnect();
+const shifted = { ...adapters.TP, callAt: async (q, o) => { const r = await adapters.TP.callAt(q, o); return r.ok ? { ...r, value: "0x" + (BigInt(r.value) + 1n).toString(16).padStart(64, "0") } : r; } };
+const cmpAdapters = {
+  ...adapters, DIV: divAdapters.OWN, SHIFT: shifted,
+  LAG: createSimulator205Adapter(iface, eLAG, { expected }), OFF: createSimulator205Adapter(iface, eOFF, { expected }),
+};
+const cmp = await compareAtCheckpoint(rec2, cmpAdapters, ["OWN", "TP", "DIV", "SHIFT", "LAG", "OFF", "NONE"]);
+const st = Object.fromEntries(cmp.results.map((x) => [x.endpoint_id, x.status]));
+check("compare: the intended and the serving endpoint agree at the checkpoint", st.OWN === "agrees" && st.TP === "agrees", st);
+check("compare: a divergent history is block_hash_differs; same history with another value is value_differs", st.DIV === "block_hash_differs" && st.SHIFT === "value_differs", st);
+check("compare: a source whose finalized head is below the block is 'behind', never compared or counted as agreeing", st.LAG === "behind" && !cmp.agree.includes("LAG"), cmp.results.find((x) => x.endpoint_id === "LAG"));
+check("compare: unreachable and unknown endpoints are unknown, not disagreement", /^unavailable:/.test(st.OFF) && st.NONE === "no_adapter" && cmp.unknown.join() === "LAG,OFF,NONE", cmp.unknown);
+check("compare: summary lists agree and disagree sets", cmp.agree.join() === "OWN,TP" && cmp.disagree.join() === "DIV,SHIFT", [cmp.agree, cmp.disagree]);
+
+// ---- failed over to a stale standby: withheld, never served from another block ----------
+eOWN.disconnect(); eTP.stallAt(20);
+const stale = await router().read("callAt", balanceCall(checkpoint.number), { routingKey: "wallet:K" });
+check("failover to a standby behind the checkpoint: the read is not served (withheld), never answered from an older or newer block",
+  !stale.ok || (stale.routing && stale.routing.trace && stale.routing.trace.block.number === checkpoint.number && stale.routing.servedEndpointId !== "TP"), stale.ok ? stale.routing : stale.error);
+check("failover to a stale standby: no trace record can be made for the published input",
+  (await code(() => traceInput({ inputId: "score:K:token_balance", chainId: "fx-trace", routed: stale, checkpoint }))) === "not_served");
+check("failover to a stale standby: every attempt is recorded as failed",
+  !stale.ok && (stale.routing?.attempts || stale.attempts || []).length >= 2 && (stale.routing?.attempts || stale.attempts).every((x) => !x.ok), stale.routing || stale);
+eOWN.reconnect(); eTP.configure({ stalledAt: null });
+const again = await router().read("callAt", balanceCall(checkpoint.number), { routingKey: "wallet:K" });
+check("recovery: with both sources back, the input is served by the intended endpoint again with the same digest",
+  again.ok && traceInput({ inputId: "k", chainId: "fx-trace", routed: again, checkpoint }).value_digest === rec.value_digest && again.routing.servedEndpointId === "OWN");
 
 // ---- what depends on a planned change -----------------------------------------------------
 const planned = { allocations: [
