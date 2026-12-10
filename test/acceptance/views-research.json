@@ -1,0 +1,131 @@
+{
+  "$comment": "Research views for browser-matrix.cjs --views (#139, #217-#222). Built from the session 06 stack #267 \u2192 #372 \u2192 #323 \u2192 #339 \u2192 #387 (fixture mode, demo data). Asset ids and snapshot ids are the synthetic fixtures in assets/fixtures/research/. Data modes fail the fixture reads as well as /api/*. live_unavailable turns on window.DEFI_RESEARCH_LIVE with /api/* answering 500: the page must not show fixture rows as published. Tests and fixtures only; UI belongs to session 06.",
+  "views": [
+    {
+      "path": "/research/",
+      "heading": "research index",
+      "present": true,
+      "data": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "demo_label": "demo",
+      "live_unavailable": {
+        "init": {
+          "DEFI_RESEARCH_LIVE": true
+        },
+        "must_not_contain": [
+          "Aurelia",
+          "Basalt",
+          "Kestrel Dollar"
+        ]
+      }
+    },
+    {
+      "path": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+      "heading": "research index",
+      "present": true,
+      "data": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "demo_label": "demo"
+    },
+    {
+      "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+      "heading": "Corvid Oracle",
+      "present": true,
+      "data": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "demo_label": "demo",
+      "export": {
+        "snapshot_id": "ds-demo-2026-12-01",
+        "demo": true
+      }
+    },
+    {
+      "path": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "heading": "Compare",
+      "present": true,
+      "data": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "demo_label": "demo"
+    },
+    {
+      "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-11-24",
+      "heading": "Corvid Oracle",
+      "present": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "export": {
+        "snapshot_id": "ds-demo-2026-11-24",
+        "demo": true,
+        "superseded": true
+      }
+    },
+    {
+      "path": "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-12-01",
+      "heading": ".",
+      "present": true,
+      "data_routes": [
+        "/assets/fixtures/research/",
+        "/api/"
+      ],
+      "export": {
+        "snapshot_id": "ds-demo-2026-12-01",
+        "demo": true
+      }
+    }
+  ],
+  "unknown": [
+    {
+      "path": "/research/no-such-page/",
+      "expect_status": 404,
+      "known_deviation": "#80"
+    }
+  ],
+  "known_deviations": {
+    "focus_heading": {
+      "issue": "#136",
+      "views": [
+        "/research/",
+        "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+        "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-11-24",
+        "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-12-01"
+      ]
+    }
+  },
+  "known_failures": [
+    {
+      "issue": "#139 (#217, introduced cd6f083 on #267's stack)",
+      "check": "focused control visible",
+      "detail": "button.rs-sort focused under",
+      "views": [
+        "/research/",
+        "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity"
+      ],
+      "note": "At 390px and 200% the table becomes cards; the column sort buttons stay in the tab order but render off-screen (x=-3) under the rows: invisible focus stops (WCAG 2.4.7/2.4.11)."
+    },
+    {
+      "issue": "#139 (#219)",
+      "check": "focused control visible",
+      "detail": "a focused under header.ds-nav",
+      "views": [
+        "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s"
+      ],
+      "note": "At 640x400 (200%) the asset links in the comparison column headers take focus under the sticky header (WCAG 2.4.11)."
+    }
+  ]
+}
