@@ -9,6 +9,16 @@
 - New `worker/lib/licence-class.js`: the five provisional licence classes (pending #195) that the #245 archive maps to `storage_class`.
 - Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
 
+## Unreleased — Ingestion idempotency contract (#197)
+
+- New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.
+- `test/ingest-contract.mjs` runs the contract on the canonical #332 datasets (`clean-cohort-25`, `out-of-order-pages`, `reorganization`, `restatement`, `malformed-body`) through `createReplay`, with `test/lib/fake-observation-store.mjs` modelling one D1 batch.
+- Contract in `docs/data-contracts/ingestion-idempotency.md`. No migration and no job wiring.
+- Re-lands #368, which merged into a branch base and never reached `main`.
+- A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
+  `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
+  page identity plus digest. Found by session 07 with #351's scheduler.
+
 ## Unreleased — Wallet backend fixes
 
 Bug-fix pass over the wallet path: SIWE sign-in, sessions, multi-wallet
