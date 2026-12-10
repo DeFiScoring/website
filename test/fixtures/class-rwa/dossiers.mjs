@@ -57,7 +57,7 @@ export const FIXTURES = [
   { id: "complete_recent", kind: "positive", note: "complete, recent documents for every factor",
     dossier: complete("rwa_ok"), expect: { decision: "rated", confidence: "High confidence", band: "moderate" } },
   { id: "nav_ageing", kind: "positive", note: "NAV past the confidence limit, inside the abstention limit: rated, confidence lowered",
-    dossier: complete("rwa_nav_ageing", {}, swap("nav_valuation", (e) => ({ ...e, document_date: daysBefore(5), finding: { ...e.finding, valuation_at: daysBefore(5) } }))),
+    dossier: complete("rwa_nav_ageing", {}, swap("nav_valuation", (e) => ({ ...e, document_date: daysBefore(5), finding: { ...e.finding, frequency_days: 7, valuation_at: daysBefore(5) } }))),
     expect: { decision: "rated", confidence: "Medium confidence", nav_age_days: 5 } },
   { id: "gate_used", kind: "positive", note: "redemption gate invoked in window: flagged, gates dimension at used severity",
     dossier: complete("rwa_gated", { gate_events: [{ t: daysBefore(12), kind: "redemption_gate" }] }),

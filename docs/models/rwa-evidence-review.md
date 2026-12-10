@@ -29,7 +29,7 @@ An item is not usable if any of these hold **(enforced)**:
 |---|---|
 | legal_claim | Offering document or prospectus section naming the instrument, what the token represents and the holder's ranking |
 | issuer_custodian | Custody agreement or offering document naming custodian(s), transfer agent and administrator |
-| nav_valuation | Latest administrator NAV report, or on-chain NAV feed read, with valuation time |
+| nav_valuation | Latest administrator NAV report, or on-chain NAV feed read, with valuation time, and the valuation frequency (and any publication lag) the offering documents disclose |
 | reserve_attestation | Latest attestation or audit report: attestor, date and scope |
 | settlement | Subscription and redemption terms: cycle, cut-offs, permitted counterparties |
 | gates_recourse | Gate and suspension rights, minimums and fees, recourse on default; any recorded gate events |

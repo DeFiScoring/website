@@ -119,7 +119,7 @@ for (const factor of FACTOR_GROUPS) {
   const noReview = run(complete("rwa_norev", { review: {} }));
   check("no review record → review_pending, not rated", noReview.ev.subject_state === "review_pending" && noReview.dec === null);
   const stack = run(complete("rwa_stack", { review: { reviewed_at: "2026-01-01T00:00:00.000Z", next_review_at: "2026-11-20T00:00:00.000Z", reviewers: ["reviewer_a", "reviewer_b"] } },
-    (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, finding: { ...e.finding, valuation_at: "2026-11-25T00:00:00.000Z" } } : e))));
+    (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, finding: { ...e.finding, frequency_days: 30, valuation_at: "2026-11-25T00:00:00.000Z" } } : e))));
   check("two lowering conditions stack to Low confidence", stack.ev.confidence_level === "Low confidence", stack.ev.notes);
   const oneResolver = run(complete("rwa_half", {}, (l) => [...l, { id: "e_c", subject_id: "rwa_half", factor: "reserve_attestation", contradicts: "e_att", document_ref: "synthetic-doc/c", document_date: "2026-11-25T00:00:00.000Z",
     source_class: "curated_research", reviewers: ["reviewer_a"], resolution: { outcome: "superseded", reviewers: ["reviewer_a"] } }]));
@@ -205,6 +205,32 @@ check("every reason the module can give for exclusion is in the exclusions artif
   check("attestation: an unstated scope lowers confidence", noScope.notes.includes("attestation_scope_unstated") && noScope.confidence_level === "Medium confidence");
   const badPeriod = ev(complete("rwa_att_bad", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, period_end: "not-a-date" } }))));
   check("attestation: an unparseable period end falls back to the publication date, recorded as no period", att(badPeriod).attestation.period_end === null && att(badPeriod).state === "assessed");
+}
+
+// ── S05-033: NAV past the issuer's disclosed valuation frequency is withheld ──
+{
+  const ev = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const navDim = (e) => e.dimensions.find((d) => d.key === "nav_valuation");
+  const withNav = (id, age, finding) => complete(id, {}, (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, document_date: daysBefore(age), finding: { ...e.finding, valuation_at: daysBefore(age), ...finding } } : e)));
+  const daily = ev(withNav("rwa_nav_daily_late", 2, { frequency_days: 1 }));
+  check("NAV: a daily-valued fund whose latest NAV is 2 days old is stale (overdue vs disclosed frequency) though inside both limits",
+    navDim(daily).state === "stale" && navDim(daily).nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && navDim(daily).nav_disclosure.bound_days === 1, navDim(daily));
+  const r = run(withNav("rwa_nav_daily_late_dec", 2, { frequency_days: 1 }));
+  check("NAV: overdue vs disclosure is not rated (input_stale)", r.dec?.state !== "rated" && r.dec?.reasons?.includes("input_stale"), r.dec?.reasons);
+  check("NAV: overdue NAV withholds the NAV-derived size and says why; other size fields stay", daily.display.size.nav_total === null
+    && daily.display.nav_total_withheld === "nav_overdue_vs_disclosed_frequency" && daily.display.size.distributed === 1_000_000);
+  const lag = ev(withNav("rwa_nav_lag", 2, { frequency_days: 1, publication_lag_days: 1 }));
+  check("NAV: a disclosed publication lag extends the bound (1 + 1 day, 2 days old is current)", navDim(lag).state === "assessed" && navDim(lag).nav_disclosure.bound_days === 2 && lag.display.size.nav_total === 1_150_000);
+  const weekly = ev(withNav("rwa_nav_weekly", 5, { frequency_days: 7 }));
+  check("NAV: a weekly NAV 5 days old is current; only the class confidence limit applies", navDim(weekly).state === "assessed" && weekly.notes.includes("nav_age_past_confidence_limit") && !weekly.notes.includes("nav_overdue_vs_disclosed_frequency"));
+  const monthly = ev(withNav("rwa_nav_monthly", 15, { frequency_days: 30 }));
+  check("NAV: the class abstention limit still binds when the disclosed frequency is looser", navDim(monthly).nav_stale_reason === "nav_age_past_abstention_limit" && monthly.display.size.nav_total === null);
+  const unstated = ev(withNav("rwa_nav_nofreq", 1, { frequency_days: undefined }));
+  check("NAV: an unstated (or non-positive) frequency lowers confidence and is published as null, never assumed",
+    unstated.confidence_level === "Medium confidence" && unstated.notes.includes("nav_disclosed_frequency_unstated") && navDim(unstated).nav_disclosure.frequency_days === null
+    && ev(withNav("rwa_nav_zero", 1, { frequency_days: 0 })).notes.includes("nav_disclosed_frequency_unstated"));
+  const none = ev(complete("rwa_nav_none", {}, (l) => l.filter((e) => e.factor !== "nav_valuation")));
+  check("NAV: no NAV evidence withholds the NAV-derived size (nav_undocumented)", none.display.size.nav_total === null && none.display.nav_total_withheld === "nav_undocumented");
 }
 
 const failed = results.filter((r) => !r.ok);
