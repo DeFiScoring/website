@@ -90,10 +90,25 @@ const allStatuses = (s) => {
   // #119: a partial value states its coverage. The scan's own share of answered reads is kept;
   // a partial scan that did not say is null (unknown), never assumed complete.
   const half = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", coverage: 0.5, rows: [], as_of: AT, source: "wallet:eth_call" } });
-  check("partial scan: coverage carried into the frozen record and JSON (0.5); unstated coverage stays null",
-    half.holdings.coverage === 0.5 && JSON.parse(R.toJson(half)).holdings.coverage === 0.5 && some.holdings.coverage === null, { half: half.holdings.coverage, some: some.holdings.coverage });
+  check("partial scan: coverage carried into the frozen record and JSON (0.5)",
+    half.holdings.coverage === 0.5 && JSON.parse(R.toJson(half)).holdings.coverage === 0.5, { half: half.holdings.coverage, some: some.holdings.coverage });
   const full = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet:eth_call", rows: [{ asset: "FIXT", value_usd: 1, status: "observed" }] } });
   check("complete scan: coverage 1", full.holdings.coverage === 1, full.holdings);
+  // #416 findings: a partial without stated coverage, and a total that is partial for unpriced rows.
+  check("partial scan without stated coverage: lower bound 0, marked, never complete (#119 ruling)",
+    some.holdings.coverage === 0 && some.holdings.coverage_basis === "lower_bound_not_reported", some.holdings);
+  const mixed = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet:eth_call", rows: [
+    { asset: "A", value_usd: 100, status: "observed" }, { asset: "B", status: "unpriced", reason: "no_price" },
+    { asset: "C", value_usd: 50, status: "observed" }, { asset: "D", status: "unpriced", reason: "no_price" }] } });
+  check("unpriced rows: total partial, excludes them, counts them in total_coverage 0.5 (S02-043)",
+    mixed.holdings.total_usd === 150 && mixed.holdings.total_status === "partial" && mixed.holdings.unpriced_count === 2 &&
+    mixed.holdings.total_coverage === 0.5 && JSON.parse(R.toJson(mixed)).holdings.total_coverage === 0.5, mixed.holdings);
+  const halfMixed = snap({ wallet: WALLET, holdings: { status: "partial", coverage: 0.5, reason: "some_calls_failed", as_of: AT, source: "wallet:eth_call",
+    rows: [{ asset: "A", value_usd: 100, status: "observed" }, { asset: "B", status: "unpriced", reason: "no_price" }] } });
+  check("partial scan with unpriced rows: total_coverage = scan coverage × priced share (0.25)",
+    halfMixed.holdings.total_coverage === 0.25 && halfMixed.holdings.coverage === 0.5, halfMixed.holdings);
+  check("complete priced scan: total_coverage 1", full.holdings.total_coverage === 1, full.holdings);
+  check("CSV carries total_coverage from the same record", /holdings,total_coverage,0.5,partial,share/.test(R.toCsv(mixed)), R.toCsv(mixed).split("\n").filter((l) => l.startsWith("holdings")));
   const dated = snap({ wallet: WALLET, modules: { assetRisk: { status: "observed", value: 700, as_of: "2026-10-01", source: "fixture" } } });
   check("a module dated by day gets an ISO as_of at the start of that UTC day (#119), not a later time",
     dated.modules.assetRisk.as_of === "2026-10-01T00:00:00.000Z", dated.modules.assetRisk);

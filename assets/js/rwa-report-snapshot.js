@@ -144,11 +144,15 @@
     // and none of the answered reads found a balance is not "no holdings", and
     // a partial scan with rows is not complete (#124).
     const scanGap = h.status === "partial" || h.status === "stale" ? h.status : null;
-    // A partial scan states how much of it answered (#119); unknown stays null.
+    // A partial scan states how much of it answered (#119: partial requires a
+    // coverage). A producer that did not say gets the lower bound 0, marked
+    // as such, never an assumed complete scan.
     const cov = typeof h.coverage === "number" && h.coverage >= 0 && h.coverage <= 1 ? h.coverage : null;
+    const coverage = !scanGap ? 1 : cov != null ? cov : scanGap === "partial" ? 0 : null;
     return {
       status: scanGap || (rows.length ? "observed" : "observed_zero"),
-      coverage: scanGap ? cov : 1,
+      coverage,
+      coverage_basis: !scanGap || cov != null ? "reported" : scanGap === "partial" ? "lower_bound_not_reported" : "not_reported",
       as_of: h.as_of || null, source: h.source || null,
       reason: scanGap ? (h.reason || (scanGap === "partial" ? "some_reads_failed" : "stale_scan")) : null, rows,
     };
@@ -184,6 +188,10 @@
         : hold.status === "stale" ? "stale"
         : (total === 0 ? "observed_zero" : "observed");
     }
+    const listed = priced.length + unpricedCount;
+    const totalCoverage = totalStatus === "partial"
+      ? Math.round((typeof hold.coverage === "number" ? hold.coverage : 0) * (listed ? priced.length / listed : 1) * 1e4) / 1e4
+      : totalStatus === "observed" || totalStatus === "observed_zero" ? 1 : null;
     hold.rows.forEach((r) => {
       r.share_pct = r.value_usd != null && total ? Number(((r.value_usd / total) * 100).toFixed(2)) : null;
     });
@@ -226,6 +234,11 @@
       holdings: {
         status: hold.status, as_of: hold.as_of, source: hold.source, reason: hold.reason,
         coverage: typeof hold.coverage === "number" ? hold.coverage : null,
+        coverage_basis: hold.coverage_basis || null,
+        // Share of the scan that the total really covers: the scan's coverage
+        // times the share of listed holdings that carry a price (S02-043).
+        // An unpriced holding is counted here, never valued.
+        total_coverage: totalCoverage,
         total_usd: total, total_status: totalStatus,
         priced_count: priced.length, unpriced_count: unpricedCount,
         rows: hold.rows,
@@ -283,6 +296,7 @@
     row(["holdings", "total_usd", h.total_usd, h.total_status, "USD", h.as_of, h.source, "", "", h.reason]);
     row(["holdings", "priced_count", h.priced_count, "", "count", "", "", "", "", ""]);
     row(["holdings", "unpriced_count", h.unpriced_count, "", "count", "", "", "", "", ""]);
+    row(["holdings", "total_coverage", h.total_coverage, h.total_status, "share", "", "", "", h.total_coverage, h.coverage_basis]);
     MODULES.forEach(([k]) => {
       const m = s.modules[k];
       row(["module", k, m.value, m.status, m.unit, m.as_of, m.source, m.model_version, m.coverage, m.reason]);

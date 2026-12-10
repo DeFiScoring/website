@@ -24,6 +24,14 @@
   fixture's real outputs through the #314 release-contract evaluator.
   **Changed assertion:** `test/rwa-dossier-modules.mjs` now expects that exact
   ISO value instead of the bare date. It is the same day and just as strict.
+- **#416 findings (Session 14).** A partial scan that did not report its
+  coverage is exported with `coverage: 0` and
+  `coverage_basis: "lower_bound_not_reported"`, not `null`. That follows the
+  #119 ruling that `partial` carries a coverage. A total that is partial
+  because some holdings are unpriced now states `total_coverage`: the scan's
+  coverage times the priced share of listed holdings. It appears in JSON and
+  CSV, so unpriced rows are counted, never valued. **Changed assertion (this
+  PR's own):** "unstated coverage stays null" is now "lower bound 0, marked".
 
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 
