@@ -261,7 +261,7 @@
         rating: s.rating, model_version: s.model_version, snapshot_as_of: s.as_of,
         evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
         dimensions: (s.dimensions || []).map(function (d) {
-          return { key: d.key, label: d.label, value: d.severity, unit: "severity 0–100", direction: "higher_is_more_risk", status: d.status };
+          return { key: d.key, label: d.label, value: d.severity, unit: "severity 0–100", direction: "higher_is_more_risk", status: d.status, reason: d.reason || null };
         }),
       });
     }

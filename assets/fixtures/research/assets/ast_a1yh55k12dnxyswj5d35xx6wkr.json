@@ -54,7 +54,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 60,
      "weight": "0.3",
      "contribution": "18.0",
@@ -95,17 +95,19 @@
        "status": "stale",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-11-27T00:00:00Z"
+       "observed_at": "2026-11-27T00:00:00Z",
+       "reason": "budget_exceeded"
       }
      ],
      "disagreement": null,
+     "reason": "budget_exceeded",
      "stale_note": "Issuer NAV filing is 4 days old against a 2-day budget"
     },
     {
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 70,
      "weight": "0.2",
      "contribution": "14.0",
@@ -130,7 +132,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 70,
      "weight": "0.2",
      "contribution": "14.0",
@@ -161,7 +163,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 11200000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_5ecbe9606f5b",
@@ -171,7 +173,8 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Validator or custodian concentration: 25.0 %",
-     "status": "stale"
+     "status": "stale",
+     "reason": "budget_exceeded"
     },
     {
      "id": "ev_edcc35b088ef",
@@ -181,7 +184,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 40.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_6e23c172e3fb",
@@ -191,7 +194,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 26 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   },
@@ -224,7 +227,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 60,
      "weight": "0.3",
      "contribution": "18.0",
@@ -249,7 +252,7 @@
      "key": "custody_control",
      "label": "Custody and control",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 50,
      "weight": "0.3",
      "contribution": "15.0",
@@ -274,7 +277,7 @@
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 70,
      "weight": "0.2",
      "contribution": "14.0",
@@ -299,7 +302,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 70,
      "weight": "0.2",
      "contribution": "14.0",
@@ -330,7 +333,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 11200000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_7444294eaa28",
@@ -340,7 +343,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Validator or custodian concentration: 25.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_954ea41f0578",
@@ -350,7 +353,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 40.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_9745c7ca99ce",
@@ -360,7 +363,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 26 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   }
@@ -382,7 +385,7 @@
      "ev_954ea41f0578",
      "ev_9745c7ca99ce"
     ],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_xx6wkr_07",
@@ -398,7 +401,7 @@
      "coverage_change": true
     },
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_xx6wkr_08",
@@ -414,7 +417,7 @@
      "coverage_change": true
     },
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_xx6wkr_02",
@@ -426,7 +429,7 @@
     "summary": "Model asset-2026.12-demo replaced asset-2026.11-demo",
     "attribution": null,
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_xx6wkr_04",
@@ -447,7 +450,7 @@
      "ev_edcc35b088ef",
      "ev_6e23c172e3fb"
     ],
-    "status": "recorded"
+    "record": "recorded"
    }
   ],
   "coverage": {

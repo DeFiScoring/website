@@ -45,7 +45,15 @@
     coverage_restored: "Coverage restored", correction: "Correction", identifier_event: "Identifier event",
     override_applied: "Override applied", override_expired: "Override expired",
   };
-  var DIM_STATE = { assessed: null, stale: "stale", insufficient: "insufficient", unavailable: "unavailable", withheld: "withheld" };
+  // Dimensions, inputs and evidence carry #119 data-status words. A reviewer
+  // hold has no data word: it is `insufficient` with reason
+  // `override_withholding`, shown as "Withheld by review". `observed` maps to
+  // no state (the value is shown).
+  function stateOf(x) {
+    if (!x) return "insufficient";
+    if (x.reason === "override_withholding") return "withheld";
+    return S.fromStatus(x.status);
+  }
   var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days", point_in_time: "point in time" };
 
   function esc(s) {
@@ -125,7 +133,7 @@
   function drivers(snap) {
     var g = snap.rating, dims = snap.dimensions || [];
     var h = ['<section aria-labelledby="ra-drivers-h"><h2 id="ra-drivers-h">What drives this rating</h2>'];
-    if (g.withheld_reason === "override_withholding" || dims.every(function (d) { return d.status === "withheld"; })) {
+    if (g.withheld_reason === "override_withholding" || dims.every(function (d) { return stateOf(d) === "withheld"; })) {
       h.push(S.block("withheld", { title: "Dimensions", detail: "Dimensions are not shown while a reviewer withholds this rating.",
         rely: "Earlier published snapshots stay available from the snapshot selector and the timeline." }));
       return h.join("") + "</section>";
@@ -152,16 +160,16 @@
       '<th scope="col" class="num">Contribution (points)</th><th scope="col">Input</th><th scope="col">Evidence</th></tr></thead><tbody>');
     dims.forEach(function (d) {
       var f = d.features[0] || {};
-      var st = DIM_STATE[d.status];
-      var noValue = d.status === "insufficient" || d.status === "unavailable" || d.status === "withheld";
+      var st = stateOf(d);
+      var noValue = !S.isUsable(st);
       var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
         esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValue(x.value, x.unit).replace(/<[^>]+>/g, ""); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
       h.push('<tr data-dim="' + esc(d.key) + '"><th scope="row">' + esc(d.label) + "</th>" +
-        "<td>" + (st ? S.badge(st) : "Assessed") + (d.stale_note ? '<span class="rs-reason">' + esc(d.stale_note) + "</span>" : "") + "</td>" +
+        "<td>" + (st ? S.badge(st) : "Observed") + (d.stale_note ? '<span class="rs-reason">' + esc(d.stale_note) + "</span>" : "") + "</td>" +
         '<td class="num">' + (noValue || d.severity == null ? S.badge(st || "insufficient", { text: "No value" }) : esc(d.severity)) + "</td>" +
         '<td class="num">' + esc(d.weight) + "</td>" +
         '<td class="num" data-contribution>' + (noValue || d.contribution == null ? (g.value == null ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution)) + "</td>" +
-        "<td>" + esc(f.label) + ": " + (f.value == null ? S.badge(DIM_STATE[f.status] || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit)) +
+        "<td>" + esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
         '<span class="rs-sub">' + esc(f.source) + " · window " + esc(f.window) + " · observed " + when(f.observed_at) + "</span>" + disagree + "</td>" +
         "<td>" + (d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
           : S.badge(st || "insufficient", { text: "No evidence" })) + "</td></tr>");
@@ -183,7 +191,7 @@
       " behind the snapshot of " + esc(day(snap.as_of)) + "</caption><thead><tr>" +
       '<th scope="col">Item</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Observed</th><th scope="col">Ingested</th><th scope="col">Status</th></tr></thead><tbody>');
     items.forEach(function (e) {
-      var st = e.status === "stale" ? S.badge("stale") : e.status === "counter" ? S.badge("partial", { text: "Counterevidence" }) : "Current";
+      var st = (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : "");
       h.push('<tr id="' + esc(e.id) + '" tabindex="-1"><th scope="row">' + esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span></th>" +
         "<td>" + esc(EV_TYPE[e.type] || e.type) + "</td><td>" + esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a></td>' +
         "<td>" + when(e.observed_at) + "</td><td>" + when(e.ingested_at) + "</td><td>" + st + "</td></tr>");
