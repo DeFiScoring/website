@@ -226,6 +226,25 @@ function rowOut(r) {
   };
 }
 
+/**
+ * The decision in force at time t for every subject, in one statement
+ * (#157 list reads). Same rule as decisionAt: latest decided_at <= t and not
+ * superseded by t. Returns Map "subject_type|subject_id" -> decision.
+ */
+export async function decisionsAt(db, t) {
+  const { results } = await db.prepare(
+    `SELECT * FROM inclusion_decisions
+      WHERE decided_at <= ? AND (superseded_at IS NULL OR superseded_at > ?)
+      ORDER BY subject_type, subject_id, decided_at DESC`,
+  ).bind(t, t).all();
+  const out = new Map();
+  for (const r of results) {
+    const k = `${r.subject_type}|${r.subject_id}`;
+    if (!out.has(k)) out.set(k, rowOut(r));
+  }
+  return out;
+}
+
 /** The decision in force for a subject at time t (default: current). */
 export async function decisionAt(db, subject, t) {
   const r = t === undefined
