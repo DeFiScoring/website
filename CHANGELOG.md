@@ -134,6 +134,14 @@
   fixture's real outputs through the #314 release-contract evaluator.
   **Changed assertion:** `test/rwa-dossier-modules.mjs` now expects that exact
   ISO value instead of the bare date. It is the same day and just as strict.
+- **#416 findings (Session 14).** A partial scan that did not report its
+  coverage is exported with `coverage: 0` and
+  `coverage_basis: "lower_bound_not_reported"`, not `null`. That follows the
+  #119 ruling that `partial` carries a coverage. A total that is partial
+  because some holdings are unpriced now states `total_coverage`: the scan's
+  coverage times the priced share of listed holdings. It appears in JSON and
+  CSV, so unpriced rows are counted, never valued. **Changed assertion (this
+  PR's own):** "unstated coverage stays null" is now "lower bound 0, marked".
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
@@ -263,6 +271,12 @@
 
 ## Unreleased — Data-status contract; protocol score abstains (#119)
 
+- **Owner rulings on #416's findings.** A `partial` value object must carry
+  a `coverage` in [0, 1): `statusValue()` now accepts `coverage` and refuses
+  a `partial` without one. For `conflicting`, the value object's own `value`
+  is `null`, and the per-source readings are kept in `observations`. The docs
+  said "both values kept", which was ambiguous; the #314 gate's
+  null-value rule is the intended one.
 - New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):
   `observed`, `observed_zero`, `stale`, `partial`, `unavailable`,
   `insufficient`, `unpriced`, `demo`, `conflicting`. Contract in
