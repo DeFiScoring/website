@@ -96,6 +96,17 @@ const locs = samples.map(([m, u]) => safeLocator(m, u));
 check("safeLocator strips keys from paths and query strings",
   locs.every((l) => !containsCredential(l) && !/FAKE|AbCdEf/.test(l)) && locs[0] === "POST eth-mainnet.g.alchemy.com/v2/<key>"
     && locs[1].includes("action=balance") && locs[1].includes("chainid=1"), locs);
+{
+  // An address segment under /v2/ or /v3/ is a subject, not a key (#405 review).
+  const A1 = "0x" + "1a".repeat(20), A2 = "0x" + "2b".repeat(20);
+  const l1 = safeLocator("GET", `https://deep-index.example.invalid/api/v2/${A1}/erc20`);
+  const l2 = safeLocator("GET", `https://deep-index.example.invalid/api/v2/${A2}/erc20`);
+  check("safeLocator keeps address path segments: two wallets, two identities", l1 !== l2 && l1.includes(A1) && l2.includes(A2), [l1, l2]);
+  check("containsCredential does not flag an address under /v2/ or /v3/",
+    !containsCredential(l1) && !containsCredential(`https://api.example.invalid/v3/${A1}`), l1);
+  check("a key-shaped path segment next to an address is still masked",
+    safeLocator("GET", `https://eth-mainnet.g.alchemy.com/v2/AbCdEfGhIjKlMnOpQrStUvWx/x?owner=${A1}`) === `GET eth-mainnet.g.alchemy.com/v2/<key>/x?owner=${A1}`);
+}
 check("safeLocator is stable: same request, same locator, regardless of parameter order",
   safeLocator("GET", "https://x.invalid/p?b=2&a=1") === safeLocator("get", "https://x.invalid/p?a=1&b=2"));
 

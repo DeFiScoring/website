@@ -34,8 +34,10 @@ const SECRET_PARAM = /([?&;][\w-]*?(?:api[-_]?key|apikey|key|access[-_]?token|to
 // Credentials that carry no parameter name (#194 containsCredential shapes).
 // A response can echo them without the developer having listed them.
 const SECRET_SHAPES = [
-  [/(\/v[23]\/)[A-Za-z0-9_-]{16,}(?=\/|$|["'\s?])/g, "$1<redacted>"],          // Alchemy-style path key
-  [/(\/nft\/v3\/)[A-Za-z0-9_-]{16,}/g, "$1<redacted>"],
+  // Alchemy-style path key (also covers /nft/v3/<key>). An address segment is
+  // not a key: it is left for the ADDRESS pseudonymisation below, so two
+  // wallets keep two distinct locators.
+  [/(\/v[23]\/)(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$|["'\s?])/g, "$1<redacted>"],
   [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted>"],
   [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g, "<redacted>"],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/g, "<redacted>"],

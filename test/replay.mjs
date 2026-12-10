@@ -206,6 +206,14 @@ function child(code) {
   let caught = null;
   try { scrubCapture([{ request: "GET a.invalid/", responses: [{ json: { session: jwt } }] }]); } catch (e) { caught = e; }
   check("recorder: the final check refuses a capture with a bare JWT in a body", /credential/.test(caught?.message || ""));
+  // An address segment under /v2/ or /v3/ is a subject, not a path key: two
+  // wallets must keep two distinct pseudonymised locators (#405 review).
+  const A1 = "0x" + "1a".repeat(20), A2 = "0x" + "2b".repeat(20);
+  const rec2 = makeRecorder(async () => new Response("{}", { headers: { "content-type": "application/json" } }), { secrets: [] });
+  for (const u of [`https://deep-index.example.invalid/api/v2/${A1}/erc20`, `https://deep-index.example.invalid/api/v2/${A2}/erc20`, `https://api.example.invalid/v3/${A1}`]) await rec2.fetch(u);
+  const reqs = rec2.entries().map((e) => e.request);
+  check("recorder: two wallets under /v2/ keep two distinct locators, pseudonymised, not <redacted>",
+    new Set(reqs).size === 3 && reqs.every((r) => !r.includes("<redacted>") && !r.includes(A1) && !r.includes(A2) && /\/v[23]\/0x[0-9a-f]{40}/.test(r)), reqs);
 }
 
 // ------------------------------------------------------------- R2 shim

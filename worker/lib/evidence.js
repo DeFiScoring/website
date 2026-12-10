@@ -90,7 +90,7 @@ const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 // Credentials must never reach a locator, a log line or a stored envelope.
 const CREDENTIAL_PATTERNS = [
   /[?&;][\w-]*?(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=/i,
-  /\/v[23]\/[A-Za-z0-9_-]{16,}(\/|$)/,           // Alchemy-style key in the path
+  /\/v[23]\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(\/|$)/, // Alchemy-style key in the path (an address segment is not a key)
   /\/nft\/v3\/[A-Za-z0-9_-]{16,}/,
   /\bbearer\s+[A-Za-z0-9._-]+/i,
   /\b(x-api-key|x-cg-pro-api-key|authorization)\s*[:=]/i,
@@ -114,7 +114,7 @@ export function containsCredential(s) {
 export function safeLocator(method, url) {
   const u = new URL(url);
   const path = u.pathname
-    .replace(/\/(v[23])\/[A-Za-z0-9_-]{16,}(?=\/|$)/, "/$1/<key>")
+    .replace(/\/(v[23])\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$)/, "/$1/<key>") // keep address segments: two wallets must not share one identity
     .replace(/\/nft\/v3\/[A-Za-z0-9_-]{16,}/, "/nft/v3/<key>");
   const params = [...u.searchParams.entries()]
     .filter(([k]) => !/(^|[_-])(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|auth|signature|sig)$/i.test(k))
