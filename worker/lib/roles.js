@@ -1,0 +1,166 @@
+// worker/lib/roles.js
+// ----------------------------------------------------------------------------
+// Role assignments (#239): reading a principal's assignments, and the
+// audited lifecycle — grant, change, revoke, expire. Every transition commits
+// with its audit row (lib/audit.js) or not at all. The decision itself is in
+// lib/permissions.js.
+// ----------------------------------------------------------------------------
+
+import { newId } from "./auth.js";
+import { ROLES, authorize } from "./permissions.js";
+import { buildAuditRow, commitAudited, requireReason, AuditError } from "./audit.js";
+
+export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: "", role: "system" });
+
+/**
+ * The role in force for an audit row (admin_audit_log.actor_role, #236):
+ *   legacy: "legacy_admin" for the flag holder, else null;
+ *   roles:  the live assignments' role ids, sorted and joined with "+";
+ *   dual:   both, since both had to allow.
+ * Null means no role was in force (the request is then refused anyway).
+ */
+export function actorRoleOf(principal, mode) {
+  const roles = [...new Set((principal.assignments || []).map((a) => a.role_id))].sort();
+  const flag = principal.is_admin === 1 ? "legacy_admin" : null;
+  if (mode === "roles") return roles.join("+") || null;
+  if (mode === "dual") return [...roles, ...(flag ? [flag] : [])].join("+") || null;
+  return flag;
+}
+
+/** The auth context with the audit actor's role in force attached (auth.user.role). */
+export function withActorRole(auth, principal, mode) {
+  return { ...auth, user: { ...auth.user, role: actorRoleOf(principal, mode) } };
+}
+
+export async function loadAssignments(db, principalId) {
+  const r = await db.prepare(
+    `SELECT id, principal_id, role_id, scope_json, status, granted_by, granted_at, expires_at, revoked_at, reason
+       FROM role_assignments WHERE principal_id = ? AND status = 'active' ORDER BY granted_at`
+  ).bind(principalId).all();
+  return r.results || [];
+}
+
+function snapshot(a) {
+  if (!a) return null;
+  let scope = null;
+  try { scope = a.scope_json ? JSON.parse(a.scope_json) : null; } catch { scope = { invalid: true }; }
+  return { principal_id: a.principal_id, role_id: a.role_id, scope, expires_at: a.expires_at ?? null, status: a.status };
+}
+
+/**
+ * Mark the principal's active assignments whose expiry has passed as
+ * `expired`, one audited transition each. Authorization never depends on
+ * this having run (authorizeRoles checks expires_at itself); it makes the
+ * expiry visible in the audit log at the first request that meets it.
+ */
+export async function expireDue(env, principalId, now = Date.now()) {
+  const db = env.HEALTH_DB;
+  const due = (await db.prepare(
+    "SELECT * FROM role_assignments WHERE principal_id = ? AND status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?"
+  ).bind(principalId, now).all()).results || [];
+  for (const a of due) {
+    const row = buildAuditRow(env, {
+      actor: SYSTEM_EXPIRY_ACTOR, action: "role.expire", targetId: a.id,
+      before: snapshot(a), after: { ...snapshot(a), status: "expired" },
+      reason: "assignment reached expires_at", now,
+    });
+    await commitAudited(env, row, [
+      db.prepare("UPDATE role_assignments SET status = 'expired' WHERE id = ? AND status = 'active'").bind(a.id),
+    ]).catch(() => {});   // the decision already refuses it; a missed record retries next request
+  }
+  return due.length;
+}
+
+class RoleError extends Error {
+  constructor(code, status = 400, detail) { super(code); this.code = code; this.status = status; this.detail = detail; }
+}
+export { RoleError };
+
+function validScope(scope) {
+  if (scope == null) return null;
+  if (typeof scope !== "object" || Array.isArray(scope)) throw new RoleError("invalid_scope");
+  for (const [k, v] of Object.entries(scope)) {
+    if (!/^[a-z_]{1,32}$/.test(k)) throw new RoleError("invalid_scope");
+    const ok = (x) => typeof x === "string" && x.length > 0 && x.length <= 64;
+    if (!(ok(v) || (Array.isArray(v) && v.length && v.every(ok)))) throw new RoleError("invalid_scope");
+  }
+  return JSON.stringify(scope);
+}
+
+/**
+ * Grant `roleId` to `principalId`. The caller must hold roles.grant in the
+ * current AUTHZ_MODE; a principal cannot grant to themselves.
+ */
+export async function grantRole(env, { actor, actorPrincipal, request, principalId, roleId, scope = null, expiresAt = null, reason, mode, now = Date.now() }) {
+  const db = env.HEALTH_DB;
+  const decision = authorize(actorPrincipal, "roles.grant", { principal_id: principalId }, { mode, now });
+  if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
+  if (!ROLES[roleId]) throw new RoleError("unknown_role");
+  if (expiresAt != null && !(Number.isFinite(Number(expiresAt)) && Number(expiresAt) > now)) throw new RoleError("invalid_expiry");
+  const target = await db.prepare("SELECT id FROM users WHERE id = ?").bind(principalId).first();
+  if (!target) throw new RoleError("principal_not_found", 404);
+  const scopeJson = validScope(scope);
+  const dup = await db.prepare(
+    "SELECT id FROM role_assignments WHERE principal_id = ? AND role_id = ? AND COALESCE(scope_json,'') = COALESCE(?, '') AND status = 'active'"
+  ).bind(principalId, roleId, scopeJson).first();
+  if (dup) throw new RoleError("already_granted", 409);
+  const id = newId();
+  const a = { id, principal_id: principalId, role_id: roleId, scope_json: scopeJson, status: "active", expires_at: expiresAt };
+  const row = buildAuditRow(env, {
+    actor, action: "role.grant", targetId: id, before: null, after: snapshot(a),
+    reason: requireReason("role.grant", reason), request, now,
+  });
+  try {
+    await commitAudited(env, row, [db.prepare(
+      `INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, expires_at, reason)
+       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`
+    ).bind(id, principalId, roleId, scopeJson, String(actor.id), now, expiresAt, reason.trim())]);
+  } catch (e) {
+    if (e instanceof AuditError) {
+      const live = await db.prepare(
+        "SELECT id FROM role_assignments WHERE principal_id = ? AND role_id = ? AND COALESCE(scope_json,'') = COALESCE(?, '') AND status = 'active'"
+      ).bind(principalId, roleId, scopeJson).first();
+      if (live) throw new RoleError("already_granted", 409);
+    }
+    throw e;
+  }
+  return a;
+}
+
+async function transition(env, { actor, actorPrincipal, request, assignmentId, reason, mode, now = Date.now() }, permission, auditAction, patch) {
+  const db = env.HEALTH_DB;
+  const cur = await db.prepare("SELECT * FROM role_assignments WHERE id = ?").bind(assignmentId).first();
+  if (!cur) throw new RoleError("assignment_not_found", 404);
+  const decision = authorize(actorPrincipal, permission, { principal_id: cur.principal_id }, { mode, now });
+  if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
+  if (cur.status !== "active") throw new RoleError("assignment_not_active", 409);
+  const next = { ...cur, ...patch };
+  const row = buildAuditRow(env, {
+    actor, action: auditAction, targetId: assignmentId, before: snapshot(cur), after: snapshot(next),
+    reason: requireReason(auditAction, reason), request, now,
+  });
+  const sets = Object.keys(patch).map((k) => `${k} = ?`).join(", ");
+  await commitAudited(env, row, [db.prepare(
+    `UPDATE role_assignments SET ${sets} WHERE id = ? AND status = 'active'`
+  ).bind(...Object.values(patch), assignmentId)]);
+  return next;
+}
+
+/** Revoke an assignment (takes effect at the principal's next request). */
+export function revokeRole(env, opts) {
+  return transition(env, opts, "roles.revoke", "role.revoke",
+    { status: "revoked", revoked_by: String(opts.actor.id), revoked_at: opts.now ?? Date.now() });
+}
+
+/** Change an active assignment's expiry or scope. */
+export function changeRole(env, opts) {
+  const patch = {};
+  const now = opts.now ?? Date.now();
+  if ("expiresAt" in opts) {
+    if (opts.expiresAt != null && !(Number(opts.expiresAt) > now)) throw new RoleError("invalid_expiry");
+    patch.expires_at = opts.expiresAt;
+  }
+  if ("scope" in opts) patch.scope_json = validScope(opts.scope);
+  if (!Object.keys(patch).length) throw new RoleError("empty_change");
+  return transition(env, opts, "roles.grant", "role.change", patch);
+}
