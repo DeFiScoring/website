@@ -36,6 +36,23 @@
    "cap_usd": "33900000000",
    "cap_as_of": "2026-12-01T00:00:00Z",
    "cap_status": "observed",
+   "cap_inputs": {
+    "price": {
+     "value": "33.9",
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "observed",
+     "observed_at": "2026-12-01T00:00:00Z"
+    },
+    "circulating_supply": {
+     "value": "1000000000",
+     "unit": "MDUSD units",
+     "source": "Demo supply registry",
+     "status": "observed",
+     "observed_at": "2026-12-01T00:00:00Z"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
    "rating": {
     "value": 31,
     "band": "moderate",
@@ -205,6 +222,23 @@
    "cap_usd": "32883000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "cap_status": "observed",
+   "cap_inputs": {
+    "price": {
+     "value": "32.883",
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "observed",
+     "observed_at": "2026-11-24T00:00:00Z"
+    },
+    "circulating_supply": {
+     "value": "1000000000",
+     "unit": "MDUSD units",
+     "source": "Demo supply registry",
+     "status": "observed",
+     "observed_at": "2026-11-24T00:00:00Z"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
    "rating": {
     "value": 31,
     "band": "moderate",

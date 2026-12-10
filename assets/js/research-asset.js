@@ -108,9 +108,17 @@
       item("Circulating cap (USD)", snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
         : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : ""));
     }
-    return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>";
+    var tomb = a.lifecycle && a.lifecycle.status === "tombstoned";
+    return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>" + (tomb ? "" : (window.DefiWatch ? window.DefiWatch.html({ asset_id: a.asset_id, name: a.name }) : ""));
   }
 
+  // The one way a rating is cited (#220): subject, value or reason, band,
+  // as-of, model and a link to the rating as published.
+  function cite(assetId, g, name, snapAsOf) {
+    return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
+      band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
+      snapshot_as_of: snapAsOf }, { name: name }) : "";
+  }
   function rating(snap, ans) {
     var g = snap.rating;
     var permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(ans.asset.asset_id) + "&as_of=" + day(snap.as_of);
@@ -132,7 +140,8 @@
       head = '<p class="ra-rating__value"><span class="rs-sev ra-big">' + esc(g.value) + '</span> <span class="rs-sub" style="display:inline">/100 risk severity</span>' +
         '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span></p>";
     }
-    return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + meta + "</section>";
+    return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + meta +
+      '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of) + "</div></section>";
   }
 
   // ---- Drivers ------------------------------------------------------------------
@@ -257,6 +266,43 @@
     document.title = t + " — asset research — DeFi Scoring";
   }
 
+  // Peers (#219): the published peer group for this asset's class, each
+  // with a link to a two-asset comparison. Peers are listed in the order the
+  // source returns them (cohort rank); the list does not rate them.
+  var COMPARE = "/research/compare/";
+  function compareHref(ids, asOf) {
+    return COMPARE + "?ids=" + ids.map(encodeURIComponent).join("%2C") + (asOf ? "&amp;as_of=" + esc(asOf) : "");
+  }
+  async function peersSection(a, asOf) {
+    var h = ['<section aria-labelledby="ra-peers-h" data-section="peers"><h2 id="ra-peers-h">Peers</h2>'];
+    var pr = await SRC.peers(a.asset_id, asOf);
+    if (!pr.ok) {
+      h.push(S.block("unavailable", { title: "Peers", missing: pr.message, rely: "The rest of this page does not depend on it." }));
+    } else if (pr.status === "no_peer_group") {
+      h.push(S.block("empty", { title: "Peers", detail: "No peer group is published for this asset's class, so no peers are suggested. A comparison with any other asset will say it is across groups." }));
+      h.push('<p><a href="' + compareHref([a.asset_id], asOf) + '" data-compare="self">Open the comparison page with ' + esc(a.name) + "</a></p>");
+    } else {
+      var g = pr.peer_group, list = pr.peers;
+      h.push('<p class="ra-lead">' + esc(a.name) + " is in the <strong>" + esc(g.name) + "</strong> peer group: " + esc(g.definition) + "." +
+        (g.definition_url ? ' <a href="' + esc(g.definition_url) + '">How peer groups are defined</a>' : "") + "</p>");
+      if (!list.length) {
+        h.push(S.block("empty", { title: "Peers", detail: "No other asset is in this peer group yet." }));
+      } else {
+        h.push('<ul class="ra-peers">' + list.map(function (x) {
+          var r = x.rating_summary || {};
+          return '<li data-peer="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + (asOf ? "&amp;as_of=" + esc(asOf) : "") + '">' + esc(x.name) + "</a> " +
+            '<span class="rs-sub" style="display:inline">' + esc(x.symbol) + (x.rank != null ? " · #" + esc(x.rank) + " in cohort" : "") + " · " +
+            "</span> " + cite(x.asset_id, r, x.name, null) + " " +
+            '<a class="rs-btn rs-btn--small" href="' + compareHref([a.asset_id, x.asset_id], asOf) + '">Compare<span class="defi-sr-only"> ' + esc(a.name) + " with " + esc(x.name) + "</span></a></li>";
+        }).join("") + "</ul>");
+        var pick = [a.asset_id].concat(list.slice(0, SRC.MAX_COMPARE - 1).map(function (x) { return x.asset_id; }));
+        h.push('<p><a href="' + compareHref(pick, asOf) + '" data-compare="group">Compare ' + esc(a.name) + " with " + (pick.length - 1) + " peer" + (pick.length === 2 ? "" : "s") + "</a>" +
+          (list.length > pick.length - 1 ? ' <span class="rs-sub" style="display:inline">(the first ' + (pick.length - 1) + " listed; at most " + SRC.MAX_COMPARE + " assets side by side)</span>" : "") + "</p>");
+      }
+    }
+    return h.join("") + "</section>";
+  }
+
   function asOfSelector(ans) {
     if (!ans.snapshots || ans.snapshots.length < 2) return "";
     var cur = ans.snapshot ? day(ans.snapshot.as_of) : "";
@@ -317,7 +363,8 @@
     var html = [asOfSelector(ans), header(a, snap, ans)];
     if (snap) {
       html.push(rating(snap, ans), drivers(snap), evidence(snap));
-      html.push('<p><a href="/research/compare/?ids=' + esc(a.asset_id) + '">Compare with peers</a></p>');
+      html.push(await peersSection(a, asOf));
+      if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.innerHTML = html.join("");
@@ -337,6 +384,8 @@
       S.announce(view, view.querySelectorAll(".ra-tl li[data-type]").length + " events shown.");
     }
   });
+  if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
+  if (window.DefiWatch) window.DefiWatch.wire(view);
   window.addEventListener("popstate", load);
   load();
 })();

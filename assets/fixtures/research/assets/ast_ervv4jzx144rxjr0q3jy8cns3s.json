@@ -37,6 +37,23 @@
    "cap_usd": "7450000000",
    "cap_as_of": "2026-12-01T00:00:00Z",
    "cap_status": "observed",
+   "cap_inputs": {
+    "price": {
+     "value": "7.45",
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "observed",
+     "observed_at": "2026-12-01T00:00:00Z"
+    },
+    "circulating_supply": {
+     "value": "1000000000",
+     "unit": "TBL26 units",
+     "source": "Demo supply registry",
+     "status": "observed",
+     "observed_at": "2026-12-01T00:00:00Z"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
    "rating": {
     "value": null,
     "band": null,
@@ -142,9 +159,9 @@
       {
        "key": "contract_upgrade_f1",
        "label": "Upgrade delay",
-       "value": "46",
+       "value": "0",
        "unit": "hours",
-       "status": "observed",
+       "status": "observed_zero",
        "source": "Demo research desk",
        "window": "P90D",
        "observed_at": "2026-12-01T00:00:00Z"
@@ -197,6 +214,23 @@
    "cap_usd": "7226500000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "cap_status": "observed",
+   "cap_inputs": {
+    "price": {
+     "value": "7.2265",
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "observed",
+     "observed_at": "2026-11-24T00:00:00Z"
+    },
+    "circulating_supply": {
+     "value": "1000000000",
+     "unit": "TBL26 units",
+     "source": "Demo supply registry",
+     "status": "observed",
+     "observed_at": "2026-11-24T00:00:00Z"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
    "rating": {
     "value": null,
     "band": null,
@@ -302,9 +336,9 @@
       {
        "key": "contract_upgrade_f1",
        "label": "Upgrade delay",
-       "value": "46",
+       "value": "0",
        "unit": "hours",
-       "status": "observed",
+       "status": "observed_zero",
        "source": "Demo research desk",
        "window": "P90D",
        "observed_at": "2026-11-24T00:00:00Z"

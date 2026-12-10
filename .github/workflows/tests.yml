@@ -146,3 +146,36 @@ jobs:
 
       - name: Public asset detail (browser, #218)
         run: node test/research-asset-a11y.cjs
+
+      - name: Peer comparison (browser, #219)
+        run: node test/research-compare-a11y.cjs
+
+      - name: Evidence export (browser, #222)
+        run: node test/research-export-a11y.cjs
+
+      - name: Rating permalink and changelog pages (browser, #220)
+        run: node test/research-rating-a11y.cjs
+
+      - name: Signed-out journey and access refusals (browser, #223)
+        run: node test/access-state-a11y.cjs
+
+      - name: Asset watchlists and Watch action (browser, #226)
+        run: node test/asset-watchlist-a11y.cjs
+
+      - name: Threshold-rule setup (browser, #227)
+        run: node test/threshold-rule-a11y.cjs
+
+      - name: Saved views menu and list (browser, #233)
+        run: node test/saved-views-a11y.cjs
+
+      - name: Portfolio exposure view (browser, #224)
+        run: node test/portfolio-analysis-a11y.cjs
+
+      - name: Reviewer incident view (browser, #225)
+        run: node test/reviewer-incident-a11y.cjs
+
+      - name: Report record and public verify (browser, #225)
+        run: node test/reviewer-report-a11y.cjs
+
+      - name: Registry record panel on the asset page (browser, read API v1)
+        run: node test/registry-record-a11y.cjs

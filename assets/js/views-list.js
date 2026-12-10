@@ -1,0 +1,130 @@
+/* DeFi Scoring – views-list.js
+ *
+ * All saved views at /research/views/ (#233): open, rename, duplicate,
+ * delete (two presses), set the default per screen, and for live views the
+ * "what changed since I last opened it" count from
+ * GET /api/v1/views/{id}/changes (computed by the server from snapshots).
+ * Pinned views say which snapshot; one whose snapshot is no longer kept says
+ * so and offers the nearest kept one, never a silent substitute.
+ */
+(function (root) {
+  "use strict";
+  var doc = root.document, view = doc && doc.getElementById("saved-views");
+  var S = root.DefiStatus, A = root.DefiAccess, VS = root.DefiViewState;
+  if (!view || !S || !A || !VS) return;
+  var body = doc.getElementById("sv-body");
+  var KIND = { index: "Asset index", compare: "Comparison", watchlist: "Asset watchlist", portfolio_exposure: "Portfolio exposure", concentration: "Concentration", incident_queue: "Incident queue" };
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function say(m) { S.announce(view, m); }
+  async function api(method, path, b) {
+    try {
+      var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/views" + path, { method: method, credentials: "include",
+        headers: b ? { "content-type": "application/json" } : {}, body: b ? JSON.stringify(b) : undefined });
+      var j = null; try { j = await res.json(); } catch (e) { j = null; }
+      return { ok: res.ok, status: res.status, body: j || {} };
+    } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
+  }
+  var state = null;
+
+  function openHref(v) {
+    if (!VS.SCHEMAS[v.kind]) return null;
+    var o = VS.open(v.kind, v);
+    return o.href + (o.href.indexOf("?") >= 0 ? "&" : "?") + "view=" + encodeURIComponent(v.id);
+  }
+  function mode(v) {
+    if (v.pin_mode !== "pinned") return "Live";
+    if (v.retained === false) {
+      var near = v.nearest_retained_as_of && VS.SCHEMAS[v.kind] ? VS.href(v.kind, Object.assign({}, VS.open(v.kind, v).params, { as_of: v.nearest_retained_as_of })) + "&view=" + encodeURIComponent(v.id) : null;
+      return S.badge("unavailable", { text: "Snapshot " + v.pinned_as_of + " no longer kept" }) + (near ? ' <a href="' + esc(near) + '" data-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>" : "");
+    }
+    return "Pinned to " + esc(v.pinned_as_of);
+  }
+  function row(v) {
+    var href = v.pin_mode === "pinned" && v.retained === false ? null : openHref(v);
+    return '<tr data-view-id="' + esc(v.id) + '"><th scope="row" data-label="Name">' + (href ? '<a href="' + esc(href) + '">' + esc(v.name) + "</a>" : esc(v.name)) + "</th>" +
+      '<td data-label="Screen">' + esc(KIND[v.kind] || v.kind) + "</td>" +
+      '<td data-label="Mode">' + mode(v) + "</td>" +
+      '<td data-label="Changed" data-changes>' + (v.pin_mode === "live" ? '<span class="rs-sub">Checking…</span>' : '<span class="rs-sub">Pinned: does not change</span>') + "</td>" +
+      '<td data-label="Default">' + (v.is_default ? '<strong data-default>Default for ' + esc((KIND[v.kind] || v.kind).toLowerCase()) + "</strong>"
+        : '<button type="button" class="rs-btn rs-btn--small" data-set-default="' + esc(v.id) + '">Make default<span class="defi-sr-only"> for ' + esc((KIND[v.kind] || v.kind).toLowerCase()) + ": " + esc(v.name) + "</span></button>") + "</td>" +
+      '<td data-label="Actions"><details class="aw-menu"><summary>Actions<span class="defi-sr-only"> for ' + esc(v.name) + '</span></summary><div class="aw-menu__body">' +
+        '<form data-rename="' + esc(v.id) + '"><label for="sv-rn-' + esc(v.id) + '">New name</label> <input id="sv-rn-' + esc(v.id) + '" name="name" maxlength="60" required value="' + esc(v.name) + '"> <button class="rs-btn rs-btn--small" type="submit">Rename</button></form>' +
+        '<button type="button" class="rs-btn rs-btn--small" data-duplicate="' + esc(v.id) + '">Duplicate</button>' +
+        '<button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-delete-view="' + esc(v.id) + '">Delete</button></div></details><div data-row-msg></div></td></tr>';
+  }
+
+  async function changes() {
+    var live = state.views.filter(function (v) { return v.pin_mode === "live"; });
+    await Promise.all(live.map(async function (v) {
+      var cell = view.querySelector('[data-view-id="' + v.id + '"] [data-changes]');
+      var r = await api("GET", "/" + encodeURIComponent(v.id) + "/changes");
+      if (!cell) return;
+      if (!r.ok) { cell.innerHTML = '<span class="rs-sub">Change count unavailable</span>'; return; }
+      var b = r.body;
+      cell.innerHTML = b.changed_rows ? '<span class="vw-badge" data-changed="' + esc(b.changed_rows) + '">' + esc(b.changed_rows) + " row" + (b.changed_rows === 1 ? "" : "s") + " changed</span>" +
+        '<span class="rs-sub">band or status, snapshot ' + esc(b.snapshot_from) + " → " + esc(b.snapshot_to) + "</span>"
+        : '<span class="rs-sub" data-changed="0">No change since ' + esc(String(b.since || "").slice(0, 10)) + "</span>";
+    }));
+  }
+
+  async function load(focusSel) {
+    S.render(body, "loading", { title: "Saved views", view: view });
+    var r = await api("GET", "");
+    body.removeAttribute("aria-busy");
+    if (r.status === 401) {
+      body.innerHTML = A.html(r, { feature: "Saved views" }).replace("Sign in to use this", "Sign in to save views") +
+        "<p>Public screens are already shareable: copy the address of the asset index or a comparison and it opens the same filters for anyone.</p>";
+      say("Sign in to see saved views.");
+      return;
+    }
+    if (!r.ok || !Array.isArray(r.body.views)) {
+      body.innerHTML = S.block("unavailable", { title: "Saved views", missing: "The saved-views service is not available right now.", rely: "Screen links still open the same filters.", action: { label: "Try again", href: root.location.href } });
+      say("Saved views unavailable.");
+      return;
+    }
+    state = r.body;
+    var q = state.quota;
+    var h = A.quotaLine(q, "saved views") + A.quotaRefusal(q, "saved_views.count", "Saved views");
+    if (!state.views.length) {
+      body.innerHTML = h + S.block("empty", { title: "Saved views", detail: "No saved views yet. Use the Views menu on the asset index or a comparison to save one.", action: { label: "Open the asset index", href: "/research/" } });
+      say("No saved views.");
+      return;
+    }
+    body.innerHTML = h + '<table class="rs-table sv-table"><caption>Your saved views</caption><thead><tr><th scope="col">Name</th><th scope="col">Screen</th><th scope="col">Mode</th><th scope="col">Changed since last opened</th><th scope="col">Default</th><th scope="col">Actions</th></tr></thead><tbody>' +
+      state.views.map(row).join("") + "</tbody></table>";
+    say(state.views.length + " saved view" + (state.views.length === 1 ? "" : "s") + ".");
+    if (focusSel) { var f = view.querySelector(focusSel); if (f) { if (!f.matches("a,button,input")) f.tabIndex = -1; f.focus(); } }
+    changes();
+  }
+
+  async function write(msgEl, what, method, path, b, focusSel) {
+    var r = await api(method, path, b);
+    if (r.ok) { await load(focusSel); say(what + ": done."); return; }
+    msgEl.innerHTML = r.status === 409 ? '<p class="aw-err" role="alert">That name is already used for this screen.</p>'
+      : r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Saved views" })
+      : '<p class="aw-err" role="alert">' + esc(what) + " failed. Nothing was changed.</p>";
+    say(what + ": not saved.");
+  }
+
+  view.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target, id = f.getAttribute("data-rename"), n = f.elements.name.value.trim();
+    if (id && n) write(f.closest("tr").querySelector("[data-row-msg]"), "Rename", "PATCH", "/" + encodeURIComponent(id), { name: n }, '[data-view-id="' + id + '"] th');
+  });
+  view.addEventListener("click", function (e) {
+    var t = e.target.closest("button");
+    if (!t) return;
+    var msg = t.closest("tr") && t.closest("tr").querySelector("[data-row-msg]");
+    if (t.hasAttribute("data-set-default")) {
+      var id = t.getAttribute("data-set-default");
+      write(msg, "Set default", "PATCH", "/" + encodeURIComponent(id), { is_default: true }, '[data-view-id="' + id + '"] [data-default]');
+    } else if (t.hasAttribute("data-duplicate")) {
+      var v = state.views.find(function (x) { return x.id === t.getAttribute("data-duplicate"); });
+      write(msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: v.params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: v.pinned_as_of || null }, "caption");
+    } else if (t.hasAttribute("data-delete-view")) {
+      if (t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the view."); return; }
+      write(msg, "Delete", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-view")), null, "caption");
+    }
+  });
+  load();
+})(typeof window !== "undefined" ? window : globalThis);

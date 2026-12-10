@@ -54,10 +54,10 @@ async function loaded(browser, base, vp) {
     !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
     const sev = tr.querySelector('[data-label="Risk severity"]'), cap = tr.querySelector('[data-label="Circulating cap"]');
-    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: sev.querySelector("a")?.getAttribute("href") || "",
+    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: [...sev.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" "), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
       capText: cap.innerText, capTime: !!cap.querySelector("time"), rank: tr.querySelector('[data-label="Rank"]').innerText, asset: tr.querySelector("th").innerText };
   }));
-  ok(`${vp.name}: every rating cell is dated and links to the rating details`, cells.every((c) => c.sevTime && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
+  ok(`${vp.name}: every rating cell is dated, cited (#220) and links to the rating details`, cells.every((c) => c.sevTime && c.cite && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
   ok(`${vp.name}: every priced cap cell exposes its as-of`, cells.filter((c) => /\$/.test(c.capText)).every((c) => c.capTime));
   const flx = cells.find((c) => /Fluxion/.test(c.asset));
   ok(`${vp.name}: withheld row shows a reason and no severity number`,
@@ -218,6 +218,63 @@ async function states(browser, base, vp) {
   await o.ctx.close();
 }
 
+// Compare tray (#219): pick by keyboard, keep the selection across pages
+// and reload, cap at four, remove from the tray, hand off in pick order.
+async function compareTray(browser, base, vp) {
+  const sym = (x) => FIX.rows.find((r) => r.symbol === x && !/Bridged/.test(r.name)).asset_id;
+  const [HLC, AUR, BSL, KUSD, MIN] = ["HLC", "AUR", "BSL", "KUSD", "MIN"].map(sym);
+  const { ctx, page, errors } = await open(browser, base, vp, "/research/");
+  await settled(page);
+  ok(`${vp.name} tray: hidden until something is picked`, await page.$eval("#rs-tray", (t) => t.hidden));
+  const box = (id) => `input[data-compare="${id}"]`;
+  ok(`${vp.name} tray: each row's checkbox is named for its asset`, /Compare\s+Halcyon/.test(await page.$eval(box(HLC), (b) => b.closest("label").textContent)));
+  await page.focus(box(HLC));
+  await page.keyboard.press("Space");
+  await page.waitForSelector("#rs-tray:not([hidden])");
+  ok(`${vp.name} tray: one picked asks for another, no compare link yet`, /Select at least one more/.test(await page.textContent("#rs-tray")) && !(await page.$("#rs-tray a")) &&
+    (await page.evaluate(() => document.activeElement.dataset.compare)) === HLC);
+  await page.focus(box(AUR));
+  await page.keyboard.press("Space");
+  await page.waitForSelector("#rs-tray a.rs-tray-go");
+  ok(`${vp.name} tray: compare link keeps pick order, not rank order`, (await page.getAttribute("#rs-tray a.rs-tray-go", "href")) === `/research/compare/?ids=${HLC}%2C${AUR}`);
+  // announce() clears the live region and sets the message on the next frame;
+  // the tray link above is already in the DOM by then, so wait for the message.
+  await page.waitForFunction(() => /2 of 4 selected/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} tray: selection in the URL, announced`, new URL(page.url()).searchParams.get("compare") === `${HLC},${AUR}` && /2 of 4 selected/.test(await liveText(page)), await liveText(page));
+  // Page 2 and back: the selection survives; MIN (page 2) can be picked too.
+  await page.click('#rs-pager a[data-page="2"]');
+  await page.waitForFunction(() => /page 2 of/.test(document.getElementById("rs-count").textContent));
+  ok(`${vp.name} tray: selection kept on page 2`, (await page.$$eval("#rs-tray li", (l) => l.length)) === 2);
+  await page.focus(box(MIN));
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => document.querySelectorAll("#rs-tray li").length === 3);
+  await page.goBack();
+  await settled(page);
+  await page.reload();
+  await settled(page);
+  ok(`${vp.name} tray: reload restores picks (checked boxes and tray)`, (await page.$eval(box(HLC), (b) => b.checked)) && (await page.$eval(box(AUR), (b) => b.checked)) &&
+    (await page.$$eval("#rs-tray li", (l) => l.length)) >= 2);
+  // Fill to four from the current URL state, then everything else is disabled.
+  const cur = new URL(page.url()).searchParams.get("compare").split(",");
+  for (const id of [BSL, KUSD]) if (cur.length < 4 && !cur.includes(id)) { await page.check(box(id)); cur.push(id); }
+  await page.waitForFunction(() => document.querySelectorAll("#rs-tray li").length === 4);
+  ok(`${vp.name} tray: at four, unpicked boxes disabled and the tray says why`,
+    (await page.$$eval("input[data-compare]:not(:checked)", (bs) => bs.every((b) => b.disabled))) && /At most 4 assets/.test(await page.textContent("#rs-tray-note")));
+  await page.focus(`#rs-tray [data-unpick="${AUR}"]`);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#rs-tray li").length === 3);
+  ok(`${vp.name} tray: remove from the tray unchecks the row and focuses it`, !(await page.$eval(box(AUR), (b) => b.checked)) &&
+    (await page.evaluate(() => document.activeElement.dataset.compare)) === AUR && !(await page.$eval(box(AUR), (b) => b.disabled)));
+  ok(`${vp.name} tray: no horizontal page scroll`, (await fits(page, vp)).ok);
+  const href = await page.getAttribute("#rs-tray a.rs-tray-go", "href");
+  await page.click("#rs-tray a.rs-tray-go");
+  await page.waitForSelector("#rc-table", { timeout: 10000 });
+  const cols = await page.$$eval("#rc-table thead th[data-subject]", (t) => t.map((x) => x.dataset.subject));
+  ok(`${vp.name} tray: hands off to the comparison in the same order`, cols.join(",") === decodeURIComponent(href.split("ids=")[1]), { cols, href });
+  ok(`${vp.name} tray: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 async function zoom(browser, base) {
   // 200% zoom on a 1280px window lays out as 640 CSS px.
   const vp = { name: "200% zoom", width: 640, height: 450 };
@@ -240,6 +297,7 @@ async function zoom(browser, base) {
       await loaded(browser, base, vp);
       await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
+      await compareTray(browser, base, vp);
     }
     console.log("\n200% zoom");
     await zoom(browser, base);
