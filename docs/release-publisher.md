@@ -1,0 +1,207 @@
+# Production publisher and release identity
+
+This document covers who publishes `defiscoring.com`, what a release must
+report, and the owner-only steps to get there. It accompanies the deploy
+audit of `.github/workflows/deploy.yml`, which built on #132 and #77.
+Toolchain pins (Node, Wrangler) are in `docs/release-toolchain.md`.
+
+This file is an owner runbook. `_config.yml` excludes it from the public site,
+unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
+
+## 1. Two publishers today, and only one should be authoritative
+
+The same Worker, `defiscoring`, is published by two independent systems:
+
+| Publisher | Gate | Stamps a release identity? |
+|---|---|---|
+| GitHub Actions `deploy.yml` (push to `main`) | `npm test` and the toolchain test; with this change, also the credential-free build/dry-run, an asset-digest check and a stale-run guard | Yes: `--var RELEASE_SHA:<commit>` (`/health` `release`) and `_site/release.json` |
+| Cloudflare Workers Builds (Git integration, check run "Workers Builds: defiscoring") | none from this repository: it builds and deploys on push | **No**: no `RELEASE_SHA`, no `release.json` |
+
+**Evidence (read-only, 2026-12-10):**
+
+- On `main` @ `727df06`, the GitHub deploy run (#75,
+  [run 48441877551](https://github.com/DeFiScoring/website/actions/runs/48441877551))
+  stopped in `npm test`. Its deploy job was skipped.
+- Yet the check run **Workers Builds: defiscoring** succeeded on that same
+  commit at 00:47:01Z, with Build ID `9c065b88-7216-4d03-98d3-c2269bdfeb70`,
+  Version ID `58fc0123-e2d6-474d-9b56-a727dc08b82b`, and no preview URL. In
+  other words, a production deploy of a commit whose test gate was red.
+- Workers Builds also uploads a **preview version** for every non-`main` PR
+  head, with Preview and Preview Alias URLs on `*.workers.dev`. Preview
+  versions run with the **production bindings** (D1, KV, AI and secrets).
+- The last successful `deploy.yml` run was #55 (`dfc1f96`, 2026-12-09 10:10Z).
+  Every run from #56 to #75 failed or was cancelled.
+- Production answering `release: null` at `/health`, and the home-page HTML at
+  `/release.json` (the SPA fallback), is exactly what a Workers Builds version
+  looks like. So that publisher is almost certainly what production serves
+  now.
+
+This is evidence, not a confirmed setting. Only the owner can see Workers &
+Pages → `defiscoring` → Settings → Builds and → Deployments, so step 0 below
+confirms it.
+
+**Decision recommended: GitHub Actions `deploy.yml` is the single
+authoritative publisher.** Workers Builds production deploys are disabled.
+Only `deploy.yml` enforces the test gate, the main-only environment and the
+release identity. Keeping both means every push races two uploads, and
+whichever finishes second wins.
+
+**If the owner keeps both instead,** the following shared contract must hold
+for each one, and today Workers Builds meets none of it:
+
+1. It publishes only `main` commits that passed the required checks. In Workers
+   Builds, the build command must run the gate and fail on red.
+2. It stamps both identity markers with the exact commit:
+   `RELEASE_SHA=<40-char sha>` and `_site/release.json` = `{"sha":"<sha>"}`.
+3. Its run is followed by `scripts/smoke.mjs --sha <sha>` against production.
+
+## 2. Release identity contract
+
+A release of commit `C` is **identified** only when both public markers name
+`C` exactly (the full 40 characters; an abbreviation does not count):
+
+- `GET https://defiscoring.com/health` returns HTTP 200,
+  `application/json`, `ok: true`, `release: "C"`;
+- `GET https://defiscoring.com/release.json` returns HTTP 200,
+  `application/json`, `{"sha":"C"}`.
+
+`scripts/smoke.mjs` checks both, re-polling within a settle window. A re-poll
+counts only if it is itself healthy: HTTP 200, JSON and `ok:true`. A 503, an
+HTML fallback or `ok:false` never satisfies the check, even when the body
+carries the right sha. The script also checks that `www.defiscoring.com`
+answers `301` to the same path on the apex (worker/index.js). A failed check
+exits nonzero, and the deploy run reports `published-unverified`.
+
+In `deploy.yml` both markers come from one build. The credential-free `build`
+job stamps `release.json`, builds `_site` and the Worker bundle through the PR
+dry-run gate, and records their digests. The `upload` job re-bundles with no
+credential and refuses to deploy unless the `_site` digest, the bundle digest
+and `release.json` all match. It then passes `RELEASE_SHA` for the same commit
+to the same `wrangler deploy`.
+
+## 3. Owner steps: administrative settings and cutover order
+
+None of these steps can be done from a pull request. Do them in this order;
+each one is safe on its own.
+
+0. **Confirm the publisher (read-only).** In Cloudflare, open Workers & Pages
+   → `defiscoring` → Deployments and note the active version. Is it
+   `58fc0123-…` or later, and does its source say "Workers Builds"? Then check
+   Settings → Builds for the connected repository and branch. Optionally, from
+   a checkout, run `npx wrangler deployments status` with a read-capable
+   token.
+1. **Fix `main`:** merge #328 (the coverage-inventory entry for
+   `worker/handlers/auth-google.js`). Every deploy run since #72 stops on that
+   one assertion.
+2. **Require the checks on `main`.** In Settings → Rules → Rulesets (or Branch
+   protection) for `main`, require the status checks **"Worker integration
+   suite"** and **"Site build, deploy dry-run and browser checks"**, and
+   require branches to be up to date before merging (or use a merge queue).
+   Today `main` has no protection and no ruleset: the API reports
+   `protected: false`, and that is how red commits landed.
+3. **Create the `production` environment** (Settings → Environments → New):
+   - Deployment branches and tags: **Selected branches**, rule `main` only.
+   - Optional: required reviewers, if the owner wants a manual gate before
+     each upload. Note that this holds the single production lane while it
+     waits.
+   - Add environment secret `CLOUDFLARE_API_TOKEN`: a new token with **Edit
+     Cloudflare Workers** on the defiscoring account only.
+4. **Merge #284** (separate upload and verify jobs), **#285** (site-release
+   re-poll), then **this PR**. Until this PR is merged, the upload job has no
+   `environment:` and still reads the repository secret.
+5. **Remove the repository-level `CLOUDFLARE_API_TOKEN`** (Settings → Secrets
+   and variables → Actions → Repository secrets), and revoke the old token in
+   Cloudflare. From then on, only a job running in `production` on `main` can
+   read the token.
+6. **Turn Workers Builds off as a publisher.** Settings → Builds: disconnect
+   the repository, or disable automatic production deploys **and**
+   non-production branch builds (the previews run with production bindings).
+   Do this after step 4, so that production is never left with no publisher.
+7. **First deploy:** push (or merge) to `main`, then watch the `Deploy to
+   Cloudflare` run. The end state must be `published-verified`, with both
+   markers showing the merge commit.
+
+## 4. Concurrency, superseded commits, stale re-runs
+
+- Every run that can publish shares one group, `deploy-production`, with
+  `cancel-in-progress: false`. A started run is never cancelled.
+- GitHub keeps at most one pending run per group. A newer push replaces an
+  older pending run, which shows as cancelled. **This is intended:** `main` is
+  linear and the newer commit contains the older one, so intermediate commits
+  are deliberately not published on their own.
+- Just before uploading, `upload` compares its commit with main's current
+  head. If they differ, the upload is skipped and the end state is
+  `superseded`. This covers re-runs of old runs and pushes that landed while
+  the run waited, and it fails closed if the head cannot be read. A re-run
+  therefore never moves production backwards.
+- `verify_only` dispatches and dispatches from other refs use their own groups,
+  so they never replace a pending production run.
+
+## 5. Failure reporting and the read-only state check
+
+| End state | Meaning | What to do |
+|---|---|---|
+| `not-published` | test, build, preflight or asset verification failed: wrangler never ran with the token, and **publication never started** | fix and push; nothing to roll back |
+| `outcome-uncertain` | `wrangler deploy` ran and failed (or was cancelled) **without** a version id; Cloudflare may have accepted it | check the state below before acting |
+| `superseded` | not main's head; upload skipped on purpose | nothing; the newer run publishes |
+| `published-unverified` | a version id came back (or the upload succeeded) and verification failed | re-run `verify`, or roll back |
+| `published-verified` / `verify-rerun-passed` | both markers name the commit | — |
+
+The record (artifact `release-record`) holds the Cloudflare **version id**
+from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, and the
+rollback target: the last run whose `upload` **and** `verify` jobs both
+succeeded. Each version is also uploaded with the message
+`deploy.yml <sha> run <id>/<attempt>`, so the Cloudflare deployment list
+names the commit.
+
+**Read-only state check:**
+- the dashboard: Workers & Pages → `defiscoring` → Deployments;
+- `npx wrangler deployments status`;
+- or Actions → Deploy to Cloudflare → Run workflow with `verify_only`, which
+  checks both markers without uploading.
+
+## 6. Rollback (owner-controlled, separate from deploys)
+
+Never roll back by re-running an old deploy run: the stale-run guard skips the
+upload. To return production to a known-good version:
+
+1. Pick the target: the record's `rollback_target` commit, and its version id
+   from that run's `release-record` artifact or the Deployments list.
+2. Cloudflare dashboard → Deployments → the version → **Rollback**, or
+   `npx wrangler rollback <version-id> --message "rollback to <sha>"` with the
+   owner's token.
+3. Run `verify_only` with `commit` = the target sha. Both markers must name
+   it. `release.json` comes with the version's own assets, so a rollback
+   restores both markers together.
+4. Then fix forward on `main`. The next push publishes normally.
+
+**D1 compatibility:** a rollback changes the Worker and its assets, **not**
+the D1 schema. Migrations must therefore be backward compatible with the
+previous release (expand first, contract later). Use only additive tables and
+columns, and drop nothing that the previous Worker reads. A release that
+cannot meet this needs an owner-planned, written rollback and must not rely
+on a one-click rollback.
+
+## 7. D1 readiness gate for releases with new migrations
+
+`/health` is **liveness only**. It reports bindings and `release`, and it
+never touches D1's schema, so a green canary does not prove the migrations
+are applied. The release record lists migration files changed since the last
+verified release (`Migrations since last verified`). When that list is
+non-empty, the owner applies and checks the migrations **before** the deploy
+that needs them (or before merging it to `main`):
+
+1. `npm run migrate:remote` (= `wrangler d1 migrations apply defi_health
+   --remote`). Use `--remote`: `migrate:local` writes to a local copy, and its
+   output looks identical.
+2. Read-only readiness check: `npx wrangler d1 migrations list defi_health
+   --remote` must report no pending migrations. Then run the schema queries
+   in `docs/smoke-checklist.md` § B (`d1_migrations`, `sqlite_master`,
+   `pragma_table_info`) for the new tables and columns. The ledger alone is
+   not proof (see § B).
+3. Only then let the deploy proceed (merge to `main`, or approve the
+   `production` environment if reviewers are configured).
+
+A dedicated `/health` schema-readiness field would make this checkable by the
+canary. That is a Worker change (`worker/index.js` is owned by the router
+lane) and is out of scope here.

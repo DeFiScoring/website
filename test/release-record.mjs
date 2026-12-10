@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   parseWranglerOutput, parseUploadLog, uploadSummary, endState, buildRecord, summaryMarkdown,
-  readArtifacts, consecutiveUnverified, END_STATES, migrationsSince,
+  readArtifacts, consecutiveUnverified, END_STATES, migrationsSince, uploadStage, STATE_CHECK,
 } from "../scripts/release-record.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 
@@ -49,6 +49,17 @@ check("upload record: commit, outcome, attempt, version id, CLI, Node, assets",
   up.commit === SHA && up.outcome === "success" && up.attempt === 1 && up.version_id === VID && up.cli === "4.172.1" && up.node && up.assets.uploaded === 12, up);
 const upFailed = uploadSummary({ commit: SHA, outcome: "failure", attempt: 1, wranglerOutput: "", log: "✘ [ERROR] Missing entry-point" });
 check("upload record: a failed upload has no version id", upFailed.version_id === null && upFailed.outcome === "failure", upFailed);
+const upSkipped = uploadSummary({ commit: SHA, outcome: "skipped", attempt: 1, wranglerOutput: "", log: "" });
+const upStale = uploadSummary({ commit: SHA, outcome: "skipped", attempt: 1, superseded: PREV, wranglerOutput: "", log: "" });
+check("upload record: a stale run records the newer main head", upStale.superseded_by === PREV && upStale.version_id === null, upStale);
+// Stage-aware upload-job summary: never the old unconditional "nothing was published".
+check("upload stage: success has nothing to report", uploadStage(up) === null);
+check("upload stage: deploy step skipped → publication never started", /Publication never started/.test(uploadStage(upSkipped)));
+check("upload stage: deploy step failed without a version id → outcome uncertain, links the read-only state check",
+  /outcome uncertain/.test(uploadStage(upFailed)) && uploadStage(upFailed).includes(STATE_CHECK.dashboard) && !/nothing was published/i.test(uploadStage(upFailed)), uploadStage(upFailed));
+check("upload stage: deploy step failed after a version id → names the version as possibly live",
+  uploadStage({ ...up, outcome: "failure" }).includes(VID) && /may be live/.test(uploadStage({ ...up, outcome: "failure" })));
+check("upload stage: superseded says production is unchanged by this run", /superseded by `fedcba987654`/.test(uploadStage(upStale)));
 
 // ---- smoke JSON ----
 const passOut = { ok: true, results: [{ name: "worker-health", what: "", ok: true, detail: "ok:true" }, { name: "site-release", what: "", ok: true, detail: "match" }] };
@@ -71,14 +82,22 @@ check("smoke JSON (unreachable host): every check `unreachable` (or skipped behi
 const base = { test: "success", upload: "success", verify: "success", uploadRecord: { ...up }, smoke: smokeRecord(passOut, { base: "b", sha: SHA }) };
 const cases = [
   ["tests failed → not-published", { ...base, test: "failure", upload: "skipped", verify: "skipped", uploadRecord: null, smoke: null }, "not-published"],
-  ["preflight/upload failed, no version id → not-published", { ...base, upload: "failure", verify: "skipped", uploadRecord: upFailed, smoke: null }, "not-published"],
+  ["preflight / asset verification failed, wrangler deploy step skipped → not-published (publication never started)",
+    { ...base, upload: "failure", verify: "skipped", uploadRecord: upSkipped, smoke: null }, "not-published"],
+  ["build job failed, upload job skipped → not-published", { ...base, upload: "skipped", verify: "skipped", uploadRecord: null, smoke: null }, "not-published"],
+  ["wrangler deploy step ran and failed with no version id → outcome-uncertain (never 'nothing was published')",
+    { ...base, upload: "failure", verify: "skipped", uploadRecord: upFailed, smoke: null }, "outcome-uncertain"],
+  ["wrangler deploy step cancelled with no version id → outcome-uncertain",
+    { ...base, upload: "cancelled", verify: "skipped", uploadRecord: { ...upFailed, outcome: "cancelled" }, smoke: null }, "outcome-uncertain"],
+  ["stale run (commit is no longer main's head): upload skipped → superseded",
+    { ...base, upload: "success", verify: "skipped", uploadRecord: upStale, smoke: null }, "superseded"],
   ["upload ok, verify ok → published-verified", base, "published-verified"],
   ["upload ok, verify failed → published-unverified", { ...base, verify: "failure", smoke: smokeRecord(failOut, { base: "b", sha: SHA }) }, "published-unverified"],
   ["upload ok, verify did not run → published-unverified", { ...base, verify: "skipped", smoke: null }, "published-unverified"],
   ["a later upload-job step failed after wrangler returned a version id → published-unverified",
     { ...base, upload: "failure", verify: "skipped", smoke: null }, "published-unverified"],
-  ["upload cancelled with no version id → published-unverified (publication unknown)",
-    { ...base, upload: "cancelled", verify: "skipped", uploadRecord: null, smoke: null }, "published-unverified"],
+  ["upload job cancelled before it wrote any record → outcome-uncertain",
+    { ...base, upload: "cancelled", verify: "skipped", uploadRecord: null, smoke: null }, "outcome-uncertain"],
   ["only verify re-run (attempt 2 > upload attempt 1) and passed → verify-rerun-passed", { ...base, verifyAttempt: 2 }, "verify-rerun-passed"],
   ["whole workflow re-run (upload attempt 2, verify attempt 2) → published-verified",
     { ...base, verifyAttempt: 2, uploadRecord: { ...up, attempt: 2 } }, "published-verified"],
@@ -90,7 +109,7 @@ for (const [name, input, want] of cases) {
   const got = endState(input);
   check(`end state: ${name}`, got === want, { got, want });
 }
-check("end states are the four documented ones", JSON.stringify(END_STATES) === JSON.stringify(["not-published", "published-verified", "published-unverified", "verify-rerun-passed"]));
+check("end states are the six documented ones", JSON.stringify(END_STATES) === JSON.stringify(["not-published", "outcome-uncertain", "superseded", "published-verified", "published-unverified", "verify-rerun-passed"]));
 
 // ---- record + summary ----
 const recBad = buildRecord({ commit: SHA, runId: "1", runAttempt: 1, event: "push", test: "success", upload: "success", verify: "failure",
@@ -107,9 +126,20 @@ check("summary: names the failing check, the last verified commit, and how to re
 const recOk = buildRecord({ ...{ commit: SHA, test: "success", upload: "success", verify: "success" }, uploadRecord: up,
   smoke: smokeRecord(passOut, { base: "b", sha: SHA }), lastVerified: PREV });
 check("record: a verified release has no rollback target", recOk.end_state === "published-verified" && recOk.rollback_target === null, recOk);
-const recNone = buildRecord({ commit: SHA, test: "success", upload: "failure", verify: "skipped", uploadRecord: upFailed });
+const recNone = buildRecord({ commit: SHA, test: "success", upload: "failure", verify: "skipped", uploadRecord: upSkipped });
 md = summaryMarkdown(recNone);
-check("summary: not-published says production still serves the previous release", /not-published — production still serves the previous release/.test(md), md);
+check("summary: not-published says publication never started and production still serves the previous release",
+  /not-published — publication never started/.test(md) && /still serves the previous release/.test(md), md);
+const recUnsure = buildRecord({ commit: SHA, test: "success", build: "success", upload: "failure", verify: "skipped", uploadRecord: upFailed, lastVerified: PREV });
+md = summaryMarkdown(recUnsure);
+check("summary: outcome-uncertain does not claim nothing was published, links the read-only check, names the rollback target",
+  recUnsure.end_state === "outcome-uncertain" && !/nothing was (published|uploaded)/i.test(md) && md.includes(STATE_CHECK.dashboard) &&
+  md.includes(PREV.slice(0, 12)) && recUnsure.rollback_target === PREV && recUnsure.state_check, md);
+const recStale = buildRecord({ commit: SHA, test: "success", build: "success", upload: "success", verify: "skipped", uploadRecord: upStale, lastVerified: PREV });
+md = summaryMarkdown(recStale);
+check("summary: superseded says why the upload was skipped and that rollback is a separate path",
+  recStale.end_state === "superseded" && /not the head of main/.test(md) && /rollback/.test(md) && recStale.rollback_target === null, md);
+check("record: the build job result is recorded", recUnsure.jobs.build === "success" && /test \/ build \/ upload \/ verify/.test(md));
 
 // ---- migration readiness (#84) ----
 {
@@ -194,6 +224,35 @@ check("deploy.yml: release-record runs always and publishes the record artifact"
   /if: \$\{\{ always\(\) \}\}/.test(record) && /name: release-record\b/.test(record) && /release-record\.mjs finalize/.test(record));
 check("deploy.yml: a started run is never cancelled (pending runs only are superseded)", /cancel-in-progress: false/.test(wf));
 check("deploy.yml: workflow_dispatch offers verify_only and commit", /verify_only:[\s\S]*type: boolean/.test(wf) && /\n      commit:/.test(wf));
+
+// ---- deploy audit: production controls, one build path, pinning ----
+const build = job("build");
+check("deploy.yml: one production concurrency group for every run that can publish; read-only runs get their own",
+  /group: \$\{\{ \(github\.ref == 'refs\/heads\/main' && !inputs\.verify_only\) && 'deploy-production' \|\| format\('deploy-readonly-\{0\}', github\.run_id\) \}\}/.test(wf));
+check("deploy.yml: upload runs in the production environment", /environment:\s*\n\s+name: production/.test(upload));
+check("deploy.yml: build needs test, upload needs build (the test gate stays blocking)",
+  /needs: test\b/.test(build) && /needs: build\b/.test(upload));
+check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
+  !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
+  /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
+check("deploy.yml: the job holding the token runs no build tool (no Ruby, Bundler or Jekyll) and deploys the build-free config",
+  !/setup-ruby|bundle exec|jekyll build/.test(upload.replace(/^\s*#.*$/gm, "")) && /wrangler deploy --config wrangler\.release\.jsonc/.test(upload));
+check("deploy.yml: upload verifies the candidate's _site and bundle against build before deploying",
+  upload.indexOf("release-assets.mjs verify") > -1 && upload.indexOf("release-assets.mjs verify") < upload.indexOf("npx --no-install wrangler deploy"));
+check("deploy.yml: the stale-run guard sits right before the deploy step, which is skipped when superseded",
+  upload.indexOf("commits/main") > upload.indexOf("release-assets.mjs verify") && upload.indexOf("commits/main") < upload.indexOf("npx --no-install wrangler deploy") &&
+  /id: upload\n\s+if: steps\.current\.outputs\.superseded == ''/.test(upload));
+check("deploy.yml: verify does not run for a superseded upload", /needs\.upload\.outputs\.superseded == ''/.test(verify));
+check("deploy.yml: no unconditional 'nothing was published' claim", !/nothing was published/i.test(wf));
+check("deploy.yml: the rollback target requires both upload and verify to have succeeded",
+  /\.name == "upload" or \.name == "verify"/.test(record) && /"\$ok" = "2"/.test(record));
+const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
+check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
+const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
+check("deploy.yml: every checkout drops the Git credential (persist-credentials: false)",
+  checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
+check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
+check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

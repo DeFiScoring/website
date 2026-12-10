@@ -5,8 +5,17 @@
 // script turns their outputs into one machine-readable record per run and a
 // summary that states exactly one end state:
 //
-//   not-published         tests, preflight, build or upload failed: production
-//                         still serves the previous release
+//   not-published         tests, build, preflight or the pre-upload asset
+//                         verification failed: wrangler never ran with the
+//                         token, so publication never started
+//   outcome-uncertain     the wrangler deploy step ran and failed (or was
+//                         cancelled) without reporting a version id: Cloudflare
+//                         may or may not have accepted it. Check the deployment
+//                         state read-only before doing anything else
+//   superseded            this run's commit is no longer the head of main (a
+//                         newer push, or a re-run of an old run): the upload
+//                         was skipped on purpose so production never moves
+//                         backwards. Rollback is a separate, owner-run path
 //   published-verified    uploaded, then every smoke check passed
 //   published-unverified  uploaded (or possibly uploaded), and verification
 //                         failed or did not run: the release IS live; the
@@ -15,11 +24,11 @@
 //   verify-rerun-passed   verification passed on a re-run of the verify job, or
 //                         on a verify-only dispatch — no new upload happened
 //
-// (A run superseded while pending never starts a job, so it leaves no record;
-// concurrency in deploy.yml never cancels a run that has started uploading.)
+// (A run superseded while still pending never starts a job, so it leaves no
+// record; concurrency in deploy.yml never cancels a run that has started.)
 //
-//   node scripts/release-record.mjs upload --commit <sha> --outcome <result> --attempt <n> \
-//        --wrangler-output <ndjson> --log <file> --out upload-<n>.json
+//   node scripts/release-record.mjs upload --commit <sha> --outcome <deploy step outcome> --attempt <n> \
+//        [--superseded <main head sha>] --wrangler-output <ndjson> --log <file> --out upload-<n>.json
 //   node scripts/release-record.mjs finalize --dir <artifacts> --commit <sha> \
 //        --test <result> --upload <result> --verify <result> [--verify-only] \
 //        [--last-verified <sha>] --run-id <id> --run-attempt <n> --out release-record.json
@@ -31,7 +40,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const END_STATES = ["not-published", "published-verified", "published-unverified", "verify-rerun-passed"];
+export const END_STATES = ["not-published", "outcome-uncertain", "superseded", "published-verified", "published-unverified", "verify-rerun-passed"];
+
+// Read-only ways to see what production is serving; linked from every
+// summary that cannot say for certain.
+export const STATE_CHECK = {
+  dashboard: "https://dash.cloudflare.com/c016d64a9a4f4a2900fb3385bd08144f/workers/services/view/defiscoring/production/deployments",
+  cli: "npx wrangler deployments status  (read-only, from a checkout; needs a token that can read Workers)",
+  canary: "Actions → Deploy to Cloudflare → Run workflow → verify_only (no upload; checks both release markers)",
+};
 
 // WRANGLER_OUTPUT_FILE_PATH: one JSON object per line. A real deploy writes
 // {"type":"deploy","version_id":…,"targets":[…],"bundle_size":{…}}.
@@ -64,14 +81,28 @@ export function parseUploadLog(log) {
   };
 }
 
-export function uploadSummary({ commit, outcome, wranglerOutput, log, attempt = 1, node = process.versions.node, at = new Date().toISOString() }) {
+// `outcome` is the wrangler deploy STEP's outcome (success | failure |
+// cancelled | skipped), not the job's: "skipped" means wrangler never ran
+// with the token. `superseded` is the newer main head when the run was stale.
+export function uploadSummary({ commit, outcome, wranglerOutput, log, attempt = 1, superseded = null,
+                                node = process.versions.node, at = new Date().toISOString() }) {
   const w = parseWranglerOutput(wranglerOutput);
   const l = parseUploadLog(log);
   return {
-    commit, outcome, attempt, finished_at: at, node,
+    commit, outcome, attempt, finished_at: at, node, superseded_by: superseded || null,
     cli: w.cli, version_id: w.version_id || l.version_id, targets: w.targets, bundle: w.bundle,
     assets: { read: l.assets_read, uploaded: l.assets_uploaded, already_uploaded: l.assets_already, unchanged: l.no_asset_changes },
   };
+}
+
+// What the upload job can say about itself, stage by stage — the same
+// distinctions as the end state, for the job's own summary. null on success.
+export function uploadStage(u) {
+  if (u.superseded_by) return `## ⏭️ Upload skipped — superseded by \`${String(u.superseded_by).slice(0, 12)}\` on main\n\nPublication never started for this commit; production is unchanged by this run.`;
+  if (u.outcome === "success") return null;
+  if (u.version_id) return `## ❌ Upload step failed AFTER Cloudflare returned version \`${u.version_id}\`\n\nThat version may be live. See the release-record job for the end state and rollback target.`;
+  if (u.outcome === "failure" || u.outcome === "cancelled") return `## ⚠️ Upload step ${u.outcome} — outcome uncertain\n\nwrangler ran with the deploy token and stopped without reporting a version id. Production may or may not have changed: check ${STATE_CHECK.dashboard} (read-only) before re-running.`;
+  return "## ⏹️ Publication never started\n\nA step before the wrangler deploy (preflight, asset verification) failed, so wrangler never ran with the token. Production still serves the previous release.";
 }
 
 // The end state. `upload` is the upload job's result (success | failure |
@@ -81,11 +112,15 @@ export function endState({ test, upload, verify, verifyOnly = false, verifyAttem
   if (verifyOnly) return verified ? "verify-rerun-passed" : "published-unverified";
   // Something reached production if the upload job succeeded, or if wrangler
   // reported a version id before a later step failed or the job was cancelled.
-  const published = upload === "success" || Boolean(uploadRecord?.version_id);
+  if (uploadRecord?.superseded_by && !uploadRecord?.version_id) return "superseded";
+  // The upload job is green only when the deploy step itself succeeded.
+  const deployRan = ["success", "failure", "cancelled"].includes(uploadRecord?.outcome);
+  const published = (upload === "success" && (!uploadRecord || uploadRecord.outcome === "success")) || Boolean(uploadRecord?.version_id);
   if (!published) {
-    // A cancelled upload without a version id is not proof that nothing was
-    // published: wrangler may have been killed after Cloudflare accepted it.
-    if (upload === "cancelled") return "published-unverified";
+    // A wrangler deploy that ran and failed, or was killed, without a version
+    // id is not proof that nothing was published: Cloudflare may have accepted
+    // the version before the CLI died. Same for a job cancelled with no record.
+    if (deployRan || (upload === "cancelled" && !uploadRecord)) return "outcome-uncertain";
     return "not-published";
   }
   if (!verified) return "published-unverified";
@@ -94,7 +129,7 @@ export function endState({ test, upload, verify, verifyOnly = false, verifyAttem
   return verifyAttempt > (uploadRecord?.attempt ?? 1) ? "verify-rerun-passed" : "published-verified";
 }
 
-export function buildRecord({ commit, runId, runAttempt, event, test, upload, verify, verifyOnly = false,
+export function buildRecord({ commit, runId, runAttempt, event, test, build = null, upload, verify, verifyOnly = false,
                               uploadRecord = null, smoke = null, verifyAttempt = 1, lastVerified = null,
                               migrations = null, at = new Date().toISOString() }) {
   const state = endState({ test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke });
@@ -104,7 +139,7 @@ export function buildRecord({ commit, runId, runAttempt, event, test, upload, ve
     commit,
     run: { id: runId ?? null, attempt: runAttempt ?? null, event: event ?? null, verify_only: verifyOnly },
     end_state: state,
-    jobs: { test, upload, verify },
+    jobs: { test, build: build ?? null, upload, verify },
     upload: verifyOnly ? { outcome: "not-run (verify-only dispatch)" } : { outcome: upload, ...(uploadRecord || {}) },
     verify: {
       outcome: verify,
@@ -118,7 +153,8 @@ export function buildRecord({ commit, runId, runAttempt, event, test, upload, ve
     },
     // The last commit whose deploy run ended published-verified, i.e. what to
     // roll back to if this release is live but unverified (#84, #133).
-    rollback_target: state === "published-unverified" ? lastVerified : null,
+    rollback_target: state === "published-unverified" || state === "outcome-uncertain" ? lastVerified : null,
+    state_check: state === "published-verified" ? null : STATE_CHECK,
     last_verified: lastVerified,
     // Migration readiness (#84, #82): migration files that changed between
     // the last verified release and this commit. Not checked against D1
@@ -130,7 +166,9 @@ export function buildRecord({ commit, runId, runAttempt, event, test, upload, ve
 }
 
 const HEAD = {
-  "not-published": "## ⏹️ not-published — production still serves the previous release",
+  "not-published": "## ⏹️ not-published — publication never started",
+  "outcome-uncertain": "## ⚠️ outcome-uncertain — the upload failed part-way; production may or may not have changed",
+  "superseded": "## ⏭️ superseded — not uploaded: a newer commit is the head of main",
   "published-verified": "## ✅ published-verified",
   "published-unverified": "## ❌ published-unverified — this release is live and NOT verified",
   "verify-rerun-passed": "## ✅ verify-rerun-passed — no new upload",
@@ -159,15 +197,32 @@ export function summaryMarkdown(rec) {
   const s = rec.end_state;
   const short = (x) => (x ? `\`${String(x).slice(0, 12)}\`` : "—");
   const lines = [HEAD[s], ""];
+  const stateCheck = [
+    "Check what production serves, read-only, before acting:",
+    `- Cloudflare deployments: ${STATE_CHECK.dashboard}`,
+    `- \`${STATE_CHECK.cli}\``,
+    `- ${STATE_CHECK.canary}`,
+  ];
   if (s === "not-published") {
-    lines.push(`Nothing was uploaded for ${short(rec.commit)}: ${rec.jobs.test !== "success" ? `tests ${rec.jobs.test}` : `upload ${rec.jobs.upload}`}. Fix the cause and re-run; there is nothing to roll back.`);
+    const why = rec.jobs.test !== "success" ? `tests ${rec.jobs.test}` : rec.jobs.build && rec.jobs.build !== "success" ? `build ${rec.jobs.build}`
+      : `upload job ${rec.jobs.upload} before the wrangler deploy step ran`;
+    lines.push(`Publication never started for ${short(rec.commit)} (${why}): wrangler did not run with the deploy token, so production still serves the previous release. Fix the cause and re-run; there is nothing to roll back.`);
+  } else if (s === "outcome-uncertain") {
+    lines.push(`The wrangler deploy step for ${short(rec.commit)} ran and ended \`${rec.upload?.outcome ?? rec.jobs.upload}\` without reporting a version id. ` +
+      "Cloudflare may have accepted the version before the CLI failed, so do not assume production is unchanged.",
+      "", ...stateCheck, "",
+      `If a version for this commit is live, treat it as published-unverified (run \`verify_only\`). Owner-run rollback target (last verified release): ${short(rec.rollback_target)}.`);
+  } else if (s === "superseded") {
+    lines.push(`${short(rec.commit)} is not the head of main (head: ${short(rec.upload?.superseded_by)}), so the upload was skipped: re-running an old deploy never moves production backwards. ` +
+      "The newer commit's own run publishes it. To return production to an older release, use the owner-run rollback path (docs/release-publisher.md), not a re-run.");
   } else if (s === "published-unverified") {
     const why = rec.verify.failing_checks.length
       ? `failing checks: ${rec.verify.failing_checks.map((c) => `\`${c}\``).join(", ")}${rec.verify.unreachable ? " (host unreachable — no answer, not a wrong answer)" : ""}`
       : `verification ${rec.jobs.verify}${rec.jobs.upload === "cancelled" ? " — upload was interrupted, so publication is unknown" : ""}`;
     lines.push(`${short(rec.commit)} is live; ${why}.`,
       "",
-      `Re-run **only the \`verify\` job** to retry without re-publishing, or dispatch this workflow with \`verify_only\`. Rollback target (last verified release): ${short(rec.rollback_target)}.`);
+      `Re-run **only the \`verify\` job** to retry without re-publishing, or dispatch this workflow with \`verify_only\`. Rollback target (last verified release): ${short(rec.rollback_target)}.`,
+      "", ...stateCheck);
   } else if (s === "verify-rerun-passed") {
     lines.push(`${short(rec.commit)} verified on verify attempt ${rec.verify.attempt}; the upload was not repeated.`);
   } else {
@@ -175,7 +230,7 @@ export function summaryMarkdown(rec) {
   }
   lines.push("", "| | |", "|---|---|",
     `| Commit | ${short(rec.commit)} |`,
-    `| Jobs (test / upload / verify) | ${rec.jobs.test} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
+    `| Jobs (test / build / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
     `| Worker version id | ${rec.upload?.version_id ? `\`${rec.upload.version_id}\`` : "—"} |`,
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
     `| Assets uploaded / unchanged | ${rec.upload?.assets?.uploaded ?? "—"} / ${rec.upload?.assets?.already_uploaded ?? "—"} |`,
@@ -221,7 +276,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const appendSummary = (md) => { if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n"); };
   if (cmd === "upload") {
     const u = uploadSummary({ commit: arg("--commit"), outcome: arg("--outcome"), attempt: Number(arg("--attempt", "1")),
+      superseded: arg("--superseded") || null,
       wranglerOutput: readMaybe(arg("--wrangler-output")), log: readMaybe(arg("--log")) });
+    const stage = uploadStage(u);
+    if (stage) appendSummary(stage);
     fs.writeFileSync(arg("--out", "upload.json"), JSON.stringify(u, null, 2) + "\n");
     console.log(JSON.stringify(u, null, 2));
     if (process.env.GITHUB_OUTPUT) {
@@ -231,7 +289,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const a = readArtifacts(arg("--dir", "."));
     const rec = buildRecord({
       commit: arg("--commit"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
-      test: arg("--test"), upload: arg("--upload"), verify: arg("--verify"), verifyOnly: has("--verify-only"),
+      test: arg("--test"), build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), verifyOnly: has("--verify-only"),
       lastVerified: arg("--last-verified") || null, ...a,
       migrations: migrationsSince(process.cwd(), arg("--last-verified") || null, arg("--commit")),
     });

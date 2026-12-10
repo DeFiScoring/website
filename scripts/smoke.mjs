@@ -47,16 +47,20 @@ function expectStatusAndMime(r, status, type) {
   }
 }
 
+// A healthy /health answer, or an error saying which part is wrong.
+function readHealth(r) {
+  expectStatusAndMime(r, 200, "application/json");
+  let j; try { j = JSON.parse(r.body); } catch { throw new Error(`body is not JSON: ${short(r.body)}`); }
+  if (j.ok !== true) throw new Error(`ok is ${JSON.stringify(j.ok)}, not true`);
+  return j;
+}
+
 export const CHECKS = [
   {
     name: "worker-health",
     what: "GET /health answers JSON with ok:true",
     async run(ctx) {
-      const r = await ctx.get("/health");
-      expectStatusAndMime(r, 200, "application/json");
-      let j; try { j = JSON.parse(r.body); } catch { throw new Error(`body is not JSON: ${short(r.body)}`); }
-      if (j.ok !== true) throw new Error(`ok is ${JSON.stringify(j.ok)}, not true`);
-      ctx.health = j;
+      ctx.health = readHealth(await ctx.get("/health"));
       return "ok:true";
     },
   },
@@ -68,17 +72,25 @@ export const CHECKS = [
       if (!ctx.sha) return "no --sha given; not checked";
       // Just after an upload an edge can still hand out the previous version.
       // That is propagation, so it is re-polled within a bound; a release
-      // that is still wrong after the window is a real failure.
-      let seen = ctx.health.release ?? null;
-      for (let i = 0; seen !== ctx.sha && i < ctx.settle; i++) {
+      // that is still wrong after the window is a real failure. A re-poll
+      // counts only if it is itself healthy — HTTP 200, application/json,
+      // ok:true — the same bar worker-health set: a 503 or an HTML page that
+      // happens to carry a "release" field never satisfies the check.
+      let seen = ctx.health.release ?? null, problem = null, i = 0;
+      for (; seen !== ctx.sha && i < ctx.settle; i++) {
         await ctx.wait();
-        try { seen = JSON.parse((await ctx.get("/health")).body).release ?? null; } catch { /* keep last */ }
+        try { seen = readHealth(await ctx.get("/health")).release ?? null; problem = null; }
+        catch (e) { problem = e.message; }
+      }
+      if (problem) {
+        throw new Error(`/health unhealthy on the last re-check (${problem}); last healthy answer reported release ` +
+          `${JSON.stringify(seen)}, expected ${ctx.sha}, after ${i} re-check(s)`);
       }
       if (seen !== ctx.sha) {
         throw new Error(`/health reports release ${JSON.stringify(seen)}, expected ${ctx.sha} — ` +
           `an older worker is still answering after ${ctx.settle} re-check(s)`);
       }
-      return ctx.sha.slice(0, 7);
+      return ctx.sha.slice(0, 7) + (i ? ` (settled after ${i} re-check(s))` : "");
     },
   },
   {
@@ -152,12 +164,33 @@ export const CHECKS = [
       throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
     },
   },
+  {
+    name: "www-redirect",
+    what: "www. answers a 301 to the same path on the apex (worker/index.js), not a second copy of the site",
+    async run(ctx) {
+      if (!ctx.wwwBase) return "no www host for this base; not checked";
+      const r = await ctx.getAbs(ctx.wwwBase + "/?canary=www");
+      const want = ctx.base + "/?canary=www";
+      if (r.res.status !== 301) throw new Error(`expected HTTP 301, got ${r.res.status}`);
+      const loc = r.res.headers.get("location");
+      if (loc !== want) throw new Error(`Location is ${JSON.stringify(loc)}, expected ${want}`);
+      return `301 → ${want}`;
+    },
+  },
 ];
 
 export async function runSmoke({ base, sha = "", fetchImpl = fetch, timeoutMs = 10000, retries = 3, retryDelayMs = 3000,
-                                 settle = 6, settleDelayMs = 5000 }) {
+                                 settle = 6, settleDelayMs = 5000, www = undefined }) {
+  const root = base.replace(/\/+$/, "");
+  // The www host is part of the production contract only for an apex base
+  // (https://defiscoring.com → https://www.defiscoring.com). `www: false`
+  // turns the check off; a string names another host.
+  const u = new URL(root);
+  const wwwBase = www === false ? null : typeof www === "string" ? www.replace(/\/+$/, "")
+    : u.hostname.split(".").length === 2 ? `${u.protocol}//www.${u.host}` : null;
   const ctx = {
-    sha, settle,
+    sha, settle, base: root, wwwBase,
+    getAbs: (url) => request(fetchImpl, url, { timeoutMs, retries, retryDelayMs }),
     wait: () => new Promise((r) => setTimeout(r, settleDelayMs)),
     get: (path) => request(fetchImpl, base.replace(/\/+$/, "") + path, { timeoutMs, retries, retryDelayMs }),
   };
@@ -212,8 +245,8 @@ export function smokeRecord({ ok, results }, { base, sha, at = new Date().toISOS
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : ""; };
   const base = arg("--base"), sha = arg("--sha");
-  if (!base) { console.error("usage: smoke.mjs --base <url> [--sha <commit>] [--json <file>]"); process.exit(2); }
-  const out = await runSmoke({ base, sha });
+  if (!base) { console.error("usage: smoke.mjs --base <url> [--sha <commit>] [--json <file>] [--no-www]"); process.exit(2); }
+  const out = await runSmoke({ base, sha, www: process.argv.includes("--no-www") ? false : undefined });
   for (const r of out.results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}: ${r.detail}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summarize(out, { base, sha }) + "\n");
   if (arg("--json")) fs.writeFileSync(arg("--json"), JSON.stringify(smokeRecord(out, { base, sha }), null, 2) + "\n");

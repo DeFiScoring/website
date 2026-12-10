@@ -54,6 +54,10 @@ jobs:
       - name: Release record (upload vs verify)
         run: node test/release-record.mjs
 
+      # Build once, upload exactly that: release config and asset digests (deploy audit).
+      - name: Release assets (build-free upload config, digests)
+        run: node test/release-assets.mjs
+
   # Builds the static site exactly once, the way production does: through
   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
   # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
