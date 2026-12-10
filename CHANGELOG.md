@@ -55,6 +55,13 @@
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
+- **A late valid answer after an outage keeps its own time (S02-21).** In
+  `test/status-matrix.mjs`, a slow refresh reads the feed at tA. The feed
+  then goes down and a read at tB is `unavailable`. When the slow refresh
+  finishes, it is `observed` and dated tA, before the outage report. The
+  score cache and last-good copy are dated tA, a later read while the feed
+  is down is a cache hit dated tA, and the stale replay's age is measured
+  from tA. Dating by finish time fails three checks.
 - **The stale badge names its source (S02-23).** A stale protocol badge's
   aria-label now says where the score came from ("last observed score from
   defillama+etherscan, 7h old (as of …); current read failed: …"), not only
