@@ -10,6 +10,8 @@
  *    subject; without one the factor is `undocumented` and the rating is withheld.
  *  - The issuer is an entity id (#110) or nothing. Names confer nothing: an
  *    unidentified issuer leaves the subject unassigned and withheld.
+ *  - NAV past the issuer's disclosed valuation frequency is stale and its
+ *    NAV-derived size is withheld; an unstated frequency lowers confidence.
  *  - NAV age and attestation age each lower confidence past one limit and
  *    withhold past a second. Limits are parameters; unset limits abstain.
  *  - A review past its next-review date reads as `review_expired`: confidence
@@ -146,17 +148,27 @@ export function evaluateRwa(d, P, { as_of }) {
   dim('issuer_custodian', factors.issuer_custodian, () => (same ? P.issuer_custodian.same_entity_severity : P.issuer_custodian.independent_severity),
     { independence_flag: same });
 
-  // 3. NAV valuation age: two limits.
+  // 3. NAV valuation age: two limits, and the issuer's own disclosed valuation
+  // frequency (plus any disclosed publication lag). A NAV older than the issuer
+  // says it values is overdue: the factor is stale and NAV-derived figures are
+  // withheld (S05-033). An unstated frequency lowers confidence.
   const nav = factors.nav_valuation;
-  let nav_age_days = null;
+  let nav_age_days = null, nav_stale_reason = null, nav_disclosure = null;
   if (nav.latest) {
-    const at = nav.latest.finding?.valuation_at || nav.latest.document_date;
+    const f = nav.latest.finding || {};
+    const at = f.valuation_at || nav.latest.document_date;
     nav_age_days = Math.round(days(at, as_of) * 100) / 100;
-    if (nav_age_days > P.nav.abstain_age_days) nav.state = 'stale';
+    const freq = Number.isFinite(f.frequency_days) && f.frequency_days > 0 ? f.frequency_days : null;
+    const lag = Number.isFinite(f.publication_lag_days) && f.publication_lag_days >= 0 ? f.publication_lag_days : 0;
+    nav_disclosure = { frequency_days: freq, publication_lag_days: freq === null ? null : lag, bound_days: freq === null ? null : freq + lag };
+    if (nav_age_days > P.nav.abstain_age_days) { nav.state = 'stale'; nav_stale_reason = 'nav_age_past_abstention_limit'; }
+    else if (freq !== null && nav_age_days > freq + lag) { nav.state = 'stale'; nav_stale_reason = 'nav_overdue_vs_disclosed_frequency'; }
     else if (nav_age_days > P.nav.confidence_age_days) { lower++; notes.push('nav_age_past_confidence_limit'); }
+    if (freq === null) { lower++; notes.push('nav_disclosed_frequency_unstated'); }
+    if (nav_stale_reason) notes.push(nav_stale_reason);
   }
   dim('nav_valuation', nav, () => (nav.latest.finding?.nav_source === 'onchain_feed' ? P.nav_valuation.onchain_feed_severity : P.nav_valuation.published_report_severity),
-    { nav_age_days, nav_source: nav.latest?.finding?.nav_source || null });
+    { nav_age_days, nav_source: nav.latest?.finding?.nav_source || null, nav_disclosure, nav_stale_reason });
 
   // 4. Reserve attestations: lapsed → stale.
   // Age runs from the end of the period the attestation covers, not from when it was published;
@@ -198,7 +210,10 @@ export function evaluateRwa(d, P, { as_of }) {
     confidence_level, notes,
     display: {
       nav_age_days, reviewed_at: rv.reviewed_at || null, next_review_at: rv.next_review_at || null,
-      evidence_ids: ev.map((e) => e.id), size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, d.size?.[k] ?? null])),
+      evidence_ids: ev.map((e) => e.id),
+      // NAV-derived size is shown only while the NAV it comes from is current (S05-033).
+      size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, k === 'nav_total' && nav.state !== 'evidenced' && nav.state !== 'evidenced_with_counterevidence' ? null : d.size?.[k] ?? null])),
+      nav_total_withheld: nav.state === 'stale' || nav.state === 'undocumented' ? (nav_stale_reason || 'nav_undocumented') : null,
     },
   };
 }
