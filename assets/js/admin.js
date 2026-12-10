@@ -551,6 +551,40 @@
       ';border-color:' + color + '33;background:' + color + '14">' + label + "</span>";
   }
 
+  // Per-job queue state from /api/admin/health job_queues (#148). One row per
+  // scheduled job; the state names the case (not firing, failing, lagging…).
+  const JOB_STATE = {
+    healthy: ["#2bd4a4", "HEALTHY"], idle: ["#9ca3af", "IDLE"], unknown: ["#9ca3af", "NO RUNS YET"],
+    capped: ["#facc15", "CAPPED"], lagging: ["#facc15", "LAGGING"], stalled: ["#ff5d6c", "STALLED"],
+    failing: ["#ff5d6c", "FAILING"], not_firing: ["#ff5d6c", "NOT FIRING"],
+  };
+  function fmtAge(ms) {
+    if (ms == null || !isFinite(ms)) return "—";
+    const m = Math.round(ms / 60000);
+    return m < 60 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " d";
+  }
+  function jobQueuesHtml(rows) {
+    if (!Array.isArray(rows) || !rows.length) {
+      return '<h3>Job queues</h3><p>Queue state is unavailable (job tables not migrated).</p>';
+    }
+    let out = '<h3>Job queues</h3><div class="ds-admin__table-wrap"><table class="ds-admin__table" id="job-queues-table">' +
+      "<thead><tr><th>Job</th><th>State</th><th>Due</th><th>Oldest due</th><th>In progress</th><th>Parked</th>" +
+      "<th>Last run</th><th>Last success</th><th>Recent runs</th></tr></thead><tbody>";
+    rows.forEach((q) => {
+      const [color, label] = JOB_STATE[q.state] || ["#9ca3af", String(q.state || "unknown").toUpperCase()];
+      const recent = (q.recent_runs || []).map((r) => escapeHtml(r.status)).join(" · ") || "—";
+      out += '<tr data-job="' + escapeHtml(q.job) + '"><td>' + escapeHtml(q.job) + "</td>" +
+        '<td><span class="ds-admin__pill" style="color:' + color + ";border-color:" + color + "33;background:" + color + '14">' +
+          escapeHtml(label) + "</span></td>" +
+        "<td>" + (q.available === false ? "—" : Number(q.depth || 0)) + "</td>" +
+        "<td>" + fmtAge(q.oldest_due_age_ms) + "</td>" +
+        "<td>" + Number(q.in_progress || 0) + "</td><td>" + Number(q.parked || 0) + "</td>" +
+        "<td>" + fmtTs(q.last_invocation_at) + "</td><td>" + fmtTs(q.last_success_at) + "</td>" +
+        "<td>" + recent + "</td></tr>";
+    });
+    return out + "</tbody></table></div>";
+  }
+
   async function loadHealth() {
     const body = document.getElementById("health-body");
     if (!body) return;
@@ -601,6 +635,8 @@
       "<tr><th>Active alert rules</th><td>" + (j.active_alert_rules ?? "—") + "</td></tr>" +
       "<tr><th>Deliveries (24h)</th><td>" + (j.deliveries_last_24h ?? "—") + "</td></tr>" +
       "</tbody></table></div>";
+
+    out += jobQueuesHtml(h.job_queues);
 
     body.innerHTML = out;
   }
