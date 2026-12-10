@@ -33,7 +33,7 @@ For a change, the database (not just the code) refuses each transition below unt
 
    The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
 4. **Guardrails** (`checkGuardrails`). Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
-5. **Promotion** (`promote`). One batch does all of the following:
+5. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Then one batch does all of the following:
    - writes the promotion row with its changelog (`what`, `why`, `expected_effect`);
    - retires the previous active version;
    - activates the candidate;

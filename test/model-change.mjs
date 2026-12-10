@@ -220,6 +220,40 @@ const v4 = await newVersion("1.3.0", { ...PARAMS, hysteresis: 2 }, T(8));
 await reviewChange(db, { version_id: v4, previous_version_id: v1, fixtures: { positive: 1 }, decision: "rejected", reviewer_role: "model_reviewer", reason: "impact not justified", at: T(8) });
 check("a rejected change is retired and reads as rejected", (await candidateState(db, v4)) === "rejected");
 
+// S05-081: an approval is bound to the revision it reviewed
+{
+  const toCanary = async (vid, at) => {
+    await transition(db, vid, "shadow", { actor_role: "model_owner", reason: "approved change enters shadow", at });
+    await runShadow(db, { version_id: vid, cycles: [asOf4], subjects: SUBJECTS, contextFor, evaluators: EVAL, at });
+    await startCanary(db, { version_id: vid, subjects: SUBJECTS, fraction: 0.4, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
+      guardrails: { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, actor_role: "model_owner", at });
+  };
+  const CL = { what: "Hysteresis set.", why: "Synthetic fixture change.", expected_effect: "Fewer band flips." };
+  const active = () => db.db.prepare("SELECT version_id FROM model_versions WHERE family_id = ? AND state = 'active'").get(FAM).version_id;
+  check("S05-081 setup: v1 is active", active() === v1, active());
+
+  // a. The card is replaced after approval: the approval no longer covers what would ship.
+  const v5 = await newVersion("1.4.0", { ...PARAMS, hysteresis: 3 }, T(9));
+  await reviewChange(db, { version_id: v5, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed", at: T(9) });
+  await toCanary(v5, T(9, 1));
+  await recordArtifact(db, v5, "model_card", { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion 1.4.0, edited after review.\n` }, { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(9, 2) });
+  check("S05-081: a card recorded after the approval refuses promotion (card_changed_after_review)",
+    (await throwsCode(() => promote(db, { version_id: v5, changelog: CL, actor_role: "model_owner", at: T(9, 3) }))) === "card_changed_after_review" && active() === v1);
+  await reviewChange(db, { version_id: v5, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed with the edited card", at: T(9, 4) });
+  const ok5 = await promote(db, { version_id: v5, changelog: CL, actor_role: "model_owner", at: T(9, 5) });
+  check("S05-081: a fresh approval of the edited card allows the promotion", ok5.previous_version_id === v1 && active() === v5, ok5);
+
+  // b. The approval was against a version that is no longer active.
+  const v6 = await newVersion("1.5.0", { ...PARAMS, hysteresis: 4 }, T(10));
+  await reviewChange(db, { version_id: v6, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed against v1", at: T(10) });
+  await toCanary(v6, T(10, 1));
+  const code = await throwsCode(() => promote(db, { version_id: v6, changelog: CL, actor_role: "model_owner", at: T(10, 2) }));
+  check("S05-081: an approval against a version no longer active refuses promotion (review_base_changed)", code === "review_base_changed" && active() === v5, code);
+  const rv6 = await reviewChange(db, { version_id: v6, previous_version_id: v5, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed against v5", at: T(10, 3) });
+  const ok6 = await promote(db, { version_id: v6, changelog: CL, actor_role: "model_owner", at: T(10, 4) });
+  check("S05-081: re-reviewed against the active version, with that diff, it promotes", JSON.stringify(rv6.diff) === JSON.stringify([{ path: "hysteresis", from: 3, to: 4 }]) && ok6.previous_version_id === v5 && active() === v6, rv6.diff);
+}
+
 // attribution and immutability
 const tr = await listTransitionsPublic(db, v2);
 check("every transition is attributable to a role and carries a reason", tr.length >= 4 && tr.every((t) => t.actor_role && t.reason && t.at), tr);

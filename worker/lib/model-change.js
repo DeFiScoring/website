@@ -240,6 +240,15 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
   const missing = await gateMissing(db, version_id);
   if (missing.length) throw new ChangeControlError('gate_not_passed', missing.join('; '));
   const prev = await activeFor(db, v.family_id, v.class_label);
+  // S05-081: the approval is bound to this revision. It must replace the version that is active now,
+  // and the candidate's card must be the one the reviewer read (nothing recorded after the review).
+  if (prev) {
+    const review = await db.prepare("SELECT * FROM model_change_reviews WHERE version_id = ? AND decision = 'approved' ORDER BY review_id DESC LIMIT 1").bind(version_id).first();
+    if (!review) throw new ChangeControlError('review_required');
+    if (review.previous_version_id !== prev.version_id) throw new ChangeControlError('review_base_changed', `approved against ${review.previous_version_id}, active is ${prev.version_id}`);
+    const later = await db.prepare("SELECT 1 FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' AND recorded_at > ? LIMIT 1").bind(version_id, review.at).first();
+    if (later) throw new ChangeControlError('card_changed_after_review');
+  }
   const stmts = [
     db.prepare('INSERT INTO model_promotions (version_id, previous_version_id, changelog_json, actor_role, at) VALUES (?,?,?,?,?)')
       .bind(version_id, prev?.version_id || null, canonicalJson(changelog), actor_role, at),
