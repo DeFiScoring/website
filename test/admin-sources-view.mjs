@@ -2,6 +2,7 @@
 // #430 aggregate(); coverage bodies follow the #397 /api/v1/coverage mapping.
 // Offline: no network, no DOM.
 import fs from "node:fs";
+import crypto from "node:crypto";
 import { aggregate, SOURCE_STATE } from "../worker/lib/source-monitor.js";
 import { renderSources, renderCoverage, reasonText, redact } from "../assets/js/admin-sources-view.js";
 
@@ -15,7 +16,7 @@ globalThis.fetch = async () => { fetched++; throw new Error("network disabled");
 
 const CONTROL = /<\s*(button|form|input|select|textarea)\b|javascript:/i;
 const HANDLER_IN_TAG = (h) => /<[^>]*\son[a-z]+\s*=/i.test(h.replace(/"[^"]*"/g, '""'));
-const LEAK = "fx-" + Math.random().toString(36).slice(2);
+const LEAK = "fx-" + crypto.randomBytes(8).toString("hex");
 const T = "2026-12-10T00:00:00.000Z";
 const at = (min) => new Date(Date.parse(T) - min * 60_000).toISOString();
 const okR = (id, min, extra = {}) => ({ source_id: id, at: at(min), ok: true, error: null, latency_ms: 100, attempts: 1, drift: null, value: 100, data_as_of: Date.parse(at(min)), ...extra });
