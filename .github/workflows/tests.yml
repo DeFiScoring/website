@@ -168,5 +168,14 @@ jobs:
       - name: Saved views menu and list (browser, #233)
         run: node test/saved-views-a11y.cjs
 
+      - name: Portfolio exposure view (browser, #224)
+        run: node test/portfolio-analysis-a11y.cjs
+
+      - name: Portfolio import preview (browser, #224)
+        run: node test/portfolio-import-a11y.cjs
+
+      - name: Reviewer incident view (browser, #225)
+        run: node test/reviewer-incident-a11y.cjs
+
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
