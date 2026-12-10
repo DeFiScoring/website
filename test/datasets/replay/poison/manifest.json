@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "poison",
+  "version": 1,
+  "state": "frozen",
+  "description": "feed_a returns a batch of ten quotes in one response; exactly one record is malformed (non-numeric price, no observed_at).",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:e6fd5a910db8fcd95f5cc9ad230c7790b429c43e6fcfed8d1c23eff0ef6d9bfb"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:b17e6d5534e90397df840e949b47597bdc18c8387ac5e48f79e5c11a8b2d5849"
+    }
+  ],
+  "dataset_hash": "sha256:cfeb24efe3bfa3ce5d03b037d277278b4e2a45e4809ff641ba956539c16d25bb"
+}

@@ -267,6 +267,93 @@ export const SCENARIOS = {
   },
 };
 
+// ---------- ingestion scenarios (#197) ----------
+
+function entryFor(req, response, meta, extra = {}) {
+  return { key: identityKey(requestIdentity(req)), ...extra, meta, ...response };
+}
+function blockHash(seed, branch, n) {
+  return "0x" + createHash("sha256").update(`synthetic-block:${seed}:${branch}:${n}`).digest("hex");
+}
+const CHAIN_HOST = "chain.synthetic.invalid";
+export const SYNTHETIC_CHAIN = "eip155:999999";
+const hex = (n) => "0x" + n.toString(16);
+
+Object.assign(SCENARIOS, {
+  paged: {
+    description: "feed_b lists all subjects over five pages of five; page 3 repeats one subject from page 2 with identical content. Consumers fetch the pages in any order (the #197 fixture reads them in reverse).",
+    build(subjects) {
+      const at = isoMinus(AS_OF, 5 * MIN);
+      const pages = [];
+      for (let p = 0; p < 5; p++) pages.push(subjects.slice(p * 5, p * 5 + 5).map((s) => cleanPair(s, at)[1]));
+      if (pages[1].length && pages[2]) pages[2] = [...pages[2], pages[1][0]];
+      const entries = pages.map((rows, i) => entryFor(
+        { url: `https://${FEEDS.feed_b.host}/v1/prices?page=${i + 1}`, method: "GET" },
+        { response: { status: 200, body: { page: i + 1, pages: 5, rows } } },
+        { observed_at: at, ingested_at: AS_OF }, { feed: "feed_b" }));
+      const expect = {};
+      for (const s of subjects) expect[s.id] = { feed_b: "observed", combined: "observed" };
+      return { entries, expect, duplicate_subjects: pages[1].length ? [pages[1][0].asset] : [] };
+    },
+  },
+
+  restatement: {
+    description: "feed_a reports yesterday's circulating supply; on the second read it restates it (+2.5%) for ~30% of subjects. The entry is a two-response sequence: original, then restated (or unchanged).",
+    build(subjects) {
+      const restated = affected(subjects);
+      const day = AS_OF.slice(0, 10);
+      const yesterday = isoMinus(AS_OF, DAY).slice(0, 10);
+      const entries = [], expect = {};
+      for (const s of subjects) {
+        const req = { url: `https://${FEEDS.feed_a.host}/v1/supply?asset=${s.id}&date=${yesterday}&apikey=${FEEDS.feed_a.key}`, method: "GET" };
+        const v1 = { asset: s.id, date: yesterday, circulating_supply: String(s.supply), observed_at: `${yesterday}T23:59:59Z` };
+        const v2 = restated.has(s.id) ? { ...v1, circulating_supply: String(Math.round(s.supply * 1.025)), restated_at: `${day}T06:00:00Z` } : v1;
+        entries.push(entryFor(req, { responses: [{ status: 200, body: v1 }, { status: 200, body: v2 }] },
+          { observed_at: v1.observed_at, ingested_at: [isoMinus(AS_OF, 6 * HOUR), AS_OF] }, { feed: "feed_a", subject: s.id }));
+        expect[s.id] = { feed_a: "observed", revisions: restated.has(s.id) ? 2 : 1 };
+      }
+      return { entries, expect };
+    },
+  },
+
+  reorg: {
+    description: "A synthetic chain (eip155:999999). Blocks 100-105 are read twice; between the reads blocks 104 and 105 are reorganized (new hashes, new balance at each). The checkpoint after the first read is block 105, so the reorg is under it.",
+    build(subjects, { seed }) {
+      const holder = "0x" + createHash("sha256").update(`synthetic-holder:${seed}`).digest("hex").slice(0, 40);
+      const entries = [], expect = {};
+      for (let n = 100; n <= 105; n++) {
+        const reorged = n >= 104;
+        const h1 = blockHash(seed, "a", n), h2 = reorged ? blockHash(seed, "b", n) : h1;
+        const blockReq = { url: `https://${CHAIN_HOST}/`, method: "POST", body: { jsonrpc: "2.0", id: 1, method: "eth_getBlockByNumber", params: [hex(n), false] } };
+        const blk = (h) => ({ jsonrpc: "2.0", id: 1, result: { number: hex(n), hash: h, parentHash: n === 100 ? blockHash(seed, "a", 99) : (n === 105 && reorged ? blockHash(seed, "b", 104) : blockHash(seed, "a", n - 1)) } });
+        entries.push(entryFor(blockReq, { responses: [{ status: 200, body: blk(h1) }, { status: 200, body: blk(h2) }] }, { observed_at: null, ingested_at: null }, { block: n }));
+        const balReq = { url: `https://${CHAIN_HOST}/`, method: "POST", body: { jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [holder, hex(n)] } };
+        const bal = (v) => ({ jsonrpc: "2.0", id: 1, result: hex(v) });
+        const v1 = 1_000_000 + n, v2 = reorged ? 2_000_000 + n : v1;
+        entries.push(entryFor(balReq, { responses: [{ status: 200, body: bal(v1) }, { status: 200, body: bal(v2) }] }, { observed_at: null, ingested_at: null }, { block: n }));
+        expect[`block:${n}`] = { reorged, first_hash: h1, final_hash: h2 };
+      }
+      return { entries, expect, chain: SYNTHETIC_CHAIN, holder, checkpoint: 105, reorged_blocks: [104, 105] };
+    },
+  },
+
+  poison: {
+    description: "feed_a returns a batch of ten quotes in one response; exactly one record is malformed (non-numeric price, no observed_at).",
+    build(subjects) {
+      const at = isoMinus(AS_OF, 5 * MIN);
+      const ten = subjects.slice(0, 10);
+      const rows = ten.map((s) => cleanPair(s, at)[0]);
+      const badIndex = Math.floor(subjects[0].pick * 10);
+      rows[badIndex] = { asset: ten[badIndex].id, price_usd: "n/a", circulating_supply: null, feed: "feed_a" };
+      const entries = [entryFor({ url: `https://${FEEDS.feed_a.host}/v1/batch?n=10&apikey=${FEEDS.feed_a.key}`, method: "GET" },
+        { response: { status: 200, body: { rows } } }, { observed_at: at, ingested_at: AS_OF }, { feed: "feed_a" })];
+      const expect = {};
+      ten.forEach((s, i) => { expect[s.id] = i === badIndex ? { feed_a: "dead_letter", reason: "malformed_record" } : { feed_a: "observed" }; });
+      return { entries, expect, malformed_subject: ten[badIndex].id };
+    },
+  },
+});
+
 // ---------- dataset assembly ----------
 
 function sha(text) {
@@ -289,8 +376,10 @@ export function generateScenario(name, { seed = DEFAULT_SEED, cohort = DEFAULT_C
   const head = (o) => JSON.stringify(o).slice(0, -1);
   const responses = head({ format: FORMAT, scenario: name, as_of: AS_OF }) + ',"entries":[\n' +
     entries.map((e) => JSON.stringify(e)).join(",\n") + "\n]}\n";
-  const expect = head({ format: FORMAT, scenario: name, as_of: AS_OF, subjects: subjects.map((s) => s.id), cohort_status: built.cohort_status ?? null }) +
-    ',"expect":{\n' + subjects.map((s) => JSON.stringify(s.id) + ":" + JSON.stringify(built.expect[s.id])).join(",\n") + "\n}}\n";
+  const { entries: _e, expect: ex, cohort_status, ...extras } = built;
+  const expectKeys = Object.keys(ex);
+  const expect = head({ format: FORMAT, scenario: name, as_of: AS_OF, subjects: subjects.map((s) => s.id), cohort_status: cohort_status ?? null, ...extras }) +
+    ',"expect":{\n' + expectKeys.map((k) => JSON.stringify(k) + ":" + JSON.stringify(ex[k])).join(",\n") + "\n}}\n";
   const files = [
     { path: "expect.json", sha256: sha(expect) },
     { path: "responses.json", sha256: sha(responses) },
