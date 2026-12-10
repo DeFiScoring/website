@@ -76,8 +76,8 @@ check("repo: 0023 (already on main ahead of 0018–0022) is preserved, not renum
   index.migrations.some((m) => m.slot === "0023" && m.status === "main" && m.file === "0023_rank_snapshots.sql"));
 const planned = index.migrations.filter((m) => m.status === "planned");
 check("repo: each planned slot names its PR and owning issue", planned.every((m) => Number.isInteger(m.pr) && Number.isInteger(m.owner_issue)), planned.filter((m) => !m.pr));
-check("repo: the #200 duplicate rulings are recorded (0030 step_up, 0032 endpoint_enrollment; overrides → 0034, evidence → 0035)",
-  ["0030_step_up.sql", "0032_endpoint_enrollment.sql", "0034_risk_overrides.sql", "0035_evidence_objects.sql"].every((f) => index.migrations.some((m) => m.file === f)));
+check("repo: the final #200 allocation is recorded (0030 step_up, 0032 evidence_objects, 0034 risk_overrides, 0035 endpoint_enrollment, 0036 correction_requests)",
+  ["0030_step_up.sql", "0032_evidence_objects.sql", "0034_risk_overrides.sql", "0035_endpoint_enrollment.sql", "0036_correction_requests.sql"].every((f) => index.migrations.some((m) => m.file === f)));
 check("repo: every migration on main has a recorded sha256 that matches its bytes (#82)",
   index.migrations.filter((m) => m.status === "main").every((m) => m.sha256 && m.sha256 === facts.checksums[m.file]));
 {
