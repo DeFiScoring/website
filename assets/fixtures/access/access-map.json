@@ -82,6 +82,22 @@
    ]
   },
   {
+   "id": "page.asset-watchlists",
+   "kind": "page",
+   "route": "/research/watchlists/",
+   "issue": "#226",
+   "class": "signed_in",
+   "data": "personal",
+   "quota_key": "asset_watchlist.size",
+   "quota_status": "proposed",
+   "limit_source": "as feature.asset-watchlist",
+   "refusals": [
+    "sign_in_required",
+    "quota_exhausted",
+    "subscription_lapsed"
+   ]
+  },
+  {
    "id": "page.methodology",
    "kind": "page",
    "route": "/methodology/",
@@ -304,17 +320,18 @@
   {
    "id": "feature.asset-watchlist",
    "kind": "feature",
-   "route": "/watchlist/ (route per #216)",
+   "route": "/research/watchlists/ (route per #216)",
    "issue": "#226",
    "class": "signed_in",
    "data": "personal",
-   "quota_key": "watchlist.size",
-   "limit_source": "worker/lib/tiers.js",
+   "quota_key": "asset_watchlist.size",
+   "limit_source": "proposed key separate from the wallet watchlist.size (#226), value is a product decision",
    "refusals": [
     "sign_in_required",
     "quota_exhausted",
     "subscription_lapsed"
-   ]
+   ],
+   "quota_status": "proposed"
   },
   {
    "id": "feature.threshold-alerts",

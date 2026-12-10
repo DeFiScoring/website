@@ -158,3 +158,6 @@ jobs:
 
       - name: Signed-out journey and access refusals (browser, #223)
         run: node test/access-state-a11y.cjs
+
+      - name: Asset watchlists and Watch action (browser, #226)
+        run: node test/asset-watchlist-a11y.cjs

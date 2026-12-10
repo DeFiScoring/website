@@ -195,6 +195,7 @@
         '<thead><tr><th scope="col">Measure</th>' + ok.map(function (x) {
           return '<th scope="col" data-subject="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + '">' + esc(x.name) + "</a>" +
             '<span class="rs-sub">' + esc(x.symbol) + ' · <span class="rs-id">' + esc(x.asset_id.slice(0, 8)) + "…</span></span>" +
+            (window.DefiWatch ? window.DefiWatch.html({ asset_id: x.asset_id, name: x.name }) : "") +
             '<button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.name) + " from the comparison</span></button></th>";
         }).join("") + "</tr></thead><tbody>");
       R.forEach(function (r) {
@@ -228,5 +229,6 @@
     go(q.ids.filter(function (x) { return x !== id; }), q.as_of, "#rc-pick");
   });
   window.addEventListener("popstate", load);
+  if (window.DefiWatch) window.DefiWatch.wire(view);
   load();
 })();

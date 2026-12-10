@@ -88,7 +88,7 @@ check("M1 journey rows (index, detail, compare, rating, changelog, methodology, 
 const lowest = (key) => ORDER.find((t) => (TIERS[t].limits[key] || 0) > 0);
 const tierRows = rows.filter((r) => r.class !== "public" && r.quota_key && r.quota_status !== "proposed");
 const wrongTier = tierRows.filter((r) => (r.class === "signed_in" ? lowest(r.quota_key) !== "free" : lowest(r.quota_key) !== r.min_tier));
-check(`class and min tier follow worker/lib/tiers.js for existing keys (${tierRows.map((r) => r.quota_key).join(", ")})`, tierRows.length >= 3 && !wrongTier.length,
+check(`class and min tier follow worker/lib/tiers.js for existing keys (${tierRows.map((r) => r.quota_key).join(", ")})`, tierRows.length >= 2 && !wrongTier.length,
   wrongTier.map((r) => [r.id, r.quota_key, lowest(r.quota_key)]));
 const proposed = rows.filter((r) => r.quota_status === "proposed");
 check("proposed quota keys are not in the tier table yet and carry no value", proposed.every((r) => ORDER.every((t) => !(r.quota_key in TIERS[t].limits)) && !("limit" in r)), proposed.map((r) => r.quota_key));

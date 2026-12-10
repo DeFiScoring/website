@@ -201,7 +201,7 @@
       var x = secondary(r);
       h.push('<tr data-asset="' + esc(r.asset_id) + '">' + rankCell(r) +
         '<th scope="row" data-label="Asset" data-value="' + esc(r.name) + '"><a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" + pickBox(r) +
-        '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" +
+        '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") +
         (dupes[r.symbol] > 1 ? '<span class="rs-dup">Ticker ' + esc(r.symbol) + " is shared by another asset; identifiers differ</span>" : "") +
         '<details class="rs-more"><summary>More<span class="defi-sr-only"> about ' + esc(r.name) + "</span></summary><dl>" +
         "<dt>Classes</dt><dd>" + esc(x.classes) + "</dd><dt>Confidence</dt><dd>" + esc(x.confidence) + "</dd><dt>Coverage</dt><dd>" + esc(x.coverage) +
@@ -379,5 +379,6 @@
     setPicked(sel, view.querySelector('input[data-compare="' + id + '"]') ? 'input[data-compare="' + id + '"]' : sel.length ? "#rs-tray [data-unpick]" : "#rs-q", (names[id] || id) + " removed.");
   });
   window.addEventListener("popstate", function () { load(); });
+  if (window.DefiWatch) window.DefiWatch.wire(view);
   load();
 })();
