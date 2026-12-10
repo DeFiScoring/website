@@ -299,7 +299,7 @@
   function toCsv(s) {
     const L = [];
     if (s.watermark) L.push("# " + s.watermark);
-    L.push("# RWA Audit Report · " + s.generated_at + " · " + s.schema_version);
+    L.push("# RWA Research Export · " + s.generated_at + " · " + s.schema_version);
     L.push("");
     L.push("section,key,value,status,unit,as_of,source,model_version,coverage,reason");
     const row = (a) => L.push(a.map(csvEscape).join(","));
@@ -331,7 +331,7 @@
   function toPdfModel(s) {
     const c = s.composite;
     return {
-      title: "RWA Institutional Audit Report",
+      title: "RWA Research Export",
       watermark: s.watermark,
       meta: [
         ["Generated", s.generated_at],

@@ -83,6 +83,108 @@ const porBadge = fs.readFileSync(path.join(root, "assets/js/custody-por.js"), "u
 check("custody PoR badge is labelled as issuer-attested, not platform-verified",
   porBadge.includes("Issuer-attested") && !/label:\s*"✓ Verified"/.test(porBadge), null);
 
+// --- #129: overview, banner and export state the same, actual provenance ---
+// Each figure on the asset-score, exposure and export pages has one
+// provenance kind in the manifest. The three surfaces (page subtitle, banner
+// text, export) must name the same sources, and "live" may appear only beside
+// something actually fetched at view time.
+{
+  const KINDS = new Set(["live_third_party", "live_wallet", "curated", "derived", "demo"]);
+  const readRel = (p) => fs.readFileSync(path.join(root, p), "utf8");
+  const subtitleOf = (f) => ((readRel(f).match(/dashboard_subtitle:\s*(.*)/) || [])[1] || "");
+  const entryText = (k) => { const e = manifest?.modules?.[k] || {}; return [e.summary, e.detail, ...(e.sources || [])].join(" "); };
+  for (const k of ["rwa-asset-score", "portfolio-rwa-exposure", "audit-toolkit"]) {
+    const prov = manifest?.modules?.[k]?.provenance;
+    check(`${k}: manifest lists a provenance kind per figure`, Array.isArray(prov) && prov.length > 0 &&
+      prov.every((p) => p && typeof p.figure === "string" && KINDS.has(p.kind) && typeof p.source === "string"), prov);
+  }
+
+  // Asset score: TVL is a live third-party read; factors are curated records.
+  const scoreSub = subtitleOf("dashboard/rwa-asset-score.html");
+  const scoreBanner = entryText("rwa-asset-score");
+  const scoreJs = readRel("assets/js/rwa-asset-score.js");
+  const prov = manifest?.modules?.["rwa-asset-score"]?.provenance || [];
+  const live = prov.find((p) => p.kind === "live_third_party");
+  check("asset score: the live read is DeFiLlama in the manifest, subtitle, banner and export source",
+    live && live.source === "DeFiLlama" && /DeFiLlama/.test(scoreSub) && /DeFiLlama/.test(scoreBanner) &&
+    /FEED_SOURCE\s*=\s*"defillama:/.test(scoreJs) && /toReportResult[\s\S]*FEED_SOURCE/.test(scoreJs), { scoreSub });
+  check("asset score: factors are described as research records on all three surfaces",
+    /research records/.test(scoreSub) && /research records/.test(scoreBanner) && /"rwa-evidence"/.test(scoreJs));
+  check("asset score: the banner no longer says nothing on the page is read live",
+    !/Nothing on this page is read live/i.test(scoreBanner));
+  check("asset score: the page shows the fetch time beside the live read",
+    /live read from DeFiLlama\$\{feed\.as_of \? ", fetched "/.test(scoreJs) && /data-provenance="live_third_party"/.test(scoreJs));
+  check("asset score: redemption and oracle are not described as derived from category or issuer",
+    !/redemption pathways|issuer reputation/i.test(scoreSub + scoreBanner));
+
+  // "live" only beside a named live source.
+  const LIVE_OK = /DeFiLlama|wallet|third-party/i;
+  for (const [label, text] of [["asset-score subtitle", scoreSub], ["asset-score banner", scoreBanner],
+    ["exposure subtitle", subtitleOf("dashboard/portfolio-rwa-exposure.html")], ["exposure banner", entryText("portfolio-rwa-exposure")],
+    ["export subtitle", subtitleOf("dashboard/audit-toolkit.html")], ["export banner", entryText("audit-toolkit")]]) {
+    const bad = [...text.matchAll(/\blive\b/gi)].filter((m) => !LIVE_OK.test(text.slice(Math.max(0, m.index - 80), m.index + 80)));
+    check(`${label}: "live" appears only beside a named live source`, bad.length === 0, text.slice(0, 160));
+  }
+
+  // Export: neutral name, nothing sent, same name on page, banner, PDF and CSV.
+  const toolkit = readRel("assets/js/rwa-audit-toolkit.js");
+  const snapJs = readRel("assets/js/rwa-report-snapshot.js");
+  const exportPage = readRel("dashboard/audit-toolkit.html");
+  const exportSurfaces = [exportPage, toolkit, snapJs, entryText("audit-toolkit")].join("\n");
+  check("export: not called an audit report or institutional anywhere it is shown",
+    !/audit report|institutional|Audit &amp; Export|Audit & Export Toolkit/i.test(exportSurfaces.replace(/This is a research export, not an audit\.|It is a research export, not an audit\./g, "")));
+  check("export: page, card, banner, PDF title and CSV header all say 'RWA Research Export'",
+    /title: RWA Research Export/.test(exportPage) && /RWA Research Export<\/h3>/.test(toolkit) &&
+    /title: "RWA Research Export"/.test(snapJs) && /# RWA Research Export · /.test(snapJs));
+  check("export: page, card and banner say nothing is sent when you export",
+    /Nothing is sent when you export/.test(exportPage) && /nothing is sent\s+when you export/.test(toolkit) &&
+    /nothing is sent when you export/.test(entryText("audit-toolkit")));
+  check("export: no data-resale or Market Intelligence claim", !/resale|Market Intelligence/i.test(exportSurfaces));
+
+  // "Nothing is sent" stays true: nothing in the site defines the export event hook.
+  const jsDir = path.join(root, "assets/js");
+  const definers = fs.readdirSync(jsDir).filter((f) => f.endsWith(".js"))
+    .filter((f) => /logMarketEvent\s*=(?!=)|function\s+logMarketEvent\b/.test(fs.readFileSync(path.join(jsDir, f), "utf8")));
+  check("no script defines window.logMarketEvent, so an export sends nothing (update the copy if that changes)", definers.length === 0, definers);
+
+  // Exposure banner matches #122: the sample is never shown to a connected wallet.
+  const expo = entryText("portfolio-rwa-exposure");
+  check("exposure banner: sample only without a wallet; unpriced holdings excluded",
+    /never shown the sample/.test(expo) && /unpriced/.test(expo) && !/clearly labelled representative portfolio/.test(expo));
+
+  // The overview tiles say the same thing.
+  const home = readRel("dashboard/index.html");
+  check("dashboard home tiles: no FICO claim for RWA, export not called institutional",
+    !/FICO for tokenized/.test(home) && !/institutional reports/.test(home) && /Research Export/.test(home));
+}
+
+// --- chatbot PDF methodology states the real provenance -------------------------------------
+{
+  const chat = fs.readFileSync(path.join(root, "assets/js/rwa-chatbot.js"), "utf8");
+  check("chatbot PDF does not claim a curated issuer registry behind AI recommendations (none exists in the prompt)",
+    !/curated 10-issuer registry/.test(chat) && /written by a language model/.test(chat) && /not DeFi Scoring ratings/.test(chat));
+  check("chatbot PDF states the composite rule of the snapshot (observed modules only), not a fixed module list",
+    !/available modules \(1, 3–8\)/.test(chat) && /modules that reported an observed score/.test(chat));
+}
+
+// #129: "live" appears only beside something actually fetched at view time (a DeFiLlama or
+// wallet read), or in a "not a live …" disclaimer. Scans every RWA page and script.
+{
+  const files = fs.readdirSync(path.join(root, "dashboard")).filter((f) => /^(rwa|custody-por|legal-compliance|liquidity-redemption|oracle-integrity|yield-risk-adjusted|issuer-due-diligence|portfolio-aggregate)/.test(f))
+    .map((f) => path.join("dashboard", f))
+    .concat(fs.readdirSync(path.join(root, "assets/js")).filter((f) => /^rwa.*\.js$/.test(f)).map((f) => path.join("assets/js", f)));
+  const bad = [];
+  for (const f of files) {
+    const t = fs.readFileSync(path.join(root, f), "utf8");
+    for (const m of t.matchAll(/\blive\b/gi)) {
+      const ctx = t.slice(Math.max(0, m.index - 80), m.index + 80);
+      if (/aria-live|live_third_party|live_wallet|live third-party read|DeFiLlama|wallet|not a live|not live|not read live|for a live (feed|verification)|from a live feed/i.test(ctx)) continue;
+      bad.push(f + ": …" + ctx.replace(/\s+/g, " ").trim() + "…");
+    }
+  }
+  check(`"live" only beside a DeFiLlama/wallet read or a "not a live" disclaimer (${files.length} RWA files)`, bad.length === 0, bad);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

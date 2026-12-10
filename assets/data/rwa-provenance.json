@@ -10,12 +10,30 @@
   },
   "modules": {
     "rwa-asset-score": {
-      "summary": "Curated issuer dossier scored by a published rubric — not a live feed.",
-      "detail": "Token and issuer attributes are hand-compiled from public issuer disclosures; the composite score is computed from them by the rubric documented in the methodology. Nothing on this page is read live from an oracle or attestation endpoint.",
+      "summary": "Factor scores come only from dated research records; TVL is a live read from DeFiLlama.",
+      "detail": "TVL and the protocol list are fetched live from DeFiLlama's public protocols endpoint when the page loads, and the fetch time is shown beside them. Issuer, NAV, redemption, custody and oracle factors are scored only from curated research records, each with its own date and source; a factor without a record is shown as not yet evidenced and earns no points. Wallet holdings are read from the connected wallet for a fixed list of tracked token contracts. Nothing is read from an oracle or attestation endpoint.",
       "reviewed_at": "2026-08-01",
       "sources": [
-        "Issuer prospectuses and offering documents",
-        "Public token contract registries"
+        "DeFiLlama public protocols endpoint (live read at page load)",
+        "Curated research records (dated, per factor)",
+        "Connected wallet token balances for tracked contracts (live read, when connected)"
+      ],
+      "provenance": [
+        {
+          "figure": "tvl",
+          "kind": "live_third_party",
+          "source": "DeFiLlama"
+        },
+        {
+          "figure": "factor_scores",
+          "kind": "curated",
+          "source": "research records"
+        },
+        {
+          "figure": "holdings",
+          "kind": "live_wallet",
+          "source": "connected wallet"
+        }
       ]
     },
     "issuer-due-diligence": {
@@ -64,12 +82,29 @@
       ]
     },
     "portfolio-rwa-exposure": {
-      "summary": "Issuer profiles are a curated dossier; holdings are live when a wallet is connected.",
-      "detail": "Detected holdings come from the connected wallet. When no wallet is connected the page shows a clearly labelled representative portfolio. The per-issuer risk attributes applied to those holdings are hand-compiled research, not a live feed.",
+      "summary": "Issuer profiles are curated research; holdings are read from the connected wallet.",
+      "detail": "With no wallet connected the page shows a sample portfolio, labelled as a sample on every card. A connected wallet is never shown the sample: holdings come only from the wallet, for a fixed list of tracked token contracts, and a wallet with none is shown as empty. Raw token balances carry no USD price here, so they are listed as unpriced and excluded from totals and the score. The per-issuer risk attributes are hand-compiled research, not a live feed.",
       "reviewed_at": "2026-08-01",
       "sources": [
-        "Issuer disclosures",
-        "Connected wallet balances (live, when connected)"
+        "Issuer disclosures (curated)",
+        "Connected wallet token balances for tracked contracts (live read, when connected)"
+      ],
+      "provenance": [
+        {
+          "figure": "issuer_profiles",
+          "kind": "curated",
+          "source": "research"
+        },
+        {
+          "figure": "holdings",
+          "kind": "live_wallet",
+          "source": "connected wallet"
+        },
+        {
+          "figure": "sample_portfolio",
+          "kind": "demo",
+          "source": "sample"
+        }
       ]
     },
     "yield-risk-adjusted": {
@@ -81,11 +116,23 @@
       ]
     },
     "audit-toolkit": {
-      "summary": "Exports carry the same provenance as the modules they read.",
-      "detail": "This toolkit assembles the figures already rendered by the other RWA modules. Every exported figure inherits that module's curated-dossier status and review date — check them before circulating an export.",
+      "summary": "The export carries each module's own status, date and source; nothing is sent when you export.",
+      "detail": "This export assembles what the other RWA modules reported into one typed snapshot. Each figure keeps its module's provenance: curated research with its review date, a live third-party read with its source and time, or a sample. Files are built in your browser and downloaded; nothing is sent when you export. It is a research export, not an audit.",
       "reviewed_at": "2026-08-01",
       "sources": [
         "The RWA research modules listed in each export"
+      ],
+      "provenance": [
+        {
+          "figure": "module_scores",
+          "kind": "derived",
+          "source": "RWA modules"
+        },
+        {
+          "figure": "sample_export",
+          "kind": "demo",
+          "source": "sample"
+        }
       ]
     },
     "rwa-chatbot": {

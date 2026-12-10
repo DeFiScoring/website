@@ -1,6 +1,6 @@
 /* DeFi Scoring – rwa-audit-toolkit.js
  *
- * Module 9 — RWA Audit & Export Toolkit (revenue-generating).
+ * Module 9 — RWA Research Export.
  *
  * Renders one typed report snapshot (assets/js/rwa-report-snapshot.js, #120)
  * as an on-page summary, a PDF, a CSV and a JSON file. Modules publish their
@@ -147,7 +147,7 @@
   }
   function generateJson(snap) {
     downloadBlob(Lib.toJson(snap), "application/json",
-      "RWA-Audit-" + (snap.watermark ? "SAMPLE-" : "") + todayIso() + ".json");
+      "RWA-Research-Export-" + (snap.watermark ? "SAMPLE-" : "") + todayIso() + ".json");
   }
 
   // -------- Event hook ---------------------------------------------------
@@ -208,11 +208,13 @@
   function buildHtml() {
     return `
       <div class="defi-card" style="text-align:center;padding:36px 24px">
-        <div style="font-size:11px;letter-spacing:.12em;color:#8a5cff;text-transform:uppercase;margin-bottom:8px">📤 Institutional Toolkit</div>
-        <h3 style="font-size:22px;font-weight:700;margin:0 0 8px">RWA Audit &amp; Export</h3>
+        <div style="font-size:11px;letter-spacing:.12em;color:#8a5cff;text-transform:uppercase;margin-bottom:8px">📤 Research export</div>
+        <h3 style="font-size:22px;font-weight:700;margin:0 0 8px">RWA Research Export</h3>
         <p style="max-width:560px;margin:0 auto 24px;color:var(--defi-text-dim);font-size:14px;line-height:1.6">
-          One-click professional audit reports aggregating Modules 1, 3–8 into a downloadable PDF, raw CSV dataset,
-          and machine-readable JSON, all rendered from one typed snapshot of what the modules reported.
+          Exports what the eight RWA modules reported into a PDF, a CSV dataset and JSON, rendered from one typed
+          snapshot. Each figure keeps the provenance its module states: curated research (with its review date),
+          live third-party read (with source and time) or sample. Files are built in your browser; nothing is sent
+          when you export. This is a research export, not an audit.
         </p>
         <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:18px">
           <button id="audit-btn-all"  class="defi-btn defi-btn--primary" type="button" style="font-size:14px;padding:12px 22px">Generate Full Report (PDF + CSV + JSON)</button>
