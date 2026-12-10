@@ -54,7 +54,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 23,
      "weight": "0.3",
      "contribution": "6.9",
@@ -79,7 +79,7 @@
      "key": "custody_control",
      "label": "Custody and control",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 43,
      "weight": "0.3",
      "contribution": "12.9",
@@ -104,7 +104,7 @@
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 28,
      "weight": "0.2",
      "contribution": "5.6",
@@ -129,7 +129,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 38,
      "weight": "0.2",
      "contribution": "7.6",
@@ -160,7 +160,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 6760000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_6b3a002fab1b",
@@ -170,7 +170,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Validator or custodian concentration: 21.5 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_6c34eb6a9bb5",
@@ -180,7 +180,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 19.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_cd2c27c690fd",
@@ -190,7 +190,7 @@
      "ingested_at": "2026-12-01T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 58 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   },
@@ -223,7 +223,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 23,
      "weight": "0.3",
      "contribution": "6.9",
@@ -248,7 +248,7 @@
      "key": "custody_control",
      "label": "Custody and control",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 43,
      "weight": "0.3",
      "contribution": "12.9",
@@ -273,7 +273,7 @@
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 28,
      "weight": "0.2",
      "contribution": "5.6",
@@ -298,7 +298,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 38,
      "weight": "0.2",
      "contribution": "7.6",
@@ -329,7 +329,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 6760000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_377ad474570a",
@@ -339,7 +339,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Validator or custodian concentration: 21.5 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_29a2b8cb99b7",
@@ -349,7 +349,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 19.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_02bd8c1604fb",
@@ -359,7 +359,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 58 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   }
@@ -381,7 +381,7 @@
      "ev_29a2b8cb99b7",
      "ev_02bd8c1604fb"
     ],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_2j9812_02",
@@ -393,7 +393,7 @@
     "summary": "Model asset-2026.12-demo replaced asset-2026.11-demo",
     "attribution": null,
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_2j9812_04",
@@ -414,7 +414,7 @@
      "ev_6c34eb6a9bb5",
      "ev_cd2c27c690fd"
     ],
-    "status": "recorded"
+    "record": "recorded"
    }
   ],
   "coverage": {

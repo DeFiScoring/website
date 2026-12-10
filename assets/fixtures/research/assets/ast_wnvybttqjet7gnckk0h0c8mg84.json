@@ -51,7 +51,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "withheld",
+     "status": "insufficient",
      "severity": null,
      "weight": "0.3",
      "contribution": null,
@@ -62,19 +62,21 @@
        "label": "Two-percent order-book depth",
        "value": null,
        "unit": "USD",
-       "status": "withheld",
+       "status": "insufficient",
        "source": "Demo market feed A",
        "window": "P1D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "override_withholding"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "override_withholding"
     },
     {
      "key": "custody_control",
      "label": "Custody and control",
      "required": true,
-     "status": "withheld",
+     "status": "insufficient",
      "severity": null,
      "weight": "0.3",
      "contribution": null,
@@ -85,19 +87,21 @@
        "label": "Validator or custodian concentration",
        "value": null,
        "unit": "%",
-       "status": "withheld",
+       "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "override_withholding"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "override_withholding"
     },
     {
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "withheld",
+     "status": "insufficient",
      "severity": null,
      "weight": "0.2",
      "contribution": null,
@@ -108,19 +112,21 @@
        "label": "Top-10 holder share",
        "value": null,
        "unit": "%",
-       "status": "withheld",
+       "status": "insufficient",
        "source": "Demo chain reader",
        "window": "P7D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "override_withholding"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "override_withholding"
     },
     {
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "withheld",
+     "status": "insufficient",
      "severity": null,
      "weight": "0.2",
      "contribution": null,
@@ -131,13 +137,15 @@
        "label": "Upgrade delay",
        "value": null,
        "unit": "hours",
-       "status": "withheld",
+       "status": "insufficient",
        "source": "Demo research desk",
        "window": "P90D",
-       "observed_at": "2026-12-01T00:00:00Z"
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "override_withholding"
       }
      ],
-     "disagreement": null
+     "disagreement": null,
+     "reason": "override_withholding"
     }
    ],
    "evidence": []
@@ -171,7 +179,7 @@
      "key": "market_liquidity",
      "label": "Market liquidity",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 54,
      "weight": "0.3",
      "contribution": "16.2",
@@ -196,7 +204,7 @@
      "key": "custody_control",
      "label": "Custody and control",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 74,
      "weight": "0.3",
      "contribution": "22.2",
@@ -221,7 +229,7 @@
      "key": "holder_concentration",
      "label": "Holder concentration",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 59,
      "weight": "0.2",
      "contribution": "11.8",
@@ -246,7 +254,7 @@
      "key": "contract_upgrade",
      "label": "Contract and upgrade risk",
      "required": true,
-     "status": "assessed",
+     "status": "observed",
      "severity": 69,
      "weight": "0.2",
      "contribution": "13.8",
@@ -277,7 +285,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Two-percent order-book depth: 10480000 USD",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_c78ded0b18f9",
@@ -287,7 +295,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Validator or custodian concentration: 37.0 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_13f9cfb6c018",
@@ -297,7 +305,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Top-10 holder share: 34.5 %",
-     "status": "current"
+     "status": "observed"
     },
     {
      "id": "ev_877e142b478d",
@@ -307,7 +315,7 @@
      "ingested_at": "2026-11-24T00:20:00Z",
      "doc_url": "/methodology/#sources",
      "summary": "Upgrade delay: 27 hours",
-     "status": "current"
+     "status": "observed"
     }
    ]
   }
@@ -329,7 +337,7 @@
      "ev_13f9cfb6c018",
      "ev_877e142b478d"
     ],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_c8mg84_02",
@@ -341,7 +349,7 @@
     "summary": "Model asset-2026.12-demo replaced asset-2026.11-demo",
     "attribution": null,
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    },
    {
     "id": "tl_c8mg84_04",
@@ -353,7 +361,7 @@
     "summary": "Overall rating withheld: override_withholding",
     "attribution": null,
     "evidence_ids": [],
-    "status": "recorded"
+    "record": "recorded"
    }
   ],
   "coverage": {
