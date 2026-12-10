@@ -1,0 +1,30 @@
+{
+  "format": "replay-dataset/1",
+  "id": "reorg",
+  "version": 1,
+  "state": "frozen",
+  "description": "A synthetic chain (eip155:999999). Blocks 100-105 are read twice; between the reads blocks 104 and 105 are reorganized (new hashes, new balance at each). The checkpoint after the first read is block 105, so the reorg is under it.",
+  "provenance": "synthetic",
+  "licence_class": "synthetic",
+  "licence_id": "synthetic-v1",
+  "disclaimer": "Synthetic data: it does not describe any customer wallet, real issuer or asset, or a verified production incident.",
+  "generator": "scripts/gen-dataset.mjs@1",
+  "seed": 199,
+  "cohort": 25,
+  "as_of": "2026-11-30T12:00:00Z",
+  "hosts": [
+    "feed-a.synthetic.invalid",
+    "feed-b.synthetic.invalid"
+  ],
+  "files": [
+    {
+      "path": "expect.json",
+      "sha256": "sha256:bf7c2f81903bfc51ca6957c9695e7d89a8117ca5d8d36d90ffaccdd467058968"
+    },
+    {
+      "path": "responses.json",
+      "sha256": "sha256:a66e4ef0fd500dc224a4cc14f5ddd91bdae03b0ff3fc7bacbaceb7f1f848696e"
+    }
+  ],
+  "dataset_hash": "sha256:f6fcffe361cb339c6b5d2e115163d5b028cf23033f10fee302558a33e0630447"
+}

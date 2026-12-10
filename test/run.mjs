@@ -55,6 +55,7 @@ const SUITES = [
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
   ["replay", "replay datasets: hash-verified manifests, deterministic scenarios, fail-closed replay fetch, recorder redaction, network guard"],
   ["source-monitor", "read-only feed monitor: probe states over replay datasets, incident dedupe, probe budget, no writers, no URLs stored"],
+  ["ingest-contract", "ingestion idempotency: replay, lost acks, reversed pages, reorgs, restatements, poison input, late data"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

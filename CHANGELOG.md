@@ -14,6 +14,24 @@
   notification wiring are separate. Contract in
   `docs/data-contracts/source-monitor.md`.
 
+## Unreleased — Ingestion idempotency contract (#197)
+
+- New `worker/lib/ingest-contract.js` (pure, store-agnostic). Every
+  ingestion job writes observations through `applyBatch()`.
+  - Observation key: source, subject, type and sub-kind, dataset, and time
+    (or block number and hash). The content hash excludes provenance.
+  - A redelivery writes nothing, and a repeated attempt id returns its
+    recorded result.
+  - A restatement appends revision n+1, and the superseded row is kept.
+  - Data older than the published cohort is stored as late.
+  - `reconcileReorg()` marks reorganized chain rows as orphaned and keeps them.
+  - Malformed or invalid records are dead-lettered, and the batch reports
+    partial.
+  - Revision rules match `pit-archive/1` (#245).
+- `test/lib/fake-observation-store.mjs` is an atomic in-memory store. Four
+  new #199 datasets: paged, restatement, reorg and poison. The contract is
+  in `docs/data-contracts/ingestion-idempotency.md`. No migration yet.
+
 ## Unreleased — Replay datasets (#199)
 
 - New `replay-dataset/1` format: a manifest with provenance, licence class and
