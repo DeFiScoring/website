@@ -140,3 +140,6 @@ jobs:
 
       - name: Saved views menu and list (browser, #233)
         run: node test/saved-views-a11y.cjs
+
+      - name: Portfolio exposure view (browser, #224)
+        run: node test/portfolio-analysis-a11y.cjs

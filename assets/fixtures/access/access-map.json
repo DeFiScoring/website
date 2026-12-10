@@ -132,6 +132,22 @@
    ]
   },
   {
+   "id": "page.portfolio-analysis",
+   "kind": "page",
+   "route": "/research/portfolio/",
+   "issue": "#224",
+   "class": "signed_in",
+   "data": "personal",
+   "quota_key": "portfolio.imports",
+   "quota_status": "proposed",
+   "limit_source": "as feature.portfolio-import; the scenario section follows feature.stress-lab",
+   "refusals": [
+    "sign_in_required",
+    "tier_required",
+    "subscription_lapsed"
+   ]
+  },
+  {
    "id": "page.methodology",
    "kind": "page",
    "route": "/methodology/",
