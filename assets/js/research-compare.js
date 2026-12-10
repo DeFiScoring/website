@@ -77,8 +77,10 @@
       var lab = ok[0].dimensions.filter(function (d) { return d.key === k; })[0].label;
       R.push({ label: lab, unit: "dimension severity 0–100", dim: k, key: function (x) { var d = dimOf(x, k); return d && d.value; }, cells: ok.map(function (x) {
         var d = dimOf(x, k);
-        if (!d || d.value == null) return S.badge(d && d.status === "withheld" ? "withheld" : "insufficient", { text: "No value" });
-        return '<span class="num">' + esc(d.value) + "</span>" + (d.status === "stale" ? " " + S.badge("stale") : "");
+        // #119 status words; a reviewer hold is insufficient + override_withholding.
+        var st = !d ? "insufficient" : d.reason === "override_withholding" ? "withheld" : S.fromStatus(d.status);
+        if (!d || d.value == null) return S.badge(st || "insufficient", { text: "No value" });
+        return '<span class="num">' + esc(d.value) + "</span>" + (st ? " " + S.badge(st) : "");
       }) });
     });
     R.push({ label: "Confidence", key: function (x) { return x.rating.confidence; }, cells: ok.map(function (x) { return esc(x.rating.confidence || "n/a"); }) });
