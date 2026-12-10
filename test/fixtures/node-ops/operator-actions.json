@@ -1,0 +1,387 @@
+{
+  "schema": "node-operator-actions/1",
+  "_fixture": "synthetic acceptance fixture for #214/#244. States follow the #204 registry (docs/data-contracts/provider-registry.md); permissions are the names in #292 (worker/lib/permissions.js). step_up values are PROPOSALS for the policy owners (#239, #240, #242), not decisions.",
+  "states": [
+    "registered",
+    "verifying",
+    "shadow",
+    "canary",
+    "serving",
+    "quarantined",
+    "retired"
+  ],
+  "state_labels_214": {
+    "serving": "active (allocation n)",
+    "canary": "canary",
+    "shadow": "shadow",
+    "verifying": "verifying / verification-failed (last_verification=fail)",
+    "quarantined": "quarantined",
+    "retired": "retired",
+    "registered": "registered"
+  },
+  "actions": [
+    {
+      "id": "register",
+      "label": "Register endpoint",
+      "to": "registered",
+      "permission": "registry.endpoint.update",
+      "step_up": false,
+      "reason": true,
+      "screen": "register_and_verify",
+      "traffic_effect": "none",
+      "from": [
+        null
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "start_verification",
+      "label": "Verify identity and capabilities",
+      "to": "verifying",
+      "permission": "registry.endpoint.update",
+      "step_up": false,
+      "reason": true,
+      "screen": "register_and_verify",
+      "traffic_effect": "none",
+      "from": [
+        "registered",
+        "quarantined"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "start_shadow",
+      "label": "Start shadow comparison",
+      "to": "shadow",
+      "requires": [
+        "last_verification=pass"
+      ],
+      "permission": "registry.endpoint.update",
+      "step_up": false,
+      "reason": true,
+      "screen": "routing_workbench",
+      "traffic_effect": "duplicate reads only; never served",
+      "from": [
+        "verifying"
+      ],
+      "mobile_390": "read_only"
+    },
+    {
+      "id": "approve_canary",
+      "label": "Approve canary allocation",
+      "to": "canary",
+      "requires": [
+        "shadow_report_meets_criteria",
+        "approver!=registrant"
+      ],
+      "permission": "traffic.allocate",
+      "step_up": true,
+      "reason": true,
+      "screen": "routing_workbench",
+      "traffic_effect": "small allocation",
+      "from": [
+        "shadow"
+      ],
+      "mobile_390": "read_only"
+    },
+    {
+      "id": "increase_allocation",
+      "label": "Increase allocation",
+      "to": "serving",
+      "permission": "traffic.allocate",
+      "step_up": true,
+      "reason": true,
+      "screen": "routing_workbench",
+      "traffic_effect": "larger allocation",
+      "from": [
+        "canary",
+        "serving"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "roll_back",
+      "label": "Roll back allocation",
+      "to": "canary|serving (previous step) or shadow (zero)",
+      "permission": "traffic.allocate",
+      "step_up": true,
+      "reason": true,
+      "screen": "routing_workbench",
+      "traffic_effect": "previous routing restored",
+      "from": [
+        "canary",
+        "serving"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "publish_routing_revision",
+      "label": "Publish routing revision",
+      "to": "(unchanged; new revision)",
+      "permission": "routing.publish",
+      "step_up": true,
+      "reason": true,
+      "screen": "routing_workbench",
+      "traffic_effect": "per revision (#258)",
+      "from": [
+        "serving",
+        "canary"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "quarantine",
+      "label": "Quarantine",
+      "to": "quarantined",
+      "permission": "endpoint.quarantine",
+      "step_up": false,
+      "reason": true,
+      "screen": "node_detail",
+      "traffic_effect": "removed; previous routing restored",
+      "from": [
+        "verifying",
+        "shadow",
+        "canary",
+        "serving"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "retire",
+      "label": "Retire endpoint",
+      "to": "retired",
+      "permission": "registry.endpoint.update",
+      "step_up": true,
+      "reason": true,
+      "screen": "maintenance_and_recovery",
+      "traffic_effect": "permanently removed; credential reference revoked; history kept",
+      "from": [
+        "registered",
+        "verifying",
+        "shadow",
+        "canary",
+        "serving",
+        "quarantined"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "rotate_credential",
+      "label": "Rotate connector credential",
+      "to": "(unchanged)",
+      "permission": "credentials.rotate",
+      "step_up": true,
+      "reason": true,
+      "screen": "maintenance_and_recovery",
+      "traffic_effect": "none if the new credential verifies",
+      "from": [
+        "registered",
+        "verifying",
+        "shadow",
+        "canary",
+        "serving",
+        "quarantined"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "revoke_connector",
+      "label": "Revoke one connector instance",
+      "to": "(unchanged; instance revoked)",
+      "permission": "credentials.rotate",
+      "step_up": true,
+      "reason": true,
+      "screen": "maintenance_and_recovery",
+      "traffic_effect": "that instance stops; siblings and other nodes unaffected (#259)",
+      "from": [
+        "shadow",
+        "canary",
+        "serving",
+        "quarantined"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "start_drain",
+      "label": "Drain for maintenance",
+      "to": "(unchanged; drain persisted)",
+      "permission": "traffic.allocate",
+      "step_up": true,
+      "reason": true,
+      "screen": "maintenance_and_recovery",
+      "traffic_effect": "new reads to spare; blocked without an independent spare unless forced (#259)",
+      "from": [
+        "canary",
+        "serving"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "cancel_drain",
+      "label": "Cancel drain",
+      "to": "(unchanged)",
+      "permission": "traffic.allocate",
+      "step_up": false,
+      "reason": true,
+      "screen": "maintenance_and_recovery",
+      "traffic_effect": "none until failback",
+      "from": [
+        "canary",
+        "serving"
+      ],
+      "mobile_390": "read_only",
+      "requires": []
+    },
+    {
+      "id": "failback",
+      "label": "Fail back after re-verification",
+      "to": "(unchanged; serving instance changes)",
+      "requires": [
+        "identity_reverified",
+        "caught_up_to_checkpoint",
+        "same_checkpoint_hash"
+      ],
+      "permission": "traffic.allocate",
+      "step_up": true,
+      "reason": true,
+      "screen": "maintenance_and_recovery",
+      "traffic_effect": "returns to preferred instance (#259)",
+      "from": [
+        "canary",
+        "serving"
+      ],
+      "mobile_390": "read_only"
+    }
+  ],
+  "invalid_transitions": [
+    {
+      "action": "approve_canary",
+      "from": "registered",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "approve_canary",
+      "from": "verifying",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "increase_allocation",
+      "from": "shadow",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "start_shadow",
+      "from": "registered",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "start_verification",
+      "from": "retired",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "quarantine",
+      "from": "retired",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "retire",
+      "from": "retired",
+      "expect": "invalid_transition"
+    },
+    {
+      "action": "failback",
+      "from": "quarantined",
+      "expect": "invalid_transition"
+    }
+  ],
+  "rehearsal": [
+    {
+      "step": "onboard local node (outbound connector)",
+      "action": "register",
+      "expect_state": "registered",
+      "fleet_fixture": "sim-unprobed",
+      "screen": "register_and_verify"
+    },
+    {
+      "step": "verify",
+      "action": "start_verification",
+      "expect_state": "verifying",
+      "fleet_fixture": "sim-local-a",
+      "screen": "register_and_verify"
+    },
+    {
+      "step": "wrong network refused at verification",
+      "action": "start_verification",
+      "expect_state": "verifying",
+      "expect_result": "verification_failed:wrong_network",
+      "fleet_fixture": "sim-wrong",
+      "screen": "register_and_verify",
+      "branch": "separate endpoint (sim-wrong); not part of the main walk"
+    },
+    {
+      "step": "shadow",
+      "action": "start_shadow",
+      "expect_state": "shadow",
+      "fleet_fixture": "sim-shadow",
+      "screen": "routing_workbench"
+    },
+    {
+      "step": "canary after step-up",
+      "action": "approve_canary",
+      "expect_state": "canary",
+      "screen": "routing_workbench"
+    },
+    {
+      "step": "inspect a score's actual source",
+      "action": null,
+      "fleet_fixture": "score_input_trace",
+      "screen": "node_detail"
+    },
+    {
+      "step": "drain the local node",
+      "action": "start_drain",
+      "expect_result": "spare=sim-cloud-b",
+      "fleet_fixture": "sim-cloud-b",
+      "screen": "maintenance_and_recovery",
+      "backed_by": "#259 drain-cancel-mid-read"
+    },
+    {
+      "step": "disconnect; fall back",
+      "action": null,
+      "fleet_fixture": "sim-dropped",
+      "screen": "maintenance_and_recovery",
+      "backed_by": "#215 outcome 3; #259 site-loss"
+    },
+    {
+      "step": "recover: re-verify and fail back",
+      "action": "failback",
+      "screen": "maintenance_and_recovery",
+      "backed_by": "#259 restart-restore, divergent-failback"
+    },
+    {
+      "step": "divergence quarantines automatically",
+      "action": "quarantine",
+      "expect_state": "quarantined",
+      "fleet_fixture": "sim-divergent",
+      "screen": "node_detail"
+    },
+    {
+      "step": "retire, keeping evidence",
+      "action": "retire",
+      "expect_state": "retired",
+      "fleet_fixture": "sim-retired",
+      "screen": "maintenance_and_recovery"
+    }
+  ]
+}

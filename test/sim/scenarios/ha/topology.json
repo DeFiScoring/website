@@ -1,0 +1,39 @@
+{
+  "_fixture": "synthetic: two sites, node A with two connectors on the same host, node B on another site",
+  "sites": [
+    "site-1",
+    "site-2"
+  ],
+  "nodes": [
+    {
+      "id": "node-a",
+      "site": "site-1"
+    },
+    {
+      "id": "node-b",
+      "site": "site-2"
+    }
+  ],
+  "instances": [
+    {
+      "id": "a1",
+      "node": "node-a",
+      "cred": "cred:CONN_A1",
+      "version": 2
+    },
+    {
+      "id": "a2",
+      "node": "node-a",
+      "cred": "cred:CONN_A2",
+      "version": 2
+    },
+    {
+      "id": "b1",
+      "node": "node-b",
+      "cred": "cred:CONN_B1",
+      "version": 2
+    }
+  ],
+  "minVersion": 2,
+  "leaseSeconds": 30
+}

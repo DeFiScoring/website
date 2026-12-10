@@ -1,0 +1,632 @@
+{
+  "chain": {
+    "finality_policy": "native_finalized_tag",
+    "finalized": 8,
+    "head": 12,
+    "network_id": "eip155:31337"
+  },
+  "endpoints": [
+    {
+      "chain_verification": "verified",
+      "connection": "outbound_connector",
+      "eligibility_reasons": [],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-local-a",
+      "fallback_state": "serving",
+      "health": "healthy",
+      "id": "sim-local-a",
+      "is_simulator": true,
+      "location": "on_prem",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "eligible",
+      "scoring_source": "serving",
+      "site": "site-1",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "scoped_https",
+      "eligibility_reasons": [],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-cloud-b",
+      "fallback_state": "standby",
+      "health": "healthy",
+      "id": "sim-cloud-b",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 1,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "eligible",
+      "scoring_source": "standby",
+      "site": "site-2",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "lagging",
+      "connection": "scoped_https",
+      "eligibility_reasons": [
+        "chain_lagging"
+      ],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-cloud-lag",
+      "fallback_state": "not_in_rotation",
+      "health": "degraded",
+      "id": "sim-cloud-lag",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 2,
+        "head_lag_blocks": 6,
+        "last_verified": {
+          "hash": "0x95da04bfe2559bb5aa55df09fad3cc78b3fd59c1692e861d36966281b528a086",
+          "number": 6
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "none",
+      "site": "site-2",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "outbound_connector",
+      "eligibility_reasons": [],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-local-a",
+      "fallback_state": "standby",
+      "health": "healthy",
+      "id": "sim-local-a2",
+      "is_simulator": true,
+      "location": "on_prem",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "eligible",
+      "scoring_source": "standby",
+      "site": "site-1",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "scoped_https",
+      "eligibility_reasons": [
+        "state_shadow"
+      ],
+      "enrollment_state": "shadow",
+      "failure_domain": "host:sim-shadow",
+      "fallback_state": "not_in_rotation",
+      "health": "healthy",
+      "id": "sim-shadow",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "shadow",
+      "site": "site-2",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "scoped_https",
+      "eligibility_reasons": [],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-slow",
+      "fallback_state": "standby",
+      "health": "degraded",
+      "id": "sim-slow",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0.1,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 2,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 4541,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "eligible",
+      "scoring_source": "standby",
+      "site": "site-2",
+      "transport": "degraded"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "outbound_connector",
+      "eligibility_reasons": [
+        "health_unhealthy"
+      ],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-flaky",
+      "fallback_state": "not_in_rotation",
+      "health": "unhealthy",
+      "id": "sim-flaky",
+      "is_simulator": true,
+      "location": "on_prem",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0.85,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 17,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "none",
+      "site": "site-1",
+      "transport": "degraded"
+    },
+    {
+      "chain_verification": "unverified",
+      "connection": "outbound_connector",
+      "eligibility_reasons": [
+        "transport_disconnected",
+        "chain_unverified",
+        "health_unhealthy"
+      ],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-down",
+      "fallback_state": "not_in_rotation",
+      "health": "unhealthy",
+      "id": "sim-down",
+      "is_simulator": true,
+      "location": "on_prem",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 1,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 20,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": null,
+        "head_lag_blocks": null,
+        "last_verified": null,
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "none",
+      "site": "site-1",
+      "transport": "disconnected"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "outbound_connector",
+      "eligibility_reasons": [
+        "transport_disconnected",
+        "health_unhealthy"
+      ],
+      "enrollment_state": "serving",
+      "failure_domain": "host:sim-dropped",
+      "fallback_state": "not_in_rotation",
+      "health": "unhealthy",
+      "id": "sim-dropped",
+      "is_simulator": true,
+      "location": "on_prem",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "none",
+      "site": "site-1",
+      "transport": "disconnected"
+    },
+    {
+      "chain_verification": "wrong_network",
+      "connection": "scoped_https",
+      "eligibility_reasons": [
+        "state_verifying",
+        "chain_wrong_network",
+        "health_unhealthy"
+      ],
+      "enrollment_state": "verifying",
+      "failure_domain": "host:sim-wrong",
+      "fallback_state": "not_in_rotation",
+      "health": "unhealthy",
+      "id": "sim-wrong",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 1,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 20
+        },
+        "finalized_lag_blocks": null,
+        "head_lag_blocks": null,
+        "last_verified": null,
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "none",
+      "site": "site-2",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "divergent",
+      "connection": "scoped_https",
+      "eligibility_reasons": [
+        "quarantined",
+        "state_quarantined",
+        "chain_divergent",
+        "health_unhealthy"
+      ],
+      "enrollment_state": "quarantined",
+      "failure_domain": "host:sim-divergent",
+      "fallback_state": "quarantined",
+      "health": "unhealthy",
+      "id": "sim-divergent",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": {
+          "count": 1,
+          "latest": {
+            "block": 8
+          }
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0x359bf11de410c1745338e43c4f048d4285f99d75c7a2a5fd811643fde4c97284",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "quarantined",
+      "scoring_source": "none",
+      "site": "site-2",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "verified",
+      "connection": "outbound_connector",
+      "eligibility_reasons": [
+        "retired",
+        "state_retired"
+      ],
+      "enrollment_state": "retired",
+      "failure_domain": "host:sim-retired",
+      "fallback_state": "not_in_rotation",
+      "health": "healthy",
+      "id": "sim-retired",
+      "is_simulator": true,
+      "location": "on_prem",
+      "metrics": {
+        "divergence": {
+          "count": 0,
+          "latest": null
+        },
+        "error_rate": 0,
+        "errors": {
+          "malformed": 0,
+          "range_too_large": 0,
+          "rate_limited": 0,
+          "timeout": 0,
+          "unavailable": 0,
+          "unsupported": 0,
+          "wrong_network": 0
+        },
+        "finalized_lag_blocks": 0,
+        "head_lag_blocks": 0,
+        "last_verified": {
+          "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+          "number": 8
+        },
+        "latency_samples": 20,
+        "observed_at": 1700000144,
+        "p95_latency_ms": 0,
+        "reorg_depth": {
+          "latest": 0,
+          "max": 0
+        }
+      },
+      "routing_eligibility": "retired",
+      "scoring_source": "none",
+      "site": "site-1",
+      "transport": "connected"
+    },
+    {
+      "chain_verification": "unverified",
+      "connection": "scoped_https",
+      "eligibility_reasons": [
+        "verification_not_passed"
+      ],
+      "enrollment_state": "registered",
+      "failure_domain": "host:sim-unprobed",
+      "fallback_state": "not_in_rotation",
+      "health": "unknown",
+      "id": "sim-unprobed",
+      "is_simulator": true,
+      "location": "external_cloud",
+      "metrics": {
+        "divergence": null,
+        "error_rate": null,
+        "errors": null,
+        "finalized_lag_blocks": null,
+        "head_lag_blocks": null,
+        "last_verified": null,
+        "observed_at": null,
+        "p95_latency_ms": null,
+        "reorg_depth": {
+          "latest": null,
+          "max": null
+        }
+      },
+      "routing_eligibility": "ineligible",
+      "scoring_source": "none",
+      "site": "site-2",
+      "transport": "unknown"
+    }
+  ],
+  "generated_by": "test/sim/fleet-fixtures.mjs (fixture chain seed 'fleet'); regenerate with: node test/node-ops-fixtures.mjs --write",
+  "is_simulator": true,
+  "schema": "node-fleet-fixture/1",
+  "score_input_trace": {
+    "actual_source": {
+      "attempt_id": "sim-local-a#1",
+      "endpoint_id": "sim-local-a"
+    },
+    "asset": "fixture-token",
+    "checkpoint": {
+      "hash": "0xf3f023eaa6b0f8900d16d24dc07e37b67c271da23a06846913f2cda577e0c65f",
+      "number": 8
+    },
+    "dataset": "token_supply",
+    "finality": "finalized",
+    "routing": {
+      "fallback_used": false,
+      "reason": "primary"
+    },
+    "value": "1005000"
+  },
+  "thresholds": {
+    "error_rate_degraded": 0.2,
+    "error_rate_unhealthy": 0.5,
+    "max_head_lag_blocks": 2,
+    "p95_latency_ms_degraded": 1500,
+    "probe_interval_s": 300,
+    "samples": 20
+  }
+}
