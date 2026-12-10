@@ -20,7 +20,11 @@
 // fail-closed and every other host is answered below.
 import { D1, KV } from "./d1.mjs";
 import { installProviderHarness, FAULT_KINDS } from "./lib/provider-faults.mjs";
-import { runScheduledRescore } from "../worker/handlers/rescore.js";
+import * as rescoreModule from "../worker/handlers/rescore.js";
+const { runScheduledRescore } = rescoreModule;
+// The #143 queue (#330: claimDue/completeItem, attempt tracking, backoff)
+// exports rescoreConfig. Its presence changes which findings still hold.
+const RESCORE_QUEUED = typeof rescoreModule.rescoreConfig === "function";
 import { scanAlertRules } from "../worker/handlers/cron.js";
 import { refreshSanctionsList, _resetSanctionsCache } from "../worker/lib/sanctions.js";
 
@@ -57,7 +61,9 @@ const EXPECTED = {
   "rescore:empty:a": null,
   "rescore:empty:b": null,
   "rescore:empty:e": null,
-  "rescore:empty:c": "#143",
+  // Fixed by the #143 queue (#330): a withheld wallet backs off, so the next
+  // wallet gets the following tick. Expected to fail only without it.
+  "rescore:empty:c": RESCORE_QUEUED ? null : "#143",
 };
 
 function expectedFor(job, kind, a) {
@@ -144,8 +150,10 @@ async function rescoreCase(kind) {
   }
   if (kind === "empty") {
     // Both wallets are verified empty: unscorable, honestly reported.
-    assertCase("rescore", kind, "a", "a verified-empty wallet is reported unscored, not errored",
-      ticks.every((t) => t.r.ok === true && (t.r.skipped || t.r.scored === false)), ticks.map((t) => t.r));
+    // #143: a tick whose only attempt was withheld is not-ok/partial, and it
+    // must say why (withheld:<reason>), never look like a provider error.
+    assertCase("rescore", kind, "a", "a verified-empty wallet is reported unscored with its withheld reason, never as a provider error",
+      ticks.every((t) => t.r.skipped || (t.r.scored === false && (t.r.ok === true || /^withheld:no_onchain_history$/.test(t.r.error || "")))), ticks.map((t) => t.r));
     assertCase("rescore", kind, "b", "no score is persisted for a verified-empty wallet", rows.length === 0, rows);
     assertCase("rescore", kind, "c", "the second wallet gets a tick (an unscorable wallet does not stay stalest)",
       ticks.some((t) => t.r.wallet === W2), ticks.map((t) => t.r.wallet));
