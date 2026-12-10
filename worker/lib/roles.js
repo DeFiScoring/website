@@ -225,3 +225,48 @@ export function changeRole(env, opts) {
   if (!Object.keys(patch).length) throw new RoleError("empty_change");
   return transition(env, opts, "roles.grant", "role.change", patch, patch);
 }
+
+/**
+ * Re-apply recorded revocations after a database restore (S08-25).
+ *
+ * Restoring role_assignments from a backup taken before a revocation brings
+ * the revoked row back as `active`. The audit log is append-only and
+ * hash-chained (#357), so it, not the restored table, is the record of what
+ * was revoked: every `role.revoke` names its assignment, and every
+ * `role.revoke_all` revoked all of a principal's assignments granted before
+ * it. Any such assignment found active is lowered to `revoked` (with the
+ * original revoker and time), the principal's sessions and step-up grants
+ * end, and each lowering is audited as `role.restore_guard` by
+ * `system:restore-guard`. Idempotent: a second run finds nothing to lower.
+ *
+ * Precondition, stated rather than assumed: the audit log itself was not
+ * rolled back with the restore. `verifyAuditChain` on the live log is the
+ * owner's check before running this.
+ */
+export async function reapplyRevocationsAfterRestore(env, { now = Date.now(), request = null } = {}) {
+  const db = env.HEALTH_DB;
+  const actor = { id: "system:restore-guard", role: "system" };
+  const revokes = (await db.prepare(
+    "SELECT action, target_id, actor_id, created_at FROM admin_audit_log WHERE action IN ('role.revoke', 'role.revoke_all') AND outcome = 'succeeded' ORDER BY created_at"
+  ).all()).results || [];
+  const lowered = [];
+  for (const r of revokes) {
+    const rows = r.action === "role.revoke"
+      ? (await db.prepare("SELECT * FROM role_assignments WHERE id = ? AND status = 'active'").bind(r.target_id).all()).results || []
+      : (await db.prepare("SELECT * FROM role_assignments WHERE principal_id = ? AND status = 'active' AND granted_at <= ?").bind(r.target_id, r.created_at).all()).results || [];
+    for (const cur of rows) {
+      const after = { ...snapshot(cur), status: "revoked", revoked_by_audit: r.action, revoked_at: r.created_at };
+      const row = buildAuditRow(env, {
+        actor, action: "role.restore_guard", targetId: cur.id, before: snapshot(cur), after,
+        reason: `restored row was active; ${r.action} at ${r.created_at} by ${r.actor_id} re-applied`, request, now,
+      });
+      await commitAudited(env, row, [
+        db.prepare("UPDATE role_assignments SET status = 'revoked', revoked_by = ?, revoked_at = ? WHERE id = ? AND status = 'active'")
+          .bind(String(r.actor_id), r.created_at, cur.id),
+        ...endPrincipalAccess(db, cur.principal_id),
+      ]);
+      lowered.push({ assignment_id: cur.id, principal_id: cur.principal_id, role_id: cur.role_id, by: r.action });
+    }
+  }
+  return { checked: revokes.length, lowered };
+}

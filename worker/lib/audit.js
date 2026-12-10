@@ -53,6 +53,9 @@ export const ACTIONS = Object.freeze({
   // provider_registry_versions and also audited here once routes exist.
   "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
   "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
+  // A revocation re-applied after a database restore (S08-25): the restored
+  // assignment row was active although the audit log records it revoked.
+  "role.restore_guard": { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "status", "revoked_by_audit", "revoked_at"] },
   "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind"] },
   // Credential references (#210): never a value; fingerprint at most.
   "credential.change": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "kind", "from_state", "to_state", "fingerprint", "env_class", "expires_at", "replaces_ref", "version"] },

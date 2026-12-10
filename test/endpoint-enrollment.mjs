@@ -129,6 +129,15 @@ check("every step has an audit entry with actor, reason, before and after", aud.
 check("transition kinds in order", hist.map((h) => h.kind).join() ===
   "register,start_verification,verification_passed,approve_canary,increase,increase,roll_back,quarantine,start_verification,retire" ||
   hist.map((h) => h.kind).join() === "register,start_verification,verification_passed,approve_canary,increase,increase,roll_back,quarantine,start_verification,retire", hist.map((h) => h.kind));
+// S08-23: a rollback and a quarantine leave distinct visible and audit effects.
+{
+  const byKind = (k) => { const i = hist.findIndex((h) => h.kind === k); return { b: JSON.parse(aud[i].before_json), a: JSON.parse(aud[i].after_json) }; };
+  const rb = byKind("roll_back"), q = byKind("quarantine");
+  check("rollback vs quarantine: the rollback audit row records serving 5000 → 1000 bps (still routable)",
+    rb.a.kind === "roll_back" && rb.b.from_bps === 5000 && rb.a.to_state === "serving" && rb.a.to_bps === 1000, rb);
+  check("rollback vs quarantine: the quarantine audit row records serving → quarantined at 0 bps", q.a.kind === "quarantine" && q.a.to_state === "quarantined" && q.a.to_bps === 0, q);
+  check("rollback vs quarantine: distinct kinds and consecutive versions, never the same audit effect", rb.a.kind !== q.a.kind && q.b.version === rb.a.version && q.a.version === rb.a.version + 1);
+}
 check("approver recorded separately from registrant", hist.find((h) => h.kind === "approve_canary").actor_id === P.user.id && hist[0].actor_id === O.user.id);
 check("canary approval links the shadow report", hist.find((h) => h.kind === "approve_canary").evidence_ref === "shadow:" + rep.id);
 check("verification step links its evidence", /^verification:/.test(hist.find((h) => h.kind === "verification_passed").evidence_ref || ""));

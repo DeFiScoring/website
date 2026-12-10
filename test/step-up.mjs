@@ -225,6 +225,17 @@ check("challenge valid 1 ms before expiry", g.grantId === ch.challengeId && g.ex
 const at = (now) => checkStepUp(env, { principal: ownerUser, action: "roles.grant", resource: { principal_id: "u9" }, payload: grantPayload("analyst"), grantId: g.grantId, now });
 check("grant fresh 1 ms before its window ends", (await at(g.expiresAt - 1)).ok === true);
 check("grant expired exactly at its window end", (await at(g.expiresAt)).body.reason === "grant_expired");
+// S08-24: an expired grant cannot authorize a different proposed change
+// either, and a change it does not cover is refused even while it is fresh.
+{
+  const other = (now, payload, resource = { principal_id: "u9" }) => checkStepUp(env, { principal: ownerUser, action: "roles.grant", resource, payload, grantId: g.grantId, now });
+  const late = await other(g.expiresAt + 1, grantPayload("auditor"));
+  check("expired grant + different payload → refused", late.ok !== true && ["grant_expired", "grant_payload_mismatch"].includes(late.body.reason), late.body);
+  const lateTarget = await other(g.expiresAt + 1, grantPayload("analyst"), { principal_id: "u10" });
+  check("expired grant + different target → refused", lateTarget.ok !== true && ["grant_expired", "grant_payload_mismatch"].includes(lateTarget.body.reason), lateTarget.body);
+  const fresh = await other(g.expiresAt - 1, grantPayload("auditor"));
+  check("fresh grant + different payload → grant_payload_mismatch (freshness never widens scope)", fresh.ok !== true && fresh.body.reason === "grant_payload_mismatch", fresh.body);
+}
 
 // Concurrent consumption: two requests both pass the explanatory check; the
 // trigger lets exactly one batch commit.
