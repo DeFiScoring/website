@@ -9,6 +9,11 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { hashKey, readBearerKey, generateKey } from "../worker/lib/api-keys.js";
+// Offline answers for the /api/wallet-score scan (#199): imported before the
+// worker so every upstream read is a fixture and the suite runs under the
+// enforcing net guard.
+import { calls as upstreamCalls } from "./lib/wallet-score-upstream.mjs";
+import { blocked as netBlocked } from "./lib/net-guard.mjs";
 import worker from "../worker/index.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -149,8 +154,8 @@ function makeCall(env, jar) {
   // Public access must still work with no key at all — that is the promise on
   // the pricing page, and a regression here breaks every anonymous caller.
   const publicCall = await callA("GET", "/api/wallet-score?wallet=" + WALLET);
-  check("the endpoint stays public when no key is presented",
-    publicCall.status !== 401 && publicCall.status !== 402, publicCall.status);
+  check("the endpoint stays public when no key is presented (200 on the offline fixture)",
+    publicCall.status === 200, publicCall.status);
 
   const usedBefore = await env.HEALTH_DB.prepare(
     "SELECT used FROM tier_quotas WHERE user_id = ? AND quota_key = 'bulk_api.requests.day'"
@@ -158,7 +163,7 @@ function makeCall(env, jar) {
   check("an anonymous call spends nobody's quota", !usedBefore, usedBefore);
 
   const keyed = await callA("GET", "/api/wallet-score?wallet=" + WALLET, null, withKey(RAW));
-  check("a valid key is accepted", keyed.status !== 401 && keyed.status !== 429, keyed.status);
+  check("a valid key is accepted (200 on the offline fixture)", keyed.status === 200, keyed.status);
   const usedAfter = await env.HEALTH_DB.prepare(
     "SELECT used FROM tier_quotas WHERE user_id = ? AND quota_key = 'bulk_api.requests.day'"
   ).bind(userA).first();
@@ -212,7 +217,7 @@ function makeCall(env, jar) {
   check("one account cannot revoke another's key",
     crossRevoke.status === 404, crossRevoke.json);
   const bStillWorks = await callB("GET", "/api/wallet-score?wallet=" + WALLET, null, withKey(bKey.json.api_key));
-  check("...and the victim's key still works", bStillWorks.status !== 401, bStillWorks.status);
+  check("...and the victim's key still works (200 on the offline fixture)", bStillWorks.status === 200, bStillWorks.status);
 
   const bUsed = await env.HEALTH_DB.prepare(
     "SELECT used FROM tier_quotas WHERE user_id = ? AND quota_key = 'bulk_api.requests.day'"
@@ -224,6 +229,12 @@ function makeCall(env, jar) {
   const overflow = await callB("POST", "/api/keys", { name: "one-too-many" });
   check("an account cannot mint unbounded keys",
     overflow.status === 409 && overflow.json.error === "too_many_keys", overflow.json);
+
+  // Offline mode (#199): every upstream read came from the fixture, and the
+  // net guard refused nothing, so no result depended on a live service.
+  check("every /api/wallet-score upstream read was answered by the offline fixture",
+    upstreamCalls.total > 0 && upstreamCalls.etherscan.eth_call > 0, upstreamCalls);
+  check("no outbound connection was attempted (net guard refused none)", netBlocked.length === 0, netBlocked.slice(0, 5));
 
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
