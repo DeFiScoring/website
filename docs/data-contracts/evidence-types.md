@@ -63,6 +63,7 @@ Every `fetch()` call site in `worker/`, as `file#function`. The test fails when 
 | `worker/lib/nft.js#reservoirNftCollections` | marketplace | `listed_ask` | **mixed:** ownership counts ride in a marketplace row |
 | `worker/lib/nft.js#tierFetch` | chain_index | `nft_ownership` |  |
 | `worker/lib/fx.js#getUsdFxRate` | market_feed | `fx_rate` |  |
+| `worker/lib/ingest-adapters.js#fetchObservations` | market_feed | `spot_price` |  |
 | `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
