@@ -42,6 +42,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["rwa-report-snapshot", "RWA export: one typed snapshot, no scraping, no invented holdings; HTML/JSON/CSV/PDF parity"],
   ["rwa-asset-score", "no issuer is assumed and no RWA score is published without dated evidence per factor (#121)"],
+  ["rwa-dossier-modules", "the six RWA research modules show nothing without a dated research record; no default issuer or generic profile (#128)"],
   ["protocol-score-status", "data-status vocabulary; protocol score abstains on missing inputs, never caches unreadable upstream"],
 ];
 
