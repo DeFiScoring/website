@@ -13,7 +13,7 @@ import {
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
 import { FACTOR_GROUPS, COMMON_KEY_OF, evaluateProtocolToken, toDecideInput, unsetThresholds } from "../worker/lib/class-protocol-token.js";
-import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, REQUIRED } from "./fixtures/class-protocol-token/dossiers.mjs";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, REQUIRED, daysFrom } from "./fixtures/class-protocol-token/dossiers.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -145,6 +145,21 @@ check("source hierarchy covers all five factor groups", FACTOR_GROUPS.every((k) 
   check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 check("card claims no probability, price view or safety", !/probability of (loss|exploit) is|price target|\bis safe\b/i.test(CARD));
+
+// ── S05-048: an unlabelled incident is not a confirmed loss ────────────────
+{
+  const inc = (items) => evaluateProtocolToken(healthy("inc", { incidents: { source: "synthetic_review", reviewed_as_of: daysFrom(-10), items } }), FIXTURE_PARAMS, { as_of: AS_OF });
+  const confirmed = inc([{ date: daysFrom(-30), remediated: false, confirmed: true, source: "synthetic_report" }]);
+  const unlabelled = inc([{ date: daysFrom(-30), remediated: false, source: "synthetic_forum_post" }]);
+  const f = (e) => e.factors.exploit_history;
+  check("incident: an unlabelled report is published as unconfirmed, not as a confirmed incident",
+    f(unlabelled).unconfirmed_incidents === 1 && f(unlabelled).confirmed_incidents === 0 && unlabelled.notes.includes("incident_unconfirmed"), f(unlabelled));
+  check("incident: an unconfirmed report lowers confidence; a confirmed one does not",
+    unlabelled.confidence_level !== "High confidence" && !confirmed.notes.includes("incident_unconfirmed"), [unlabelled.confidence_level, confirmed.confidence_level]);
+  check("incident: severity stays conservative for an unconfirmed report (never more favourable than confirmed)",
+    unlabelled.dimensions.find((d) => d.key === "exploit_history").severity >= confirmed.dimensions.find((d) => d.key === "exploit_history").severity);
+  check("incident: no loss amount is published from incident items", !JSON.stringify([confirmed, unlabelled]).includes("loss_usd"));
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
