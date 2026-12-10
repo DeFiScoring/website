@@ -11,7 +11,7 @@ Status: **beta; handler module only.**
 | Handler | `worker/handlers/v1/assets.js` |
 | Envelope | `worker/lib/read-envelope.js`, shared with #166 |
 | Schema | `docs/data-contracts/schemas/read-api-v1.schema.json`, a subset of JSON Schema 2020-12: `type`, `required`, `properties`, `additionalProperties`, `enum`, `items`, `pattern`, `$ref` |
-| Tests | `test/read-api-v1.mjs`, on synthetic registry fixtures |
+| Tests | `test/read-api-v1.mjs`, on synthetic registry fixtures. Run it with `node test/read-api-v1.mjs`; session 03 applies its `test/run.mjs` line (#200). |
 | Source of truth | D1 registry tables (#150), inclusion decisions (#153) |
 
 ## Envelope
