@@ -178,3 +178,22 @@
 .defi-access p { margin: 4px 0; }
 .defi-access__rely { color: var(--ds-text-dim, #8b8b99); font-size: 12px; }
 .defi-access[data-access-reason="billing_unavailable"], .defi-access[data-access-reason="unknown"] { border-left-color: var(--ds-text-dim, #8b8b99); }
+
+/* Watch disclosure and asset watchlists (#226). */
+.defi-watch { display: inline-block; margin: 4px 6px 0 0; font-size: 12px; }
+.defi-watch > summary { cursor: pointer; display: inline-block; padding: 2px 8px; border: 1px solid var(--ds-border, #2a2a3a); border-radius: 4px; min-height: 24px; line-height: 20px; }
+.defi-watch[open] > summary { border-color: var(--ds-cyan, #00f5ff); }
+.defi-watch__body { margin-top: 6px; padding: 8px; border: 1px solid var(--ds-border, #2a2a3a); max-width: 280px; background: var(--ds-bg, #0d0d14); }
+.defi-watch__body fieldset { border: 0; margin: 0; padding: 0; }
+.defi-watch__body label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.aw-list { margin: 24px 0; }
+.aw-list__tools { margin: 4px 0 10px; }
+.aw-menu > summary { cursor: pointer; font-size: 12px; min-height: 24px; }
+.aw-menu__body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; }
+.aw-create { margin: 20px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.aw-create input, .aw-menu__body input { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border, #2a2a3a); min-width: 0; max-width: 100%; }
+.aw-err { color: var(--ds-red, #ff6b6b); }
+.aw-table [data-since] { display: block; }
+@media (max-width: 640px) {
+  .aw-table tr > [data-label="Asset"] { display: block; width: auto; }
+}

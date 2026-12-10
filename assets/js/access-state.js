@@ -19,11 +19,13 @@
 (function (root) {
   "use strict";
   var REASONS = ["sign_in_required", "tier_required", "quota_exhausted", "rate_limited", "subscription_lapsed", "billing_unavailable"];
-  var ALIAS = { upgrade_required: "tier_required" };
+  // Legacy and per-feature error words that mean one of the typed reasons:
+  // requireTier()'s upgrade_required; #226 limit_reached; #227 alert_limit_reached.
+  var ALIAS = { upgrade_required: "tier_required", limit_reached: "quota_exhausted", alert_limit_reached: "quota_exhausted" };
   var TIER = { free: "Free", pro: "Pro", plus: "Plus", enterprise: "Enterprise" };
   var KEY = {
     "watchlist.size": "assets on watchlists", "alerts.rules": "alert rules", "simulator.runs.day": "stress-lab runs a day",
-    "bulk_api.requests.day": "API requests a day", "history.days": "days of history", "portfolio.imports": "portfolio imports", "saved_views.count": "saved views",
+    "bulk_api.requests.day": "API requests a day", "asset_watchlist.size": "assets on asset watchlists", "history.days": "days of history", "portfolio.imports": "portfolio imports", "saved_views.count": "saved views",
   };
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }

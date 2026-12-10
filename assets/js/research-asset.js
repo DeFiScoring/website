@@ -102,7 +102,8 @@
       item("Circulating cap (USD)", snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
         : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : ""));
     }
-    return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>";
+    var tomb = a.lifecycle && a.lifecycle.status === "tombstoned";
+    return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>" + (tomb ? "" : (window.DefiWatch ? window.DefiWatch.html({ asset_id: a.asset_id, name: a.name }) : ""));
   }
 
   // The one way a rating is cited (#220): subject, value or reason, band,
@@ -378,6 +379,7 @@
     }
   });
   if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
+  if (window.DefiWatch) window.DefiWatch.wire(view);
   window.addEventListener("popstate", load);
   load();
 })();

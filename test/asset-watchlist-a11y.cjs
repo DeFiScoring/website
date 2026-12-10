@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+// Asset watchlists (#226) in a real Chromium at 1280px, 390px and 200% zoom,
+// against a stubbed /api/v1/watchlists/assets that keeps state in memory
+// (synthetic user, test/fixtures/asset-watchlists/build.cjs). Every state in
+// the issue: signed-out, unavailable, loading→loaded, no lists, empty list,
+// item withheld / unranked / stale / coverage lost / tombstoned, quota
+// reached, create / rename / delete / remove, save failed with retry, legacy
+// browser list and import preview (nothing imported before confirming), and
+// the Watch disclosure on the asset page, index and compare.
+//
+// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
+// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/asset-watchlist-a11y.cjs
+"use strict";
+
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+const { build } = require("./fixtures/asset-watchlists/build.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const F = build(path.join(H.SITE, "assets/fixtures/research"));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const VIEWPORTS = [
+  { name: "1280px", width: 1280, height: 900 },
+  { name: "390px", width: 390, height: 844 },
+  { name: "200% zoom", width: 640, height: 450 },
+];
+
+// A stateful stub of the #226 contract. fail: { "DELETE": 500 } makes the
+// next request with that method fail once.
+function stub(initial, opts) {
+  opts = opts || {};
+  const st = { data: initial == null ? null : clone(initial), calls: [], fail: Object.assign({}, opts.fail) };
+  st.api = async (u, route) => {
+    const req = route.request(), method = req.method();
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    st.calls.push({ method, path: u.pathname, body });
+    const json = (status, b) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+    if (!u.pathname.startsWith("/api/v1/watchlists/assets")) return json(404, { error: "stubbed" });
+    if (opts.status) return json(opts.status, opts.body || { error: "sign_in_required", sign_in_url: "/account/" });
+    if (st.fail[method]) { const s = st.fail[method]; delete st.fail[method]; return json(s, { error: "server_error" }); }
+    const rest = u.pathname.slice("/api/v1/watchlists/assets".length).split("/").filter(Boolean).map(decodeURIComponent);
+    const d = st.data;
+    if (method === "GET" && !rest.length) return json(200, d);
+    if (method === "POST" && !rest.length) { d.lists.push({ list_id: "awl_new_" + d.lists.length, name: body.name, created_at: "2026-12-10T00:00:00Z", items: [] }); return json(201, {}); }
+    if (rest[0] === "import") {
+      if (body.dry_run) return json(200, F.importPreview);
+      const l = d.lists.find((x) => x.list_id === body.list_id);
+      const it = clone(F.full.lists[0].items[0]); it.note = null; l.items.push(it); d.quota.used++;
+      return json(200, Object.assign({}, F.importPreview, { dry_run: false }));
+    }
+    const list = d.lists.find((x) => x.list_id === rest[0]);
+    if (!list) return json(404, { error: "not_found" });
+    if (rest.length === 1 && method === "PATCH") { list.name = body.name; return json(200, {}); }
+    if (rest.length === 1 && method === "DELETE") { d.lists = d.lists.filter((x) => x !== list); return json(204, {}); }
+    if (rest[1] === "items") {
+      const id = rest[2];
+      if (method === "DELETE") { list.items = list.items.filter((x) => x.asset_id !== id); d.quota.used--; return json(204, {}); }
+      if (method === "PUT") {
+        if (list.items.some((x) => x.asset_id === id)) return json(409, { error: "duplicate" });
+        if (d.quota.used >= d.quota.limit) return json(402, { error: "limit_reached", quota_key: d.quota.key, used: d.quota.used, limit: d.quota.limit });
+        list.items.push({ asset_id: id, name: id, symbol: "", rating: null, rank_status: "unranked", lifecycle: { status: "active" } }); d.quota.used++; return json(200, {});
+      }
+    }
+    return json(400, { error: "bad_request" });
+  };
+  return st;
+}
+
+const settled = (page, id) => page.waitForFunction((b) => {
+  const el = document.getElementById(b);
+  return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
+}, id, { timeout: 10000 });
+const live = (page, v) => page.evaluate((x) => (document.querySelector("#" + x + " [data-defi-live]") || {}).textContent || "", v);
+const writes = (st) => st.calls.filter((c) => c.method !== "GET");
+
+async function open(browser, base, vp, url, st, legacy) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st ? st.api : undefined });
+  if (legacy) await ctx.addInitScript((l) => localStorage.setItem(l.key, JSON.stringify(l.items)), F.legacyLocal);
+  await page.goto(base + url);
+  await settled(page, url.startsWith("/research/watchlists") ? "aw-body" : url.startsWith("/research/asset") ? "ra-body" : url.startsWith("/research/compare") ? "rc-body" : "rs-results");
+  return { ctx, page, errors };
+}
+
+async function pageStates(browser, base, vp) {
+  // Signed-out: explains, sign-in link, nothing created, legacy list untouched.
+  let st = stub(null, { status: 401 });
+  let { ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true);
+  ok(`${vp.name} signed-out: sign-in refusal with link, public index offered`, (await page.getAttribute('#aw-body [data-access-reason="sign_in_required"] a', "href")) === "/account/" &&
+    !!(await page.$('#aw-body a[href="/research/"]')));
+  ok(`${vp.name} signed-out: legacy banner says to sign in to import; browser list unchanged; no write`, /Sign in to import/.test(await page.$eval('[data-banner="legacy"]', (b) => b.innerText)) &&
+    (await page.evaluate((k) => localStorage.getItem(k), F.legacyLocal.key)) === JSON.stringify(F.legacyLocal.items) && !writes(st).length);
+  ok(`${vp.name} signed-out: announced`, /Sign in/.test(await live(page, "asset-watchlists")));
+  await ctx.close();
+
+  // Unavailable (endpoint absent): no local fallback.
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", null));
+  ok(`${vp.name} unavailable: says so, nothing stored in the browser`, !!(await page.$('#aw-body [data-state="unavailable"]')) && /Nothing is stored in this browser/.test(await page.$eval("#aw-body", (b) => b.innerText)) &&
+    (await page.evaluate(() => localStorage.length)) === 0);
+  await ctx.close();
+
+  // Loaded: two lists, every state of item.
+  st = stub(F.full);
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st));
+  const lists = await page.$$eval(".aw-list h2", (h) => h.map((x) => x.textContent));
+  ok(`${vp.name} loaded: two lists with counts and the quota line`, lists.length === 2 && /Core holdings\s*4 assets/.test(lists[0]) && /7 of 50 assets watched/.test(await page.textContent("[data-quota]")), lists);
+  const rows = await page.$$eval(".aw-table tbody tr", (trs) => trs.map((tr) => ({ id: tr.dataset.item, text: tr.innerText,
+    cite: !!tr.querySelector("[data-citation] a.defi-cite__link"), succ: tr.querySelector("[data-successor] a")?.getAttribute("href") || null, rule: !!tr.querySelector("[data-rule]") })));
+  const row = (id) => rows.find((r) => r.id === id) || {};
+  ok(`${vp.name} loaded: 7 rows; every rated or unscored item carries the rating citation`, rows.length === 7 && rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.cite), rows.map((r) => [r.id.slice(0, 8), r.cite]));
+  ok(`${vp.name} item rated: change since added and since last visit, dated`, /since added 2026-11-24/.test(row(F.ids.AUR).text) && /since last visit 2026-11-24/.test(row(F.ids.AUR).text) && /Note: Reference asset/.test(row(F.ids.AUR).text));
+  ok(`${vp.name} item withheld: Not scored, no number`, /Not scored/.test(row(F.ids.FLX).text) && !/\d+\s*\/100/.test(row(F.ids.FLX).text), row(F.ids.FLX).text);
+  ok(`${vp.name} item stale: Cap stale`, /Cap stale/.test(row(F.ids.TWC).text));
+  ok(`${vp.name} item unranked: says why`, /Unranked/.test(row(F.ids.MIN).text));
+  ok(`${vp.name} item coverage lost: dated`, /Coverage lost since 2026-12-02/.test(row(F.ids.CVO).text));
+  ok(`${vp.name} item tombstoned: kept, successor linked, no alert-rule entry`, row(F.ids.KELOLD).succ === "/research/asset/?id=" + F.full.lists[0].items[3].lifecycle.successor_id && !row(F.ids.KELOLD).rule);
+  ok(`${vp.name} loaded: threshold-rule entry point on live items (#227)`, rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.rule));
+  ok(`${vp.name} loaded: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+
+  // Create a list with the keyboard.
+  await page.focus("#aw-new");
+  await page.keyboard.type("Stablecoins");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll(".aw-list").length === 3);
+  ok(`${vp.name} create: POST with the name, list shown, focus back on the name field, announced`, writes(st).some((c) => c.method === "POST" && c.body.name === "Stablecoins") &&
+    (await page.evaluate(() => document.activeElement.id)) === "aw-new" && /done/.test(await live(page, "asset-watchlists")));
+  ok(`${vp.name} empty list: says so and links to the index`, !!(await page.$('[data-list-id="awl_new_2"] [data-state="empty"] a[href="/research/"]')));
+
+  // Rename.
+  await page.click('[data-list-id="awl_demo_watch"] .aw-list__tools summary');
+  await page.fill("#rn-awl_demo_watch", "Watching closely");
+  await page.press("#rn-awl_demo_watch", "Enter");
+  await page.waitForFunction(() => /Watching closely/.test((document.querySelector('[data-list-id="awl_demo_watch"] h2') || {}).textContent));
+  ok(`${vp.name} rename: PATCH and the heading updates`, writes(st).some((c) => c.method === "PATCH" && c.body.name === "Watching closely"));
+
+  // Remove with a failure first: inline error, Retry repeats the request.
+  st.fail.DELETE = 500;
+  await page.click(`tr[data-item="${F.ids.TWC}"] .aw-menu summary`);
+  await page.click(`tr[data-item="${F.ids.TWC}"] [data-remove]`);
+  await page.waitForSelector(`tr[data-item="${F.ids.TWC}"] [data-retry]`);
+  ok(`${vp.name} save failed: inline alert, nothing changed, Retry focused`, /Nothing was changed/.test(await page.textContent(`tr[data-item="${F.ids.TWC}"] [data-row-msg]`)) &&
+    (await page.evaluate(() => document.activeElement.hasAttribute("data-retry"))));
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((id) => !document.querySelector('tr[data-item="' + id + '"]'), F.ids.TWC);
+  ok(`${vp.name} retry: the same DELETE succeeds and the row is gone`, writes(st).filter((c) => c.method === "DELETE" && c.path.endsWith("/items/" + F.ids.TWC)).length === 2);
+
+  // Delete a list: two presses, no dialog.
+  await page.click('[data-list-id="awl_new_2"] .aw-list__tools summary');
+  await page.click('[data-delete-list="awl_new_2"]');
+  ok(`${vp.name} delete list: first press asks, nothing deleted`, /Press again/.test(await page.textContent('[data-delete-list="awl_new_2"]')) && !writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("awl_new_2")));
+  await page.click('[data-delete-list="awl_new_2"]');
+  await page.waitForFunction(() => !document.querySelector('[data-list-id="awl_new_2"]'));
+  ok(`${vp.name} delete list: second press deletes`, writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("/awl_new_2")));
+  await ctx.close();
+
+  // No lists at all.
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", stub(F.noLists)));
+  ok(`${vp.name} no lists: empty state and the create form`, !!(await page.$('#aw-body [data-state="empty"]')) && !!(await page.$("#aw-new")));
+  await ctx.close();
+
+  // Quota reached.
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", stub(F.atLimit)));
+  ok(`${vp.name} quota reached: limit refusal with used/limit`, /7 of 7 assets on asset watchlists/.test(await page.textContent('#aw-body [data-access-reason="quota_exhausted"]')));
+  await ctx.close();
+
+  // Legacy list + import preview; nothing imported until confirmed.
+  st = stub(F.full);
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true));
+  await page.click("[data-import-preview]");
+  await page.waitForSelector("[data-import]");
+  const imp = await page.$$eval("[data-import] li", (l) => l.map((x) => x.dataset.importable !== undefined ? "ok" : "unmatched"));
+  ok(`${vp.name} import preview: 1 importable, 2 unmatched with reasons, heading focused`, imp.filter((x) => x === "ok").length === 1 && imp.filter((x) => x === "unmatched").length === 2 &&
+    /More than one asset matches/.test(await page.textContent("[data-import]")) && (await page.evaluate(() => document.activeElement.id)) === "aw-imp-h");
+  ok(`${vp.name} import preview: only a dry run was sent`, writes(st).length === 1 && writes(st)[0].body.dry_run === true && writes(st)[0].body.items.length === 3, writes(st));
+  await page.selectOption("#aw-imp-list", "awl_demo_watch");
+  await page.click("[data-import-confirm]");
+  await page.waitForFunction(() => /4 assets/.test((document.querySelector('[data-list-id="awl_demo_watch"] h2') || {}).textContent));
+  ok(`${vp.name} import confirmed: one real import into the chosen list; browser list left as it was`, writes(st).filter((c) => c.body && c.body.dry_run === false && c.body.list_id === "awl_demo_watch").length === 1 &&
+    (await page.evaluate((k) => localStorage.getItem(k), F.legacyLocal.key)) !== null);
+  await ctx.close();
+}
+
+async function watchAction(browser, base, vp) {
+  // Asset page: open Watch, see both lists, tick one, untick, and a failed write.
+  const st = stub(F.full);
+  let { ctx, page, errors } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, st);
+  const sum = `.defi-watch[data-watch="${F.ids.AUR}"] > summary`;
+  ok(`${vp.name} Watch: closed by default and nothing fetched`, !(await page.$eval(`.defi-watch[data-watch="${F.ids.AUR}"]`, (d) => d.open)) && !st.calls.length);
+  await page.focus(sum);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(`.defi-watch[data-watch="${F.ids.AUR}"] input[data-watch-list]`);
+  const boxes = await page.$$eval(`.defi-watch[data-watch="${F.ids.AUR}"] input[data-watch-list]`, (l) => l.map((i) => [i.dataset.watchList, i.checked]));
+  ok(`${vp.name} Watch: one checkbox per list, checked where the asset already is`, JSON.stringify(boxes) === JSON.stringify([["awl_demo_core", true], ["awl_demo_watch", false]]), boxes);
+  await page.focus('input[data-watch-list="awl_demo_watch"]');
+  await page.keyboard.press("Space");
+  await page.waitForSelector("[data-watch-msg] [role=status]");
+  ok(`${vp.name} Watch: Space adds with PUT, confirmed in words`, writes(st).some((c) => c.method === "PUT" && c.path.endsWith("/awl_demo_watch/items/" + F.ids.AUR)) &&
+    /added to Under review/.test(await page.textContent("[data-watch-msg]")));
+  st.fail.DELETE = 500;
+  await page.keyboard.press("Space");
+  await page.waitForSelector("[data-watch-msg] [role=alert]");
+  ok(`${vp.name} Watch: failed removal puts the tick back, says so, keeps focus`, (await page.$eval('input[data-watch-list="awl_demo_watch"]', (i) => i.checked)) &&
+    /was not removed/.test(await page.textContent("[data-watch-msg]")) && (await page.evaluate(() => document.activeElement.dataset.watchList)) === "awl_demo_watch");
+  ok(`${vp.name} Watch: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  await ctx.close();
+
+  // Signed-out: sign-in message, no write.
+  const so = stub(null, { status: 401 });
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, so));
+  await page.click(sum);
+  await page.waitForSelector(`.defi-watch [data-access-reason="sign_in_required"]`);
+  ok(`${vp.name} Watch signed-out: explains and links to sign-in, nothing written`, !writes(so).length && (await page.getAttribute('.defi-watch [data-access-reason] a', "href")) === "/account/");
+  await ctx.close();
+
+  // Index rows and compare columns carry Watch.
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/", stub(F.full)));
+  ok(`${vp.name} index: every row has a Watch control`, await page.$$eval("#rs-table tbody tr", (trs) => trs.length > 0 && trs.every((tr) => !!tr.querySelector(".defi-watch summary"))));
+  await ctx.close();
+  ({ ctx, page, errors } = await open(browser, base, vp, `/research/compare/?ids=${F.ids.AUR},${F.ids.CVO}`, stub(F.full)));
+  ok(`${vp.name} compare: every column has a Watch control`, (await page.$$('th[data-subject] .defi-watch')).length === 2);
+  await ctx.close();
+}
+
+(async () => {
+  for (const f of ["research/watchlists/index.html", "assets/js/asset-watchlist.js", "assets/js/watch-action.js"]) H.requireBuilt(f);
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    for (const vp of VIEWPORTS) {
+      console.log(`\n${vp.name}`);
+      await pageStates(browser, base, vp);
+      await watchAction(browser, base, vp);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

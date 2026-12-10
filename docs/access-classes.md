@@ -35,6 +35,7 @@ Rules:
 | `page.research-compare` | /research/compare/ | #219 | public | — | `rate_limited` |
 | `page.research-rating` | /research/rating/ | #220 | public | — | `rate_limited` |
 | `page.research-changelog` | /research/changelog/ | #220 | public | — | `rate_limited` |
+| `page.asset-watchlists` | /research/watchlists/ | #226 | signed_in | `asset_watchlist.size` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `page.methodology` | /methodology/ | #220 | public | — | — |
 | `feature.evidence-export` | /research/asset/#export | #222 | public | — | `rate_limited` |
 | `api.assets` | GET /api/v1/assets | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
@@ -51,7 +52,7 @@ Rules:
 | `api.methodology-changes` | GET /api/v1/methodology/changes | #220 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.asset-evidence` | GET /api/v1/assets/{id}/evidence | #222 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.licences` | GET /api/v1/licences | #222 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
-| `feature.asset-watchlist` | /watchlist/ (route per #216) | #226 | signed_in | `watchlist.size` | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `feature.asset-watchlist` | /research/watchlists/ (route per #216) | #226 | signed_in | `asset_watchlist.size` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `feature.threshold-alerts` | alert rules on assets, watchlists, portfolios | #227 | paid (from pro) | `alerts.rules` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
 | `feature.portfolio-import` | read-only portfolio import | #229 | signed_in | `portfolio.imports` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
 | `feature.stress-lab` | stress lab scenarios | #231 | paid (from pro) | `simulator.runs.day` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
@@ -77,7 +78,8 @@ The existing `worker/lib/tiers.js` `requireTier()` returns 402
 owner renames it.
 
 ## For the worker/API owner (not changed here)
-- Proposed new quota keys, with no values: `portfolio.imports` (#229),
+- Proposed new quota keys, with no values: `asset_watchlist.size` (#226, separate from the wallet
+  `watchlist.size`), `portfolio.imports` (#229),
   `saved_views.count` (#233), `reports.stored` (#234). Values follow baseline
   measurement and licence review.
 - `getSubscription()` returns `free/active` when `HEALTH_DB` is missing. That

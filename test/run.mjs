@@ -66,6 +66,7 @@ const SUITES = [
   ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
   ["research-compare", "peer comparison: comparability checks per fixture case, order kept, trimming, no winner language"],
   ["research-export", "evidence export: JSON/CSV parity, units on every value, recompute, licence markers, formula-safe CSV, as-of"],
+  ["asset-watchlist", "asset watchlists (#226): item states, change since added without invented values, legacy list read-only, no browser storage, contract routes only"],
   ["access-classes", "access map (#223): one class per page and /api/v1 route, published data public, tiers and pricing agree, typed refusals"],
   ["rating-citation", "rating citation (#220): component, citable fixtures, model versions in the changelog, JSON feed, permalink states, no accuracy claims"],
 ];
