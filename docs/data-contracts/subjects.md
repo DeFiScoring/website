@@ -57,7 +57,7 @@ A portfolio is a **derived** subject: a set of holdings looked through to assets
 
 | Producer | Today | Subject type |
 |---|---|---|
-| `health_scores` in `migrations/0001_init.sql` (300–850, keyed by `wallet`) | stored, wallet only | `wallet`. This legacy table is grandfathered; new score tables must have `subject_type` and `subject_id` columns, and the test enforces it. |
+| `health_scores` in `migrations/0001_init.sql` (300–850, keyed by `wallet`) | stored, wallet only | `wallet`. This legacy table is grandfathered; new score tables must have `subject_type` and `subject_id` columns, and the test enforces it. A header table that holds one row per batch is exempt only when its named per-subject child table carries both columns: `rank_snapshots` → `rank_snapshot_rows` (#165). |
 | `/api/wallet-score` | multi-chain wallet score | `wallet`. A `subject` field is **added** by this change; no existing field changed. |
 | `/api/score/{slug}` (0–100 protocol composite, not stored) | keyed by a third-party slug | `protocol`. The additive `subject` field waits for the slug→`prt_` mapping (#159), and for #265, which is rewriting the same handler block. |
 | `assets/js/rwa-asset-score.js` | browser; reuses 300–850 for an asset; its subject switches between "user's largest RWA" and "market leader"; protocol rows are scored with the protocol's name passed as the issuer | two subjects: the user's held view (`wallet`) and the market row (`asset`). The protocol rows are `protocol`. The UI change is #108. |

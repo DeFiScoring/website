@@ -87,8 +87,18 @@ const WALLET = "0x00000000000000000000000000000000000001A6";
   // health_scores table is grandfathered and listed in the contract inventory.
   const db = new D1("./migrations").db;
   const GRANDFATHERED = new Set(["health_scores"]);
+  // Header tables hold one row per batch (e.g. a snapshot per cohort); their
+  // per-subject values live in the named child table, which must carry the
+  // subject columns itself.
+  const HEADERS = { rank_snapshots: "rank_snapshot_rows" };
   const scoreTables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name)
     .filter((n) => /(score|rank|cap_obs|rating)/.test(n) && !GRANDFATHERED.has(n));
+  for (const [header, child] of Object.entries(HEADERS)) {
+    if (!scoreTables.includes(header)) continue;
+    const cols = db.prepare(`PRAGMA table_info(${child})`).all().map((c) => c.name);
+    check(`header ${header}: its per-subject table ${child} carries subject_type and subject_id`, cols.includes("subject_type") && cols.includes("subject_id"), cols);
+    scoreTables.splice(scoreTables.indexOf(header), 1);
+  }
   const lacking = scoreTables.filter((n) => {
     const cols = db.prepare(`PRAGMA table_info(${n})`).all().map((c) => c.name);
     return !(cols.includes("subject_type") && cols.includes("subject_id"));
