@@ -83,9 +83,8 @@
       return;
     }
     state = r.body;
-    var q = state.quota || {};
-    var h = q.limit != null ? '<p class="rs-sub" data-quota>' + esc(q.used) + " of " + esc(q.limit) + " saved views</p>" : "";
-    if (q.limit != null && q.used >= q.limit) h += A.html({ body: { error: "limit_reached", quota_key: "saved_views.count", used: q.used, limit: q.limit } }, { feature: "Saved views" });
+    var q = state.quota;
+    var h = A.quotaLine(q, "saved views") + A.quotaRefusal(q, "saved_views.count", "Saved views");
     if (!state.views.length) {
       body.innerHTML = h + S.block("empty", { title: "Saved views", detail: "No saved views yet. Use the Views menu on the asset index or a comparison to save one.", action: { label: "Open the asset index", href: "/research/" } });
       say("No saved views.");

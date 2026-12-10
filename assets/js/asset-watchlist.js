@@ -164,10 +164,9 @@
   }
 
   function render() {
-    var q = state.quota || {}, atLimit = q.limit != null && q.used >= q.limit;
+    var q = state.quota;
     banners.innerHTML = legacyBanner();
-    var h = '<p class="rs-sub" data-quota>' + esc(q.used) + " of " + esc(q.limit) + " assets watched across your lists</p>";
-    if (atLimit) h += A.html({ body: { error: "limit_reached", quota_key: q.key, used: q.used, limit: q.limit, reset_at: null } }, { feature: "Asset watchlists" });
+    var h = A.quotaLine(q, "assets watched across your lists") + A.quotaRefusal(q, (q && q.key) || "asset_watchlist.size", "Asset watchlists");
     if (!state.lists.length) {
       h += S.block("empty", { title: "Asset watchlists", detail: "You have no asset watchlists yet. Create one, then use Watch on any asset." });
     } else {
