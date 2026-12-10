@@ -107,6 +107,11 @@ async function run(browser, base, vp) {
   ok(`${vp.name} not found: says not in the public registry`, (await page.getAttribute("#rg-body [data-registry]", "data-registry")) === "not-found");
   await ctx.close();
 
+  // A 404 without the v1 not_found envelope (no dispatcher, Pages HTML 404) is the service not answering.
+  ({ ctx, page } = await open(browser, base, vp, stub({ status: 404, body: { error: "stubbed" } }, R.cap_unavailable)));
+  ok(`${vp.name} plain 404: unavailable, never "not in the public registry"`, (await page.getAttribute("#rg-body [data-registry]", "data-registry")) === "unavailable" && !/not in the public registry/.test(await txt(page)));
+  await ctx.close();
+
   ({ ctx, page } = await open(browser, base, vp, stub(R.cap_unavailable, R.cap_unavailable)));
   ok(`${vp.name} registry 503: unavailable, not an empty record; rating unaffected`, /This is not an empty record/.test(await txt(page)) && !!(await page.$("#ra-body .ra-cite")));
   await ctx.close();

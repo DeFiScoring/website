@@ -145,7 +145,12 @@
     return c.wording || (c.catalogued != null ? c.catalogued + " catalogued subjects; " + c.included + " included, " + c.unranked + " unranked, " + c.excluded + " excluded, " + c.pending + " pending." : "");
   }
 
-  root.DefiRegistry = { recordView: recordView, capView: capView, coverageText: coverageText, money: money, why: why };
+  function notFound(r) {
+    var e = r && r.status === 404 && r.body && r.body.data && r.body.data.error;
+    return !!e && e.code === "not_found";
+  }
+
+  root.DefiRegistry = { notFound: notFound, recordView: recordView, capView: capView, coverageText: coverageText, money: money, why: why };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -173,7 +178,10 @@
     var parts = await Promise.all([get("/api/v1/assets/" + encodeURIComponent(id) + qs), get("/api/v1/assets/" + encodeURIComponent(id) + "/capitalization" + qs)]);
     var rec = parts[0], cap = parts[1];
     body.removeAttribute("aria-busy");
-    if (rec.status === 404) {
+    // Not found only as the v1 envelope says so (#458: data.error.code). Any
+    // other 404 (no dispatcher on this build, an HTML page, a stub) is the
+    // service not answering, never "this id does not exist".
+    if (notFound(rec)) {
       body.innerHTML = '<p data-registry="not-found">This id is not in the public registry' + (asOf ? " as of " + esc(asOf) : "") + ".</p>";
       return;
     }

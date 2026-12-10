@@ -65,6 +65,14 @@ const cw = G.capView(R.cap_price_withheld.body), cwt = text(cw);
 ok("cap: licence-withheld price is labelled, cap still shown", /Price: Withheld under a source licence/.test(cwt) && /\$1,000\.00/.test(cwt), cwt);
 ok("cap: none-yet says not in a published snapshot, no figure", /Not in a published snapshot/.test(text(G.capView(R.cap_none_yet.body))) && !/\$/.test(G.capView(R.cap_none_yet.body)));
 
+// 404 means "not in the registry" only when the v1 envelope says not_found.
+ok("notFound: v1 not_found envelope", G.notFound(R.record_not_found) === true);
+ok("notFound: a bare 404, an HTML 404 or another code is not 'not found'",
+  G.notFound({ status: 404, body: null }) === false &&
+  G.notFound({ status: 404, body: { error: "stubbed" } }) === false &&
+  G.notFound({ status: 404, body: { data: { error: { code: "registry_unavailable" } } } }) === false &&
+  G.notFound({ status: 503, body: R.record_not_found.body }) === false);
+
 // Formatting and escaping.
 ok("money: exact decimal string, rounding, separators", G.money("1234567.005", "USD") === "$1,234,567.01" && G.money("1000.000000", "USD") === "$1,000.00" && G.money("x", "USD") === null);
 const x = clone(R.record_populated.body); x.data.ticker = "<img src=x onerror=alert(1)>";
