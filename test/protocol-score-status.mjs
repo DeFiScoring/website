@@ -129,6 +129,17 @@ try { statusValue(STATUS.UNAVAILABLE); } catch { threw = true; }
 check("a non-observed status must carry a reason", threw);
 check("an unavailable value object never carries a value",
   statusValue(STATUS.UNAVAILABLE, 42, { reason: "x" }).value === null);
+// #119/#416: `partial` states its coverage; statusValue cannot build one without it.
+threw = false;
+try { statusValue(STATUS.PARTIAL, 640, { reason: "some_inputs_missing" }); } catch { threw = true; }
+check("statusValue refuses partial without a coverage", threw);
+threw = false;
+try { statusValue(STATUS.PARTIAL, 640, { reason: "x", coverage: 1 }); } catch { threw = true; }
+check("statusValue refuses partial with coverage 1 (that is observed)", threw);
+{
+  const v = statusValue(STATUS.PARTIAL, 640, { reason: "some_inputs_missing", coverage: 0.75, as_of: "2026-12-09T12:00:00.000Z", source: "worker" });
+  check("statusValue carries a partial value's coverage", v.coverage === 0.75 && v.value === 640 && v.status === "partial", v);
+}
 check("findVocabularyViolations names the offending path",
   JSON.stringify(findVocabularyViolations({ a: { status: "ok" }, b: [{ fx_status: "guess" }] })) ===
   JSON.stringify([{ path: "a.status", value: "ok" }, { path: "b[0].fx_status", value: "guess" }]));
