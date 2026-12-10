@@ -120,6 +120,21 @@ for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
 }
 check("every class in the manifest header names its card and PR", ["rwa", "stablecoin", "native_crypto", "protocol_token"].every((c) => M.classes[c]?.card && /draft \(#\d+\)/.test(M.classes[c].card_status)));
 
+// S05-070: the phases page places every manifest input, licensed ones in the licensed column.
+{
+  const PH = fs.readFileSync(path.join(root, "docs/models/phases.md"), "utf8");
+  const rows = Object.fromEntries(PH.split("\n").filter((l) => /^\| (protocol_token|stablecoin|native_crypto|rwa) \|/.test(l)).map((l) => { const c = l.split("|").map((x) => x.trim()); return [c[1], c.slice(2, 6)]; }));
+  const misplaced = M.entries.filter((e) => {
+    const r = rows[e.class_label]; if (!r) return true;
+    const col = r.findIndex((cell) => cell.includes("`" + e.id + "`"));
+    if (col < 0) return true;
+    return /licence_required/.test(e.availability) ? col !== 0 : col === 0;
+  }).map((e) => e.id);
+  check("S05-070: the phases page places every manifest input once, licensed inputs (and only those) in the licensed column", !misplaced.length && Object.keys(rows).length === Object.keys(M.classes).length, misplaced);
+  check("S05-070: the phases page makes no coverage claim while every collector is not_built",
+    M.entries.every((e) => e.collector.status === "not_built") ? /no claim of coverage is made/.test(PH) && !/\bcovered\b|\d+% coverage/i.test(PH) : true);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
