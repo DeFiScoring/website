@@ -1,0 +1,347 @@
+{
+  "note": "Synthetic universe. Regenerate only with a builder version bump.",
+  "input": {
+    "cohort_id": "fixture-fungibles",
+    "snapshot_at": "2026-11-30T00:00:00.000Z",
+    "max_observation_age_s": 86400,
+    "policies": {
+      "inclusion": "incl-0.1.0-fixture",
+      "source": "src-0.1.0-fixture",
+      "netting": "net-0.1.0-fixture"
+    },
+    "crawl": {
+      "complete": true
+    },
+    "members": [
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000001",
+        "decision": "eligible",
+        "supply": {
+          "base": "5000000000000000000000000",
+          "decimals": 18,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "2.50",
+          "currency": "USD",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-1",
+          "price": "obs-p-1"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000002",
+        "decision": "eligible",
+        "supply": {
+          "base": "12500000000000",
+          "decimals": 18,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "1.00",
+          "currency": "USD",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-2",
+          "price": "obs-p-2"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000003",
+        "decision": "eligible",
+        "supply": {
+          "base": "12500000000000",
+          "decimals": 6,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "1.0000001",
+          "currency": "USD",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-3",
+          "price": "obs-p-3"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000004",
+        "decision": "eligible",
+        "price": {
+          "amount": "3.00",
+          "currency": "USD",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "price": "obs-p-4"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000005",
+        "decision": "eligible",
+        "supply": {
+          "base": "100",
+          "decimals": 0,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "0.9",
+          "currency": "EUR",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "fx": {
+          "base": "EUR",
+          "quote": "USD",
+          "rate": "1.10",
+          "date": "2026-11-29",
+          "kind": "fiat",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-5",
+          "price": "obs-p-5",
+          "fx": "obs-fx-5"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000009",
+        "decision": "eligible",
+        "supply": {
+          "base": "7000000",
+          "decimals": 0,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "0.5000001",
+          "currency": "USD",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-9",
+          "price": "obs-p-9"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000008",
+        "decision": "eligible",
+        "supply": {
+          "base": "3500000",
+          "decimals": 0,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "1.0000002",
+          "currency": "USD",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-8",
+          "price": "obs-p-8"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000010",
+        "decision": "eligible",
+        "supply": {
+          "base": "100",
+          "decimals": 0,
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "price": {
+          "amount": "1",
+          "currency": "EUR",
+          "observed_at": "2026-11-29T23:00:00.000Z"
+        },
+        "inputs": {
+          "supply": "obs-s-10",
+          "price": "obs-p-10"
+        }
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000006",
+        "decision": "excluded",
+        "reason": "below-inclusion-threshold"
+      },
+      {
+        "subject_type": "asset",
+        "subject_id": "ast_00000000000000000000000007",
+        "decision": "pending"
+      }
+    ]
+  },
+  "header": {
+    "cohort_id": "fixture-fungibles",
+    "snapshot_at": "2026-11-30T00:00:00.000Z",
+    "measure": "circulating_market_cap",
+    "max_observation_age_s": 86400,
+    "tie_policy": {
+      "version": "1.0.0",
+      "compare": "published value at 6 decimal places (half-even)",
+      "equal_values": "distinct-ranks",
+      "tiebreak": "subject_id ascending (byte order)"
+    },
+    "inclusion_policy_version": "incl-0.1.0-fixture",
+    "source_policy_version": "src-0.1.0-fixture",
+    "netting_policy_version": "net-0.1.0-fixture",
+    "arithmetic_version": "1.0.0",
+    "builder_version": "1.0.0",
+    "n_catalogued": 10,
+    "n_eligible": 8,
+    "n_ranked": 6,
+    "n_withheld": 2,
+    "n_excluded": 1,
+    "n_pending": 1,
+    "coverage": null,
+    "complete": true,
+    "incomplete_reason": null,
+    "content_hash": "34d4ce3cdea4ca8ce56384ea68e3d9f5b89ee18c14c8d29d4098f572f47e294c"
+  },
+  "rows": [
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000003",
+      "rank": 1,
+      "reason": null,
+      "cap_status": "computed",
+      "cap_value": "12500001.250000",
+      "cap_exact": "12500001.25",
+      "inputs": {
+        "supply": "obs-s-3",
+        "price": "obs-p-3"
+      },
+      "row_status": "ranked"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000001",
+      "rank": 2,
+      "reason": null,
+      "cap_status": "computed",
+      "cap_value": "12500000.000000",
+      "cap_exact": "12500000",
+      "inputs": {
+        "supply": "obs-s-1",
+        "price": "obs-p-1"
+      },
+      "row_status": "ranked"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000008",
+      "rank": 3,
+      "reason": null,
+      "cap_status": "computed",
+      "cap_value": "3500000.700000",
+      "cap_exact": "3500000.7",
+      "inputs": {
+        "supply": "obs-s-8",
+        "price": "obs-p-8"
+      },
+      "row_status": "ranked"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000009",
+      "rank": 4,
+      "reason": null,
+      "cap_status": "computed",
+      "cap_value": "3500000.700000",
+      "cap_exact": "3500000.7",
+      "inputs": {
+        "supply": "obs-s-9",
+        "price": "obs-p-9"
+      },
+      "row_status": "ranked"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000005",
+      "rank": 5,
+      "reason": null,
+      "cap_status": "computed",
+      "cap_value": "99.000000",
+      "cap_exact": "99",
+      "inputs": {
+        "supply": "obs-s-5",
+        "price": "obs-p-5",
+        "fx": "obs-fx-5"
+      },
+      "row_status": "ranked"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000002",
+      "rank": 6,
+      "reason": null,
+      "cap_status": "computed",
+      "cap_value": "0.000012",
+      "cap_exact": "0.0000125",
+      "inputs": {
+        "supply": "obs-s-2",
+        "price": "obs-p-2"
+      },
+      "row_status": "ranked"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000004",
+      "rank": null,
+      "reason": "no-attributable-supply",
+      "cap_status": null,
+      "cap_value": null,
+      "cap_exact": null,
+      "inputs": {
+        "price": "obs-p-4"
+      },
+      "row_status": "withheld"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000006",
+      "rank": null,
+      "reason": "below-inclusion-threshold",
+      "cap_status": null,
+      "cap_value": null,
+      "cap_exact": null,
+      "inputs": null,
+      "row_status": "excluded"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000007",
+      "rank": null,
+      "reason": "inclusion-pending",
+      "cap_status": null,
+      "cap_value": null,
+      "cap_exact": null,
+      "inputs": null,
+      "row_status": "pending"
+    },
+    {
+      "subject_type": "asset",
+      "subject_id": "ast_00000000000000000000000010",
+      "rank": null,
+      "reason": "cap-not-computed",
+      "cap_status": "missing-fx",
+      "cap_value": null,
+      "cap_exact": null,
+      "inputs": {
+        "supply": "obs-s-10",
+        "price": "obs-p-10"
+      },
+      "row_status": "withheld"
+    }
+  ]
+}
