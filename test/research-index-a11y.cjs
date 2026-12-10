@@ -237,7 +237,10 @@ async function compareTray(browser, base, vp) {
   await page.keyboard.press("Space");
   await page.waitForSelector("#rs-tray a.rs-tray-go");
   ok(`${vp.name} tray: compare link keeps pick order, not rank order`, (await page.getAttribute("#rs-tray a.rs-tray-go", "href")) === `/research/compare/?ids=${HLC}%2C${AUR}`);
-  ok(`${vp.name} tray: selection in the URL, announced`, new URL(page.url()).searchParams.get("compare") === `${HLC},${AUR}` && /2 of 4 selected/.test(await liveText(page)));
+  // announce() clears the live region and sets the message on the next frame;
+  // the tray link above is already in the DOM by then, so wait for the message.
+  await page.waitForFunction(() => /2 of 4 selected/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} tray: selection in the URL, announced`, new URL(page.url()).searchParams.get("compare") === `${HLC},${AUR}` && /2 of 4 selected/.test(await liveText(page)), await liveText(page));
   // Page 2 and back: the selection survives; MIN (page 2) can be picked too.
   await page.click('#rs-pager a[data-page="2"]');
   await page.waitForFunction(() => /page 2 of/.test(document.getElementById("rs-count").textContent));
