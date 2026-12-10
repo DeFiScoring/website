@@ -1,0 +1,134 @@
+/* First risk snapshot over a mixed-class synthetic cohort, and its reconstruction (#183).
+ * Real migrations on the node:sqlite D1 shim. The protocol-token gate is signed here by
+ * a synthetic reviewer role for the fixture only; the real gate (#400) is unsigned.
+ * Standalone: `node test/risk-cohort.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
+import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS } from "../worker/lib/class-gate.js";
+import { recordObservation, recordFeature } from "../worker/lib/lineage.js";
+import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
+import { PT_FEATURES, protocolTokenFeatureEvaluator, cohortOutcomes, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
+import { FIXTURE_PARAMS, DECIDE_PARAMS } from "./fixtures/class-protocol-token/dossiers.mjs";
+import { AS_OF, AS_OF_2, FRESH, FRESH_2, MEMBERS, SELECTION } from "./fixtures/risk-cohort/cohort.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
+}
+const T0 = "2026-11-01T00:00:00.000Z";
+const db = new D1(path.join(root, "migrations"));
+await registerLegacyModels(db, T0);
+
+// ── registry: one ready class (fixture sign-off), three draft classes ───────
+const PT_PARAMS = { ...DECIDE_PARAMS, class_params: FIXTURE_PARAMS };
+const FAMILY = { protocol_token: "protocol-token-risk", stablecoin: "stablecoin-risk", native_crypto: "native-crypto-risk", derivative_position: "derivative-risk" };
+const versionClass = {};
+for (const [cls, fam] of Object.entries(FAMILY)) {
+  await registerFamily(db, { family_id: fam, quantity: "risk_severity", description: `#183 fixture ${cls}`, outside_gate: 0 }, T0);
+  const v = await registerVersion(db, { family_id: fam, version: "0.1.0-draft", class_label: cls, subject_types: ["asset"],
+    params: cls === "protocol_token" ? PT_PARAMS : DECIDE_PARAMS, author_role: "risk_research", card_ref: `docs/models/cards/${cls.replace("_", "-")}.md` }, T0);
+  versionClass[`${fam}@0.1.0-draft`] = cls;
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "fixture", at: T0 });
+  if (cls === "protocol_token") {
+    const art = JSON.parse(read("docs/models/classes/protocol-token/artifacts.json"));
+    const content = { model_card: { markdown: read("docs/models/cards/protocol-token.md") }, exclusions: art.exclusions, source_hierarchy: art.source_hierarchy, confidence_rules: art.confidence_rules,
+      fixtures: { positive: { count: 8, passed: 8, failed: 0 }, negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, { count: 1, passed: 1, failed: 0 }])) } };
+    for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, content[a], { author_role: "risk_research", reviewer_role: "synthetic_fixture_reviewer", at: T0 });
+    for (const s of ["canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T0, gate: gateFor(db) });
+    await recordGateEvent(db, cls, "passed", { version_id: v.version_id, actor_role: "synthetic_fixture_reviewer", reason: "fixture only", at: T0 });
+  }
+}
+
+// ── stored features (what #182 collectors would write) ─────────────────────
+async function store(fresh) {
+  for (const m of MEMBERS) {
+    for (const [key, [value, at]] of Object.entries(m.features(fresh))) {
+      const t = at === fresh ? fresh : at;
+      const o = await recordObservation(db, { subject_type: "asset", subject_id: m.subject_id, metric_key: key, unit: PT_FEATURES[key], source_id: "synthetic_collector",
+        source_class: "indexer", value_text: value, status: "observed", observed_at: t, ingested_at: t });
+      await recordFeature(db, { subject_type: "asset", subject_id: m.subject_id, feature_key: key, definition_version: "1", value_text: value, unit: PT_FEATURES[key], status: "observed",
+        window_start: t, window_end: t, sampling: {}, computed_at: t, age_seconds: 0, missingness: [], disagreement: null }, [o.observation_id]);
+    }
+  }
+}
+const classOf = Object.fromEntries(MEMBERS.map((m) => [m.subject_id, m.class]));
+const contextFor = async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 });
+const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
+for (const f of Object.values(FAMILY)) if (!EVAL[f]) EVAL[f] = () => { throw new Error(`evaluator for ${f} must not run`); };
+const subjectsOf = (sel) => sel.members.filter((m) => sel.selected.includes(m.subject_id)).map(({ subject_type, subject_id }) => ({ subject_type, subject_id }));
+const run = (sel, as_of, extra = {}) => runPublicationJob(db, { cohort_id: "first-25-synthetic", familyFor: (c) => FAMILY[c], subjects: subjectsOf(sel), as_of, published_at: as_of, evaluators: EVAL, contextFor, ...extra });
+
+// ── 1. first snapshot: one outcome per member ───────────────────────────────
+await store(FRESH);
+const p1 = await run(SELECTION(), AS_OF);
+check("first snapshot publishes", p1.state === "published", p1);
+const s1 = await getSnapshot(db, p1.snapshot_id);
+const o1 = cohortOutcomes(s1, classOf, versionClass);
+check("every cohort member has exactly one outcome", o1.members === MEMBERS.length && o1.distinct_members === MEMBERS.length, o1);
+for (const m of MEMBERS) {
+  const got = o1.outcomes.find((o) => o.subject_id === m.subject_id)?.outcome;
+  check(`${m.subject_id} (${m.class}) → ${m.expect}`, got === m.expect, got);
+}
+check("no member is rated by a model for another class", o1.cross_class_ratings.length === 0);
+check("outcome counts are reported (rated 2; withheld by reason)",
+  o1.counts.rated === 2 && o1.counts["withheld:class_model_not_ready"] === 3 && o1.counts["withheld:input_stale"] === 1 && o1.counts["withheld:required_dimension_insufficient"] === 1, o1.counts);
+check("snapshot coverage summary agrees with the outcomes", s1.snapshot.coverage.subjects === 7 && s1.snapshot.coverage.rated === 2, s1.snapshot.coverage);
+{
+  const wrong = await runPublicationJob(db, { cohort_id: "misconfigured", familyFor: (c) => (c === "stablecoin" ? "protocol-token-risk" : FAMILY[c]),
+    subjects: [{ subject_type: "asset", subject_id: "stb_1" }], as_of: AS_OF, published_at: AS_OF, evaluators: EVAL, contextFor });
+  const it = (await getSnapshot(db, wrong.snapshot_id)).items[0];
+  check("misrouting a stablecoin to the protocol-token family still never rates it", it.state !== "rated" && ["class_model_not_ready", "subject_model_mismatch"].includes(it.reasons[0]), it);
+}
+
+// ── 2. reconstruction: database path and export-only path ───────────────────
+for (const id of ["tok_full", "tok_dropped"]) {
+  const r = await reconstruct(db, p1.snapshot_id, "asset", id, EVAL);
+  check(`reconstruct(${id}) from the lineage chain equals the published item`, r.status === "ok" && r.equal, r);
+}
+{
+  const exp = await evidenceExport(db, p1.snapshot_id, "asset", "tok_full");
+  check("export carries the published item, 16 input features, parameters and the card reference",
+    exp.features.length === Object.keys(PT_FEATURES).length && exp.model.params.class_params && exp.model.card_ref === "docs/models/cards/protocol-token.md" && exp.published.state === "rated");
+  const rc = recomputeFromExport(JSON.parse(JSON.stringify(exp)), protocolTokenFeatureEvaluator);
+  check("independent recompute from the export alone (no database) equals the published rating", rc.equal, rc);
+  const tampered = JSON.parse(JSON.stringify(exp));
+  tampered.features.find((f) => f.feature_key === "pt.treasury_own_share").value_text = "0.95";
+  check("a tampered export input does not reproduce the published value", recomputeFromExport(tampered, protocolTokenFeatureEvaluator).equal === false);
+  const wx = await evidenceExport(db, p1.snapshot_id, "asset", "tok_missing");
+  const wr = recomputeFromExport(JSON.parse(JSON.stringify(wx)), protocolTokenFeatureEvaluator);
+  const publishedMissing = wx.published.dimensions.filter((d) => d.state !== "assessed").map((d) => `${d.key}:${d.state}`);
+  check("withheld outcome: the missing inputs named by the recompute match the published item (treasury)",
+    wr.equal && JSON.stringify(wr.missing_inputs) === JSON.stringify(publishedMissing) && publishedMissing[0] === "treasury:insufficient", { wr: wr.missing_inputs, publishedMissing });
+  const nx = await evidenceExport(db, p1.snapshot_id, "asset", "stb_1");
+  check("class-not-ready outcome reconstructs as withheld before evaluation, with no features", recomputeFromExport(nx, protocolTokenFeatureEvaluator).reason === "withheld_before_evaluation" && nx.features.length === 0);
+}
+
+// ── 3. second snapshot: a member dropped; the first stays readable ──────────
+await store(FRESH_2);
+const p2 = await run(SELECTION(true), AS_OF_2);
+const s2 = await getSnapshot(db, p2.snapshot_id);
+check("second snapshot omits the dropped member and keeps one outcome per remaining member",
+  p2.snapshot_id !== p1.snapshot_id && s2.items.length === MEMBERS.length - 1 && !s2.items.some((i) => i.subject.id === "tok_dropped"));
+const cur = await currentSnapshot(db, "first-25-synthetic", AS_OF_2);
+check("the pointer names the second snapshot current", cur.snapshot?.snapshot_id === p2.snapshot_id, cur);
+const again = await getSnapshot(db, p1.snapshot_id);
+check("the first snapshot is still readable, with the dropped member's rating", again.items.some((i) => i.subject.id === "tok_dropped" && i.state === "rated"));
+check("the dropped member still reconstructs from the first snapshot", (await reconstruct(db, p1.snapshot_id, "asset", "tok_dropped", EVAL)).equal);
+
+// ── 4. labelling ────────────────────────────────────────────────────────────
+{
+  const all = JSON.stringify([s1, s2]);
+  check("no snapshot output reads as a forecast or guarantee", !/guarantee|forecast|will default|safe to hold/i.test(all));
+  check("the fixture reviewer role is synthetic and named so", /synthetic_fixture_reviewer/.test(read("test/risk-cohort.mjs")));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

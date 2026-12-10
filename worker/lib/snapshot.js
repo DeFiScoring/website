@@ -59,19 +59,33 @@ function coverageSummary(items) {
  * Evaluate one cohort and publish it. `evaluators[family_id](params, features)`
  * returns [{ key, state, severity?, top_features? }]; `contextFor(subject)`
  * returns { class, coverage, sources, history_days, excluded_by?, tombstoned?, override? }.
+ *
+ * Mixed-class cohorts (#183): pass `familyFor(class_label)` instead of a single
+ * family. Each subject is then evaluated only by its own class's family, and a
+ * class without a ready version is withheld with `class_model_not_ready`,
+ * never rated by another class's model. Without `familyFor` the behaviour is
+ * unchanged: one family and one class for the whole cohort.
  */
-export async function runPublicationJob(db, { cohort_id, family_id, class_label, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null }) {
-  const readiness = await classReadiness(db, class_label);
+export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null }) {
+  const readinessCache = new Map();
+  const readinessOf = async (cls) => {
+    if (!readinessCache.has(cls)) readinessCache.set(cls, await classReadiness(db, cls));
+    return readinessCache.get(cls);
+  };
   const items = [];
   for (const s of subjects) {
     const ctx = await contextFor(s);
+    const fam = familyFor ? familyFor(ctx.class) : family_id;
+    const cls = familyFor ? ctx.class : class_label;
+    if (!fam) throw new SnapshotError('class_has_no_family', ctx.class);
+    const readiness = await readinessOf(cls);
     const lookup = await resolveForEvaluation(db, readiness.version_id
       ? { version_id: readiness.version_id, class_label: ctx.class, subject_type: s.subject_type }
-      : { family_id, class_label: ctx.class, subject_type: s.subject_type });
+      : { family_id: fam, class_label: ctx.class, subject_type: s.subject_type });
     // No usable version: the item is withheld against the newest registered version of the family.
     if (lookup.status !== 'found') {
-      const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(family_id).first();
-      if (!latest) throw new SnapshotError('family_has_no_versions', family_id);
+      const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(fam).first();
+      if (!latest) throw new SnapshotError('family_has_no_versions', fam);
       const reason = LOOKUP_TO_REASON[lookup.status] || 'class_model_not_ready';
       items.push({ ...s, version_id: latest.version_id, evaluation_id: null,
         decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
@@ -79,8 +93,8 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     }
     const params = lookup.params;
     const features = await featuresAsOf(db, s, as_of);
-    const dims = evaluators[family_id](params, features);
-    const model = { subject_types: [s.subject_type], classes: [class_label], gate_passed: readiness.ready, state: readiness.ready ? 'active' : lookup.state };
+    const dims = evaluators[fam](params, features);
+    const model = { subject_types: [s.subject_type], classes: [cls], gate_passed: readiness.ready, state: readiness.ready ? 'active' : lookup.state };
     const decision_inputs = {
       now: as_of, subject: { type: s.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
       model, override: ctx.override || null, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
@@ -280,7 +294,7 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
-  const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status }));
+  const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, subject_type, subject_id }));
   const dims = evaluators[v.family_id](params, features);
   const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || stored.decision_inputs.now })) };
   const recomputed = decide(inputs, params);
