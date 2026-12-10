@@ -62,6 +62,9 @@
 .rs-more dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
 .rs-more dt { color: var(--ds-text-dim, #8b8b99); }
 .rs-more dd { margin: 0; }
+/* The sticky site nav is about 69px tall: keep focused and scrolled-to
+   controls clear of it (#139). research.css loads on research pages only. */
+html { scroll-padding-top: 88px; }
 .rs-sort {
   font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; cursor: pointer;
   text-transform: inherit; letter-spacing: inherit; display: inline-flex; gap: 4px; align-items: center;
@@ -71,7 +74,15 @@
 .rs-pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 
 @media (max-width: 760px) {
-  .rs-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); }
+  /* Stacked rows: the header stays visible as a "Sort by" bar, so the sort
+     buttons a keyboard reaches are never invisible (#139). Cells keep their
+     data-label, so hidden non-sortable headers lose nothing. */
+  .rs-table thead { display: block; }
+  .rs-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; border: 0; padding: 0 0 4px; margin: 0; }
+  .rs-table thead tr::before { content: "Sort by"; color: var(--ds-text-dim, #8b8b99); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; margin-right: 2px; }
+  .rs-table thead th { display: block; padding: 0; border: 0; }
+  .rs-table thead th:not([data-sort]) { display: none; }
+  .rs-table thead .rs-sort { min-height: 24px; border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 6px; padding: 2px 8px; }
   .rs-table, .rs-table tbody, .rs-table tr, .rs-table caption { display: block; width: 100%; }
   .rs-table tr { border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
   .rs-table th, .rs-table td { display: block; border: 0; padding: 4px 0; text-align: left; white-space: normal; }
