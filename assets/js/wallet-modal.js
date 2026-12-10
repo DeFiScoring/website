@@ -135,7 +135,8 @@
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
-  let overlay, body, errSlot, resolveOpen;
+  let overlay, body, errSlot, resolveOpen, pendingOpen, returnFocus;
+  let inertSiblings = [];
 
   function ensureDom() {
     if (overlay) return;
@@ -143,15 +144,15 @@
     overlay = document.createElement("div");
     overlay.className = "defi-wm__overlay";
     overlay.innerHTML = `
-      <div class="defi-wm__panel" role="dialog" aria-modal="true" aria-label="Connect a wallet">
+      <div class="defi-wm__panel" role="dialog" aria-modal="true" aria-labelledby="defi-wm-title">
         <div class="defi-wm__head">
-          <h3 class="defi-wm__title">Connect a wallet</h3>
+          <h3 class="defi-wm__title" id="defi-wm-title" tabindex="-1">Connect a wallet</h3>
           <button class="defi-wm__close" type="button" aria-label="Close">×</button>
         </div>
         <div class="defi-wm__body">
           <ul class="defi-wm__list" id="defi-wm-list"></ul>
-          <div class="defi-wm__error" id="defi-wm-err"></div>
-          <div class="defi-wm__footer">By connecting, you confirm that you have read and agree to the project terms. Your address never leaves your browser unless you explicitly run a scan.</div>
+          <div class="defi-wm__error" id="defi-wm-err" role="alert"></div>
+          <div class="defi-wm__footer">By connecting, you confirm that you have read and agree to the project terms. Sign-in requires a separate signed message. Your wallet address is shared when you sign in or run a scan.</div>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -160,8 +161,24 @@
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(null); });
     overlay.querySelector(".defi-wm__close").addEventListener("click", () => close(null));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && overlay.classList.contains("defi-wm__overlay--open")) close(null);
-    });
+      if (!overlay.classList.contains("defi-wm__overlay--open")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close(null);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = Array.from(overlay.querySelectorAll('button:not(:disabled), a[href]'))
+        .filter(el => el.getClientRects().length);
+      const first = items[0], last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!first || !items.includes(active) ||
+          (e.shiftKey && active === first) || (!e.shiftKey && active === last)) {
+        e.preventDefault();
+        (e.shiftKey && last || first || overlay.querySelector("#defi-wm-title")).focus();
+      }
+    }, true);
   }
 
   // Pick the highest-priority provider that's actually available right now.
@@ -405,23 +422,42 @@
     }
   }
 
-  function open() {
+  function open(opener) {
+    if (pendingOpen) return pendingOpen;
     ensureDom();
+    returnFocus = opener instanceof HTMLElement ? opener : document.activeElement;
     // Re-poll EIP-6963 in case wallets injected after page load.
     try { window.dispatchEvent(new Event("eip6963:requestProvider")); } catch (_) {}
-    return new Promise((resolve) => {
+    pendingOpen = new Promise((resolve) => {
       resolveOpen = resolve;
       setTimeout(() => {
+        if (resolveOpen !== resolve) return;
         renderList();
+        inertSiblings = Array.from(document.body.children).filter(el => el !== overlay && !el.inert);
+        inertSiblings.forEach(el => { el.inert = true; });
         overlay.classList.add("defi-wm__overlay--open");
+        overlay.querySelector("#defi-wm-title").focus();
       }, 60); // give late providers a moment to announce
     });
+    return pendingOpen;
   }
 
   function close(addr) {
-    if (!overlay) return;
+    if (!pendingOpen) return;
     overlay.classList.remove("defi-wm__overlay--open");
-    if (resolveOpen) { const r = resolveOpen; resolveOpen = null; r(addr); }
+    inertSiblings.forEach(el => { el.inert = false; });
+    inertSiblings = [];
+    const opener = returnFocus, finish = resolveOpen;
+    returnFocus = resolveOpen = pendingOpen = null;
+    finish(addr);
+    // An opener may be disabled until its async wallet request resolves.
+    // Never steal focus from a subsequent dialog or a newly rendered step.
+    requestAnimationFrame(() => {
+      if (!pendingOpen && opener?.isConnected && !opener.disabled &&
+          (document.activeElement === document.body || overlay.contains(document.activeElement))) {
+        opener.focus();
+      }
+    });
   }
 
   window.DefiWalletModal = { open, close };
