@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "request": "GET api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd",
+      "responses": [
+        {
+          "json": {
+            "ethereum": {
+              "usd": 2380
+            }
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET coins.llama.fi/prices/current/coingecko:ethereum",
+      "responses": [
+        {
+          "json": {
+            "coins": {
+              "coingecko:ethereum": {
+                "confidence": 0.99,
+                "price": 2570.4,
+                "symbol": "ETH",
+                "timestamp": 1767225570
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
