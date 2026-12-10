@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Real outputs through the release-contract evaluator (#83, #106)
+
+- `test/causal-outage.mjs` now builds a `release-evidence/1` bundle from the
+  payloads it really receives from the worker and the browser modules, and
+  judges it with `scripts/release-gates.mjs` (#314). Covered: the
+  `no_fabrication` gate over all five paths (wallet, protocol, asset, NFT,
+  export) and the `data_status`, `genuine_zero`, `freshness`, `withheld` and
+  `export_reproducible` contracts. Freshness is judged at each value's own
+  time against the `worker/lib/freshness.js` budgets. 11 new checks,
+  including a negative control: putting back a zero for an outage and a
+  carried-over row makes the same bundle block.
+- Gates other sessions own (`control_plane` #236; flag-gated provenance,
+  top-25, workflows, restore) get no evidence here and are checked not to
+  pass. `CAUSAL_EVIDENCE_OUT=<file>` writes the bundle so the release job
+  (#107, Session 03) can evaluate it; nothing is wired into CI here.
+- The first run found four #119 gaps in real outputs, fixed in their own
+  PRs: #362, #281 and #390.
+
 ## Unreleased — One outage followed end to end (#124)
 
 - New `test/causal-outage.mjs`, 57 checks. A single wallet and a single

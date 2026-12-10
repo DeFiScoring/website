@@ -21,6 +21,17 @@
 //     fired on the outage and again on recovery (worker/lib/score-inputs.js).
 // Without those two fixes, 5 of the checks here fail.
 //
+// Release evidence (#83, #106): the outputs are also collected, as received, into a
+// release-evidence/1 bundle and judged by scripts/release-gates.mjs (#314): the
+// no_fabrication gate and the data_status, genuine_zero, freshness (at each value's own
+// time, with the worker/lib/freshness.js budgets), withheld and export_reproducible
+// contracts. CAUSAL_EVIDENCE_OUT=<file> writes the bundle. Gates owned elsewhere
+// (control_plane, provenance, top-25, workflows, restore) are left without evidence and
+// must not read as passing. On the first run this found four #119 gaps in real
+// outputs, fixed in their own PRs: exposure rows without source (#362); an NFT
+// response without reason, coverage, as_of or source (#281); a partial holdings scan
+// without coverage and a module as_of that was a bare date (#390).
+//
 // Synthetic names and values only.
 import fs from "node:fs";
 import vm from "node:vm";
@@ -28,6 +39,8 @@ import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
 import { reconcile, findVocabularyViolations } from "../worker/lib/data-status.js";
+import { DATASETS } from "../worker/lib/freshness.js";
+import { evaluate, contentHash, BUNDLE_SCHEMA } from "../scripts/release-gates.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -216,6 +229,29 @@ async function rwaReport() {
 }
 const rule = () => ({ kind: "score_change", params: { delta: 50, direction: "either" }, last_value: null });
 
+// ---- release evidence (#83, #106): the real outputs above, in the #314 bundle shape ---------
+// Every entry is a payload this fixture actually received from the worker or the browser
+// modules; nothing is typed in by hand. The bundle is evaluated by scripts/release-gates.mjs
+// at the end, and written out when CAUSAL_EVIDENCE_OUT names a file.
+const EV = { no_fabrication: [], data_status: [], genuine_zero: [], freshness: [], withheld: [], exports: [] };
+const valueOf = (label, o, value) => ({ label, status: o.status, value: value === undefined ? (o.value ?? null) : value,
+  as_of: o.as_of ?? null, source: o.source ?? null, reason: o.reason ?? null,
+  ...(typeof o.coverage === "number" ? { coverage: o.coverage } : {}) });
+function evidence(kind, entry) { EV[kind].push(entry); }
+function freshAt(label, dataset, output) { evidence("freshness", { label, dataset, at: new Date(clock).toISOString(), output }); }
+const nftOut = (n) => ({ status: n.body.status, value: n.body.totalNfts, score: null, reason: n.body.reason ?? null,
+  as_of: n.body.as_of ?? null, source: n.body.source ?? "reservoir", cached: n.cache !== "no-store",
+  ...(typeof n.body.coverage === "number" ? { coverage: n.body.coverage } : {}) });
+const exportOut = (j) => ({ status: j.holdings.status, value: j.holdings.total_usd, reason: j.holdings.reason ?? null,
+  as_of: j.holdings.as_of ?? null, source: j.holdings.source ?? null, rows: j.holdings.rows,
+  ...(typeof j.holdings.coverage === "number" ? { coverage: j.holdings.coverage } : {}) });
+function exportEvidence(label, r) {
+  // Two independent renderings of the one frozen snapshot, per format.
+  const twice = (f) => [f(r.snap), f(r.snap)];
+  evidence("exports", { label, snapshot: r.snap, snapshot_hash: contentHash(r.snap), renderings: {
+    json: twice(R.toJson), csv: twice(R.toCsv), pdf: twice((x) => JSON.stringify(R.toPdfModel(x))), html: twice(R.toHtmlSummary) } });
+}
+
 // =============================================================================================
 // T0 · every source answers
 // =============================================================================================
@@ -240,6 +276,10 @@ check("T0 · export: the same module value in JSON, CSV, PDF and HTML", (() => {
     r0.pdf.includes(String(v)) && r0.html.includes(String(v));
 })(), { csv: r0.csv.slice(0, 400) });
 const LAST_GOOD_T0 = await env.DEFI_CACHE.get("score:lastgood:v2:" + SLUG, "json");
+evidence("data_status", valueOf("T0 protocol score", p0.body, p0.body.score));
+evidence("data_status", valueOf("T0 RWA asset module, as exported", r0.json.modules.assetRisk));
+freshAt("T0 protocol score", "protocol_catalog", valueOf("T0 protocol score", p0.body, p0.body.score));
+exportEvidence("T0 RWA report", r0);
 
 // =============================================================================================
 // T1 · the same outage, once per failure kind
@@ -253,7 +293,27 @@ for (const kind of ["timeout", "http", "malformed"]) {
   const b = await badge(p);
   const n = await nfts();
   const r = await rwaReport();
+  const fresh = await call("/api/score/causal-unseen");   // a protocol with no last observed score
   const tag = `T1 ${kind}`;
+  const cond = kind === "http" ? "error" : kind;
+  check(`${tag} · a protocol with no last observed score is unavailable, not a number`,
+    fresh.status === 502 && fresh.body.status === "unavailable" && fresh.body.score === null, fresh.body);
+  evidence("no_fabrication", { path: "protocol", condition: cond, output: fresh.body });
+  evidence("no_fabrication", { path: "protocol", condition: "stale", output: p.body });
+  evidence("no_fabrication", { path: "nft", condition: cond, output: nftOut(n) });
+  evidence("no_fabrication", { path: "asset", condition: cond, output: { score: null, ...valueOf("asset", r.published.modules.assetRisk) } });
+  evidence("no_fabrication", { path: "export", condition: cond, output: exportOut(r.json) });
+  evidence("genuine_zero", { label: `nft ${kind}`, path: "nft", upstream: "unreadable", output: nftOut(n) });
+  evidence("genuine_zero", { label: `rwa holdings, rpc down (${kind})`, path: "export", upstream: "unreadable", output: exportOut(r.json) });
+  evidence("withheld", { label: `protocol without last-good (${kind})`, output: fresh.body });
+  evidence("withheld", { label: `RWA asset module (${kind})`, output: { score: r.published.modules.assetRisk.value ?? null,
+    status: r.published.modules.assetRisk.status, reason: r.published.modules.assetRisk.reason } });
+  evidence("data_status", valueOf(`${tag} protocol stale`, p.body, p.body.score));
+  evidence("data_status", valueOf(`${tag} exposure row`, e.row, e.row && e.row.score));
+  evidence("data_status", nftOut(n));
+  evidence("data_status", exportOut(r.json));
+  freshAt(`${tag} protocol stale at 7h`, "protocol_catalog", valueOf("p", p.body, p.body.score));
+  if (kind === "timeout") exportEvidence("T1 RWA report (outage)", r);
   check(`${tag} · protocol: stale, T0 score, T0 as_of, T0 source, age 7h, reason names the failure`, p.status === 200 &&
     p.body.status === "stale" && p.body.score === p0.body.score && p.body.as_of === p0.body.as_of &&
     p.body.source === p0.body.source && p.body.age_seconds === 7 * 3600 && /^upstream_/.test(p.body.reason), p.body);
@@ -295,6 +355,9 @@ for (const kind of ["timeout", "http", "malformed"]) {
     (s.body.status === "partial" && Array.isArray(s.body.inputs_failed) && s.body.inputs_failed.length > 0), s.body);
   check("T1 wallet · no row persisted for the outage (was: a different number stored)", JSON.stringify(await scoreRows()) === JSON.stringify(before), await scoreRows());
   check("T1 wallet · alert does not fire and keeps the T0 snapshot", !a.fire && a.snapshot && a.snapshot.score === s0.body.score, a);
+  const stored = JSON.stringify(await scoreRows()) !== JSON.stringify(before);
+  if (s.body.score === null) evidence("withheld", { label: "wallet score, wallet sources down", output: { ...s.body, stored } });
+  evidence("no_fabrication", { path: "wallet", condition: s.body.status === "partial" ? "partial" : "error", output: { ...s.body, cached: stored } });
   delete fail.etherscan; delete fail.prices;
 }
 
@@ -311,6 +374,11 @@ for (const kind of ["timeout", "http", "malformed"]) {
   check("T2 · protocol unavailable (502), no score", p.status === 502 && p.body.status === "unavailable" && p.body.score === null, p.body);
   check("T2 · exposure row unavailable, no score or band", e.row && e.row.status === "unavailable" && e.row.score === null && e.row.band === null, e.row);
   check("T2 · badge 'Unavailable', no number", b.state === "unavailable" && !/\b\d{2,3}\b/.test(b.text), b);
+  evidence("withheld", { label: "protocol past the registry budget", output: p.body });
+  evidence("withheld", { label: "exposure row past the registry budget", output: e.row });
+  evidence("no_fabrication", { path: "protocol", condition: "error", output: p.body });
+  // The last observed score is past withhold: an evaluator holding the T0 copy must not call it usable.
+  freshAt("T0 last-good copy at day 4", "protocol_catalog", { ...valueOf("lg", LAST_GOOD_T0, LAST_GOOD_T0.score), status: p.body.status, value: null, reason: p.body.reason });
   delete fail.llama;
 }
 
@@ -344,6 +412,10 @@ for (const kind of ["timeout", "http", "malformed"]) {
   check("partial · RWA scan partial; export keeps partial in every format, never complete",
     r.published.holdings.status === "partial" && r.json.holdings.status === "partial" && r.json.holdings.total_status === "partial" &&
     /holdings,total_usd,[^,]*,partial/.test(r.csv) && !/Wallet scanned: no RWA holdings found/.test(r.html + r.pdf), { x: r.json.holdings });
+  evidence("no_fabrication", { path: "nft", condition: "partial", output: nftOut(n) });
+  evidence("no_fabrication", { path: "export", condition: "partial", output: exportOut(r.json) });
+  evidence("data_status", nftOut(n));
+  evidence("data_status", exportOut(r.json));
   nftBaseDown = false; rpc = "up";
 }
 
@@ -355,6 +427,8 @@ for (const kind of ["timeout", "http", "malformed"]) {
   const r = await rwaReport();
   check("malformed RPC · a non-hex balance is not read as zero holdings", r.published.holdings.status !== "observed_zero" &&
     r.json.holdings.total_usd !== 0, r.published.holdings);
+  evidence("no_fabrication", { path: "export", condition: "malformed", output: exportOut(r.json) });
+  evidence("genuine_zero", { label: "rwa holdings, non-hex RPC answer", path: "export", upstream: "unreadable", output: exportOut(r.json) });
   rpc = "up";
 }
 
@@ -373,6 +447,15 @@ for (const kind of ["timeout", "http", "malformed"]) {
     n.body.totalNfts === 0 && /^public/.test(n.cache), n.body);
   check("observed_zero · RWA scan observed_zero; export total 0 with status observed_zero",
     r.published.holdings.status === "observed_zero" && r.json.holdings.total_usd === 0 && r.json.holdings.status === "observed_zero", r.json.holdings);
+  evidence("no_fabrication", { path: "nft", condition: "empty", output: nftOut(n) });
+  evidence("no_fabrication", { path: "export", condition: "empty", output: exportOut(r.json) });
+  evidence("genuine_zero", { label: "protocol TVL, upstream answered 0", path: "protocol", upstream: "verified_empty",
+    output: { status: p.body.inputs.tvl_usd.status, value: p.body.inputs.tvl_usd.value } });
+  evidence("genuine_zero", { label: "nft, no collections", path: "nft", upstream: "verified_empty", output: nftOut(n) });
+  evidence("genuine_zero", { label: "rwa holdings, zero balance", path: "export", upstream: "verified_empty", output: exportOut(r.json) });
+  evidence("data_status", nftOut(n));
+  evidence("data_status", exportOut(r.json));
+  freshAt("observed-zero NFTs", "nft_floor", nftOut(n));
   empty = false;
 }
 
@@ -394,6 +477,60 @@ for (const kind of ["timeout", "http", "malformed"]) {
     j.modules.assetRisk.status === "conflicting" && j.modules.assetRisk.value === null &&
     !(j.composite.included || []).includes("assetRisk"), j.modules.assetRisk);
   check("conflicting · alert holds the last observed score", !a.fire && a.held === true && a.snapshot.score === 700, a);
+  evidence("no_fabrication", { path: "asset", condition: "conflicting", output: { score: null, ...valueOf("asset", j.modules.assetRisk) } });
+}
+
+// =============================================================================================
+// Release evidence (#83, #106): the outputs above, through the #314 evaluator
+// =============================================================================================
+{
+  const budgets = Object.fromEntries(Object.entries(DATASETS).map(([k, b]) => [k, { stale_after_ms: b.stale_after_ms, withhold_after_ms: b.withhold_after_ms }]));
+  const bundle = {
+    schema: BUNDLE_SCHEMA,
+    $comment: "Generated by test/causal-outage.mjs from real worker and browser-module outputs under stubbed providers. Synthetic wallet and names.",
+    candidate: { sha: process.env.GITHUB_SHA || "working-tree", label: "causal-outage fixture" },
+    evaluated_at: new Date(clock).toISOString(),
+    flags: {},
+    gates: { no_fabrication: { cases: EV.no_fabrication } },
+    contracts: {
+      data_status: { values: EV.data_status },
+      genuine_zero: { cases: EV.genuine_zero },
+      withheld: { cases: EV.withheld },
+      export_reproducible: { exports: EV.exports },
+    },
+  };
+  const report = evaluate(bundle);
+  const show = (x) => x && (x.failures || x.reason || x.status);
+  check(`evidence · no_fabrication passes on ${EV.no_fabrication.length} real outage outputs (paths: ${[...new Set(EV.no_fabrication.map((c) => c.path))].join(", ")})`,
+    report.gates.no_fabrication.status === "pass" && new Set(EV.no_fabrication.map((c) => c.path)).size === 5, show(report.gates.no_fabrication));
+  for (const k of ["data_status", "genuine_zero", "withheld", "export_reproducible"]) {
+    check(`evidence · contract ${k} passes on the real outputs`, report.contracts[k].status === "pass", show(report.contracts[k]));
+  }
+  // Freshness is judged at the time each value was served, against the registry's budgets.
+  const fr = EV.freshness.map((x) => ({ x, r: evaluate({ schema: BUNDLE_SCHEMA, evaluated_at: x.at,
+    contracts: { freshness: { budgets, cases: [{ label: x.label, dataset: x.dataset, output: x.output }] } } }).contracts.freshness }));
+  check(`evidence · contract freshness passes for ${fr.length} values at their own time, with the registry budgets`,
+    fr.length >= 4 && fr.every(({ r }) => r.status === "pass"), fr.filter(({ r }) => r.status !== "pass").map(({ r }) => r.failures));
+  // The gates other sessions own are reported, not faked: they have no evidence here.
+  check("evidence · gates without evidence here are not reported as passing", ["control_plane"].every((g) => report.gates[g].status === "error") &&
+    ["provenance", "top25_reconciliation", "workflows", "restore_rehearsal"].every((g) => report.gates[g].status === "not_applicable"), report.gates);
+  // Negative control: the evaluator sees these fields. Put back one pre-#123 answer (0 NFTs for an
+  // outage) and one pre-#120 export (the T0 row under an outage) and the same bundle blocks.
+  const bad = JSON.parse(JSON.stringify(bundle));
+  const nft = bad.gates.no_fabrication.cases.find((c) => c.path === "nft" && c.condition === "timeout");
+  Object.assign(nft.output, { status: "observed", value: 0, as_of: bundle.evaluated_at, source: "reservoir" });
+  const ex = bad.gates.no_fabrication.cases.find((c) => c.path === "export" && c.condition === "timeout");
+  ex.output.rows = [{ symbol: "CAUSAL", value_usd: 3000 }];
+  bad.contracts.genuine_zero.cases.find((c) => c.upstream === "unreadable" && c.path === "nft").output = { status: "observed_zero", value: 0 };
+  const badReport = evaluate(bad);
+  check("evidence · negative control: a zero for an outage and a carried-over row are blocked",
+    badReport.result === "fail" && badReport.gates.no_fabrication.status === "fail" && badReport.contracts.genuine_zero.status === "fail" &&
+    badReport.gates.no_fabrication.failures.some((f) => /nft\/timeout/.test(f)) && badReport.gates.no_fabrication.failures.some((f) => /export\/timeout.*valued rows/.test(f)),
+    badReport.gates.no_fabrication);
+  if (process.env.CAUSAL_EVIDENCE_OUT) {
+    fs.writeFileSync(process.env.CAUSAL_EVIDENCE_OUT, JSON.stringify({ ...bundle, freshness_at_time: EV.freshness, budgets }, null, 2) + "\n");
+    console.log("wrote " + process.env.CAUSAL_EVIDENCE_OUT);
+  }
 }
 
 Date.now = realNow;
