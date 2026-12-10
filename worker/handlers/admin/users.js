@@ -10,7 +10,8 @@
  * Notes are append-only (each PATCH with a `note` adds a new row).
  */
 
-import { requirePermission, requirePrincipal, checkActions, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, requirePrincipal, checkActions, recordAudited, readReason, readStepUpGrant } from "../../lib/admin.js";
+import { checkStepUp } from "../../lib/step-up.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 
@@ -137,6 +138,17 @@ export async function handleAdminUserPatch(request, env, userId) {
   const noteText = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 4000) : null;
   if (!updates.length && !noteText) return json({ success: false, error: "empty_patch" }, 400);
 
+  // Changing the admin flag is a role grant: step-up when enforced (#242).
+  let stepUp = null;
+  if (typeof body.is_admin === "boolean") {
+    const su = await checkStepUp(env, {
+      principal: auth.user, action: "users.admin_flag", resource: { user_id: userId },
+      payload: { is_admin: body.is_admin }, grantId: readStepUpGrant(request, body),
+    });
+    if (su.required && !su.ok) return json(su.body, su.status);
+    if (su.required) stepUp = su;
+  }
+
   const db = env.HEALTH_DB;
   const stmts = [];
   if (updates.length) {
@@ -158,6 +170,7 @@ export async function handleAdminUserPatch(request, env, userId) {
       targetId: userId,
       before, after: { ...after, note_added: !!noteText },
       reason: readReason(request, body),
+      stepUp,
     }, stmts);
   } catch (e) {
     if (e instanceof AuditError) return auditErrorResponse(e);

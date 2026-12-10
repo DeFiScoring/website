@@ -51,6 +51,8 @@ export const ACTIONS = Object.freeze({
   "role.expire":       { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status"] },
   // Control plane (#204/#214): registry changes are versioned in
   // provider_registry_versions and also audited here once routes exist.
+  "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
+  "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
 });
 
@@ -111,7 +113,11 @@ const HASHED = ["id", "chain_seq", "prev_hash", "actor_id", "actor_wallet", "act
   "target_type", "target_id", "scope_env", "before_json", "after_json", "reason", "request_id", "outcome",
   "completes_id", "created_at"];
 export function rowHash(row) {
-  return sha256Hex(JSON.stringify(HASHED.map((k) => row[k] ?? null)));
+  const fields = HASHED.map((k) => row[k] ?? null);
+  // step_up_json (#242) joins the hash only when present, so rows written
+  // before it existed keep their hashes and the chain still verifies.
+  if (row.step_up_json != null) fields.push(row.step_up_json);
+  return sha256Hex(JSON.stringify(fields));
 }
 
 function requestId(request) {
@@ -122,7 +128,7 @@ function requestId(request) {
  * Build one audit row (not yet chained). `env.AUDIT_ENV` names the
  * environment; absent, it is recorded as "unspecified", never guessed.
  */
-export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId }) {
+export function buildAuditRow(env, { actor, action, targetId, before, after, reason, outcome = "succeeded", completesId = null, request, ipHash = null, now = Date.now(), reqId, stepUp = null }) {
   const spec = ACTIONS[action];
   if (!spec) throw new AuditError("unknown_action", 500);
   if (!actor || !actor.id) throw new AuditError("actor_required", 500);
@@ -145,12 +151,13 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
     completes_id: completesId,
     ip_hash: ipHash,
     created_at: now,
+    step_up_json: stepUp ? JSON.stringify(stepUp) : null,
   };
 }
 
 const COLS = ["id", "actor_id", "actor_wallet", "actor_role", "action", "criticality", "target_type", "target_id",
   "scope_env", "before_json", "after_json", "reason", "request_id", "outcome", "completes_id", "ip_hash",
-  "created_at", "chain_seq", "prev_hash", "row_hash"];
+  "created_at", "chain_seq", "prev_hash", "row_hash", "step_up_json"];
 
 async function chainHead(db) {
   return db.prepare("SELECT chain_seq, row_hash FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1").first();
@@ -158,6 +165,28 @@ async function chainHead(db) {
 function insertStmt(db, row) {
   return db.prepare(`INSERT INTO admin_audit_log (${COLS.join(", ")}) VALUES (${COLS.map(() => "?").join(", ")})`)
     .bind(...COLS.map((k) => row[k] ?? null));
+}
+
+/**
+ * Trigger aborts that mean "refused", not "audit store down":
+ *   step_up_grant_invalid — the step-up grant is not usable (#242)
+ *   last_owner            — the change would leave no durable owner (#243)
+ *   already_bootstrapped  — the owner ceremony already ran here (#243)
+ * Owner-guard refusals are themselves recorded (outcome "failed").
+ */
+const GUARDS = [
+  { re: /step_up_grant_invalid/, code: "step_up_required", status: 403 },
+  { re: /\blast_owner\b/, code: "last_owner", status: 409, recordRefusal: true },
+  { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
+];
+
+async function recordRefusal(env, row, code) {
+  const refused = {
+    ...row, id: newId(), outcome: "failed", step_up_json: null,
+    after_json: JSON.stringify({ error: code }),
+    reason: ((row.reason || "") + " [refused: " + code + "]").trim(),
+  };
+  try { await commitAudited(env, refused, []); } catch { /* the refusal itself stands */ }
 }
 
 /**
@@ -183,6 +212,12 @@ export async function commitAudited(env, row, mutations = []) {
       return chained;
     } catch (e) {
       lastErr = e;
+      // A database guard aborted the batch: the change did not happen.
+      const guard = GUARDS.find((g) => g.re.test(String(e && e.message)));
+      if (guard) {
+        if (guard.recordRefusal) await recordRefusal(env, row, guard.code);
+        throw new AuditError(guard.code, guard.status);
+      }
       if (!/UNIQUE|constraint/i.test(String(e && e.message))) break;
     }
   }

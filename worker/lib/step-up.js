@@ -1,0 +1,274 @@
+// worker/lib/step-up.js
+// ----------------------------------------------------------------------------
+// Step-up for sensitive admin actions (#242). Design: docs/step-up.md.
+//
+// A session proves who signed in, possibly weeks ago. A step-up grant proves
+// that the same principal approved *this exact change* moments ago:
+//
+//   1. challenge — the server computes the digest of { action, resource,
+//      payload }, mints a single-use nonce and returns a human-readable
+//      statement of the change to sign;
+//   2. verify    — the signature over that statement must recover the
+//      principal's wallet before the challenge expires; the grant is then
+//      fresh for STEP_UP_FRESHNESS_MS;
+//   3. consume   — the mutation's audited batch inserts a consumption row;
+//      a trigger aborts the batch unless the grant is verified, unexpired and
+//      bound to the same principal, action and digest (migration 0030).
+//
+// Which actions need it is data (STEP_UP_POLICY, one row per permission).
+// Enforcement is rolled out per action class with STEP_UP_ENFORCE (comma
+// list of classes, or "all"); with enforcement on and no method available
+// (STEP_UP_METHODS empty or "none"), every enforced action fails closed and
+// routine actions are unaffected.
+//
+// The mechanism is an owner/security decision (#238): this module implements
+// the method class `wallet_signature` (EIP-191 personal_sign by the
+// principal's primary EOA wallet) and keeps the class name in every grant and
+// audit row so another method can be added without changing the contract.
+// ----------------------------------------------------------------------------
+
+import { sha256 } from "@noble/hashes/sha256";
+import { PERMISSIONS } from "./permissions.js";
+import { recoverPersonalSignAddress } from "./auth.js";
+
+const enc = (s) => new TextEncoder().encode(s);
+const hex = (b) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
+const sha256Hex = (s) => hex(sha256(enc(String(s))));
+
+export const DEFAULT_STEP_UP_FRESHNESS_MS = 5 * 60 * 1000;   // provisional, to be set after a usability baseline
+export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+export const METHOD_CLASSES = Object.freeze(["wallet_signature"]);
+export const STEP_UP_CLASSES = Object.freeze(["credentials", "routing", "model", "override", "roles"]);
+
+/**
+ * One row per permission (test/step-up.mjs checks the set is equal to
+ * PERMISSIONS). `class` is set when step-up is required; `twoPerson` marks
+ * actions whose change must be proposed and approved by different principals.
+ *
+ * Narrowing safety actions (endpoint.quarantine) are deliberately not stepped
+ * up: an operator must be able to stop traffic to a bad endpoint at once. The
+ * reverse (returning traffic) goes through traffic.allocate / routing.publish.
+ */
+export const STEP_UP_POLICY = Object.freeze({
+  "users.read":                  { required: false },
+  "users.suspend":               { required: false },
+  "users.note":                  { required: false },
+  "users.admin_flag":            { required: true, class: "roles" },
+  "subscriptions.read":          { required: false },
+  "subscriptions.cancel":        { required: false },
+  "subscriptions.refund":        { required: false },
+  "subscriptions.tier_override": { required: false },
+  "alerts.read":                 { required: false },
+  "alerts.replay":               { required: false },
+  "leads.read":                  { required: false },
+  "leads.opt_out":               { required: false },
+  "leads.delete":                { required: false },
+  "retention.run":               { required: false },
+  "health.read":                 { required: false },
+  "audit.read":                  { required: false },
+  "registry.read":               { required: false },
+  "registry.endpoint.update":    { required: true, class: "routing" },
+  "credentials.rotate":          { required: true, class: "credentials" },
+  "routing.publish":             { required: true, class: "routing", twoPerson: true },
+  "traffic.allocate":            { required: true, class: "routing" },
+  "endpoint.quarantine":         { required: false },
+  "model.read":                  { required: false },
+  "model.propose":               { required: false },
+  "model.promote":               { required: true, class: "model", twoPerson: true },
+  "model.rollback":              { required: true, class: "model" },
+  "universe.read":               { required: false },
+  "universe.configure":          { required: false },
+  "corrections.apply":           { required: true, class: "override" },
+  "licences.manage":             { required: false },
+  "evidence.override":           { required: true, class: "override", twoPerson: true },
+  "disposition.record":          { required: false },
+  "roles.read":                  { required: false },
+  "roles.grant":                 { required: true, class: "roles" },
+  "roles.revoke":                { required: true, class: "roles" },
+  "recovery.execute":            { required: true, class: "roles", twoPerson: true },
+  "policy.update":               { required: true, class: "roles", twoPerson: true },
+});
+
+export class StepUpError extends Error {
+  constructor(code, status = 403, detail) { super(code); this.code = code; this.status = status; this.detail = detail; }
+}
+
+export function policyFor(action) {
+  const p = STEP_UP_POLICY[action];
+  if (!p) throw new StepUpError("unknown_action", 500);
+  return p;
+}
+
+export function freshnessMs(env) {
+  const n = Number(env && env.STEP_UP_FRESHNESS_MS);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_STEP_UP_FRESHNESS_MS;
+}
+export function enabledMethods(env) {
+  const raw = env && env.STEP_UP_METHODS;
+  if (raw == null) return ["wallet_signature"];
+  return String(raw).split(",").map((s) => s.trim()).filter((m) => METHOD_CLASSES.includes(m));
+}
+/** Is step-up enforced for this action in this environment? */
+export function isEnforced(env, action) {
+  const p = policyFor(action);
+  if (!p.required) return false;
+  const raw = String((env && env.STEP_UP_ENFORCE) || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return raw.includes("all") || raw.includes(p.class);
+}
+
+/** Canonical JSON: object keys sorted at every level, undefined dropped. */
+export function canonical(v) {
+  if (v === undefined) return undefined;
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map((x) => canonical(x) ?? "null").join(",") + "]";
+  return "{" + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
+}
+/** Digest of the exact change: action, target resource and payload. */
+export function payloadDigest(action, resource = {}, payload = {}) {
+  return sha256Hex(canonical({ action, resource: resource || {}, payload: payload || {} }));
+}
+
+const iso = (ms) => new Date(ms).toISOString();
+function oneLine(s, max = 200) { return String(s ?? "").replace(/[\r\n\t]+/g, " ").slice(0, max); }
+
+/** The human-readable statement the principal signs. */
+export function buildStatement({ action, principalId, wallet, digest, summary, nonce, issuedAt, expiresAt, env }) {
+  return [
+    "DeFi Scoring admin step-up",
+    "I approve this change and only this change.",
+    "",
+    "Environment: " + oneLine((env && env.AUDIT_ENV) || "unspecified", 40),
+    "Action: " + action,
+    "Principal: " + principalId,
+    "Wallet: " + wallet,
+    "Change: " + oneLine(summary || action),
+    "Change digest: " + digest,
+    "Nonce: " + nonce,
+    "Issued At: " + iso(issuedAt),
+    "Expires At: " + iso(expiresAt),
+  ].join("\n");
+}
+
+const newId = () => "su_" + crypto.randomUUID().replace(/-/g, "");
+
+/**
+ * Issue a challenge for { action, resource, payload } on behalf of `principal`
+ * ({ id, primary_wallet }). Returns { challengeId, statement, digest, expiresAt }.
+ */
+export async function issueChallenge(env, { principal, action, resource = {}, payload = {}, summary, now = Date.now() }) {
+  const p = policyFor(action);
+  if (!p.required) throw new StepUpError("step_up_not_required", 400);
+  const methods = enabledMethods(env);
+  if (!methods.length) throw new StepUpError("step_up_unavailable", 403);
+  if (!principal || !principal.id || !/^0x[0-9a-fA-F]{40}$/.test(principal.primary_wallet || "")) {
+    throw new StepUpError("step_up_method_unavailable_for_principal", 403);
+  }
+  const digest = payloadDigest(action, resource, payload);
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const expiresAt = now + CHALLENGE_TTL_MS;
+  const wallet = principal.primary_wallet.toLowerCase();
+  const statement = buildStatement({ action, principalId: String(principal.id), wallet, digest, summary, nonce, issuedAt: now, expiresAt, env });
+  const id = newId();
+  await env.HEALTH_DB.prepare(
+    `INSERT INTO step_up_grants (id, principal_id, wallet_address, action, payload_digest, method_class, nonce, statement,
+                                 status, challenge_issued_at, challenge_expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'challenged', ?, ?)`
+  ).bind(id, String(principal.id), wallet, action, digest, methods[0], nonce, statement, now, expiresAt).run();
+  return { challengeId: id, statement, digest, method: methods[0], expiresAt };
+}
+
+/**
+ * Verify the signed statement. The signer must be the challenged principal's
+ * wallet, the caller must be that principal, and the challenge must not have
+ * expired (server clock; `now >= expires` is expired). Returns the grant.
+ */
+export async function verifyChallenge(env, { principal, challengeId, signature, now = Date.now() }) {
+  if (!enabledMethods(env).length) throw new StepUpError("step_up_unavailable", 403);
+  const g = await env.HEALTH_DB.prepare("SELECT * FROM step_up_grants WHERE id = ?").bind(String(challengeId || "")).first();
+  if (!g) throw new StepUpError("challenge_not_found", 404);
+  if (!principal || String(principal.id) !== g.principal_id) throw new StepUpError("challenge_principal_mismatch", 403);
+  if (g.status !== "challenged") throw new StepUpError("challenge_" + g.status, 409);
+  if (now >= g.challenge_expires_at) throw new StepUpError("challenge_expired", 403);
+  if (typeof signature !== "string" || !/^0x[0-9a-fA-F]{128,130}$/.test(signature)) throw new StepUpError("malformed_signature", 400);
+  const signer = recoverPersonalSignAddress(g.statement, signature);
+  if (!signer || signer.toLowerCase() !== g.wallet_address) throw new StepUpError("signature_mismatch", 403);
+  const fresh = freshnessMs(env);
+  const res = await env.HEALTH_DB.prepare(
+    `UPDATE step_up_grants SET status = 'verified', verified_at = ?, grant_expires_at = ?, freshness_ms = ?
+      WHERE id = ? AND status = 'challenged' AND challenge_expires_at > ?`
+  ).bind(now, now + fresh, fresh, g.id, now).run();
+  if (!res.meta.changes) throw new StepUpError("challenge_consumed", 409);
+  return { grantId: g.id, action: g.action, digest: g.payload_digest, method: g.method_class, verifiedAt: now, expiresAt: now + fresh };
+}
+
+export async function cancelChallenge(env, { principal, challengeId }) {
+  const res = await env.HEALTH_DB.prepare(
+    "UPDATE step_up_grants SET status = 'cancelled' WHERE id = ? AND principal_id = ? AND status IN ('challenged','verified')"
+  ).bind(String(challengeId || ""), String(principal && principal.id)).run();
+  return res.meta.changes > 0;
+}
+
+function required(action, digest, extra = {}) {
+  return { required: true, error: "step_up_required", action, payload_digest: digest, challenge: "/api/admin/step-up/challenge", ...extra };
+}
+
+/**
+ * Check, before any write, whether the request carries a usable grant for this
+ * exact change. Returns
+ *   { required: false }                                   — not enforced here
+ *   { required: true, ok: true, grant, consume(db, reqId, now), audit }
+ *   { required: true, ok: false, status, body }           — answer the client
+ *
+ * `consume` is the D1 statement to put in the same batch as the mutation and
+ * its audit row; the trigger is the authority, this check only explains.
+ */
+export async function checkStepUp(env, { principal, action, resource = {}, payload = {}, grantId, now = Date.now(), force = false }) {
+  // `force`: always required here, whatever the rollout (the owner ceremony, #243).
+  if (!force && !isEnforced(env, action)) return { required: false };
+  const digest = payloadDigest(action, resource, payload);
+  if (!enabledMethods(env).length) return { required: true, ok: false, status: 403, body: { success: false, error: "step_up_unavailable", action } };
+  if (!grantId) return { required: true, ok: false, status: 403, body: { success: false, ...required(action, digest) } };
+  const g = await env.HEALTH_DB.prepare("SELECT * FROM step_up_grants WHERE id = ?").bind(String(grantId)).first();
+  let reason = null;
+  if (!g) reason = "grant_not_found";
+  else if (g.principal_id !== String(principal && principal.id)) reason = "grant_principal_mismatch";
+  else if (g.status === "consumed") reason = "grant_consumed";
+  else if (g.status !== "verified") reason = "grant_not_verified";
+  else if (g.action !== action) reason = "grant_action_mismatch";
+  else if (g.payload_digest !== digest) reason = "grant_payload_mismatch";
+  else if (!(g.grant_expires_at > now)) reason = "grant_expired";
+  if (reason) return { required: true, ok: false, status: 403, body: { success: false, ...required(action, digest, { reason }) } };
+  return {
+    required: true, ok: true, grant: g,
+    consume: (db, reqId, at = now) => db.prepare(
+      `INSERT INTO step_up_consumptions (grant_id, principal_id, action, payload_digest, consumed_at, request_id) VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(g.id, g.principal_id, action, digest, at, reqId || null),
+    audit: stepUpAuditRecord(g),
+  };
+}
+
+/** What the audit row keeps: method class, times, freshness and a nonce reference — no signature. */
+export function stepUpAuditRecord(g) {
+  return {
+    method_class: g.method_class,
+    grant_id: g.id,
+    verified_at: g.verified_at,
+    freshness_ms: g.freshness_ms,
+    nonce_ref: "sha256:" + sha256Hex(g.nonce).slice(0, 16),
+    payload_digest: g.payload_digest,
+  };
+}
+
+/** Two-person rule: the approver of a change may not be its proposer. */
+export function checkTwoPerson(action, { proposerId, approverId }) {
+  const p = policyFor(action);
+  if (!p.twoPerson) return { ok: true };
+  if (!proposerId || !approverId) return { ok: false, error: "second_approver_required" };
+  if (String(proposerId) === String(approverId)) return { ok: false, error: "self_approval" };
+  return { ok: true };
+}
+
+/** The error a failed consumption (trigger abort) surfaces as. */
+export function isStepUpAbort(e) {
+  return /step_up_grant_invalid/.test(String(e && e.message));
+}

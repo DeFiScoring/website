@@ -148,6 +148,13 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     handleAdminRoleGrant: "grantRole", handleAdminRoleChange: "changeRole", handleAdminRoleRevoke: "revokeRole",
     // Body-dependent actions, each checked with checkActions.
     handleAdminUserPatch: "checkActions",
+    // Step-up (#242): a challenge is issued only for an action the caller may
+    // take (checkActions); verify and cancel touch the caller's own challenge.
+    handleAdminStepUpChallenge: "checkActions",
+    handleAdminStepUpVerify: "self", handleAdminStepUpCancel: "self",
+    // Owner lifecycle (#243): nominee-only ceremony and principal-wide revoke,
+    // each authorized inside lib with a fixed rule.
+    handleAdminOwnerBootstrap: "bootstrapOwner", handleAdminRoleRevokeAll: "revokeAllRoles",
   };
   const missing = [];
   let handlers = 0;
@@ -268,7 +275,11 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     { cookie: owner.cookie, method: "POST", body: { reason: "fixture: offboarding" } }, aid);
   check("revoke: owner revokes", revoked.status === 200 && revoked.json.assignment.status === "revoked", revoked.json);
   const afterRevoke = await call("/api/admin/users", { cookie: newcomer.cookie });
-  check("revoke: the same session is refused at its next request (no session expiry needed)", afterRevoke.status === 403, afterRevoke.status);
+  check("revoke: the same session is refused at its next request — revocation ends the session (#243)", afterRevoke.status === 401, afterRevoke.status);
+  const reSignIn = await signIn(0xb7);
+  const afterReSignIn = await call("/api/admin/users", { cookie: reSignIn.cookie });
+  check("revoke: signing in again gives no privileged access", afterReSignIn.status === 403, afterReSignIn.status);
+  newcomer.cookie = reSignIn.cookie;
   const again = await direct(handleAdminRoleRevoke, `/api/admin/roles/assignments/${aid}/revoke`,
     { cookie: owner.cookie, method: "POST", body: { reason: "twice" } }, aid);
   check("revoke: revoking a revoked assignment is refused (409)", again.status === 409, again.json);

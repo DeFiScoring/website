@@ -113,16 +113,25 @@ function hashIp(env, request) {
  *     action: "user.patch", targetId, before, after, reason,
  *   }, [stmt1, stmt2]);
  */
-export async function recordAudited(env, request, auth, { action, targetId, before, after, reason, outcome, completesId, reqId }, mutations = []) {
+export async function recordAudited(env, request, auth, { action, targetId, before, after, reason, outcome, completesId, reqId, stepUp = null }, mutations = []) {
   const row = buildAuditRow(env, {
     actor: auth.user, action, targetId, before, after,
     reason: requireReason(action, reason), outcome, completesId, request, reqId,
     ipHash: request ? hashIp(env, request) : null,
+    stepUp: stepUp ? stepUp.audit : null,
   });
-  return commitAudited(env, row, mutations);
+  // A step-up grant (#242) is consumed in the same batch: if it is no longer
+  // valid the trigger aborts the change and its audit row together.
+  const all = stepUp ? [stepUp.consume(env.HEALTH_DB, row.request_id, row.created_at), ...mutations] : mutations;
+  return commitAudited(env, row, all);
 }
 
 /** The audit reason a client sent: JSON body `reason`, else `x-audit-reason`. */
+export function readStepUpGrant(request, body) {
+  if (body && typeof body.step_up_grant === "string") return body.step_up_grant;
+  return request.headers.get("x-step-up-grant") || null;
+}
+
 export function readReason(request, body) {
   if (body && typeof body.reason === "string") return body.reason;
   return request.headers.get("x-audit-reason") || "";
