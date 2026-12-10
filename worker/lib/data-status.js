@@ -111,16 +111,16 @@ export function reconcile(observations, { tolerance } = {}) {
   const as_of = obs.map((o) => o.as_of).filter(Boolean).sort()[0] || null;
   // Each source's own reading, labelled, so a disagreement stays inspectable
   // (docs/data-status.md, `conflicting`). These are not published values.
-  const observations = obs.map((o) => ({ value: o.value, source: o.source || null, as_of: o.as_of || null }));
-  if (!obs.length) return { status: STATUS.UNAVAILABLE, value: null, reason: "no_source_value", sources, as_of: null, spread: null, observations };
-  if (obs.length === 1) return { status: STATUS.OBSERVED, value: obs[0].value, reason: null, sources, as_of, spread: 0, observations };
+  const readings = obs.map((o) => ({ value: o.value, source: o.source || null, as_of: o.as_of || null }));
+  if (!obs.length) return { status: STATUS.UNAVAILABLE, value: null, reason: "no_source_value", sources, as_of: null, spread: null, observations: readings };
+  if (obs.length === 1) return { status: STATUS.OBSERVED, value: obs[0].value, reason: null, sources, as_of, spread: 0, observations: readings };
   const vals = obs.map((o) => o.value).sort((a, b) => a - b);
   const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
   const spread = (vals[vals.length - 1] - vals[0]) / Math.max(Math.abs(mid), 1e-12);
   if (spread > tolerance) {
-    return { status: STATUS.CONFLICTING, value: null, reason: "sources_disagree", sources, as_of, spread, observations };
+    return { status: STATUS.CONFLICTING, value: null, reason: "sources_disagree", sources, as_of, spread, observations: readings };
   }
-  return { status: STATUS.OBSERVED, value: mid, reason: null, sources, as_of, spread, observations };
+  return { status: STATUS.OBSERVED, value: mid, reason: null, sources, as_of, spread, observations: readings };
 }
 
 /**
