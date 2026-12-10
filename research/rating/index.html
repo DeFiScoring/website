@@ -1,0 +1,29 @@
+---
+layout: default
+permalink: /research/rating/
+title: Rating record (demo)
+description: One published rating as it was issued, with its model version, snapshot, corrections and the methodology changes behind it. Demo data until the first published snapshot.
+noindex: true
+sitemap: false
+---
+{%- comment -%}
+  Rating permalink (#220). ?id=ast_…&snapshot=ds-… names one rating as
+  published. A later snapshot never rewrites it: the page says it was
+  superseded and links forward. Corrections are listed, never applied
+  silently. The final route (/assets/{id}/ratings/{snapshot_id}/) waits on
+  #216/#157. Data only through DefiResearchSource.rating().
+{%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+
+<div class="rs-page" data-defi-view id="research-rating">
+  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> <span id="rr-crumb">Rating record</span></p>
+  <h1 id="rr-title">Rating record</h1>
+  <div id="rr-banners"></div>
+  <div id="rr-body" aria-busy="true"></div>
+</div>
+
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-source.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/rating-citation.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-rating.js' | relative_url }}" defer></script>

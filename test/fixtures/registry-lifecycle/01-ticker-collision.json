@@ -1,0 +1,106 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "01-ticker-collision",
+  "description": "Two assets share a ticker in overlapping intervals; A later renames away.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+    "B": "ast_7mvm03n55bqa28jw889c5502rj"
+  },
+  "events": [
+    {
+      "eventKey": "01-ticker-collision#1",
+      "op": "create-asset",
+      "reason": "list A",
+      "args": {
+        "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:01-ticker-collision#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "01-ticker-collision#2",
+      "op": "create-asset",
+      "reason": "list B",
+      "args": {
+        "id": "ast_7mvm03n55bqa28jw889c5502rj",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:01-ticker-collision#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "01-ticker-collision#3",
+      "op": "rename",
+      "reason": "A ticker",
+      "args": {
+        "subjectId": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+        "nameKind": "ticker",
+        "value": "ABC",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000180000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:01-ticker-collision#3",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "01-ticker-collision#4",
+      "op": "rename",
+      "reason": "B ticker collides with A",
+      "args": {
+        "subjectId": "ast_7mvm03n55bqa28jw889c5502rj",
+        "nameKind": "ticker",
+        "value": "abc",
+        "effectiveAt": 1700086400000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700086400000,
+        "recordedAt": 1700086460000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:01-ticker-collision#4",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "01-ticker-collision#5",
+      "op": "rename",
+      "reason": "A renames away",
+      "args": {
+        "subjectId": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+        "nameKind": "ticker",
+        "value": "XYZ",
+        "effectiveAt": 1700259200000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700259200000,
+        "recordedAt": 1700259260000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:01-ticker-collision#5",
+        "evidenceHash": null
+      }
+    }
+  ]
+}
