@@ -5,7 +5,7 @@
 // (#357) is the record of what was revoked; reapplyRevocationsAfterRestore
 // re-applies it. Offline: the D1 test shim, synthetic principals.
 import { D1 } from "./d1.mjs";
-import { revokeRole, revokeAllRoles, loadAssignments, reapplyRevocationsAfterRestore } from "../worker/lib/roles.js";
+import { grantRole, revokeRole, revokeAllRoles, loadAssignments, reapplyRevocationsAfterRestore } from "../worker/lib/roles.js";
 import { authorize } from "../worker/lib/permissions.js";
 import { verifyAuditChain } from "../worker/lib/audit.js";
 
@@ -88,10 +88,42 @@ check("guard: the audit chain still verifies", verifyAuditChain(rows).ok, verify
 const r2 = await reapplyRevocationsAfterRestore(env, { now: T0 + 6000 });
 check("guard: a second run lowers nothing and adds no audit row", r2.lowered.length === 0 && (await db.prepare("SELECT COUNT(*) n FROM admin_audit_log WHERE action = 'role.restore_guard'").first()).n === 3);
 
-// A role granted after the revoke_all is not swept up by it.
-await assign("ra_op2_new", "u_op2", "analyst", T0 + 7000);
+// A role granted (audited) after the revoke_all is not swept up by it.
+await grantRole(env, { actor, actorPrincipal: await principal("u_owner"), principalId: "u_op2", roleId: "analyst", reason: "re-onboarded as analyst", mode: "roles", now: T0 + 7000 });
 const r3 = await reapplyRevocationsAfterRestore(env, { now: T0 + 8000 });
 check("guard: revoke_all only reaches roles granted before it (a later re-grant stays)", r3.lowered.length === 0 && (await loadAssignments(db, "u_op2")).length === 1);
+
+// ---- the guard refuses when the audit log cannot be trusted ----------------------------
+// A restore produces a new database; model it as a fresh D1 loaded from rows
+// (the append-only triggers apply to writes, not to a restore).
+async function restoredCopy({ auditUpTo = Infinity, tamper = null } = {}) {
+  const env2 = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles" };
+  const copy = async (table, rows) => {
+    for (const r of rows) {
+      const cols = Object.keys(r);
+      await env2.HEALTH_DB.prepare(`INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).bind(...cols.map((c) => r[c])).run();
+    }
+  };
+  await copy("users", (await db.prepare("SELECT * FROM users").all()).results);
+  await copy("role_assignments", (await db.prepare("SELECT * FROM role_assignments ORDER BY granted_at").all()).results);
+  const audit = (await db.prepare("SELECT * FROM admin_audit_log ORDER BY id").all()).results.filter((r) => r.chain_seq == null || r.chain_seq <= auditUpTo);
+  await copy("admin_audit_log", tamper ? audit.map(tamper) : audit);
+  return env2;
+}
+const seqOf = async (action) => (await db.prepare("SELECT MIN(chain_seq) AS s FROM admin_audit_log WHERE action = ?").bind(action).first()).s;
+// Audit log restored to just before the re-grant: the assignment is newer than the log.
+const behind = await restoredCopy({ auditUpTo: (await seqOf("role.grant")) - 1 });
+const ra = await reapplyRevocationsAfterRestore(behind, { now: T0 + 9000 });
+check("refuses audit_behind_data when an assignment changed after the newest audit row (a truncated tail still verifies)",
+  ra.refused === "audit_behind_data" && ra.lowered.length === 0 && ra.newest_assignment_change_at === T0 + 7000, ra);
+check("a refusal writes nothing (no audit row, no assignment change)",
+  (await behind.HEALTH_DB.prepare("SELECT COUNT(*) n FROM admin_audit_log WHERE action = 'role.restore_guard'").first()).n === 3);
+const tampered = await restoredCopy({ tamper: (r) => (r.action === "role.revoke" ? { ...r, reason: "edited after the fact" } : r) });
+const rt = await reapplyRevocationsAfterRestore(tampered, { now: T0 + 9000 });
+check("refuses audit_chain_invalid when an audit row was edited", rt.refused === "audit_chain_invalid" && rt.problems.some((p) => p.kind === "edited") && rt.lowered.length === 0, rt);
+const intact = await restoredCopy();
+const ri = await reapplyRevocationsAfterRestore(intact, { now: T0 + 9000 });
+check("an intact restored copy is accepted (no refusal, nothing left to lower)", !ri.refused && ri.lowered.length === 0, ri);
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\nroles-restore: ${results.length - failed}/${results.length} passed`);

@@ -8,7 +8,7 @@
 
 import { newId } from "./auth.js";
 import { ROLES, authorize } from "./permissions.js";
-import { buildAuditRow, commitAudited, requireReason, AuditError } from "./audit.js";
+import { buildAuditRow, commitAudited, requireReason, AuditError, verifyAuditChain } from "./audit.js";
 import { checkStepUp } from "./step-up.js";
 
 export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: "", role: "system" });
@@ -239,13 +239,26 @@ export function changeRole(env, opts) {
  * end, and each lowering is audited as `role.restore_guard` by
  * `system:restore-guard`. Idempotent: a second run finds nothing to lower.
  *
- * Precondition, stated rather than assumed: the audit log itself was not
- * rolled back with the restore. `verifyAuditChain` on the live log is the
- * owner's check before running this.
+ * The audit log is the record this trusts, so it is checked first and the
+ * guard refuses, changing nothing, when:
+ *   - audit_chain_invalid: the hash chain does not verify;
+ *   - audit_behind_data: a role assignment was granted or revoked after the
+ *     newest audit row, i.e. the log is older than the data it guards (a
+ *     truncated tail still verifies as a chain, so this is checked apart).
+ * A restore that rolls back the log and the assignments to the same point is
+ * consistent and cannot be detected here; it is a full rollback for the owner.
  */
 export async function reapplyRevocationsAfterRestore(env, { now = Date.now(), request = null } = {}) {
   const db = env.HEALTH_DB;
   const actor = { id: "system:restore-guard", role: "system" };
+  const chain = (await db.prepare("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq").all()).results || [];
+  const verified = verifyAuditChain(chain);
+  if (!verified.ok) return { refused: "audit_chain_invalid", problems: verified.problems, checked: 0, lowered: [] };
+  const newestAudit = (await db.prepare("SELECT MAX(created_at) AS t FROM admin_audit_log").first())?.t ?? null;
+  const newestData = (await db.prepare("SELECT MAX(MAX(granted_at, COALESCE(revoked_at, 0))) AS t FROM role_assignments").first())?.t ?? null;
+  if (newestData != null && (newestAudit == null || newestData > newestAudit)) {
+    return { refused: "audit_behind_data", newest_audit_at: newestAudit, newest_assignment_change_at: newestData, checked: 0, lowered: [] };
+  }
   const revokes = (await db.prepare(
     "SELECT action, target_id, actor_id, created_at FROM admin_audit_log WHERE action IN ('role.revoke', 'role.revoke_all') AND outcome = 'succeeded' ORDER BY created_at"
   ).all()).results || [];
