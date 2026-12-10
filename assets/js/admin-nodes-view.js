@@ -221,9 +221,15 @@ export function renderFleet(input) {
   if (!p || p.denied) return renderGate("not_found");
   const rows = p.rows || [];
   const owners = rows.filter((r) => r.owner_class === "designated_owner");
-  const ownerNote = owners.length
+  // S08-32: zero owner nodes is healthy only while a managed source is reported
+  // serving. Without that telemetry the view says it cannot confirm serving,
+  // and with no endpoints at all it makes no claim (no_endpoints says so).
+  const managedServing = rows.some((r) => r.owner_class !== "designated_owner" && !r.is_simulator && r.dimensions?.scoring_source === "serving");
+  const ownerNote = owners.length || !rows.length
     ? ""
-    : `<p class="ds-nodes__empty" data-state="no_owner_nodes">No owner nodes are enrolled. Managed sources are serving. This is a healthy state.</p>`;
+    : managedServing
+      ? `<p class="ds-nodes__empty" data-state="no_owner_nodes">No owner nodes are enrolled. Managed sources are serving. This is a healthy state.</p>`
+      : `<p class="ds-nodes__warn" data-state="no_owner_nodes_telemetry_unavailable" role="status">No owner nodes are enrolled, and managed provider telemetry does not show a serving source, so this page cannot confirm scoring is served.</p>`;
   const head = `<tr><th scope="col">Endpoint</th><th scope="col">Source</th>${Object.values(DIMENSION_LABELS).map((l) => `<th scope="col">${e(l)}</th>`).join("")}<th scope="col">Health</th><th scope="col">Last verified</th><th scope="col">Fallback</th></tr>`;
   const body = rows.map((r) => {
     const cls = r.is_simulator ? "simulator" : r.owner_class;
@@ -240,6 +246,26 @@ export function renderFleet(input) {
   return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${readOnlyNote(p)}${revisionLine(p)}${status}${ownerNote}${table}</section>`;
 }
 
+// S08-33/37: what actually serves, stated only from reported fields. #427's
+// payload does not carry read capability, health age, site or replica yet;
+// each absent fact reads "not reported", never a guessed value.
+function ageText(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  if (ms < 60e3) return `${Math.round(ms / 1e3)} s ago`;
+  if (ms < 3600e3) return `${Math.round(ms / 60e3)} min ago`;
+  return `${Math.round(ms / 3600e3)} h ago`;
+}
+export function servingFacts(p) {
+  const rows = [
+    ["Read capability", p.read_class ? word(p.read_class) : "Not reported"],
+    ["Health checked", ageText(p.health_age_ms) || "Age not reported"],
+    ["Finalized checkpoint", p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`],
+    ["Site", p.site || "Not reported"],
+    ["Replica", p.replica || "Not reported"],
+  ];
+  return `<dl class="ds-nodes__facts" data-facts="serving">${rows.map(([k, v]) => `<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join("")}</dl>`;
+}
+
 export function renderNodeDetail(input, { history = null } = {}) {
   const p = redact(input);
   if (!p || p.denied || !p.endpoint_id) return renderGate("not_found");
@@ -251,10 +277,26 @@ export function renderNodeDetail(input, { history = null } = {}) {
   const showActions = p.role !== "auditor" && !(p.width === "390" || p.width === 390);
   return `<section class="ds-nodes" data-screen="node_detail" data-endpoint="${e(p.endpoint_id)}">
 <h2>${e(p.endpoint_id)} <small>${e(p.provider_id)} · ${e(OWNER_CLASS[p.is_simulator ? "simulator" : p.owner_class] || word(p.owner_class))} · ${e(hostingLabel(p.hosting))}</small></h2>${readOnlyNote(p)}${wrongNet}
-<dl class="ds-nodes__dims">${dims}</dl>${revisionLine(p)}
+<dl class="ds-nodes__dims">${dims}</dl>${servingFacts(p)}${revisionLine(p)}
 <h3>Health</h3><ul>${health}</ul>${elig ? `<h3>Routing eligibility</h3><ul>${elig}</ul>` : ""}
 <p>Last verified checkpoint: ${e(p.last_verified_text || (p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`))}${p.last_verified_hash ? ` · <code>${e(shortHash(p.last_verified_hash))}</code>` : ""} · Fallback: ${e(word(p.fallback_state))}</p>
 ${p.note ? `<p class="ds-nodes__note">${e(p.note)}</p>` : ""}${showActions ? actionsText(p.actions) : ""}${history ? renderHistory(history) : ""}</section>`;
+}
+
+// S08-38: link a score input to the exact source snapshot recorded by #388's
+// traceInput: revision and content hash, the block read, the verified
+// checkpoint, and the intended vs actual endpoint. No record: say so.
+export function traceFacts(t) {
+  if (!t || typeof t !== "object") return `<p class="ds-nodes__note" data-trace="none">No input trace recorded for this value.</p>`;
+  const fell = t.intended_endpoint_id && t.endpoint_id && t.intended_endpoint_id !== t.endpoint_id;
+  const rows = [
+    ["Served by", `${t.endpoint_id || "Unknown"}${t.endpoint_version != null ? ` v${t.endpoint_version}` : ""}${fell ? ` (intended ${t.intended_endpoint_id}; fell back: ${word(t.fallback_reason)})` : ""}`],
+    ["Routing revision", `${t.revision_id || "Unknown"}${t.content_hash ? ` · ${shortHash(t.content_hash)}` : ""}`],
+    ["Read at", t.block ? `Block ${t.block.number} · ${shortHash(t.block.hash)}` : "Unknown"],
+    ["Verified checkpoint", t.checkpoint ? `Block ${t.checkpoint.number} · ${shortHash(t.checkpoint.hash)}` : "None recorded"],
+    ["Read class", word(t.read_class)],
+  ];
+  return `<h3>Source snapshot</h3><dl class="ds-nodes__facts" data-trace="${fell ? "fallback" : "intended"}">${rows.map(([k, v]) => `<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join("")}</dl>`;
 }
 
 export function renderScoreSource(input) {
@@ -267,7 +309,7 @@ export function renderScoreSource(input) {
   const src = p.source ? `<p>Served by ${e(p.source.endpoint_id || p.source)}${p.source.provider_id ? ` (${e(p.source.provider_id)})` : ""}</p>` : "";
   return `<section class="ds-nodes" data-screen="score_source"><h2>Score input source</h2>
 <p>${value} · ${e(word(p.status))}</p><p>${e(p.text || "")}</p>${src}
-<p>Freshness: ${e(word(f.status))} · ${e(block)}${f.fallback_note ? ` · ${e(f.fallback_note)}` : ""}</p></section>`;
+<p>Freshness: ${e(word(f.status))} · ${e(block)}${f.fallback_note ? ` · ${e(f.fallback_note)}` : ""}</p>${traceFacts(p.trace)}</section>`;
 }
 
 function when(t) {

@@ -4,8 +4,9 @@
 import fs from "node:fs";
 import {
   escapeHtml, redact, renderGate, renderAuditReceipts, errorCode, renderFleet, renderNodeDetail, renderScoreSource, renderHistory,
-  fromEnrollmentList, fromEnrollmentDetail, hostingLabel, renderTransitionDenied, NEXT_BY_STATE, STATE_LABELS, stateLabel,
+  fromEnrollmentList, fromEnrollmentDetail, hostingLabel, servingFacts, traceFacts, renderTransitionDenied, NEXT_BY_STATE, STATE_LABELS, stateLabel,
 } from "../assets/js/admin-nodes-view.js";
+import { traceInput } from "../worker/lib/chain/input-trace.js";
 import { buildWorld, fleetPayload, nodeDetailPayload, scoreImpactPayload } from "./sim/ops-payloads.mjs";
 
 const results = [];
@@ -92,10 +93,58 @@ const red = redact(secretRow);
 check("redact drops secret-shaped and URL fields and keeps *_ref", !JSON.stringify(red).includes(FAKE) && red.credential_ref === "cred:fixture/1");
 check("rendered detail never contains a secret-shaped field's value", !renderNodeDetail(secretRow).includes(FAKE) && !renderFleet({ rows: [secretRow] }).includes(FAKE));
 
+// ---- S08-33/34/37: serving facts, host vs transport, site vs replica ----------------------
+{
+  const full = renderNodeDetail({ endpoint_id: "E1", provider_id: "p", owner_class: "designated_owner", hosting: "on_prem",
+    dimensions: { transport: "disconnected", scoring_source: "serving" }, read_class: "archive_reads", health_age_ms: 90e3,
+    last_verified_block: 120, site: "site-2", replica: "b1" });
+  check("S08-33: detail shows read capability, health age and the finalized checkpoint of what serves",
+    /Read capability<\/dt><dd>archive reads/i.test(full) && full.includes("2 min ago") && /Finalized checkpoint<\/dt><dd>Block 120/.test(full), full);
+  check("S08-37: site and replica are two separate facts", /Site<\/dt><dd>site-2/.test(full) && /Replica<\/dt><dd>b1/.test(full));
+  check("S08-34: host location (hosting) and connector transport are worded apart",
+    full.includes("On-premises node") && /Connection<\/dt><dd><span[^>]*>disconnected/i.test(full) && !/On-premises node[^<]*disconnected/i.test(full), full);
+  const bare = servingFacts({});
+  check("S08-33/37: absent facts read 'not reported', never a guessed capability, age, site or replica",
+    (bare.match(/Not reported/g) || []).length === 3 && bare.includes("Age not reported") && bare.includes("Unknown: not verified yet"), bare);
+  const hostile = servingFacts({ read_class: "<img src=x onerror=1>", site: "<b>", replica: "\" onmouseover=\"x" });
+  check("S08-33: serving facts are escaped", !hostile.includes("<img") && !hostile.includes("<b>") && !hostile.includes('" onmouseover'), hostile);
+  const fromPayload = rendered.filter((r) => r.screen === "node");
+  check("S08-33: every #427 node payload renders the serving facts block (absent fields stated, documented gap)",
+    fromPayload.length > 0 && fromPayload.every((r) => r.html.includes('data-facts="serving"')));
+}
+
+// ---- S08-38: score input → exact source snapshot (#388 traceInput record) -----------------
+{
+  const H = (c) => "0x" + c.repeat(64);
+  const routed = { ok: true, value: "42", attemptId: "att-1", observedAt: 1,
+    routing: { servedAs: "fallback", fallbackReason: "probe_failed",
+      attempts: [{ endpointId: "OWN", ok: false, code: "unavailable" }, { endpointId: "INC", ok: true }],
+      trace: { revisionId: "rev-7", contentHash: H("c"), endpointId: "INC", endpointVersion: 3, op: "eth_call", request: {}, block: { number: 118, hash: H("b") } } } };
+  const rec = traceInput({ inputId: "score:K:token_balance", chainId: "fx", routed, checkpoint: { number: 120, hash: H("d") } });
+  const html = renderScoreSource({ status: "served", value: 1, freshness: {}, trace: rec });
+  check("S08-38: the score source shows revision, content hash, block and checkpoint of the exact snapshot",
+    html.includes("rev-7") && html.includes("Block 118") && html.includes("Block 120") && html.includes(H("c").slice(0, 8)) && html.includes(H("d").slice(0, 8)), html);
+  check("S08-38: a fallback read names the intended endpoint, the actual one and the reason", html.includes('data-trace="fallback"') && /INC v3 \(intended OWN; fell back: probe failed\)/i.test(html), html);
+  check("S08-38: no trace record is stated, never an invented snapshot", renderScoreSource({ status: "withheld", freshness: {} }).includes('data-trace="none"'));
+  check("S08-38: trace text is escaped", !traceFacts({ endpoint_id: "<script>", revision_id: "<img src=x>" }).includes("<script>"));
+}
+
+// S08-39: health is rendered as text, lists and captioned tables only. Any future
+// graph must arrive with a text equivalent; until then no screen draws one.
+check("S08-39: no rendered screen draws a graph (svg, canvas or img) without a text equivalent",
+  rendered.every((r) => !/<\s*(svg|canvas|img)\b/i.test(r.html)) && rendered.filter((r) => r.screen === "node").every((r) => /<h3>Health<\/h3><ul><li>/.test(r.html)));
+
 // ---- empty owner list ------------------------------------------------------------------
-const managedOnly = renderFleet({ rows: [{ endpoint_id: "M1", provider_id: "cloud", owner_class: "third_party", dimensions: {} }] });
-check("an empty owner-node list is worded as a healthy state", managedOnly.includes('data-state="no_owner_nodes"') && managedOnly.includes("healthy state"));
+const managedOnly = renderFleet({ rows: [{ endpoint_id: "M1", provider_id: "cloud", owner_class: "third_party", dimensions: { scoring_source: "serving" } }] });
+check("an empty owner-node list is worded as a healthy state while a managed source serves", managedOnly.includes('data-state="no_owner_nodes"') && managedOnly.includes("healthy state"));
 check("no endpoints at all is worded, not an error", renderFleet({ rows: [] }).includes('data-state="no_endpoints"'));
+// S08-32: zero owner nodes vs unavailable provider telemetry.
+const noTelemetry = renderFleet({ rows: [{ endpoint_id: "M1", provider_id: "cloud", owner_class: "third_party", health: "unknown", dimensions: {} }] });
+const simOnlyServing = renderFleet({ rows: [{ endpoint_id: "S1", provider_id: "sim", owner_class: "third_party", is_simulator: true, dimensions: { scoring_source: "serving" } }] });
+check("S08-32: zero owner nodes with no managed telemetry is its own state and never claims healthy",
+  noTelemetry.includes('data-state="no_owner_nodes_telemetry_unavailable"') && !/healthy state|are serving/.test(noTelemetry), noTelemetry);
+check("S08-32: a simulator reported serving does not make zero owner nodes healthy", simOnlyServing.includes("no_owner_nodes_telemetry_unavailable") && !simOnlyServing.includes("healthy state"));
+check("S08-32: with no endpoints at all no owner-node or serving claim is made", !/no_owner_nodes|are serving/.test(renderFleet({ rows: [] })));
 
 // ---- #359 read responses -----------------------------------------------------------------
 const list = { success: true, endpoints: [
