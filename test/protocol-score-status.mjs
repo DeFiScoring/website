@@ -248,8 +248,10 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
 // --- 4. cache: key version, TTLs, replay ------------------------------------------------------
 {
   const puts = env.DEFI_CACHE.puts;
+  // #124 adds the last-observed copy (score:lastgood:v2:) used for `stale`; still never v1.
   check("cache key is score:v2: (v1 payloads are never replayed)",
-    puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:")), puts.map((p) => p.k));
+    puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:") || p.k.startsWith("score:lastgood:v2:")) &&
+    puts.some((p) => p.k.startsWith("score:v2:")) && !puts.some((p) => /^score:(lastgood:)?v1:/.test(p.k)), puts.map((p) => p.k));
   const scoreTtl = puts.find((p) => p.k === "score:v2:healthy").ttl;
   const abstainTtl = puts.find((p) => p.k === "score:v2:name-only").ttl;
   check("a score is cached 6h; an abstention only briefly", scoreTtl === 21600 && abstainTtl === 300, { scoreTtl, abstainTtl });
@@ -265,6 +267,8 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
     again.body.cached === true && again.body.status === "insufficient" && again.body.score === null, again.body);
 }
 {
+  const realNow = Date.now;
+  Date.now = () => clock;   // the worker's as_of and age follow the test clock
   await get("flaky");
   flakyDown = true;
   const hit = await get("flaky");
@@ -272,9 +276,34 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
     hit.status === 200 && hit.body.cached === true && hit.body.status === "observed" && typeof hit.body.score === "number", hit.body);
   clock += 21601 * 1000;
   const miss = await get("flaky");
-  check("after 6h the score expires; the failure is 502 unavailable, not a replay",
-    miss.status === 502 && miss.body.status === "unavailable" && miss.body.score === null, miss.body);
+  // #124: past the 6h cache, a failing feed serves the last observed score as
+  // `stale` with its age and the failure reason — never as `observed`.
+  check("after 6h a failing feed serves the last score as stale, with age and reason, not as observed",
+    miss.status === 200 && miss.body.status === "stale" && miss.body.observed_status === "observed" &&
+    miss.body.reason === "upstream_http_503" && miss.body.age_seconds === 21601 && typeof miss.body.score === "number", miss.body);
+  // The budget is the freshness registry's protocol_catalog withhold (#146),
+  // not a separate 7-day default.
+  const { withholdSeconds } = await import("../worker/lib/freshness.js");
+  const budget = withholdSeconds("protocol_catalog");
+  check("the stale budget is the freshness registry's protocol_catalog withhold",
+    miss.body.stale_budget_seconds === budget && budget === 3 * 86400, { got: miss.body.stale_budget_seconds, budget });
+  clock += (budget - 21601 - 60) * 1000; // one minute inside the budget
+  const edge = await get("flaky");
+  check("one minute inside the registry budget the last score is still stale",
+    edge.status === 200 && edge.body.status === "stale" && edge.body.age_seconds === budget - 60, edge.body);
+  clock += 120 * 1000;                   // one minute past: 3 days + 1 min, well under the old 7 days
+  const gone = await get("flaky");
+  check("past the registry budget (under the old 7-day default) the failure is 502 unavailable, not a replay",
+    gone.status === 502 && gone.body.status === "unavailable" && gone.body.score === null, gone.body);
+  // A last-good entry stamped in the future is not served (registry invalid-age).
+  const lgKey = "score:lastgood:v2:flaky";
+  const { cached: _c, ...observed } = hit.body;   // a labelled, observed last-good entry
+  env.DEFI_CACHE.m.set(lgKey, { v: JSON.stringify({ ...observed, as_of: new Date(clock + 86400 * 1000).toISOString() }), exp: null });
+  const future = await get("flaky");
+  check("a last-good score with a future as_of is unavailable, not stale",
+    future.status === 502 && future.body.status === "unavailable", future.body);
   flakyDown = false;
+  Date.now = realNow;
 }
 check("request errors unchanged: invalid slug 400", (await get("bad_slug")).status === 400);
 check("request errors unchanged: unknown protocol 404", (await get("not-a-fixture")).status === 404);

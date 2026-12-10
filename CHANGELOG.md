@@ -1,5 +1,197 @@
 # Changelog
 
+## Unreleased — Real outputs through the release-contract evaluator (#83, #106)
+
+- **The evidence adapter passes the asset module's own `score` (S02-089).**
+  `test/causal-outage.mjs` used to send `score: null` to the
+  `no_fabrication` gate for the RWA asset module, whatever the module
+  produced. A withheld module that also emitted a number in `score`
+  therefore passed (75/75 under that mutation). The three asset entries
+  now pass `module.score ?? null`, and the same mutation fails the gate
+  with "asset/empty: score 640 beside insufficient".
+- `test/causal-outage.mjs` now builds a `release-evidence/1` bundle from the
+  payloads it really receives from the worker and the browser modules, and
+  judges it with `scripts/release-gates.mjs` (#314). Covered: the
+  `no_fabrication` gate over all five paths (wallet, protocol, asset, NFT,
+  export) and the `data_status`, `genuine_zero`, `freshness`, `withheld` and
+  `export_reproducible` contracts. Freshness is judged at each value's own
+  time against the `worker/lib/freshness.js` budgets. 11 new checks,
+  including a negative control: putting back a zero for an outage and a
+  carried-over row makes the same bundle block.
+- Gates other sessions own (`control_plane` #236; flag-gated provenance,
+  top-25, workflows, restore) get no evidence here and are checked not to
+  pass. `CAUSAL_EVIDENCE_OUT=<file>` writes the bundle so the release job
+  (#107, Session 03) can evaluate it; nothing is wired into CI here.
+- The first run found four #119 gaps in real outputs, fixed in their own
+  PRs: #362, #281 and #390.
+
+## Unreleased — One outage followed end to end (#124)
+
+- **Regression fixtures added to the same scenario (64 checks):**
+  - An RWA token held while its issuer has no evidence record.
+  - The evidence file absent (404). In both cases the asset score is
+    withheld (no value or grade, excluded from the composite), and the
+    holding stays listed with its contract and exact base-unit quantity,
+    unpriced.
+  - A partial scan exports its own source, ISO `as_of`, reason and reported
+    coverage.
+  - Day 4 (T2) pins the registry's 3-day protocol budget.
+- New `test/causal-outage.mjs`, 57 checks. A single wallet and a single
+  clock. DeFiLlama, Reservoir and the wallet RPC fail by timeout, by HTTP
+  error and with a malformed body; then Etherscan and the price feeds fail.
+  It checks:
+  - the protocol score cache and its last-good copy;
+  - `/api/score`, the exposure row and the risk badge;
+  - `/api/nfts`;
+  - `/api/wallet-score`, the stored row and the `score_change` alert;
+  - the RWA asset score and its report snapshot in JSON, CSV, PDF and HTML.
+
+  It also covers the stale budget, recovery, partial reads, a garbage RPC
+  answer, verified-empty (`observed_zero`) sources and conflicting sources.
+  Stale data keeps its own time and source, and never introduces holdings.
+- It found two defects, each fixed in its own PR: a partial wallet scan was
+  exported as complete or as `$0`, and a wallet score alert fired on an
+  outage. Without those fixes, 5 checks fail.
+## Unreleased — Status-matrix: recovery chronology and the withhold edge (#124)
+
+- Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
+  the newer observation, aged from it (S02-N22). One second inside the 3-day budget, the last-good score is
+  still served as `stale` with its original `as_of`. One second past it, the score is withheld (S02-N27).
+- `test/provider-scenarios.mjs` (#396) reads the `{ status: "unavailable" }` NFT result the same way
+  `provider-matrix` does (10/10 on main and on this branch). Without this, it failed once #487 registered it.
+
+## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
+
+- **A late valid answer after an outage keeps its own time (S02-21).** In
+  `test/status-matrix.mjs`, a slow refresh reads the feed at tA. The feed
+  then goes down and a read at tB is `unavailable`. When the slow refresh
+  finishes, it is `observed` and dated tA, before the outage report. The
+  score cache and last-good copy are dated tA, a later read while the feed
+  is down is a cache hit dated tA, and the stale replay's age is measured
+  from tA. Dating by finish time fails three checks.
+- **The stale badge names its source (S02-23).** A stale protocol badge's
+  aria-label now says where the score came from ("last observed score from
+  defillama+etherscan, 7h old (as of …); current read failed: …"), not only
+  its age and `as_of`. Checked in `test/status-matrix.mjs` row 4.
+- **A name-only protocol through the legacy consumers (S02-16).**
+  `test/status-matrix.mjs` adds a DeFiLlama body that knows the protocol only
+  by name. `/api/score` withholds it (`insufficient`, with a reason). The
+  `/api/exposure` row has no score and no band, keeps the reason and is not
+  high-risk; the summary counts it as unscored. The badge reads "Not
+  scored". A mutation that gives a withheld exposure row a default band
+  fails the new check.
+- **`provider-matrix` follows the #123 NFT reader (integration with #329).**
+  The two NFT `error-envelope` entries in KNOWN_DEFECTS are removed, as the
+  suite asks once a fix lands: a 200 error body is now `unavailable` and the
+  next tier is tried. The NFT invoker compares an observed answer by its
+  collections, and `classify()` reads an outage as `status-unavailable`,
+  the result the inventory documents. 15/15; before this, 12/17 on the
+  merged tree.
+- **NFT: a genuine zero after a nonzero reading (S02-084).** Following the
+  documented `observed_zero` rule, a verified-empty answer after a cached
+  count of 3 is `observed_zero` with totals 0 and a new `as_of`, and it
+  replaces the stored entry, even in a store that ignores TTL. An outage at
+  the same point is `unavailable`, never zero.
+- **NFT: a repeated failure does not extend the replay (S02-069).** In row 4
+  of `test/nft-status-matrix.mjs`, a second failure inside the 300 s window
+  replays the same `as_of` and leaves the stored entry unchanged. A mutation
+  that re-stamps the cached entry on replay fails the check.
+- A stored NFT entry is replayed only when it is labelled: an observed
+  status that matches its list, a known source tier, and an `as_of` inside
+  the 300 s window (`isReplayableNftEntry`). An unlabelled, hand-written or
+  expired entry used to be replayed as a confirmed "no NFTs" whenever the
+  store ignored the TTL. Now the providers are asked again, and an outage
+  reads `unavailable`.
+- `as_of` follows the worker clock (`Date.now()`).
+- New `test/nft-status-matrix.mjs`. It covers the six #124 conditions for
+  the NFT surface (verified empty, timeout, malformed, stale, partial,
+  conflicting) and seven unlabelled-entry fixtures. It also records that no
+  alert rule or export reads NFT data yet.
+
+## Unreleased — NFT reader: an outage is not an empty wallet (#123)
+
+- **Unreadable counts (S02-066).** A provider count was parsed as
+  `Number(x || 0)` and collections with a non-finite or zero count were then
+  dropped. So a collection whose count was missing or unreadable silently
+  vanished, and a wallet whose only collection had such a count read as
+  `observed_zero`, "no NFTs". Such a collection is now listed with
+  `count: null` and kept out of every total. `count_excluded` states how many
+  were left out, and the response is `partial` with
+  `reason: some_counts_unreadable` and a reduced `coverage`. An explicit
+  count of 0 is still dropped.
+- **Response-level labels.** The `/api/nfts` response also carries
+  `coverage` (answering chains / requested), `as_of` (oldest answering
+  chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
+  or `unavailable`. Before this, only the chain rows had them, so the
+  response failed the #119 value-object contract checked by the #314
+  release-contract evaluator.
+- **Contract change — `GET /api/nfts`:** each chain row and the response
+  carry `status` (`observed`, `observed_zero`, `partial`, `unavailable`),
+  `status_version`, `as_of` and `source`. When every provider fails for a
+  chain, `collections`, `totalCount` and `totalFloorEth` are `null` with a
+  `reason` and per-provider reason classes (no URLs or credentials). Top-level
+  totals cover only answering chains (`chains_observed` / `chains_requested`)
+  and are `null` when none answered. They used to be `[]` / `0`, identical to
+  a wallet with no NFTs.
+- A malformed provider body (missing list, wrong types, non-JSON) is a failure
+  of that tier and the next tier is tried; each tier has an 8 s timeout.
+- An unknown floor price is `null` (it was `0`) and is excluded from
+  `totalFloorEth`, counted in `floor_excluded`.
+- Failures are never cached; the cache key moved to `nft:v2:` so cached empty
+  answers from before are not served. `partial` and `unavailable` responses
+  are `Cache-Control: no-store`.
+
+## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
+
+- **Repeated failures do not extend last-good (S02-069).** Pinned in
+  `test/status-matrix.mjs` row 4. Across failures on day 1 and day 2 the
+  stale replay keeps the original `as_of`, its age keeps growing, and the
+  stored last-good stays byte-identical. The score is withheld one second
+  after the 3-day `protocol_catalog` budget, counted from the original
+  observation. No handler change: the failure path never writes.
+- **Overlapping refreshes (S02-028).** A protocol score's `as_of` is now the
+  time DeFiLlama answered, not the time the handler finished after its
+  Etherscan reads. An older observation never replaces a newer stored score
+  or last-good copy (`newerStored`). Before, a slow refresh that read the
+  feed first but finished last was stamped with its finish time and
+  overwrote the newer copy. Tests in `test/status-matrix.mjs` also cover a
+  cache hit keeping its source and `as_of` (S02-024) and a stale replay
+  keeping its model (S02-086).
+- `reconcile()` keeps each source's reading in `observations` (the #119
+  ruling on `conflicting`).
+- **Stored copies carry their labels.** Protocol-score cache entries now
+  include `status`, `as_of`, `source` and `coverage`. An entry missing any of
+  them is never replayed as a value; the score is recomputed.
+- **Stale fallback.** Each score is also kept as the last observed copy for
+  the `protocol_catalog` withhold budget of the freshness registry
+  (`worker/lib/freshness.js`, #146; currently 3 days, read through the new
+  `withholdSeconds()`). When DeFiLlama fails, that copy is served as `stale`
+  with its original `as_of`, `age_seconds` and the failure reason. Beyond the
+  budget, or with a future `as_of`, the answer is `unavailable`. An earlier
+  draft used its own 7-day `SCORE_STALE_MAX_SECONDS`, which would have served
+  scores the registry withholds.
+- **Exposure index.** `POST /api/exposure` rows carry `status`, `reason`,
+  `coverage`, `as_of`, `source` and `age_seconds`. A withheld or failed score is
+  `score: null, band: null` with its reason, never a default band.
+  `summary.by_status` is new. The cache key is bumped to `exposure:v2:`.
+- **Risk badge.** Not found, unavailable (with reason), not scored, stale
+  (with age), partial and "sources disagree" are now distinct, each with an
+  `aria-label`. A score with no band shows a neutral "Score" pill, no longer
+  "Medium".
+- **Alerts.** A tick whose input is unavailable now keeps the rule's last
+  observed snapshot. Previously the snapshot became `null`, so on recovery a
+  `price` or `health_factor` rule re-fired a breach it had already reported,
+  and `score_change` silently re-bootstrapped and missed a real change.
+- **Conflicting values.** New `reconcile(observations, { tolerance })` in
+  `worker/lib/data-status.js`. When sources disagree beyond the tolerance it
+  returns `conflicting` and abstains. The tolerance must be measured; there is
+  no default.
+- Test: `test/status-matrix.mjs` (36 checks; 21 fail before this change). It
+  covers six feed conditions (verified empty, timeout, malformed, stale,
+  partial, conflicting) and checks the cache, API, exposure, badge and alert
+  outcome for each. `test/protocol-score-status.mjs` now expects `stale`
+  within the budget and `unavailable` beyond it.
+
 ## Unreleased — RWA copy states the actual provenance (#129)
 
 - **AI advisor "live" claims.** Several places called the curated module
@@ -111,6 +303,22 @@
   **Changed assertions:** the parity tests now also compare `contract` and
   `quantity_raw` across JSON, CSV, PDF and HTML (stricter). The toolkit PDF
   text pattern includes the two new columns.
+
+## Unreleased — An outage no longer fires a wallet score alert (#124)
+
+- **Bug.** During a provider outage, failed reads were scored as empty
+  ("No positions found", a neutral pillar). With the account age still
+  cached, the wallet got a number different from its real score (593
+  instead of 543 in the fixture). That row was persisted, so `score_change`
+  fired on the outage (+50) and again on recovery (−50).
+- **Fix.** `GET /api/wallet-score` now adds `status`: `observed`, or
+  `partial` together with `inputs_failed`, which lists failure classes only.
+  A `partial` score is not persisted, so history, the badge and the cron's
+  `score_change` input only compare complete observations. Existing fields
+  are unchanged. This is interim until a stored row can carry its own
+  status, which needs a migration slot via #200.
+- New `worker/lib/score-inputs.js`. Tests: `test/wallet-score-inputs.mjs`,
+  15 checks; 6 of them fail against the old handler.
 
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 

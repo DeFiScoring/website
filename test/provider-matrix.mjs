@@ -55,7 +55,10 @@ const INVOKE = {
   priceNative: (c, env) => prices.priceNative(c, env, "USD"),
   priceTokensWithFallback: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: T, symbol: "SYN" }], "USD"),
   priceMultipleNatives: (c, env) => prices.priceMultipleNatives(env, "USD", [c.nativeCoingeckoId]),
-  getNftCollections: (c, env) => nft.getNftCollections(c, env, A),
+  // #123: the reader returns a #119 value object. An observed answer is
+  // compared by its collections; an outage stays the object, which
+  // classify() reads as "status-unavailable" (the inventory's documented result).
+  getNftCollections: (c, env) => nft.getNftCollections(c, env, A).then((r) => (r && r.status === "unavailable" ? r : r.collections)),
   getAllNftCollections: (c, env) => nft.getAllNftCollections(env, A, [c]).then((r) => r[0].collections),
 };
 
@@ -87,14 +90,8 @@ const KNOWN_DEFECTS = {
     result: "error-as-data", tiers: "all", issue: "#119",
     note: "the CoinGecko error body is returned as the native price map",
   },
-  "getNftCollections:error-envelope": {
-    result: "empty-array", tiers: "first", issue: "#119",
-    note: "a 200 error body from the first NFT tier reads as 'no collections' and later tiers are never tried",
-  },
-  "getAllNftCollections:error-envelope": {
-    result: "empty-array", tiers: "first", issue: "#119",
-    note: "as getNftCollections, per chain",
-  },
+  // getNftCollections / getAllNftCollections:error-envelope were fixed by #123
+  // (#281): a 200 error body is unavailable and the next tier is tried.
 };
 
 function classify(threw, v) {
@@ -108,6 +105,8 @@ function classify(threw, v) {
   }
   if (v && typeof v === "object") {
     if (v.ok === false) return "ok-false";
+    // A #119 value object that says it has no value (the #123 NFT reader).
+    if (v.status === "unavailable" && "collections" in v) return "status-unavailable";
     if (Object.keys(v).length === 0) return "empty-object";
     if ("status" in v || "error" in v) return "error-as-data";
   }
