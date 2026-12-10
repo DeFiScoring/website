@@ -112,7 +112,13 @@ r = await increase(env, P, H, { reason: "still healthy" });
 check("increase 2 → serving 5000 bps", (await bps(H)) === 5000);
 r = await rollBack(env, O, H, { reason: "latency regression" });
 check("roll back → previous rung (1000)", r.state === "serving" && (await bps(H)) === 1000);
+const otherChains = async () => JSON.stringify([
+  (await db.prepare("SELECT * FROM provider_endpoints WHERE chain_id <> 'fixture-evm' ORDER BY id").all()).results,
+  (await db.prepare("SELECT c.* FROM provider_endpoint_capabilities c JOIN provider_endpoints e ON e.id = c.endpoint_id WHERE e.chain_id <> 'fixture-evm' ORDER BY c.endpoint_id, c.capability").all()).results]);
+const othersBefore = await otherChains();
 r = await quarantine(env, O, H, { reason: "operator investigation" });
+check("#244 (S08-N48): quarantining one endpoint leaves every other chain's endpoints and capabilities byte-identical",
+  othersBefore === await otherChains() && JSON.parse(othersBefore)[0].length > 0, JSON.parse(othersBefore)[0].length);
 check("quarantine → no traffic, not routable", r.state === "quarantined" && (await bps(H)) === 0 && !(await routableFor(H)));
 check("quarantined cannot be increased", (await code(() => increase(env, P, H, { reason: "x" }))) === "invalid_transition");
 r = await startVerification(env, O, H, { reason: "re-verify after fix" });
