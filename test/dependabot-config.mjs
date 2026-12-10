@@ -104,12 +104,19 @@ const cfg = parseSubset(read(".github/dependabot.yml"));
 check("version 2", cfg.version === 2, cfg.version);
 const by = Object.fromEntries((cfg.updates || []).map((u) => [u["package-ecosystem"], u]));
 const ECOS = Object.keys(by);
+/** Ecosystems whose cooldown accepts semver-major/minor/patch-days. */
+const SEMVER_COOLDOWN = ["npm", "bundler"];
 check("ecosystems are npm and github-actions, plus bundler while it is transitional; none repeated",
   ECOS.length === (cfg.updates || []).length && ["npm", "github-actions"].every((e) => ECOS.includes(e)) && ECOS.every((e) => ["npm", "github-actions", "bundler"].includes(e)), ECOS);
 for (const [eco, u] of Object.entries(by)) {
   check(`${eco}: directory "/", weekly, at most 3 open PRs`, u.directory === "/" && u.schedule?.interval === "weekly" && Number.isInteger(u["open-pull-requests-limit"]) && u["open-pull-requests-limit"] >= 1 && u["open-pull-requests-limit"] <= 3, u);
   const c = u.cooldown || {};
-  check(`${eco}: cooldown set, majors wait at least as long as other updates`, Number.isInteger(c["default-days"]) && c["default-days"] >= 1 && Number.isInteger(c["semver-major-days"]) && c["semver-major-days"] >= c["default-days"], c);
+  if (SEMVER_COOLDOWN.includes(eco)) {
+    check(`${eco}: cooldown set, majors wait at least as long as other updates`, Number.isInteger(c["default-days"]) && c["default-days"] >= 1 && Number.isInteger(c["semver-major-days"]) && c["semver-major-days"] >= c["default-days"], c);
+  } else {
+    // Dependabot's own validator rejects semver-*-days for github-actions (#466 @ 9d2093b, check run 149127935592).
+    check(`${eco}: cooldown default only; no semver-*-days keys, which this ecosystem does not support`, Number.isInteger(c["default-days"]) && c["default-days"] >= 1 && !Object.keys(c).some((k) => k.startsWith("semver-")), c);
+  }
   for (const [g, def] of Object.entries(u.groups || {})) {
     check(`${eco}/${g}: groups minor and patch only, never majors, and not security updates`,
       Array.isArray(def["update-types"]) && def["update-types"].length && def["update-types"].every((t) => t === "minor" || t === "patch") && !("applies-to" in def), def);
