@@ -242,6 +242,23 @@ check("card claims no price view, valuation or safety", !/price target|fair valu
   check("repeated bid: the same order listed twice does not deepen the book", JSON.stringify(once) === JSON.stringify(twice) && twice[0].value === 2 * 3 + 1.5 * 2, twice);
 }
 
+// ── raw and wash-filtered sales keep separate provenance (queue S05-33) ─────
+{
+  const f = FIXTURES.find((x) => x.id === "minor_wash");
+  const sales = (P) => evaluateNftCollection(f.dossier, P, { as_of: AS_OF }).factors.sales_activity;
+  const a = sales(FIXTURE_PARAMS);
+  check("sales: the raw series names its source, as-of and record count; the filtered series names its derivation",
+    a.raw.provenance?.kind === "source_records" && a.raw.provenance.source === f.dossier.sales.source && a.raw.provenance.as_of === f.dossier.sales.as_of
+    && a.filtered.provenance?.kind === "derived" && a.filtered.provenance.derived_from === "raw" && a.filtered.provenance.filters.length > 0
+    && a.filtered.provenance.removed === a.raw.provenance.records - a.filtered.trades, { raw: a.raw.provenance, filtered: a.filtered.provenance });
+  const P2 = { ...FIXTURE_PARAMS, wash: { ...FIXTURE_PARAMS.wash, zero_fee_min_price: FIXTURE_PARAMS.wash.zero_fee_min_price * 2 } };
+  const b = sales(P2);
+  check("sales: changing a filter parameter changes only the filtered series' provenance, never the raw series'",
+    JSON.stringify(b.raw.provenance) === JSON.stringify(a.raw.provenance) && b.filtered.provenance.parameters.zero_fee_min_price === P2.wash.zero_fee_min_price
+    && a.filtered.provenance.parameters.zero_fee_min_price === FIXTURE_PARAMS.wash.zero_fee_min_price);
+  check("sales: the filtered series claims no source of its own", !("source" in a.filtered.provenance) && !("as_of" in a.filtered.provenance));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

@@ -219,6 +219,11 @@ export function evaluateNftCollection(d, P, { as_of }) {
     const raw = salesSummary(inWindow, d.supply);
     filtered = salesSummary(w.kept, d.supply);
     const gap = raw.volume > 0 ? 1 - filtered.volume / raw.volume : 0;
+    // Each series keeps its own provenance (S05-033 of the queue): the raw series is the source's
+    // de-duplicated records; the filtered one is derived from it by named filters and parameters.
+    raw.provenance = { kind: 'source_records', source: S.source, as_of: S.as_of, records: inWindow.length, duplicate_records_removed: deduped.duplicates };
+    filtered.provenance = { kind: 'derived', derived_from: 'raw', filters: [...WASH_FILTERS],
+      parameters: { reward_venues: [...P.wash.reward_venues], zero_fee_min_price: P.wash.zero_fee_min_price }, removed: inWindow.length - w.kept.length };
     const wash = { raw, filtered, gap, flagged: w.flagged, duplicate_records_removed: deduped.duplicates };
     if (!inWindow.length) {
       push('sales_activity', 'observed_none', P.sales.no_sales_severity, { ...wash, statement: `No executed sale recorded in the ${P.window.days}-day window to ${as_of.slice(0, 10)}.`, as_of: S.as_of, source: S.source });

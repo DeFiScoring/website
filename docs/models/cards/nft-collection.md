@@ -47,7 +47,7 @@ Four dimensions, mapped to #177 common keys. Fungible-token dimensions (`peg_sta
 | `reward_venue` | The trade is on a listed reward-farming venue. |
 | `zero_fee` | A zero fee at or above a price floor. |
 
-Count, volume, median price, tokens traded, share of supply traded and last sale are all published raw and filtered, with the gap.
+Count, volume, median price, tokens traded, share of supply traded and last sale are all published raw and filtered, with the gap. Each series carries its own provenance: the raw series names its source, as-of and record count (after de-duplication); the filtered series is marked as derived from the raw one and names the filters, their parameter values and how many trades they removed. It claims no source of its own.
 - **Gap rules:** a gap above the withhold limit is `wash_sensitive` and withholds. A gap above the lower limit lowers confidence by one step.
 - **No sales:** a collection with trading history but no sale in the window is `observed_none`, with a dated statement and a severity that is never favourable.
 - **Severity** is the shortfall of the share of supply traded (filtered) against the healthy share, and time since the last filtered sale.
