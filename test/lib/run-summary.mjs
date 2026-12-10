@@ -19,6 +19,7 @@ const GUARD = /net-guard: (\d+) outbound attempt\(s\) refused/;
 // The first thrown error of a suite that crashed before printing a FAIL line.
 const CRASH = /^((?:[A-Z]\w*)?Error(?: \[[A-Z_]+\])?: .+)$/m;
 
+const failText = (s) => s.split("  →  ")[0].trim().slice(0, 200);
 const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
 export function parseSuiteOutput(out) {
@@ -35,7 +36,7 @@ export function parseSuiteOutput(out) {
   return {
     passed: last ? Number(last[1]) : lines ? pass : null,
     total: last ? Number(last[2]) : lines ? pass + failN : null,
-    firstFailure: fail ? fail[1].split("  →  ")[0].trim().slice(0, 200)
+    firstFailure: fail ? failText(fail[1])
       : crash ? ("crashed: " + crash[1].split(process.cwd() + path.sep).join("")).slice(0, 200) : null,
     refused: guard ? Number(guard[1]) : 0,
   };
@@ -56,12 +57,32 @@ export function runSuite(cmd, args, { echo = true, ...opts } = {}) {
     return Promise.resolve({ code: 1, signal: null, passed: null, total: null, firstFailure: msg, refused: 0, missing: true });
   }
   return new Promise((resolve) => {
-    let tail = "";
-    const keep = (chunk) => { tail = (tail + chunk.toString("utf8")).slice(-TAIL); };
+    let tail = "", firstFail = null, carry = "";
+    // The first FAIL line is kept as it streams: a long suite can push it out of the tail.
+    const keep = (chunk) => {
+      const t = chunk.toString("utf8");
+      tail = (tail + t).slice(-TAIL);
+      if (firstFail === null) {
+        const lines = (carry + t).split("\n");
+        carry = lines.pop().slice(-4096);
+        for (const l of lines) { const m = FAIL_LINE.exec(strip(l)); if (m) { firstFail = failText(m[1]); break; } }
+      }
+    };
     const p = spawn(cmd, args, { ...opts, stdio: ["inherit", "pipe", "pipe"] });
     p.stdout.on("data", (c) => { if (echo) process.stdout.write(c); keep(c); });
     p.stderr.on("data", (c) => { if (echo) process.stderr.write(c); keep(c); });
-    p.on("close", (code, signal) => resolve({ code: code ?? 1, signal, ...parseSuiteOutput(tail) }));
+    p.on("close", (code, signal) => {
+      const r = { code: code ?? 1, signal, ...parseSuiteOutput(tail) };
+      if (firstFail === null && carry) { const m = FAIL_LINE.exec(strip(carry)); if (m) firstFail = failText(m[1]); }
+      if (firstFail !== null) r.firstFailure = firstFail;
+      // A failure always says why: interrupted, or exited before printing a check.
+      if (signal && !(r.firstFailure && !/^crashed: /.test(r.firstFailure))) {
+        r.firstFailure = `interrupted by ${signal} after ${r.passed ?? 0} check(s)` + (r.firstFailure ? `; ${r.firstFailure}` : "");
+      } else if (r.code !== 0 && r.firstFailure == null && r.total == null) {
+        r.firstFailure = `exited with code ${r.code} before printing a check`;
+      }
+      resolve(r);
+    });
   });
 }
 

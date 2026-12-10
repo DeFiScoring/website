@@ -10,6 +10,8 @@ import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// Installed here too, before the upstream fixture wraps fetch, so a bare run sends nothing either.
+import "./lib/net-guard.mjs";
 import { parseSuiteOutput, runSuite, report, mdCell } from "./lib/run-summary.mjs";
 import { answer, EMPTY_WALLET, calls, resetCalls } from "./lib/wallet-score-upstream.mjs";
 
@@ -144,6 +146,43 @@ function check(name, cond, detail) {
     leak.code !== 0 && leak.refused === 2 && leak.passed === 1, leak);
   check("S02-09: no API key, bearer token, URL password or token parameter reaches the output or the annotation",
     !/SECRETKEY123|TOKEN456|PASSWORD789|TOKEN999/.test(seen) && lines4.some((l) => l.startsWith("::error title=Suite leaky")), seen.slice(0, 400));
+}
+
+// --- S02-N02..N07: selection forms, silent exits, crashes after checks, interruption, local output ----
+{
+  const root = path.resolve(here, "..");
+  // N02: run.mjs passes an absolute path; a hand-run passes a relative one. Both name the file.
+  const abs = await runSuite(process.execPath, ["--no-warnings", path.join(root, "test", "no-such-suite.mjs")], { cwd: root, echo: false });
+  const rel = await runSuite(process.execPath, ["--no-warnings", "test/no-such-suite.mjs"], { cwd: root, echo: false });
+  check("N02: a missing suite is named the same whether given as run.mjs passes it (absolute) or by hand (relative)",
+    abs.missing && rel.missing && abs.firstFailure === rel.firstFailure && /test\/no-such-suite\.mjs/.test(abs.firstFailure), { abs, rel });
+  // N03: a suite that exits non-zero before printing anything.
+  const silent = await runSuite(process.execPath, ["-e", "process.exit(2)"], { echo: false });
+  check("N03: a silent non-zero exit before any check is a failure with a stated reason, not a blank",
+    silent.code === 2 && silent.total === null && /exited with code 2 before printing a check/.test(silent.firstFailure || ""), silent);
+  // N04: a real failing check, then >64 KB of output, then a fatal error.
+  const late = await runSuite(process.execPath, ["-e",
+    "console.log('PASS one'); console.log('FAIL the real first failure  →  detail'); for (let i = 0; i < 3000; i++) console.log('PASS filler ' + i + ' ' + 'x'.repeat(40)); console.log('FAIL a later failure'); throw new Error('fatal after checks')"], { echo: false });
+  check("N04: checks followed by a fatal error keep the first real failing check, even past the 64 KB tail",
+    late.code !== 0 && late.firstFailure === "the real first failure", late.firstFailure);
+  const crashAfter = await runSuite(process.execPath, ["-e", "console.log('PASS a'); console.log('PASS b'); throw new Error('boom')"], { echo: false });
+  check("N04: passing checks then a crash is a failure named by the crash", crashAfter.code !== 0 && /^crashed: Error: boom/.test(crashAfter.firstFailure || ""), crashAfter);
+  // N06: a suite interrupted by a signal after some checks.
+  const killed = await runSuite(process.execPath, ["-e", "console.log('PASS a'); setTimeout(() => {}, 10000); process.kill(process.pid, 'SIGTERM')"], { echo: false });
+  const kl = []; const kmd = path.join(mkdtempSync(path.join(tmpdir(), "run-summary-3-")), "k.md");
+  report([{ name: "interrupted", ...killed }], { env: { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: kmd }, log: (x) => kl.push(x) });
+  check("N06: an interrupted suite is a failure that says it was interrupted, in the log, annotation and job summary",
+    killed.code !== 0 && killed.signal === "SIGTERM" && /interrupted by SIGTERM after 1 check/.test(killed.firstFailure || "") &&
+    /signal SIGTERM/.test(kl.join("\n")) && /::error title=Suite interrupted failed[^\n]*interrupted by SIGTERM/.test(kl.join("\n")) &&
+    /interrupted by SIGTERM/.test(readFileSync(kmd, "utf8")), { killed, kl, md: readFileSync(kmd, "utf8") });
+  // N07: no GitHub variables: a readable plain summary, no workflow commands, nothing written.
+  const plain = [];
+  const n = report([{ name: "a", code: 1, passed: 1, total: 2, refused: 0, firstFailure: "x | y" }, { name: "b", code: 0, passed: 3, total: 3, refused: 0, firstFailure: null }],
+    { env: {}, log: (x) => plain.push(x) });
+  const txt = plain.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  check("N07: without GitHub variables the local summary names the failure in plain text, with no ::error or table markup",
+    n === 1 && /── summary  1\/2 suites passed, 4\/5 checks/.test(txt) && /FAILED  a  1\/2\n\s+first failing check: x \| y/.test(txt) &&
+    !/::error|\| Suite \|/.test(txt), txt);
 }
 
 // --- the wallet-score fixture ----------------------------------------------------------------
