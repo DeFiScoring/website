@@ -47,6 +47,39 @@ On both transports:
 | Transport | WebSocket (Option A); polling queue (Option B, fallback) | Frames are JSON text; framing is the shim's job | A shim per transport. The frames and signatures do not change. |
 | Chain family | EVM and UTXO fixtures | `expected { networkId, genesisHash }` is opaque; finality comes from #381 policy | An adapter for the family on the connector side. No protocol change. |
 
+## Deployment shapes (S08-027)
+
+Three shapes, one rule: the platform never dials into an owner's network.
+
+```mermaid
+flowchart LR
+  subgraph CF["Cloudflare: control plane only (platform owner)"]
+    W["Worker: router, registry, audit"]
+    DO["Session holder<br/>(Durable Object, design; not wired)"]
+    W --- DO
+  end
+  subgraph ONPREM["On-prem (designated owner)"]
+    N1["Node"] --- C1["Reference connector<br/>key stays on host"]
+  end
+  subgraph VPC["Private VM in a private cloud (designated owner)"]
+    N2["Node"] --- C2["Reference connector<br/>key stays on host"]
+  end
+  subgraph EXT["External hosted RPC (third party)"]
+    R["HTTPS RPC endpoint"]
+  end
+  C1 -- "outbound session (TLS), typed reads only" --> DO
+  C2 -- "outbound session (TLS), typed reads only" --> DO
+  W -- "scoped HTTPS (#212), credential by reference (#210)" --> R
+```
+
+| Shape | Registry (`providers`) | Who owns the host | Inbound port | Credential |
+|---|---|---|---|---|
+| On-prem node | `kind=connector`, `owner_class=designated_owner` | Designated owner | None | Connector key, generated on the host and never exported. The platform pins its public key at enrollment. |
+| Private VM in a private cloud | `kind=connector`, `owner_class=designated_owner` | Designated owner (their cloud account) | None. Egress to the platform host only. | Same as on-prem. |
+| External hosted RPC | `kind=https_rpc` or `managed`, `owner_class=third_party` | Third party | Not applicable: the Worker calls out | `credential_ref` to a platform secret (#210). The value is never in the registry. |
+
+The registry cannot yet tell on-prem from a private VM: there is no hosting column. Showing that distinction needs a schema field and a #200 migration slot. Until then the console reads "Hosting not recorded" rather than guessing.
+
 ## Mutations (each restored after)
 
 | Mutation | `connector-portability` | `connector.mjs` (EVM only) |
