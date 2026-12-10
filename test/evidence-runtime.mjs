@@ -4,9 +4,10 @@
  * Same behaviours the fakes prove, now through the real SQL and the real
  * R2 condition. Offline; synthetic data.
  */
+import fs from "node:fs";
 import { D1 } from "./d1.mjs";
 import {
-  OBJECT_STATE, READ_STATE, REFERENCE_AVAILABILITY,
+  OBJECT_STATE, OBJECT_CLASSES, READ_STATE, REFERENCE_AVAILABILITY,
   putObject, readObject, publicReference, expire, publishWithEvidence,
 } from "../worker/lib/evidence-store.js";
 import {
@@ -178,6 +179,20 @@ check("both bindings → a store with the adapters", !!evidenceStoreFromEnv({ HE
   const fs = await import("node:fs");
   const w = fs.readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
   check("this slice adds no R2 binding to wrangler.jsonc (owner step, #80)", !w.includes(EVIDENCE_BUCKET_BINDING));
+}
+
+/* ---------- one source of truth: migration CHECK lists vs the store's exports ---------- */
+{
+  const sql = fs.readFileSync(new URL("../migrations/0032_evidence_objects.sql", import.meta.url), "utf8");
+  const listOf = (col) => {
+    const m = sql.match(new RegExp(`CHECK \\(${col} IN \\(([^)]*)\\)\\)`));
+    return m ? m[1].split(",").map((x) => x.trim().replace(/^'|'$/g, "")).sort() : null;
+  };
+  const cls = listOf("cls"), state = listOf("state");
+  check("migration 0032 cls CHECK lists exactly #369's OBJECT_CLASSES",
+    JSON.stringify(cls) === JSON.stringify(Object.keys(OBJECT_CLASSES).sort()), { sql: cls, store: Object.keys(OBJECT_CLASSES) });
+  check("migration 0032 state CHECK lists exactly the persisted OBJECT_STATE values (stored, expired)",
+    JSON.stringify(state) === JSON.stringify([OBJECT_STATE.EXPIRED, OBJECT_STATE.STORED].sort()), { sql: state });
 }
 
 const failed = results.filter((r) => !r.ok);
