@@ -41,7 +41,7 @@ export const valueDigest = (v) => "sha256:" + bytesToHex(sha256(utf8ToBytes(cano
  * .read) and the dataset's verified checkpoint (#208 status().checkpoint).
  * Published inputs must be read at or below the verified checkpoint.
  */
-export function traceInput({ inputId, chainId, routed, checkpoint, readClass = "published" }) {
+export function traceInput({ inputId, chainId, routed, checkpoint, readClass = "published", registry = null }) {
   if (!routed || !routed.ok) throw new TraceError("not_served", routed && routed.error ? routed.error.code : null);
   const t = routed.routing && routed.routing.trace;
   if (!t || !t.block) throw new TraceError("unpinned_read");
@@ -49,13 +49,18 @@ export function traceInput({ inputId, chainId, routed, checkpoint, readClass = "
     if (!checkpoint) throw new TraceError("no_checkpoint");
     if (t.block.number > checkpoint.number) throw new TraceError("beyond_verified_checkpoint", { block: t.block.number, checkpoint: checkpoint.number });
   }
+  // S08-N17: name the provider behind each endpoint from the registry the read
+  // was routed over; without one the provider is null (unknown), never guessed.
+  const providerOf = (id) => (registry && registry.endpoints && registry.endpoints.find((e) => e.id === id)?.provider_id) || null;
+  const intended = (routed.routing.attempts && routed.routing.attempts[0] && routed.routing.attempts[0].endpointId) || t.endpointId;
   return Object.freeze({
     input_id: inputId, chain_id: chainId, read_class: readClass,
+    provider_id: providerOf(t.endpointId), intended_provider_id: providerOf(intended),
     revision_id: t.revisionId, content_hash: t.contentHash,
     endpoint_id: t.endpointId, endpoint_version: t.endpointVersion, served_as: routed.routing.servedAs || null,
     // The endpoint the revision chose first for this key; differs from
     // endpoint_id exactly when the read fell back.
-    intended_endpoint_id: (routed.routing.attempts && routed.routing.attempts[0] && routed.routing.attempts[0].endpointId) || t.endpointId,
+    intended_endpoint_id: intended,
     fallback_reason: routed.routing.fallbackReason || null,
     attempts: routed.routing.attempts.map((a) => ({ endpoint_id: a.endpointId, ok: a.ok, code: a.code })),
     op: t.op, request: t.request, block: { number: t.block.number, hash: t.block.hash },

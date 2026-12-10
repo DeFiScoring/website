@@ -125,6 +125,9 @@ check("rendered detail never contains a secret-shaped field's value", !renderNod
   check("S08-38: the score source shows revision, content hash, block and checkpoint of the exact snapshot",
     html.includes("rev-7") && html.includes("Block 118") && html.includes("Block 120") && html.includes(H("c").slice(0, 8)) && html.includes(H("d").slice(0, 8)), html);
   check("S08-38: a fallback read names the intended endpoint, the actual one and the reason", html.includes('data-trace="fallback"') && /INC v3 \(intended OWN; fell back: probe failed\)/i.test(html), html);
+  const named = renderScoreSource({ status: "served", value: 1, freshness: {}, trace: { ...rec, provider_id: "cloud-rpc", intended_provider_id: "owner-node" } });
+  check("S08-N17: the snapshot names the actual provider and the intended one after a fallback", /Provider<\/dt><dd>cloud-rpc \(intended owner-node\)/.test(named), named);
+  check("S08-N17: a trace without a provider reads 'Not recorded'", /Provider<\/dt><dd>Not recorded/.test(html));
   check("S08-38: no trace record is stated, never an invented snapshot", renderScoreSource({ status: "withheld", freshness: {} }).includes('data-trace="none"'));
   check("S08-38: trace text is escaped", !traceFacts({ endpoint_id: "<script>", revision_id: "<img src=x>" }).includes("<script>"));
 }

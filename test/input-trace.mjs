@@ -118,6 +118,12 @@ check("unserved read cannot be traced", (await code(() => traceInput({ inputId: 
 eOWN.disconnect();
 const fb = await router().read("callAt", balanceCall(checkpoint.number), { routingKey: "wallet:K" });
 const rec2 = traceInput({ inputId: "score:K:token_balance", chainId: "fx-trace", routed: fb, checkpoint });
+{
+  const named = traceInput({ inputId: "score:K:token_balance", chainId: "fx-trace", routed: fb, checkpoint, registry });
+  check("S08-N17: after failover the trace names the provider that actually served (cloud-rpc) and the intended one (owner-node)",
+    named.provider_id === "cloud-rpc" && named.intended_provider_id === "owner-node" && named.endpoint_id === "TP", named);
+  check("S08-N17: without the registry the provider is unknown (null), never guessed", rec2.provider_id === null && rec2.intended_provider_id === null);
+}
 check("fallback: traced to the standby with the fallback reason and both attempts", rec2.endpoint_id === "TP" && rec2.served_as === "standby" && rec2.fallback_reason === "unavailable"
   && rec2.attempts.map((a) => a.endpoint_id + ":" + a.ok).join() === "OWN:false,TP:true", rec2);
 check("fallback: same input digest at the same checkpoint as the owner node", rec2.value_digest === rec.value_digest);

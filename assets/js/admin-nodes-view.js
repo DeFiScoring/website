@@ -291,6 +291,7 @@ export function traceFacts(t) {
   const fell = t.intended_endpoint_id && t.endpoint_id && t.intended_endpoint_id !== t.endpoint_id;
   const rows = [
     ["Served by", `${t.endpoint_id || "Unknown"}${t.endpoint_version != null ? ` v${t.endpoint_version}` : ""}${fell ? ` (intended ${t.intended_endpoint_id}; fell back: ${word(t.fallback_reason)})` : ""}`],
+    ["Provider", t.provider_id ? `${t.provider_id}${fell && t.intended_provider_id && t.intended_provider_id !== t.provider_id ? ` (intended ${t.intended_provider_id})` : ""}` : "Not recorded"],
     ["Routing revision", `${t.revision_id || "Unknown"}${t.content_hash ? ` · ${shortHash(t.content_hash)}` : ""}`],
     ["Read at", t.block ? `Block ${t.block.number} · ${shortHash(t.block.hash)}` : "Unknown"],
     ["Verified checkpoint", t.checkpoint ? `Block ${t.checkpoint.number} · ${shortHash(t.checkpoint.hash)}` : "None recorded"],
