@@ -98,18 +98,26 @@ Moving between alerting states updates the incident without notifying again. `de
 
 ## Probe budget
 
-Each probe attempt counts against the source's rate budget, so the worst case counts every retry (`max_attempts`). This plan is a placeholder: the numbers are **not** any vendor's quota. Real sources and budgets come from the registers (#195/#204), and the suite asserts that every count fits its budget:
+Each probe attempt counts against the source's rate budget, so the worst case counts every retry (`max_attempts`). The suite asserts that every count fits its budget. The monitor's budgets below are a **share** of each vendor's published free-tier limit, leaving the rest for ingestion. They are provisional until the registers (#195/#204) set the real sources and keys.
+
+| Source | Vendor limit (free tier, read 2026-12-11 from the official page) | Monitor budget | Share |
+|---|---|---|---|
+| Etherscan API V2 | 3 calls/s, 100,000 calls/day (docs.etherscan.io/rate-limits) | 500/day per probe, 1,000/day total | 1% |
+| CoinGecko Demo | 100 calls/min, 10,000 calls/month (coingecko.com/en/api/pricing) | 33/day (≈ 1,000/month) | 10% of the month |
+| DefiLlama | rate limited; no number published (api-docs.defillama.com) | 50/day, provisional | unknown |
+
+CoinGecko sets the pace: a 15-minute interval (192 attempts/day ≈ 5,760/month) would use 58% of the Demo cap, so it is probed every 2 hours.
 
 ```json probe-plan
 {
   "probes": [
     { "source_id": "etherscan_balance", "probes": 1, "interval_ms": 900000, "max_attempts": 3 },
     { "source_id": "etherscan_tip", "probes": 1, "interval_ms": 900000, "max_attempts": 3 },
-    { "source_id": "coingecko", "probes": 1, "interval_ms": 900000, "max_attempts": 2 },
-    { "source_id": "defillama", "probes": 1, "interval_ms": 900000, "max_attempts": 2 }
+    { "source_id": "coingecko", "probes": 1, "interval_ms": 7200000, "max_attempts": 2 },
+    { "source_id": "defillama", "probes": 1, "interval_ms": 3600000, "max_attempts": 2 }
   ],
-  "daily_budget": { "etherscan_balance": 500, "etherscan_tip": 500, "coingecko": 500, "defillama": 500 },
-  "expected_per_day": { "etherscan_balance": 288, "etherscan_tip": 288, "coingecko": 192, "defillama": 192 }
+  "daily_budget": { "etherscan_balance": 500, "etherscan_tip": 500, "coingecko": 33, "defillama": 50 },
+  "expected_per_day": { "etherscan_balance": 288, "etherscan_tip": 288, "coingecko": 24, "defillama": 48 }
 }
 ```
 
