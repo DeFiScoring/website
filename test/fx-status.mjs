@@ -147,6 +147,25 @@ for (const [name, stub, reason] of [
   const again = await getUsdFxRate(env, "JPY");
   check("a fetched rate is cached with its as_of and replayed as observed", ok.status === "observed" && again.cached === true && again.as_of === ok.as_of, { ok, again });
 }
+// S02-N26: a cached rate past its 600 s budget is never converted with, even if the cache still returns it.
+{
+  const env = { DEFI_CACHE: new KV() };
+  const saved = globalThis.fetch;
+  globalThis.fetch = async () => new Response("x", { status: 503 });
+  const old = new Date(Date.now() - 601 * 1000).toISOString(), fresh = new Date(Date.now() - 599 * 1000).toISOString();
+  await env.DEFI_CACHE.put("px:fx:v2:usd:jpy", JSON.stringify({ rate: 150, as_of: old }));
+  const expired = await getUsdFxRate(env, "JPY");
+  await env.DEFI_CACHE.put("px:fx:v2:usd:jpy", JSON.stringify({ rate: 150, as_of: fresh }));
+  const inside = await getUsdFxRate(env, "JPY");
+  await env.DEFI_CACHE.put("px:fx:v2:usd:jpy", JSON.stringify({ rate: 150 }));
+  const undated = await getUsdFxRate(env, "JPY");
+  globalThis.fetch = saved;
+  check("FX: a cached rate one second past its 600 s budget is unavailable, never a conversion (S02-N26)",
+    expired.status === "unavailable" && expired.rate === null, expired);
+  check("FX: a cached rate one second inside the budget is replayed as observed with its own as_of",
+    inside.status === "observed" && inside.rate === 150 && inside.as_of === fresh, inside);
+  check("FX: a cached rate without an as_of is not used", undated.status === "unavailable", undated);
+}
 
 // --- dashboards format in the response currency ------------------------------------------------------
 {

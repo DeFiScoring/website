@@ -38,7 +38,10 @@ export async function getUsdFxRate(env, fiat) {
   const low = f.toLowerCase();
   const ck = `px:fx:v2:usd:${low}`;
   const cached = await cacheGet(env, ck);
-  if (cached && typeof cached.rate === 'number' && cached.rate > 0) {
+  // The KV TTL is the first guard; the rate's own as_of is the second, so a
+  // cache that returns an entry late (or one with no date) never converts.
+  const age = cached ? (Date.now() - Date.parse(cached.as_of)) / 1000 : NaN;
+  if (cached && typeof cached.rate === 'number' && cached.rate > 0 && age >= -60 && age <= FX_TTL) {
     return { status: STATUS.OBSERVED, rate: cached.rate, as_of: cached.as_of, source: FX_SOURCE, cached: true };
   }
   let reason;
