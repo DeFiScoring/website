@@ -69,6 +69,86 @@ const allStatuses = (s) => {
   check("wallet connected, scan never reported: unavailable, total null, no rows",
     s.holdings.status === "unavailable" && s.holdings.total_usd === null && s.holdings.rows.length === 0, s.holdings);
 }
+// --- partial / stale scan keeps its status in every format (#124 causal fixture) -----------
+{
+  const formats = (s) => ({ json: JSON.parse(R.toJson(s)).holdings, csv: R.toCsv(s), pdf: R.toPdfModel(s), html: R.toHtmlSummary(s) });
+  const empty = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", rows: [], as_of: AT, source: "wallet:eth_call" } });
+  const f = formats(empty);
+  check("partial scan, no rows: holdings partial, not observed_zero (was: 'no RWA holdings found', $0)",
+    empty.holdings.status === "partial" && empty.holdings.total_status === "partial" && empty.holdings.reason === "some_calls_failed", empty.holdings);
+  check("partial scan, no rows: no format says the wallet has no holdings",
+    !/no RWA holdings found\./.test(f.pdf.emptyHoldingsText) && /partly scanned/.test(f.pdf.emptyHoldingsText) &&
+    !/Wallet scanned: no RWA holdings found/.test(f.html) && !/holdings,total_usd,0,observed_zero/.test(f.csv) &&
+    f.json.status === "partial", { pdf: f.pdf.emptyHoldingsText, csv: f.csv.match(/holdings,total_usd[^\n]*/) });
+  const some = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", as_of: AT, source: "wallet:eth_call",
+    rows: [{ asset: "FIXT", issuer: "Fixture Issuer", value_usd: 1000, status: "observed" }] } });
+  const g = formats(some);
+  check("partial scan with rows: total is a floor marked partial in JSON, CSV and HTML (was presented as complete)",
+    some.holdings.total_usd === 1000 && some.holdings.total_status === "partial" &&
+    /holdings,total_usd,1000,partial/.test(g.csv) && /partial: a floor/.test(g.html) && g.json.total_status === "partial", g.json);
+  check("partial scan: the report is not marked complete", some.status !== "observed", some.status);
+  // #119: a partial value states its coverage. The scan's own share of answered reads is kept;
+  // a partial scan that did not say is null (unknown), never assumed complete.
+  const half = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", coverage: 0.5, rows: [], as_of: AT, source: "wallet:eth_call" } });
+  check("partial scan: coverage carried into the frozen record and JSON (0.5)",
+    half.holdings.coverage === 0.5 && JSON.parse(R.toJson(half)).holdings.coverage === 0.5, { half: half.holdings.coverage, some: some.holdings.coverage });
+  const full = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet:eth_call", rows: [{ asset: "FIXT", value_usd: 1, status: "observed" }] } });
+  check("complete scan: coverage 1", full.holdings.coverage === 1, full.holdings);
+  // #416 findings: a partial without stated coverage, and a total that is partial for unpriced rows.
+  check("partial scan without stated coverage: lower bound 0, marked, never complete (#119 ruling)",
+    some.holdings.coverage === 0 && some.holdings.coverage_basis === "lower_bound_not_reported", some.holdings);
+  const mixed = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet:eth_call", rows: [
+    { asset: "A", value_usd: 100, status: "observed" }, { asset: "B", status: "unpriced", reason: "no_price" },
+    { asset: "C", value_usd: 50, status: "observed" }, { asset: "D", status: "unpriced", reason: "no_price" }] } });
+  check("unpriced rows: total partial, excludes them, counts them in total_coverage 0.5 (S02-043)",
+    mixed.holdings.total_usd === 150 && mixed.holdings.total_status === "partial" && mixed.holdings.unpriced_count === 2 &&
+    mixed.holdings.total_coverage === 0.5 && JSON.parse(R.toJson(mixed)).holdings.total_coverage === 0.5, mixed.holdings);
+  const halfMixed = snap({ wallet: WALLET, holdings: { status: "partial", coverage: 0.5, reason: "some_calls_failed", as_of: AT, source: "wallet:eth_call",
+    rows: [{ asset: "A", value_usd: 100, status: "observed" }, { asset: "B", status: "unpriced", reason: "no_price" }] } });
+  check("partial scan with unpriced rows: total_coverage = scan coverage × priced share (0.25)",
+    halfMixed.holdings.total_coverage === 0.25 && halfMixed.holdings.coverage === 0.5, halfMixed.holdings);
+  check("complete priced scan: total_coverage 1", full.holdings.total_coverage === 1, full.holdings);
+  // S02-042 / S02-048: identity and native quantity survive into every format.
+  const A1 = "0x" + "a1".repeat(20), A2 = "0x" + "a2".repeat(20);
+  const dup = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet:eth_call", rows: [
+    { asset: "USDX", issuer: "Issuer One", contract: A1, chain: "ethereum", rawBalance: "0x" + (10n ** 18n).toString(16), status: "unpriced", reason: "no_price" },
+    { asset: "USDX", issuer: "Issuer Two", contract: A2, chain: "ethereum", quantity_raw: "2500000", status: "unpriced", reason: "no_price" }] } });
+  const dj = JSON.parse(R.toJson(dup)).holdings.rows, dc = R.toCsv(dup), dh = R.toHtmlSummary(dup), dp = R.toPdfModel(dup);
+  check("same symbol, two contracts: two distinct rows with their own contract in JSON, CSV, PDF and HTML",
+    dj.length === 2 && dj[0].contract === A1 && dj[1].contract === A2 &&
+    dc.includes(A1) && dc.includes(A2) && dh.includes(`data-contract="${A1}"`) && dh.includes(`data-contract="${A2}"`) &&
+    dp.holdingRows[0][2] === A1 && dp.holdingRows[1][2] === A2, dj);
+  check("unpriced holding keeps its native quantity in base units, exact, with no USD value",
+    dj[0].quantity_raw === "1000000000000000000" && dj[1].quantity_raw === "2500000" && dj[0].value_usd === null &&
+    dup.holdings.total_usd === 0 && dup.holdings.total_status === "partial" && dup.holdings.total_coverage === 0, dj);
+  const bad = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "x", rows: [
+    { asset: "Z", rawBalance: "not-hex", contract: "0x123", status: "unpriced" }] } });
+  check("an unreadable quantity or contract is null, never 0 or a guessed address",
+    bad.holdings.rows[0].quantity_raw === null && bad.holdings.rows[0].contract === null, bad.holdings.rows[0]);
+  check("CSV carries total_coverage from the same record", /holdings,total_coverage,0.5,partial,share/.test(R.toCsv(mixed)), R.toCsv(mixed).split("\n").filter((l) => l.startsWith("holdings")));
+  const dated = snap({ wallet: WALLET, modules: { assetRisk: { status: "observed", value: 700, as_of: "2026-10-01", source: "fixture" } } });
+  check("a module dated by day gets an ISO as_of at the start of that UTC day (#119), not a later time",
+    dated.modules.assetRisk.as_of === "2026-10-01T00:00:00.000Z", dated.modules.assetRisk);
+  const stale = snap({ wallet: WALLET, holdings: { status: "stale", reason: "scan_failed_serving_last", as_of: "2026-12-08T12:00:00.000Z",
+    source: "wallet:eth_call", rows: [{ asset: "FIXT", value_usd: 1000, status: "observed" }] } });
+  check("stale scan: status and total stale, own as_of kept", stale.holdings.status === "stale" && stale.holdings.total_status === "stale" &&
+    stale.holdings.as_of === "2026-12-08T12:00:00.000Z" && /holdings,total_usd,1000,stale/.test(R.toCsv(stale)), stale.holdings);
+}
+// --- one frozen record behind every format -------------------------------------------------
+{
+  const s = snap({ wallet: WALLET, modules: ALL_HEALTHY,
+    holdings: { status: "observed", as_of: AT, source: "wallet-scan", rows: [{ asset: "FIXT", value_usd: 500, status: "observed" }] } });
+  const render = () => [R.toJson(s), R.toCsv(s), JSON.stringify(R.toPdfModel(s)), R.toHtmlSummary(s)];
+  const before = render();
+  let threw = false;
+  try { s.holdings.rows[0].value_usd = 999; s.modules.assetRisk.value = 1; } catch { threw = true; }
+  check("the snapshot is deeply frozen: a consumer cannot change it between formats", Object.isFrozen(s) &&
+    Object.isFrozen(s.holdings.rows[0]) && Object.isFrozen(s.modules.assetRisk) && threw, { threw });
+  check("rendering is pure: the four formats are identical before and after an attempted change",
+    JSON.stringify(render()) === JSON.stringify(before));
+  check("every format names the same record (generated_at and schema_version)",
+    before.every((t) => t.includes(AT) && t.includes(s.schema_version)), before.map((t) => t.includes(AT)));
+}
 // --- B: one detected holding with no price ------------------------------------------------
 {
   const s = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet-scan",
@@ -158,7 +238,7 @@ function parseCsv(text) {
     return out;
   };
   const sumIdx = lines.indexOf("section,key,value,status,unit,as_of,source,model_version,coverage,reason");
-  const holdIdx = lines.indexOf("asset,issuer,value_usd,share_pct,status,as_of,source,reason");
+  const holdIdx = lines.indexOf("asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw");
   const summary = lines.slice(sumIdx + 1, holdIdx).filter(Boolean).map(cells);
   const holdings = lines.slice(holdIdx + 1).filter(Boolean).map(cells);
   return { summary, holdings };
@@ -175,17 +255,17 @@ const stripTags = (t) => {
   return out;
 };
 const unesc = (t) => String(t).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-const numOrNull = (t) => (t === "" || t == null || /not available|withheld|—/.test(t) ? null : Number(String(t).replace(/[$,]|\s*\(sample\)/g, "")));
+const numOrNull = (t) => (t === "" || t == null || /not available|withheld|—/.test(t) ? null : Number(String(t).replace(/[$,]|\s*\([^)]*\)/g, "")));
 
 function canonical(fromFmt, s) {
-  // Returns {subject, currency, total, unpriced, composite, included, modules:{k:[value,status,source,model,as_of]}, holdings:[[asset,issuer,value,status]]}
+  // Returns {subject, currency, total, unpriced, composite, included, modules:{k:[value,status,source,model,as_of]}, holdings:[[asset,issuer,value,status,contract,quantity_raw]]}
   if (fromFmt === "json") {
     const j = JSON.parse(R.toJson(s));
     return {
       subject: j.subject.label, currency: j.currency, total: j.holdings.total_usd, unpriced: j.holdings.unpriced_count,
       composite: j.composite.value, composite_status: j.composite.status, included: j.composite.included,
       modules: Object.fromEntries(Object.entries(j.modules).map(([k, m]) => [k, [m.value, m.status, m.source, m.model_version, m.as_of]])),
-      holdings: j.holdings.rows.map((r) => [r.asset, r.issuer, r.value_usd, r.status]),
+      holdings: j.holdings.rows.map((r) => [r.asset, r.issuer, r.value_usd, r.status, r.contract, r.quantity_raw]),
     };
   }
   if (fromFmt === "csv") {
@@ -198,7 +278,7 @@ function canonical(fromFmt, s) {
       included: Number(get("composite", "score")[8].split("/")[0]),
       modules: Object.fromEntries(summary.filter((r) => r[0] === "module").map((r) =>
         [r[1], [numOrNull(r[2]), r[3], r[6] || null, r[7] || null, r[5] || null]])),
-      holdings: holdings.map((r) => [r[0], r[1] || null, numOrNull(r[2]), r[4]]),
+      holdings: holdings.map((r) => [r[0], r[1] || null, numOrNull(r[2]), r[4], r[9] || null, r[10] || null]),
     };
   }
   if (fromFmt === "pdf") {
@@ -212,7 +292,7 @@ function canonical(fromFmt, s) {
       composite: p.composite.text === "withheld" ? null : Number(p.composite.text.split(" ")[0]),
       composite_status: p.composite.status, included: Number(p.composite.included.split(" ")[0]),
       modules: Object.fromEntries(p.moduleRows.map((r) => [labelToKey[r[0]], [numOrNull(r[1]), r[3], dash(r[5]), dash(r[6]), dash(r[4])]])),
-      holdings: p.holdingRows.map((r) => [r[0], dash(r[1]), numOrNull(r[2]), r[4]]),
+      holdings: p.holdingRows.map((r) => [r[0], dash(r[1]), numOrNull(r[4]), r[6], dash(r[2]), dash(r[3])]),
     };
   }
   if (fromFmt === "html") {
@@ -235,7 +315,7 @@ function canonical(fromFmt, s) {
       composite: comp.text === "withheld" ? null : Number(comp.text.split(" ")[0]), composite_status: comp.status,
       included: Number(field("composite_included").text.split(" ")[0]),
       modules,
-      holdings: cells(/<tr data-holding="\d+">.*?<\/tr>/g).map((td) => [td[0], td[1] === "—" ? null : td[1], numOrNull(td[2]), td[3]]),
+      holdings: cells(/<tr data-holding="\d+" data-contract="[^"]*">.*?<\/tr>/g).map((td) => [td[0], td[1] === "—" ? null : td[1], numOrNull(td[4]), td[5], td[2] === "—" ? null : td[2], td[3] === "—" ? null : td[3]]),
     };
   }
 }
@@ -335,7 +415,7 @@ const publishAll = (mods, holdings) => (reg) => {
     { status: "observed", as_of: AT, source: "wallet-scan", rows: [{ asset: "AAA", issuer: "I1", value_usd: 1000 }, { asset: "UNP", issuer: "I9", value_usd: null }] }), format: "all" });
   check("toolkit: PDF text layer carries composite, included count, unpriced row",
     r.pdfText.some((t) => /735 A- · Moderate Risk/.test(t)) && r.pdfText.some((t) => /8 of 8 modules included/.test(t)) &&
-    r.pdfText.some((t) => /UNP \| I9 \| not available \| — \| unpriced/.test(t)), r.pdfText);
+    r.pdfText.some((t) => /UNP \| I9 \| — \| — \| not available \| — \| unpriced/.test(t)), r.pdfText);
   check("toolkit: event logged with statuses, total only when observed",
     r.logged.length === 1 && r.logged[0][3].total_usd === null && r.logged[0][3].total_status === "partial", r.logged);
 }

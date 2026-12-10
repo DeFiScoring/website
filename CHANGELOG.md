@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased — RWA export keeps a partial or stale wallet scan (#120, #124)
+
+- **Bug.** A wallet scan where some token reads failed, and none of the
+  answered reads found a balance, was exported as `observed_zero`: a total of
+  `$0`, with the text "Wallet scanned: no RWA holdings found." A partial scan
+  with rows was exported as complete.
+- **Fix.** The snapshot now keeps the scan's own status (`partial` or
+  `stale`) with its reason and `as_of`. The total is a floor marked
+  `partial` (or `stale`) in JSON, CSV, PDF and HTML, and the report is not
+  marked complete.
+- The snapshot is now deeply frozen, so every format of one export renders
+  the same record and no consumer can change it in between. The renderers
+  were already pure; a test now checks it.
+- **Found by** the #124 causal outage fixture. Tests:
+  `test/rwa-report-snapshot.mjs`, 5 new checks; 4 of them fail before the fix.
+- **#119 value-object fields.** A partial scan states its `coverage` (share
+  of tracked-token reads that answered, computed by the wallet scan in
+  `rwa-asset-score.js`); a complete one is `coverage: 1`; a partial scan that
+  did not report coverage stays `null`. A module dated by day
+  (`"2026-10-01"`) is exported with the ISO `as_of`
+  `"2026-10-01T00:00:00.000Z"`. Both gaps were found by running the causal
+  fixture's real outputs through the #314 release-contract evaluator.
+  **Changed assertion:** `test/rwa-dossier-modules.mjs` now expects that exact
+  ISO value instead of the bare date. It is the same day and just as strict.
+- **#416 findings (Session 14).** A partial scan that did not report its
+  coverage is exported with `coverage: 0` and
+  `coverage_basis: "lower_bound_not_reported"`, not `null`. That follows the
+  #119 ruling that `partial` carries a coverage. A total that is partial
+  because some holdings are unpriced now states `total_coverage`: the scan's
+  coverage times the priced share of listed holdings. It appears in JSON and
+  CSV, so unpriced rows are counted, never valued. **Changed assertion (this
+  PR's own):** "unstated coverage stays null" is now "lower bound 0, marked".
+- **Holding identity and native quantity (S02-042, S02-048).** Export rows
+  now carry `chain`, `contract` and `quantity_raw`. `quantity_raw` is an exact
+  integer in base units, read from the scan's `eth_call` balance; decimals are
+  not in the registry, so none are assumed. Two tokens that share a symbol
+  stay distinct rows, and an unpriced holding keeps its amount with no USD
+  value. An unreadable quantity or contract is `null`, never 0. CSV gains
+  three trailing columns, and PDF and HTML gain Contract and Quantity columns.
+  **Changed assertions:** the parity tests now also compare `contract` and
+  `quantity_raw` across JSON, CSV, PDF and HTML (stricter). The toolkit PDF
+  text pattern includes the two new columns.
+
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 
 - `/api/portfolio?fiat=XXX`: when the USD→XXX rate is unavailable the
