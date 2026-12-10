@@ -58,6 +58,26 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `TURNSTILE_SECRET` | Cloudflare Turnstile server verify | `0x…` | |
 | `OFAC_LIST_URL` | Sanctions overlay refresh (`lib/sanctions.js`, daily cron) | `https://…` | Pre-signed URL — treat as secret. Returns `{"addresses":["0x…"],"source":"…"}` or a bare JSON array. Optional: without it, screening enforces the built-in seed list only. `SANCTIONS_FEED_URL` is accepted as an alias. |
 
+### 1c. Chain-source credentials for enrolled endpoints (#210)
+
+The account-wide provider keys above (`ALCHEMY_KEY`, `ETHERSCAN_API_KEY`, `MORALIS_KEY`, …) are the **legacy path** of `lib/providers.js`. They keep working until that code moves onto the registry adapters (#205/#212). An endpoint enrolled through the registry (#204/#214) never uses them. It uses a **credential reference** instead:
+
+- **One secret per provider-chain endpoint**, wherever the provider allows. Each one has its own Worker secret, named in upper snake case (for example `RPC_ETH_MAINNET_PROVIDERX_V2`). The value is set only with `wrangler secret put` or the dashboard. No API accepts it, and the admin API refuses any body that carries a value.
+- **The reference** (`cred:<name>`) and the secret's name are stored in `chain_credentials` (migration `0033`). The control plane sees only a fingerprint, `fp:<8 hex>` (a SHA-256 prefix) recorded at verification. No value and no URL is ever stored, returned or logged.
+- **Endpoint URLs** are `bind:<NAME>` locators that resolve to a Worker secret. Treat them as secret too, because a URL can embed a key.
+- **To rotate one endpoint's credential**, follow these steps. Both credentials stay valid during the overlap, so no request fails.
+  1. Put the new secret under a new name.
+  2. Add the reference. It starts in `pending_verification`.
+  3. Verify it with a read-only network-identity probe.
+  4. Activate it. The old reference becomes `retiring`.
+  5. Retire the old reference.
+  6. Delete the old secret.
+- **Revocation** is immediate and applies to one reference only. The next request fails closed with `unavailable`, and so does any request still in flight. Routing falls back for that chain only.
+- **Changes** go through one hook. It needs the `credentials.rotate` permission, writes the durable audit row (#236) in the same batch, and requires step-up when `STEP_UP_ENFORCE` covers `credentials` (#242). Until step-up is enforced, only `fixture` and `simulator` references are accepted, so production references cannot be created.
+- **Inventory:** `GET /api/admin/credentials` lists each reference with its state, its fingerprint, and its created, verified, last-used, last-rotated and expiry times. It also flags expiring, expired and unused references.
+
+Contract: `docs/data-contracts/chain-credentials.md`.
+
 ### 1b. Public values that still live in CF Secrets (rotatable without rebuild)
 
 These reach the browser via Worker config endpoints. Storing them as secrets (not `vars`) lets you rotate them without redeploying the static site.

@@ -9,7 +9,7 @@
  * references the source delivery in `payload_json.replayed_from`.
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
@@ -21,7 +21,7 @@ function json(data, status = 200) {
 }
 
 export async function handleAdminAlertDeliveries(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "alerts.read");
   if (auth instanceof Response) return auth;
 
   const status = url.searchParams.get("status");
@@ -48,7 +48,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
 }
 
 export async function handleAdminAlertReplay(request, env, deliveryId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "alerts.replay");
   if (auth instanceof Response) return auth;
 
   const orig = await env.HEALTH_DB.prepare(

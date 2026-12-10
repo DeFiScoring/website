@@ -10,7 +10,8 @@
  * Notes are append-only (each PATCH with a `note` adds a new row).
  */
 
-import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, requirePrincipal, checkActions, recordAudited, readReason, readStepUpGrant } from "../../lib/admin.js";
+import { checkStepUp } from "../../lib/step-up.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 
@@ -19,7 +20,7 @@ function json(data, status = 200) {
 }
 
 export async function handleAdminUsersList(request, env, url) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "users.read");
   if (auth instanceof Response) return auth;
 
   const q      = (url.searchParams.get("q") || "").toLowerCase().trim();
@@ -53,7 +54,7 @@ export async function handleAdminUsersList(request, env, url) {
 }
 
 export async function handleAdminUserDetail(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePermission(request, env, "users.read");
   if (auth instanceof Response) return auth;
 
   const user = await env.HEALTH_DB.prepare(
@@ -92,16 +93,24 @@ export async function handleAdminUserDetail(request, env, userId) {
 }
 
 export async function handleAdminUserPatch(request, env, userId) {
-  const auth = await requireAdmin(request, env);
+  const auth = await requirePrincipal(request, env);
   if (auth instanceof Response) return auth;
+
+  let body;
+  try { body = await request.json(); } catch { body = {}; }
+
+  // One PATCH can carry several actions; each must be permitted (#239).
+  const needed = [];
+  if (typeof body.suspended === "boolean") needed.push("users.suspend");
+  if (typeof body.is_admin === "boolean") needed.push("users.admin_flag");
+  if (typeof body.note === "string" && body.note.trim()) needed.push("users.note");
+  const denied = checkActions(auth, needed.length ? needed : ["users.note"], { user_id: userId });
+  if (denied) return denied;
 
   const user = await env.HEALTH_DB.prepare(
     "SELECT id, primary_wallet, is_admin, suspended_at FROM users WHERE id = ?"
   ).bind(userId).first();
   if (!user) return json({ success: false, error: "user_not_found" }, 404);
-
-  let body;
-  try { body = await request.json(); } catch { body = {}; }
 
   const before = { is_admin: user.is_admin, suspended_at: user.suspended_at };
   const updates = [];
@@ -129,6 +138,17 @@ export async function handleAdminUserPatch(request, env, userId) {
   const noteText = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 4000) : null;
   if (!updates.length && !noteText) return json({ success: false, error: "empty_patch" }, 400);
 
+  // Changing the admin flag is a role grant: step-up when enforced (#242).
+  let stepUp = null;
+  if (typeof body.is_admin === "boolean") {
+    const su = await checkStepUp(env, {
+      principal: auth.user, action: "users.admin_flag", resource: { user_id: userId },
+      payload: { is_admin: body.is_admin }, grantId: readStepUpGrant(request, body),
+    });
+    if (su.required && !su.ok) return json(su.body, su.status);
+    if (su.required) stepUp = su;
+  }
+
   const db = env.HEALTH_DB;
   const stmts = [];
   if (updates.length) {
@@ -150,6 +170,7 @@ export async function handleAdminUserPatch(request, env, userId) {
       targetId: userId,
       before, after: { ...after, note_added: !!noteText },
       reason: readReason(request, body),
+      stepUp,
     }, stmts);
   } catch (e) {
     if (e instanceof AuditError) return auditErrorResponse(e);

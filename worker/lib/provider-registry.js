@@ -197,26 +197,53 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
     if (!check.ok) throw new RegistryError("not_routable", check.reasons);
   }
 
+  let res;
+  try {
+    res = await db.batch(endpointUpdateStatements(db, { cur, patch, actor, reason: reason.trim(), now }));
+  } catch (e) {
+    if (/cas_conflict/.test(String(e && e.message))) throw new RegistryError("version_conflict");
+    throw e;
+  }
+  const changed = res[0]?.meta?.changes ?? 0;
+  if (!changed) throw new RegistryError("version_conflict");
+  return db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(id).first();
+}
+
+/**
+ * The statements that move endpoint `cur` to `cur + patch` as version
+ * cur.version + 1 and record that version, attributed. Every statement after
+ * the first is conditional on the first having applied (compare-and-swap on
+ * the version), and the second aborts the whole batch with `cas_conflict` if it
+ * did not (migration 0035's batch_guards), so callers can put them in a larger
+ * batch — for example with an audit row (#214) — and nothing in it commits on
+ * a lost race.
+ */
+export function endpointUpdateStatements(db, { cur, patch, actor, reason, now }) {
+  const keys = Object.keys(patch);
+  const next = { ...cur, ...patch };
   const newVersion = cur.version + 1;
   const sets = keys.map((k) => `${k} = ?`).join(", ");
   const snapshot = JSON.stringify(Object.fromEntries(
     ["provider_id", "chain_id", ...ENDPOINT_MUTABLE].map((k) => [k, next[k] ?? null])));
   const exists = "EXISTS (SELECT 1 FROM provider_endpoints WHERE id = ? AND version = ? AND updated_at = ?)";
-  const res = await db.batch([
+  const id = cur.id;
+  return [
     db.prepare(`UPDATE provider_endpoints SET ${sets}, version = ?, updated_at = ? WHERE id = ? AND version = ?`)
       .bind(...keys.map((k) => patch[k]), newVersion, now, id, cur.version),
+    // Abort the whole batch if that compare-and-swap matched nothing. The
+    // version/updated_at check alone is not enough: a concurrent writer in
+    // the same millisecond leaves an identical (version, updated_at) pair.
+    db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1"),
     db.prepare(`UPDATE provider_registry_versions SET valid_to = ?
                  WHERE entity_type = 'endpoint' AND entity_id = ? AND valid_to IS NULL AND ${exists}`)
       .bind(now, id, id, newVersion, now),
     db.prepare(`INSERT OR IGNORE INTO provider_registry_versions
                   (entity_type, entity_id, version, snapshot_json, actor_id, actor_label, reason, valid_from)
                 SELECT 'endpoint', ?, ?, ?, ?, ?, ?, ? WHERE ${exists}`)
-      .bind(id, newVersion, snapshot, String(actor.id), actor.label || null, reason.trim(), now, id, newVersion, now),
-  ]);
-  const changed = res[0]?.meta?.changes ?? 0;
-  if (!changed) throw new RegistryError("version_conflict");
-  return db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(id).first();
+      .bind(id, newVersion, snapshot, String(actor.id), actor.label || null, reason, now, id, newVersion, now),
+  ];
 }
+export const ENDPOINT_MUTABLE_FIELDS = Object.freeze([...ENDPOINT_MUTABLE]);
 
 /** The configuration version of an entity that was in force at `ts`. */
 export async function versionAt(db, entityType, entityId, ts) {

@@ -1,0 +1,110 @@
+# Step-up for sensitive admin actions (#242)
+
+Code: `worker/lib/step-up.js`, `worker/handlers/admin/step-up.js`. Schema: `migrations/0030_step_up.sql`.
+Tests: `test/step-up.mjs`. Builds on roles (#239) and durable audit (#236).
+
+A session shows who signed in, which may have been up to 30 days ago. A **step-up grant** shows that the same
+principal approved *this exact change* just now. Grants are kept server-side, are single-use, and are bound to
+the principal, the action and the digest of the change. The client only holds the grant id.
+
+## Policy
+
+`STEP_UP_POLICY` has one row for every permission in `worker/lib/permissions.js`; the test fails if a
+permission has no row. Every read-only action is `required: false`. These actions require step-up:
+
+| Action | Class | Two-person |
+| --- | --- | --- |
+| `users.admin_flag` | roles |  |
+| `registry.endpoint.update` | routing |  |
+| `credentials.rotate` | credentials |  |
+| `routing.publish` | routing | yes |
+| `traffic.allocate` | routing |  |
+| `model.promote` | model | yes |
+| `model.rollback` | model |  |
+| `corrections.apply` | override |  |
+| `evidence.override` | override | yes |
+| `roles.grant` | roles |  |
+| `roles.revoke` | roles |  |
+| `recovery.execute` | roles | yes |
+| `policy.update` | roles | yes |
+
+Emergency quarantine (`endpoint.quarantine`) does not require step-up on purpose: an operator must be able to
+stop traffic to a bad endpoint immediately. Sending traffic back to it goes through `traffic.allocate` or
+`routing.publish`, which do require step-up.
+
+The two-person column is data, checked by `checkTwoPerson(action, {proposerId, approverId})`: the approver of a
+change cannot be its proposer. Routing revisions (#258) already enforce this rule at approval.
+
+## Flow
+
+1. `POST /api/admin/step-up/challenge {action, resource, payload, summary}`. A challenge is issued only for an
+   action the caller is allowed to take on that resource. The server computes
+   `payload_digest = sha256(canonical({action, resource, payload}))`, mints a 16-byte nonce, and returns a
+   human-readable statement. The statement covers the environment, action, principal, wallet, summary, digest,
+   nonce, issue time and expiry. The challenge lasts 5 minutes.
+2. The principal signs the statement with their primary wallet (EIP-191 `personal_sign`, method class
+   `wallet_signature`).
+3. `POST /api/admin/step-up/verify {challenge_id, signature}`. The signer must be the challenged principal's
+   wallet, and the caller must be that same principal. Expiry uses the server clock only, and a challenge is
+   expired when `now >= expires_at`. The grant is then fresh for `STEP_UP_FRESHNESS_MS`.
+4. The mutation carries `step_up_grant` in its body, or the `x-step-up-grant` header.
+5. `POST /api/admin/step-up/cancel` cancels the caller's own challenge. The console keeps the form, so the user
+   can request a new challenge without re-entering anything.
+
+Without a usable grant the mutation answers **403** with
+`{error: "step_up_required", action, payload_digest, challenge, reason?}`. The `reason` field is one of
+`grant_not_found`, `grant_principal_mismatch`, `grant_consumed`, `grant_not_verified`,
+`grant_action_mismatch`, `grant_payload_mismatch` or `grant_expired`.
+
+## Single use, enforced in the database
+
+The grant is consumed by inserting a row into `step_up_consumptions`. That insert runs in the same D1 batch as
+the mutation and its audit row. A `BEFORE INSERT` trigger aborts the whole batch unless the grant is
+`verified`, unexpired, and bound to the same principal, action and digest. `checkStepUp` runs before any write
+and only explains the outcome; the trigger is the authority. If two requests race on one grant, exactly one
+change commits and the other gets `step_up_required`. The binding columns of a grant are immutable.
+
+## Configuration
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `STEP_UP_ENFORCE` | Comma-separated list of classes to enforce, or `all`. | unset: nothing enforced |
+| `STEP_UP_METHODS` | Enabled method classes. `none` disables step-up. | `wallet_signature` |
+| `STEP_UP_FRESHNESS_MS` | How long a verified grant stays usable. | 300000 (provisional) |
+
+Rollout is per class, starting with `roles`, as the issue asks. When a class is enforced and no method is
+enabled, every action in that class fails closed with **403 `step_up_unavailable`**. Routine actions are
+unaffected. Rollback means removing the class from `STEP_UP_ENFORCE`. Once policy changes are routed, that change
+is itself a `policy.update`, which requires step-up and two people; the break-glass path is #243.
+
+The 5-minute freshness window is provisional. Its final value is to be set after a usability baseline.
+
+## Audit
+
+A stepped-up mutation's audit row stores `step_up_json`:
+`{method_class, grant_id, verified_at, freshness_ms, nonce_ref: "sha256:<16 hex>", payload_digest}`.
+The row never stores the signature, the raw nonce or the statement. `step_up_json` is part of the row hash when
+present, so editing it breaks the chain. Rows written before this column existed keep their hashes.
+
+## Wired now
+
+| Path | Action | Payload bound |
+| --- | --- | --- |
+| `PATCH /api/admin/users/{id}` with `is_admin` | `users.admin_flag` | `{is_admin}` on `{user_id}` |
+| Role grant (`grantRole`) | `roles.grant` | `{role_id, scope, expires_at}` on `{principal_id}` |
+| Role change (`changeRole`) | `roles.grant` | the changed fields, on `{assignment_id}` |
+| Role revoke (`revokeRole`) | `roles.revoke` | `{}` on `{assignment_id}` |
+
+Other required actions (`credentials.rotate`, `routing.publish`, `traffic.allocate`,
+`registry.endpoint.update`, `model.*`, `evidence.override`, `corrections.apply`, `recovery.execute`,
+`policy.update`) have no route yet. Each one calls `checkStepUp` and passes `stepUp` to `recordAudited` when
+its route lands.
+
+## Not in this slice
+
+- Route wiring in `worker/index.js`, coordinated through #200.
+- The console confirmation flow (before/after, reason, step-up prompt, cancel and expiry recovery; desktop and
+  390 px keyboard-only). This belongs with #241/#244.
+- A second factor or passkey method. The mechanism is an owner/security decision under #238, and smart-contract
+  (ERC-1271) wallets cannot step up until it is made.
+- `step_up_required` cells in the role × action matrix (#240).
