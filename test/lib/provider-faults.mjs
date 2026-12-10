@@ -28,6 +28,17 @@ export const FAULT_KINDS = [
   "error-envelope",     // 200 with the provider's own well-formed error shape
 ];
 
+// Scenario kinds (#147, second half). These are not total failures, so the
+// tier matrix does not iterate them; test/provider-scenarios.mjs does. Each is
+// built from `fault` (by call index) or `transform` (rewrites a healthy JSON
+// body before it is returned).
+export const SCENARIO_KINDS = [
+  "timeout-then-success", // the first call times out, every later call answers
+  "partial-page",         // a list answers with a continuation marker; a batch drops a slot
+  "stale-payload",        // a price answer carries an observation time hours old
+  "conflicting-tier",     // two tiers answer the same key with different values
+];
+
 export const OVERRIDE_HOST = "override-rpc.invalid";
 export const LEGACY_ETH_HOST = "legacy-eth-rpc.invalid";
 
@@ -193,7 +204,7 @@ async function parseRequest(input, init) {
   return { url, method, rpc, params, chainId, identity };
 }
 
-export function installProviderHarness({ fault = () => null, mode = "healthy" } = {}) {
+export function installProviderHarness({ fault = () => null, mode = "healthy", transform = null } = {}) {
   const realFetch = globalThis.fetch;
   const h = {
     calls: [],
@@ -202,6 +213,7 @@ export function installProviderHarness({ fault = () => null, mode = "healthy" } 
     reset() { h.calls.length = 0; h.unmatched.length = 0; },
     set fault(fn) { fault = fn; },
     set mode(m) { mode = m; },
+    set transform(fn) { transform = fn; },
   };
   globalThis.fetch = async (input, init) => {
     const req = await parseRequest(input, init);
@@ -215,7 +227,10 @@ export function installProviderHarness({ fault = () => null, mode = "healthy" } 
     h.calls.push({ provider, host: req.url.hostname, method: rpcMethod || req.params.action || req.url.pathname, chainId: req.chainId });
     const kind = fault({ provider, ...req, call: h.calls.length - 1 });
     if (kind) return inject(kind, provider, req);
-    return healthy(provider, req, mode === "empty");
+    const res = healthy(provider, req, mode === "empty");
+    if (!transform) return res;
+    const out = transform({ provider, ...req }, await res.json());
+    return json(out, res.status);
   };
   return h;
 }
