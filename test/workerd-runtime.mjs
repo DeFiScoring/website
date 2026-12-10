@@ -35,7 +35,7 @@ import * as H from "../scripts/workerd-harness.mjs";
 import { D1, KV } from "./d1.mjs";
 
 const args = process.argv.slice(2);
-const only = (args.includes("--only") ? args[args.indexOf("--only") + 1] : "A,B,C,D,M,N").split(",");
+const only = (args.includes("--only") ? args[args.indexOf("--only") + 1] : "A,B,C,D,M,N,R").split(",");
 const SELF_TEST = args.includes("--self-test");
 const jsonOut = args.includes("--json") ? args[args.indexOf("--json") + 1] : null;
 const FIX = path.join(H.ROOT, "test/fixtures/workerd");
@@ -167,6 +167,32 @@ if (only.includes("N")) {
     if (expect === "apply") check(`negative ${file}: wrangler d1 migrations apply --local refuses it`, !m.ok && m.failedAt === file && /compound SELECT/.test(m.error || ""), m);
     else check(`negative ${file}: it applies, and the row-count check reports the loss`, m.ok && diffCounts(before, after).length === 2, { m: m.ok, before, after });
   }
+}
+
+/* ================= R. binding contract: test environment vs production's binding names ================= */
+if (only.includes("R")) {
+  console.log("\nR. binding identity: the local config against wrangler.jsonc, and refusal when a binding is missing");
+  const prod = H.readProdConfig();
+  const w = H.workdir({ siteDir: SITE });
+  const c = H.bindingContract(prod, w.cfg);
+  check("derived local config meets the contract: every production binding present by name, no production identity",
+    c.status === "ready" && c.missing.length === 0 && c.identity.length === 0 && c.extra.length === 0, c);
+  check("…and the only binding absent by design is AI (remote-only), with its reason",
+    c.absent_by_design.map((x) => x.binding).join() === (prod.ai?.binding || ""), c.absent_by_design);
+  const clone = () => JSON.parse(JSON.stringify(w.cfg));
+  const refusal = async (label, cfg, re) => {
+    const t = Date.now();
+    let err = null;
+    try { const rt2 = await H.start({ ...w, cfg }, { bundleFile: "/nonexistent/never-loaded.js", prod }); await rt2.dispose(); } catch (e) { err = e; }
+    check(`missing/unsafe binding refused before workerd starts: ${label}`,
+      err?.name === "HarnessBlocked" && err.status === "blocked" && re.test(err.message) && Date.now() - t < 2000, { name: err?.name, message: err?.message });
+  };
+  { const x = clone(); x.kv_namespaces = x.kv_namespaces.filter((k) => k.binding !== "DEFI_CACHE"); await refusal("KV DEFI_CACHE removed", x, /missing kv binding DEFI_CACHE/); }
+  { const x = clone(); x.d1_databases = []; await refusal("D1 HEALTH_DB removed", x, /missing d1 binding HEALTH_DB/); }
+  { const x = clone(); delete x.vars.ALLOWED_ORIGINS; await refusal("var ALLOWED_ORIGINS removed", x, /missing var binding ALLOWED_ORIGINS/); }
+  { const x = clone(); x.d1_databases[0].database_id = prod.d1_databases[0].database_id; await refusal("D1 pointed at the production database id", x, /production database/); }
+  { const x = clone(); x.account_id = prod.account_id || "0000"; await refusal("account_id set", x, /account_id is set/); }
+  findings.push({ group: "R", name: "binding contract", detail: c });
 }
 
 /* ================= B. static vs API fallback ================= */
