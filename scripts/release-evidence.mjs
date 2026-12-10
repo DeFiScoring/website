@@ -291,9 +291,10 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   if (rollback.basis === "none") add("rollback-none", "attention", rollback.reason);
 
   // Uploads whose outcome is unknown (#468 `outcome-uncertain`): the ledger
-  // lists only published-* runs, so a later uncertain upload is invisible to
-  // it although production may have changed.
-  const current = ledger?.current ?? null;
+  // lists them as live and unverified, but production may or may not have
+  // changed, so each one after the latest settled (published-*) entry is
+  // surfaced for a read-only check.
+  const current = [...(ledger?.entries ?? [])].reverse().find((e) => e.end_state !== "outcome-uncertain") ?? null;
   const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || String(r.generated_at) > String(current.published_at)))
     .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, generated_at: r.generated_at }));
   for (const u of uncertain) add("upload-outcome-uncertain", "attention", `run ${u.run_id} (${String(u.commit).slice(0, 12)}) may have published after the latest recorded release`);
