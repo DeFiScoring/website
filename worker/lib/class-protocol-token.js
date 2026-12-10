@@ -65,6 +65,33 @@ function exclusion(d) {
 }
 
 /**
+ * Unlock schedule items: a dated tranche `{t, amount}` or a linear stream
+ * `{start, end, amount}`. Anything else is malformed and is counted, never dropped.
+ */
+export function unlockTranches(schedule) {
+  const items = [];
+  let malformed = 0;
+  for (const u of schedule || []) {
+    const a = u?.amount;
+    if (!fin(a) || a < 0) { malformed++; continue; }
+    if (u.t != null && !Number.isNaN(ms(u.t))) items.push({ start: ms(u.t), end: ms(u.t), amount: a });
+    else if (u.start != null && u.end != null && ms(u.end) > ms(u.start)) items.push({ start: ms(u.start), end: ms(u.end), amount: a });
+    else malformed++;
+  }
+  return { items, malformed };
+}
+/** Amount unlocking in (from, to]: a tranche at its instant, a stream pro rata over its span. */
+export function unlockedBetween(items, from, to) {
+  let s = 0;
+  for (const u of items) {
+    if (u.start === u.end) { if (u.start > from && u.start <= to) s += u.amount; continue; }
+    const lo = Math.max(u.start, from), hi = Math.min(u.end, to);
+    if (hi > lo) s += u.amount * (hi - lo) / (u.end - u.start);
+  }
+  return s;
+}
+
+/**
  * Evaluate one protocol-token dossier into decide() dimensions (#178).
  * Returns { subject_id, protocol_subject_id, subject_state, reason?, dimensions, factors, confidence_level, notes, display }.
  */
@@ -88,23 +115,35 @@ export function evaluateProtocolToken(d, P, { as_of }) {
 
   // 1. Supply unlocks and mint authority. Circulating supply must agree across sources.
   const sup = d.supply || {};
-  const obs = (sup.observations || []).filter((o) => dated(o) && fin(o.circulating) && o.circulating > 0);
+  // S05-045: nothing learned after the evaluation cutoff is read.
+  const cut = ms(as_of);
+  const obs = (sup.observations || []).filter((o) => dated(o) && fin(o.circulating) && o.circulating > 0 && ms(o.as_of) <= cut);
   const un = sup.unlocks;
+  const tranches = un?.state === 'scheduled' ? unlockTranches(un.schedule) : { items: [], malformed: 0 };
   if (!obs.length || !un || !dated(un) || !['scheduled', 'none_verified'].includes(un.state) || !sup.mint || !dated(sup.mint)) {
     push('supply_unlocks', 'insufficient', null, { reason: !obs.length ? 'circulating_supply_missing' : !un || !un.state ? 'unlock_schedule_unavailable' : 'mint_authority_unknown' });
+  } else if (ms(un.as_of) > cut || ms(sup.mint.as_of) > cut) {
+    push('supply_unlocks', 'insufficient', null, { reason: 'unlock_schedule_after_cutoff', as_of: un.as_of });
+  } else if (tranches.malformed) {
+    push('supply_unlocks', 'insufficient', null, { reason: 'unlock_schedule_malformed', malformed_items: tranches.malformed });
   } else {
     const circ = obs.map((o) => o.circulating), lo = Math.min(...circ), hi = Math.max(...circ);
     if (new Set(obs.map((o) => o.source)).size > 1 && (hi - lo) / lo > P.supply.max_source_disagreement) {
       push('supply_unlocks', 'conflicting', null, { reason: 'circulating_supply_disagreement', route: '#111', spread: (hi - lo) / lo });
     } else {
       if (new Set(obs.map((o) => o.source)).size < 2) { lower++; notes.push('single_supply_source'); }
-      const circulating = obs.sort((a, b) => ms(b.as_of) - ms(a.as_of))[0].circulating;
-      const inHorizon = un.state === 'scheduled' ? (un.schedule || []).filter((u) => ms(u.t) > ms(as_of) && ms(u.t) <= horizonEnd).reduce((s, u) => s + u.amount, 0) : 0;
-      const share = inHorizon / circulating;
+      const latest = obs.sort((a, b) => ms(b.as_of) - ms(a.as_of))[0];
+      const circulating = latest.circulating;
+      // Supply unlocked after the circulating observation but before the cutoff is in neither figure
+      // unless counted here; a stream crossing the cutoff splits at it, pro rata.
+      const since = unlockedBetween(tranches.items, ms(latest.as_of), cut);
+      const inHorizon = unlockedBetween(tranches.items, cut, horizonEnd);
+      const share = (since + inHorizon) / circulating;
       const mintSev = P.supply.mint_severity[sup.mint.authority] ?? 100;
       const state = un.state === 'none_verified' && sup.mint.authority === 'none' ? 'observed_none' : 'assessed';
       push('supply_unlocks', state, state === 'observed_none' ? P.supply.observed_none_severity : Math.max(share / P.supply.full_severity_unlock_share * 100, mintSev),
-        { unlock_share_in_horizon: Math.round(share * 1e6) / 1e6, mint_authority: sup.mint.authority, as_of: un.as_of, source: un.source });
+        { unlock_share_in_horizon: Math.round(inHorizon / circulating * 1e6) / 1e6, unlocked_since_supply_observation_share: Math.round(since / circulating * 1e6) / 1e6,
+          supply_observed_at: latest.as_of, mint_authority: sup.mint.authority, as_of: un.as_of, source: un.source });
     }
   }
 
