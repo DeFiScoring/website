@@ -460,7 +460,12 @@ contract (`docs/data-status.md`, `status_version` `"1"`):
   data-status value object on its own.
 
 A collection whose floor price is unknown has `floorEth: null`; it is left out
-of `totalFloorEth` and counted in `floor_excluded`. An answer is cached for
+of `totalFloorEth` and counted in `floor_excluded`. A collection whose held
+count is missing or unreadable is still listed, with `count: null`. It is left
+out of every total and counted in `count_excluded`, and the response is then
+`partial` (`reason: some_counts_unreadable`). `coverage` is the share of
+chains that answered times the share of listed collections with a readable
+count. An answer is cached for
 five minutes only when a provider actually answered; failures are never
 cached. Only `observed` and `observed_zero` responses are sent with
 `Cache-Control: public, max-age=120`; others are `no-store`.
