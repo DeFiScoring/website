@@ -228,10 +228,15 @@ export function renderFleet(input) {
   // S08-32: zero owner nodes is healthy only while a managed source is reported
   // serving. Without that telemetry the view says it cannot confirm serving,
   // and with no endpoints at all it makes no claim (no_endpoints says so).
-  const managedServing = rows.some((r) => r.owner_class !== "designated_owner" && !r.is_simulator && r.dimensions?.scoring_source === "serving");
+  // Only an explicit third_party row counts as managed; a row whose owner class
+  // is not recorded may be an owner node, so no zero-owner claim is made then.
+  const unknownClass = rows.filter((r) => !r.is_simulator && !r.owner_class);
+  const managedServing = rows.some((r) => r.owner_class === "third_party" && !r.is_simulator && r.dimensions?.scoring_source === "serving");
   const ownerNote = owners.length || !rows.length
     ? ""
-    : managedServing
+    : unknownClass.length
+      ? `<p class="ds-nodes__note" data-state="owner_class_not_recorded">Owner or managed status is not recorded for ${unknownClass.length} endpoint${unknownClass.length === 1 ? "" : "s"}, so this page does not say whether owner nodes are enrolled.</p>`
+      : managedServing
       ? `<p class="ds-nodes__empty" data-state="no_owner_nodes">No owner nodes are enrolled. Managed sources are serving. This is a healthy state.</p>`
       : `<p class="ds-nodes__warn" data-state="no_owner_nodes_telemetry_unavailable" role="status">No owner nodes are enrolled, and managed provider telemetry does not show a serving source, so this page cannot confirm scoring is served.</p>`;
   const head = `<tr><th scope="col">Endpoint</th><th scope="col">Source</th>${Object.values(DIMENSION_LABELS).map((l) => `<th scope="col">${e(l)}</th>`).join("")}<th scope="col">Health</th><th scope="col">Last verified</th><th scope="col">Fallback</th></tr>`;

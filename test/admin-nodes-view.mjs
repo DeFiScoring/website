@@ -180,6 +180,23 @@ check("S08-39: no rendered screen draws a graph (svg, canvas or img) without a t
     /pill--healthy/.test(f) && /pill--ineligible/.test(f) && f.includes("capability not verified") && /<h3>Routing eligibility<\/h3><ul><li>Not eligible for archive reads/.test(d), d);
 }
 
+// S08-N29 (found in the 390px keyboard pass): an unknown owner class never
+// becomes "no owner nodes" or "managed sources are serving".
+{
+  const noClass = fromEnrollmentList({ success: true, endpoints: [
+    { id: "E-own", provider_id: "owner-node", chain_id: "c", state: "canary", traffic_bps: 500, version: 3 },
+    { id: "E-tp", provider_id: "cloud-rpc", chain_id: "c", state: "serving", traffic_bps: 9500, version: 2 }] });
+  const html = renderFleet(noClass);
+  check("S08-N29: rows without an owner class make no zero-owner or serving claim",
+    html.includes('data-state="owner_class_not_recorded"') && html.includes("2 endpoints") && !/No owner nodes|healthy state|are serving/.test(html), html.slice(0, 600));
+  const withClass = fromEnrollmentList({ success: true, endpoints: [
+    { id: "E-own", provider_id: "owner-node", owner_class: "designated_owner", hosting: "on_prem", chain_id: "c", state: "canary", traffic_bps: 500, version: 3 },
+    { id: "E-tp", provider_id: "cloud-rpc", owner_class: "third_party", hosting: "external_rpc", chain_id: "c", state: "serving", traffic_bps: 9500, version: 2 }] });
+  const h2 = renderFleet(withClass);
+  check("S08-N29: with #359's owner_class and hosting the fleet labels owner and managed rows and makes no zero-owner note",
+    !/owner_class_not_recorded|no_owner_nodes/.test(h2) && h2.includes("Owner node") && h2.includes("Managed provider") && h2.includes("On-premises node") && h2.includes("External hosted RPC"));
+}
+
 // ---- empty owner list ------------------------------------------------------------------
 const managedOnly = renderFleet({ rows: [{ endpoint_id: "M1", provider_id: "cloud", owner_class: "third_party", dimensions: { scoring_source: "serving" } }] });
 check("an empty owner-node list is worded as a healthy state while a managed source serves", managedOnly.includes('data-state="no_owner_nodes"') && managedOnly.includes("healthy state"));
