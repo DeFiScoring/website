@@ -1108,6 +1108,16 @@
         220,
         252
       ]
+    },
+    {
+      "topic": "look-through module",
+      "status": "open",
+      "candidates": [
+        229,
+        230,
+        191
+      ],
+      "note": "worker/lib/lookthrough.js is created twice with different content: portfolio look-through (#229/#230, PR #310 → #426) and derivative-position look-through (#191, PR #433 → #444). Add/add conflict; one module or distinct paths is an owner decision. Neither is on main."
     }
   ],
   "registrations": [
