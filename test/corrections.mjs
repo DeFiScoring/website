@@ -170,6 +170,49 @@ const delGet = await call("DELETE", "/api/v1/corrections");
 check("other methods → 405", delGet.status === 405);
 check("other paths fall through (null)", (await call("GET", "/api/v1/assets")) === null);
 
+/* ---------- concurrent steward updates: exactly one disposition (#158) ---------- */
+{
+  const cdb = new D1(path.join(root, "migrations"));
+  for (const n of Object.keys(FX)) for (const e of FX[n].events) await applyEvent(cdb, e);
+  const rows = (id) => cdb.db.prepare("SELECT state, actor FROM correction_actions WHERE request_id = ? ORDER BY action_id").all(id);
+  const mk = async (field) => (await submitRequest(cdb, { subject_id: A1, field, evidence_links: ["https://x.example.invalid/race"] }, { now: NOW })).request_id;
+
+  const r1 = await mk("ticker");
+  const two = await Promise.all([
+    stewardAction(cdb, r1, { state: "rejected", actor: "steward:a", reason: "out-of-scope" }, { now: NOW + 1 }),
+    stewardAction(cdb, r1, { state: "rejected", actor: "steward:b", reason: "evidence-insufficient" }, { now: NOW + 1 }),
+  ]);
+  check("two concurrent rejections: exactly one is recorded, the other is a typed conflict",
+    two.filter((x) => x.status === "recorded").length === 1 && two.filter((x) => x.status === "rejected-conflict").length === 1, two);
+  check("…and the log holds exactly one terminal action", rows(r1).filter((x) => x.actor.startsWith("steward:")).length === 1, rows(r1));
+
+  const r2 = await mk("display_name");
+  const mixed = await Promise.all([
+    stewardAction(cdb, r2, { state: "under-review", actor: "steward:a" }, { now: NOW + 1 }),
+    stewardAction(cdb, r2, { state: "rejected", actor: "steward:b", reason: "out-of-scope" }, { now: NOW + 1 }),
+    withdraw(cdb, r2, { now: NOW + 1 }),
+  ]);
+  check("review, rejection and withdrawal racing from one state: exactly one wins",
+    mixed.filter((x) => x.status === "recorded").length === 1 && rows(r2).length === 2, { mixed, rows: rows(r2) });
+
+  const r3 = await mk("legal_name");
+  const evBefore = cdb.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n;
+  const apply = { op: "correct", reason: "corrections #158", args: { subjectId: A1, nameKind: "ticker", value: "ZZQ" },
+    prov: { sourceRef: "steward", observedAt: NOW, recordedAt: NOW + 5, recordedBy: "steward:fixture", evidenceLocator: "fixture:corrections#race" } };
+  const accs = await Promise.all([
+    stewardAction(cdb, r3, { state: "accepted", actor: "steward:a", reason: "applied-as-requested", apply }, { now: NOW + 10 }),
+    stewardAction(cdb, r3, { state: "accepted", actor: "steward:b", reason: "applied-as-requested", apply }, { now: NOW + 10 }),
+  ]);
+  const evAddedRace = cdb.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n - evBefore;
+  check("two concurrent acceptances: one recorded, one conflict, both on the request-scoped event key",
+    accs.filter((x) => x.status === "recorded").length === 1 && accs.every((x) => x.lifecycle_event_key === `corr:${r3}`), accs);
+  check("…and the correction is applied once (no duplicate lifecycle events)",
+    evAddedRace === cdb.db.prepare("SELECT COUNT(*) n FROM registry_events WHERE event_key LIKE ?").get(`corr:${r3}%`).n && evAddedRace > 0 &&
+    cdb.db.prepare("SELECT COUNT(DISTINCT event_key) n FROM registry_events WHERE event_key LIKE ?").get(`corr:${r3}%`).n === evAddedRace, { evAddedRace });
+  check("a sequential action after the race sees the winner (terminal → refused)",
+    (await stewardAction(cdb, r3, { state: "rejected", actor: "steward:c", reason: "out-of-scope" })).status === "rejected");
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} corrections checks passed`);
 process.exit(failed.length ? 1 : 0);

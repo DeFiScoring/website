@@ -163,15 +163,25 @@ export async function stewardAction(db, requestId, a, { now = Date.now() } = {})
   if (['rejected', 'needs-evidence', 'duplicate'].includes(a.state) && !a.reason) return { status: 'rejected', reason: `${a.state} needs a reason category` };
   let eventKey = null;
   if (a.state === 'accepted') {
-    if (!a.apply || !a.apply.eventKey) return { status: 'rejected', reason: 'an acceptance must apply one #152 lifecycle event' };
-    const r = await applyEvent(db, a.apply);
+    if (!a.apply || !a.apply.op) return { status: 'rejected', reason: 'an acceptance must apply one #152 lifecycle event' };
+    // The event key defaults to one per request, so two stewards accepting
+    // the same request at once replay one lifecycle event (the second is a
+    // no-op) rather than applying the correction twice.
+    const apply = { ...a.apply, eventKey: a.apply.eventKey || `corr:${requestId}` };
+    const r = await applyEvent(db, apply);
+    if (r.status === 'rejected-conflict') return { status: 'rejected-conflict', reason: 'a concurrent acceptance already applied this request\'s lifecycle event; re-read', lifecycle_event_key: apply.eventKey };
     if (!['applied', 'no-op'].includes(r.status)) return { status: 'rejected', reason: `lifecycle event not applied: ${r.status}`, detail: r };
-    eventKey = a.apply.eventKey;
+    eventKey = apply.eventKey;
   }
-  await db.prepare(`INSERT INTO correction_actions (request_id, state, actor_kind, actor, reason, evidence, disputed,
-      lifecycle_event_key, restatement_ref, recorded_at) VALUES (?, ?, 'steward', ?, ?, ?, ?, ?, ?, ?)`)
+  // Compare-and-set on the request's latest action: of two concurrent
+  // dispositions read from the same state, exactly one is recorded (#158).
+  const ins = await db.prepare(`INSERT INTO correction_actions (request_id, state, actor_kind, actor, reason, evidence, disputed,
+      lifecycle_event_key, restatement_ref, recorded_at)
+      SELECT ?, ?, 'steward', ?, ?, ?, ?, ?, ?, ?
+       WHERE (SELECT MAX(action_id) FROM correction_actions WHERE request_id = ?) = ?`)
     .bind(requestId, a.state, a.actor, a.reason ?? null, a.evidence == null ? null : JSON.stringify(a.evidence),
-      a.disputed ? 1 : 0, eventKey, a.restatement_ref ?? null, now).run();
+      a.disputed ? 1 : 0, eventKey, a.restatement_ref ?? null, now, requestId, cur.action_id).run();
+  if (!ins.meta?.changes) return { status: 'rejected-conflict', reason: 'the request changed while this action was decided; re-read and retry', lifecycle_event_key: eventKey };
   return { status: 'recorded', state: a.state, lifecycle_event_key: eventKey };
 }
 
@@ -180,8 +190,10 @@ export async function withdraw(db, requestId, { now = Date.now() } = {}) {
   const cur = await latestAction(db, requestId);
   if (!cur) return { status: 'rejected', reason: 'no such request' };
   if (!OPEN_STATES.includes(cur.state)) return { status: 'rejected', reason: `request is ${cur.state}` };
-  await db.prepare(`INSERT INTO correction_actions (request_id, state, actor_kind, actor, reason, recorded_at)
-    VALUES (?, 'withdrawn', 'reporter', 'reporter', 'reporter-withdrew', ?)`).bind(requestId, now).run();
+  const ins = await db.prepare(`INSERT INTO correction_actions (request_id, state, actor_kind, actor, reason, recorded_at)
+    SELECT ?, 'withdrawn', 'reporter', 'reporter', 'reporter-withdrew', ?
+     WHERE (SELECT MAX(action_id) FROM correction_actions WHERE request_id = ?) = ?`).bind(requestId, now, requestId, cur.action_id).run();
+  if (!ins.meta?.changes) return { status: 'rejected-conflict', reason: 'the request changed while this withdrawal was decided; re-read and retry' };
   return { status: 'recorded', state: 'withdrawn' };
 }
 
