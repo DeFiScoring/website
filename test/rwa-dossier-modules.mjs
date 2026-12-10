@@ -161,6 +161,20 @@ for (const m of MODULES) {
     /Regulatory research review/.test(h) && /not a compliance determination and not legal advice/.test(h));
 }
 
+// S02-35: an issuer with only a dated custody record gets no oracle diagnostics.
+{
+  const cm = MODULES.find((x) => x.file === "custody-por"), om = MODULES.find((x) => x.file === "oracle-integrity");
+  const c = load(cm), o = load(om);
+  c.api.records["Fixture Custody Only"] = dated(c.api.records[Object.keys(c.api.records)[0]]);
+  await c.api.setIssuer("Fixture Custody Only"); await o.api.setIssuer("Fixture Custody Only"); await tick();
+  const h = o.html();
+  check("custody-only issuer: custody observed, oracle module shows no record and no diagnostics (S02-35)",
+    c.published().status === "observed" && /No research record/.test(h) && !METRIC_RE.test(h) && !SCORE_RE.test(h) &&
+    !/latency|deviation|heartbeat|incident/i.test(h), h.slice(0, 300));
+  check("custody-only issuer: oracle exports insufficient, no value", o.published().status === "insufficient" &&
+    o.published().value === null && o.published().reason === "no_research_record", o.published());
+}
+
 // The asset score's issuer flows in when it is a curated key.
 {
   const m = MODULES[0];

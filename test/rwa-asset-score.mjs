@@ -160,6 +160,30 @@ const { lib } = await load({ feed: [] });
   const fut = lib.scoreAsset({ record: { factors: { issuer: fac("strong", "2027-12-01") } }, tvl: 1e9, now: NOW });
   check("a future-dated record earns nothing", fut.factors.find((f) => f.key === "issuer").reason === "evidence_future_dated");
 }
+{
+  // S02-35: custody evidence alone never yields oracle diagnostics or points.
+  const c = lib.scoreAsset({ record: { issuer: "Fixture Custody Only", factors: { custody: fac("strong") } }, tvl: 3e9, now: NOW });
+  const o = c.factors.find((f) => f.key === "oracle"), cu = c.factors.find((f) => f.key === "custody");
+  check("custody-only evidence: custody counted, oracle insufficient with no points or rating (S02-35)",
+    cu.status === "observed" && cu.points != null && o.status === "insufficient" && o.points === null && !o.rating, { cu, o });
+  check("custody-only evidence: score, grade and tier withheld", c.score === null && c.grade === null && c.tier === null, c);
+  // S02-36: the redemption factor keeps its own dated citation, not the issuer's.
+  const rg = lib.scoreAsset({ record: { issuer: "Fixture Issuer Five", factors: { issuer: fac("strong", "2026-03-01"),
+    redemption: { rating: "weak", as_of: "2026-11-15", review_by: "2027-05-15", source: "fixture://doc/redemption-gate-notice" } } },
+    tvl: 3e9, now: NOW });
+  const rf = rg.factors.find((f) => f.key === "redemption"), isf = rg.factors.find((f) => f.key === "issuer");
+  check("redemption restriction keeps its own as_of and source, distinct from the issuer factor (S02-36)",
+    rf.source === "fixture://doc/redemption-gate-notice" && String(rf.as_of).startsWith("2026-11-15") &&
+    isf.source !== rf.source && !String(isf.as_of).startsWith("2026-11-15"), { rf, isf });
+  // S02-37: a known issuer whose observations are all ineligible (expired, future-dated, undated).
+  const none = lib.scoreAsset({ record: { issuer: "Fixture Issuer Four", factors: {
+    issuer: fac("strong", "2025-01-01", "2026-01-01"), nav: fac("strong", "2027-12-01"),
+    redemption: { rating: "strong", source: "fixture://doc/undated" } } }, tvl: 3e9, now: NOW });
+  const ev = none.factors.filter((f) => f.from !== "feed" && f.key !== "tvl");
+  check("known issuer, no eligible observations: no evidence factor earns points, nothing scored (S02-37)",
+    none.score === null && none.grade === null && none.tier === null && none.status !== "observed" &&
+    ev.every((f) => f.status !== "observed"), none);
+}
 
 // ---- With evidence on file -------------------------------------------------------
 {
