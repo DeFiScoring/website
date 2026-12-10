@@ -137,6 +137,49 @@ check("rendered detail never contains a secret-shaped field's value", !renderNod
 check("S08-39: no rendered screen draws a graph (svg, canvas or img) without a text equivalent",
   rendered.every((r) => !/<\s*(svg|canvas|img)\b/i.test(r.html)) && rendered.filter((r) => r.screen === "node").every((r) => /<h3>Health<\/h3><ul><li>/.test(r.html)));
 
+// ---- S08-N23: refused, expired and unconfigured are three different states ---------------
+{
+  const refused = renderGate(403, { error: "forbidden" }), expired = renderGate(403, { error: "step_up_expired" });
+  const unconfigured = renderGate(503, { error: "criteria_missing" }), badLadder = renderGate(503, { error: "criteria_invalid_ladder" });
+  const transient = renderGate(503, null);
+  const gate = (h) => (h.match(/data-gate="([a-z_]+)"/) || [])[1];
+  check("S08-N23: refused, expired and unconfigured render three different gates",
+    new Set([gate(refused), gate(expired), gate(unconfigured)]).size === 3 && gate(refused) === "not_found" && gate(expired) === "step_up_expired" && gate(unconfigured) === "not_configured", [gate(refused), gate(expired), gate(unconfigured)]);
+  check("S08-N23: an invalid criteria ladder is also unconfigured, and a plain 503 stays 'unavailable' (retry may help)",
+    gate(badLadder) === "not_configured" && gate(transient) === "unavailable" && /retrying will not help/.test(unconfigured) && !/retrying/.test(transient));
+  check("S08-N23: a configuration code on 403 or 500 does not change the gate", gate(renderGate(403, { error: "criteria_missing" })) === "not_found" && gate(renderGate(500, { error: "criteria_missing" })) === "unavailable");
+}
+
+// S08-N26: the hosting labels the runbooks and contracts use are the view's own labels.
+{
+  const labels = ["on_prem", "private_vm", "external_rpc"].map(hostingLabel);
+  const docs = ["docs/data-contracts/admin-nodes-view.md", "docs/architecture/connector-portability.md"].map((f) => fs.readFileSync(f, "utf8"));
+  check("S08-N26: on-premises, private VM and hosted RPC labels are distinct and match the contract doc",
+    new Set(labels).size === 3 && labels.every((l) => docs[0].includes(l)) && hostingLabel(null) === "Hosting not recorded" && docs[0].includes("Hosting not recorded"), labels);
+  check("S08-N26: no doc still claims the registry lacks a hosting column (0038 is on main)", docs.every((d) => !/no hosting (column|field)/i.test(d)));
+}
+
+// S08-N25: owner and infrastructure-operator presentation follows the server's
+// response (its action list), never the role name.
+{
+  const base = { endpoint_id: "E1", provider_id: "p", owner_class: "designated_owner", dimensions: {}, width: "desktop" };
+  const opNone = renderNodeDetail({ ...base, role: "infra_operator", actions: [] });
+  const ownerSome = renderNodeDetail({ ...base, role: "owner", actions: [{ action: "quarantine", permission: "endpoint.quarantine", step_up: true }] });
+  const opSome = renderNodeDetail({ ...base, role: "infra_operator", actions: [{ action: "quarantine", permission: "endpoint.quarantine" }] });
+  check("S08-N25: the action list is the server's: none listed when the response has none, whatever the role",
+    !opNone.includes("ds-nodes__actions") && ownerSome.includes("endpoint.quarantine, step-up") && opSome.includes("(endpoint.quarantine)") && !opSome.includes("step-up"), { opNone, opSome });
+  check("S08-N25: the same role with a different response renders differently (no role-derived actions)", opNone !== opSome);
+}
+// S08-N28: a healthy node can still be ineligible for a read workload.
+{
+  const row = { endpoint_id: "H1", provider_id: "p", owner_class: "designated_owner", health: "healthy", health_text: ["Probe passed"],
+    eligibility_text: ["Not eligible for archive reads: capability not verified"],
+    dimensions: { transport: "connected", chain_verification: "verified", routing_eligibility: "ineligible", scoring_source: "none" } };
+  const f = renderFleet({ rows: [row] }), d = renderNodeDetail({ ...row, role: "auditor" });
+  check("S08-N28: healthy and ineligible are shown together, in separate cells, with the eligibility reason",
+    /pill--healthy/.test(f) && /pill--ineligible/.test(f) && f.includes("capability not verified") && /<h3>Routing eligibility<\/h3><ul><li>Not eligible for archive reads/.test(d), d);
+}
+
 // ---- empty owner list ------------------------------------------------------------------
 const managedOnly = renderFleet({ rows: [{ endpoint_id: "M1", provider_id: "cloud", owner_class: "third_party", dimensions: { scoring_source: "serving" } }] });
 check("an empty owner-node list is worded as a healthy state while a managed source serves", managedOnly.includes('data-state="no_owner_nodes"') && managedOnly.includes("healthy state"));

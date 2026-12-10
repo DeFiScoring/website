@@ -48,8 +48,8 @@ const DIMENSION_LABELS = {
   scoring_source: "Scoring source",
 };
 const OWNER_CLASS = { designated_owner: "Owner node", third_party: "Managed provider", simulator: "Simulator" };
-// Where an endpoint runs (S08-083). The registry has no hosting field yet (a
-// migration slot is requested on #200), so an absent value is stated, never guessed.
+// Where an endpoint runs (S08-083): provider_endpoints.hosting, migration 0038
+// (#461, on main). A NULL value is stated as not recorded, never guessed.
 const HOSTING = { on_prem: "On-premises node", private_vm: "Private VM", external_rpc: "External hosted RPC" };
 export function hostingLabel(h) { return HOSTING[h] || "Hosting not recorded"; }
 // Dimension values with their own wording; anything else reads as the code.
@@ -90,7 +90,7 @@ function actionsText(actions) {
 
 /** Error codes a gate may act on. Anything else from the server is never shown. */
 const KNOWN_CODES = new Set(["step_up_required", "step_up_expired", "identity_unverified", "identity_link_required", "identity_link_expired",
-  "not_admin", "forbidden", "no_role", "unknown_action", "not_found"]);
+  "not_admin", "forbidden", "no_role", "unknown_action", "not_found", "criteria_missing", "criteria_invalid_ladder"]);
 export function errorCode(body) {
   const c = body && typeof body === "object" ? body.error : null;
   return typeof c === "string" && KNOWN_CODES.has(c) ? c : null;
@@ -109,6 +109,9 @@ export function renderGate(status, body = null) {
     identity_unverified: ["Identity not verified", "Node data is not shown until the identity check passes.", null],
     step_up_expired: ["Step-up expired", "Confirm again to continue. Read-only pages do not need step-up.", null],
     unavailable: ["Service unavailable", "Node data could not be loaded. Nothing has changed.", null],
+    // S08-N23: #359 answers 503 criteria_missing / criteria_invalid_ladder when the
+    // chain's enrollment criteria are absent or invalid. Retrying will not help.
+    not_configured: ["Not configured", "Enrollment criteria for this chain are not set up, so this cannot proceed. Nothing has changed, and retrying will not help until they are configured.", null],
     not_found: ["Not found", "There is nothing here.", null],
   };
   const code = errorCode(body);
@@ -117,6 +120,7 @@ export function renderGate(status, body = null) {
   else if (status === 403 && (code === "step_up_required" || code === "step_up_expired")) key = "step_up_expired";
   else if (status === 403 && code && code.startsWith("identity_")) key = "identity_unverified";
   else if (status === 403 || status === 404) key = "not_found";
+  else if (status === 503 && (code === "criteria_missing" || code === "criteria_invalid_ladder")) key = "not_configured";
   else if (typeof status === "number") key = "unavailable";
   const [title, msg, link] = gates[key] || gates.unavailable;
   const a = link ? ` <a href="${e(link.href)}">${e(link.text)}</a>` : "";

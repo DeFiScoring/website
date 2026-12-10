@@ -53,7 +53,7 @@ Redaction of receipts is defence in depth only. The renderer never prints secret
 
 | Task | What the view does | Checked by |
 |---|---|---|
-| S08-083 | It labels where an endpoint runs: "On-premises node", "Private VM", "External hosted RPC". The registry has no hosting field yet; slot 0038 is requested on #200. Until it lands, every endpoint reads "Hosting not recorded", and an unknown value is never mapped to a guessed kind. | `S08-083` checks |
+| S08-083 | It labels where an endpoint runs: "On-premises node", "Private VM", "External hosted RPC". The value is `provider_endpoints.hosting` (migration 0038, on main via #461). A NULL value reads "Hosting not recorded", and an unknown value is never mapped to a guessed kind. | `S08-083` checks |
 | S08-084 | A wrong-network endpoint has its own state, "Wrong network: the node reports a different chain". It is separate from failed verification and from health. Role denial, expired step-up, unavailable and session ended remain four different gates. | `S08-084` checks |
 | S08-085 | It shows the routing revision in force and the revision the router reports serving, side by side. The comparison reads in sync, behind (the current revision is not applied there yet), or unreported. Node detail shows the last verified checkpoint (block and shortened hash) and the fallback state. With no revision data it makes no revision claim. | `S08-085` checks |
 | S08-086 | Fleet and history tables are labelled, keyboard-focusable scroll regions with a caption, column headers and row headers, at 390px as at desktop width. | `S08-086` checks |
