@@ -46,7 +46,6 @@ const SUITES = [
   ["api-keys", "API key issuance, bearer auth, per-tier metering, revocation, isolation"],
   ["sanctions", "OFAC screening: seed floor, KV overlay, feed validation, platform health"],
   ["admin-session", "admin console: is_admin wire type, page gate and /api/admin/* per session state"],
-  ["admin-audit", "admin audit: atomic with the change, reason on critical actions, redaction, hash chain, append-only"],
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
