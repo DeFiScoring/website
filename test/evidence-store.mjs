@@ -65,7 +65,7 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   const everything = JSON.stringify(s.manifest.all()) + s.bucket.keys().join() + s.bucket.keys().map((k) => s.bucket.rawText(k)).join();
   check("a request carrying a fake key is stored with the key redacted", r.state === OBJECT_STATE.STORED, r);
   check("the fake key is in neither the object, its key, nor the manifest row", !everything.includes(FAKE), everything.slice(0, 200));
-  const echo = await putObject(s, { body: BODY.replace("}", `,"echo":"${FAKE}"}`), request: REQ, envelope: ENV, secrets: [FAKE] }, { now: NOW });
+  const echo = await putObject(s, { body: JSON.stringify({ ...JSON.parse(BODY), echo: FAKE }), request: REQ, envelope: ENV, secrets: [FAKE] }, { now: NOW });
   check("a response that echoes the key is rejected, not stored", echo.state === OBJECT_STATE.REJECTED && echo.reason === "credential_in_body", echo);
   const pattern = await putObject(s, { body: '{"token":"Bearer abcdefghijklmnop"}', envelope: ENV }, { now: NOW });
   check("a body matching a credential pattern is rejected", pattern.state === OBJECT_STATE.REJECTED, pattern);
