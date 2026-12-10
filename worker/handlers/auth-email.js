@@ -1,9 +1,9 @@
 // Mailbox proof for ordinary accounts. The email transport is server-side and
 // shares no credentials with Google OIDC. Codes and rate-limit keys are keyed
 // digests so a database snapshot cannot be used to recover active codes.
-import { hmac } from "@noble/hashes/hmac";
-import { sha256 } from "@noble/hashes/sha256";
-import { bytesToHex } from "@noble/hashes/utils";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { isConfigured, send } from "../lib/email.js";
 import { authOrigins, createIdentityCookie, recentLinkSession } from "./account-session.js";
 

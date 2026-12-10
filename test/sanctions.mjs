@@ -27,7 +27,7 @@ const CLEAN    = "0x1111111111111111111111111111111111111111";
 const OVERLAY_ONE = "0x2222222222222222222222222222222222222222";
 
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 
 function keyFor(n) { return new Uint8Array(32).fill(n); }

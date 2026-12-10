@@ -6,7 +6,7 @@
 // without a key exactly as /pricing/ promises.
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { hashKey, readBearerKey, generateKey } from "../worker/lib/api-keys.js";
 // Offline answers for the /api/wallet-score scan (#199): imported before the

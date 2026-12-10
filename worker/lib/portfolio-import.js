@@ -24,7 +24,7 @@
  *     reference as written, and the file's sha256.
  */
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
 
 export const IMPORT_CONTRACT_VERSION = "1.0.0";

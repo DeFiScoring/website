@@ -3,7 +3,7 @@
 // a rescored wallet's score_change alert can finally fire.
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { runScheduledRescore } from "../worker/handlers/rescore.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
