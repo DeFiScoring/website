@@ -29,7 +29,7 @@ export const DATA_STATUS = Object.freeze([
 ]);
 
 /** Response-level status. */
-export const LIST_STATUS = Object.freeze(['populated', 'empty', 'partial', 'stale', 'unavailable', 'error']);
+export const LIST_STATUS = Object.freeze(['populated', 'empty', 'none-yet', 'partial', 'stale', 'unavailable', 'error']);
 /** Item-level status of a directory subject. `provisional` is never published. */
 export const ITEM_STATUS = Object.freeze(['active', 'unranked', 'excluded', 'pending', 'tombstoned', 'delisted', 'disputed']);
 /** Resolution outcomes. */

@@ -4,6 +4,202 @@ Status: proposed (parent #111)
 
 This document grows as the issues in #111 land. This version covers the **arithmetic** (#163). The observation tables (#160), the source hierarchy (#161), double-count rules (#164) and rank snapshots (#165) add their own sections.
 
+## Observations (#160)
+
+Code: `worker/lib/observations.js`. Storage: `migrations/0027_cap_observations.sql`. Tests: `test/observations.mjs`.
+
+### What exists today
+
+Nothing about a price or a supply is stored today. This section is new.
+- **Prices.** `worker/lib/prices.js` caches bare spot numbers in KV for 60 seconds. The cache keeps no source time and no source name, and once tiers are merged it no longer says which tier answered.
+- **Provider TVL.** `worker/lib/protocols.js` fetches TVL per protocol and coerces it with `Number(j.tvl ?? 0)`, so "unknown" and "zero" share a value. It is not stored.
+- **Provider market cap.** The same provider's `mcap` is read with `llama.mcap || null` in `worker/index.js`. It is passed undated and unsourced, with no supply definition, into the protocol liveness pillar, and it is not stored. It is **not** an input to, a fallback for or a cross-check of `cap_observations`. Using it would have to go through the source hierarchy (#161).
+- **D1.** D1 holds user, alert, billing and wallet-score tables. Before this migration there was no price, supply, capitalization or rank column.
+
+### Rules
+
+- **Append-only.** Triggers forbid `UPDATE` and `DELETE` on all six tables. A restatement is a new row whose `supersedes` names the row it replaces. `superseded` (for an observation) and `restated` (for a cap or FDV) are derived when the table is read, from that link.
+- **No REAL columns.** Money and quantities are exact TEXT strings: decimals for prices, rates and values, and integer strings in base units for supply. A JavaScript number given to a helper is a `TypeError`, because numbers lose integer precision above 2^53 − 1. Whether D1 returns large INTEGER values to Worker code exactly is still to be confirmed against the Cloudflare D1 documentation. This contract does not rely on it: every exact quantity is TEXT.
+- **Times.** All times are unix ms UTC. An observation time later than the ingestion time is stored as given, with `clock_skew = 1`.
+- **Statuses.** Observation statuses are the #119 vocabulary as frozen by #265: `observed`, `observed_zero`, `stale`, `partial`, `unavailable`, `insufficient` and `conflicting`. `unpriced` and `demo` never describe a stored observation. The documented extensions are `superseded`, `computed`, `withheld` and `restated`.
+  - `observed_zero` is an affirmative zero.
+  - `unavailable` and `insufficient` carry no value and must give a reason.
+  - A missing row reads as status `none`, never as zero.
+- **Separate measures.** Fully diluted valuation (`fdv_observations`, from a `max` or `total` supply) and protocol TVL (`tvl_observations`) have their own tables. `cap_observations` has no column for either. A trigger refuses a cap whose supply observation is not `circulating`. The helper accepts observation IDs only, so no TVL or FDV figure can be passed in.
+
+### Tables
+
+#### `price_observations`
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `obs_id` | TEXT | no | Row id (`pob_`/`sob_`/`fob_`/`tob_` + 32 hex). |
+| `subject_type` | TEXT | no | #156 subject type (`asset`, `deployment`, `protocol`; `fx_pair` for FX). |
+| `subject_id` | TEXT | no | #156 subject id (`EUR/USD` for FX). |
+| `observed_at` | INTEGER | no | unix ms UTC: the source's own timestamp for the value. |
+| `ingested_at` | INTEGER | no | unix ms UTC: when the row was written. |
+| `clock_skew` | INTEGER | no | 1 when `observed_at > ingested_at`. The times are kept as given, never swapped. |
+| `source_id` | TEXT | no | Source register entry (#161, #195). |
+| `evidence_locator` | TEXT | no | Where the raw evidence is (an R2 key per #114, a URL or a tx ref). |
+| `evidence_hash` | TEXT | yes | SHA-256 of the raw evidence, lower-case hex. |
+| `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
+| `reason` | TEXT | yes | Machine-readable reason. Required unless `observed`/`observed_zero`. |
+| `supersedes` | TEXT | yes | The row this one restates. Rows are never updated. |
+| `quote_currency` | TEXT | no | ISO-4217 currency of `price`. |
+| `price` | TEXT | yes | Exact decimal string, per one whole token. NULL when `unavailable`/`insufficient`; `'0'` only when `observed_zero`. |
+| `source_kind` | TEXT | no | `aggregator`, `venue`, `issuer_nav` or `oracle`. |
+| `aggregation_method` | TEXT | yes | As stated by the source, if any. |
+
+#### `supply_observations`
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `obs_id` | TEXT | no | Row id (`pob_`/`sob_`/`fob_`/`tob_` + 32 hex). |
+| `subject_type` | TEXT | no | #156 subject type (`asset`, `deployment`, `protocol`; `fx_pair` for FX). |
+| `subject_id` | TEXT | no | #156 subject id (`EUR/USD` for FX). |
+| `observed_at` | INTEGER | no | unix ms UTC: the source's own timestamp for the value. |
+| `ingested_at` | INTEGER | no | unix ms UTC: when the row was written. |
+| `clock_skew` | INTEGER | no | 1 when `observed_at > ingested_at`. The times are kept as given, never swapped. |
+| `source_id` | TEXT | no | Source register entry (#161, #195). |
+| `evidence_locator` | TEXT | no | Where the raw evidence is (an R2 key per #114, a URL or a tx ref). |
+| `evidence_hash` | TEXT | yes | SHA-256 of the raw evidence, lower-case hex. |
+| `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
+| `reason` | TEXT | yes | Machine-readable reason. Required unless `observed`/`observed_zero`. |
+| `supersedes` | TEXT | yes | The row this one restates. Rows are never updated. |
+| `definition` | TEXT | no | Supply definition: `circulating`, `total`, `max`, `distributed`, `represented` or `nft_eligible`. |
+| `amount_base` | TEXT | yes | Integer string in base units. NULL when `unavailable`/`insufficient`. |
+| `decimals` | INTEGER | no | Base-unit decimals (0–36). |
+| `units` | TEXT | no | `token` or `nft`. |
+| `attribution` | TEXT | no | `issuer_reported`, `third_party_computed` or `chain_derived`. |
+| `methodology_ref` | TEXT | no | The source's methodology for this definition. |
+| `chain_ref` | TEXT | yes | CAIP-2 chain, required when chain-derived. |
+| `block_ref` | TEXT | yes | Block number or hash, required when chain-derived. |
+
+#### `fx_observations`
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `obs_id` | TEXT | no | Row id (`pob_`/`sob_`/`fob_`/`tob_` + 32 hex). |
+| `subject_type` | TEXT | no | #156 subject type (`asset`, `deployment`, `protocol`; `fx_pair` for FX). |
+| `subject_id` | TEXT | no | #156 subject id (`EUR/USD` for FX). |
+| `observed_at` | INTEGER | no | unix ms UTC: the source's own timestamp for the value. |
+| `ingested_at` | INTEGER | no | unix ms UTC: when the row was written. |
+| `clock_skew` | INTEGER | no | 1 when `observed_at > ingested_at`. The times are kept as given, never swapped. |
+| `source_id` | TEXT | no | Source register entry (#161, #195). |
+| `evidence_locator` | TEXT | no | Where the raw evidence is (an R2 key per #114, a URL or a tx ref). |
+| `evidence_hash` | TEXT | yes | SHA-256 of the raw evidence, lower-case hex. |
+| `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
+| `reason` | TEXT | yes | Machine-readable reason. Required unless `observed`/`observed_zero`. |
+| `supersedes` | TEXT | yes | The row this one restates. Rows are never updated. |
+| `base` | TEXT | no | ISO-4217 base currency (1 base = `rate` quote). |
+| `quote` | TEXT | no | ISO-4217 quote currency. |
+| `rate` | TEXT | yes | Exact decimal string. |
+| `fx_date` | TEXT | no | **FX date** (YYYY-MM-DD) the rate is for. |
+
+#### `tvl_observations`
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `obs_id` | TEXT | no | Row id (`pob_`/`sob_`/`fob_`/`tob_` + 32 hex). |
+| `subject_type` | TEXT | no | #156 subject type (`asset`, `deployment`, `protocol`; `fx_pair` for FX). |
+| `subject_id` | TEXT | no | #156 subject id (`EUR/USD` for FX). |
+| `observed_at` | INTEGER | no | unix ms UTC: the source's own timestamp for the value. |
+| `ingested_at` | INTEGER | no | unix ms UTC: when the row was written. |
+| `clock_skew` | INTEGER | no | 1 when `observed_at > ingested_at`. The times are kept as given, never swapped. |
+| `source_id` | TEXT | no | Source register entry (#161, #195). |
+| `evidence_locator` | TEXT | no | Where the raw evidence is (an R2 key per #114, a URL or a tx ref). |
+| `evidence_hash` | TEXT | yes | SHA-256 of the raw evidence, lower-case hex. |
+| `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
+| `reason` | TEXT | yes | Machine-readable reason. Required unless `observed`/`observed_zero`. |
+| `supersedes` | TEXT | yes | The row this one restates. Rows are never updated. |
+| `tvl_usd` | TEXT | yes | Protocol TVL in USD, exact decimal string. Never a market cap. |
+
+#### `cap_observations`
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `cap_id` | TEXT | no | Row id (`cap_` + 32 hex). |
+| `subject_type` | TEXT | no | #156 subject type (`asset`, `deployment`, `protocol`; `fx_pair` for FX). |
+| `subject_id` | TEXT | no | #156 subject id (`EUR/USD` for FX). |
+| `effective_at` | INTEGER | no | unix ms UTC: the **effective date** the figure describes. |
+| `measure` | TEXT | no | `circulating_market_cap` (cap) or `fully_diluted_valuation` (FDV). |
+| `currency` | TEXT | no | Always `USD`. |
+| `value` | TEXT | yes | Published value: 6 dp, half-even (#163). |
+| `exact` | TEXT | yes | The exact product. |
+| `sort_key` | TEXT | yes | Order-preserving string key (#163). `ORDER BY sort_key` is numeric order. |
+| `price_obs_id` | TEXT | yes | Input price observation. |
+| `supply_obs_id` | TEXT | yes | Input supply observation (circulating for caps; max or total for FDV, by trigger). |
+| `fx_obs_id` | TEXT | yes | Input FX observation, when the price is not in USD. |
+| `fx_staleness_ms` | INTEGER | yes | **Staleness** of the FX rate at `effective_at`. |
+| `price_staleness_ms` | INTEGER | yes | **Staleness** of the price at `effective_at`. |
+| `supply_staleness_ms` | INTEGER | yes | **Staleness** of the supply at `effective_at`. |
+| `arithmetic_version` | TEXT | no | `cap-math` version (#163). |
+| `source_policy_version` | TEXT | yes | Version of the #161 source-hierarchy policy that chose the inputs. NULL only for rows written without a selector. |
+| `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
+| `exclusion_reason` | TEXT | yes | **Reason for exclusion** when `withheld`: `no-price`, `no-supply`, `no-fx`, `price-unusable`, `supply-unusable`, `fx-unusable`, `stale-input`, `rejected-input`, `unit-mismatch`, `missing-fx`, `not-circulating` or `not-total-or-max`. |
+| `recorded_at` | INTEGER | no | unix ms UTC: when the row was written. |
+| `supersedes` | TEXT | yes | The row this one restates. Rows are never updated. |
+
+#### `fdv_observations`
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `fdv_id` | TEXT | no | Row id (`fdv_` + 32 hex). |
+| `subject_type` | TEXT | no | #156 subject type (`asset`, `deployment`, `protocol`; `fx_pair` for FX). |
+| `subject_id` | TEXT | no | #156 subject id (`EUR/USD` for FX). |
+| `effective_at` | INTEGER | no | unix ms UTC: the **effective date** the figure describes. |
+| `measure` | TEXT | no | `circulating_market_cap` (cap) or `fully_diluted_valuation` (FDV). |
+| `currency` | TEXT | no | Always `USD`. |
+| `value` | TEXT | yes | Published value: 6 dp, half-even (#163). |
+| `exact` | TEXT | yes | The exact product. |
+| `sort_key` | TEXT | yes | Order-preserving string key (#163). `ORDER BY sort_key` is numeric order. |
+| `price_obs_id` | TEXT | yes | Input price observation. |
+| `supply_obs_id` | TEXT | yes | Input supply observation (circulating for caps; max or total for FDV, by trigger). |
+| `fx_obs_id` | TEXT | yes | Input FX observation, when the price is not in USD. |
+| `fx_staleness_ms` | INTEGER | yes | **Staleness** of the FX rate at `effective_at`. |
+| `price_staleness_ms` | INTEGER | yes | **Staleness** of the price at `effective_at`. |
+| `supply_staleness_ms` | INTEGER | yes | **Staleness** of the supply at `effective_at`. |
+| `arithmetic_version` | TEXT | no | `cap-math` version (#163). |
+| `source_policy_version` | TEXT | yes | Version of the #161 source-hierarchy policy that chose the inputs. NULL only for rows written without a selector. |
+| `status` | TEXT | no | #119 status (cap/FDV: `computed` or `withheld`). |
+| `exclusion_reason` | TEXT | yes | **Reason for exclusion** when `withheld`: `no-price`, `no-supply`, `no-fx`, `price-unusable`, `supply-unusable`, `fx-unusable`, `stale-input`, `rejected-input`, `unit-mismatch`, `missing-fx`, `not-circulating` or `not-total-or-max`. |
+| `recorded_at` | INTEGER | no | unix ms UTC: when the row was written. |
+| `supersedes` | TEXT | yes | The row this one restates. Rows are never updated. |
+
+#### Indexes
+
+| Index | Table | Columns | Serves |
+|---|---|---|---|
+| `idx_price_obs_latest` | `price_observations` | subject_type, subject_id, source_id, observed_at | Latest per subject/source(/definition) as of T. |
+| `idx_price_obs_subject` | `price_observations` | subject_type, subject_id, observed_at | Per-subject history and as-of reads. |
+| `idx_supply_obs_latest` | `supply_observations` | subject_type, subject_id, definition, source_id, observed_at | Latest per subject/source(/definition) as of T. |
+| `idx_supply_obs_def` | `supply_observations` | subject_type, subject_id, definition, observed_at | Per-subject history and as-of reads. |
+| `idx_fx_obs_pair` | `fx_observations` | base, quote, fx_date, observed_at | Per-subject history and as-of reads. |
+| `idx_tvl_obs_subject` | `tvl_observations` | subject_type, subject_id, observed_at | Per-subject history and as-of reads. |
+| `idx_cap_obs_subject` | `cap_observations` | subject_type, subject_id, effective_at | Per-subject history and as-of reads. |
+| `idx_fdv_obs_subject` | `fdv_observations` | subject_type, subject_id, effective_at | Per-subject history and as-of reads. |
+| `idx_price_obs_supersedes` | `price_observations` | supersedes | Is this row superseded or restated? |
+| `idx_supply_obs_supersedes` | `supply_observations` | supersedes | Is this row superseded or restated? |
+| `idx_fx_obs_supersedes` | `fx_observations` | supersedes | Is this row superseded or restated? |
+| `idx_tvl_obs_supersedes` | `tvl_observations` | supersedes | Is this row superseded or restated? |
+| `idx_cap_obs_supersedes` | `cap_observations` | supersedes | Is this row superseded or restated? |
+| `idx_fdv_obs_supersedes` | `fdv_observations` | supersedes | Is this row superseded or restated? |
+
+`EXPLAIN QUERY PLAN` assertions in `test/observations.mjs` cover the two named queries: "latest per subject/source/definition as of T" uses `idx_price_obs_latest` / `idx_supply_obs_latest`, and "all inputs of cap observation X" uses primary-key lookups only.
+
+### Retention
+
+The numbers are to be set after the baseline measurement (#114).
+
+| Table | Class | Notes |
+|---|---|---|
+| `price_observations` | hot (D1), raw evidence in archive | The raw payload is kept immutably in object storage (#114) and referenced by `evidence_locator` / `evidence_hash`. |
+| `supply_observations` | hot (D1), raw evidence in archive | Same as above. |
+| `fx_observations` | hot (D1), raw evidence in archive | One row per pair and date per source. Coordinates with #73. |
+| `tvl_observations` | hot (D1), raw evidence in archive | Same as above. |
+| `cap_observations` | hot (D1) | Must stay as long as any published snapshot (#165) cites it. |
+| `fdv_observations` | hot (D1) | Same as above. |
+
 ## Arithmetic (#163)
 
 Library: `worker/lib/cap-math.js`
@@ -55,7 +251,7 @@ No state produces a number by default. A zero price is rejected because it is no
 
 ### Replay
 
-Recomputing a result from the same inputs with the same `libVersion` reproduces every string exactly. The replay test against stored `cap_observations` rows is added with #160.
+Recomputing a result from the same inputs with the same `libVersion` reproduces every string exactly. Stored `cap_observations` rows record their input observation IDs and `arithmetic_version`, so a cap can be recomputed from them (see Observations).
 
 ## Rank snapshots (#165)
 
@@ -144,7 +340,47 @@ These parts belong to other issues and are not connected yet:
 - The scheduled job in `worker/index.js` (#109).
 - The content-addressed immutable copy (#114).
 
+## Coverage (#167)
+
+Kernel `worker/lib/coverage.js` (rules `1.0.0`), table `coverage_metrics` (migration `0037`), route `GET /api/v1/coverage` in `worker/handlers/v1/coverage.js`. Tests: `node test/coverage.mjs`.
+
+**Metrics.** There is one row per snapshot × chain × metric. Chain `*` is the cohort.
+
+| Metric | Numerator ÷ denominator |
+|---|---|
+| `entity` | ranked ÷ eligible catalogued (`ranked + withheld`) |
+| `entity_catalogued` | ranked ÷ every catalogued subject in the snapshot |
+| `cap_weighted` | sum of published caps ÷ a stated reference total |
+
+Numerator and denominator are always stored. A ratio is exact and floored to 6 dp.
+
+**States.**
+- `computed`.
+- `not-available`: no reference total, or a zero one. The reason is given, and no code path defaults the ratio to 1.
+- `partial-reference`: the reference covers only part of the cohort, or is smaller than the ranked sum. The ratio is kept above 1, never capped.
+- `stale-reference`: the reference is older than a budget, which is set after a baseline.
+- `not-applicable`: empty cohort. It is never 0% or 100%.
+
+**Reference totals.** A reference must name `source`, `as_of` and `licence`, and the table refuses a cap-weighted ratio without them. Using a licensed reference total waits on #114 and #195. Until then cap-weighted coverage is `not-available`.
+
+**By chain.**
+- An asset's cap is split across chains in proportion to its counted native-leg supply, as netted under #164. Bridged and excluded legs carry no share.
+- Shares are allocated in micro-USD by largest remainder, with ties broken by chain id. Per-chain caps therefore sum exactly to the asset's cap, and with unattributable assets listed separately they sum exactly to the cohort cap (`invariants.chain_sum_exact`).
+- Entity coverage per chain counts subjects deployed on that chain. These counts do not sum across chains, because multichain subjects are counted on each chain they are on.
+
+**Remainder.** The uncovered subjects are broken down by `row_status:reason`, using the snapshot's withheld reasons and inclusion decisions. The counts reconcile to the snapshot's `n_*` universe, and `computeCoverage` refuses rows that do not reconcile.
+
+**Immutability.** Rows can be written only for a published snapshot, once, and can never be updated or deleted. A restatement is a new snapshot id with its own rows. Write coverage in the same job that publishes the snapshot, so that a snapshot-addressed ranking read (#166), which carries `coverage_metrics` in its metadata, never changes after the first fetch.
+
+**Wording.** Coverage is "of the catalogue" or "of the stated reference". It is never "of the market" unless the reference itself is a stated market total. Each API row carries its `wording`.
+
+**Series.**
+- `GET /api/v1/coverage?cohort=&chain=&metric=&from=&to=` returns the series, oldest first. `chain` defaults to `*`.
+- `?snapshot=` returns every row of one snapshot. It is stamped with the snapshot's `published_at`, so it is byte-identical on every fetch.
+- A read failure gives a 503. It is never reported as zero coverage.
+
 ## History
 
+- Observations 1.0.0: price, supply, FX, TVL, cap and FDV observation tables (#160).
 - Arithmetic 1.0.0: first version (#163).
 - Rank snapshots: builder 1.0.0 and tie policy 1.0.0 (#165).
