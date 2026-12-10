@@ -1,0 +1,171 @@
+/* NFT-collection class slice (#192): raw and wash-filtered sales, bid depth at three quantities,
+ * floor never read, collection-versus-token boundary, exclusions, gate artifacts. Synthetic only.
+ * Standalone: `node test/class-nft.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
+import {
+  NEGATIVE_FIXTURE_KINDS, recordArtifact, gateMissing, gateFor,
+  cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
+} from "../worker/lib/class-gate.js";
+import { decide } from "../worker/lib/asset-bands.js";
+import {
+  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL,
+  washFilter, bidDepth, holderConcentration, floorView, holdingsFigure, evaluateNftCollection, toDecideInput, unsetThresholds,
+} from "../worker/lib/class-nft.js";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, WASH_HAND } from "./fixtures/class-nft/collections.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const ART = JSON.parse(read("docs/models/classes/nft/artifacts.json"));
+const DRAFT = JSON.parse(read("docs/models/classes/nft/params.draft.json"));
+const CARD = read("docs/models/cards/nft-collection.md");
+
+function run(dossier, params = FIXTURE_PARAMS) {
+  const ev = evaluateNftCollection(dossier, params, { as_of: AS_OF });
+  const inp = toDecideInput(ev, { as_of: AS_OF, gate_passed: true, model_state: "active", coverage: 1, sources: 3, history_days: 60 });
+  return { ev, dec: inp && decide(inp, DECIDE_PARAMS) };
+}
+function meets(e, { ev, dec }) {
+  const bad = [];
+  if (e.subject_state && ev.subject_state !== e.subject_state) bad.push(["subject_state", ev.subject_state, ev.reason]);
+  if (e.reason && !e.decision && ev.reason !== e.reason) bad.push(["reason", ev.reason]);
+  if (e.reason_code && ev.reason_code !== e.reason_code) bad.push(["reason_code", ev.reason_code]);
+  if (e.decision === "rated" && dec?.state !== "rated") bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.decision === "not_rated" && (!dec || dec.state === "rated" || !dec.reasons.includes(e.reason))) bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.band && dec?.overall?.band !== e.band) bad.push(["band", dec?.overall?.band, ev.dimensions]);
+  if (e.confidence && ev.confidence_level !== e.confidence) bad.push(["confidence", ev.confidence_level]);
+  if (e.factor && ev.factors[e.factor.key]?.state !== e.factor.state) bad.push(["factor", ev.factors[e.factor.key]?.state]);
+  if ("filtered_volume" in e && ev.factors.sales_activity?.filtered?.volume !== e.filtered_volume) bad.push(["filtered_volume", ev.factors.sales_activity?.filtered?.volume]);
+  if ("raw_volume" in e && ev.factors.sales_activity?.raw?.volume !== e.raw_volume) bad.push(["raw_volume", ev.factors.sales_activity?.raw?.volume]);
+  if (e.floor && !Object.entries(e.floor).every(([k, v]) => ev.display?.floors?.[0]?.[k] === v)) bad.push(["floor", ev.display?.floors]);
+  return bad;
+}
+
+// ── 1. fixtures ─────────────────────────────────────────────────────────────
+const outcome = new Map();
+for (const f of FIXTURES) {
+  const r = run(f.dossier);
+  const bad = meets(f.expect, r);
+  outcome.set(f.id, { ...r, ok: !bad.length });
+  check(`fixture ${f.id} (${f.kind}): ${f.note}`, !bad.length, bad);
+}
+
+// ── 2. wash sensitivity ─────────────────────────────────────────────────────
+{
+  const w = outcome.get("wash_pair").ev.factors.sales_activity;
+  check("wash fixture: raw and filtered volume match the hand-computed figures exactly", w.raw.volume === WASH_HAND.raw_volume && w.filtered.volume === WASH_HAND.filtered_volume);
+  check("wash fixture: every ping-pong leg is flagged circular", w.flagged.circular_flow === WASH_HAND.circular_flagged);
+  check("every sales feature is published raw and filtered", ["trades", "volume", "median_price", "tokens_traded", "supply_share_traded", "last_sale"].every((k) => k in w.raw && k in w.filtered));
+  const m = outcome.get("minor_wash").ev.factors.sales_activity;
+  check("each published filter catches its own case", WASH_FILTERS.every((k) => k === "circular_flow" || m.flagged[k] === 1) && Math.abs(m.gap - 1 / 9) < 1e-12, m.flagged);
+  check("a large gap withholds; a smaller one only lowers confidence", outcome.get("wash_pair").dec.state !== "rated" && outcome.get("minor_wash").dec.state === "rated" && outcome.get("minor_wash").ev.notes.includes("wash_gap_lowers_confidence"));
+  const one = washFilter([{ t: AS_OF, token_id: 1, price: 2, buyer: "a", seller: "b", venue: "v", fee: 0.1 }, { t: AS_OF, token_id: 1, price: 2, buyer: "c", seller: "a", venue: "v", fee: 0.1 }], FIXTURE_PARAMS.wash);
+  check("an ordinary resale (A→B, then A buys from C) is not circular", one.kept.length === 2);
+  const lowFee = washFilter([{ t: AS_OF, token_id: 1, price: 0.5, buyer: "a", seller: "b", venue: "v", fee: 0 }], FIXTURE_PARAMS.wash);
+  check("a zero fee below the price floor of the rule is not flagged", lowFee.kept.length === 1);
+}
+
+// ── 3. bids, floor and the collection/token boundary ───────────────────────
+{
+  const d = outcome.get("healthy").ev.factors.bid_depth.depth;
+  check("bid depth is reported at no fewer than three quantities", d.length >= 3 && JSON.stringify(d.map((x) => x.quantity)) === JSON.stringify(FIXTURE_PARAMS.bids.quantities));
+  check("bid depth walks the book best first", JSON.stringify(bidDepth([{ price: 1, quantity: 2 }, { price: 3, quantity: 1 }], [1, 2, 3, 4]).map((x) => x.value)) === JSON.stringify([3, 4, 5, null]));
+  const thin = outcome.get("thin_bids").ev.factors.bid_depth;
+  check("depth below a quantity is insufficient_depth, never filled from the floor", thin.depth.find((x) => x.quantity === 5).state === "insufficient_depth" && thin.depth.find((x) => x.quantity === 1).state === "assessed");
+  // the ask floor is never read for severity
+  const base = run(healthy()).ev.dimensions;
+  const floors = [[], [{ source: "s", as_of: AS_OF, floor: 0 }], [{ source: "s", as_of: AS_OF, floor: 1e9 }]];
+  check("changing the ask floor never changes any dimension", floors.every((f) => JSON.stringify(run(healthy("col_healthy", { floor_observations: f })).ev.dimensions) === JSON.stringify(base)));
+  check("ask-only collection: bids observed none, never substituted by its floor of 100", outcome.get("ask_only").ev.factors.bid_depth.depth.every((x) => x.value === null));
+  const zero = outcome.get("zero_floor_with_sales").ev.display.floors;
+  check("a provider floor of 0 beside executed sales is unavailable, never an observed zero", zero[0].state === "unavailable" && zero[0].floor === null && zero[1].state === "assessed");
+  const zeroNoSales = floorView([{ source: "p", as_of: AS_OF, floor: 0 }], { has_sales: false, as_of: AS_OF, max_age_days: 2 });
+  check("a floor of 0 without sales is shown as the source's figure, labelled indicative", zeroNoSales[0].state === "assessed" && zeroNoSales[0].label.startsWith(INDICATIVE_LABEL));
+  check("every shown floor carries the indicative, collection-level label", FIXTURES.flatMap((f) => outcome.get(f.id).ev.display?.floors || []).filter((x) => x.floor !== null).every((x) => x.label?.startsWith(INDICATIVE_LABEL)));
+  check("every output states it is collection-level", FIXTURES.every((f) => outcome.get(f.id).ev.scope === "collection" && outcome.get(f.id).ev.statement === COLLECTION_STATEMENT));
+  const keys = [];
+  (function walk(o) { if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { keys.push(k); walk(v); } })(FIXTURES.map((f) => outcome.get(f.id).ev));
+  check("no output field presents a token-level value", !keys.some((k) => /token_(value|price)|rarity|trait_value|item_value/i.test(k)));
+  const h = holdingsFigure(3, 2.1);
+  check("holdings figure is count × collection figure, labelled indicative and collection-level", Math.abs(h.value - 6.3) < 1e-12 && h.label.startsWith(INDICATIVE_LABEL) && h.statement === COLLECTION_STATEMENT);
+  check("holdings figure without a collection figure is not available, never zero", holdingsFigure(3, null).value === null);
+  check("marketplace verification is recorded as one source's opinion", outcome.get("healthy").ev.display.marketplace_verification.every((v) => v.kind === "source_opinion"));
+  check("fungible-token dimensions are not applicable, not scored", JSON.stringify(outcome.get("healthy").ev.not_applicable) === JSON.stringify(NOT_APPLICABLE) && !outcome.get("healthy").ev.dimensions.some((x) => NOT_APPLICABLE.includes(x.key)));
+}
+
+// ── 4. concentration, dormancy, unknowns ────────────────────────────────────
+{
+  const c = holderConcentration([{ holder: "e", count: 900, kind: "escrow" }, { holder: "s", count: 50, kind: "staking" }, { holder: "b", count: 10, kind: "bridge" }, { holder: "x", count: 30, kind: "eoa" }, { holder: "y", count: 10, kind: "eoa" }]);
+  check("escrow, staking and bridge holders are excluded from concentration", c.top_share === 0.75 && c.items_excluded === 960 && c.unique_holders === 2);
+  check("no countable holders is unavailable, not zero concentration", holderConcentration([{ holder: "e", count: 5, kind: "escrow" }]) === null);
+  const ask = outcome.get("ask_only").ev.factors.sales_activity;
+  check("no sale in the window is observed_none, dated, and never favourable", ask.state === "observed_none" && /window to 2026-12-01/.test(ask.statement) && outcome.get("ask_only").dec.overall.band === "severe");
+  const noSupply = run(healthy("col_nosupply", { supply: undefined }));
+  check("unknown supply makes sales insufficient, never zero share", noSupply.ev.factors.sales_activity.state === "insufficient");
+  const unknownCtl = run(healthy("col_ctl", { metadata: { source: "s", as_of: AS_OF, storage: "onchain", controller: "unknown" } }));
+  check("an unknown metadata controller is insufficient, never 'none'", unknownCtl.ev.factors.metadata_mutability.state === "insufficient");
+  check("dimensions map to #177 common keys", DIMENSIONS.every((k) => typeof COMMON_KEY_OF[k] === "string"));
+}
+
+// ── 5. thresholds and draft ─────────────────────────────────────────────────
+{
+  check("every threshold in the module is listed when absent", unsetThresholds({}).length === 24);
+  check("fixture params set every threshold", unsetThresholds(FIXTURE_PARAMS).length === 0);
+  check("fewer than three bid quantities is an unset threshold", unsetThresholds({ ...FIXTURE_PARAMS, bids: { ...FIXTURE_PARAMS.bids, quantities: [1, 5] } }).includes("bids.quantities"));
+  const leaves = [];
+  (function walk(o) { for (const v of Object.values(o)) { if (v && typeof v === "object") walk(v); else leaves.push(v); } })(DRAFT.params);
+  check("draft params leave every threshold null", leaves.length > 0 && leaves.every((v) => v === null));
+  const d = run(healthy("draft"), DRAFT.params);
+  check("draft params abstain with class_model_not_ready, listing every unset threshold", d.ev.subject_state === "withheld" && d.ev.reason === "class_model_not_ready" && d.ev.unset.length === 24 && d.dec === null);
+  check("draft declares the dimensions of the module", JSON.stringify(DRAFT.dimensions) === JSON.stringify(DIMENSIONS));
+  const g = decide(toDecideInput(outcome.get("healthy").ev, { as_of: AS_OF, gate_passed: false, model_state: "shadow", coverage: 1, sources: 3, history_days: 60 }), DECIDE_PARAMS);
+  check("gate not passed → decide() withholds with class_model_not_ready", g.state !== "rated" && g.reasons.includes("class_model_not_ready"));
+}
+
+// ── 6. gate artifacts ───────────────────────────────────────────────────────
+const tally = (k) => { const xs = FIXTURES.filter((f) => f.kind === k); const passed = xs.filter((f) => outcome.get(f.id).ok).length; return { count: xs.length, passed, failed: xs.length - passed }; };
+const fixturesArtifact = { positive: tally("positive"), negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, tally(k)])) };
+check("card passes the #186 card check", cardProblems({ markdown: CARD }).length === 0, cardProblems({ markdown: CARD }));
+check("card states the collection-versus-token boundary in its first section", /## Coverage\n[^#]*does not describe the value or risk of any individual token/.test(CARD));
+check("exclusions, source hierarchy and confidence rules pass",
+  !exclusionsProblems(ART.exclusions).length && !hierarchyProblems(ART.source_hierarchy).length && !confidenceProblems(ART.confidence_rules).length,
+  [exclusionsProblems(ART.exclusions), hierarchyProblems(ART.source_hierarchy), confidenceProblems(ART.confidence_rules)]);
+check("fixtures artifact derived from results passes", fixturesProblems(fixturesArtifact).length === 0, fixturesProblems(fixturesArtifact));
+{
+  const table = Object.fromEntries([...CARD.matchAll(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/gm)].map((m) => [m[1], { count: +m[2], passed: +m[3], failed: +m[4] }]));
+  const expected = { positive: fixturesArtifact.positive, ...fixturesArtifact.negative, behaviour: tally("behaviour") };
+  check("card fixture table matches the fixture results", Object.keys(table).length === 8 && Object.entries(table).every(([k, v]) => JSON.stringify(v) === JSON.stringify(expected[k])), { table, expected });
+}
+check("every exclusion id is named in the card", ART.exclusions.items.every((e) => CARD.includes("`" + e.id + "`")));
+check("every exclusion reason the module gives is in the artifact",
+  FIXTURES.map((f) => outcome.get(f.id).ev).filter((e) => e.subject_state === "excluded").every((e) => ART.exclusions.items.some((x) => x.id === e.reason && x.reason_code === e.reason_code)));
+check("source hierarchy covers every dimension and the floor", [...DIMENSIONS, "ask_floor"].every((k) => ART.source_hierarchy.features.some((f) => f.feature === k)));
+{
+  const T0 = "2026-12-10T00:00:00.000Z";
+  const db = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(db, T0);
+  await registerFamily(db, { family_id: "nft-collection-risk", quantity: "risk_severity", description: "#192 draft", outside_gate: 0 }, T0);
+  const v = await registerVersion(db, { family_id: "nft-collection-risk", version: "0.1.0-draft", class_label: "nft_collection", subject_types: ["asset"], params: DECIDE_PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/nft-collection.md" }, T0);
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "draft", at: T0 });
+  const content = { model_card: { markdown: CARD }, exclusions: ART.exclusions, source_hierarchy: ART.source_hierarchy, fixtures: fixturesArtifact, confidence_rules: ART.confidence_rules };
+  for (const [k, c] of Object.entries(content)) await recordArtifact(db, v.version_id, k, c, { author_role: "risk_research", at: T0 });
+  const missing = await gateMissing(db, v.version_id);
+  check("all five artifacts pass structurally; only reviewer sign-off is missing", missing.length === 5 && missing.every((m) => m.endsWith("(no reviewer sign-off)")), missing);
+  let err = null;
+  try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
+  check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
+}
+check("card claims no price view, valuation or safety", !/price target|fair value is|\bis safe\b|worth \$/i.test(CARD));
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);
