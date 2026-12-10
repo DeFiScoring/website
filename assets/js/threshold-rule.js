@@ -93,7 +93,7 @@
 
   function ruleList() {
     var h = '<section aria-labelledby="tr-list-h" data-section="rules"><h2 id="tr-list-h">Your threshold rules</h2>';
-    if (ctx.quota) h += '<p class="rs-sub" data-quota>' + esc(ctx.quota.used) + " of " + esc(ctx.quota.limit) + " rules on your plan</p>";
+    h += A.quotaLine(ctx.quota, "rules on your plan");
     if (!ctx.rules.length) return h + S.block("empty", { title: "Threshold rules", detail: "No rules yet. Rules you create appear here with their current state." }) + "</section>";
     return h + '<ul class="tr-rules">' + ctx.rules.map(function (r) {
       var c = chip(r);
@@ -206,10 +206,10 @@
       say("No metric available for this subject.");
       return;
     }
-    var atLimit = ctx.quota && ctx.quota.limit != null && ctx.quota.used >= ctx.quota.limit;
-    if (atLimit) {
-      body.innerHTML = A.html({ body: { error: "alert_limit_reached", quota_key: "alerts.rules", used: ctx.quota.used, limit: ctx.quota.limit, reset_at: null } }, { feature: "Threshold alerts" }) + ruleList();
-      say("Rule limit reached.");
+    var refusal = A.quotaRefusal(ctx.quota, "alerts.rules", "Threshold alerts");
+    if (refusal) {
+      body.innerHTML = refusal + ruleList();
+      say(A.quota(ctx.quota).state === "exhausted" ? "Rule limit reached." : "Threshold alerts are not included on your plan.");
       return;
     }
     var first = ctx.metrics[0];

@@ -59,7 +59,11 @@ function stub(o) {
 }
 const settledIndex = (page) => page.waitForFunction(() => { const r = document.getElementById("rs-results"); return r && !r.hasAttribute("aria-busy") && r.querySelector("table, [data-state]"); }, null, { timeout: 10000 });
 const settledList = (page) => page.waitForFunction(() => { const b = document.getElementById("sv-body"); return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]'); }, null, { timeout: 10000 });
-const live = (page, v) => page.evaluate((x) => (document.querySelector("#" + x + " [data-defi-live]") || {}).textContent || "", v);
+// DefiStatus.announce clears the view's live region and writes the message on
+// the next animation frame (so a repeated message is spoken again), so the text
+// is waited for, not read in the same frame as the action. False if it never
+// arrives.
+const announced = (page, v, re) => page.waitForFunction(([x, src]) => new RegExp(src).test((document.querySelector("#" + x + " [data-defi-live]") || {}).textContent || ""), [v, re.source], { timeout: 5000 }).then(() => true, () => false);
 const rowIds = (page) => page.$$eval("#rs-table tbody tr", (t) => t.map((r) => r.dataset.asset));
 const writes = (st) => st.calls.filter((c) => c.method !== "GET");
 
@@ -101,7 +105,7 @@ async function menu(browser, base, vp) {
   const saved = writes(st).find((c) => c.method === "POST");
   ok(`${vp.name} save live: canonical params only (no page, no as_of), schema version, focus on the new view`, JSON.stringify(saved.body.params) === JSON.stringify({ band: "low", sort: "name" }) &&
     saved.body.pin_mode === "live" && saved.body.as_of === null && saved.body.params_schema_version === 2 && (await page.evaluate(() => document.activeElement.dataset.vwOpen)) === "vw_new5", saved.body);
-  ok(`${vp.name} save: announced`, /saved/.test(await live(page, "research-index")));
+  ok(`${vp.name} save: announced`, await announced(page, "research-index", /saved/));
   await page.fill('input[name="name"]', "Low risk pinned");
   await page.check('input[name="pin"][value="pinned"]');
   await page.click("[data-vw-save] button[type=submit]");

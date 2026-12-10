@@ -268,3 +268,16 @@
 .ri-codes { border: 1px solid var(--defi-border, #d8dde5); padding: .5rem .75rem; margin: .5rem 0; }
 .ri-codes label { display: block; padding: .3rem 0; min-height: 24px; }
 #reviewer-incident textarea, #reviewer-incident input[type="date"] { display: block; width: 100%; max-width: 32rem; }
+
+/* ---- registry record panel (#157/#166 read API) ---- */
+.rg-panel { margin-top: 2rem; border-top: 1px solid var(--defi-border, #d8dde5); padding-top: 1rem; }
+.rg-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem 1.5rem; margin: .5rem 0 1rem; }
+.rg-facts dt { font-size: .8125rem; color: var(--defi-muted, #5b6472); }
+.rg-facts dd { margin: 0; overflow-wrap: anywhere; }
+.rg-null { font-style: italic; color: var(--defi-muted, #5b6472); }
+.rg-null[data-null="licence"] { font-style: normal; border-bottom: 1px dashed currentColor; }
+.rg-note, .rg-meta { color: var(--defi-muted, #5b6472); font-size: .875rem; }
+.rg-h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
+.rg-list { margin: .25rem 0; padding-left: 1.1rem; }
+.rg-list li { overflow-wrap: anywhere; }
+.rg-list code, .rg-facts code { overflow-wrap: anywhere; word-break: break-all; }
