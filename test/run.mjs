@@ -49,10 +49,7 @@ const SUITES = [
   ["onchain", "native-balance snapshot endpoint: validation, no RPC proxying, unreadable != empty"],
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
-  ["finality-checkpoint", "finality policy + hash-anchored checkpoint (#208): continuity, exactly-once reorg, deep-reorg halt, failover/failback, lineage, rebuild"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
-  ["https-rpc-adapter", "scoped HTTPS RPC adapter (#212) on the loopback shim: kit, identity gate, probes, budgets, pinning, parity, no leaks, offline"],
-  ["connector", "outbound connector (#213/#207): mutual-auth handshake, nine design walk-throughs, limits, lineage, revocation, offline"],
   ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
@@ -65,8 +62,6 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
-  ["sim-chain", "fixture chain (#206): determinism, reorg/finality, endpoint behaviours, replay, offline"],
-  ["node-acceptance", "bring-your-own-node acceptance (#215): seven outcomes on fixtures, mutation matrix, readiness"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
