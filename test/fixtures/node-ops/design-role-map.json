@@ -14,7 +14,12 @@
         "owner": "step_up",
         "infra_operator": "step_up",
         "auditor": "no"
-      }
+      },
+      "node_actions": [
+        "start_verification",
+        "verification_passed",
+        "verification_failed"
+      ]
     },
     {
       "action": "Approve canary · change allocation",
@@ -23,7 +28,13 @@
         "owner": "step_up",
         "infra_operator": "no",
         "auditor": "no"
-      }
+      },
+      "node_actions": [
+        "approve_canary",
+        "increase",
+        "drain",
+        "publish_routing_revision"
+      ]
     },
     {
       "action": "Roll back",
@@ -32,7 +43,10 @@
         "owner": "step_up",
         "infra_operator": "no",
         "auditor": "no"
-      }
+      },
+      "node_actions": [
+        "roll_back"
+      ]
     },
     {
       "action": "Quarantine",
@@ -41,7 +55,10 @@
         "owner": "step_up",
         "infra_operator": "no",
         "auditor": "no"
-      }
+      },
+      "node_actions": [
+        "quarantine"
+      ]
     },
     {
       "action": "Rotate credential reference · revoke one connector instance",
@@ -50,7 +67,11 @@
         "owner": "step_up",
         "infra_operator": "no",
         "auditor": "no"
-      }
+      },
+      "node_actions": [
+        "rotate_credential",
+        "revoke_credential"
+      ]
     },
     {
       "action": "Retire",
@@ -59,7 +80,10 @@
         "owner": "step_up",
         "infra_operator": "no",
         "auditor": "no"
-      }
+      },
+      "node_actions": [
+        "retire"
+      ]
     },
     {
       "action": "Read evidence, revisions, receipts",
@@ -68,7 +92,8 @@
         "owner": "yes",
         "infra_operator": "yes",
         "auditor": "yes"
-      }
+      },
+      "node_actions": []
     },
     {
       "action": "Export redacted audit",
@@ -77,12 +102,68 @@
         "owner": "yes",
         "infra_operator": "read_only",
         "auditor": "yes"
-      }
+      },
+      "node_actions": []
     }
   ],
   "decisions": {
     "fleet_read_only_for_every_role": "Owner decision 2026-12-09: Fleet has no action buttons; Quarantine stays a step-up action on Node detail.",
-    "customer_sees_not_found": "A customer account never reaches these pages; it sees Not found."
+    "customer_sees_not_found": "A customer account never reaches these pages; it sees Not found.",
+    "role_map_authoritative": "Owner decision 2026-12-10 (answer 1a): this design map is authoritative. Node detail and maintenance offer exactly what it allows; #292 (worker/lib/permissions.js, session 08) is to be narrowed to match. Super Admin = #292 'owner'.",
+    "publish_routing_revision_inferred": "The frame has no row for publishing a routing revision or draining; both are filed under 'change allocation' here. Inferred, not decided."
   },
-  "_note_split": "Rows grouped in the frame (e.g. 'Quarantine · rotate credential reference · revoke one connector instance · retire') are split by permission; the design values are copied unchanged."
+  "_note_split": "Rows grouped in the frame (e.g. 'Quarantine · rotate credential reference · revoke one connector instance · retire') are split by permission; the design values are copied unchanged.",
+  "pending_292_changes": {
+    "_note": "Disagreements with #292 at #359 c5bd82e that the owner's decision resolves in the design's favour. The test prints each one still present as PEND; any disagreement not listed here fails. NODE_OPS_STRICT_ROLES=1 fails on PEND too. Retire and Register share registry.endpoint.update in #292; the design needs a separate permission for retire.",
+    "pairs": [
+      [
+        "owner",
+        "Register a node · issue or revoke a pairing code · verify · start shadow"
+      ],
+      [
+        "owner",
+        "Approve canary · change allocation"
+      ],
+      [
+        "infra_operator",
+        "Approve canary · change allocation"
+      ],
+      [
+        "owner",
+        "Roll back"
+      ],
+      [
+        "infra_operator",
+        "Roll back"
+      ],
+      [
+        "owner",
+        "Quarantine"
+      ],
+      [
+        "infra_operator",
+        "Quarantine"
+      ],
+      [
+        "owner",
+        "Rotate credential reference · revoke one connector instance"
+      ],
+      [
+        "infra_operator",
+        "Rotate credential reference · revoke one connector instance"
+      ],
+      [
+        "owner",
+        "Retire"
+      ],
+      [
+        "infra_operator",
+        "Retire"
+      ],
+      [
+        "owner",
+        "Read evidence, revisions, receipts"
+      ]
+    ]
+  }
 }

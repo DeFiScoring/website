@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  buildWorld, fleetPayload, nodeDetailPayload, roleMapComparison, principalFor, routingPayload, maintenancePayload, scoreImpactPayload, readable, allowed, nodeActions, optional, HEALTH_STATES,
+  buildWorld, fleetPayload, nodeDetailPayload, roleMapComparison, designVerdict, designMap, principalFor, routingPayload, maintenancePayload, scoreImpactPayload, readable, allowed, nodeActions, optional, HEALTH_STATES,
 } from "./sim/ops-payloads.mjs";
 
 const realFetch = globalThis.fetch;
@@ -102,27 +102,41 @@ check("routing in an outage: no choice, withheld with words", rOut.actual_choice
 
 // ---- roles (#292) ---------------------------------------------------------------------------
 check("Fleet is read-only for every role (owner decision 2026-12-09): no action on any row", ["infra_operator", "owner", "auditor"].every((role) => fleetPayload(worlds.steady, { role }).rows.every((r) => r.actions.length === 0)) && fleet.read_only);
+// Owner decision 2026-12-10: the #214 design map is authoritative (Super Admin = #292 owner).
+// The screen side needs only the design map, so these run on every base.
+const roles = ["infra_operator", "owner", "auditor", "analyst", "support", "model_publisher"];
+const detail = Object.fromEntries(roles.map((role) => [role, nodeDetailPayload(worlds.steady, "OWN", { role })]));
+for (const [role, p] of Object.entries(detail)) payloads[`node.steady.OWN.${role}.desktop`] = p;
+const acts = (role) => (detail[role].actions || []).map((a) => a.action).sort();
+const expected = (role) => Object.keys(nodeActions()).filter((a) => designVerdict(role, a) !== "no").sort();
+check("design map is authoritative: node detail offers each role exactly the design's actions (owner, infra_operator, auditor)",
+  ["owner", "infra_operator", "auditor"].every((r) => JSON.stringify(acts(r)) === JSON.stringify(expected(r))), Object.fromEntries(["owner", "infra_operator", "auditor"].map((r) => [r, acts(r)])));
+check("Super Admin: every node action, each behind step-up", acts("owner").length === Object.keys(nodeActions()).length && detail.owner.actions.every((a) => a.step_up), detail.owner.actions);
+check("infra_operator: register and verify only (step-up); no canary, allocation, drain, rollback, quarantine, rotate or retire",
+  acts("infra_operator").length > 0 && acts("infra_operator").every((a) => /^(start_verification|verification_passed|verification_failed)$/.test(a)) && detail.infra_operator.actions.every((a) => a.step_up), acts("infra_operator"));
+check("auditor: node detail is readable, no action, and says it can inspect but not change", !detail.auditor.denied && acts("auditor").length === 0 && /inspect but not change/.test(detail.auditor.note), detail.auditor);
+check("roles the frame does not list take no node action (analyst, model_publisher)", acts("analyst").length === 0 && acts("model_publisher").length === 0, { analyst: acts("analyst"), model_publisher: acts("model_publisher") });
+{
+  const m2 = maintenancePayload(worlds.steady, "INC", { role: "auditor" });
+  const m3 = maintenancePayload(worlds.steady, "INC", { role: "infra_operator" });
+  check("maintenance: drain is Super Admin only, behind step-up (auditor and infra_operator: not permitted)", m2.drain === "not_permitted" && m3.drain === "not_permitted" && mSteady.drain_step_up, { m2: m2.drain, m3: m3.drain });
+}
+let pendingCount = 0;
 if (optional.permissions) {
-  const roles = ["infra_operator", "owner", "auditor", "analyst", "support", "model_publisher"];
-  const detail = Object.fromEntries(roles.map((role) => [role, nodeDetailPayload(worlds.steady, "OWN", { role })]));
-  for (const [role, p] of Object.entries(detail)) payloads[`node.steady.OWN.${role}.desktop`] = p;
-  const acts = (role) => (detail[role].actions || []).map((a) => a.action);
-  check("infra_operator: node detail offers node actions, each with its #292 permission", !detail.infra_operator.denied && acts("infra_operator").length >= 5 && detail.infra_operator.actions.every((a) => optional.permissions.PERMISSIONS[a.permission]), detail.infra_operator.actions);
-  check("auditor: node detail is readable, no action, and says it can inspect but not change", !detail.auditor.denied && acts("auditor").length === 0 && /inspect but not change/.test(detail.auditor.note), detail.auditor);
   check("support: no endpoint data at all", detail.support.denied && !("dimensions" in detail.support), detail.support);
-  check("model_publisher: reads, takes no node action", !detail.model_publisher.denied && acts("model_publisher").length === 0, detail.model_publisher.actions);
+  check("every offered action names a real #292 permission and what #292 answers today", Object.values(detail).every((p) => (p.actions || []).every((a) => optional.permissions.PERMISSIONS[a.permission] && typeof a.server_allows === "boolean")));
   const customer = optional.permissions.authorizeRoles({ id: "customer", assignments: [] }, "registry.read", {}, { now: 1 }).allow;
   check("a customer account (no role) is denied the registry read — the console shows Not found", customer === false);
-  const m2 = maintenancePayload(worlds.steady, "INC", { role: "auditor" });
-  check("auditor: maintenance preview is readable but drain is not permitted", m2.drain === "not_permitted", m2);
-  // Design role map vs #292: recorded, not asserted either way (an owner decision).
   const cmp = roleMapComparison();
   payloads["design-role-map-vs-292"] = cmp;
-  const designRows = JSON.parse(fs.readFileSync(new URL("./fixtures/node-ops/design-role-map.json", import.meta.url), "utf8")).actions.length * 3;
-  check("design role map compared with #292 for every (action, role) pair", cmp.ran && cmp.rows.length === designRows, cmp.rows.length);
-  for (const d of cmp.disagreements) console.log(`OBS   design says ${d.role} ${d.design} for "${d.action}" (${d.permission}); #292 says ${d.code}`);
+  check("design role map compared with #292 for every (action, role) pair", cmp.ran && cmp.rows.length === designMap.actions.length * 3, cmp.rows.length);
+  check("#292 has no disagreement with the design beyond the owner-decided pending changes", cmp.new_drift.length === 0, cmp.new_drift);
+  for (const d of cmp.pending) console.log(`PEND  #292 to change (owner decision 2026-12-10): ${d.role} for "${d.action}" (${d.permission}) — design ${d.design}, #292 ${d.code}`);
+  for (const k of cmp.resolved) console.log(`DONE  pending #292 change now matches the design: ${k}`);
+  if (process.env.NODE_OPS_STRICT_ROLES === "1") check("strict: #292 matches the design map exactly", cmp.pending.length === 0, cmp.pending.length);
+  pendingCount = cmp.pending.length;
 } else {
-  na("role differences (#292)", "worker/lib/permissions.js absent on this base");
+  na("support/customer denial and server_allows (#292)", "worker/lib/permissions.js absent on this base");
   na("design role map vs #292", "worker/lib/permissions.js absent on this base");
 }
 if (optional.enrollment) check("node actions come from #359's TRANSITIONS", Object.keys(nodeActions()).includes("approve_canary") && Object.keys(nodeActions()).includes("guard_quarantine") === false);
@@ -147,5 +161,5 @@ if (process.env.NODE_OPS_PAYLOADS_OUT) {
 }
 globalThis.fetch = realFetch;
 const failed = results.filter((r) => !r.ok).length;
-console.log(`\nnode-ops-payloads: ${results.length - failed}/${results.length} passed${notApplicable.length ? `, ${notApplicable.length} not applicable yet` : ""}`);
+console.log(`\nnode-ops-payloads: ${results.length - failed}/${results.length} passed${notApplicable.length ? `, ${notApplicable.length} not applicable yet` : ""}${pendingCount ? `, ${pendingCount} #292 changes pending (owner decision 2026-12-10)` : ""}`);
 process.exit(failed ? 1 : 0);
