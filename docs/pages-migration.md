@@ -65,9 +65,17 @@ Created by the owner as a **Direct Upload** project (hostname
 | Custom domains | none until cutover | the apex stays on the Worker |
 
 Why the preview has **no** binding rather than a "staging" one: the only
-other Worker is `defiscoring.guillaumelauzier.workers.dev`, which is the same
-Worker with production D1, KV and secrets. Binding a preview to it would not be
-isolation. A real staging API needs its own D1/KV and secrets (#80).
+other Worker is the `defiscoring` Worker's own `workers.dev` alias, which is the
+same Worker with production D1, KV and secrets. Binding a preview to it would
+not be isolation. A real staging API needs its own D1/KV and secrets (#80).
+
+**Worker Git-integration previews are not Pages previews (#134).** Workers
+Builds comments a "Commit Preview URL" and "Branch Preview URL" on every PR.
+Those are versions of the API Worker with **production bindings**, built from
+unreviewed branch code. Never use them for acceptance, review or demos. The
+only isolated preview is the Pages `pr-<n>` deployment that *Verify preview*
+checked (`--api unbound`, the build revision, a `defiscoring-web.pages.dev`
+host).
 
 ## Protected-environment configuration — outstanding (owner)
 

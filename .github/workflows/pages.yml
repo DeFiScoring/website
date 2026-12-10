@@ -68,6 +68,7 @@ jobs:
       revision: ${{ steps.rev.outputs.revision }}
       head_sha: ${{ steps.rev.outputs.head_sha }}
       digest: ${{ steps.digest.outputs.digest }}
+      artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -107,6 +108,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "### Artifact \`$digest\` — $(find dist -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: dist-artifact
         with:
           name: dist
           path: dist
@@ -124,8 +126,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
+      # The same revision the build job built, not whatever the ref points at now.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
@@ -138,6 +142,13 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Same revision on both sides
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$REVISION" ] || { echo "::error::parity checkout $(git rev-parse HEAD) is not the build revision $REVISION"; exit 1; }
+          stamped=$(jq -r .sha dist/release.json)
+          [ "$stamped" = "$REVISION" ] || { echo "::error::downloaded dist/ is stamped $stamped, not the build revision $REVISION"; exit 1; }
       - run: bundle exec jekyll build
       - name: Compare every file
         run: node scripts/parity.mjs
@@ -201,7 +212,12 @@ jobs:
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
           REVISION: ${{ needs.build.outputs.revision }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
         run: |
+          # Identity first, in the log and the summary, before any request to Cloudflare.
+          echo "source revision $REVISION · Actions artifact ${ARTIFACT_ID:-unknown} · digest $DIGEST"
+          echo "### Upload candidate: revision \`$REVISION\`, artifact \`${ARTIFACT_ID:-unknown}\`, digest \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$ARTIFACT_ID" ] || { echo "::error title=pre-upload::the build exported no artifact id"; exit 1; }
           got=$(cd "$RUNNER_TEMP/site" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
           [ -n "$DIGEST" ] && [ "$got" = "$DIGEST" ] || { echo "::error title=pre-upload::artifact digest $got is not the build's $DIGEST"; exit 1; }
           stamped=$(jq -r .sha "$RUNNER_TEMP/site/release.json")
@@ -317,7 +333,12 @@ jobs:
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
           REVISION: ${{ needs.build.outputs.revision }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
         run: |
+          # Identity first, in the log and the summary, before any request to Cloudflare.
+          echo "source revision $REVISION · Actions artifact ${ARTIFACT_ID:-unknown} · digest $DIGEST"
+          echo "### Upload candidate: revision \`$REVISION\`, artifact \`${ARTIFACT_ID:-unknown}\`, digest \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$ARTIFACT_ID" ] || { echo "::error title=pre-upload::the build exported no artifact id"; exit 1; }
           got=$(cd "$RUNNER_TEMP/site" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
           [ -n "$DIGEST" ] && [ "$got" = "$DIGEST" ] || { echo "::error title=pre-upload::artifact digest $got is not the build's $DIGEST"; exit 1; }
           stamped=$(jq -r .sha "$RUNNER_TEMP/site/release.json")
