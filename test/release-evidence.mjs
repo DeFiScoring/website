@@ -223,6 +223,17 @@ check("the rollback target stays the last verified release, never the uncertain 
     Eold.uncertain_uploads.length === 1 && Eold.uncertain_uploads[0].is_current === false && Eold.findings.some((f) => /after the latest recorded release/.test(f.message)), Eold.uncertain_uploads);
 }
 
+// S08-43: a run that skipped upload and verify (not-published) leaves no ledger
+// entry, yet the static artifact identity is still probed and shown.
+{
+  const skipped = rec(C, "not-published", 3, "2026-12-10T10:05:00Z");
+  const Es = await evidence({ records: [...goodRecords, skipped] });
+  check("S08-43: a skipped upload and verify still shows the served static identity",
+    Es.static_identity && Es.static_identity.sha === M && Es.static_identity.state && /Static stamp \| /.test(summaryMarkdown(Es)), Es.static_identity);
+  check("S08-43: a not-published run moves neither the current release nor the rollback target, and is not an uncertain upload",
+    Es.rollback.commit === M && Es.uncertain_uploads.length === 0, { rollback: Es.rollback, u: Es.uncertain_uploads });
+}
+
 // Scheduled attestation observation.
 const prOnly = Array.from({ length: 9 }, (_, i) => ({ event: "pull_request", head_branch: `x${i}`, created_at: "2026-12-10T00:18:00Z", conclusion: "success" }));
 let S = observeSchedule(prOnly, { now: NOW });

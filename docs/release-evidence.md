@@ -35,7 +35,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
 
 - **`scripts/ci-baseline.mjs`**, which reports:
-  - per workflow: runs, failure and cancellation rates, and elapsed time (median, p90 and max, from `run_started_at`, so queue time is excluded);
+  - per workflow: runs, with failed, skipped and cancelled counted apart; failure, cancellation and skip rates over completed runs, plus a failure rate over runs that actually ran (skipped and cancelled excluded); elapsed time (median, p90 and max, from `run_started_at`, so queue time is excluded; skipped runs excluded);
   - deploy-publish outcomes: `skipped` with the failed gate, `ran-*`, `no-jobs` (cancelled before any job started), and `jobs-unread`;
   - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
   - verified releases from release records. With no records, the count is *unknown*, not zero.

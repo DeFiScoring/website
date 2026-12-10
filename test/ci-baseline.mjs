@@ -23,6 +23,16 @@ const runs = [
 const S = summarizeRuns(runs);
 check("runs: completed and in-progress counted apart", S.runs === 5 && S.completed === 4 && S.in_progress === 1, S);
 check("runs: failure and cancellation rates over completed runs", S.failure_rate === 0.5 && S.cancellation_rate === 0.25, S);
+// S08-44: failed, skipped and cancelled are kept apart.
+{
+  const withSkip = [...runs, { id: 6, status: "completed", conclusion: "skipped", created_at: t(700), run_started_at: t(700), updated_at: t(701) },
+    { id: 7, status: "completed", conclusion: "skipped", created_at: t(800), run_started_at: t(800), updated_at: t(800) }];
+  const K = summarizeRuns(withSkip);
+  check("S08-44: failed, skipped and cancelled are separate counts", K.failed === 2 && K.skipped === 2 && K.cancelled === 1 && K.ran === 3, K);
+  check("S08-44: skip rate is its own rate; failure rate over runs that ran excludes skipped and cancelled",
+    K.skip_rate === 0.333 && K.failure_rate === 0.333 && K.failure_rate_of_ran === 0.667, K);
+  check("S08-44: skipped runs do not shorten elapsed time", K.elapsed_s.median === S.elapsed_s.median && K.elapsed_s.max === S.elapsed_s.max, K.elapsed_s);
+}
 check("runs: elapsed from run_started_at (queue time excluded), median/p90/max", S.elapsed_s.median === 75 && S.elapsed_s.max === 120 && S.elapsed_s.p90 === 111, S.elapsed_s);
 check("runs: an in-progress run's partial time is not counted", S.elapsed_s.max === 120);
 
@@ -81,7 +91,7 @@ check("releases: verified = published-verified + verify-rerun-passed; last verif
 const B = buildBaseline({ repo: "o/n", branch: "main", workflows: { "deploy.yml": S }, deploy: D, suites: { logs_read: 2, frequency: freq }, records: R, at: "2026-12-10T12:00:00Z" });
 const md = summaryMarkdown(B);
 check("summary: workflow table, deploy skips, failing suites and verified releases",
-  /\| deploy\.yml \| 4\/5 \| 0\.5 \| 0\.25 \| 75 \| 111 \|/.test(md) && /2 of 6 run\(s\) skipped publishing, 2 ran, 1 cancelled before any job, 1 unread/.test(md) && /`coverage-inventory`: 2 run/.test(md) && /Verified releases:\*\* 2/.test(md), md);
+  /\| deploy\.yml \| 4\/5 \| 0\.5 \| 0\.25 \| 0 \| 75 \| 111 \|/.test(md) && /2 of 6 run\(s\) skipped publishing, 2 ran, 1 cancelled before any job, 1 unread/.test(md) && /`coverage-inventory`: 2 run/.test(md) && /Verified releases:\*\* 2/.test(md), md);
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

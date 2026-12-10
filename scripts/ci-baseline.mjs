@@ -28,11 +28,16 @@ export function summarizeRuns(runs) {
   const done = runs.filter((r) => r.status === "completed");
   const by = {};
   for (const r of done) by[r.conclusion ?? "none"] = (by[r.conclusion ?? "none"] ?? 0) + 1;
-  const el = done.map((r) => seconds(r.run_started_at ?? r.created_at, r.updated_at));
-  const rate = (n) => (done.length ? Math.round((n / done.length) * 1000) / 1000 : null);
+  // A skipped run did no work: it is counted and rated on its own, and kept out
+  // of elapsed time and of the failure rate over runs that actually ran.
+  const el = done.filter((r) => r.conclusion !== "skipped").map((r) => seconds(r.run_started_at ?? r.created_at, r.updated_at));
+  const rate = (n, d = done.length) => (d ? Math.round((n / d) * 1000) / 1000 : null);
+  const ran = done.length - (by.skipped ?? 0) - (by.cancelled ?? 0);
   return {
     runs: runs.length, completed: done.length, in_progress: runs.length - done.length, conclusions: by,
-    failure_rate: rate(by.failure ?? 0), cancellation_rate: rate(by.cancelled ?? 0),
+    failed: by.failure ?? 0, skipped: by.skipped ?? 0, cancelled: by.cancelled ?? 0, ran,
+    failure_rate: rate(by.failure ?? 0), cancellation_rate: rate(by.cancelled ?? 0), skip_rate: rate(by.skipped ?? 0),
+    failure_rate_of_ran: rate(by.failure ?? 0, ran),
     elapsed_s: { median: quantile(el, 0.5), p90: quantile(el, 0.9), max: quantile(el, 1) },
     first: runs.map((r) => r.created_at).sort()[0] ?? null, last: runs.map((r) => r.created_at).sort().pop() ?? null,
   };
@@ -109,9 +114,9 @@ export function buildBaseline({ repo, branch, workflows, deploy, suites, records
 
 export function summaryMarkdown(b) {
   const lines = [`## CI baseline (${b.branch}, generated ${b.generated_at})`, "",
-    "| Workflow | Runs | Failure | Cancelled | Median s | p90 s |", "|---|---|---|---|---|---|"];
+    "| Workflow | Runs | Failure | Cancelled | Skipped | Median s | p90 s |", "|---|---|---|---|---|---|---|"];
   for (const [name, w] of Object.entries(b.workflows)) {
-    lines.push(`| ${name} | ${w.completed}/${w.runs} | ${w.failure_rate ?? "—"} | ${w.cancellation_rate ?? "—"} | ${w.elapsed_s.median ?? "—"} | ${w.elapsed_s.p90 ?? "—"} |`);
+    lines.push(`| ${name} | ${w.completed}/${w.runs} | ${w.failure_rate ?? "—"} | ${w.cancellation_rate ?? "—"} | ${w.skip_rate ?? "—"} | ${w.elapsed_s.median ?? "—"} | ${w.elapsed_s.p90 ?? "—"} |`);
   }
   if (b.deploy) lines.push("", `**Deploy:** ${b.deploy.skipped} of ${b.deploy.runs} run(s) skipped publishing, ${b.deploy.ran} ran${b.deploy.no_jobs ? `, ${b.deploy.no_jobs} cancelled before any job` : ""}${b.deploy.unread ? `, ${b.deploy.unread} unread` : ""}.`);
   if (b.failing_suites) lines.push("", `**Failing suites** (${b.failing_suites.logs_read} log(s) read):`,
