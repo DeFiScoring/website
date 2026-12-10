@@ -16,6 +16,7 @@ import {
   runScheduledIngest, ingestStatus, ingestQueueSummary, drainIngest, retryPolicy, failureState, SINKS, ingestLagQueue,
 } from "../worker/handlers/ingest.js";
 import { jobLag } from "../worker/lib/job-lag.js";
+import worker from "../worker/index.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
 import * as jobs from "../worker/lib/jobs.js";
 
@@ -226,6 +227,60 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
   check("a sink receives the page identity, and the re-read after a sink failure carries the same identity",
     pagesSeen.length === 3 && pagesSeen[0] === pagesSeen[1] && JSON.parse(pagesSeen[0]).cursor === null
       && JSON.parse(pagesSeen[0]).next_cursor != null && JSON.parse(pagesSeen[2]).cursor === JSON.parse(pagesSeen[0]).next_cursor, pagesSeen);
+}
+
+/* ---------- overlapping ticks: a stale tick cannot regress the checkpoint ---------- */
+{
+  const env = envOf();
+  const sources = src("race");
+  behaviour.race = "two-pages";
+  const realFetch = globalThis.fetch;
+  let release, gateUsed = false;
+  const gate = new Promise((r) => { release = r; });
+  // The first request (tick A's page 1) waits until tick B has finished.
+  globalThis.fetch = async (input, init) => {
+    if (!gateUsed) { gateUsed = true; await gate; }
+    return realFetch(input, init);
+  };
+  try {
+    const a = quiet(() => runScheduledIngest(env, null, { sources, now: T0 }));
+    await new Promise((r) => setTimeout(r, 0));
+    const b = await quiet(() => runScheduledIngest(env, null, { sources, now: T0 + 1000 }));
+    const afterB = await status(env, sources);
+    release();
+    const ra = await a;
+    const afterA = await status(env, sources);
+    const cpB = await env.HEALTH_DB.prepare("SELECT version, cursor FROM job_checkpoints WHERE job = 'ingest' AND partition_key = 'fx:race'").first();
+    check("overlapping ticks: the late tick loses the compare-and-set and stops; the newer checkpoint and cycle stand",
+      b.outcome === "ok" && afterB.race.state === "fresh" && ra.partitions[0].reason === "conflict"
+        && afterA.race.state === "fresh" && afterA.race.cursor === null && afterA.race.updated_at === afterB.race.updated_at,
+      { b: b.partitions, a: ra.partitions, afterB: afterB.race, afterA: afterA.race, cpB });
+    check("…and its duplicate page write adds no rows", await rows(env) === 3, await rows(env));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+/* ---------- flag off through the real scheduled() dispatch ---------- */
+for (const flag of [undefined, "0"]) {
+  const env = envOf({ INGEST_ENABLED: flag, INGEST_SOURCES: JSON.stringify(src("p1")), RELEASE_SHA: "test-sha" });
+  if (flag === undefined) delete env.INGEST_ENABLED;
+  const before = requested.length;
+  const lines = [], pending = [];
+  const { log, warn, error } = console;
+  console.log = (...a) => lines.push(a.join(" "));
+  console.warn = console.error = () => {};
+  try {
+    await worker.scheduled({ cron: "*/30 * * * *", scheduledTime: T0 }, env, { waitUntil(p) { pending.push(p); } });
+    await Promise.all(pending);
+  } finally { Object.assign(console, { log, warn, error }); }
+  const runsRows = (await env.HEALTH_DB.prepare("SELECT job, outcome FROM job_runs").all()).results;
+  const logs = lines.filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).filter((o) => o.evt === "job_run");
+  const lag = await jobLag(env, "ingest", { now: T0 + 1000, queue: (e, t) => ingestLagQueue(e, t, src("p1")) });
+  check(`INGEST_ENABLED ${flag === undefined ? "unset" : '"0"'}: the */30 trigger records one skipped ingest run and one log line, makes no request, and job-lag no longer reads "no runs yet"`,
+    runsRows.length === 1 && runsRows[0].job === "ingest" && runsRows[0].outcome === "skipped" && logs.length === 1 && logs[0].outcome === "skipped"
+      && requested.length === before && lag.state !== "unknown" && lag.last_invocation_at != null,
+    { runsRows, logs, requests: requested.length - before, lag: { state: lag.state, last: lag.last_invocation_at } });
 }
 
 /* ---------- job-lag sees ingestion's partitions (#148) ---------- */
