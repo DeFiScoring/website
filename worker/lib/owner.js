@@ -25,7 +25,6 @@ import { checkStepUp } from "./step-up.js";
 
 export const BOOTSTRAP_ACTION = "roles.grant";   // stepped up as a grant of `owner` to oneself
 export const bootstrapResource = (principalId) => ({ principal_id: String(principalId) });
-export const BOOTSTRAP_ACTOR_ROLE = "bootstrap_nominee";
 export const BOOTSTRAP_PAYLOAD = Object.freeze({ role_id: "owner", bootstrap: true });
 
 export class OwnerError extends Error {
@@ -76,9 +75,6 @@ export async function bootstrapEligibility(env, user) {
  */
 export async function bootstrapOwner(env, { user, reason, stepUpGrant, request, now = Date.now() }) {
   const db = env.HEALTH_DB;
-  // The nominee holds no role until the ceremony completes; record that
-  // explicitly so a NULL actor_role keeps meaning "written before #292".
-  if (user) user = { ...user, role: user.role || BOOTSTRAP_ACTOR_ROLE };
   const why = requireReason("owner.bootstrap", reason);
   const elig = await bootstrapEligibility(env, user);
   if (!elig.ok) {

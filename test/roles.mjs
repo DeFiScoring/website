@@ -158,9 +158,6 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     // Source enrollment (#214): each operation authorizes inside
     // lib/chain/enrollment.js with the permission of its transition.
     handleAdminNodeRegister: "register", handleAdminNodeTransition: "applyNodeOperation",
-    // Credential references (#210): every change passes the one hook in
-    // lib/chain/credentials.js (credentials.rotate + step-up + audit).
-    handleAdminCredentialAdd: "addCredential", handleAdminCredentialOperation: "applyCredentialOperation",
   };
   const missing = [];
   let handlers = 0;
