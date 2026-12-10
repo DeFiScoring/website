@@ -42,10 +42,13 @@
     var p = new URLSearchParams();
     if (ids.length) p.set("ids", ids.join(","));
     if (asOf) p.set("as_of", asOf);
+    var vw = new URLSearchParams(location.search).get("view"); // applied saved view (#233)
+    if (vw) p.set("view", vw);
     return location.pathname + (p.toString() ? "?" + p.toString() : "");
   }
   function go(ids, asOf, focusSel) {
     history.pushState(null, "", hrefFor(ids, asOf));
+    view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
     load().then(function () { var f = focusSel && view.querySelector(focusSel); if (f) f.focus(); });
   }
 
@@ -150,6 +153,7 @@
     var shown = ans.subjects.map(function (x) { return x.asset_id; });
     if (ans.trimmed && ans.trimmed.length) history.replaceState(null, "", hrefFor(shown, q.as_of));
     var ok = ans.subjects.filter(function (x) { return x.status === "ok"; });
+    if (ok.length) view.dataset.asOf = day(ok[0].snapshot_as_of); // snapshot on screen, for pinned views (#233)
     var verdict = ans.comparability || { comparable: false, checks: [] };
     var b = [];
     if (ans.demo) b.push(S.block("demo", { title: "Comparison", detail: "Invented assets and figures from the research demo fixture, not market data." }));
@@ -230,5 +234,6 @@
   });
   window.addEventListener("popstate", load);
   if (window.DefiWatch) window.DefiWatch.wire(view);
+  if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "compare", slot: document.getElementById("vw-slot") });
   load();
 })();

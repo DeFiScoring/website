@@ -66,6 +66,7 @@ const SUITES = [
   ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
   ["research-compare", "peer comparison: comparability checks per fixture case, order kept, trimming, no winner language"],
   ["research-export", "evidence export: JSON/CSV parity, units on every value, recompute, licence markers, formula-safe CSV, as-of"],
+  ["view-state", "saved views (#233): canonical params stable under reordering, transient/unknown/invalid keys, compare order, schema migration, pin on open"],
   ["threshold-rule", "threshold rules (#227): validation by direction and #221 hysteresis, preview, #221 state words, catalogue-only metrics, replay labelled as past data"],
   ["asset-watchlist", "asset watchlists (#226): item states, change since added without invented values, legacy list read-only, no browser storage, contract routes only"],
   ["access-classes", "access map (#223): one class per page and /api/v1 route, published data public, tiers and pricing agree, typed refusals"],
