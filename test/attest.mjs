@@ -93,7 +93,16 @@ check("real worker: deployed without RELEASE_SHA → unknown-release (release nu
 const gh = (status, body) => async () => new Response(JSON.stringify(body ?? {}), { status, headers: { "content-type": "application/json" } });
 const rel = (f) => githubRelation({ repo: "o/r", mainSha: MAIN, fetchImpl: f })(OLD);
 check("compare identical → identical", (await rel(gh(200, { status: "identical" }))) === "identical");
-check("compare ahead (main is ahead of it) → behind", (await rel(gh(200, { status: "ahead" }))) === "behind");
+const ahead = await rel(gh(200, { status: "ahead", ahead_by: 3,
+  commits: [{ sha: "a".repeat(40), commit: { message: "first\n\nbody" } }, { sha: "b".repeat(40), commit: { message: "Add job state" } }, { sha: "c".repeat(40), commit: { message: "newest" } }],
+  files: [{ filename: "migrations/0016_job_state.sql" }, { filename: "worker/index.js" }, { filename: "migrations/0023_rank_snapshots.sql" }] }));
+check("compare ahead (main is ahead of it) → behind, with the missing diff",
+  ahead.relation === "behind" && ahead.missing.commits === 3 && ahead.missing.files === 3 && !ahead.missing.truncated
+  && ahead.missing.newest[0].subject === "newest" && ahead.missing.newest[2].subject === "first"
+  && ahead.missing.migrations.join() === "migrations/0016_job_state.sql,migrations/0023_rank_snapshots.sql", ahead);
+const trunc = await rel(gh(200, { status: "ahead", ahead_by: 400, commits: Array.from({ length: 250 }, (_, i) => ({ sha: String(i).padStart(40, "0"), commit: { message: `c${i}` } })), files: [] }));
+check("missing diff: more commits than the compare API lists → truncated, count from ahead_by",
+  trunc.missing.commits === 400 && trunc.missing.truncated && trunc.missing.newest.length === 10, trunc.missing);
 check("compare diverged → not-on-main", (await rel(gh(200, { status: "diverged" }))) === "not-on-main");
 check("compare behind (it is ahead of main) → not-on-main", (await rel(gh(200, { status: "behind" }))) === "not-on-main");
 check("compare 404 (unknown commit) → not-on-main", (await rel(gh(404))) === "not-on-main");
@@ -102,6 +111,14 @@ check("compare 500 / network → error", (await rel(gh(500))) === "error" && (aw
 // ---- summary and workflow ----
 const md = summaryMarkdown(await run(prod({ worker: OLD, site: OLD })));
 check("summary: one heading naming the state, both identities, main head", /^## 🟡 Production release: `behind`/.test(md) && md.includes(OLD.slice(0, 12)) && md.includes(MAIN.slice(0, 12)), md);
+check("summary: a bare relation (no missing diff) adds no 'Not deployed' section", !/Not deployed/.test(md), md);
+const withMissing = async (sha) => (OLD.startsWith(sha) ? { relation: "behind", missing: ahead.missing } : history(sha));
+const behindM = await run(prod({ worker: OLD, site: OLD }), withMissing);
+check("behind + missing diff: state unchanged, reason counts commits and names migrations",
+  behindM.state === "behind" && /3 commit\(s\) not deployed, including migration\(s\) migrations\/0016_job_state\.sql/.test(behindM.reason), behindM.reason);
+const mdM = summaryMarkdown(behindM);
+check("summary: 'Not deployed' lists the commits newest first and flags pending migrations",
+  /### Not deployed: 3 commit\(s\), 3 file\(s\)/.test(mdM) && mdM.indexOf("newest") < mdM.indexOf("first") && /Migrations on main but not/.test(mdM), mdM);
 
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
 check("attest.yml: scheduled and on demand", /schedule:\s*\n\s+- cron:/.test(wf) && /workflow_dispatch:/.test(wf));

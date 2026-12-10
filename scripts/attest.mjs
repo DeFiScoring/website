@@ -80,7 +80,14 @@ export async function attest({ base, mainSha, fetchImpl = fetch, relation, timeo
     return out;
   }
   const same = worker.sha.startsWith(site.sha) || site.sha.startsWith(worker.sha);
-  for (const sha of new Set([worker.sha, site.sha])) out.relation[sha] = await relation(sha);
+  // relation() may answer a bare state, or { relation, missing } where
+  // missing describes what main has that this commit lacks (the "missing
+  // diff": commit count, newest subjects, migrations not yet shipped).
+  for (const sha of new Set([worker.sha, site.sha])) {
+    const r = await relation(sha);
+    out.relation[sha] = typeof r === "string" ? r : r?.relation ?? "error";
+    if (r && typeof r === "object" && r.missing) (out.missing ??= {})[sha] = r.missing;
+  }
   const rel = Object.values(out.relation);
   if (rel.includes("error")) {
     // Could not ask GitHub: identity is known, its place in history is not.
@@ -101,6 +108,8 @@ export async function attest({ base, mainSha, fetchImpl = fetch, relation, timeo
   if (rel.every((r) => r === "identical")) { out.state = "match"; out.reason = `both report main's head ${mainSha.slice(0, 12)}`; return out; }
   out.state = "behind";
   out.reason = `both report ${worker.sha.slice(0, 12)}, an ancestor of main's head ${mainSha.slice(0, 12)}`;
+  const m = out.missing?.[worker.sha];
+  if (m) out.reason += `; ${m.commits} commit(s) not deployed${m.migrations.length ? `, including migration(s) ${m.migrations.join(", ")}` : ""}`;
   return out;
 }
 
@@ -118,10 +127,38 @@ export function githubRelation({ repo, mainSha, token, fetchImpl = fetch }) {
       if (!res.ok) return "error";
       const j = await res.json();
       if (j.status === "identical") return "identical";
-      if (j.status === "ahead") return "behind";
+      if (j.status === "ahead") return { relation: "behind", missing: missingDiff(j) };
       return "not-on-main";
     } catch { return "error"; }
   };
+}
+
+// What main has that production lacks, from a compare response. GitHub
+// lists at most 250 commits and 300 files; `truncated` says so rather than
+// presenting a partial list as complete.
+export function missingDiff(j) {
+  const commits = Array.isArray(j.commits) ? j.commits : [];
+  const files = Array.isArray(j.files) ? j.files : [];
+  return {
+    commits: j.ahead_by ?? commits.length,
+    newest: commits.slice(-10).reverse().map((c) => ({ sha: String(c.sha).slice(0, 12), subject: String(c.commit?.message ?? "").split("\n")[0] })),
+    files: files.length,
+    migrations: files.map((f) => f.filename).filter((f) => /^migrations\/\d{4}_.+\.sql$/.test(f)).sort(),
+    truncated: (j.ahead_by ?? 0) > commits.length || files.length >= 300,
+  };
+}
+
+function missingSection(a) {
+  const m = a.state === "behind" && a.worker?.sha ? a.missing?.[a.worker.sha] : null;
+  if (!m) return [];
+  return [
+    `### Not deployed: ${m.commits} commit(s), ${m.files}${m.truncated ? "+" : ""} file(s)`,
+    "",
+    m.migrations.length ? `**Migrations on main but not behind production's commit:** ${m.migrations.map((f) => `\`${f}\``).join(", ")}. Apply them before (or with) the next deploy.` : "No migration files in the difference.",
+    "",
+    ...m.newest.map((c) => `- \`${c.sha}\` ${c.subject}`),
+    m.truncated ? "- _…list truncated by the compare API_" : "",
+  ];
 }
 
 export function summaryMarkdown(a) {
@@ -140,6 +177,7 @@ export function summaryMarkdown(a) {
     `| Checked at | ${a.checked_at} |`,
     "",
     a.state === "unreachable" ? "_Unreachable is not a mismatch; the next scheduled run re-checks._" : "",
+    ...missingSection(a),
   ].join("\n");
 }
 
