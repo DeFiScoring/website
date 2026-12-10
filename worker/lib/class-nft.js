@@ -90,6 +90,23 @@ export function washFilter(trades, { reward_venues, zero_fee_min_price }) {
   return { kept: trades.filter((_, i) => !flags.has(i)), flagged, flags };
 }
 
+/**
+ * Collapse repeated records of the same sale (S05-060): the same transaction log
+ * (tx_hash + log_index), or, without one, an identical (token, time, price,
+ * buyer, seller, venue) record. Returns { unique, duplicates }.
+ */
+export function dedupeSales(trades) {
+  const seen = new Set(), unique = [];
+  let duplicates = 0;
+  for (const tr of trades) {
+    const key = tr.tx_hash ? `tx:${tr.tx_hash}:${tr.log_index ?? ''}`
+      : `rec:${tr.token_id}|${tr.t}|${tr.price}|${tr.buyer}|${tr.seller}|${tr.venue}`;
+    if (seen.has(key)) { duplicates++; continue; }
+    seen.add(key); unique.push(tr);
+  }
+  return { unique, duplicates };
+}
+
 /** Sales summary of a trade list. */
 export function salesSummary(trades, supply) {
   const prices = trades.map((t) => t.price);
@@ -102,7 +119,10 @@ export function salesSummary(trades, supply) {
 
 /** Value obtainable selling q items into executable bids, best first. Bids: [{ price, quantity }]. */
 export function bidDepth(levels, quantities) {
-  const lv = (levels || []).filter((l) => fin(l.price) && l.price > 0 && Number.isInteger(l.quantity) && l.quantity > 0).sort((a, b) => b.price - a.price);
+  // The same order seen twice (order_id) is one bid, not two.
+  const ids = new Set();
+  const once = (levels || []).filter((l) => { if (l?.order_id == null) return true; if (ids.has(l.order_id)) return false; ids.add(l.order_id); return true; });
+  const lv = once.filter((l) => fin(l.price) && l.price > 0 && Number.isInteger(l.quantity) && l.quantity > 0).sort((a, b) => b.price - a.price);
   const total = lv.reduce((s, l) => s + l.quantity, 0);
   return quantities.map((q) => {
     if (q > total) return { quantity: q, state: 'insufficient_depth', fillable: total, value: null, avg_price: null };
@@ -174,7 +194,8 @@ export function evaluateNftCollection(d, P, { as_of }) {
 
   // 1. Sales, raw and filtered.
   const S = d.sales;
-  const inWindow = S && Array.isArray(S.trades) ? S.trades.filter((x) => x && fin(x.price) && x.price > 0 && !Number.isNaN(ms(x.t)) && t - ms(x.t) <= P.window.days * DAY && ms(x.t) <= t) : null;
+  const deduped = S && Array.isArray(S.trades) ? dedupeSales(S.trades) : null;
+  const inWindow = deduped ? deduped.unique.filter((x) => x && fin(x.price) && x.price > 0 && !Number.isNaN(ms(x.t)) && t - ms(x.t) <= P.window.days * DAY && ms(x.t) <= t) : null;
   let filtered = null;
   if (!dated(S) || !inWindow || !Number.isInteger(d.supply) || d.supply <= 0) push('sales_activity', 'insufficient', null, { reason: 'executed_sales_unavailable' });
   else if (!Number.isInteger(S.lifetime_trades) || S.lifetime_trades < P.activity.min_trades) {
@@ -190,7 +211,7 @@ export function evaluateNftCollection(d, P, { as_of }) {
     const raw = salesSummary(inWindow, d.supply);
     filtered = salesSummary(w.kept, d.supply);
     const gap = raw.volume > 0 ? 1 - filtered.volume / raw.volume : 0;
-    const wash = { raw, filtered, gap, flagged: w.flagged };
+    const wash = { raw, filtered, gap, flagged: w.flagged, duplicate_records_removed: deduped.duplicates };
     if (!inWindow.length) {
       push('sales_activity', 'observed_none', P.sales.no_sales_severity, { ...wash, statement: `No executed sale recorded in the ${P.window.days}-day window to ${as_of.slice(0, 10)}.`, as_of: S.as_of, source: S.source });
     } else if (gap > P.wash.withhold_gap) {
