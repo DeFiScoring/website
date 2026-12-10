@@ -9,7 +9,7 @@
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseSuiteOutput, runSuite, report } from "./lib/run-summary.mjs";
+import { parseSuiteOutput, runSuite, report, mdCell } from "./lib/run-summary.mjs";
 import { answer, EMPTY_WALLET, calls, resetCalls } from "./lib/wallet-score-upstream.mjs";
 
 const results = [];
@@ -80,6 +80,8 @@ function check(name, cond, detail) {
   check("outside GitHub Actions no workflow commands are printed", !quiet.join("\n").includes("::error"), quiet);
   const esc = [];
   report([{ name: "x", code: 1, passed: 0, total: 1, refused: 0, firstFailure: "a%b\nc" }], { env: { GITHUB_ACTIONS: "true" }, log: (s) => esc.push(s) });
+  check("job-summary cells escape backslashes before pipes and stay on one line",
+    mdCell("a\\|b\nc") === "a\\\\\\|b c" && mdCell(null) === "", mdCell("a\\|b\nc"));
   check("annotation text escapes %, CR and LF", esc.join("\n").includes("a%25b%0Ac"), esc);
 }
 

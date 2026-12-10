@@ -52,6 +52,8 @@ export function runSuite(cmd, args, { echo = true, ...opts } = {}) {
 
 const counts = (r) => (r.total == null ? "no count printed" : `${r.passed}/${r.total}`);
 // Annotation text: one line, with the characters workflow commands reserve escaped.
+// Job-summary table cell: backslashes first, then pipes, on one line.
+export const mdCell = (s) => (s == null ? "" : String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " "));
 const esc = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 
 export function report(results, { env = process.env, log = console.log } = {}) {
@@ -75,7 +77,7 @@ export function report(results, { env = process.env, log = console.log } = {}) {
       "| Suite | Result | Checks | Net-guard refused | First failing check |",
       "|---|---|---|---|---|",
       ...[...failed, ...results.filter((r) => r.code === 0)].map((r) =>
-        `| \`${r.name}\` | ${r.code === 0 ? "pass" : "**FAIL**"} | ${counts(r)} | ${r.refused || 0} | ${r.firstFailure ? r.firstFailure.replace(/\|/g, "\\|") : ""} |`),
+        `| \`${r.name}\` | ${r.code === 0 ? "pass" : "**FAIL**"} | ${counts(r)} | ${r.refused || 0} | ${mdCell(r.firstFailure)} |`),
       "",
     ].join("\n");
     try { appendFileSync(env.GITHUB_STEP_SUMMARY, md); } catch { /* the summary is a convenience, never the gate */ }
