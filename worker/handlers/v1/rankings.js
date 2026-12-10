@@ -1,0 +1,414 @@
+// worker/handlers/v1/rankings.js — capitalization, rank and history reads, /api/v1 (#166).
+// ----------------------------------------------------------------------------
+// Contract: docs/data-contracts/read-api-v1.md, "Rankings and capitalization".
+//
+//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=
+//   GET /api/v1/rankings/{cohort}/snapshots          published snapshots, newest first
+//   GET /api/v1/assets/{id}/capitalization           latest published cap with inputs
+//   GET /api/v1/assets/{id}/capitalization/history   one point per published snapshot
+// Returns null for any other path.
+//
+// Everything is read from frozen rank snapshots (#165) and the observation
+// rows they reference (#160). Nothing here computes a capitalization: a
+// response shows what a published snapshot holds, so a response addressed by
+// snapshot id is byte-identical every time it is fetched.
+//
+// Row `inputs` convention (written by the snapshot builder's caller):
+//   { price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...],
+//     licence?: { price?: 'restricted', supply?: 'restricted' } }
+// ----------------------------------------------------------------------------
+
+import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
+import { parseDecimal } from '../../lib/cap-math.js';
+import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
+import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
+
+const PREFIX = '/api/v1';
+const COHORTS = new Set(['fungible', 'nft', 'rwa']);
+const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
+const DEFAULT_LIMIT = 100, MAX_LIMIT = 500;
+export const CAP_UNIT = 'USD';
+export const MEASURE_KEY = 'circulating_market_cap';
+const METHODOLOGY_URL = '/docs/data-contracts/capitalization/';
+
+const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
+const ms = (s) => (s == null ? null : Date.parse(s));
+
+export async function handleV1Rankings(request, env, opts = {}) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith(PREFIX + '/')) return null;
+  const path = url.pathname.slice(PREFIX.length);
+  let m, route;
+  if ((m = path.match(/^\/rankings\/([a-z0-9-]+)$/))) route = [rankings, m[1]];
+  else if ((m = path.match(/^\/rankings\/([a-z0-9-]+)\/snapshots$/))) route = [snapshots, m[1]];
+  else if ((m = path.match(/^\/assets\/([^/]+)\/capitalization$/))) route = [capitalization, decodeURIComponent(m[1])];
+  else if ((m = path.match(/^\/assets\/([^/]+)\/capitalization\/history$/))) route = [history, decodeURIComponent(m[1])];
+  else return null;
+
+  const now = (opts.now || Date.now)();
+  const self = url.pathname + url.search;
+  const fail = (code, message) => respond(errorBody(code, message, { now, self }), { httpStatus: ERROR_CODES[code] });
+  if (request.method !== 'GET' && request.method !== 'HEAD') return fail('method_not_allowed', 'read-only API');
+  const db = env.HEALTH_DB;
+  const ctx = { db, url, now, self, request, fail, opts, withheld: new Set(opts.withheldFields || []) };
+  try {
+    if (!db) throw new Error('no database binding');
+    await db.prepare('SELECT 1 FROM rank_snapshots LIMIT 1').first();
+  } catch {
+    return fail('registry_unavailable', 'snapshots cannot be read; this is not an empty ranking');
+  }
+  try {
+    return await route[0](ctx, route[1]);
+  } catch (e) {
+    console.error('[v1 rankings] read failed:', e?.message || e);
+    return fail('registry_unavailable', 'snapshots cannot be read; this is not an empty ranking');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot lookup
+// ---------------------------------------------------------------------------
+
+const header = (db, id) => db.prepare(`SELECT * FROM rank_snapshots WHERE snapshot_id = ? AND status IN ${PUBLIC_STATUSES}`).bind(id).first();
+
+async function snapshotFor(ctx, cohort) {
+  const q = ctx.url.searchParams;
+  if (q.get('snapshot')) {
+    const h = await header(ctx.db, q.get('snapshot'));
+    return h && h.cohort_id === cohort ? { h, addressed: true } : { missing: true };
+  }
+  const asOf = parseAsOf(q.get('as_of'), ctx.now);
+  const knownAt = parseAsOf(q.get('known_at'), ctx.now);
+  if (!asOf.ok || !knownAt.ok) return { bad: true };
+  // As of T, known at K (default now, like the directory): the latest
+  // snapshot time at or before T, in its latest revision published by K and
+  // by T's own publication. So a restatement published later is read for an
+  // old T, and ?known_at= reproduces what was public at K.
+  const h = await ctx.db.prepare(
+    `SELECT * FROM rank_snapshots WHERE cohort_id = ? AND status IN ${PUBLIC_STATUSES}
+        AND snapshot_at <= ? AND published_at <= ?
+      ORDER BY snapshot_at DESC, revision DESC LIMIT 1`,
+  ).bind(cohort, iso(asOf.ms), iso(knownAt.ms)).first();
+  return h ? { h, addressed: asOf.explicit && knownAt.explicit } : { none: true };
+}
+
+// The snapshot a row's previous_rank comes from: the latest earlier snapshot
+// as it stood when this one was published. Fixed for a given snapshot, so
+// responses addressed by snapshot id never change.
+async function previousOf(db, h) {
+  return db.prepare(
+    `SELECT snapshot_id FROM rank_snapshots WHERE cohort_id = ? AND snapshot_at < ? AND published_at IS NOT NULL
+        AND published_at <= ? ORDER BY snapshot_at DESC, revision DESC LIMIT 1`,
+  ).bind(h.cohort_id, h.snapshot_at, h.published_at).first();
+}
+
+function snapshotMeta(h, prev) {
+  return {
+    snapshot_id: h.snapshot_id, cohort: h.cohort_id, snapshot_at: h.snapshot_at, revision: h.revision,
+    status: h.status, published_at: h.published_at, content_hash: h.content_hash,
+    measure: h.measure, unit: CAP_UNIT, tie_policy: JSON.parse(h.tie_policy),
+    universe: {
+      catalogued: h.n_catalogued, eligible: h.n_eligible, ranked: h.n_ranked,
+      withheld: h.n_withheld, excluded: h.n_excluded, pending: h.n_pending,
+      wording: 'counts are of catalogued subjects in this cohort, not of every asset that exists',
+    },
+    policy_versions: {
+      inclusion: h.inclusion_policy_version, source: h.source_policy_version, netting: h.netting_policy_version,
+      arithmetic: h.arithmetic_version, builder: h.builder_version,
+    },
+    coverage: h.coverage == null ? null : JSON.parse(h.coverage),
+    supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
+    previous_snapshot_id: prev?.snapshot_id ?? null,
+    corrections_policy_url: CORRECTIONS_POLICY_URL,
+  };
+}
+
+// Responses addressed by snapshot id are stamped with the snapshot's own
+// publication time, so the body (and ETag) is the same on every fetch.
+function stamp(ctx, sel) {
+  return sel.addressed ? { now: ms(sel.h.published_at), explicitAsOf: true } : { now: ctx.now, explicitAsOf: false };
+}
+
+// ---------------------------------------------------------------------------
+// Rows
+// ---------------------------------------------------------------------------
+
+function capFields(r) {
+  const value = r.cap_value ?? null;
+  return {
+    value, unit: CAP_UNIT,
+    reason: value == null ? (r.reason || 'not-computed') : null,
+    cap_status: r.cap_status ?? null,
+  };
+}
+
+function rowOut(r, { tieValues, prevRanks }) {
+  const inputs = JSON.parse(r.inputs || 'null') || {};
+  return {
+    subject: { subject_type: r.subject_type, subject_id: r.subject_id },
+    canonical_path: safePath(r.subject_id),
+    rank: r.rank ?? null,
+    rank_status: r.row_status,
+    tie: r.rank != null && (tieValues.get(r.cap_value) || 0) > 1,
+    previous_rank: prevRanks.has(r.subject_id) ? prevRanks.get(r.subject_id) : null,
+    reason: r.reason ?? null,
+    [MEASURE_KEY]: capFields(r),
+    inputs: {
+      price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
+    },
+  };
+}
+
+function safePath(id) {
+  try { return canonicalPath(id, { api: true }); } catch { return null; }
+}
+
+async function loadRows(db, h) {
+  const { results } = await db.prepare(
+    `SELECT * FROM rank_snapshot_rows WHERE snapshot_id = ?
+      ORDER BY CASE WHEN rank IS NULL THEN 1 ELSE 0 END, rank, subject_type, subject_id`,
+  ).bind(h.snapshot_id).all();
+  return results;
+}
+
+async function rankings(ctx, cohort) {
+  if (!COHORTS.has(cohort)) return ctx.fail('not_found', `unknown cohort ${cohort}`);
+  const q = ctx.url.searchParams;
+  const include = new Set((q.get('include') || '').split(',').filter(Boolean));
+  for (const i of include) if (!['withheld', 'excluded', 'pending', 'tombstoned', 'all'].includes(i)) return ctx.fail('invalid_parameter', `unknown include ${i}`);
+  const limit = q.get('limit') == null ? DEFAULT_LIMIT : Number(q.get('limit'));
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return ctx.fail('invalid_parameter', `limit must be 1–${MAX_LIMIT}`);
+  let after = -1;
+  if (q.get('cursor')) {
+    const c = decodeCursor(q.get('cursor'));
+    if (!c || !/^\d+$/.test(c.after)) return ctx.fail('invalid_cursor', 'cursor is not valid');
+    after = Number(c.after);
+  }
+  const sel = await snapshotFor(ctx, cohort);
+  if (sel.bad) return ctx.fail('invalid_as_of', 'as_of must be ISO-8601 or unix ms');
+  if (sel.missing) return ctx.fail('not_found', 'no published snapshot with this id in this cohort');
+  if (sel.none) {
+    const body = envelope({
+      data: [], status: 'none-yet', asOf: ctx.now, knownAt: ctx.now, now: ctx.now, self: ctx.self,
+      coverage: { scope: 'catalogue', snapshot: null, note: 'no snapshot has been published for this cohort yet' },
+      methodologyUrl: METHODOLOGY_URL,
+    });
+    return respond(body, { request: ctx.request });
+  }
+  const { h } = sel;
+  const prev = await previousOf(ctx.db, h);
+  const prevRanks = new Map();
+  if (prev) for (const r of await loadRows(ctx.db, { snapshot_id: prev.snapshot_id })) if (r.rank != null) prevRanks.set(r.subject_id, r.rank);
+  const all = await loadRows(ctx.db, h);
+  const tieValues = new Map();
+  for (const r of all) if (r.rank != null) tieValues.set(r.cap_value, (tieValues.get(r.cap_value) || 0) + 1);
+  const wanted = include.has('all') ? null : new Set(['ranked', ...include]);
+  const rows = all.filter((r) => !wanted || wanted.has(r.row_status)).map((r, i) => ({ i, r }));
+  const page = rows.filter((x) => x.i > after).slice(0, limit);
+  const more = page.length && rows.some((x) => x.i > page[page.length - 1].i);
+  const nextQ = new URLSearchParams(q);
+  if (more) {
+    nextQ.set('cursor', encodeCursor({ after: String(page[page.length - 1].i), as_of: ms(h.snapshot_at), known_at: ms(h.published_at) }));
+    nextQ.set('snapshot', h.snapshot_id);
+  }
+  const withheldCount = all.filter((r) => r.row_status !== 'ranked').length;
+  const st = stamp(ctx, sel);
+  const age = Math.floor((ctx.now - ms(h.snapshot_at)) / 1000);
+  const budget = ctx.opts.staleAfterSeconds;
+  const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
+  const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
+  const meta = snapshotMeta(h, prev);
+  const body = envelope({
+    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks })), status,
+    asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
+    policyVersion: h.inclusion_policy_version,
+    coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
+    self: ctx.self, next: more ? `${ctx.url.pathname}?${nextQ}` : null, methodologyUrl: METHODOLOGY_URL,
+  });
+  return respond(body, { explicitAsOf: st.explicitAsOf, request: ctx.request });
+}
+
+async function snapshots(ctx, cohort) {
+  if (!COHORTS.has(cohort)) return ctx.fail('not_found', `unknown cohort ${cohort}`);
+  const { results } = await ctx.db.prepare(
+    `SELECT * FROM rank_snapshots WHERE cohort_id = ? AND status IN ${PUBLIC_STATUSES}
+      ORDER BY snapshot_at DESC, revision DESC LIMIT 500`,
+  ).bind(cohort).all();
+  const data = results.map((h) => ({
+    snapshot_id: h.snapshot_id, snapshot_at: h.snapshot_at, revision: h.revision, status: h.status,
+    published_at: h.published_at, content_hash: h.content_hash,
+    supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
+    universe: { catalogued: h.n_catalogued, eligible: h.n_eligible, ranked: h.n_ranked, withheld: h.n_withheld, excluded: h.n_excluded, pending: h.n_pending },
+    link: `${PREFIX}/rankings/${cohort}?snapshot=${encodeURIComponent(h.snapshot_id)}`,
+  }));
+  const body = envelope({
+    data, status: data.length ? 'populated' : 'none-yet', asOf: ctx.now, knownAt: ctx.now, now: ctx.now,
+    self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+  });
+  return respond(body, { request: ctx.request });
+}
+
+// ---------------------------------------------------------------------------
+// Capitalization detail and history
+// ---------------------------------------------------------------------------
+
+async function tableExists(db, name) {
+  return !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").bind(name).first());
+}
+
+async function obsRow(db, table, id) {
+  if (!id || !(await tableExists(db, table))) return null;
+  return db.prepare(`SELECT * FROM ${table} WHERE obs_id = ?`).bind(id).first();
+}
+
+function summary(ctx, kind, o, licence) {
+  if (!o) return null;
+  const restricted = licence === 'restricted' || ctx.withheld.has(kind);
+  const base = {
+    obs_id: o.obs_id, source_id: o.source_id, observed_at: iso(o.observed_at), ingested_at: iso(o.ingested_at),
+    status: o.status, evidence_locator: o.evidence_locator,
+  };
+  if (kind === 'price') Object.assign(base, { value: restricted ? null : o.price, quote_currency: o.quote_currency });
+  if (kind === 'supply') Object.assign(base, { value: restricted ? null : o.amount_base, decimals: o.decimals, definition: o.definition, attribution: o.attribution });
+  if (kind === 'fx') Object.assign(base, { value: restricted ? null : o.rate, fx_date: o.fx_date, base: o.base, quote: o.quote });
+  if (restricted) base.null_reasons = { value: 'licence' };
+  return base;
+}
+
+// Whole-token amount as an exact decimal (amount_base / 10^decimals).
+function wholeUnits(o) {
+  const d = parseDecimal(o.amount_base);
+  return d ? { int: d.int, scale: d.scale + o.decimals } : null;
+}
+function cmpDec(a, b) {
+  const s = Math.max(a.scale, b.scale);
+  const x = a.int * 10n ** BigInt(s - a.scale), y = b.int * 10n ** BigInt(s - b.scale);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// Every supply definition/source on record as of the snapshot, the latest per
+// (definition, source), and the spread between the smallest and largest in
+// basis points of the smallest (floor). Lists alternatives; never picks one.
+async function divergence(db, subjectId, atMs) {
+  if (!(await tableExists(db, 'supply_observations'))) return null;
+  const { results } = await db.prepare(
+    `SELECT o.* FROM supply_observations o WHERE o.subject_id = ? AND o.observed_at <= ? AND o.ingested_at <= ?
+        AND o.amount_base IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM supply_observations r WHERE r.supersedes = o.obs_id AND r.ingested_at <= ?)
+      ORDER BY o.definition, o.source_id, o.observed_at DESC, o.ingested_at DESC`,
+  ).bind(subjectId, atMs, atMs, atMs).all();
+  const seen = new Set(), latest = [];
+  for (const r of results) { const k = `${r.definition}|${r.source_id}`; if (!seen.has(k)) { seen.add(k); latest.push(r); } }
+  if (latest.length < 2) return { alternatives: latest.length, entries: latest.map((r) => entry(r)), spread_bps: null };
+  const vals = latest.map((r) => ({ r, v: wholeUnits(r) })).filter((x) => x.v);
+  vals.sort((a, b) => cmpDec(a.v, b.v));
+  const lo = vals[0].v, hi = vals[vals.length - 1].v;
+  let spread = null;
+  if (lo.int > 0n) {
+    const s = Math.max(lo.scale, hi.scale);
+    const L = lo.int * 10n ** BigInt(s - lo.scale), H = hi.int * 10n ** BigInt(s - hi.scale);
+    spread = String(((H - L) * 10000n) / L);
+  }
+  return { alternatives: latest.length, entries: latest.map((r) => entry(r)), spread_bps: spread };
+  function entry(r) {
+    return { definition: r.definition, source_id: r.source_id, amount_base: r.amount_base, decimals: r.decimals,
+      attribution: r.attribution, observed_at: iso(r.observed_at), obs_id: r.obs_id };
+  }
+}
+
+async function capRowFor(ctx, subjectId, cohort) {
+  return ctx.db.prepare(
+    `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid, h.max_observation_age_s, h.source_policy_version, h.netting_policy_version
+       FROM rank_snapshot_rows r JOIN rank_snapshots h ON h.snapshot_id = r.snapshot_id
+      WHERE r.subject_id = ? AND h.cohort_id = ? AND h.status = 'published'
+      ORDER BY h.snapshot_at DESC, h.revision DESC LIMIT 1`,
+  ).bind(subjectId, cohort).first();
+}
+
+async function capitalization(ctx, raw) {
+  const p = parseId(raw);
+  if (p.status !== PARSE_STATUS.valid || !['asset', 'collection'].includes(p.kind)) return ctx.fail('invalid_id', 'not a canonical asset or collection id');
+  const cohort = ctx.url.searchParams.get('cohort') || (p.kind === 'collection' ? 'nft' : 'fungible');
+  if (!COHORTS.has(cohort)) return ctx.fail('invalid_parameter', 'unknown cohort');
+  const r = await capRowFor(ctx, p.id, cohort);
+  if (!r) {
+    const body = envelope({
+      data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, [MEASURE_KEY]: { value: null, unit: CAP_UNIT, reason: 'not-in-a-published-snapshot', cap_status: null } },
+      status: 'none-yet', asOf: ctx.now, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+    });
+    return respond(body, { request: ctx.request });
+  }
+  const inputs = JSON.parse(r.inputs || 'null') || {};
+  const lic = inputs.licence || {};
+  const [price, supply, fx] = await Promise.all([
+    obsRow(ctx.db, 'price_observations', inputs.price_obs_id), obsRow(ctx.db, 'supply_observations', inputs.supply_obs_id),
+    obsRow(ctx.db, 'fx_observations', inputs.fx_obs_id),
+  ]);
+  const atMs = ms(r.snapshot_at);
+  const div = await divergence(ctx.db, p.id, atMs);
+  const cap = capFields(r);
+  if (ctx.withheld.has(MEASURE_KEY)) { cap.value = null; cap.reason = 'licence'; }
+  const detailStatus = r.row_status !== 'ranked' ? 'withheld'
+    : r.cap_status === 'observed-zero' ? 'observed-zero'
+      : div && div.alternatives > 1 && div.entries.some((e) => e.definition !== supply?.definition) ? 'divergent-definitions'
+        : inputs.source_verdict === 'single-source' ? 'single-source' : 'computed';
+  const data = {
+    subject: { subject_type: r.subject_type, subject_id: r.subject_id },
+    canonical_path: safePath(r.subject_id),
+    snapshot_id: r.sid, effective_at: r.snapshot_at, status: detailStatus,
+    rank: r.rank ?? null, rank_status: r.row_status, reason: r.reason ?? null,
+    [MEASURE_KEY]: cap,
+    price: summary(ctx, 'price', price, lic.price),
+    supply: summary(ctx, 'supply', supply, lic.supply),
+    fx: summary(ctx, 'fx', fx, lic.fx),
+    staleness: {
+      max_observation_age_s: r.max_observation_age_s,
+      price_age_s: price ? Math.floor((atMs - price.observed_at) / 1000) : null,
+      supply_age_s: supply ? Math.floor((atMs - supply.observed_at) / 1000) : null,
+    },
+    source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
+    divergent_definitions: div,
+    representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
+    netting_policy_version: r.netting_policy_version,
+    // Separate measures, never under a capitalization key.
+    fully_diluted_valuation: await fdvFor(ctx, p.id, atMs),
+    protocol_tvl: null,
+    null_reasons: { protocol_tvl: 'not-applicable', ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
+  };
+  const body = envelope({
+    data, status: 'populated', asOf: atMs, knownAt: ms(r.published_at), now: ctx.now,
+    self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+  });
+  return respond(body, { request: ctx.request });
+}
+
+async function fdvFor(ctx, subjectId, atMs) {
+  if (!(await tableExists(ctx.db, 'fdv_observations'))) return null;
+  const f = await ctx.db.prepare(
+    `SELECT * FROM fdv_observations o WHERE subject_id = ? AND effective_at <= ? AND status = 'computed'
+        AND NOT EXISTS (SELECT 1 FROM fdv_observations r WHERE r.supersedes = o.fdv_id)
+      ORDER BY effective_at DESC, recorded_at DESC LIMIT 1`,
+  ).bind(subjectId, atMs).first();
+  return f ? { value: ctx.withheld.has('fully_diluted_valuation') ? null : f.value, unit: f.currency, effective_at: iso(f.effective_at), fdv_id: f.fdv_id } : null;
+}
+
+async function history(ctx, raw) {
+  const p = parseId(raw);
+  if (p.status !== PARSE_STATUS.valid || !['asset', 'collection'].includes(p.kind)) return ctx.fail('invalid_id', 'not a canonical asset or collection id');
+  const cohort = ctx.url.searchParams.get('cohort') || (p.kind === 'collection' ? 'nft' : 'fungible');
+  const { results } = await ctx.db.prepare(
+    `SELECT h.snapshot_id, h.snapshot_at, h.revision, h.status AS snapshot_status, r.row_status, r.rank, r.reason, r.cap_value, r.cap_status
+       FROM rank_snapshots h LEFT JOIN rank_snapshot_rows r ON r.snapshot_id = h.snapshot_id AND r.subject_id = ?
+      WHERE h.cohort_id = ? AND h.status = 'published' ORDER BY h.snapshot_at`,
+  ).bind(p.id, cohort).all();
+  const data = results.map((x) => ({
+    snapshot_id: x.snapshot_id, snapshot_at: x.snapshot_at, revision: x.revision,
+    rank: x.rank ?? null, rank_status: x.row_status ?? 'not-catalogued',
+    [MEASURE_KEY]: { value: x.cap_value ?? null, unit: CAP_UNIT, reason: x.cap_value == null ? (x.reason || (x.row_status ? 'not-computed' : 'not-catalogued')) : null },
+  }));
+  const body = envelope({
+    data, status: data.length ? 'populated' : 'none-yet', asOf: ctx.now, knownAt: ctx.now, now: ctx.now,
+    self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+  });
+  return respond(body, { request: ctx.request });
+}

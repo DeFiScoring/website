@@ -76,6 +76,32 @@ All routes take `as_of` (ISO-8601 or unix ms), except the queue and the change f
 
 An empty registry is `200` with `data: []` and `status: empty`, never 503.
 
+## Rankings and capitalization (#166)
+
+Module `worker/handlers/v1/rankings.js`, `handleV1Rankings(request, env, opts{now, withheldFields, staleAfterSeconds})`. It returns `null` for any other path. Everything is read from frozen #165 rank snapshots and the #160 observation rows they reference. Nothing is computed at read time.
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/rankings/{cohort}` | Rows of one snapshot (`fungible`, `nft`, `rwa`). Default: the latest published snapshot. `?snapshot=` addresses one revision; `?as_of=` (and optional `?known_at=`) picks one in time. `include=withheld,excluded,pending,tombstoned` or `all` adds non-ranked rows. Also `limit` (1–500, default 100) and `cursor`. |
+| `GET /api/v1/rankings/{cohort}/snapshots` | Every public revision, newest first, with counts, hash, restatement links and a link to its rows. |
+| `GET /api/v1/assets/{id}/capitalization` | The subject's row in the latest published snapshot, with price, supply and FX summaries walked to their observation rows, staleness, source verdict, a divergent-definitions block, netted representations, and FDV under its own key. |
+| `GET /api/v1/assets/{id}/capitalization/history` | One point per published snapshot, oldest first: rank, rank status and cap value or reason. |
+
+Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombstoned` / `pending`), `tie` (another ranked row has the same published value; the #165 tie policy still gives distinct ranks, broken by subject id), `previous_rank`, `reason`, `circulating_market_cap {value, unit, reason, cap_status}` and the input observation ids.
+
+### Rules
+- **No zero for missing data.** A withheld, excluded or tombstoned row has `rank: null` and `circulating_market_cap.value: null` with a reason. A subject in no published snapshot reads `not-in-a-published-snapshot`.
+- **Snapshot-addressed reads are byte-identical.** With `?snapshot=` (or an explicit `as_of` and `known_at`), `generated_at` and `known_at` are the snapshot's own `published_at` and `age_seconds` is `null`. The body and its strong ETag therefore do not change when newer snapshots are published, and the response is cached for a day. Only a restatement of that revision changes its `status` and `superseded_by`; its rows never change.
+- **As of.** `as_of` picks the latest snapshot time at or before it, in its latest revision published by `known_at`. `known_at` defaults to now, as in the directory, so an old `as_of` reads a later restatement. Passing `known_at` reproduces what was public then.
+- **previous_rank** comes from the latest earlier snapshot as it stood when this one was published, so it is fixed per snapshot.
+- **States.** `none-yet` (200, no snapshot published for the cohort or before `as_of`), `partial` (some rows withheld), `stale` (current snapshot older than `opts.staleAfterSeconds`), `empty`, and 503 `unavailable` when snapshots cannot be read. A 503 is never an empty ranking.
+- **Counts.** `meta.coverage` repeats the snapshot's `n_*` counts. `include=all` returns exactly `catalogued` rows. The `wording` says these are catalogued subjects in the cohort, not every asset that exists.
+- **Separate measures.** FDV is `fully_diluted_valuation`; TVL is `protocol_tvl` (`null`, reason `not-applicable`, for an asset). Neither appears under `circulating_market_cap`.
+- **Divergent definitions.** The latest supply observation per (definition, source) known at the snapshot time is listed, with `spread_bps` = (largest − smallest) × 10000 / smallest in whole-token units, floored, computed in exact integer arithmetic. The block lists alternatives; it never picks one.
+- **Licence withholding.** `opts.withheldFields` may name `price`, `supply`, `fx`, `circulating_market_cap` or `fully_diluted_valuation`; the value is `null` with reason `licence` and the observation id stays. A row's `inputs.licence` does the same per observation.
+
+Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`.
+
 ## Measured cost, for #114
 
 On the synthetic fixture, per request (`test/read-api-v1.mjs` prints `MEASURE`):
