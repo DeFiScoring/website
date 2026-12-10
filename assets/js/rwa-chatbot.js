@@ -3,7 +3,7 @@
  * Module 10 — AI RWA Chatbot + Personalized PDF Report (flagship).
  *
  * Gated, consent-first conversational advisor that combines:
- *   • Live RWA portfolio context from Modules 1–8 (auto-injected)
+ *   • RWA portfolio context from Modules 1–8 as shown on the page (auto-injected)
  *   • The unified Worker chatbot endpoint (/api/chatbot/consent + /message)
  *   • A premium personalised PDF report (jsPDF + autotable) blending the
  *     AI's narrative with the real composite + per-module breakdown
@@ -167,7 +167,7 @@
     appendMessage("assistant",
       "Hi! I'm your dedicated RWA Risk Advisor. I'll ask 6–8 targeted questions about your tokenized-Treasury, " +
       "stablecoin, and private-credit holdings, your time horizon, and your risk tolerance — then build a full " +
-      "institutional report combining the live module scores already on this page with your personal goals. " +
+      "personalised report combining the module results already on this page with your personal goals. " +
       "Ready when you are. Say anything to begin (or type 'report' at any time to finalise)."
     );
     STATE.busy = false;
@@ -267,7 +267,7 @@
     doc.roundedRect(M, y, PAGE_W - M * 2, 80, 6, 6, "F");
     doc.setTextColor(100, 116, 139);
     doc.setFontSize(10);
-    doc.text("LIVE COMPOSITE PORTFOLIO SCORE", M + 16, y + 22);
+    doc.text("COMPOSITE PORTFOLIO SCORE (AS SHOWN ON THE PAGE)", M + 16, y + 22);
     doc.setFontSize(28);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(40, 40, 40);
@@ -315,12 +315,12 @@
       }
     }
 
-    // Live module scores table
+    // Module scores table
     if (y > PAGE_H - 180) { doc.addPage(); y = 60; }
     doc.setFontSize(13);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(40, 40, 40);
-    doc.text("Live Module Scores", M, y);
+    doc.text("Module Scores (curated records, with their own dates)", M, y);
     const moduleLabels = {
       assetRisk:           "Module 1 · Asset & Protocol Risk",
       issuerDueDiligence:  "Module 2 · Issuer & Protocol Due Diligence",
@@ -384,7 +384,7 @@
     doc.setFontSize(9);
     doc.setTextColor(80, 80, 80);
     const methodology = doc.splitTextToSize(
-      "This personalised report combines a generative AI risk-advisor conversation with the live, deterministic module " +
+      "This personalised report combines a generative AI risk-advisor conversation with the deterministic module " +
       "scores rendered on the DeFi Scoring dashboard at the time of generation. Composite score is the unweighted mean " +
       "of the modules that reported an observed score; modules without one are excluded and shown as not scored. " +
       "Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. " +
@@ -433,8 +433,8 @@
           <div style="font-size:11px;letter-spacing:.12em;color:#a78bfa;text-transform:uppercase;margin-bottom:6px">🤖 Flagship Module 10</div>
           <h3 style="font-size:22px;font-weight:700;margin:0 0 6px">AI RWA Risk Advisor + Personalised PDF</h3>
           <p style="margin:0;color:var(--defi-text-dim);font-size:13px;line-height:1.6">
-            Conversational, gated deep-dive that reads your live module scores and produces a premium personalised PDF
-            blending AI analysis with the deterministic dashboard data above.
+            Conversational, gated deep-dive that reads the module results above (curated research records with their own
+            dates) and produces a personalised PDF that keeps the language-model text separate from those results.
           </p>
         </div>
 

@@ -167,6 +167,24 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     !/available modules \(1, 3–8\)/.test(chat) && /modules that reported an observed score/.test(chat));
 }
 
+// #129: "live" appears only beside something actually fetched at view time (a DeFiLlama or
+// wallet read), or in a "not a live …" disclaimer. Scans every RWA page and script.
+{
+  const files = fs.readdirSync(path.join(root, "dashboard")).filter((f) => /^(rwa|custody-por|legal-compliance|liquidity-redemption|oracle-integrity|yield-risk-adjusted|issuer-due-diligence|portfolio-aggregate)/.test(f))
+    .map((f) => path.join("dashboard", f))
+    .concat(fs.readdirSync(path.join(root, "assets/js")).filter((f) => /^rwa.*\.js$/.test(f)).map((f) => path.join("assets/js", f)));
+  const bad = [];
+  for (const f of files) {
+    const t = fs.readFileSync(path.join(root, f), "utf8");
+    for (const m of t.matchAll(/\blive\b/gi)) {
+      const ctx = t.slice(Math.max(0, m.index - 80), m.index + 80);
+      if (/aria-live|live_third_party|live_wallet|live third-party read|DeFiLlama|wallet|not a live|not live|not read live|for a live (feed|verification)|from a live feed/i.test(ctx)) continue;
+      bad.push(f + ": …" + ctx.replace(/\s+/g, " ").trim() + "…");
+    }
+  }
+  check(`"live" only beside a DeFiLlama/wallet read or a "not a live" disclaimer (${files.length} RWA files)`, bad.length === 0, bad);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

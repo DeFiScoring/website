@@ -2,6 +2,15 @@
 
 ## Unreleased — RWA copy states the actual provenance (#129)
 
+- **AI advisor "live" claims.** Several places called the curated module
+  scores "live": the chatbot page subtitle, its card, its opening message,
+  and its PDF headings ("LIVE COMPOSITE PORTFOLIO SCORE", "Live Module
+  Scores") and methodology. They now say the module results are curated
+  records with their own dates, and that only TVL is read from DeFiLlama. The
+  opening message no longer promises an "institutional report". A new check
+  in `test/rwa-provenance.mjs` scans all 14 RWA pages and scripts. "live" may
+  appear only beside a DeFiLlama or wallet read, or in a "not live"
+  disclaimer.
 - **Asset score.** The asset-score subtitle, provenance banner and dashboard
   tile no longer call it "FICO for tokenized real-world assets" or attribute
   scores to "issuer reputation" and "redemption pathways". Instead, factors
