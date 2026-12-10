@@ -174,5 +174,8 @@ jobs:
       - name: Reviewer incident view (browser, #225)
         run: node test/reviewer-incident-a11y.cjs
 
+      - name: Report record and public verify (browser, #225)
+        run: node test/reviewer-report-a11y.cjs
+
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs

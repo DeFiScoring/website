@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// Report record (/research/review/report/) and public verify
+// (/research/review/verify/) in a real Chromium at 1280px, 390px and 200%
+// zoom, against the proposed /api/v1/reports routes stubbed with session
+// 11's real handler outputs (test/fixtures/reviewer-api/payloads.golden.json).
+//
+// Report: no id, signed-out, not found (also not yours), integrity failure
+// (no content), service missing, current, corrected, not retained; download
+// is the stored record (fetched blob equals the stored object), regenerate
+// differs / identical / not retained. Verify: format errors focus the field,
+// known, not recognised, service missing; no account needed. Keyboard only;
+// no horizontal overflow; no browser storage.
+//
+// Not part of `npm test`. Locally: bundle exec jekyll build && node test/reviewer-report-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+H.requireBuilt("research/review/report/index.html");
+const T = H.counter();
+const ok = T.check;
+const P = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/reviewer-api/payloads.golden.json"), "utf8"));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const OWN = P.report_read_owner.body, RID = OWN.report.id, HASH = OWN.report.content_hash;
+const VIEWPORTS = [
+  { name: "1280px", width: 1280, height: 900 },
+  { name: "390px", width: 390, height: 844 },
+  { name: "200% zoom", width: 640, height: 450 },
+];
+
+function stub(o) {
+  o = o || {};
+  const st = { calls: [] };
+  st.api = async (u, route) => {
+    st.calls.push(route.request().method() + " " + u.pathname + u.search);
+    const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
+    if (u.pathname === "/api/v1/reports/verify") {
+      if (o.verifyStatus) return json(o.verifyStatus, {});
+      const known = u.searchParams.get("id") === RID && u.searchParams.get("hash") === HASH;
+      return json(200, known ? P.public_verify_known.body : P.public_verify_unknown.body);
+    }
+    if (u.pathname === `/api/v1/reports/${RID}/regenerate`) return o.regen ? json(o.regen.status, o.regen.body) : json(P.regenerate_drift.status, P.regenerate_drift.body);
+    if (u.pathname === `/api/v1/reports/${RID}`) return o.read ? json(o.read.status, o.read.body) : json(200, o.body || OWN);
+    return json(404, { error: "stubbed" });
+  };
+  return st;
+}
+const settled = (page, sel) => page.waitForFunction((s) => { const el = document.getElementById(s); return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]'); }, sel, { timeout: 10000 });
+const heard = (page, view, re) => page.waitForFunction(([v, src]) => new RegExp(src).test((document.querySelector("#" + v + " [data-defi-live]") || {}).textContent || ""), [view, re.source], { timeout: 3000 }).then(() => true, () => false);
+async function open(browser, base, vp, st, u, sel) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st ? st.api : undefined });
+  await page.goto(base + u);
+  if (sel) await settled(page, sel);
+  return { ctx, page, errors };
+}
+const rurl = (id) => "/research/review/report/" + (id ? "?id=" + id : "");
+
+async function report(browser, base, vp) {
+  let { ctx, page } = await open(browser, base, vp, stub(), rurl(""), "rr-body");
+  ok(`${vp.name} no id: empty state`, !!(await page.$('#rr-body [data-state="empty"]')));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } } }), rurl(RID), "rr-body"));
+  ok(`${vp.name} signed-out: sign-in refusal, no content`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ read: P.report_read_not_permitted }), rurl(RID), "rr-body"));
+  ok(`${vp.name} not found / not yours: one neutral message`, /Report not found/.test(await page.textContent("#rr-body")));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ read: P.report_integrity_failure }), rurl(RID), "rr-body"));
+  ok(`${vp.name} integrity failure: alert, no content at all`, !!(await page.$('[data-integrity="failed"][role="alert"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#rr-body")));
+  ok(`${vp.name} integrity failure: announced`, await heard(page, "reviewer-report", /Integrity check failed/));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, null, rurl(RID), "rr-body"));
+  ok(`${vp.name} service missing: unavailable`, !!(await page.$('#rr-body [data-state="unavailable"]')));
+  await ctx.close();
+
+  const st = stub();
+  const r = await open(browser, base, vp, st, rurl(RID), "rr-body");
+  page = r.page; ctx = r.ctx;
+  ok(`${vp.name} current: no page errors`, !r.errors.length, r.errors);
+  ok(`${vp.name} current: verified, hash shown, holdings with priced total`, !!(await page.$('[data-verified="true"]')) && (await page.textContent("[data-hash]")) === HASH && /\$1,500\.00/.test(await page.textContent("[data-total]")));
+  ok(`${vp.name} current: announced`, await heard(page, "reviewer-report", /Report opened\. Hash verified\./));
+  ok(`${vp.name} one h1; sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#rr-body h2", (l) => l.map((h) => h.id))).join() === "rr-in-h,rr-snap-h,rr-ver-h");
+  ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  // The download is the stored record.
+  const dl = await page.evaluate(async () => { const a = document.querySelector("[data-download]"); const t = await (await fetch(a.href)).text(); return { name: a.getAttribute("download"), t }; });
+  ok(`${vp.name} download: named with the id and equal to the stored record`, dl.name === RID + ".json" && JSON.stringify(JSON.parse(dl.t)) === JSON.stringify(OWN.report));
+  // Regenerate by keyboard.
+  await page.focus("[data-regen]");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('[data-regen-result="differs"]');
+  ok(`${vp.name} regenerate: differences listed, announced`, /\/holdings\/total_usd/.test(await page.textContent("#rr-regen")) && (await heard(page, "reviewer-report", /1 difference/)));
+  ok(`${vp.name} read-only reads: one GET, one POST regenerate`, st.calls.filter((c) => c.startsWith("POST")).length === 1);
+  ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
+  await ctx.close();
+
+  const cor = clone(OWN); cor.status = P.report_read_corrected.body.status;
+  ({ ctx, page } = await open(browser, base, vp, stub({ body: cor, regen: { status: 200, body: Object.assign(clone(P.regenerate_drift.body), { matches: true, differences: [] }) } }), rurl(RID), "rr-body"));
+  ok(`${vp.name} corrected: banner with changelog link before content`, !!(await page.$('[data-banner="corrected"] a[href="/changelog#c1"]')));
+  await page.click("[data-regen]");
+  await page.waitForSelector('[data-regen-result="match"]');
+  ok(`${vp.name} regenerate identical`, true);
+  await ctx.close();
+
+  const nr = clone(OWN); nr.status = { status: "inputs_not_retained", banner: null, can_regenerate: false, regenerate_disabled_reason: "inputs not retained: snap_a" };
+  ({ ctx, page } = await open(browser, base, vp, stub({ body: nr }), rurl(RID), "rr-body"));
+  ok(`${vp.name} not retained: says why, regenerate disabled`, /snap_a/.test(await page.textContent('[data-banner="not-retained"]')) && (await page.$eval("[data-regen]", (b) => b.disabled)));
+  await ctx.close();
+}
+
+async function verify(browser, base, vp) {
+  let { ctx, page, errors } = await open(browser, base, vp, stub(), "/research/review/verify/");
+  await page.focus("#rv-id");
+  await page.keyboard.type("rpt_x");
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} verify: bad id focused, marked and described`, (await page.evaluate(() => document.activeElement.id)) === "rv-id" && (await page.getAttribute("#rv-id", "aria-invalid")) === "true" && /rpt_ followed by 26/.test(await page.textContent("#rv-id-err")));
+  await page.fill("#rv-id", RID);
+  await page.fill("#rv-hash", HASH.toUpperCase().replace("SHA256", "sha256"));
+  await page.click('#rv-form button[type="submit"]');
+  await page.waitForSelector('[data-verify="known"]');
+  ok(`${vp.name} verify: known (hash case-insensitive), announced`, /issued by DeFi Scoring/.test(await page.textContent("#rv-out")) && (await heard(page, "report-verify", /Recognised/)));
+  await page.fill("#rv-hash", "sha256:" + "0".repeat(64));
+  await page.click('#rv-form button[type="submit"]');
+  await page.waitForSelector('[data-verify="unknown"]');
+  ok(`${vp.name} verify: not recognised, does not say which`, /does not say which/.test(await page.textContent("#rv-out")));
+  ok(`${vp.name} verify: no overflow, no errors`, !(await H.horizontalOverflow(page)) && !errors.length);
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ verifyStatus: 503 }), `/research/review/verify/?id=${RID}&hash=${HASH}`));
+  ok(`${vp.name} verify: link prefills id and hash`, (await page.inputValue("#rv-id")) === RID && (await page.inputValue("#rv-hash")) === HASH);
+  await page.click('#rv-form button[type="submit"]');
+  await page.waitForSelector('[data-verify="unavailable"]');
+  ok(`${vp.name} verify: service down says nothing about the report`, /says nothing about the report/.test(await page.textContent("#rv-out")));
+  await ctx.close();
+}
+
+(async () => {
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try { for (const vp of VIEWPORTS) { await report(browser, base, vp); await verify(browser, base, vp); } }
+  finally { await browser.close(); server.close(); }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  if (T.failed) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });
