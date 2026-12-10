@@ -254,3 +254,17 @@
 .pf-rules { list-style: none; padding: 0; }
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
 .pf-rules-wrap:empty { display: none; }
+
+/* ---- reviewer incident (#225) ---- */
+.ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
+.ri-scroll:focus-visible { outline: 3px solid var(--defi-focus, #1d4ed8); outline-offset: 2px; }
+.ri-change { font-size: 1.05rem; }
+.ri-note { color: var(--defi-muted, #5b6472); font-size: .875rem; }
+.ri-error { color: #991b1b; background: #fef2f2; border-left: 4px solid #991b1b; padding: .5rem .75rem; font-weight: 600; }
+.ri-history { padding-left: 1.25rem; }
+.ri-history li { margin: .3rem 0; overflow-wrap: anywhere; }
+.ri-when { font-variant-numeric: tabular-nums; color: var(--defi-muted, #5b6472); }
+.ri-refused { font-style: italic; }
+.ri-codes { border: 1px solid var(--defi-border, #d8dde5); padding: .5rem .75rem; margin: .5rem 0; }
+.ri-codes label { display: block; padding: .3rem 0; min-height: 24px; }
+#reviewer-incident textarea, #reviewer-incident input[type="date"] { display: block; width: 100%; max-width: 32rem; }
