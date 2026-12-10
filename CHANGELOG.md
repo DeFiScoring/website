@@ -2,6 +2,10 @@
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
+- **The stale badge names its source (S02-23).** A stale protocol badge's
+  aria-label now says where the score came from ("last observed score from
+  defillama+etherscan, 7h old (as of …); current read failed: …"), not only
+  its age and `as_of`. Checked in `test/status-matrix.mjs` row 4.
 - **A name-only protocol through the legacy consumers (S02-16).**
   `test/status-matrix.mjs` adds a DeFiLlama body that knows the protocol only
   by name. `/api/score` withholds it (`insufficient`, with a reason). The

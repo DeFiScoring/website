@@ -194,6 +194,8 @@ const NUM_RE = /\b\d{1,3}\b/;
     e.row && !!e.row.source && e.row.source === a.body.source && e.row.as_of === a.body.as_of, e.row);
   check("4 stale · badge says 'Stale · 7h' and the aria-label gives as_of and the failure", /Stale · 7h/.test(b.text) &&
     b.state === "stale" && /as of 2026-12-09T12:00:00.000Z/.test(b.aria) && /upstream_http_503/.test(b.aria), b);
+  check("4 stale · the badge names the original source of the score it still shows (S02-23)",
+    !!a.body.source && b.aria.includes("last observed score from " + a.body.source + ", 7h old"), { source: a.body.source, aria: b.aria });
   // S02-069: repeated failures never refresh the last-good observation time,
   // so the withhold deadline stays anchored to the original as_of.
   const t0 = Date.parse(first.body.as_of);

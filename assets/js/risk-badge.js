@@ -89,7 +89,8 @@
       if (data.status === "stale") {
         label = "Stale · " + ageText(data.age_seconds);
         setBadge(el, cls + " defi-risk-badge--stale", label, data.score,
-          name + "last observed score, " + ageText(data.age_seconds) + " old (as of " + (data.as_of || "unknown") + "); " +
+          name + "last observed score from " + (data.source || "an unnamed source") + ", " + ageText(data.age_seconds) +
+          " old (as of " + (data.as_of || "unknown") + "); " +
           "current read failed: " + (data.reason || "unavailable"), "stale");
         return;
       }
