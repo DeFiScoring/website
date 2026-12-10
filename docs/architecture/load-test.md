@@ -83,10 +83,13 @@ Each row in `LIMITS` names its `data_plane_id`, the limit's id in `docs/architec
 
 ## Cost
 
-`docs/architecture/load-prices.json` is shared with #371 and has the same content. Every unit (`worker_requests`, `subrequests`, `d1_rows_written`, `d1_rows_read`, `kv_reads`) has its official pricing URL. `usd_per_million` and `read_on` are deliberately `null`. `computeCost` uses a price only when both are filled. Until then, or while any used quantity is unmeasured, it reports `status: "unpriced"` with the reasons, and every figure stays `null`. Once every unit is priced, it reports:
-- the cost per 1,000 scored assets;
-- the cost per 1,000 public reads;
-- a monthly projection against the approved ceiling (`ceiling_not_set` until the owner sets it).
+`docs/architecture/load-prices.json` names the plan (**Workers Paid**, decided by the owner on 2026-12-11) and gives, for every unit (`worker_requests`, `subrequests`, `d1_rows_written`, `d1_rows_read`, `kv_reads`, `kv_writes`), the official pricing URL, the overage `usd_per_million`, the `included_per_month` allowance and the `read_on` date (2026-12-11). `computeCost` uses a price only when it is filled and dated. While any used quantity is unmeasured, it reports `status: "unpriced"` with the reasons and keeps every figure `null`. A dry run is always in this state, because D1 rows cannot be counted locally. Once every used unit is measured, it reports:
+- `run_usd` at the overage rate (`run_basis: "overage_rate"`): the marginal cost of the run's traffic once the allowances are used up;
+- the cost per 1,000 scored assets and per 1,000 public reads, on the same basis;
+- `monthly_usage_above_included_usd`: each unit scaled to the monthly volume, minus its allowance, at the overage rate;
+- `monthly_projection_usd`: that amount plus the plan's base fee, compared with the approved ceiling (`ceiling_not_set` until the owner sets one).
+
+The base fee was not part of the 2026-12-11 read. It stays `null`, the projection is `null`, and `projection_reasons` includes `plan_base_fee_unread` until someone reads it from the pricing page and dates it. R2 is not metered by the driver, so its prices are recorded on #193 and not here. A price file without `plan` keeps the earlier linear projection.
 
 Latency is recorded only in a full run. A dry run reports `latency_ms` as `null` (`not_recorded_offline`).
 
@@ -96,4 +99,4 @@ Latency is recorded only in a full run. A dry run reports `latency_ms` as `null`
 - **Cohort seeding.** It needs the public asset tables (#110, #111). Until then, cohorts report `seeded: false` and the cost per scored asset is not computed.
 - **Last complete cohort under failure (#198).** The dry run checks that failure never raises the success rate above the fault-free cold run. The as-of read path itself is not on `main`.
 - **Limit metrics.** Limits are marked from `docs/architecture/data-plane.json` (#341) when it is present. Rows without a `metric` stay `not_exercised`.
-- **Pricing** must be confirmed and dated, and the **approved ceiling** set by the designated owner.
+- **Pricing:** unit prices are dated for Workers Paid (2026-12-11). Still needed: the plan's base fee (read and dated), and the **approved ceiling** from the designated owner.

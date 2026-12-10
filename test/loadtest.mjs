@@ -112,8 +112,9 @@ check("dry run: no request reached a third party (observer log equals replay log
   run.network.equal && run.network.third_party_requests === 0 && run.network.verifiable && run.network.observed > 0, run.network);
 check("dry run: unmeasurable quantities are null, measured ones are counts",
   run.usage.cpu_ms === null && run.usage.d1_rows_read === null && run.usage.queue_depth_max === null && run.usage.kv_reads > 0 && Number.isInteger(run.usage.d1_statements));
-check("dry run: cost is unpriced while load-prices.json is unfilled",
-  run.cost.status === "unpriced" && run.cost.per_1000_public_reads_usd === null && run.cost.reasons.includes("unpriced:worker_requests") && run.cost.ceiling.comparison === "ceiling_not_set", run.cost);
+check("dry run: cost stays unpriced while D1 rows are unmeasured offline, even with dated prices",
+  run.cost.status === "unpriced" && run.cost.per_1000_public_reads_usd === null && run.cost.reasons.includes("usage_unmeasured:d1_rows_read") &&
+  !run.cost.reasons.some((r) => r.startsWith("unpriced:")) && run.cost.ceiling.comparison === "ceiling_not_set", run.cost);
 check("dry run: results contain no query strings", !/\?[a-z_]+=/i.test(JSON.stringify(run)));
 {
   const fail = run.workloads.find((w) => w.id === "failure");
@@ -206,9 +207,32 @@ check("dry run: results contain no query strings", !/\?[a-z_]+=/i.test(JSON.stri
   const undated = computeCost({ worker_requests: 10 }, { units: { worker_requests: { usd_per_million: 0.3, read_on: null } } }, { public_reads: 10 });
   check("cost: a price without its read date is not used", undated.status === "unpriced" && undated.reasons.includes("unpriced:worker_requests"));
 }
-check("prices file: shared with #371, every unit null until read and dated, and covers every unit the driver prices",
-  Object.values(pricing.units).every((u) => u.usd_per_million === null && u.read_on === null && /^https:\/\/developers\.cloudflare\.com\//.test(u.source_url)) &&
-  PRICED_UNITS.every((k) => k in pricing.units));
+check("prices file: every unit is either unfilled, or a dated official price with its included allowance; covers every unit the driver prices",
+  Object.values(pricing.units).every((u) => /^https:\/\/developers\.cloudflare\.com\//.test(u.source_url) && (
+    (u.usd_per_million === null && u.read_on === null) ||
+    (typeof u.usd_per_million === "number" && u.usd_per_million >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(u.read_on) && typeof u.included_per_month === "number"))) &&
+  PRICED_UNITS.every((k) => k in pricing.units), pricing.units);
+check("prices file: the plan is named, and its unread base fee is null, not guessed",
+  pricing.plan?.id === "workers_paid" && (pricing.plan.base_fee_usd_per_month === null) === (pricing.plan.read_on === null), pricing.plan);
+{
+  // Allowance-aware projection (plan named). 2 M requests and 0.5 M KV writes
+  // per 1 M public reads; 30 M public reads a month.
+  const unit = (usd, inc) => ({ usd_per_million: usd, included_per_month: inc, source_url: "https://example.invalid/p", read_on: "2026-12-11" });
+  const paid = { plan: { id: "workers_paid", base_fee_usd_per_month: null, read_on: null }, units: { worker_requests: unit(0.3, 10_000_000), kv_writes: unit(5, 1_000_000) } };
+  const c = computeCost({ worker_requests: 2_000_000, kv_writes: 500_000 }, paid, { public_reads: 1_000_000 }, 100, { public_reads: 30_000_000 });
+  // month: 60 M requests -> 50 M billable -> $15; 15 M KV writes -> 14 M billable -> $70.
+  check("plan: run cost stays at the overage rate", c.status === "priced" && c.run_basis === "overage_rate" && Math.abs(c.run_usd - (0.6 + 2.5)) < 1e-9, c);
+  check("plan: monthly usage subtracts each unit's included allowance", Math.abs(c.monthly_usage_above_included_usd - 85) < 1e-9, c.monthly_usage_above_included_usd);
+  check("plan: an unread base fee leaves the projection and ceiling comparison uncomputed",
+    c.monthly_projection_usd === null && c.projection_reasons.includes("plan_base_fee_unread") && c.ceiling.comparison === "not_computed", c);
+  const withFee = { ...paid, plan: { id: "workers_paid", base_fee_usd_per_month: 7, read_on: "2026-12-11" } };
+  const f = computeCost({ worker_requests: 2_000_000, kv_writes: 500_000 }, withFee, { public_reads: 1_000_000 }, 100, { public_reads: 30_000_000 });
+  check("plan: with a dated base fee the projection is usage above allowance plus fee", Math.abs(f.monthly_projection_usd - 92) < 1e-9 && f.ceiling.comparison === "within", f);
+  const under = computeCost({ worker_requests: 100 }, withFee, { public_reads: 1_000 }, 100, { public_reads: 30_000 });
+  check("plan: usage inside the allowance costs nothing beyond the fee", under.monthly_usage_above_included_usd === 0 && under.monthly_projection_usd === 7, under);
+  const noInc = computeCost({ worker_requests: 1 }, { ...withFee, units: { worker_requests: { ...unit(0.3), included_per_month: undefined } } }, { public_reads: 1 }, null, { public_reads: 1 });
+  check("plan: a unit without its allowance blocks the projection", noInc.monthly_projection_usd === null && noInc.projection_reasons.includes("allowance_unread:worker_requests"), noInc);
+}
 check("workloads file: the five workloads from #203 and no pass criteria before the baseline",
   plan.workloads.map((w) => w.id).sort().join() === "backfill,cold-start,failure,ingestion,public-read" && plan.pass_criteria === null);
 check("dataset hash: order-independent and content-sensitive",

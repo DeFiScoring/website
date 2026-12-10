@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Load-test cost on Workers Paid prices (#203, #193)
+
+- `docs/architecture/load-prices.json` names the plan (Workers Paid, owner's
+  decision) and fills each unit's overage price, included allowance and read
+  date (2026-12-11, official Cloudflare pages). Adds `kv_writes`, which the
+  driver now passes to the cost model.
+- With a plan named, `computeCost` keeps per-run figures at the overage rate
+  and projects the month as usage above each allowance plus the base fee.
+  The base fee was not read, so the projection and the ceiling comparison
+  stay uncomputed (`plan_base_fee_unread`). The dry run stays `unpriced`,
+  because D1 rows are not measurable offline.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
