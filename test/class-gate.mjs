@@ -160,8 +160,22 @@ check("gate events and artifacts are append-only", evUpd && artDel);
 const tpl = read("docs/models/cards/_template.md");
 const tplHeadings = [...tpl.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
 check("card template headings are exactly CARD_HEADINGS, in order", JSON.stringify(tplHeadings) === JSON.stringify([...CARD_HEADINGS]), tplHeadings);
-// Text outside every HTML comment (author notes); split rather than strip, so no comment fragment can survive.
-const tplBody = tpl.split(/<!--|-->/).filter((_, i) => i % 2 === 0).join("").toLowerCase();
+// Text outside every HTML comment (author notes). An explicit scan, not a regex: a comment ends at "-->" or "--!>",
+// and an unterminated comment hides the rest of the file, so nothing after it counts as clean.
+function outsideComments(text) {
+  let out = "", i = 0;
+  for (;;) {
+    const open = text.indexOf("<!--", i);
+    if (open < 0) return out + text.slice(i);
+    out += text.slice(i, open);
+    const ends = ["-->", "--!>"].map((e) => [text.indexOf(e, open + 4), e.length]).filter(([at]) => at >= 0).sort((a, b) => a[0] - b[0]);
+    if (!ends.length) return out;
+    i = ends[0][0] + ends[0][1];
+  }
+}
+const tplBody = outsideComments(tpl).toLowerCase();
+check("comment scan: both end tags close a comment; text after each is kept",
+  outsideComments("a<!-- x -->b<!-- y --!>c") === "abc" && outsideComments("a<!-- never closed guaranteed") === "a");
 check("card template invites no guarantee (no banned word outside the author note)", BANNED_CARD_WORDS.every((w) => !tplBody.includes(w)),
   BANNED_CARD_WORDS.filter((w) => tplBody.includes(w)));
 for (const w of ["guaranteed", "certified", "compliant"]) {
