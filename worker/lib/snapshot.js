@@ -24,6 +24,7 @@ import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_RE
 import { classReadiness } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL } from './asset-bands.js';
 import { recordEvaluation, lineageChain } from './lineage.js';
+import { activeOverrides, applyOverrides } from './overrides.js';
 
 export class SnapshotError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
@@ -64,15 +65,16 @@ function coverageSummary(items) {
  * Evaluate one subject under one parameter document without recording it.
  * Shared by the publication job, reconstruction and shadow runs (#185).
  */
-export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state }) {
-  const dims = evaluator(params, features);
+export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state, overrides = [] }) {
+  const applied = applyOverrides(evaluator(params, features), overrides);
+  const dims = applied.dims;
   const model = { subject_types: [subject.subject_type], classes: [class_label], gate_passed, state };
   const decision_inputs = {
     now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
-    model, override: ctx.override || null, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
+    model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
     dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
   };
-  return { dims, decision: decide(decision_inputs, params), decision_inputs };
+  return { dims, decision: decide(decision_inputs, params), decision_inputs, override_markers: applied.markers };
 }
 
 /**
@@ -115,11 +117,12 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     const features = await featuresAsOf(db, s, as_of);
     // A canary version is evaluated as live for its subset only; it passed the gate to reach canary.
     const live = onCanary ? lookup.state === 'canary' && readiness.ready : readiness.ready;
-    const { dims, decision, decision_inputs } = decideFor({ params, features, evaluator: evaluators[family_id], subject: s, ctx, class_label, as_of,
-      gate_passed: live, state: live ? 'active' : lookup.state });
+    const overrides = await activeOverrides(db, s, as_of);
+    const { dims, decision, decision_inputs, override_markers } = decideFor({ params, features, evaluator: evaluators[family_id], subject: s, ctx, class_label, as_of,
+      gate_passed: live, state: live ? 'active' : lookup.state, overrides });
     let attribution = null;
     if (!onCanary && previous && decision.state === 'rated') {
-      const before = decideFor({ params: previous.params, features, evaluator: evaluators[family_id], subject: s, ctx, class_label, as_of, gate_passed: true, state: 'active' });
+      const before = decideFor({ params: previous.params, features, evaluator: evaluators[family_id], subject: s, ctx, class_label, as_of, gate_passed: true, state: 'active', overrides });
       if (before.decision.label !== decision.label) attribution = { kind: 'model_change', previous_version_id: previous.version_id, previous_label: before.decision.label };
     }
     const status = decision.state === 'rated' ? 'complete' : 'abstained';
@@ -135,7 +138,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       overall: decision.overall,
     });
     items.push({ ...s, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
-      model_role: onCanary ? 'canary' : 'active', attribution });
+      model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
   }
   if (revision_of) return publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items });
   return publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
@@ -151,6 +154,7 @@ function buildItem(it) {
     decision_inputs: it.decision_inputs,
     ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
     ...(it.attribution ? { attribution: it.attribution } : {}),
+    ...(it.overrides && it.overrides.length ? { overrides: it.overrides } : {}),
   };
 }
 
@@ -300,7 +304,7 @@ function publicItem(snap, r, withdrawn = null) {
     subject: { type: r.subject_type, id: r.subject_id }, state: r.state,
     overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
     evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
-    model_role: item.model_role || 'active', attribution: item.attribution || null,
+    model_role: item.model_role || 'active', attribution: item.attribution || null, overrides: item.overrides || [],
     ...(withdrawn && withdrawn.has(r.version_id) ? { model_withdrawn: true } : {}),
   };
 }
@@ -328,7 +332,8 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
   const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status }));
-  const dims = evaluators[v.family_id](params, features);
+  // Overrides in force at publication are recorded on the item; re-apply them from the markers.
+  const dims = applyOverrides(evaluators[v.family_id](params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
   const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || stored.decision_inputs.now })) };
   const recomputed = decide(inputs, params);
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
