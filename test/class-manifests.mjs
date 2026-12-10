@@ -106,11 +106,15 @@ for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
   const AS = "2026-12-01T00:00:00.000Z";
   const all = Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z" }]));
   const budgets = Object.fromEntries(ids.map((id) => [id, 86400]));
-  check(`${cls}: all inputs present within budget → can_rate`, coverageRecord(M, cls, "s", all, { as_of: AS, budgets }).can_rate);
-  check(`${cls}: budgets unset today → never fresh, cannot rate`, !coverageRecord(M, cls, "s", all, { as_of: AS }).can_rate);
-  check(`${cls}: any one input unavailable → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", { ...all, [id]: { state: "unavailable" } }, { as_of: AS, budgets }).can_rate));
+  const licences = Object.fromEntries(ids.map((id) => [id, true])); // fixture only (#195)
+  check(`${cls}: all inputs present, licensed and within budget → can_rate`, coverageRecord(M, cls, "s", all, { as_of: AS, budgets, licences }).can_rate);
+  check(`${cls}: budgets unset today → never fresh, cannot rate`, !coverageRecord(M, cls, "s", all, { as_of: AS, licences }).can_rate);
+  check(`${cls}: no licence record today → every input licence_missing, cannot rate`,
+    coverageRecord(M, cls, "s", all, { as_of: AS, budgets }).inputs.every((i) => i.state === "licence_missing"));
+  check(`${cls}: any one input without a licence → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", all, { as_of: AS, budgets, licences: { ...licences, [id]: false } }).can_rate));
+  check(`${cls}: any one input unavailable → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", { ...all, [id]: { state: "unavailable" } }, { as_of: AS, budgets, licences }).can_rate));
   check(`${cls}: any one input expired → stale, cannot rate`, ids.every((id) => {
-    const r = coverageRecord(M, cls, "s", { ...all, [id]: { value: 1, as_of: "2026-11-01T00:00:00.000Z" } }, { as_of: AS, budgets });
+    const r = coverageRecord(M, cls, "s", { ...all, [id]: { value: 1, as_of: "2026-11-01T00:00:00.000Z" } }, { as_of: AS, budgets, licences });
     return !r.can_rate && r.inputs.find((i) => i.id === id).state === "stale";
   }));
 }
