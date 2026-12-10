@@ -4,6 +4,7 @@
 export function createFakeEvidenceManifest() {
   const rows = new Map();
   let failing = 0;
+  let failingTombstones = 0;
   return {
     async get(ref) { const r = rows.get(ref); return r ? structuredClone(r) : null; },
     async insertIfAbsent(row) {
@@ -13,11 +14,13 @@ export function createFakeEvidenceManifest() {
       return true;
     },
     async tombstone(ref, { rule, reason, at }) {
+      if (failingTombstones > 0) { failingTombstones--; throw new Error("injected D1 tombstone failure"); }
       const r = rows.get(ref);
       if (!r) throw new Error("no row");
       r.state = "expired"; r.tombstone_rule = rule; r.tombstone_reason = reason; r.expired_at = at;
     },
     failInserts(n = 1) { failing = n; },
+    failTombstones(n = 1) { failingTombstones = n; },
     all() { return [...rows.values()].map((r) => structuredClone(r)); },
   };
 }

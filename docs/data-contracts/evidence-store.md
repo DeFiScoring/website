@@ -20,7 +20,7 @@ Object key: `<prefix>sha256/<first 2 hex>/<64 hex>`, the SHA-256 of the stored b
 
 1. **Content-addressed, create-only.** `putObject` hashes the bytes, writes the object only if the key is absent, and inserts the manifest row only if the ref is absent (`INSERT … ON CONFLICT DO NOTHING`). Writing the same bytes a second time is a no-op that returns `duplicate`. The module has no update, overwrite or set function, and the suite pins the exported function list. Whether R2's own conditional writes, bucket lock or versioning should back this up is evaluated in #193 against the current Cloudflare documentation.
 2. **Redaction before write.**
-   - The request is stored only as its credential-free identity (#194 `request-identity.js`). Headers are never stored.
+   - The request is stored only as its credential-free identity (#305 `safeLocator` in `worker/lib/evidence.js`; the request body is not part of it, because a POST body can carry a wallet address). Headers are never stored.
    - A body that matches a credential pattern, or contains a secret value the caller sent, is rejected (`credential_in_body`), and nothing is written.
    - Wallet-scoped responses are rejected in M1 (`wallet_scoped_not_stored`), so no personal wallet data enters the bucket.
 3. **Manifest row**, one per object. It holds:
