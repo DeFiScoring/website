@@ -229,7 +229,7 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
       if (!new RegExp("`" + c.name + "`").test(doc)) docMissing.push(`${t}.${c.name}`);
     }
   }
-  const indexes = raw.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE '%registry_%' AND name NOT LIKE 'sqlite_autoindex_%'").all().map((r) => r.name);
+  const indexes = raw.prepare("SELECT name FROM sqlite_master WHERE type='index' AND substr(tbl_name, 1, 9) = 'registry_' AND name NOT LIKE 'sqlite_autoindex_%'").all().map((r) => r.name);
   for (const i of indexes) if (!doc.includes(i)) docMissing.push(i);
   check("contract doc names every table, column and index", docMissing.length === 0, docMissing);
   check("contract doc states what existed before", /What existed before/.test(doc) && doc.includes("migrations/0002_watchlists.sql"));
