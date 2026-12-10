@@ -129,7 +129,10 @@ for (const p of ["/api/auth/methods", "/api/auth/me", "/api/auth/identities", "/
   ok([302, 303].includes(s.status) && /^https:\/\/accounts\.google\.com\//.test(loc), "GET /api/auth/google/start through the router redirects to Google", `${s.status} ${loc.slice(0, 60)}`);
   const g = loc ? new URL(loc).searchParams : new URLSearchParams();
   const cb = g.get("redirect_uri") || "";
-  ok(cb.startsWith(APP) && routeFor("GET", new URL(cb || APP).pathname) === "api", `its redirect_uri ${cb ? new URL(cb).pathname : "(none)"} routes to the API Worker`, cb);
+  // Compare the parsed origin, not a prefix: "https://app.example.test.evil"
+  // starts with APP and is somebody else's host.
+  const cbUrl = URL.canParse(cb) ? new URL(cb) : null;
+  ok(!!cbUrl && cbUrl.origin === new URL(APP).origin && routeFor("GET", cbUrl.pathname) === "api", `its redirect_uri ${cbUrl ? cbUrl.pathname : "(none)"} routes to the API Worker`, cb);
   const binding = (s.headers.get("set-cookie") || "").split(";")[0];
   ok(/Secure/i.test(s.headers.get("set-cookie") || "") && !!binding, "the browser-binding cookie survives the router", s.headers.get("set-cookie"));
   // The user refuses at Google: the callback carries the real state and binding cookie.
