@@ -1,0 +1,210 @@
+/**
+ * Tokenized real-world-asset class model, first slice (#190).
+ *
+ * A pure dossier validator: no I/O, no network, no stored state. It turns a
+ * reviewed dossier of dated evidence items into #178 decide() dimensions over
+ * six factor groups, and says why it abstains when it does.
+ *
+ * Rules this module holds (fixture-proven in test/class-rwa.mjs):
+ *  - Every factor group needs at least one dated evidence item about this
+ *    subject; without one the factor is `undocumented` and the rating is withheld.
+ *  - The issuer is an entity id (#110) or nothing. Names confer nothing: an
+ *    unidentified issuer leaves the subject unassigned and withheld.
+ *  - NAV age and attestation age each lower confidence past one limit and
+ *    withhold past a second. Limits are parameters; unset limits abstain.
+ *  - A review past its next-review date reads as `review_expired`: confidence
+ *    drops within the grace period, then the rating is withheld.
+ *  - Contradicting evidence makes a factor `evidenced_with_counterevidence`;
+ *    unresolved, it withholds as a source conflict.
+ *  - Material findings need two distinct reviewers.
+ *  - Size measures (#111) are carried for display and never read for severity.
+ *
+ * Reviewer findings record what documents say. They are not legal advice and
+ * not a determination of anyone's legal or regulatory standing.
+ */
+
+export const FACTOR_GROUPS = Object.freeze(['legal_claim', 'issuer_custodian', 'nav_valuation', 'reserve_attestation', 'settlement', 'gates_recourse']);
+export const FACTOR_STATES = Object.freeze(['evidenced', 'evidenced_with_counterevidence', 'undocumented', 'stale']);
+export const SUBJECT_STATES = Object.freeze(['assessable', 'withheld', 'excluded', 'review_pending', 'review_expired', 'unassigned']);
+export const STRUCTURES = Object.freeze({
+  covered: ['fund_share', 'note', 'direct_claim', 'beneficial_interest'],
+  not_researched: ['tokenized_equity', 'real_estate'],
+});
+export const EVIDENCE_SOURCES = Object.freeze(['issuer_filing', 'attestation', 'node_rpc', 'indexer', 'curated_research']);
+export const SIZE_FIELDS = Object.freeze(['distributed', 'represented', 'nav_total']);
+
+const DAY = 86400000;
+const ms = (t) => Date.parse(t);
+const days = (a, b) => (ms(b) - ms(a)) / DAY;
+const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
+
+/** Paths of thresholds the parameters leave unset. A draft version abstains on any. */
+export function unsetThresholds(P) {
+  const need = [
+    ['nav', 'confidence_age_days'], ['nav', 'abstain_age_days'],
+    ['attestation', 'confidence_age_days'], ['attestation', 'lapse_days'],
+    ['review', 'expiry_grace_days'], ['window', 'days'],
+    ['settlement', 'severity_per_day'], ['settlement', 'restricted_severity'],
+    ['gates', 'right_severity'], ['gates', 'used_severity'], ['gates', 'no_recourse_severity'],
+    ['issuer_custodian', 'independent_severity'], ['issuer_custodian', 'same_entity_severity'],
+    ['nav_valuation', 'published_report_severity'], ['nav_valuation', 'onchain_feed_severity'],
+  ];
+  const out = need.filter(([a, b]) => !Number.isFinite(P?.[a]?.[b])).map((x) => x.join('.'));
+  for (const [a, b] of [['legal_claim', 'position_severity'], ['attestation', 'type_severity']]) {
+    if (!P?.[a]?.[b] || typeof P[a][b] !== 'object' || Object.values(P[a][b]).some((v) => !Number.isFinite(v))) out.push(`${a}.${b}`);
+  }
+  return out;
+}
+
+/**
+ * Pick subjects from an upstream feed. Only rows with a reviewed dossier are
+ * selected; there is no default subject, so an empty feed with no holdings
+ * selects nothing.
+ */
+export function selectSubjects(feedRows = [], holdings = [], dossiersById = {}) {
+  const ids = [...holdings.map((h) => h.subject_id), ...feedRows.map((r) => r.subject_id)].filter(Boolean);
+  return [...new Set(ids)].filter((id) => dossiersById[id]);
+}
+
+/** Usable evidence: about this subject, for a known factor, dated, not future-dated, with a document reference. */
+function usable(e, subject_id, as_of) {
+  return e && e.subject_id === subject_id && FACTOR_GROUPS.includes(e.factor) && e.document_ref
+    && e.document_date && !Number.isNaN(ms(e.document_date)) && ms(e.document_date) <= ms(as_of)
+    && EVIDENCE_SOURCES.includes(e.source_class);
+}
+const reviewers = (e) => new Set((e.reviewers || []).filter(Boolean));
+
+/**
+ * Classify one factor's evidence. Returns { state, items, latest, counter, unresolved_counter, second_review_missing }.
+ * Counterevidence is an item with `contradicts: <evidence id>`; it is resolved only when
+ * two distinct reviewers recorded a resolution.
+ */
+function factorEvidence(all, factor) {
+  const items = all.filter((e) => e.factor === factor && !e.contradicts);
+  const counter = all.filter((e) => e.factor === factor && e.contradicts && items.some((i) => i.id === e.contradicts));
+  if (!items.length) return { state: 'undocumented', items: [], counter };
+  const latest = [...items].sort((a, b) => ms(b.document_date) - ms(a.document_date))[0];
+  const unresolved = counter.filter((c) => !(c.resolution && reviewers(c.resolution).size >= 2));
+  const second_review_missing = items.some((e) => e.material && reviewers(e).size < 2);
+  return { state: counter.length ? 'evidenced_with_counterevidence' : 'evidenced', items, latest, counter, unresolved_counter: unresolved.length, second_review_missing };
+}
+
+function exclusion(d) {
+  if (d.labels?.class === 'stablecoin' || d.labels?.structure === 'stablecoin') return { subject_state: 'excluded', reason: 'routed_to_stablecoin_model', reason_code: 'subject_model_mismatch' };
+  if (d.offering_documents_accessible !== true) return { subject_state: 'excluded', reason: 'no_offering_documents', reason_code: 'subject_excluded' };
+  if (STRUCTURES.not_researched.includes(d.labels?.structure)) return { subject_state: 'excluded', reason: 'structure_not_researched', reason_code: 'subject_excluded' };
+  if (!STRUCTURES.covered.includes(d.labels?.structure)) return { subject_state: 'excluded', reason: 'structure_unknown', reason_code: 'subject_excluded' };
+  return null;
+}
+
+/**
+ * Evaluate one RWA dossier.
+ * Returns { subject_id, subject_state, reason?, dimensions, factors, confidence_level, display }.
+ * `display` holds what every rated item must show: NAV age, review dates, evidence ids, size (unread).
+ */
+export function evaluateRwa(d, P, { as_of }) {
+  const base = { subject_id: d.subject_id, dimensions: [], factors: {}, display: null };
+  const ex = exclusion(d);
+  if (ex) return { ...base, ...ex };
+  // The issuer is an entity id or nothing. Any name field is ignored by construction.
+  if (!d.entities?.issuer) return { ...base, subject_state: 'unassigned', reason: 'issuer_unidentified' };
+  const unset = unsetThresholds(P);
+  if (unset.length) return { ...base, subject_state: 'withheld', reason: 'class_model_not_ready', unset };
+
+  const ev = (d.evidence || []).filter((e) => usable(e, d.subject_id, as_of));
+  const window_start = new Date(ms(as_of) - P.window.days * DAY).toISOString();
+  const factors = Object.fromEntries(FACTOR_GROUPS.map((f) => [f, factorEvidence(ev, f)]));
+  let lower = 0;
+  const notes = [];
+
+  // Review status: expired past next_review_at; withheld past the grace period.
+  const rv = d.review || {};
+  let review_state = 'current';
+  if (!rv.reviewed_at || !rv.next_review_at || reviewers(rv).size < 1) review_state = 'pending';
+  else if (ms(as_of) > ms(rv.next_review_at)) review_state = days(rv.next_review_at, as_of) > P.review.expiry_grace_days ? 'expired_withhold' : 'expired_grace';
+  if (review_state === 'expired_grace') { lower++; notes.push('review_expired_within_grace'); }
+
+  const dims = [];
+  const dim = (key, f, severity, extra = {}) => {
+    let state = { evidenced: 'assessed', evidenced_with_counterevidence: 'assessed', undocumented: 'insufficient', stale: 'stale' }[f.state];
+    if (f.state === 'evidenced_with_counterevidence') {
+      if (f.unresolved_counter) state = 'conflicting';
+      else { lower++; notes.push(`${key}_counterevidence_resolved`); }
+    }
+    if (state === 'assessed' && f.second_review_missing) { state = 'insufficient'; notes.push(`${key}_second_review_missing`); }
+    dims.push({ key, state, as_of, evidence_date: f.latest?.document_date || null, evidence_ids: (f.items || []).map((i) => i.id),
+      severity: state === 'assessed' ? clamp(severity()) : undefined, ...extra });
+  };
+
+  // 1. Legal claim and priority.
+  dim('legal_claim', factors.legal_claim, () => P.legal_claim.position_severity[factors.legal_claim.latest.finding?.position] ?? 100);
+
+  // 2. Issuer and custodian: independence between roles.
+  const custodians = d.entities.custodians || [];
+  const same = custodians.includes(d.entities.issuer);
+  if (same) notes.push('independence_flag:issuer_is_custodian');
+  dim('issuer_custodian', factors.issuer_custodian, () => (same ? P.issuer_custodian.same_entity_severity : P.issuer_custodian.independent_severity),
+    { independence_flag: same });
+
+  // 3. NAV valuation age: two limits.
+  const nav = factors.nav_valuation;
+  let nav_age_days = null;
+  if (nav.latest) {
+    const at = nav.latest.finding?.valuation_at || nav.latest.document_date;
+    nav_age_days = Math.round(days(at, as_of) * 100) / 100;
+    if (nav_age_days > P.nav.abstain_age_days) nav.state = 'stale';
+    else if (nav_age_days > P.nav.confidence_age_days) { lower++; notes.push('nav_age_past_confidence_limit'); }
+  }
+  dim('nav_valuation', nav, () => (nav.latest.finding?.nav_source === 'onchain_feed' ? P.nav_valuation.onchain_feed_severity : P.nav_valuation.published_report_severity),
+    { nav_age_days, nav_source: nav.latest?.finding?.nav_source || null });
+
+  // 4. Reserve attestations: lapsed → stale.
+  const att = factors.reserve_attestation;
+  if (att.latest) {
+    const age = days(att.latest.document_date, as_of);
+    if (age > P.attestation.lapse_days) att.state = 'stale';
+    else if (age > P.attestation.confidence_age_days) { lower++; notes.push('attestation_past_confidence_limit'); }
+  }
+  dim('reserve_attestation', att, () => P.attestation.type_severity[att.latest.finding?.type] ?? 100);
+
+  // 5. Settlement: cycle length and transfer restrictions.
+  dim('settlement', factors.settlement, () => {
+    const s = factors.settlement.latest.finding || {};
+    return (Number.isFinite(s.settlement_days) ? s.settlement_days * P.settlement.severity_per_day : 100) + (s.restricted ? P.settlement.restricted_severity : 0);
+  });
+
+  // 6. Gates and recourse: right to gate, gates used in window, holder recourse.
+  const gate_events = (d.gate_events || []).filter((g) => ms(g.t) >= ms(window_start) && ms(g.t) <= ms(as_of));
+  if (gate_events.length) notes.push('gate_used_in_window');
+  dim('gates_recourse', factors.gates_recourse, () => {
+    const g = factors.gates_recourse.latest.finding || {};
+    return Math.max(g.gate_right ? P.gates.right_severity : 0, gate_events.length ? P.gates.used_severity : 0, g.recourse === 'none' ? P.gates.no_recourse_severity : 0);
+  }, { gate_events_in_window: gate_events.length });
+
+  const levels = ['Low confidence', 'Medium confidence', 'High confidence'];
+  const confidence_level = levels[Math.max(0, 2 - lower)];
+  const subject_state = review_state === 'pending' ? 'review_pending' : review_state === 'expired_withhold' ? 'review_expired'
+    : dims.some((x) => x.key && notes.includes(`${x.key}_second_review_missing`)) ? 'review_pending' : 'assessable';
+  return {
+    subject_id: d.subject_id, subject_state, reason: subject_state === 'review_expired' ? 'review_expired' : subject_state === 'review_pending' ? 'review_pending' : undefined,
+    dimensions: dims, factors: Object.fromEntries(Object.entries(factors).map(([k, f]) => [k, { state: f.state, evidence_ids: (f.items || []).map((i) => i.id), counter_ids: f.counter.map((c) => c.id) }])),
+    confidence_level, notes,
+    display: {
+      nav_age_days, reviewed_at: rv.reviewed_at || null, next_review_at: rv.next_review_at || null,
+      evidence_ids: ev.map((e) => e.id), size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, d.size?.[k] ?? null])),
+    },
+  };
+}
+
+/**
+ * decide() input (#178), only for an assessable subject. Any other subject
+ * state is already a withheld outcome with its own reason, and returns null.
+ */
+export function toDecideInput(ev, { as_of, gate_passed, model_state, coverage, sources, history_days }) {
+  if (ev.subject_state !== 'assessable') return null;
+  return {
+    now: as_of, subject: { type: 'asset', class: 'rwa', excluded_by: null },
+    model: { subject_types: ['asset'], classes: ['rwa'], gate_passed, state: model_state },
+    override: null, coverage, sources, history_days, dimensions: ev.dimensions,
+  };
+}

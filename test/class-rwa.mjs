@@ -1,0 +1,190 @@
+/* RWA class model slice (#190): six factor groups from dated evidence, review expiry, counterevidence,
+ * size never read for severity, no default subject, gate artifacts. Synthetic dossiers only.
+ * Standalone: `node test/class-rwa.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
+import {
+  NEGATIVE_FIXTURE_KINDS, recordArtifact, gateMissing, gateFor,
+  cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
+} from "../worker/lib/class-gate.js";
+import { decide } from "../worker/lib/asset-bands.js";
+import { FACTOR_GROUPS, SIZE_FIELDS, evaluateRwa, toDecideInput, selectSubjects, unsetThresholds } from "../worker/lib/class-rwa.js";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, complete } from "./fixtures/class-rwa/dossiers.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const ART = JSON.parse(read("docs/models/classes/rwa/artifacts.json"));
+const DRAFT = JSON.parse(read("docs/models/classes/rwa/params.draft.json"));
+const CARD = read("docs/models/cards/rwa.md");
+const PROC = read("docs/models/rwa-evidence-review.md");
+
+function run(dossier, params = FIXTURE_PARAMS) {
+  const ev = evaluateRwa(dossier, params, { as_of: AS_OF });
+  const inp = toDecideInput(ev, { as_of: AS_OF, gate_passed: true, model_state: "active", coverage: 1, sources: 3, history_days: 60 });
+  return { ev, dec: inp && decide(inp, DECIDE_PARAMS) };
+}
+function meets(e, { ev, dec }) {
+  const bad = [];
+  if (e.subject_state && ev.subject_state !== e.subject_state) bad.push(["subject_state", ev.subject_state]);
+  if (e.reason && !e.decision && ev.reason !== e.reason) bad.push(["reason", ev.reason]);
+  if (e.decision === "rated" && dec?.state !== "rated") bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.decision === "not_rated" && (!dec || dec.state === "rated" || !dec.reasons.includes(e.reason))) bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.confidence && ev.confidence_level !== e.confidence) bad.push(["confidence", ev.confidence_level]);
+  if (e.band && dec?.overall?.band !== e.band) bad.push(["band", dec?.overall?.band]);
+  if (e.dimension && ev.dimensions.find((d) => d.key === e.dimension.key)?.severity !== e.dimension.severity) bad.push(["dimension", e.dimension.key]);
+  if (e.factor && ev.factors[e.factor.key]?.state !== e.factor.state) bad.push(["factor", ev.factors[e.factor.key]]);
+  if (e.note && !ev.notes?.includes(e.note)) bad.push(["note", ev.notes]);
+  if ("nav_age_days" in e && ev.display?.nav_age_days !== e.nav_age_days) bad.push(["nav_age_days", ev.display?.nav_age_days]);
+  return bad;
+}
+
+// ── 1. fixtures ─────────────────────────────────────────────────────────────
+const outcome = new Map();
+for (const f of FIXTURES) {
+  const r = run(f.dossier);
+  const bad = meets(f.expect, r);
+  outcome.set(f.id, { ...r, ok: !bad.length });
+  check(`fixture ${f.id} (${f.kind}): ${f.note}`, !bad.length, bad);
+}
+
+// ── 2. each factor group needs dated evidence ───────────────────────────────
+for (const factor of FACTOR_GROUPS) {
+  const { ev, dec } = run(complete(`rwa_drop_${factor}`, {}, (l) => l.filter((e) => e.factor !== factor)));
+  check(`no evidence for ${factor} → undocumented, overall withheld`,
+    ev.factors[factor].state === "undocumented" && dec && dec.state !== "rated" && dec.reasons.includes("required_dimension_insufficient"), { f: ev.factors[factor], dec: dec?.state });
+}
+{
+  const { dec } = run(complete("rwa_no_ref", {}, (l) => l.map((e) => (e.factor === "settlement" ? { ...e, document_ref: "" } : e))));
+  check("evidence item without a document reference is not evidence", dec.state !== "rated" && dec.reasons.includes("required_dimension_insufficient"));
+}
+
+// ── 3. issuer names confer nothing; no default subject ──────────────────────
+{
+  const named = run(complete("rwa_named", { entities: { issuer: null, issuer_name: "Large Famous Asset Manager", custodians: ["ent_custodian_1"] } }));
+  const anon = run(complete("rwa_anon", { entities: { issuer: null, custodians: ["ent_custodian_1"] } }));
+  check("issuer name with no entity id: unassigned, no dimensions, no decision", named.ev.subject_state === "unassigned" && !named.ev.dimensions.length && named.dec === null);
+  check("a name changes nothing compared with no name", JSON.stringify({ ...named.ev, subject_id: 0 }) === JSON.stringify({ ...anon.ev, subject_id: 0 }));
+  check("empty feed, no holdings → no subject selected", selectSubjects([], [], { rwa_ok: complete("rwa_ok") }).length === 0);
+  check("feed rows without a reviewed dossier are not selected; no fallback subject",
+    selectSubjects([{ subject_id: "rwa_x" }, { subject_id: "rwa_y" }], [], { rwa_ok: complete("rwa_ok") }).length === 0);
+  check("holdings first, then feed, only with dossiers, no duplicates",
+    JSON.stringify(selectSubjects([{ subject_id: "a" }, { subject_id: "b" }], [{ subject_id: "b" }], { a: {}, b: {} })) === JSON.stringify(["b", "a"]));
+}
+
+// ── 4. size never alters severity (property) ────────────────────────────────
+{
+  const sizes = [0, 1, 1e3, 1e6, 1e9, 1e12, null];
+  let same = true, checked = 0;
+  for (const f of FIXTURES) {
+    const ref = JSON.stringify(run(f.dossier).ev.dimensions);
+    for (const s of sizes) for (const k of SIZE_FIELDS) {
+      const d = { ...f.dossier, size: { ...f.dossier.size, [k]: s } };
+      checked++;
+      if (JSON.stringify(run(d).ev.dimensions) !== ref) { same = false; console.log("  size changed", f.id, k, s); }
+    }
+  }
+  check(`size fields never alter any dimension (${FIXTURES.length} fixtures × ${SIZE_FIELDS.length} fields × ${sizes.length} values)`, same && checked > 300);
+  check("draft parameters read no size field for severity", Array.isArray(DRAFT.size_fields_read_for_severity) && DRAFT.size_fields_read_for_severity.length === 0);
+  const big = outcome.get("large_no_redemption");
+  check("large size with no recourse is still severe", big.dec.overall.band === "severe" && big.ev.display.size.nav_total === 9e11);
+}
+
+// ── 5. what every rated item shows ──────────────────────────────────────────
+{
+  const rated = FIXTURES.map((f) => outcome.get(f.id)).filter((o) => o.dec?.state === "rated");
+  check("every rated item shows NAV age, review and next-review dates", rated.length >= 5 && rated.every((o) => Number.isFinite(o.ev.display.nav_age_days) && o.ev.display.reviewed_at && o.ev.display.next_review_at));
+  check("every rated item links each dimension to its evidence items and date",
+    rated.every((o) => o.ev.dimensions.every((d) => d.evidence_ids.length >= 1 && d.evidence_date && d.evidence_ids.every((id) => o.ev.display.evidence_ids.includes(id)))));
+  const nav = outcome.get("complete_recent").ev.dimensions.find((d) => d.key === "nav_valuation");
+  check("NAV source is recorded (published report vs on-chain feed)", nav.nav_source === "published_report");
+  const onchain = run(complete("rwa_onchain", {}, (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, source_class: "node_rpc", finding: { ...e.finding, nav_source: "onchain_feed" } } : e))));
+  check("on-chain NAV feed distinguished and used at its own severity", onchain.ev.dimensions.find((d) => d.key === "nav_valuation").severity === FIXTURE_PARAMS.nav_valuation.onchain_feed_severity);
+}
+
+// ── 6. review expiry and counterevidence ladders ────────────────────────────
+{
+  const at = (days) => run(complete("rwa_rv", { review: { reviewed_at: "2026-01-01T00:00:00.000Z", next_review_at: new Date(Date.parse(AS_OF) - days * 86400000).toISOString(), reviewers: ["reviewer_a", "reviewer_b"] } }));
+  const c0 = at(-1), c1 = at(29), c2 = at(31);
+  check("review: current → High; expired within grace → Medium; past grace → review_expired, not rated",
+    c0.ev.confidence_level === "High confidence" && c1.ev.confidence_level === "Medium confidence" && c1.dec.state === "rated" && c2.ev.subject_state === "review_expired" && c2.dec === null);
+  const noReview = run(complete("rwa_norev", { review: {} }));
+  check("no review record → review_pending, not rated", noReview.ev.subject_state === "review_pending" && noReview.dec === null);
+  const stack = run(complete("rwa_stack", { review: { reviewed_at: "2026-01-01T00:00:00.000Z", next_review_at: "2026-11-20T00:00:00.000Z", reviewers: ["reviewer_a", "reviewer_b"] } },
+    (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, finding: { ...e.finding, valuation_at: "2026-11-25T00:00:00.000Z" } } : e))));
+  check("two lowering conditions stack to Low confidence", stack.ev.confidence_level === "Low confidence", stack.ev.notes);
+  const oneResolver = run(complete("rwa_half", {}, (l) => [...l, { id: "e_c", subject_id: "rwa_half", factor: "reserve_attestation", contradicts: "e_att", document_ref: "synthetic-doc/c", document_date: "2026-11-25T00:00:00.000Z",
+    source_class: "curated_research", reviewers: ["reviewer_a"], resolution: { outcome: "superseded", reviewers: ["reviewer_a"] } }]));
+  check("counterevidence resolved by one reviewer stays unresolved → sources_in_conflict", oneResolver.dec.reasons.includes("sources_in_conflict"));
+}
+
+// ── 7. draft parameters abstain ─────────────────────────────────────────────
+{
+  const leaves = [];
+  (function walk(o) { for (const v of Object.values(o)) { if (v && typeof v === "object") walk(v); else leaves.push(v); } })(DRAFT.params);
+  check("published draft parameters: every limit and severity is null", leaves.length >= 20 && leaves.every((v) => v === null));
+  check("draft onboarding is null with no effective date", Object.values(DRAFT.onboarding).every((v) => v === null));
+  const d = run(complete("rwa_draft"), DRAFT.params);
+  check("draft parameters → withheld, class_model_not_ready, unset thresholds listed", d.ev.subject_state === "withheld" && d.ev.reason === "class_model_not_ready" && d.ev.unset.length >= 15 && d.dec === null, d.ev);
+  check("fixture parameters leave nothing unset", unsetThresholds(FIXTURE_PARAMS).length === 0);
+  check("required factor groups agree between module and draft", JSON.stringify(DRAFT.required) === JSON.stringify(FACTOR_GROUPS) && JSON.stringify(DECIDE_PARAMS.dimensions.required) === JSON.stringify(FACTOR_GROUPS));
+  const { ev } = run(complete("rwa_gate"));
+  const g = decide({ ...toDecideInput(ev, { as_of: AS_OF, gate_passed: false, model_state: "shadow", coverage: 1, sources: 3, history_days: 60 }) }, DECIDE_PARAMS);
+  check("gate not passed → decide() withholds with class_model_not_ready", g.state !== "rated" && g.reasons.includes("class_model_not_ready"));
+}
+
+// ── 8. gate artifacts ───────────────────────────────────────────────────────
+const tally = (k) => { const xs = FIXTURES.filter((f) => f.kind === k); const passed = xs.filter((f) => outcome.get(f.id).ok).length; return { count: xs.length, passed, failed: xs.length - passed }; };
+const fixturesArtifact = { positive: tally("positive"), negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, tally(k)])) };
+check("card passes the #186 card check", cardProblems({ markdown: CARD }).length === 0, cardProblems({ markdown: CARD }));
+check("exclusions, source hierarchy and confidence rules pass",
+  !exclusionsProblems(ART.exclusions).length && !hierarchyProblems(ART.source_hierarchy).length && !confidenceProblems(ART.confidence_rules).length,
+  [exclusionsProblems(ART.exclusions), hierarchyProblems(ART.source_hierarchy), confidenceProblems(ART.confidence_rules)]);
+check("fixtures artifact derived from results passes (every negative kind present)", fixturesProblems(fixturesArtifact).length === 0, fixturesProblems(fixturesArtifact));
+{
+  const table = Object.fromEntries([...CARD.matchAll(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/gm)].map((m) => [m[1], { count: +m[2], passed: +m[3], failed: +m[4] }]));
+  const expected = { positive: fixturesArtifact.positive, ...fixturesArtifact.negative };
+  check("card fixture table matches the fixtures artifact", Object.keys(table).length === 7 && Object.entries(table).every(([k, v]) => JSON.stringify(v) === JSON.stringify(expected[k])), { table, expected });
+}
+check("every exclusion id is named in the card", ART.exclusions.items.every((e) => CARD.includes("`" + e.id + "`")));
+check("source hierarchy covers all six factor groups", FACTOR_GROUPS.every((k) => ART.source_hierarchy.features.some((f) => f.feature === k)));
+check("every reason the module can give for exclusion is in the exclusions artifact",
+  FIXTURES.map((f) => outcome.get(f.id).ev).filter((e) => e.subject_state === "excluded" || e.subject_state === "unassigned").every((e) => ART.exclusions.items.some((x) => x.id === e.reason)));
+{
+  const T0 = "2026-12-10T00:00:00.000Z";
+  const db = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(db, T0);
+  await registerFamily(db, { family_id: "rwa-risk", quantity: "risk_severity", description: "#190 draft", outside_gate: 0 }, T0);
+  const v = await registerVersion(db, { family_id: "rwa-risk", version: "0.1.0-draft", class_label: "rwa", subject_types: ["asset"], params: DECIDE_PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/rwa.md" }, T0);
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "draft", at: T0 });
+  const content = { model_card: { markdown: CARD }, exclusions: ART.exclusions, source_hierarchy: ART.source_hierarchy, fixtures: fixturesArtifact, confidence_rules: ART.confidence_rules };
+  for (const [k, c] of Object.entries(content)) await recordArtifact(db, v.version_id, k, c, { author_role: "risk_research", at: T0 });
+  const missing = await gateMissing(db, v.version_id);
+  check("all five artifacts pass structurally; only reviewer sign-off is missing", missing.length === 5 && missing.every((m) => m.endsWith("(no reviewer sign-off)")), missing);
+  let err = null;
+  try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
+  check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
+}
+
+// ── 9. claims: no legal-standing, eligibility or suitability statement ──────
+{
+  const outputs = JSON.stringify(FIXTURES.map((f) => outcome.get(f.id)));
+  check("outputs carry no compliance, eligibility, suitability or legal-advice wording", !/complian|eligib|suitab|legal advice|accredited|qualified investor/i.test(outputs));
+  for (const [name, md] of [["card", CARD], ["review procedure", PROC]]) {
+    const affirm = md.split(/(?<=[.!?])\s+/).filter((s) => /complian|eligib|suitab|legal advice|regulatory standing/i.test(s) && !/\b(not|never|no)\b/i.test(s));
+    check(`${name}: any legal/eligibility wording appears only in a negation`, affirm.length === 0, affirm);
+  }
+  check("card and procedure name the owner and the deferred dependencies", /Owner:/.test(CARD) && /#184/.test(PROC) && /#116/.test(PROC) && /#117/.test(PROC));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);
