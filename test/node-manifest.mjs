@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { preflight, reconcile, canDispatchRealWork, rehearseRestore, redact, revisionOf, STATUSES } from "../scripts/node-manifest-check.mjs";
+import { preflight, reconcile, canDispatchRealWork, rehearseRestore, canRouteAfterRestore, redact, revisionOf, STATUSES } from "../scripts/node-manifest-check.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -143,6 +143,56 @@ globalThis.fetch = async () => { fetched++; throw new Error("network disabled");
   check("the restored revision differs from the backup's (activation and credential state changed)", rest.revision !== revisionOf(load("staging.desired.json")), null);
 }
 
+// ---- restore: non-production only, sticky revocation, revalidation before routing -------
+{
+  const T0 = 1_000;
+  const prod = load("production.desired.json"), stg = load("staging.desired.json");
+  const intoProd = rehearseRestore(prod, { restoredAt: T0 });
+  check("restore into production is refused (owner action, not a rehearsal)", !intoProd.ok && intoProd.refused === "restore_into_production" && intoProd.routing === "disabled", intoProd);
+  check("restore of a staging backup into production is refused too", rehearseRestore(stg, { into: "production" }).refused === "restore_into_production");
+  check("cross-environment restore into a non-isolated target is refused", rehearseRestore(prod, { into: "staging" }).refused === "cross_environment_restore_needs_isolated_target");
+
+  // Production backup rehearsed in an isolated preview namespace.
+  const ns = rehearseRestore(prod, { into: "preview", revokedSince: [prod.credential_refs[0].ref], restoredAt: T0 });
+  const nsText = JSON.stringify(ns.restored);
+  check("namespace restore: every reference re-scoped to preview, nothing left pointing at production", ns.ok && ns.namespaced && !/:production\//.test(nsText) && ns.restored.environment === "preview", nsText.match(/[a-z]+:production\/[^"]*/));
+  check("namespace restore: only simulator targets, no dispatch binding, no active credential", ns.restored.network_targets.every((t) => t.via === "simulator")
+    && !ns.restored.bindings.some((b) => ["queue_producer", "service"].includes(b.type)) && ns.restored.credential_refs.every((c) => c.state !== "active"), ns.restored);
+  check("namespace restore passes preflight as an isolated environment", ns.reconcile.preflight.ok && ns.reconcile.status !== "blocked", ns.reconcile.preflight);
+  check("namespace restore cannot dispatch real work", !canDispatchRealWork(ns.restored, ns.restored).ok);
+  check("namespace restore keeps a revocation taken after the backup as revoked", ns.kept_revoked.includes(prod.credential_refs[0].ref));
+
+  // Same-environment staging restore with a revocation after the backup.
+  const revokedRef = "cred:STAGING_RELAY_B";
+  const eff = load("staging.effective.json");
+  const r = rehearseRestore(stg, { revokedSince: [revokedRef], effective: eff, restoredAt: T0 });
+  check("a credential revoked after the backup is revoked in the restored manifest, even though the backup had it active",
+    stg.credential_refs.find((c) => c.ref === revokedRef).state === "active" && r.restored.credential_refs.find((c) => c.ref === revokedRef).state === "revoked" && r.kept_revoked.includes(revokedRef));
+  check("restored revoked credential still active in the effective state → blocked (revoked_credential_active)", r.reconcile.status === "blocked" && r.reconcile.diff.some((x) => x.kind === "revoked_credential_active"), r.reconcile.diff);
+  const effRevoked = clone(eff); effRevoked.credential_refs = effRevoked.credential_refs.map((c) => (c.ref === revokedRef ? { ...c, state: "revoked" } : c));
+  const r2 = rehearseRestore(stg, { revokedSince: [revokedRef], effective: effRevoked, restoredAt: T0 });
+  check("restoring the same backup again never reactivates the revoked reference", r2.restored.credential_refs.find((c) => c.ref === revokedRef).state === "revoked" && r2.reconcile.status !== "blocked", r2.reconcile.status);
+  const twice = rehearseRestore(r2.restored, { effective: effRevoked, restoredAt: T0 + 1 });
+  check("revoked wins over retired: a reference listed in both stays revoked", rehearseRestore(stg, { revokedSince: [revokedRef], retiredSince: [revokedRef], restoredAt: T0 }).restored.credential_refs.find((c) => c.ref === revokedRef).state === "revoked");
+  check("a reference already revoked in the backup stays revoked when later listed as retired", rehearseRestore(r2.restored, { retiredSince: [revokedRef], restoredAt: T0 }).restored.credential_refs.find((c) => c.ref === revokedRef).state === "revoked");
+  check("a restore of a restored manifest keeps it revoked (no revokedSince needed)", twice.restored.credential_refs.find((c) => c.ref === revokedRef).state === "revoked");
+
+  // Revalidation gate.
+  const targets = r2.restored.network_targets.map((t) => t.endpoint);
+  check("every restored network target starts with revalidation pending after the restore time", r2.revalidation.length === targets.length && r2.revalidation.every((v) => v.status === "pending" && v.after === T0));
+  const gate = (ev) => canRouteAfterRestore(r2, ev);
+  const fresh = (ep, extra = {}) => ({ endpoint: ep, verified_at: T0 + 10, identity: "pass", checkpoint_match: true, ...extra });
+  check("no evidence → routing stays disabled (revalidation_missing for each target)", !gate([]).ok && gate([]).targets.every((t) => t.reason === "revalidation_missing"), gate([]));
+  check("evidence from before the restore does not count (revalidation_stale)", gate(targets.map((ep) => fresh(ep, { verified_at: T0 - 1 }))).targets.every((t) => t.reason === "revalidation_stale"));
+  check("evidence exactly at the restore time does not count either", gate(targets.map((ep) => fresh(ep, { verified_at: T0 }))).targets.every((t) => t.reason === "revalidation_stale"));
+  check("a failed identity check blocks that target only", (() => { const g = gate([fresh(targets[0], { identity: "fail" }), ...targets.slice(1).map((ep) => fresh(ep))]); return !g.ok && g.targets[0].reason === "identity_failed" && g.targets.slice(1).every((t) => t.ok); })());
+  check("a checkpoint hash mismatch blocks routing", gate(targets.map((ep, k) => fresh(ep, { checkpoint_match: k !== 0 }))).targets[0].reason === "checkpoint_mismatch");
+  check("fresh passing evidence for every target → may route (still a separate authorized step)", gate(targets.map((ep) => fresh(ep))).ok, gate(targets.map((ep) => fresh(ep))));
+  check("the newest evidence per target wins (old pass, newer fail → fail)", gate([fresh(targets[0]), fresh(targets[0], { verified_at: T0 + 20, identity: "fail" }), ...targets.slice(1).map((ep) => fresh(ep))]).targets[0].reason === "identity_failed");
+  check("a blocked reconcile is never routable, whatever the evidence", !canRouteAfterRestore(r, targets.map((ep) => fresh(ep))).ok && canRouteAfterRestore(r, targets.map((ep) => fresh(ep))).reasons.includes("reconcile_blocked"));
+  check("a refused restore can never route", !canRouteAfterRestore(intoProd, []).ok);
+}
+
 // ---- CLI -----------------------------------------------------------------------------
 {
   const run = (...args) => {
@@ -161,6 +211,26 @@ globalThis.fetch = async () => { fetched++; throw new Error("network disabled");
     const c = run(tmp);
     check("CLI: a blocked manifest exits 1 without echoing the value", c.code === 1 && JSON.parse(c.out).status === "blocked" && !c.out.includes(new URL(planted).hostname), c);
   } finally { fs.unlinkSync(tmp); }
+}
+
+// ---- CLI restore mode is read-only and redacted ----------------------------------------
+{
+  const ro = fs.mkdtempSync(path.join(here, ".node-manifest-ro-"));
+  try {
+    for (const f of fs.readdirSync(dir)) fs.copyFileSync(path.join(dir, f), path.join(ro, f));
+    fs.chmodSync(ro, 0o555);
+    const before = fs.readdirSync(ro).map((f) => f + ":" + fs.statSync(path.join(ro, f)).mtimeMs).join();
+    const cli = (...args) => { try { return { code: 0, out: execFileSync(process.execPath, [path.join(root, "scripts/node-manifest-check.mjs"), ...args], { encoding: "utf8", cwd: ro }) }; } catch (e) { return { code: e.status, out: e.stdout }; } };
+    const a = cli("--restore", path.join(ro, "production.desired.json"), "--into", "preview", "--revoked", "cred:PRODUCTION_CONNECTOR_A");
+    const o = a.code === 0 ? JSON.parse(a.out) : null;
+    check("CLI --restore into preview: exit 0, routing disabled, revalidation pending, namespaced", o && o.routing === "disabled" && o.namespaced && o.kept_revoked.includes("cred:PRODUCTION_CONNECTOR_A") && o.revalidation.every((v) => v.status === "pending"), a);
+    const b = cli("--restore", path.join(ro, "production.desired.json"));
+    check("CLI --restore into production: exit 1, refused", b.code === 1 && JSON.parse(b.out).refused === "restore_into_production", b);
+    const c = cli(path.join(ro, "staging.desired.json"), path.join(ro, "staging.effective.json"));
+    check("CLI preflight/reconcile runs in a read-only directory", c.code === 0, c);
+    const after = fs.readdirSync(ro).map((f) => f + ":" + fs.statSync(path.join(ro, f)).mtimeMs).join();
+    check("CLI wrote nothing: the read-only directory is unchanged", before === after, { before, after });
+  } finally { fs.chmodSync(ro, 0o755); fs.rmSync(ro, { recursive: true, force: true }); }
 }
 
 check("no network request was attempted", fetched === 0, fetched);
