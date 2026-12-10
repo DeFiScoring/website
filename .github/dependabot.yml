@@ -1,0 +1,36 @@
+# Version updates for GitHub's managed Dependabot updater. No workflow, token or
+# deploy permission is involved: bot PRs run the normal Tests and Dependency
+# review checks like any other PR, without deployment credentials.
+#
+# Security updates are separate (repository security settings) and are not
+# grouped here. Each ecosystem starts at 3 open PRs.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      # Minor and patch updates of ordinary packages arrive as one PR.
+      # Wrangler is excluded so every Wrangler update (major versions above
+      # all) is its own PR, reviewed against the lockfile-Wrangler dry-run
+      # gate and docs/release-toolchain.md. Playwright is pinned exactly
+      # because it fixes the Chromium the browser checks run, so it is kept
+      # separate too. Major versions of anything are never grouped.
+      npm-minor-and-patch:
+        patterns: ["*"]
+        exclude-patterns: ["wrangler", "playwright"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "bundler"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
