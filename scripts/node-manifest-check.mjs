@@ -10,6 +10,8 @@
 //
 //   node scripts/node-manifest-check.mjs desired.json [effective.json]
 //   exit 0: ready or isolated · 2: awaiting_binding or drifted · 1: blocked or invalid
+//   node scripts/node-manifest-check.mjs --restore backup.json --into <env> [--retired a,b] [--revoked a,b]
+//   exit 0: rehearsal produced (routing disabled, revalidation pending) · 1: refused or invalid
 //
 // Manifest format (proposal, `node-control-plane-manifest/1`). Every value is a
 // typed reference, never a secret, URL, account id or hostname:
@@ -21,7 +23,8 @@
 //   consumers[]       { queue: "queue:<env>/..", service: "svc:<env>/.." }
 //   triggers[]        { cron, job }
 //   migrations        { latest: "NNNN" }
-//   credential_refs[] { ref: "cred:NAME", state: active | retired }
+//   credential_refs[] { ref: "cred:NAME", state: active | retired | revoked }
+//                     (revoked is never reactivated by a restore)
 //   network_targets[] { endpoint: "ep:<env>/..", via: simulator | connector | https_relay }
 //   allowed           { consumers: [...], triggers: [...] }  (the reviewed allowlist)
 import { createHash } from "node:crypto";
@@ -63,6 +66,7 @@ const SECRET_SHAPES = [
 ];
 const REF = /^[a-z0-9]+:[a-z0-9-]+\/[A-Za-z0-9_.-]+$/;   // kind:env/name
 const CRED = /^cred:[A-Z0-9_]+$/;
+const CRED_STATES = ["active", "retired", "revoked"];
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 export function canonical(v) {
@@ -132,7 +136,7 @@ export function preflight(m) {
 
   (m.credential_refs || []).forEach((c, i) => {
     if (!CRED.test(c.ref || "")) err("malformed_credential_ref", `credential_refs[${i}].ref`);
-    if (!["active", "retired"].includes(c.state)) err("unknown_credential_state", `credential_refs[${i}].state`);
+    if (!CRED_STATES.includes(c.state)) err("unknown_credential_state", `credential_refs[${i}].state`);
     if (ISOLATED_ENVS.has(env) && c.state === "active" && !/^cred:SIM_/.test(c.ref)) err("live_credential_in_isolated_env", `credential_refs[${i}]`);
   });
   (m.network_targets || []).forEach((t, i) => {
@@ -193,7 +197,9 @@ export function reconcile(desired, effective) {
   for (const [ref, c] of dcr) {
     const e = ecr.get(ref);
     if (!e) d(`credential_refs.${ref}`, "missing", c.state, null);
-    else if (e.state !== c.state) d(`credential_refs.${ref}`, c.state === "retired" ? "retired_credential_active" : "changed", c.state, e.state);
+    else if (c.state !== "active" && e.state === "active") d(`credential_refs.${ref}`, c.state === "revoked" ? "revoked_credential_active" : "retired_credential_active", c.state, e.state);
+    else if (c.state === "revoked" && e.state === "retired") { /* both unusable: no drift */ }
+    else if (e.state !== c.state) d(`credential_refs.${ref}`, "changed", c.state, e.state);
   }
   for (const [ref, e] of ecr) if (!dcr.has(ref)) d(`credential_refs.${ref}`, "unexpected", null, e.state);
 
@@ -203,7 +209,7 @@ export function reconcile(desired, effective) {
   else if (en.get(k).via !== t.via) d(`network_targets.${k}`, "changed", t.via, en.get(k).via);
 
   let status;
-  if (diff.some((x) => x.kind === "retired_credential_active")) status = "blocked";
+  if (diff.some((x) => x.kind === "retired_credential_active" || x.kind === "revoked_credential_active")) status = "blocked";
   else if (missingRequired) status = "awaiting_binding";
   else if (diff.length) status = "drifted";
   else status = ISOLATED_ENVS.has(desired.environment) || desired.activation === "isolated" ? "isolated" : "ready";
@@ -227,22 +233,84 @@ export function canDispatchRealWork(desired, effective) {
 }
 
 /**
- * Rehearse a restore from a backup manifest. The restored desired manifest
- * starts isolated (routing disabled), keeps every credential retired since
- * the backup retired, and must be re-reconciled before anything is active.
- *   retiredSince: credential refs retired after the backup was taken
+ * Rehearse a restore from a backup manifest into a NON-production environment.
+ *
+ *   rehearseRestore(backup, { into, retiredSince, revokedSince, effective, restoredAt })
+ *
+ *   into          target environment (default: the backup's). "production" is
+ *                 refused: restoring production is an owner action, not a rehearsal.
+ *                 An isolated target (local-sim, preview) different from the
+ *                 backup's environment is an isolated namespace: every reference
+ *                 is re-scoped to it, every network target becomes a simulator
+ *                 target and every credential reference is marked retired.
+ *   retiredSince  credential refs retired after the backup was taken
+ *   revokedSince  credential refs revoked after the backup was taken (sticky:
+ *                 never active again after restore, whatever the backup says)
+ *   restoredAt    the restore time; every network target must be revalidated
+ *                 after it (canRouteAfterRestore) before routing is enabled
+ *
+ * The restored manifest always starts isolated (routing disabled) and must be
+ * re-reconciled; nothing here applies anything.
  */
-export function rehearseRestore(backup, { retiredSince = [], effective = null } = {}) {
-  const retired = new Set(retiredSince);
-  const restored = JSON.parse(JSON.stringify(backup));
+export function rehearseRestore(backup, { into = null, retiredSince = [], revokedSince = [], effective = null, restoredAt = 0 } = {}) {
+  const target = into || backup.environment;
+  if (target === "production") return { ok: false, refused: "restore_into_production", routing: "disabled" };
+  if (!ENVIRONMENTS.includes(target)) return { ok: false, refused: "unknown_environment", routing: "disabled" };
+  const retired = new Set(retiredSince), revoked = new Set(revokedSince);
+  let restored = JSON.parse(JSON.stringify(backup));
+  const namespaced = target !== backup.environment;
+  if (namespaced) {
+    if (!ISOLATED_ENVS.has(target)) return { ok: false, refused: "cross_environment_restore_needs_isolated_target", routing: "disabled" };
+    restored = rescope(restored, backup.environment, target);
+    restored.network_targets = (restored.network_targets || []).map((t) => ({ ...t, via: "simulator" }));
+    restored.credential_refs = (restored.credential_refs || []).map((c) => ({ ...c, state: c.state === "revoked" ? "revoked" : "retired" }));
+    restored.bindings = (restored.bindings || []).filter((b) => !DISPATCH_TYPES.has(b.type));
+    restored.required_bindings = (restored.required_bindings || []).filter((n) => restored.bindings.some((b) => b.name === n));
+    restored.consumers = []; restored.allowed = { ...(restored.allowed || {}), consumers: [] };
+  }
   restored.activation = "isolated";
-  restored.credential_refs = (restored.credential_refs || []).map((c) => (retired.has(c.ref) ? { ...c, state: "retired" } : c));
+  restored.credential_refs = (restored.credential_refs || []).map((c) =>
+    revoked.has(c.ref) || c.state === "revoked" ? { ...c, state: "revoked" } : retired.has(c.ref) ? { ...c, state: "retired" } : c);
+  restored.network_targets = (restored.network_targets || []).map((t) => ({ ...t, revalidate_after: restoredAt }));
   const check = reconcile(restored, effective);
   return {
-    restored, revision: revisionOf(restored), reconcile: check,
-    kept_retired: [...retired].filter((r) => restored.credential_refs.some((c) => c.ref === r && c.state === "retired")),
+    ok: true, into: target, namespaced, restored, revision: revisionOf(restored), reconcile: check,
+    kept_retired: [...retired].filter((r) => restored.credential_refs.some((c) => c.ref === r && c.state !== "active")),
+    kept_revoked: [...revoked].filter((r) => restored.credential_refs.some((c) => c.ref === r && c.state === "revoked")),
     routing: "disabled",
+    revalidation: restored.network_targets.map((t) => ({ endpoint: t.endpoint, after: restoredAt, status: "pending" })),
   };
+}
+
+/**
+ * May routing be enabled after a restore? Every network target needs fresh,
+ * passing evidence taken after the restore: identity verified and the same
+ * hash at the reference checkpoint. Evidence is a list of
+ *   { endpoint, verified_at, identity: "pass" | "fail", checkpoint_match: bool }
+ * Re-enabling is still a separate, explicitly authorized step.
+ */
+export function canRouteAfterRestore(rehearsal, evidence = []) {
+  if (!rehearsal || !rehearsal.ok) return { ok: false, reasons: ["no_restore"], targets: [] };
+  const byEp = new Map();
+  for (const e of evidence) if (!byEp.has(e.endpoint) || byEp.get(e.endpoint).verified_at < e.verified_at) byEp.set(e.endpoint, e);
+  const targets = rehearsal.restored.network_targets.map((t) => {
+    const e = byEp.get(t.endpoint);
+    const reason = !e ? "revalidation_missing"
+      : !(e.verified_at > t.revalidate_after) ? "revalidation_stale"
+      : e.identity !== "pass" ? "identity_failed"
+      : e.checkpoint_match !== true ? "checkpoint_mismatch" : null;
+    return { endpoint: t.endpoint, ok: !reason, reason };
+  });
+  const reasons = targets.filter((t) => !t.ok).map((t) => t.endpoint + ":" + t.reason);
+  if (rehearsal.reconcile.status === "blocked") reasons.push("reconcile_blocked");
+  return { ok: reasons.length === 0 && targets.length > 0, reasons, targets };
+}
+
+function rescope(v, from, to) {
+  if (typeof v === "string") return v.replace(new RegExp("^([a-z0-9]+):" + from + "/"), "$1:" + to + "/");
+  if (Array.isArray(v)) return v.map((x) => rescope(x, from, to));
+  if (v && typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = k === "environment" ? to : rescope(x, from, to); return o; }
+  return v;
 }
 
 function deepFreeze(o) {
@@ -252,8 +320,23 @@ function deepFreeze(o) {
 
 // ---- CLI ------------------------------------------------------------------------
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [desiredPath, effectivePath] = process.argv.slice(2);
-  if (!desiredPath) { console.error("usage: node scripts/node-manifest-check.mjs desired.json [effective.json]"); process.exit(1); }
+  const args = process.argv.slice(2);
+  if (args[0] === "--restore") {
+    const opt = (name) => { const k = args.indexOf(name); return k > 0 ? args[k + 1] : null; };
+    const list = (name) => (opt(name) || "").split(",").filter(Boolean);
+    let r;
+    try {
+      const backup = JSON.parse(fs.readFileSync(args[1], "utf8"));
+      r = rehearseRestore(backup, { into: opt("--into"), retiredSince: list("--retired"), revokedSince: list("--revoked") });
+    } catch (e) { console.log(JSON.stringify({ ok: false, refused: "invalid_input" })); process.exit(1); }
+    if (!r.ok) { console.log(JSON.stringify(r)); process.exit(1); }
+    const out = { ok: true, into: r.into, namespaced: r.namespaced, routing: r.routing, revision: r.revision, status: r.reconcile.status,
+      kept_retired: r.kept_retired, kept_revoked: r.kept_revoked, revalidation: r.revalidation, diff: r.reconcile.diff };
+    console.log(JSON.stringify(out, null, 2));
+    process.exit(0);
+  }
+  const [desiredPath, effectivePath] = args;
+  if (!desiredPath) { console.error("usage: node scripts/node-manifest-check.mjs desired.json [effective.json] | --restore backup.json --into <env> [--retired a,b] [--revoked a,b]"); process.exit(1); }
   let out;
   try {
     const desired = JSON.parse(fs.readFileSync(desiredPath, "utf8"));
