@@ -35,6 +35,16 @@
 
 ## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
 
+- **Overlapping refreshes (S02-028).** A protocol score's `as_of` is now the
+  time DeFiLlama answered, not the time the handler finished after its
+  Etherscan reads. An older observation never replaces a newer stored score
+  or last-good copy (`newerStored`). Before, a slow refresh that read the
+  feed first but finished last was stamped with its finish time and
+  overwrote the newer copy. Tests in `test/status-matrix.mjs` also cover a
+  cache hit keeping its source and `as_of` (S02-024) and a stale replay
+  keeping its model (S02-086).
+- `reconcile()` keeps each source's reading in `observations` (the #119
+  ruling on `conflicting`).
 - **Stored copies carry their labels.** Protocol-score cache entries now
   include `status`, `as_of`, `source` and `coverage`. An entry missing any of
   them is never replayed as a value; the score is recomputed.

@@ -55,7 +55,11 @@ const FEEDS = {
   "m-stale":     { n: 0xe4, body: () => HEALTHY("Fixture Stale", 0xe4) },
   "m-partial":   { n: 0xe5, body: () => { const b = HEALTHY("Fixture Partial", 0xe5); delete b.audits; return b; } },
   "m-unlabelled":{ n: 0xe6, body: () => HEALTHY("Fixture Relabel", 0xe6) },
+  "m-race":      { n: 0xe7, body: () => HEALTHY("Fixture Race", 0xe7) },
 };
+// S02-028: hold the first source-code read of one contract until released, so two
+// refreshes of the same protocol can finish out of order.
+let raceGate = null;
 const down = new Set();
 const WALLET_FOR = {};
 Object.keys(FEEDS).forEach((slug, i) => { WALLET_FOR[slug] = "0x" + (0xaa00 + i).toString(16).padStart(40, "0"); });
@@ -89,6 +93,7 @@ globalThis.fetch = async (input) => {
       return J({ status: "0", message: "No transactions found", result: [] });
     }
     if (action === "txlist") return J({ status: "1", message: "OK", result: [{ timeStamp: String(sec() - 1000 * DAY) }] });
+    if (action === "getsourcecode" && raceGate && addr === contractOf(0xe7)) { const g = raceGate; raceGate = null; await g.promise; }
     if (action === "getsourcecode") return J({ status: "1", message: "OK", result: [{ SourceCode: "contract X {}", Proxy: "0", ContractName: "X" }] });
     return J({ status: "0", message: "No records found", result: [] });
   }
@@ -284,6 +289,35 @@ const sc = (v) => ({ score: v == null ? null : { value: v } });
   const g = evaluateRule({ kind: "price", params: { chain: "ethereum", token: "0xtok", threshold: 100, direction: "below" },
     last_value: JSON.stringify({ price: 90 }) }, px(null));
   check("alerts · a not-ready tick keeps the last observed snapshot (held)", g.held === true && g.snapshot.price === 90 && !g.fire, g);
+}
+
+// ===== Overlapping refreshes, cache-hit labels, stale model version (S02-028/024/086) ===========
+{
+  // The exposure rows above already scored every catalogued protocol: start m-race cold.
+  for (const k of [...env.DEFI_CACHE.m.keys()]) if (/m-race|0{38}e7/.test(k)) env.DEFI_CACHE.m.delete(k);
+  let release; raceGate = { promise: new Promise((r) => { release = r; }) };
+  const tA = clock;
+  const slow = api("m-race");                       // reads DeFiLlama at tA, then waits on Etherscan
+  await new Promise((r) => setTimeout(r, 20));
+  clock += 60e3;                                    // a second refresh one minute later finishes first
+  const fast = await api("m-race");
+  release();
+  const late = await slow;
+  const lg = await env.DEFI_CACHE.get("score:lastgood:v2:m-race", "json");
+  const sc = await cacheEntry("m-race");
+  check("overlap · the slow refresh is dated when its feed answered, not when it finished",
+    late.body.as_of === new Date(tA).toISOString() && fast.body.as_of === new Date(tA + 60e3).toISOString(), { late: late.body.as_of, fast: fast.body.as_of });
+  check("overlap · the older observation does not replace the newer last-good copy or score cache",
+    lg.as_of === fast.body.as_of && sc.as_of === fast.body.as_of, { lg: lg.as_of, sc: sc.as_of });
+  const hit = await api("m-race");
+  check("cache hit · keeps the original source and as_of (S02-024)",
+    hit.body.cached === true && hit.body.as_of === fast.body.as_of && hit.body.source === fast.body.source, hit.body);
+  clock += 7 * 3600e3; down.add("m-race");
+  const st = await api("m-race");
+  check("stale · the replay carries the original model and as_of (S02-086)",
+    st.body.status === "stale" && JSON.stringify(st.body.model) === JSON.stringify(fast.body.model) &&
+    st.body.model != null && st.body.as_of === fast.body.as_of, { model: st.body.model, as_of: st.body.as_of });
+  down.delete("m-race");
 }
 
 Date.now = realNow;
