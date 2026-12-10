@@ -1,0 +1,33 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197",
+    "#115"
+  ],
+  "description": "A fresh wallet: zero balance and zero nonce, read at a block with its hash. An observed zero.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "block": {
+      "hash": "0x23006b03ac888b0d4576b64df20c3ae4351b242df72aedd87eddb51a60893322",
+      "number": 21007749,
+      "timestamp": 1767225588
+    },
+    "status": "observed_zero"
+  },
+  "files": {
+    "responses.json": "sha256:f8535be39386016320286343d78c055f1fac1040573c4b01c920134e0e4000a5"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7103
+  },
+  "id": "verified-empty",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [
+    "0xca3a825149f42f2e74614cbcd99ad1c8b6a97029"
+  ],
+  "version": 1
+}

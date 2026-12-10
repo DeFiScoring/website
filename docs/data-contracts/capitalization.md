@@ -253,7 +253,95 @@ No state produces a number by default. A zero price is rejected because it is no
 
 Recomputing a result from the same inputs with the same `libVersion` reproduces every string exactly. Stored `cap_observations` rows record their input observation IDs and `arithmetic_version`, so a cap can be recomputed from them (see Observations).
 
+## Rank snapshots (#165)
+
+Code: `worker/lib/rank-snapshot.js`; storage: `migrations/0023_rank_snapshots.sql`;
+replay: `scripts/replay-rank-snapshot.mjs`; tests: `test/rank-snapshot.mjs`.
+
+A snapshot ranks one cohort at one declared `snapshot_at`. It has one header
+and **one row per catalogued subject**, ranked or not. Subjects are #156
+references (`subject_type`, `subject_id`).
+
+### Header
+
+These fields are required. The schema rejects a header without them.
+
+| Field | Meaning |
+|---|---|
+| `snapshot_at` | The declared as-of time (ISO-8601 UTC). |
+| `max_observation_age_s` | The observation-age cut-off. An input older than this, or later than `snapshot_at`, is withheld as `stale-input`. |
+| `tie_policy` | See below. It is stored in the header as JSON. |
+| `inclusion_policy_version`, `source_policy_version`, `netting_policy_version` | Versions of the upstream decisions (#153, #161, #164). |
+| `arithmetic_version`, `builder_version` | The `cap-math` and builder versions. |
+| `n_catalogued`, `n_eligible`, `n_ranked`, `n_withheld`, `n_excluded`, `n_pending` | The universe denominator. |
+| `coverage` | Null until #167. A snapshot is not public before then. |
+| `content_hash` | SHA-256 of the canonical JSON of the hashed header fields and the rows. |
+
+The schema enforces two invariants:
+- `n_catalogued = n_ranked + n_withheld + n_excluded + n_pending`
+- `n_eligible = n_ranked + n_withheld`
+
+Tombstoned rows are kept in later snapshots and counted with `n_excluded`.
+
+### Tie policy (version 1.0.0)
+
+- **Comparison.** Caps are compared on the published value, rounded half-even to 6 decimal places.
+- **Equal values.** They get distinct ranks: the tiebreak is `subject_id` ascending, in byte order.
+- **Result.** Ranks are dense, unique and form one total order. The order does not depend on member input order.
+
+### Rows
+
+| `row_status` | `rank` | `reason` |
+|---|---|---|
+| `ranked` | 1..n | null |
+| `withheld` | null | One of: `stale-input`, `conflicting-sources`, `no-attributable-supply`, `unreconciled-representation`, `under-correction`, `licence-restricted`, `no-price`, `observed-zero`, `cap-not-computed`. |
+| `excluded` | null | The inclusion-policy reason. |
+| `tombstoned` | null | The lifecycle reason, for example `delisted`. |
+| `pending` | null | Inclusion is pending. |
+
+A rank exists only on a row whose cap status is `computed`. This is a schema CHECK. A withheld subject is never placed by estimate and never omitted.
+
+### Lifecycle and freezing
+
+Snapshots move through these states:
+- `building` → `published`, `incomplete` or `failed`
+- `published` → `superseded` or `restated`
+- `superseded` → `restated`
+
+Triggers enforce what can change:
+- Rows can be inserted only while the header is `building`, and can never be updated or deleted.
+- Headers can never be deleted.
+- Once a header leaves `building`, only `status`, and `superseded_by` (which can be set once), may change.
+
+`persistSnapshot` writes a snapshot:
+- A complete crawl is published.
+- An incomplete crawl is stored as `incomplete`, with its reason, and is never public.
+- Rebuilding the same content is a `no-op`.
+- Rebuilding different content over a frozen snapshot is `rejected-conflict`.
+
+`restateSnapshot` writes a correction as a new revision. The revision sets `supersedes` and requires a restatement note (#158). The original keeps its rows and hash and is marked `restated`.
+
+`currentSnapshot` returns the latest published snapshot time and its age:
+- `fresh`, or `stale` when older than the caller's budget. The budget is set after the baseline measurement.
+- `none-yet` when nothing has been published.
+
+### Replay
+
+```bash
+node scripts/replay-rank-snapshot.mjs test/fixtures/rank-snapshot/archive-01.json
+```
+
+The script rebuilds the snapshot from its archived input and policy versions. It exits 0 when the hash matches. On a mismatch it prints each differing row by subject and exits 1.
+
+### Not yet wired
+
+These parts belong to other issues and are not connected yet:
+- Input selection (#161), netting (#164), ingestion (#160/#162) and the inclusion evaluator (#153). The builder takes their outputs as declared member inputs.
+- The scheduled job in `worker/index.js` (#109).
+- The content-addressed immutable copy (#114).
+
 ## History
 
 - Observations 1.0.0: price, supply, FX, TVL, cap and FDV observation tables (#160).
 - Arithmetic 1.0.0: first version (#163).
+- Rank snapshots: builder 1.0.0 and tie policy 1.0.0 (#165).
