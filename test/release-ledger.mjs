@@ -61,7 +61,16 @@ check("publisher: a commit never published by the workflow is unidentified", who
 who = identifyPublisher(L, att("unknown-release", null, null));
 check("publisher: no stamp and no release → unidentified (outside the deploy workflow)", who.publisher === "unidentified", who);
 who = identifyPublisher(L, att("unknown-release", D, null));
-check("publisher: Worker identified though the static stamp is missing", who.publisher === "github-actions", who);
+check("publisher: a missing static stamp is not filled in from the Worker's (#133, #346)",
+  who.publisher === "unidentified" && /site reports no commit/.test(who.reason) && who.components.worker.published_by_actions, who);
+who = identifyPublisher(L, att("unknown-release", null, D));
+check("publisher: Worker with release: null is not identified by the site's stamp", who.publisher === "unidentified" && /worker reports no commit/.test(who.reason), who);
+who = identifyPublisher(L, att("mixed", D, A));
+check("publisher: mixed, both components published by Actions → github-actions, naming the site's run",
+  who.publisher === "github-actions" && who.components.site.commit === A && /site is on/.test(who.reason), who);
+who = identifyPublisher(L, att("mixed", D, X));
+check("publisher: mixed with one component never published by Actions → unidentified, naming it",
+  who.publisher === "unidentified" && /site's/.test(who.reason) && who.commit === X, who);
 who = identifyPublisher(L, { state: "unreachable", worker: { unreachable: "x" }, site: { unreachable: "x" } });
 check("publisher: unreachable is not a publisher finding", who.publisher === "unknown", who);
 who = identifyPublisher(L, att("match", D.slice(0, 7), D));

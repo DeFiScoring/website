@@ -57,22 +57,43 @@ export function buildLedger(records) {
   return { schema: 1, entries, current, rollback_target: rollback };
 }
 
-// Which publisher put production's commit there, per the ledger.
+// Who published what production serves (#133). Each component (Worker and
+// static build) is identified from its own stamp only: a component that
+// reports no commit (`release: null`, or the HTML fallback at /release.json)
+// is a failure, never filled in from the other component's stamp, and a
+// commit the deploy workflow never published is not Actions' either.
 export function identifyPublisher(ledger, attestation) {
   if (!attestation) return null;
   if (attestation.state === "unreachable") return { publisher: "unknown", reason: "production was unreachable; not a publisher finding" };
-  const sha = attestation.worker?.sha ?? attestation.site?.sha ?? null;
-  if (!sha) {
-    return { publisher: "unidentified", reason: `production reports no commit (${attestation.state}); a build without the release stamp — not this repository's deploy workflow` };
+  const find = (sha) => [...ledger.entries].reverse().find((e) => e.commit.startsWith(sha) || sha.startsWith(e.commit));
+  const components = {};
+  for (const name of ["worker", "site"]) {
+    const sha = attestation[name]?.sha ?? null;
+    const match = sha ? find(sha) : null;
+    components[name] = { commit: sha, run_id: match?.run_id ?? null, published_by_actions: !!match };
   }
-  const match = [...ledger.entries].reverse().find((e) => e.commit.startsWith(sha) || sha.startsWith(e.commit));
-  if (!match) {
-    return { publisher: "unidentified", commit: sha, reason: `${sha.slice(0, 12)} was never published by the deploy workflow` };
+  const shas = Object.values(components).map((c) => c.commit);
+  const commit = components.worker.commit ?? components.site.commit;
+  const missing = Object.entries(components).filter(([, c]) => !c.commit).map(([n]) => n);
+  if (missing.length) {
+    return {
+      publisher: "unidentified", commit, components,
+      reason: missing.length === 2
+        ? `production reports no commit (${attestation.state}); a build without the release stamp — not this repository's deploy workflow`
+        : `the ${missing[0]} reports no commit (${attestation.state}), so its publisher is unknown; the ${missing[0] === "worker" ? "site" : "worker"}'s stamp does not identify it`,
+    };
   }
+  const foreign = Object.entries(components).filter(([, c]) => !c.published_by_actions);
+  if (foreign.length) {
+    const [n, c] = foreign[0];
+    return { publisher: "unidentified", commit: c.commit, components, reason: `${foreign.length === 2 && shas[0] === shas[1] ? "" : `the ${n}'s `}${c.commit.slice(0, 12)} was never published by the deploy workflow` };
+  }
+  const match = find(components.worker.commit);
   const isCurrent = ledger.current && match === ledger.current;
   return {
-    publisher: "github-actions", commit: sha, run_id: match.run_id, end_state: match.end_state,
-    reason: isCurrent ? "the latest Actions release" : `an older Actions release (run ${match.run_id}); the latest is ${ledger.current.commit.slice(0, 12)}`,
+    publisher: "github-actions", commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state, components,
+    reason: (isCurrent ? "the latest Actions release" : `an older Actions release (run ${match.run_id}); the latest is ${ledger.current.commit.slice(0, 12)}`)
+      + (shas[0] !== shas[1] ? `; the site is on ${components.site.commit.slice(0, 12)} (run ${components.site.run_id})` : ""),
   };
 }
 
