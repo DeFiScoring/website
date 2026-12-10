@@ -2,6 +2,15 @@
 
 ## Unreleased — One outage followed end to end (#124)
 
+- **Regression fixtures added to the same scenario (64 checks):**
+  - An RWA token held while its issuer has no evidence record.
+  - The evidence file absent (404). In both cases the asset score is
+    withheld (no value or grade, excluded from the composite), and the
+    holding stays listed with its contract and exact base-unit quantity,
+    unpriced.
+  - A partial scan exports its own source, ISO `as_of`, reason and reported
+    coverage.
+  - Day 4 (T2) pins the registry's 3-day protocol budget.
 - New `test/causal-outage.mjs`, 57 checks. A single wallet and a single
   clock. DeFiLlama, Reservoir and the wallet RPC fail by timeout, by HTTP
   error and with a malformed body; then Etherscan and the price feeds fail.
