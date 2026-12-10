@@ -59,6 +59,7 @@ async function runOp(db, ev, prov, build) {
   return { status: OP_RESULT.applied };
 }
 
+const REPOINTABLE = Object.freeze(['issued_by', 'custodied_by']);
 const one = async (db, sql, ...b) => db.prepare(sql).bind(...b).first();
 const all = async (db, sql, ...b) => (await db.prepare(sql).bind(...b).all()).results;
 const isMs = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -314,10 +315,43 @@ export function withdrawDeployment(db, { deploymentId, effectiveAt }, prov, ev) 
   });
 }
 
+/**
+ * Re-point an issuer or custodian relationship: the old edge closes and the
+ * new one opens at effectiveAt, as one auditable event whose before/after
+ * are the old and new targets (so a #158 correction of the issuer field can
+ * be accepted through a single apply event). Refused unless the old edge is
+ * the one current at effectiveAt.
+ */
+export function repointRelationship(db, { kind, fromId, oldToId, newToId, effectiveAt }, prov, ev) {
+  return runOp(db, ev, prov, async () => {
+    if (!REPOINTABLE.includes(kind)) throw new RegistryError('BAD_VALUE', `only ${REPOINTABLE.join(', ')} can be re-pointed`);
+    const at = needTime(effectiveAt);
+    const from = R.requireId(fromId), oldTo = R.requireId(oldToId, 'entity'), newTo = R.requireId(newToId, 'entity');
+    if (oldTo === newTo) conflict('new target equals the old one');
+    const edge = await one(db, `SELECT * FROM registry_relationships WHERE kind = ? AND from_id = ? AND to_id = ?
+        AND state = 'current' AND valid_to IS NULL`, kind, from, oldTo);
+    if (!edge) conflict(`no current ${kind} edge ${from} -> ${oldTo}`);
+    if (at < edge.valid_from) conflict('effectiveAt is before the old edge began');
+    const target = await one(db, 'SELECT id FROM registry_entities WHERE id = ?', newTo);
+    if (!target) conflict(`entity ${newTo} is not registered`);
+    const ins = insertEdge(db, kind, from, newTo, null, at, prov);
+    return [
+      {
+        stmt: db.prepare(`UPDATE registry_relationships SET valid_to = ?, closed_at = ?, state = 'closed'
+            WHERE id = ? AND valid_to IS NULL`).bind(at, prov.recordedAt, edge.id),
+        event: { op: 'repoint-relationship', subjectId: from, table: 'registry_relationships', rowRef: String(edge.id),
+          before: { kind, to_id: oldTo }, after: { kind, to_id: newTo, effective_at: at } },
+      },
+      ins,
+    ];
+  });
+}
+
 export const OPERATIONS = Object.freeze({
   'create-asset': createAssetOp,
   rename, correct: correctName, 'add-deployment': addDeploymentOp, 'migrate-contract': migrateContract,
   redenominate, delist, merge, split, 'withdraw-deployment': withdrawDeployment,
+  'repoint-relationship': repointRelationship,
   // Mapping writes come from #150/#154; listed so fixtures can replay them.
   'add-mapping': (db, args, prov, ev) => addMapping(db, args, prov, ev),
 });
