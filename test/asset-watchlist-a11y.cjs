@@ -164,6 +164,20 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} quota reached: limit refusal with used/limit`, /7 of 7 assets on asset watchlists/.test(await page.textContent('#aw-body [data-access-reason="quota_exhausted"]')));
   await ctx.close();
 
+  // S06-054: an unknown allowance is not shown as zero left and blocks nothing;
+  // a plan without the feature (limit 0) is a plan refusal, not "limit reached".
+  const noQuota = clone(F.full); delete noQuota.quota;
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", stub(noQuota)));
+  const uq = await page.textContent('#aw-body [data-quota-state="unknown"]').catch(() => "");
+  ok(`${vp.name} quota unknown: says not confirmed, no number, no refusal, create enabled`, /not confirmed/.test(uq) && !/\d|none left|undefined/.test(uq) &&
+    !(await page.$("#aw-body [data-access-reason]")) && !(await page.$eval("#aw-new", (i) => i.disabled)), uq);
+  await ctx.close();
+  const zeroLimit = clone(F.noLists); zeroLimit.quota = { key: "asset_watchlist.size", used: 0, limit: 0 };
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", stub(zeroLimit)));
+  ok(`${vp.name} quota limit 0: plan refusal, not a used/limit count`, !!(await page.$('#aw-body [data-quota-state="not_included"]')) &&
+    !!(await page.$('#aw-body [data-access-reason="tier_required"]')) && !(await page.$('#aw-body [data-access-reason="quota_exhausted"]')) && !/0 of 0/.test(await page.textContent("#aw-body")));
+  await ctx.close();
+
   // Legacy list + import preview; nothing imported until confirmed.
   st = stub(F.full);
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true));

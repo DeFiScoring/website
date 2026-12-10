@@ -11,6 +11,17 @@
  *     worker/lib/tiers.js requireTier() reads as tier_required.
  *   DefiAccess.html(envelope, { feature })  → HTML for the refusal.
  *   DefiAccess.REASONS
+ *   DefiAccess.quota(q)  → { state, used, limit, remaining, reset_at }
+ *     state: "unknown"      the count or the limit is missing or not a whole
+ *                           number, or remaining disagrees with them: nothing
+ *                           is claimed, and nothing is blocked on it (S06-054)
+ *            "unlimited"    limit is null: the plan has no cap (tiers.js)
+ *            "not_included" limit is 0: the plan does not include it
+ *            "exhausted"    a confirmed count at or over a confirmed limit
+ *            "available"    a confirmed count under a confirmed limit
+ *   DefiAccess.quotaLine(q, noun)  → one-line HTML with data-quota-state
+ *   DefiAccess.quotaRefusal(q, key, feature)  → refusal HTML, or "" unless the
+ *     state is exhausted or not_included. Only those two disable an action.
  *
  * An unknown refusal is still a refusal: it renders as "not available" and
  * never as allowed. Fixtures: assets/fixtures/access/refusals.json. Tested in
@@ -57,12 +68,14 @@
           rely: "Every published rating, figure and evidence item stays open without an account.",
           action: { label: "Sign in or create a free account", href: b.sign_in_url || "/account/" } };
       case "tier_required":
-        return { label: tier(b.required_tier) + " plan feature", text: f + " is included from the " + tier(b.required_tier) + " plan. Your plan: " + tier(b.current_tier || "free") + ".",
+        return { label: b.required_tier ? tier(b.required_tier) + " plan feature" : "Not on your plan", text: b.required_tier ? f + " is included from the " + tier(b.required_tier) + " plan. Your plan: " + tier(b.current_tier || "free") + "."
+            : f + " is not included on your plan." + (b.current_tier ? " Your plan: " + tier(b.current_tier) + "." : ""),
           rely: "Published ratings and evidence are the same on every plan; plans change personal features, history depth and request budgets.",
           action: { label: "Compare plans", href: b.pricing_url || b.upgrade_url || "/pricing/" } };
       case "quota_exhausted": {
-        var at = when(b.reset_at);
-        return { label: "Limit reached", text: "You are using " + b.used + " of " + b.limit + " " + (KEY[b.quota_key] || b.quota_key || "") + " on your plan." +
+        var at = when(b.reset_at), noun = KEY[b.quota_key] || b.quota_key || "";
+        return { label: "Limit reached", text: (whole(b.used) && whole(b.limit) ? "You are using " + b.used + " of " + b.limit + " " + noun + " on your plan."
+            : "You have reached the limit" + (noun ? " for " + noun : "") + " on your plan.") +
           (at ? " The allowance resets at " + at + "." : " This limit does not reset by itself; remove an item to add another."),
           rely: "Nothing you saved was removed.", action: { label: "Compare plans", href: "/pricing/" }, reset: b.reset_at || null };
       }
@@ -93,5 +106,41 @@
       (p.action ? '<p class="defi-access__action"><a href="' + esc(p.action.href) + '">' + esc(p.action.label) + "</a></p>" : "") + "</div>";
   }
 
-  root.DefiAccess = { REASONS: REASONS, reason: reason, html: html };
+  function whole(n) { return typeof n === "number" && isFinite(n) && n >= 0 && Math.floor(n) === n; }
+
+  // A quota snapshot from GET /api/quota or a feature list body. "Unknown" is
+  // never shown as zero remaining, and zero remaining is never guessed.
+  function quota(q) {
+    var out = { state: "unknown", used: null, limit: null, remaining: null, reset_at: (q && q.reset_at) || null };
+    if (!q || typeof q !== "object" || !("limit" in q)) return out;
+    if (q.limit === null) { out.state = "unlimited"; out.used = whole(q.used) ? q.used : null; return out; }
+    if (!whole(q.limit)) return out;
+    if (q.limit === 0) { out.state = "not_included"; out.limit = 0; out.remaining = 0; return out; }
+    if (!whole(q.used)) return out;
+    var rem = Math.max(0, q.limit - q.used);
+    if (q.remaining != null && q.remaining !== rem) return out;
+    out.used = q.used; out.limit = q.limit; out.remaining = rem;
+    out.state = rem === 0 ? "exhausted" : "available";
+    return out;
+  }
+
+  function quotaLine(q, noun) {
+    var v = quota(q), t;
+    switch (v.state) {
+      case "available": case "exhausted": t = v.used + " of " + v.limit + " " + noun + " · " + (v.remaining ? v.remaining + " left" : "none left"); break;
+      case "unlimited": t = (v.used != null ? v.used + " " + noun + " · " : "") + "no limit on your plan"; break;
+      case "not_included": t = "Not included on your plan"; break;
+      default: t = "Allowance not confirmed just now. Nothing is blocked because of this; the limit is checked when you save.";
+    }
+    return '<p class="rs-sub" data-quota data-quota-state="' + v.state + '">' + esc(t) + "</p>";
+  }
+
+  function quotaRefusal(q, key, feature) {
+    var v = quota(q);
+    if (v.state === "exhausted") return html({ body: { error: "quota_exhausted", quota_key: key, used: v.used, limit: v.limit, reset_at: v.reset_at } }, { feature: feature });
+    if (v.state === "not_included") return html({ body: { error: "tier_required", quota_key: key, limit: 0, current_tier: q.tier, required_tier: q.required_tier } }, { feature: feature });
+    return "";
+  }
+
+  root.DefiAccess = { REASONS: REASONS, reason: reason, html: html, quota: quota, quotaLine: quotaLine, quotaRefusal: quotaRefusal };
 })(typeof window !== "undefined" ? window : globalThis);
