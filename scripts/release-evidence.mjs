@@ -290,13 +290,18 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   if (rollback.basis === "unconfirmed") add("rollback-unconfirmed", "attention", `rollback target ${String(rollback.commit).slice(0, 12)} unconfirmed: ${rollback.reason}`);
   if (rollback.basis === "none") add("rollback-none", "attention", rollback.reason);
 
-  // Uploads whose outcome is unknown (#468 `outcome-uncertain`): the ledger
-  // lists only published-* runs, so a later uncertain upload is invisible to
-  // it although production may have changed.
+  // Uploads whose outcome is unknown (#468 `outcome-uncertain`): production may
+  // have changed without a version id. Older ledgers dropped that state, so it
+  // can come after the current entry; since 58b85a0 the ledger counts it as
+  // live, so it can also be the current entry itself. Both are surfaced, and
+  // neither is ever a rollback target (the ledger keeps that to verified).
   const current = ledger?.current ?? null;
-  const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || String(r.generated_at) > String(current.published_at)))
-    .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, generated_at: r.generated_at }));
-  for (const u of uncertain) add("upload-outcome-uncertain", "attention", `run ${u.run_id} (${String(u.commit).slice(0, 12)}) may have published after the latest recorded release`);
+  const isCurrent = (r) => !!current && current.end_state === "outcome-uncertain" && current.run_id != null && current.run_id === (r.run?.id ?? null);
+  const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || isCurrent(r) || String(r.generated_at) > String(current.published_at)))
+    .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, generated_at: r.generated_at, is_current: isCurrent(r) }));
+  for (const u of uncertain) add("upload-outcome-uncertain", "attention", u.is_current
+    ? `the current release, run ${u.run_id} (${String(u.commit).slice(0, 12)}), is outcome-uncertain: production may or may not serve it`
+    : `run ${u.run_id} (${String(u.commit).slice(0, 12)}) may have published after the latest recorded release`);
 
   // Publisher.
   const serving = ledger?.serving ?? null;
