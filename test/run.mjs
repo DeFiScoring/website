@@ -53,6 +53,7 @@ const SUITES = [
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
   ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
   ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
+  ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
