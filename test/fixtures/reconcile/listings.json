@@ -1,0 +1,280 @@
+{
+  "_note": "Recorded/synthetic provider listings for #154. Describes no real provider, asset or contract.",
+  "ids": {
+    "S1": "ast_05ftb1zycg2nyyxb8s80m7sc5q",
+    "S2": "ast_3pj02q0keqpkzd6r67a8m8qzww",
+    "S3": "ast_35ke7mpekarc6r2b4xpgzttg2j"
+  },
+  "registry": {
+    "deployments": [
+      {
+        "id": "dep_2fkevp413m9xsgaqyz7p314650",
+        "natural_key": "eip155:990001/erc20:0xcccccccccccccccccccccccccccccccccccccccc",
+        "asset_id": "ast_05ftb1zycg2nyyxb8s80m7sc5q",
+        "decimals": 6
+      },
+      {
+        "id": "dep_11enekypb68skr0pzg1ek71th9",
+        "natural_key": "eip155:990001/erc20:0xdddddddddddddddddddddddddddddddddddddddd",
+        "asset_id": "ast_3pj02q0keqpkzd6r67a8m8qzww",
+        "decimals": 18
+      },
+      {
+        "id": "dep_3yxyhf0tke457fvxb7xksft7zx",
+        "natural_key": "eip155:990002/erc20:0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "asset_id": "ast_35ke7mpekarc6r2b4xpgzttg2j",
+        "decimals": 8
+      }
+    ],
+    "mappings": [
+      {
+        "provider": "provider-b",
+        "provider_id_kind": "asset",
+        "provider_id": "b-1",
+        "subject_id": "ast_3pj02q0keqpkzd6r67a8m8qzww",
+        "state": "current"
+      },
+      {
+        "provider": "provider-a",
+        "provider_id_kind": "asset",
+        "provider_id": "a-3",
+        "subject_id": "ast_35ke7mpekarc6r2b4xpgzttg2j",
+        "state": "current"
+      }
+    ]
+  },
+  "scenarios": {
+    "conflict": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true,
+          "pagesExpected": 1,
+          "pagesReceived": 1
+        },
+        "items": [
+          {
+            "providerId": "a-1",
+            "ticker": "SYN",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990001",
+                "assetNamespace": "erc20",
+                "assetReference": "0xcccccccccccccccccccccccccccccccccccccccc",
+                "decimals": 6
+              }
+            ]
+          },
+          {
+            "providerId": "a-3",
+            "ticker": "EEE",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990002",
+                "assetNamespace": "erc20",
+                "assetReference": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "decimals": 8
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "provider": "provider-b",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true,
+          "pagesExpected": 1,
+          "pagesReceived": 1
+        },
+        "items": [
+          {
+            "providerId": "b-1",
+            "ticker": "SYN",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990001",
+                "assetNamespace": "erc20",
+                "assetReference": "0xcccccccccccccccccccccccccccccccccccccccc",
+                "decimals": 6
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "tickerTwice": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true
+        },
+        "items": [
+          {
+            "providerId": "a-10",
+            "ticker": "DUP",
+            "name": "Dup One",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990001",
+                "assetNamespace": "erc20",
+                "assetReference": "0x1111111111111111111111111111111111111111",
+                "decimals": 18
+              }
+            ]
+          },
+          {
+            "providerId": "a-11",
+            "ticker": "DUP",
+            "name": "Dup One",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990001",
+                "assetNamespace": "erc20",
+                "assetReference": "0x2222222222222222222222222222222222222222",
+                "decimals": 18
+              }
+            ]
+          },
+          {
+            "providerId": "a-3",
+            "ticker": "EEE",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990002",
+                "assetNamespace": "erc20",
+                "assetReference": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "decimals": 8
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "silent": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true,
+          "pagesExpected": 1,
+          "pagesReceived": 1
+        },
+        "items": []
+      }
+    ],
+    "timeout": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": false,
+          "timedOut": true
+        },
+        "items": []
+      }
+    ],
+    "truncated": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true,
+          "pagesExpected": 3,
+          "pagesReceived": 2
+        },
+        "items": [
+          {
+            "providerId": "a-1",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990001",
+                "assetNamespace": "erc20",
+                "assetReference": "0xcccccccccccccccccccccccccccccccccccccccc",
+                "decimals": 6
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "dropped": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true,
+          "pagesExpected": 1,
+          "pagesReceived": 1
+        },
+        "items": [
+          {
+            "providerId": "a-1",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990001",
+                "assetNamespace": "erc20",
+                "assetReference": "0xcccccccccccccccccccccccccccccccccccccccc",
+                "decimals": 6
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "decimals": [
+      {
+        "provider": "provider-a",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true
+        },
+        "items": [
+          {
+            "providerId": "a-3",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990002",
+                "assetNamespace": "erc20",
+                "assetReference": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "decimals": 8
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "provider": "provider-c",
+        "observedAt": 1700000000000,
+        "run": {
+          "ok": true
+        },
+        "items": [
+          {
+            "providerId": "c-3",
+            "deployments": [
+              {
+                "chainNamespace": "eip155",
+                "chainReference": "990002",
+                "assetNamespace": "erc20",
+                "assetReference": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "decimals": 18
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

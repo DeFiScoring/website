@@ -1,0 +1,79 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "03-redenomination",
+  "description": "1:1000 redenomination into a successor asset at T0+2d.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_7j4wvvgc52h15hg3386q54k7mh",
+    "S": "ast_4ja9gwe5fz95tyjpgq8h1wcj7t",
+    "D1": "dep_3zv7ab2w1ayv4caemp5pzernkh"
+  },
+  "events": [
+    {
+      "eventKey": "03-redenomination#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_7j4wvvgc52h15hg3386q54k7mh",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:03-redenomination#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "03-redenomination#2",
+      "op": "add-deployment",
+      "reason": "contract",
+      "args": {
+        "deployment": {
+          "id": "dep_3zv7ab2w1ayv4caemp5pzernkh",
+          "assetId": "ast_7j4wvvgc52h15hg3386q54k7mh",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x3333333333333333333333333333333333333333",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:03-redenomination#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "03-redenomination#3",
+      "op": "redenominate",
+      "reason": "1 old = 1000 new",
+      "args": {
+        "assetId": "ast_7j4wvvgc52h15hg3386q54k7mh",
+        "successorId": "ast_4ja9gwe5fz95tyjpgq8h1wcj7t",
+        "ratio": "1000",
+        "effectiveAt": 1700172800000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700172800000,
+        "recordedAt": 1700172860000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:03-redenomination#3",
+        "evidenceHash": null
+      }
+    }
+  ]
+}
