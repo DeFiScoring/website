@@ -174,7 +174,8 @@
   }
 
   async function signOut() {
-    await api("/api/auth/logout", { method: "POST" });
+    var result = await api("/api/auth/logout", { method: "POST" });
+    if (!result.success) throw new Error("sign_out_failed");
     state.user = null;
     state.subscription = null;
     state.wallets = [];
@@ -187,7 +188,7 @@
     if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("invalid_address");
     if (typeof signFn !== "function") throw new Error("missing_sign_fn");
 
-    var nonceResp = await api("/api/auth/nonce?address=" + encodeURIComponent(address));
+    var nonceResp = await api("/api/auth/nonce?intent=link&address=" + encodeURIComponent(address));
     if (!nonceResp.success) throw new Error("nonce_failed:" + nonceResp.error);
 
     var addrInMessage = nonceResp.address_checksum || address;
@@ -263,6 +264,18 @@
     refresh: refresh,
     snapshot: snapshot,
     subscribe: subscribe,
+    loginMethods: function () { return api("/api/auth/methods"); },
+    identityMethods: function () { return api("/api/auth/identities"); },
+    startEmail: function (email, intent) {
+      return api("/api/auth/email/start", { method: "POST", body: JSON.stringify({ email: email, intent: intent }) });
+    },
+    verifyEmail: function (challengeId, code) {
+      return api("/api/auth/email/verify", {
+        method: "POST", body: JSON.stringify({ challenge_id: challengeId, code: code }),
+      });
+    },
+    googleStartUrl: WORKER + "/api/auth/google/start",
+    accountExportUrl: WORKER + "/api/account/export",
     signIn: signIn,
     signOut: signOut,
     linkWallet: linkWallet,

@@ -37,22 +37,46 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
 The table is checked against `STATES` in `assets/js/state.js` by
 `test/states.mjs`: a state added in one place and not the other fails the build.
 
-| State | Label | Symbol | Tone | Figures | Announce | Meaning |
-|---|---|---|---|---|---|---|
-| `loading` | Loading | ◌ | neutral | no | none | A request is in flight. The region is `aria-busy`; no stale rows stay visible. |
-| `empty` | Nothing to show | ∅ | neutral | no | none | Nothing exists here by definition (no alerts yet, no saved views). |
-| `observed-zero` | Observed zero | 0 | neutral | yes | polite | Every source answered and the answer was zero. The only state that may print 0. |
-| `no-holdings` | No holdings | ∅ | neutral | yes | polite | A wallet scan completed on every chain and found no balances. |
-| `unpriced` | Unpriced | ? | warn | no | polite | The quantity is known, no price source answered. Listed by quantity, excluded from totals, never counted as $0. |
-| `stale` | Stale | ⏱ | warn | yes | polite | The figure is older than its freshness budget (budgets: #109). Shown with its as-of. |
-| `partial` | Partial | ◐ | warn | yes | polite | Some sources or chains did not answer. Figures cover only those that did, with a count ("2 of 5 chains unavailable"). |
-| `unavailable` | Unavailable | ✕ | bad | no | polite | The source failed. Not a zero, not a risk event. |
-| `insufficient` | Rating withheld | ⊘ | warn | no | polite | Not enough evidence to rate; the score is withheld rather than guessed. |
-| `withheld` | Withheld by review | ⏸ | warn | no | polite | A reviewer paused this rating while evidence is checked. |
-| `demo` | Demo data | ◇ | info | yes | none | Fixed example figures (a dated fixture), not live data. |
-| `error` | Something went wrong | ! | bad | no | polite | Our fault: a rendering or internal failure, not the source's. |
-| `signed-out` | Sign in to see this | → | neutral | no | none | The view belongs to an account. |
-| `tier-limited` | Plan limit | ↑ | neutral | no | none | The reader's plan does not include this view. |
+| State | Label | Symbol | Tone | Figures | Usable | Announce | Meaning |
+|---|---|---|---|---|---|---|---|
+| `loading` | Loading | ◌ | neutral | no | no | none | A request is in flight. The region is `aria-busy`; no stale rows stay visible. |
+| `empty` | Nothing to show | ∅ | neutral | no | no | none | Nothing exists here by definition (no alerts yet, no saved views). |
+| `observed_zero` | Observed zero | 0 | neutral | yes | yes | polite | Every source answered and the answer was zero. The only state that may print 0. |
+| `no-holdings` | No holdings | ∅ | neutral | yes | yes | polite | A wallet scan completed on every chain and found no balances. |
+| `unpriced` | Unpriced | ? | warn | no | no | polite | The quantity is known, no price source answered. Listed by quantity, excluded from totals, never counted as $0. |
+| `stale` | Stale | ⏱ | warn | yes | yes | polite | The figure is older than its freshness budget (budgets: #109). Shown with its as-of. |
+| `partial` | Partial | ◐ | warn | yes | yes | polite | Some sources or chains did not answer. Figures cover only those that did, with a count ("2 of 5 chains unavailable"). |
+| `unavailable` | Unavailable | ✕ | bad | no | no | polite | The source failed. Not a zero, not a risk event. |
+| `insufficient` | Rating withheld | ⊘ | warn | no | no | polite | Not enough evidence to rate; the score is withheld rather than guessed. |
+| `withheld` | Withheld by review | ⏸ | warn | no | no | polite | A reviewer paused this rating while evidence is checked. |
+| `demo` | Demo data | ◇ | info | yes | no | none | Fixed example figures (a dated fixture), not live data. Shown with the demo label; never added to a real total or score. |
+| `conflicting` | Sources disagree | ≠ | warn | no | no | polite | Sources disagree beyond tolerance. Both values are kept and shown with their sources; no single figure stands for them. The consuming rule treats it as `partial` or `insufficient` (#119). |
+| `error` | Something went wrong | ! | bad | no | no | polite | Our fault: a rendering or internal failure, not the source's. |
+| `signed-out` | Sign in to see this | → | neutral | no | no | none | The view belongs to an account. |
+| `tier-limited` | Plan limit | ↑ | neutral | no | no | none | The reader's plan does not include this view. |
+
+## Alignment with the data-status contract (#119)
+
+The data words come from the #119 contract (`docs/data-status.md`,
+`worker/lib/data-status.js`, `status_version: "1"`) and use its spelling,
+underscores included. Each is a state here under the same name, except
+`observed`, which needs no state: the figure is shown.
+`DefiStatus.fromStatus(status | valueObject)` maps a wire status to the state to display;
+a word outside the contract reads as `error`, never as a figure.
+
+Two flags answer two different questions:
+
+- **Figures**: may a labelled number be *displayed* in this state?
+- **Usable**: may it be *added* into a real total, share or score? This is the
+  contract's `USABLE` list (`observed`, `observed_zero`, `stale`, `partial`),
+  exposed as `DefiStatus.isUsable(state)`.
+
+So `demo` shows its example figures, watermarked, but they are never usable.
+`conflicting` is not usable on its own; the consuming rule decides whether it
+counts as `partial` or `insufficient`. The display-only states (`loading`,
+`empty`, `no-holdings`, `withheld`, `error`, `signed-out`, `tier-limited`)
+never appear on the wire. `test/states.mjs` pins `DATA_STATUSES` and `USABLE`
+to the worker module.
 
 ## Mapping from today's fields
 

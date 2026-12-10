@@ -101,14 +101,14 @@ async function login(n) {
 
   // ---- 5. link second wallet (free tier cap = 1 → expect 402)
   const a2 = addrFor(2);
-  const n2 = await call("GET", "/api/auth/nonce?address=" + a2);
+  const n2 = await call("GET", "/api/auth/nonce?intent=link&address=" + a2);
   const m2 = siwe({ address: n2.json.address_checksum, nonce: n2.json.nonce, statement: "Link this wallet to your DeFi Scoring account." });
   const link1 = await call("POST", "/api/wallets/link", { message: m2, signature: personalSign(m2, 2), label: "Cold" });
   check("free tier link hits wallet cap (402)", link1.status === 402 && link1.json.error === "wallet_limit_reached", link1);
 
   // upgrade to pro then retry
   await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier='pro' WHERE user_id=(SELECT id FROM users WHERE primary_wallet=?)").bind(a1).run();
-  const n2b = await call("GET", "/api/auth/nonce?address=" + a2);
+  const n2b = await call("GET", "/api/auth/nonce?intent=link&address=" + a2);
   const m2b = siwe({ address: n2b.json.address_checksum, nonce: n2b.json.nonce, statement: "Link this wallet to your DeFi Scoring account." });
   const link2 = await call("POST", "/api/wallets/link", { message: m2b, signature: personalSign(m2b, 2), label: "Cold" });
   check("pro tier link succeeds", link2.json.success, link2);
