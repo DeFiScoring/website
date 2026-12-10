@@ -131,7 +131,7 @@ Until the R2 evidence bucket is approved, may a source publish observations with
 1. Publish with raw_ref null, a warning and the D1 hash/locator (the M1 interim path in this record)
 2. Refuse to publish: no stored evidence means unavailable (publishWithEvidence in #369)
 
-The two texts disagree today. Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0034; evidenceStoreFromEnv returns null without the binding, so either rule can be enforced at the caller.
+The two texts disagree today. Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so either rule can be enforced at the caller.
 
 ### `limits-confirmation` (open, owner: repository owner; blocks #193, #203)
 
