@@ -229,6 +229,7 @@ An empty registry (fresh database) is a valid state: reads return `ok` with empt
 | `delist` | sets the status to `delisted` (the asset stays open and resolvable) and closes its current provider mappings |
 | `merge` / `split` | closes the old asset with `successor_id` and `merged_into` / `split_into` edges |
 | `withdraw-deployment` | for a reorganization: the deployment is `withdrawn` and ended |
+| `repoint-relationship` | `issued_by` / `custodied_by` only. It closes the current edge to `oldToId` at `effectiveAt` and opens one to `newToId`, as one event whose before/after are the old and new targets. That event is what a #158 issuer correction applies. It is refused unless the old edge is current and the new entity is registered. |
 
 Resolution results:
 
