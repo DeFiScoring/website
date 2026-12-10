@@ -2,6 +2,13 @@
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
+- **A name-only protocol through the legacy consumers (S02-16).**
+  `test/status-matrix.mjs` adds a DeFiLlama body that knows the protocol only
+  by name. `/api/score` withholds it (`insufficient`, with a reason). The
+  `/api/exposure` row has no score and no band, keeps the reason and is not
+  high-risk; the summary counts it as unscored. The badge reads "Not
+  scored". A mutation that gives a withheld exposure row a default band
+  fails the new check.
 - **`provider-matrix` follows the #123 NFT reader (integration with #329).**
   The two NFT `error-envelope` entries in KNOWN_DEFECTS are removed, as the
   suite asks once a fix lands: a 200 error body is now `unavailable` and the
