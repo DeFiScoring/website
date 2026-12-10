@@ -19,6 +19,10 @@ import path from "node:path";
 import { buildManifest, verifyAgainst } from "../scripts/release-assets.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 import { uploadSummary, uploadStage, buildRecord, summaryMarkdown, endState } from "../scripts/release-record.mjs";
+import { evaluateSchemaGate, migrationFiles } from "../scripts/release-schema-gate.mjs";
+import { releaseConfig } from "../scripts/release-assets.mjs";
+import { parseJsonc, configFacts } from "../scripts/check-dryrun.mjs";
+import { fileURLToPath } from "node:url";
 
 const results = [];
 function check(name, cond, detail) {
@@ -169,8 +173,58 @@ try {
     rec.rollback.target_commit === null && /No verified release/.test(rec.rollback.steps[0]), rec.rollback);
   rec = buildRecord({ commit: C, test: "success", build: "failure", upload: "skipped", verify: "skipped", lastVerified: PREV, lastVerifiedRecord: prior });
   check("rollback record: none when publication never started", rec.end_state === "not-published" && rec.rollback === null, rec);
+
+  // ---- upload succeeded, then verification failed (S04-05) ----
+  s = await smokeOf(production({ worker: C, site: C, siteMissing: false }));
+  const badVerify = await smokeOf(production({ worker: C, site: PREV }));
+  rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", upload: "success", verify: "failure",
+    uploadRecord: okUpload, smoke: badVerify.rec, lastVerified: PREV, lastVerifiedRecord: prior, lastVerifiedRun: "4242" });
+  check("upload success → verification failure: published-unverified, the uploaded version id kept, failing check and rollback named",
+    rec.end_state === "published-unverified" && rec.upload.version_id === VID && rec.verify.failing_checks.join() === "site-release" &&
+    rec.rollback?.target_version_id === PREV_VID && /is live/.test(summaryMarkdown(rec)), rec);
+
+  // ---- D1 schema readiness refuses before any upload step (S04-06) ----
+  const files = ["0001_init.sql", "0016_job_state.sql", "0023_rank_snapshots.sql", "0038_endpoint_hosting.sql"];
+  let g = evaluateSchemaGate({ files, readyThrough: "0023_rank_snapshots.sql" });
+  check("schema gate: a migration above the owner's attestation is refused, named", !g.ok && g.state === "refused" && g.pending.join() === "0038_endpoint_hosting.sql", g);
+  g = evaluateSchemaGate({ files, readyThrough: "0038" });
+  check("schema gate: attested through the newest file (by number) → ready", g.ok && g.state === "ready" && g.ready_through === "0038_endpoint_hosting.sql", g);
+  g = evaluateSchemaGate({ files, readyThrough: "0030_step_up.sql" });
+  check("schema gate: an attestation naming no file in the candidate (renamed/renumbered slot) is refused, never guessed", !g.ok && /names no migration file/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"], readyThrough: "0038_endpoint_hosting.sql" });
+  check("schema gate: a second file sharing the attested number but sorting after it is still pending", !g.ok && g.pending.join() === "0038_endpoint_hosting_b.sql", g);
+  g = evaluateSchemaGate({ files, readyThrough: "" });
+  check("schema gate: no attestation → reported, not enforced (owner turns enforcement on by setting the variable)", g.ok && g.state === "unattested", g);
+  check("schema gate: no attestation with --require → refused", !evaluateSchemaGate({ files, readyThrough: "", require: true }).ok);
+  check("schema gate: the real migrations/ directory is read (sorted, .sql only)", migrationFiles().length > 0 && migrationFiles().every((f) => /^\d{4}_.+\.sql$/.test(f)));
+  rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "failure", schema: "refused", upload: "skipped", verify: "skipped",
+    lastVerified: PREV, lastVerifiedRecord: prior });
+  check("schema gate refusal → not-published: the candidate job failed, the upload job never started, no rollback needed",
+    rec.end_state === "not-published" && rec.rollback === null && /D1 schema readiness refused/.test(summaryMarkdown(rec)), summaryMarkdown(rec));
+
+  // ---- superseded before the production lane ----
+  rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", candidateSuperseded: NEWER, upload: "skipped", verify: "skipped",
+    artifactId: "5123456789", artifactDigest: "sha256:7e67cb44", lastVerified: PREV });
+  check("candidate superseded before production: end state superseded with no upload record; artifact id/digest kept as evidence",
+    rec.end_state === "superseded" && rec.candidate.superseded_by === NEWER && rec.candidate.artifact_id === "5123456789" &&
+    /not the head of main \(head: `111111111111`\)/.test(summaryMarkdown(rec)), summaryMarkdown(rec));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// ---- production routes and bindings are never substituted (S04-07) ----
+{
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const cfg = parseJsonc(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
+  const rel = releaseConfig(cfg);
+  check("config: no `env` or `previews` block that could swap bindings or routes per environment",
+    !("env" in cfg) && !("previews" in cfg) && !("env" in rel), Object.keys(cfg));
+  check("config: the release config keeps exactly the production routes (apex and www, zone defiscoring.com)",
+    JSON.stringify(rel.routes) === JSON.stringify([{ pattern: "defiscoring.com/*", zone_name: "defiscoring.com" }, { pattern: "www.defiscoring.com/*", zone_name: "defiscoring.com" }]), rel.routes);
+  const ids = (c) => JSON.stringify({ kv: c.kv_namespaces, d1: c.d1_databases, ai: c.ai, assets: c.assets, vars: c.vars ?? null });
+  check("config: the release config keeps every binding and resource id unchanged", ids(rel) === ids(cfg) && JSON.stringify(configFacts(rel)) === JSON.stringify(configFacts(cfg)));
+  check("config: no preview_id / preview_database_id that would point a preview at other data than declared",
+    !(cfg.kv_namespaces || []).some((k) => "preview_id" in k) && !(cfg.d1_databases || []).some((d) => "preview_database_id" in d));
 }
 
 const failed = results.filter((r) => !r.ok).length;
