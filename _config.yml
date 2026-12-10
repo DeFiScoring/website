@@ -101,6 +101,7 @@ defaults:
 exclude:
   - README.md
   - SECURITY.md
+  - docs/release-publisher.md
   - Gemfile
   - Gemfile.lock
   - vendor
