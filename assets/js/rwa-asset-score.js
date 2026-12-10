@@ -298,6 +298,7 @@
     if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
     return "$" + n.toFixed(2);
   }
+  function fmtTime(iso) { return String(iso).replace("T", " ").slice(0, 16) + " UTC"; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
   function gradeColor(score) {
     if (score == null) return "var(--defi-text-dim)";
@@ -451,13 +452,13 @@
         </div>
 
         <div class="defi-card">
-          <div class="defi-card__title">Top RWA market data</div>
+          <div class="defi-card__title">Top RWA market data <span style="font-weight:400;font-size:11px;color:var(--defi-text-dim)" data-provenance="live_third_party">live read · DeFiLlama${feed.as_of ? " · " + esc(fmtTime(feed.as_of)) : ""}</span></div>
           ${marketBody}
         </div>
       </div>
 
       <div class="defi-card">
-        <div class="defi-card__title">Tokenized RWA protocols (DeFiLlama) · ordered by reported TVL, unknown TVL last</div>
+        <div class="defi-card__title">Tokenized RWA protocols · live read from DeFiLlama${feed.as_of ? ", fetched " + esc(fmtTime(feed.as_of)) : ""} · ordered by reported TVL, unknown TVL last</div>
         <div id="rwa-protocols-list" style="margin-top:12px"></div>
       </div>`;
   }

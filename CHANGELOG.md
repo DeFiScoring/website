@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased — RWA copy states the actual provenance (#129)
+
+- **AI advisor "live" claims.** Several places called the curated module
+  scores "live": the chatbot page subtitle, its card, its opening message,
+  and its PDF headings ("LIVE COMPOSITE PORTFOLIO SCORE", "Live Module
+  Scores") and methodology. They now say the module results are curated
+  records with their own dates, and that only TVL is read from DeFiLlama. The
+  opening message no longer promises an "institutional report". A new check
+  in `test/rwa-provenance.mjs` scans all 14 RWA pages and scripts. "live" may
+  appear only beside a DeFiLlama or wallet read, or in a "not live"
+  disclaimer.
+- **Asset score.** The asset-score subtitle, provenance banner and dashboard
+  tile no longer call it "FICO for tokenized real-world assets" or attribute
+  scores to "issuer reputation" and "redemption pathways". Instead, factors
+  are scored only from dated research records, and TVL is a live read from
+  DeFiLlama. The banner no longer says nothing on the page is read live. The
+  page now shows the fetch time beside the live read.
+- **Export.** The export is renamed "RWA Research Export" on the page, card,
+  tile, PDF title, CSV header and filenames. It is no longer called an audit,
+  an "institutional" report, or a revenue feature. Every surface now says
+  that nothing is sent when you export, and a test fails if anything ever
+  defines the `logMarketEvent` hook.
+- **Exposure.** The banner matches #122: the sample appears only without a
+  wallet, and unpriced holdings are excluded.
+- **Manifest.** `rwa-provenance.json` gains a `provenance` list (figure,
+  kind, source) for the asset-score, exposure and export entries.
+- **Tests.** `test/rwa-provenance.mjs` (+21 checks) asserts that the three
+  surfaces name the same sources and that "live" appears only beside a named
+  live source. `test/claims.mjs` (+12 checks) bars FICO, audit, resale and
+  guarantee wording on these pages. 15 + 2 of the new checks fail on the
+  previous copy.
+- **Chatbot PDF methodology.** It claimed that AI recommendations come "from
+  a curated 10-issuer registry"; the model's prompt has no such registry. It
+  also gave a fixed module list "(1, 3–8)" for the composite. The text now
+  says the recommendations are written by a language model and are not
+  DeFi Scoring ratings. It states the snapshot's own composite rule: the
+  mean of the modules that reported an observed score.
 ## Unreleased — RWA evidence and export checks (#120, #121, #128)
 
 - Tests only; no behaviour change. New fixture checks pin rules that held but were not asserted:
