@@ -16,7 +16,7 @@
  */
 import { evaluateProtocolToken } from './class-protocol-token.js';
 import { decide } from './asset-bands.js';
-import { canonicalJson } from './model-registry.js';
+import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
 
 /** Scalar features the protocol-token adapter reads. Absent feature → that input is missing. */
@@ -106,6 +106,18 @@ export function cohortOutcomes(snapshot, classOf, versionClass) {
   });
   const crossClass = outcomes.filter((o) => o.outcome === 'rated' && o.version_class !== classOf[o.subject_id]);
   return { outcomes, counts, members: outcomes.length, distinct_members: new Set(outcomes.map((o) => o.subject_id)).size, cross_class_ratings: crossClass };
+}
+
+/**
+ * Content digest of an input feature set: sha256 over the canonical, key-sorted
+ * (feature_key, value_text, status, computed_at) rows. The database path and the
+ * export path hash the same rows, so a reviewer can tell they rebuilt the same input.
+ * An unavailable input is part of the digest, so it is distinct from an absent one.
+ */
+export function inputDigest(features) {
+  const rows = features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text ?? null, status: f.status, computed_at: f.computed_at }))
+    .sort((a, b) => (a.feature_key < b.feature_key ? -1 : a.feature_key > b.feature_key ? 1 : a.computed_at < b.computed_at ? -1 : 1));
+  return paramsHash(rows);
 }
 
 /** The export a reviewer receives for one item: published item, input features, parameters, card. */
