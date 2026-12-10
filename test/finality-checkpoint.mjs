@@ -327,10 +327,12 @@ check("worker library imports nothing from test/sim", !(await import("node:fs"))
 // policy; each chain's checkpoint follows that chain's own rule.
 {
   const w = world("per-chain-finality");
-  let code = null;
+  let code = null, err = null;
   try { createCheckpointer({ chainId: "fx-a", policy: policy("fx-b", { method: "confirmation_depth", depth: 6 }), sources: [w.ep("p")], expected: w.expected, dataset: w.dataset }); }
-  catch (e) { code = e.code; }
+  catch (e) { code = e.code; err = e; }
   check("per-chain: another chain's approved policy is refused (policy_chain_mismatch)", code === "policy_chain_mismatch", code);
+  check("per-chain (S08-N12): the refusal is a typed FinalityError whose detail names both chains",
+    err instanceof FinalityError && err.message === "policy_chain_mismatch" && /fx-b/.test(err.detail) && /fx-a/.test(err.detail), err && { message: err.message, detail: err.detail });
   const a = createCheckpointer({ chainId: "fx-a", policy: policy("fx-a", { method: "confirmation_depth", depth: 6 }), sources: [w.ep("pa")], expected: w.expected, dataset: w.dataset });
   const b = createCheckpointer({ chainId: "fx-b", policy: policy("fx-b", { method: "confirmation_depth", depth: 2 }), sources: [w.ep("pb")], expected: w.expected, dataset: w.dataset });
   const sa = await runUntil(a, (s) => s.status !== "advancing"), sb = await runUntil(b, (s) => s.status !== "advancing");
