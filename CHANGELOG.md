@@ -5,6 +5,8 @@
 - Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
   the newer observation, aged from it (S02-N22). One second inside the 3-day budget, the last-good score is
   still served as `stale` with its original `as_of`. One second past it, the score is withheld (S02-N27).
+- `test/provider-scenarios.mjs` (#396) reads the `{ status: "unavailable" }` NFT result the same way
+  `provider-matrix` does (10/10 on main and on this branch). Without this, it failed once #487 registered it.
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
