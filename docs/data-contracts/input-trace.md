@@ -15,6 +15,7 @@ Owner: #258.
 |---|---|
 | `revision_id`, `content_hash` | The routing revision that selected the source |
 | `endpoint_id`, `endpoint_version`, `served_as` | Who served the read, as `primary` or `standby` |
+| `intended_endpoint_id` | The endpoint the revision chose first for this key. It differs from `endpoint_id` exactly when the read fell back |
 | `fallback_reason`, `attempts[]` | Why the first choice did not serve, and every attempt made |
 | `op`, `request`, `block` {number, hash} | The typed read, pinned to a block |
 | `checkpoint` {number, hash} | The verified checkpoint. Published inputs must be at or below it; otherwise the record is refused with `beyond_verified_checkpoint`. |
@@ -35,6 +36,22 @@ It returns `{ reproduced, reasons[] }`. The possible reasons are:
 - `checkpoint_hash_differs`
 - `read_failed:<code>`
 - `no_adapter_for_endpoint`
+
+## Comparison at the same checkpoint
+
+`compareAtCheckpoint(record, adapters, endpointIds)` asks other sources for the same request at the record's block (never above it) and checks the checkpoint hash. Per endpoint the result is one of:
+- `agrees`;
+- `value_differs`: same block hash, different value;
+- `block_hash_differs`: a different history;
+- `behind`: its finalized head is below the block (its latest head, on a source with no finalized tag), so nothing is compared;
+- `unavailable:<code>`;
+- `no_adapter`.
+
+The summary groups them as `agree`, `disagree` and `unknown`. "Behind" and unreachable sources are unknown, never agreement or disagreement.
+
+## Failed over to a stale standby
+
+When the intended endpoint is down and the standby's head is below the verified checkpoint, the published read is **not served**: every attempt fails and no trace record can be made. The input is withheld. It is never answered from another block. After recovery, the intended endpoint serves again with the same digest.
 
 ## Planning views (#244)
 

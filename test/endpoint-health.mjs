@@ -155,6 +155,26 @@ const early = cp.store.observations.get(obsKeys.sort()[0]);
 check("drill-down: earlier rows still name the original source after failover", sourceTrace(cp.store, early.number, early.index).endpoint_id === "failover-primary");
 check("drill-down: unknown observation → null", sourceTrace(cp.store, 999999, 0) === null);
 
+// ---- non-EVM: confirmation-depth finality (no finalized tag) ---------------------------------
+{
+  const u = createChain({ profile: "utxo", seed: "health-utxo", confirmations: 3 });
+  for (let i = 0; i < 12; i++) u.advance(1);
+  const uExp = { networkId: u.networkId, genesisHash: u.genesisHash };
+  const uA = createSimulator205Adapter(iface, createEndpoint(u, { id: "u-a", capabilities: { finalized_block: false } }), { expected: uExp });
+  const uB = createSimulator205Adapter(iface, createEndpoint(u, { id: "u-b", lag: 2, capabilities: { finalized_block: false } }), { expected: uExp });
+  const uPolicy = validatePolicy({ chain_id: "fx-utxo", method: "confirmation_depth", depth: 3, max_reorg_depth: 3, source_ref: "fixture", status: "approved", approved_by: "u_fixture", approved_at: 1 });
+  const uRec = createHealthRecorder({ clock: nowMs });
+  const noTag = await probeEndpoint(uRec, uA, { chainId: "fx-utxo", expected: uExp, at: nowMs() });
+  check("non-EVM without a policy: the probe succeeds but finalized is unknown (the source has no finalized tag)", noTag.ok && noTag.finalized === null, noTag);
+  const pa = await probeEndpoint(uRec, uA, { chainId: "fx-utxo", expected: uExp, at: nowMs(), policy: uPolicy });
+  const pb = await probeEndpoint(uRec, uB, { chainId: "fx-utxo", expected: uExp, at: nowMs(), policy: uPolicy });
+  check("non-EVM with a confirmation_depth policy: finalized = head − depth, with that block's hash, from the same source",
+    pa.ok && pa.finalized?.number === u.head.number - 3 && pa.finalized?.hash === u.blockByNumber(u.head.number - 3).hash && !pa.finalized?.hash.startsWith("0x"), pa);
+  check("non-EVM: the recorder measures finalized lag for the lagging source (2 blocks), not unknown",
+    uRec.metrics("u-b").finalized_lag_blocks === 2 && uRec.metrics("u-a").finalized_lag_blocks === 0, [uRec.metrics("u-a").finalized_lag_blocks, uRec.metrics("u-b").finalized_lag_blocks]);
+  check("non-EVM: a lagging source's finalized pointer trails by its lag", pb.ok && pb.finalized != null && pb.finalized?.number === pa.finalized?.number - 2, [pa.finalized, pb.finalized]);
+}
+
 // ---- no URL, credential or hostname --------------------------------------------------------
 const dump = JSON.stringify({ view, sent, tr, fresh, stale });
 check("admin/public payloads carry registry ids only: no locator, URL or hostname", !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(dump));
