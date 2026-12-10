@@ -24,6 +24,25 @@
   same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
 - Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
   pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
+## Unreleased — Read-only feed monitor logic (#201)
+
+- New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
+  reachability, latency, attempts, schema conformance, value and the data's
+  own timestamp, and store the #194 `safeLocator` identity, never a URL.
+  Data staleness is judged only by the injected #146 `freshness()`.
+- `aggregate()` keeps four questions apart. Source state is ok, degraded,
+  rate-limited, failing, misconfigured, schema-drift, diverging,
+  not-configured or unknown. `data_status` is observed, observed_zero, stale
+  or none. `licence` is reported, and an unknown licence is never an outage.
+  A retry that recovers is not a failure.
+- An upstream error envelope (HTTP 200 with `status: "0"`) is classified as
+  `rate_limited` or `upstream_error`, never as schema drift. A verified
+  empty answer and stale data from a healthy source open no incident.
+- `incidentUpdates()` notifies once per incident, and
+  `probeRequestsPerDay()` checks worst-case probe volume (counting retries)
+  against each budget. The suite runs on #332 replay datasets only.
+- Persistence, admin health, cron and notification wiring are separate.
+  Contract in `docs/data-contracts/source-monitor.md`.
 
 ## Unreleased — Reproducible integration evidence (#200)
 
@@ -43,6 +62,21 @@
 - A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
   `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
   page identity plus digest. Found by session 07 with #351's scheduler.
+
+## Unreleased — Token prices come from the token's own contract (#155)
+
+- Some long-tail tokens now show as **unpriced** instead of an approximate
+  price. When a token's contract was missing from the price providers'
+  per-chain indexes, the portfolio used to look the token up by its ticker and
+  take the first match, so an unrelated or worthless token calling itself, say,
+  `ABC` (or one whose symbol was unknown) was valued at another asset's price
+  and inflated the portfolio total. That ticker lookup is removed. Every price
+  now comes from a source keyed by the token's contract (CoinGecko by contract,
+  then DefiLlama by chain and contract).
+- `GET /api/portfolio` marks each holding `priceStatus: "priced" | "unpriced"`
+  with an `unpricedReason`, adds `unpricedCount` per chain and for the whole
+  response, and a `pricingStatus` of `complete` or `partial`. Unpriced holdings
+  add nothing to `portfolioFiat`. Legacy `positions[]` rows gain `price_status`.
 
 ## Unreleased — Wallet backend fixes
 

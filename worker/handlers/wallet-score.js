@@ -19,6 +19,7 @@ import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
+import { walletSubject } from '../lib/subject.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -98,6 +99,8 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
 
   const result = await computeWalletScore(env, address, { portfolio, defiByChain });
   result.scoring_currency = SCORING_CURRENCY;
+  // What this number is about (#156). Additive: no existing field changes.
+  result.subject = walletSubject(address);
   // Only when it differs, so a caller who asked for JPY can see that it did
   // not apply to the number they got back. Absent on a plain USD request.
   // Echoed only in ISO-4217 shape (the same check dashboard.js applies to its

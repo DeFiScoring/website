@@ -1,0 +1,133 @@
+/* DeFi Scoring – research-rating.js
+ *
+ * Rating permalink at /research/rating/?id=ast_…&snapshot=ds-… (#220).
+ * Shows one rating exactly as published in one snapshot. It never shows a
+ * later value in place of this one: a newer snapshot is announced with a link
+ * forward, and a correction is listed with what it changed, not applied over
+ * the published record.
+ *
+ * States: loading, current, superseded, corrected, withheld (no number
+ * anywhere, including the title), not found (lists the snapshots that do
+ * exist), unavailable. Tested in test/research-rating-a11y.cjs.
+ */
+(function () {
+  "use strict";
+  var S = window.DefiStatus, SRC = window.DefiResearchSource, C = window.DefiCitation;
+  var view = document.getElementById("research-rating");
+  if (!view || !S || !SRC || !C) return;
+  var $ = function (id) { return document.getElementById(id); };
+  var body = $("rr-body");
+
+  var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
+  var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days" };
+  var CL_TYPE = { model: "Model", "data-source": "Data source", coverage: "Coverage", policy: "Policy", correction: "Correction" };
+
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function day(iso) { return iso ? String(iso).slice(0, 10) : "date not recorded"; }
+  function t(iso) { return '<time datetime="' + esc(iso || "") + '">' + esc(day(iso)) + "</time>"; }
+  function params() { var q = new URLSearchParams(location.search); return { id: q.get("id") || "", snapshot: q.get("snapshot") || "" }; }
+
+  function citationOf(ans) {
+    var g = ans.snapshot.rating || {};
+    return { subject_type: "asset", asset_id: ans.asset.asset_id, snapshot_id: ans.snapshot.snapshot_id, value: g.value, band: g.band,
+      status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version || ans.snapshot.model_version,
+      horizon: g.horizon, snapshot_as_of: ans.snapshot.as_of };
+  }
+
+  function banners(ans) {
+    var b = [];
+    if (ans.demo) b.push(S.block("demo", { title: "Rating record", since: ans.snapshot.as_of,
+      detail: "Invented asset and figures from the research demo fixture, not market data." }));
+    if (ans.superseded_by) {
+      var s = ans.superseded_by;
+      b.push('<div class="rs-historical" data-banner="superseded"><strong>Superseded.</strong> This is the rating as published on ' + t(ans.snapshot.as_of) +
+        ". A newer rating was published on " + t(s.as_of) + '. <a href="' + esc(C.href({ asset_id: ans.asset.asset_id, snapshot_id: s.snapshot_id })) +
+        '" data-forward>Go to the rating of ' + esc(day(s.as_of)) + "</a></div>");
+    }
+    if (ans.corrections && ans.corrections.length) {
+      b.push('<div class="rs-historical" data-banner="corrected"><strong>Corrected after publication.</strong> The record below is unchanged; ' +
+        (ans.corrections.length === 1 ? "the correction is" : ans.corrections.length + " corrections are") + ' listed under <a href="#rr-corr-h">Corrections</a>.</div>');
+    }
+    return b.join("");
+  }
+
+  function record(ans) {
+    var g = ans.snapshot.rating || {}, cite = citationOf(ans);
+    var outcome = g.value != null
+      ? '<p class="rr-score"><span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 severity, higher means more risk</span> · ' + esc(BAND[g.band] || g.band) + "</p>"
+      : '<div data-outcome="no-rating">' + S.block(g.withheld_reason === "override_withholding" ? "withheld" : "insufficient", {
+          title: "Rating", detail: g.status === "partially_assessed" ? "Partially assessed: no overall rating was published in this snapshot." : "No rating was published in this snapshot.",
+          missing: C.text(cite).split("; ")[0].replace(/^.*?: /, ""), rely: "The dated record and its model version below." }) + "</div>";
+    var dl = [
+      ["Subject", "Asset · " + esc(ans.asset.name) + " (" + esc(ans.asset.symbol || "") + ")"],
+      ["Published in", esc(ans.snapshot.snapshot_id) + " · " + t(ans.snapshot.as_of)],
+      ["Rating as of", t(g.as_of)],
+      ["Model version", esc(cite.model_version || "not recorded")],
+      ["Horizon", esc(HORIZON[g.horizon] || g.horizon || "not recorded")],
+      ["Status", esc(g.status || "not recorded") + (g.withheld_reason ? " · " + esc(g.withheld_reason) : "")],
+      ["Permalink", '<a href="' + esc(C.href(cite)) + '" data-self>' + esc(C.href(cite)) + "</a>"],
+    ];
+    return '<section aria-labelledby="rr-rec-h" data-section="record"><h2 id="rr-rec-h">As published</h2>' + outcome +
+      '<dl class="rr-meta">' + dl.map(function (r) { return "<dt>" + r[0] + "</dt><dd>" + r[1] + "</dd>"; }).join("") + "</dl>" +
+      '<p><label for="rr-copy">Citation text</label><br><textarea id="rr-copy" class="rr-copy" readonly>' + esc(C.text(cite, { name: ans.asset.name }) ) + "</textarea></p>" +
+      '<p><a href="/research/asset/?id=' + esc(ans.asset.asset_id) + "&amp;as_of=" + esc(day(ans.snapshot.as_of)) + '" data-detail>Drivers and evidence for this snapshot</a></p></section>';
+  }
+
+  function corrections(ans) {
+    if (!ans.corrections || !ans.corrections.length) return "";
+    return '<section aria-labelledby="rr-corr-h" data-section="corrections"><h2 id="rr-corr-h">Corrections</h2><ul class="rl-list">' +
+      ans.corrections.map(function (e) {
+        return '<li data-correction="' + esc(e.id || "") + '">' + t(e.occurred_at) + " · " + esc(e.summary || "Correction") +
+          '<span class="rs-sub">Recorded ' + esc(day(e.recorded_at)) + (e.amends ? "; amends timeline entry " + esc(e.amends) : "") + "</span></li>";
+      }).join("") + "</ul></section>";
+  }
+
+  function changes(ans) {
+    var h = '<section aria-labelledby="rr-cl-h" data-section="changelog"><h2 id="rr-cl-h">Methodology changes behind this rating</h2>';
+    if (!ans.changelog_ok) return h + S.block("unavailable", { title: "Changelog", missing: "The changelog could not be loaded.", rely: "The record above." }) + "</section>";
+    if (!ans.changelog.length) return h + S.block("empty", { title: "Changelog", detail: "No changelog entry names this model version or asset." }) +
+      '<p><a href="/research/changelog/">Full changelog</a></p></section>';
+    return h + '<ul class="rl-list">' + ans.changelog.map(function (e) {
+      return '<li><span class="rl-type">' + esc(CL_TYPE[e.type] || e.type) + "</span>" + t(e.date) + ' · <a href="' + esc(e.url) + '">' + esc(e.title) + "</a></li>";
+    }).join("") + '</ul><p><a href="/research/changelog/">Full changelog</a></p></section>';
+  }
+
+  function notFound(ans, p) {
+    $("rr-title").textContent = "Rating not found";
+    var h = S.block("empty", { title: "Rating record", detail: ans.message });
+    if (ans.snapshots && ans.snapshots.length) {
+      h += '<section aria-labelledby="rr-nf-h"><h2 id="rr-nf-h">Ratings of ' + esc(ans.asset.name) + ' that were published</h2><ul class="rl-list">' +
+        ans.snapshots.map(function (s) {
+          return '<li><a href="' + esc(C.href({ asset_id: p.id, snapshot_id: s.snapshot_id })) + '">' + esc(s.snapshot_id) + "</a> · " + t(s.as_of) + "</li>";
+        }).join("") + "</ul></section>";
+    } else {
+      h += '<p><a href="/research/">Browse the asset index</a></p>';
+    }
+    return h;
+  }
+
+  async function load() {
+    var p = params();
+    body.setAttribute("aria-busy", "true");
+    S.render(body, "loading", { title: "Rating record", view: view });
+    var ans = await SRC.rating(p.id, p.snapshot);
+    body.removeAttribute("aria-busy");
+    if (!ans.ok) {
+      $("rr-banners").innerHTML = "";
+      body.innerHTML = ans.reason === "not-found" ? notFound(ans, p)
+        : S.block("unavailable", { title: "Rating record", missing: ans.message, action: { label: "Try again", href: location.href } });
+      document.title = "Rating not found · DeFi Scoring";
+      S.announce(view, ans.reason === "not-found" ? "Rating not found." : "Rating record unavailable.");
+      return;
+    }
+    // The title names the asset and date, never the number (#218 rule).
+    var name = ans.asset.name + " rating, " + day(ans.snapshot.as_of);
+    $("rr-title").textContent = name;
+    $("rr-crumb").textContent = name;
+    document.title = name + " (demo) · DeFi Scoring";
+    $("rr-banners").innerHTML = banners(ans);
+    body.innerHTML = record(ans) + corrections(ans) + changes(ans);
+    S.announce(view, name + " loaded" + (ans.superseded_by ? "; superseded" : "") + ".");
+  }
+  load();
+})();

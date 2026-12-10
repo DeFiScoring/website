@@ -1,0 +1,433 @@
+{
+ "demo": true,
+ "asset": {
+  "asset_id": "ast_ervv4jzx144rxjr0q3jy8cns3s",
+  "name": "Tessera Bill 2026",
+  "symbol": "TBL26",
+  "classes": [
+   "rwa",
+   "stablecoin"
+  ],
+  "subject_type": "asset",
+  "deployments": [
+   {
+    "deployment_id": "dep_ervv4jzx144rxjr0q3jy8cns3s",
+    "natural_key": "eip155:990001/erc20:0x6f23cd588f48770625dc1081efe44def0ea88a74",
+    "chain": "Demo chain 990001"
+   }
+  ],
+  "issuer": {
+   "entity_id": "ent_ervv4jzx144rxjr0q3jy8cns3s",
+   "name": "Tessera Bill 2026 Demo Issuer"
+  },
+  "relationships": [],
+  "lifecycle": {
+   "status": "active"
+  }
+ },
+ "snapshots": {
+  "2026-12-01": {
+   "snapshot_id": "ds-demo-2026-12-01",
+   "as_of": "2026-12-01T00:00:00Z",
+   "model_version": "asset-2026.12-demo",
+   "aggregation": "weighted_mean",
+   "rank": 8,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "cap_usd": "7450000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "cap_status": "observed",
+   "cap_inputs": {
+    "price": {
+     "value": "7.45",
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "observed",
+     "observed_at": "2026-12-01T00:00:00Z"
+    },
+    "circulating_supply": {
+     "value": "1000000000",
+     "unit": "TBL26 units",
+     "source": "Demo supply registry",
+     "status": "observed",
+     "observed_at": "2026-12-01T00:00:00Z"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.62",
+    "status": "partially_assessed",
+    "withheld_reason": "required_dimension_insufficient",
+    "dimensions_note": "Custody and redemption assessed; reserve attestation missing"
+   },
+   "dimensions": [
+    {
+     "key": "market_liquidity",
+     "label": "Market liquidity",
+     "required": true,
+     "status": "observed",
+     "severity": 50,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [
+      "ev_5f6185513dd4"
+     ],
+     "features": [
+      {
+       "key": "market_liquidity_f1",
+       "label": "Two-percent order-book depth",
+       "value": "10000000",
+       "unit": "USD",
+       "status": "observed",
+       "source": "Demo market feed A",
+       "window": "P1D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "reserve_attestation",
+     "label": "Reserve attestation",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "custody_control_f1",
+       "label": "Reserve attestation age",
+       "value": null,
+       "unit": "days",
+       "status": "insufficient",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-12-01T00:00:00Z",
+       "reason": "no_attestation"
+      }
+     ],
+     "disagreement": null,
+     "reason": "no_attestation"
+    },
+    {
+     "key": "holder_concentration",
+     "label": "Holder concentration",
+     "required": true,
+     "status": "observed",
+     "severity": 50,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [
+      "ev_d192df8b675e"
+     ],
+     "features": [
+      {
+       "key": "holder_concentration_f1",
+       "label": "Top-10 holder share",
+       "value": "30.0",
+       "unit": "%",
+       "status": "observed",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "contract_upgrade",
+     "label": "Contract and upgrade risk",
+     "required": true,
+     "status": "observed",
+     "severity": 50,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [
+      "ev_38b8bc073f89"
+     ],
+     "features": [
+      {
+       "key": "contract_upgrade_f1",
+       "label": "Upgrade delay",
+       "value": "0",
+       "unit": "hours",
+       "status": "observed_zero",
+       "source": "Demo research desk",
+       "window": "P90D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    }
+   ],
+   "evidence": [
+    {
+     "id": "ev_5f6185513dd4",
+     "type": "market_feed",
+     "source": "Demo market feed A",
+     "observed_at": "2026-12-01T00:00:00Z",
+     "ingested_at": "2026-12-01T00:20:00Z",
+     "doc_url": "/methodology/#sources",
+     "summary": "Two-percent order-book depth: 10000000 USD",
+     "status": "observed"
+    },
+    {
+     "id": "ev_d192df8b675e",
+     "type": "chain_read",
+     "source": "Demo chain reader",
+     "observed_at": "2026-12-01T00:00:00Z",
+     "ingested_at": "2026-12-01T00:20:00Z",
+     "doc_url": "/methodology/#sources",
+     "summary": "Top-10 holder share: 30.0 %",
+     "status": "observed"
+    },
+    {
+     "id": "ev_38b8bc073f89",
+     "type": "reviewer_note",
+     "source": "Demo research desk",
+     "observed_at": "2026-12-01T00:00:00Z",
+     "ingested_at": "2026-12-01T00:20:00Z",
+     "doc_url": "/methodology/#sources",
+     "summary": "Upgrade delay: 46 hours",
+     "status": "observed"
+    }
+   ]
+  },
+  "2026-11-24": {
+   "snapshot_id": "ds-demo-2026-11-24",
+   "as_of": "2026-11-24T00:00:00Z",
+   "model_version": "asset-2026.11-demo",
+   "aggregation": "weighted_mean",
+   "rank": 8,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "cap_usd": "7226500000",
+   "cap_as_of": "2026-11-24T00:00:00Z",
+   "cap_status": "observed",
+   "cap_inputs": {
+    "price": {
+     "value": "7.2265",
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "observed",
+     "observed_at": "2026-11-24T00:00:00Z"
+    },
+    "circulating_supply": {
+     "value": "1000000000",
+     "unit": "TBL26 units",
+     "source": "Demo supply registry",
+     "status": "observed",
+     "observed_at": "2026-11-24T00:00:00Z"
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.11-demo",
+    "snapshot_id": "ds-demo-2026-11-24",
+    "as_of": "2026-11-24T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.62",
+    "status": "partially_assessed",
+    "withheld_reason": "required_dimension_insufficient",
+    "dimensions_note": "Custody and redemption assessed; reserve attestation missing"
+   },
+   "dimensions": [
+    {
+     "key": "market_liquidity",
+     "label": "Market liquidity",
+     "required": true,
+     "status": "observed",
+     "severity": 50,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [
+      "ev_b4e93021a449"
+     ],
+     "features": [
+      {
+       "key": "market_liquidity_f1",
+       "label": "Two-percent order-book depth",
+       "value": "10000000",
+       "unit": "USD",
+       "status": "observed",
+       "source": "Demo market feed A",
+       "window": "P1D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "reserve_attestation",
+     "label": "Reserve attestation",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "custody_control_f1",
+       "label": "Reserve attestation age",
+       "value": null,
+       "unit": "days",
+       "status": "insufficient",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-11-24T00:00:00Z",
+       "reason": "no_attestation"
+      }
+     ],
+     "disagreement": null,
+     "reason": "no_attestation"
+    },
+    {
+     "key": "holder_concentration",
+     "label": "Holder concentration",
+     "required": true,
+     "status": "observed",
+     "severity": 50,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [
+      "ev_8a1ef48a7045"
+     ],
+     "features": [
+      {
+       "key": "holder_concentration_f1",
+       "label": "Top-10 holder share",
+       "value": "30.0",
+       "unit": "%",
+       "status": "observed",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "contract_upgrade",
+     "label": "Contract and upgrade risk",
+     "required": true,
+     "status": "observed",
+     "severity": 50,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [
+      "ev_cd1e2f1a78a5"
+     ],
+     "features": [
+      {
+       "key": "contract_upgrade_f1",
+       "label": "Upgrade delay",
+       "value": "0",
+       "unit": "hours",
+       "status": "observed_zero",
+       "source": "Demo research desk",
+       "window": "P90D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    }
+   ],
+   "evidence": [
+    {
+     "id": "ev_b4e93021a449",
+     "type": "market_feed",
+     "source": "Demo market feed A",
+     "observed_at": "2026-11-24T00:00:00Z",
+     "ingested_at": "2026-11-24T00:20:00Z",
+     "doc_url": "/methodology/#sources",
+     "summary": "Two-percent order-book depth: 10000000 USD",
+     "status": "observed"
+    },
+    {
+     "id": "ev_8a1ef48a7045",
+     "type": "chain_read",
+     "source": "Demo chain reader",
+     "observed_at": "2026-11-24T00:00:00Z",
+     "ingested_at": "2026-11-24T00:20:00Z",
+     "doc_url": "/methodology/#sources",
+     "summary": "Top-10 holder share: 30.0 %",
+     "status": "observed"
+    },
+    {
+     "id": "ev_cd1e2f1a78a5",
+     "type": "reviewer_note",
+     "source": "Demo research desk",
+     "observed_at": "2026-11-24T00:00:00Z",
+     "ingested_at": "2026-11-24T00:20:00Z",
+     "doc_url": "/methodology/#sources",
+     "summary": "Upgrade delay: 46 hours",
+     "status": "observed"
+    }
+   ]
+  }
+ },
+ "timeline": {
+  "events": [
+   {
+    "id": "tl_8cns3s_01",
+    "type": "rating_published",
+    "occurred_at": "2026-11-24T00:00:00Z",
+    "recorded_at": "2026-11-24T00:00:00Z",
+    "snapshot_id": "ds-demo-2026-11-24",
+    "model_version": "asset-2026.11-demo",
+    "summary": "Rating published under asset-2026.11-demo",
+    "attribution": null,
+    "evidence_ids": [
+     "ev_b4e93021a449",
+     "ev_8a1ef48a7045",
+     "ev_cd1e2f1a78a5"
+    ],
+    "record": "recorded"
+   },
+   {
+    "id": "tl_8cns3s_02",
+    "type": "model_version_changed",
+    "occurred_at": "2026-11-30T12:00:00Z",
+    "recorded_at": "2026-11-30T12:00:00Z",
+    "snapshot_id": null,
+    "model_version": "asset-2026.12-demo",
+    "summary": "Model asset-2026.12-demo replaced asset-2026.11-demo",
+    "attribution": null,
+    "evidence_ids": [],
+    "record": "recorded"
+   },
+   {
+    "id": "tl_8cns3s_04",
+    "type": "rating_withheld",
+    "occurred_at": "2026-12-01T00:00:00Z",
+    "recorded_at": "2026-12-01T00:00:00Z",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "model_version": "asset-2026.12-demo",
+    "summary": "Overall rating withheld: required_dimension_insufficient",
+    "attribution": null,
+    "evidence_ids": [],
+    "record": "recorded"
+   }
+  ],
+  "coverage": {
+   "from": "2026-11-24T00:00:00Z",
+   "to": "2026-12-01T00:00:00Z",
+   "gaps": []
+  }
+ }
+}

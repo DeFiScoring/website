@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/excluded"
+  },
+  "handler": "handleV1Directory",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"77a7e64813923d36e1a8b8022cc24ef3\""
+  },
+  "body": {
+    "data": [
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_2e190n8mp5mfk1vxz20fct2wnq"
+        },
+        "status": "excluded",
+        "reasons": [
+          "ticker-clone-impersonation"
+        ],
+        "policy_version": "1.0.0",
+        "decided_at": "2026-11-01T00:00:00.000Z",
+        "class": "protocol_token",
+        "chains": [
+          "eip155:990001"
+        ]
+      }
+    ],
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1.0.0",
+      "methodology_url": "/docs/methodology/inclusion-policy/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": {
+        "scope": "catalogue",
+        "included": 6,
+        "unranked": 0,
+        "excluded": 1,
+        "pending": 5,
+        "catalogued": 12,
+        "undecided": 5
+      }
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/excluded",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": [
+      {
+        "chains": [
+          "string"
+        ],
+        "class": "string",
+        "decided_at": "string",
+        "policy_version": "string",
+        "reasons": [
+          "string"
+        ],
+        "status": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        }
+      }
+    ],
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": {
+        "catalogued": "number",
+        "excluded": "number",
+        "included": "number",
+        "pending": "number",
+        "scope": "string",
+        "undecided": "number",
+        "unranked": "number"
+      },
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}
