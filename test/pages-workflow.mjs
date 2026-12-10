@@ -81,7 +81,8 @@ check("parity checks out the build revision and asserts the downloaded dist/ car
   steps("parity")[0].with?.ref === "${{ needs.build.outputs.revision }}" &&
     idx("parity", "Same revision on both sides") > -1 && idx("parity", "Same revision on both sides") < steps("parity").findIndex((s) => /jekyll build/.test(s.run || "")));
 check("parity keeps the Jekyll gate on the downloaded artifact", step("parity", "Compare every file") && steps("parity").some((s) => /download-artifact@/.test(s.uses || "")));
-check("build exports revision, head_sha and digest", ["revision", "head_sha", "digest"].every((k) => jobs.build.outputs[k]));
+check("build exports revision, head_sha, digest and the Actions artifact id", ["revision", "head_sha", "digest", "artifact_id"].every((k) => jobs.build.outputs[k])
+  && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
 check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
 for (const j of ["verify-preview", "verify-production"]) {
   check(`${j}: checks out the build revision and runs no install`, steps(j)[0].with?.ref === "${{ needs.build.outputs.revision }}" && !steps(j).some((s) => /npm/.test(s.run || "")));
@@ -139,15 +140,34 @@ const digest = bash(step("build", "Record artifact digest").run, {}).outputs.dig
 fs.cpSync(path.join(tmp, "dist"), path.join(tmp, "site"), { recursive: true });
 const recheck = step("preview", "Pre-upload — the downloaded tree").run;
 check("production's re-check is the same script as preview's", step("production", "Pre-upload — the downloaded tree").run === recheck);
-r = bash(recheck, { DIGEST: digest, REVISION: merge });
+r = bash(recheck, { DIGEST: digest, REVISION: merge, ARTIFACT_ID: "16413978355" });
 check("artifact: the downloaded tree with the build's digest and revision passes", /^[0-9a-f]{64}$/.test(digest) && r.code === 0, r);
-r = bash(recheck, { DIGEST: digest, REVISION: head });
+check("artifact: revision, Actions artifact id and digest are logged and summarised before any upload request",
+  r.log.includes(`source revision ${merge} · Actions artifact 16413978355 · digest ${digest}`) && r.summary.includes("artifact `16413978355`") && r.summary.includes(merge), r);
+r = bash(recheck, { DIGEST: digest, REVISION: merge, ARTIFACT_ID: "" });
+check("artifact: a build that exported no artifact id is refused before upload", r.code !== 0 && /no artifact id/.test(r.log), r.log);
+r = bash(recheck, { DIGEST: digest, REVISION: head, ARTIFACT_ID: "1" });
 check("artifact: a release.json naming another revision is refused before upload", r.code !== 0 && /pre-upload/.test(r.log), r.log);
-r = bash(recheck, { DIGEST: "", REVISION: merge });
+r = bash(recheck, { DIGEST: "", REVISION: merge, ARTIFACT_ID: "1" });
 check("artifact: a missing digest output is refused", r.code !== 0, r.log);
 fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
-r = bash(recheck, { DIGEST: digest, REVISION: merge });
+r = bash(recheck, { DIGEST: digest, REVISION: merge, ARTIFACT_ID: "1" });
 check("artifact: one added file changes the digest and is refused", r.code !== 0 && /artifact digest/.test(r.log), r.log);
+
+// Parity: the Jekyll side must be the build revision, and so must the downloaded dist/.
+const same = step("parity", "Same revision on both sides").run;
+fs.mkdirSync(path.join(repo, "dist"), { recursive: true });
+fs.writeFileSync(path.join(repo, "dist/release.json"), JSON.stringify({ sha: merge }));
+r = bash(same, { REVISION: merge }, repo);
+check("parity: checkout and dist/ both at the build revision → proceeds", r.code === 0, r.log);
+r = bash(same, { REVISION: head }, repo);
+check("parity: a checkout that is not the build revision fails before Jekyll runs", r.code !== 0 && /is not the build revision/.test(r.log), r.log);
+fs.writeFileSync(path.join(repo, "dist/release.json"), JSON.stringify({ sha: head }));
+r = bash(same, { REVISION: merge }, repo);
+check("parity: a dist/ stamped with another revision fails", r.code !== 0 && /downloaded dist\/ is stamped/.test(r.log), r.log);
+r = bash(same, { REVISION: "" }, repo);
+check("parity: an empty build revision fails", r.code !== 0, r.log);
+fs.rmSync(path.join(repo, "dist"), { recursive: true });
 
 // Missing secret: named, non-printing.
 r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "" });

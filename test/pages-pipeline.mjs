@@ -132,11 +132,12 @@ check("intent: fork → `fork`, unlabelled → `disabled` (the preview job's `if
 
 // The preview job, step by step, as the runner would run it: stop at the first failure.
 const TOKEN = "fake-token-never-printed";
-function previewJob({ token = TOKEN, digest = DIGEST, revision = REVISION, branch = req.branch, mutate, wranglerCommit } = {}) {
+const ARTIFACT_ID = "16413978355";
+function previewJob({ token = TOKEN, digest = DIGEST, revision = REVISION, artifactId = ARTIFACT_ID, branch = req.branch, mutate, wranglerCommit } = {}) {
   handOff(); if (mutate) mutate(SITE);
   fs.rmSync(LOG, { force: true }); fs.rmSync(path.join(RUNNER_TEMP, "wrangler-output.ndjson"), { force: true });
   const seq = [
-    ["artifact", step("preview", "artifact"), { DIGEST: digest, REVISION: revision }],
+    ["artifact", step("preview", "artifact"), { DIGEST: digest, REVISION: revision, ARTIFACT_ID: artifactId }],
     ["credential", step("preview", "credential"), { CLOUDFLARE_API_TOKEN: token }],
     ["upload", step("preview", "upload"), { CLOUDFLARE_API_TOKEN: token, BRANCH: branch, REVISION: revision,
       WRANGLER_OUTPUT_FILE_PATH: path.join(RUNNER_TEMP, "wrangler-output.ndjson"), ...(wranglerCommit ? { FAKE_WRANGLER_COMMIT: wranglerCommit } : {}) }],
@@ -181,6 +182,10 @@ check("wrong artifact (a build of another commit, consistent digest): stops pre-
   r.failedAt === "artifact" && /release\.json says/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, log: r.ran.artifact?.log });
 r = previewJob({ digest: "" });
 check("missing digest output: stops pre-upload", r.failedAt === "artifact" && r.calls.length === 0, r.failedAt);
+r = previewJob({ artifactId: "" });
+check("no artifact id from the build → refused at the artifact check, Wrangler never called", r.failedAt === "artifact" && r.calls.length === 0, { failedAt: r.failedAt, calls: r.calls.length });
+check("the artifact check names revision, artifact id and digest before the upload step runs",
+  ok.ran.artifact.log.includes(`source revision ${REVISION} · Actions artifact ${ARTIFACT_ID} · digest ${DIGEST}`) && ok.ran.artifact.summary.includes(ARTIFACT_ID), ok.ran.artifact.log);
 r = previewJob({ branch: "main" });
 check("a preview aimed at the production branch: refused before Wrangler runs", r.failedAt === "upload" && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
 r = previewJob({ wranglerCommit: HEAD });
