@@ -146,9 +146,16 @@
       (stale ? S.badge("stale") : "") + "</td>";
   }
 
+  // The one way a rating is cited (#220): subject, value or reason, band,
+  // as-of, model and a link to the rating as published.
+  function cite(assetId, g, name, snapAsOf) {
+    return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
+      band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
+      snapshot_as_of: snapAsOf }, { name: name }) : "";
+  }
   function ratingCell(r, snap) {
     var g = r.rating || {};
-    var dated = '<span class="rs-sub">as of <time datetime="' + esc(g.as_of) + '">' + esc(day(g.as_of)) + "</time></span>";
+    var dated = cite(r.asset_id, g, r.name, snap.as_of);
     var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";

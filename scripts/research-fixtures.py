@@ -344,4 +344,35 @@ licences={"note":"Synthetic demo licence register; not #195 data.","register_ver
   "Demo price feed":{"redistribution":"allowed","licence":"Demo open terms"},
   "Demo supply registry":{"redistribution":"allowed","licence":"Demo open terms"}}}
 json.dump(licences,open(OUT+"licences.json","w"),indent=1)
+# #220: demo methodology changelog, one record per entry, and a JSON Feed.
+# Shaped like GET /api/v1/methodology/changes. Every model version used by a
+# published snapshot has an entry dated on or before its first snapshot
+# (test/rating-citation.mjs checks this against the snapshots).
+kel_b=next(r for r in rows if r["name"]=="Kelvin Bridged AUR")["asset_id"]
+twc=next(r for r in rows if r["symbol"]=="TWC")["asset_id"]
+changelog={"note":"Synthetic demo changelog; not #112 transition records.","entries":[
+ {"id":"cl-2026-11-20-model-asset-2026-11","date":"2026-11-20","type":"model","title":"Demo asset model asset-2026.11-demo",
+  "summary":"First demo asset model: four dimensions (market liquidity, custody and control, holder concentration, contract and upgrade risk), weighted mean, severity 0-100 where higher means more risk.",
+  "effect":"First demo ratings, published from the 2026-11-24 snapshot.","model_versions":["asset-2026.11-demo"],"cohorts":["fungible"],
+  "transition_id":None,"asset_ids":[]},
+ {"id":"cl-2026-11-27-data-tidewater-nav","date":"2026-11-27","type":"data-source","title":"Issuer NAV filings read weekly",
+  "summary":"Issuer NAV filings are now read weekly. The freshness budget for NAV stays at two days, so a filing older than that is shown as stale.",
+  "effect":"Tidewater Credit's custody input is stale in the 2026-12-01 snapshot.","model_versions":[],"cohorts":["fungible"],
+  "transition_id":None,"asset_ids":[twc]},
+ {"id":"cl-2026-11-28-model-asset-2026-12","date":"2026-11-28","type":"model","title":"Demo asset model asset-2026.12-demo",
+  "summary":"Weights move from 0.2/0.2/0.4/0.2 to 0.3/0.3/0.2/0.2: market liquidity and custody count more, holder concentration less.",
+  "effect":"Bands can move without any input changing. Aurelia moved from Moderate to Low on identical inputs.","model_versions":["asset-2026.12-demo"],"cohorts":["fungible"],
+  "transition_id":"tr-demo-2026-12","asset_ids":[]},
+ {"id":"cl-2026-12-03-correction-kelvin-bridged","date":"2026-12-03","type":"correction","title":"Kelvin Bridged AUR: bridge exposure corrected",
+  "summary":"Bridge exposure in the 2026-12-01 snapshot was corrected from 14% to 11% after reconciliation. The published rating is unchanged and kept as published.",
+  "effect":"No rating change.","model_versions":["asset-2026.12-demo"],"cohorts":["fungible"],
+  "transition_id":None,"asset_ids":[kel_b],"snapshot_id":"ds-demo-2026-12-01"}]}
+for e in changelog["entries"]: e["url"]="/research/changelog/#"+e["id"]
+json.dump(changelog,open(OUT+"changelog.json","w"),indent=1)
+feed={"version":"https://jsonfeed.org/version/1.1","title":"DeFi Scoring methodology changelog (demo)",
+      "home_page_url":"/research/changelog/","feed_url":"/assets/fixtures/research/changelog-feed.json",
+      "description":"Synthetic demo entries. Not market data.","items":[
+        {"id":e["id"],"url":e["url"],"title":e["title"],"content_text":e["summary"]+" Effect: "+e["effect"],
+         "date_published":e["date"]+"T00:00:00Z","tags":[e["type"]]+e["model_versions"]} for e in reversed(changelog["entries"])]}
+json.dump(feed,open(OUT+"changelog-feed.json","w"),indent=1)
 print("wrote", len(groups), "peer groups")

@@ -125,3 +125,6 @@ jobs:
 
       - name: Evidence export (browser, #222)
         run: node test/research-export-a11y.cjs
+
+      - name: Rating permalink and changelog pages (browser, #220)
+        run: node test/research-rating-a11y.cjs

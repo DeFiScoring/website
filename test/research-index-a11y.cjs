@@ -54,10 +54,10 @@ async function loaded(browser, base, vp) {
     !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
     const sev = tr.querySelector('[data-label="Risk severity"]'), cap = tr.querySelector('[data-label="Circulating cap"]');
-    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: sev.querySelector("a")?.getAttribute("href") || "",
+    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: [...sev.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" "), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
       capText: cap.innerText, capTime: !!cap.querySelector("time"), rank: tr.querySelector('[data-label="Rank"]').innerText, asset: tr.querySelector("th").innerText };
   }));
-  ok(`${vp.name}: every rating cell is dated and links to the rating details`, cells.every((c) => c.sevTime && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
+  ok(`${vp.name}: every rating cell is dated, cited (#220) and links to the rating details`, cells.every((c) => c.sevTime && c.cite && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
   ok(`${vp.name}: every priced cap cell exposes its as-of`, cells.filter((c) => /\$/.test(c.capText)).every((c) => c.capTime));
   const flx = cells.find((c) => /Fluxion/.test(c.asset));
   ok(`${vp.name}: withheld row shows a reason and no severity number`,

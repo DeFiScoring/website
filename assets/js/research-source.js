@@ -225,7 +225,7 @@
     var summary = function (r) {
       var og = groupOf(pg.groups, r.asset_id);
       return { asset_id: r.asset_id, name: r.name, symbol: r.symbol, rank: r.rank, peer_group_id: og ? og.id : null,
-        peer_group_name: og ? og.name : null, rating_summary: { value: r.rating.value, band: r.rating.band, status: r.rating.status } };
+        peer_group_name: og ? og.name : null, rating_summary: r.rating };
     };
     var others = all.filter(function (r) { return r.asset_id !== id && (!g || g.members.indexOf(r.asset_id) < 0); }).map(summary);
     if (!g) return { ok: true, status: "no_peer_group", peer_group: null, peers: [], others: others };
@@ -329,5 +329,57 @@
     return licP;
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  // ---- Methodology changelog and rating permalinks (#220) --------------------
+  // changelog({ type }) → { ok, entries (newest first), types, demo }
+  //   live: GET /api/v1/methodology/changes?type=
+  // rating(id, snapshotId) → { ok, asset, snapshot, superseded_by, corrections,
+  //   changelog (entries for its model version or naming the asset), demo }
+  //   live: GET /api/v1/ratings/{snapshot_id}?asset_id= (provisional, #220)
+  var CL_TYPES = ["model", "data-source", "coverage", "policy", "correction"];
+  async function changelog(q) {
+    q = q || {};
+    try {
+      var j = live()
+        ? await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/methodology/changes" + (q.type ? "?type=" + encodeURIComponent(q.type) : ""))
+        : await getJson(FIXTURES + "changelog.json");
+      var all = (j.entries || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+      var entries = q.type ? all.filter(function (e) { return e.type === q.type; }) : all;
+      return { ok: true, demo: !live(), entries: entries, total: all.length, types: CL_TYPES };
+    } catch (e) {
+      return { ok: false, reason: "unavailable", message: "The changelog could not be loaded (" + e.message + ")." };
+    }
+  }
+  async function rating(id, snapshotId) {
+    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: "'" + (id || "") + "' is not an asset identifier." };
+    if (live()) {
+      try {
+        return Object.assign({ ok: true, demo: false }, await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/ratings/" +
+          encodeURIComponent(snapshotId) + "?asset_id=" + encodeURIComponent(id)));
+      } catch (e) {
+        return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rating service did not answer (" + e.message + ")." };
+      }
+    }
+    var d;
+    try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
+    catch (e) {
+      return e.status === 404 ? { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." }
+        : { ok: false, reason: "unavailable", message: "The rating record could not be loaded (" + e.message + ")." };
+    }
+    var dates = Object.keys(d.snapshots || {}).sort();
+    var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];
+    if (!date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + (snapshotId || "(none)") + ".", asset: d.asset,
+      snapshots: dates.map(function (k) { return { snapshot_id: d.snapshots[k].snapshot_id, as_of: d.snapshots[k].as_of }; }) };
+    var i = dates.indexOf(date), next = dates[i + 1] ? d.snapshots[dates[i + 1]] : null;
+    var events = (d.timeline && d.timeline.events) || [];
+    var corrections = events.filter(function (e) { return e.type === "correction" && e.snapshot_id === snapshotId; });
+    var snap = d.snapshots[date];
+    var cl = await changelog({});
+    var related = cl.ok ? cl.entries.filter(function (e) {
+      return (e.model_versions || []).indexOf(snap.model_version) >= 0 || (e.asset_ids || []).indexOf(id) >= 0; }) : [];
+    return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: snap,
+      superseded_by: next ? { snapshot_id: next.snapshot_id, as_of: next.as_of } : null,
+      corrections: corrections, changelog: related, changelog_ok: cl.ok };
+  }
+
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, changelog: changelog, rating: rating, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);
