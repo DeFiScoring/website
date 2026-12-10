@@ -62,9 +62,19 @@ export function isUsable(s) {
  * Build a value object. Throws on a word outside the vocabulary so a typo is
  * a test failure, not a new public status.
  */
-export function statusValue(status, value = null, { as_of = null, source = null, reason = null } = {}) {
+export function statusValue(status, value = null, { as_of = null, source = null, reason = null, coverage } = {}) {
   if (!isStatus(status)) throw new TypeError("unknown data status: " + JSON.stringify(status));
   const out = { status, value: isUsable(status) ? value : null, as_of, source };
+  // `partial` states its coverage (docs/data-status.md): the share of the
+  // value backed by usable inputs, in [0, 1). A value without it is a bug.
+  if (status === STATUS.PARTIAL) {
+    if (!(typeof coverage === "number" && coverage >= 0 && coverage < 1)) {
+      throw new TypeError("status partial needs a coverage in [0, 1), got " + JSON.stringify(coverage));
+    }
+    out.coverage = coverage;
+  } else if (typeof coverage === "number" && coverage >= 0 && coverage <= 1) {
+    out.coverage = coverage;
+  }
   if (reason != null) out.reason = reason;
   else if (status !== STATUS.OBSERVED && status !== STATUS.OBSERVED_ZERO) {
     throw new TypeError("status " + status + " needs a reason");
