@@ -53,6 +53,7 @@ const SUITES = [
   ["endpoint-health", "node/provider health (#209): seven metric groups, p95, closed error set, divergence once per incident, unknown when stale, freshness, drill-down, bounded"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
   ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
+  ["routing-revisions", "atomic routing revisions: idempotent propose, hash-bound 2-person approval, CAS apply, eligible rollback, fail-closed"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
