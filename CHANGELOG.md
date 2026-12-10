@@ -1,5 +1,61 @@
 # Changelog
 
+## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
+
+- **NFT: a genuine zero after a nonzero reading (S02-084).** Following the
+  documented `observed_zero` rule, a verified-empty answer after a cached
+  count of 3 is `observed_zero` with totals 0 and a new `as_of`, and it
+  replaces the stored entry, even in a store that ignores TTL. An outage at
+  the same point is `unavailable`, never zero.
+- **NFT: a repeated failure does not extend the replay (S02-069).** In row 4
+  of `test/nft-status-matrix.mjs`, a second failure inside the 300 s window
+  replays the same `as_of` and leaves the stored entry unchanged. A mutation
+  that re-stamps the cached entry on replay fails the check.
+- A stored NFT entry is replayed only when it is labelled: an observed
+  status that matches its list, a known source tier, and an `as_of` inside
+  the 300 s window (`isReplayableNftEntry`). An unlabelled, hand-written or
+  expired entry used to be replayed as a confirmed "no NFTs" whenever the
+  store ignored the TTL. Now the providers are asked again, and an outage
+  reads `unavailable`.
+- `as_of` follows the worker clock (`Date.now()`).
+- New `test/nft-status-matrix.mjs`. It covers the six #124 conditions for
+  the NFT surface (verified empty, timeout, malformed, stale, partial,
+  conflicting) and seven unlabelled-entry fixtures. It also records that no
+  alert rule or export reads NFT data yet.
+
+## Unreleased — NFT reader: an outage is not an empty wallet (#123)
+
+- **Unreadable counts (S02-066).** A provider count was parsed as
+  `Number(x || 0)` and collections with a non-finite or zero count were then
+  dropped. So a collection whose count was missing or unreadable silently
+  vanished, and a wallet whose only collection had such a count read as
+  `observed_zero`, "no NFTs". Such a collection is now listed with
+  `count: null` and kept out of every total. `count_excluded` states how many
+  were left out, and the response is `partial` with
+  `reason: some_counts_unreadable` and a reduced `coverage`. An explicit
+  count of 0 is still dropped.
+- **Response-level labels.** The `/api/nfts` response also carries
+  `coverage` (answering chains / requested), `as_of` (oldest answering
+  chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
+  or `unavailable`. Before this, only the chain rows had them, so the
+  response failed the #119 value-object contract checked by the #314
+  release-contract evaluator.
+- **Contract change — `GET /api/nfts`:** each chain row and the response
+  carry `status` (`observed`, `observed_zero`, `partial`, `unavailable`),
+  `status_version`, `as_of` and `source`. When every provider fails for a
+  chain, `collections`, `totalCount` and `totalFloorEth` are `null` with a
+  `reason` and per-provider reason classes (no URLs or credentials). Top-level
+  totals cover only answering chains (`chains_observed` / `chains_requested`)
+  and are `null` when none answered. They used to be `[]` / `0`, identical to
+  a wallet with no NFTs.
+- A malformed provider body (missing list, wrong types, non-JSON) is a failure
+  of that tier and the next tier is tried; each tier has an 8 s timeout.
+- An unknown floor price is `null` (it was `0`) and is excluded from
+  `totalFloorEth`, counted in `floor_excluded`.
+- Failures are never cached; the cache key moved to `nft:v2:` so cached empty
+  answers from before are not served. `partial` and `unavailable` responses
+  are `Cache-Control: no-store`.
+
 ## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
 
 - **Repeated failures do not extend last-good (S02-069).** Pinned in
