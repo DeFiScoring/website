@@ -53,7 +53,7 @@ export function validate(reg) {
   return problems;
 }
 
-const esc = (s) => String(s ?? "—").replace(/\|/g, "\\|");
+const esc = (s) => String(s ?? "—").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 export function render(reg) {
   const row = (a) => "| " + a.map(esc).join(" | ") + " |";
   return `# Register: later infrastructure prerequisites
