@@ -15,7 +15,7 @@
 import { requireSession } from "./auth.js";
 import { ACTIONS, buildAuditRow, commitAudited, requireReason } from "./audit.js";
 import { authorize, PERMISSIONS } from "./permissions.js";
-import { loadAssignments, expireDue } from "./roles.js";
+import { loadAssignments, expireDue, withActorRole } from "./roles.js";
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
 
@@ -39,7 +39,7 @@ export async function requireAdmin(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
   if (!auth.user || auth.user.is_admin !== 1) return forbidden("not_admin");
-  return { ...auth, user: { ...auth.user, role: "legacy_admin" } };
+  return withActorRole(auth, { is_admin: 1, assignments: [] }, "legacy");
 }
 
 /**
@@ -58,22 +58,7 @@ export async function requirePrincipal(request, env) {
     await expireDue(env, auth.user.id, now).catch(() => {});
     principal.assignments = await loadAssignments(env.HEALTH_DB, auth.user.id);
   }
-  return { ...auth, user: { ...auth.user, role: actorRoleOf(principal, mode) }, principal, mode };
-}
-
-/**
- * The role in force for an audit row (admin_audit_log.actor_role, #236):
- *   legacy: "legacy_admin" for the flag holder, else null;
- *   roles:  the live assignments' role ids, sorted and joined with "+";
- *   dual:   both, since both had to allow.
- * Null means no role was in force (the request is then refused anyway).
- */
-export function actorRoleOf(principal, mode) {
-  const roles = [...new Set((principal.assignments || []).map((a) => a.role_id))].sort();
-  const flag = principal.is_admin === 1 ? "legacy_admin" : null;
-  if (mode === "roles") return roles.join("+") || null;
-  if (mode === "dual") return [...roles, ...(flag ? [flag] : [])].join("+") || null;
-  return flag;
+  return { ...withActorRole(auth, principal, mode), principal, mode };
 }
 
 /**
