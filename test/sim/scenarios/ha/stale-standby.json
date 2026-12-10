@@ -1,0 +1,77 @@
+{
+  "name": "stale-standby",
+  "title": "A lagging standby is not an independent spare: drain is blocked, forced drain records the coverage loss",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "node",
+      "node": "node-b",
+      "stall_at_head": true
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 8,
+      "finalize": 8
+    },
+    {
+      "do": "drain",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "no_independent_spare"
+      }
+    },
+    {
+      "expect_event": {
+        "type": "drain_blocked",
+        "instance": "a1"
+      }
+    },
+    {
+      "do": "drain",
+      "instance": "a1",
+      "force": true,
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_event": {
+        "type": "drain_started",
+        "instance": "a1",
+        "coverage_loss": true,
+        "forced": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a2"
+      }
+    }
+  ]
+}
