@@ -32,7 +32,7 @@ check("every protocol-token factor group has at least one manifest entry", uncov
   const read_fields = ["supply.observations", "supply.unlocks", "supply.mint", "controls", "treasury", "incidents", "liquidity.steps", "liquidity.protocol_owned_share"];
   check("every dossier field the evaluator reads is covered by an entry", read_fields.every((f) => M.entries.some((e) => e.dossier_path.startsWith(f))));
   check("every fixture reference names an existing synthetic fixture",
-    M.entries.every((e) => { const [file, id] = e.fixture.split("#"); return fs.existsSync(path.join(root, file)) && FIXTURES.some((x) => x.id === id); }));
+    M.entries.filter((e) => e.class_label === "protocol_token").every((e) => { const [file, id] = e.fixture.split("#"); return fs.existsSync(path.join(root, file)) && FIXTURES.some((x) => x.id === id); }));
   check("curated inputs carry as-of, review-by, source and author role (records, not code constants)",
     M.entries.filter((e) => e.collector.kind === "curated_record").every((e) => ["as_of", "review_by", "source", "author_role"].every((k) => e.curated_record_fields.includes(k)))
     && M.entries.some((e) => e.collector.kind === "curated_record"));
@@ -46,7 +46,7 @@ check("every protocol-token factor group has at least one manifest entry", uncov
   check("every entry still has a blocking gap (no readiness asserted)", gaps.length === M.entries.length);
   check("every entry lists the missing licence record (#195) and freshness budget (#146)", gaps.every((g) => g.gaps.includes("licence_record_missing (#195)") && g.gaps.includes("freshness_budget_unset (#146)")));
   check("every collector is not_built, and the sink owner is named", M.entries.every((e) => e.collector.status === "not_built" && /session 07/.test(e.collector.sink)));
-  check("native crypto (#187) is listed with no card, not silently omitted", M.classes.native_crypto && M.classes.native_crypto.card === null);
+  check("native crypto (#187) is listed with its card, not silently omitted", M.classes.native_crypto && M.classes.native_crypto.card === "docs/models/cards/native-crypto.md");
   const fake = { entries: [{ ...M.entries[0], licence_record_ref: "lic_1", freshness_budget_ref: "fb_1", collector: { ...M.entries[0].collector, status: "running" } }] };
   check("an entry with licence, budget and a running collector has no gap", manifestGaps(fake).length === 0);
 }

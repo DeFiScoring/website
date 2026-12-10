@@ -3,8 +3,9 @@
  *
  * The manifest (docs/models/evidence-manifest.json) names, for each required
  * input of an M1 class card, the observation type, the feature that consumes
- * it, its unit, window parameter and source classes, and what blocks its
- * collector. This module checks the manifest's shape, lists its blocking gaps,
+ * it, its unit, window parameter and source classes, the draft parameter that
+ * will hold its freshness limit, its lawful availability, its effect on
+ * confidence, and what blocks its collector. This module checks the manifest's shape, lists its blocking gaps,
  * and builds the coverage record a publisher reads to rate or withhold.
  *
  * No collector code lives here and nothing fetches. A null licence record,
@@ -32,6 +33,9 @@ export function manifestProblems(m) {
     for (const f of ['class_label', 'card', 'factor', 'dossier_path', 'observation_type', 'feature', 'unit', 'window_param', 'fixture']) if (!e[f]) p.push(`entry_field_missing:${k}:${f}`);
     if (!Array.isArray(e.source_classes) || !e.source_classes.length || e.source_classes.some((s) => !SOURCE_CLASSES.includes(s))) p.push(`entry_sources_invalid:${k}`);
     if (!('freshness_budget_ref' in e) || !('licence_record_ref' in e)) p.push(`entry_gate_refs_missing:${k}`);
+    if (!('freshness_param' in e)) p.push(`entry_freshness_param_missing:${k}`);
+    if (typeof e.availability !== 'string' || !e.availability) p.push(`entry_availability_missing:${k}`);
+    if (typeof e.confidence_effect !== 'string' || !e.confidence_effect) p.push(`entry_confidence_effect_missing:${k}`);
     if (!COLLECTOR_KINDS.includes(e.collector?.kind) || !COLLECTOR_STATUSES.includes(e.collector?.status)) p.push(`entry_collector_invalid:${k}`);
     if (e.collector?.kind === 'curated_record' && JSON.stringify(e.curated_record_fields) !== JSON.stringify(CURATED_FIELDS)) p.push(`entry_curated_fields_invalid:${k}`);
     if (e.source_classes?.length === 1 && e.source_classes[0] === 'node_rpc' && e.availability !== 'later-first-party') p.push(`entry_needs_own_node:${k}`);
