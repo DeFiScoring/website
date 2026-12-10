@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   parseWranglerOutput, parseUploadLog, uploadSummary, endState, buildRecord, summaryMarkdown,
-  readArtifacts, consecutiveUnverified, END_STATES,
+  readArtifacts, consecutiveUnverified, END_STATES, migrationsSince,
 } from "../scripts/release-record.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 
@@ -110,6 +110,34 @@ check("record: a verified release has no rollback target", recOk.end_state === "
 const recNone = buildRecord({ commit: SHA, test: "success", upload: "failure", verify: "skipped", uploadRecord: upFailed });
 md = summaryMarkdown(recNone);
 check("summary: not-published says production still serves the previous release", /not-published — production still serves the previous release/.test(md), md);
+
+// ---- migration readiness (#84) ----
+{
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "release-mig-"));
+  try {
+    const git = (...a) => spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: repo, encoding: "utf8" }).stdout.trim();
+    git("init", "-q"); fs.mkdirSync(path.join(repo, "migrations"));
+    fs.writeFileSync(path.join(repo, "migrations/0001_init.sql"), "CREATE TABLE a (x);"); git("add", "."); git("commit", "-qm", "1");
+    const v1 = git("rev-parse", "HEAD");
+    fs.writeFileSync(path.join(repo, "README.md"), "x"); git("add", "."); git("commit", "-qm", "2");
+    const v2 = git("rev-parse", "HEAD");
+    fs.writeFileSync(path.join(repo, "migrations/0002_jobs.sql"), "CREATE TABLE b (x);");
+    fs.writeFileSync(path.join(repo, "migrations/notes.md"), "not a migration"); git("add", "."); git("commit", "-qm", "3");
+    const v3 = git("rev-parse", "HEAD");
+    const m = migrationsSince(repo, v1, v3);
+    check("migrations: files added since the last verified release, non-SQL ignored", m && m.files.join() === "migrations/0002_jobs.sql" && m.since === v1 && m.checked_against_d1 === false, m);
+    check("migrations: none between two releases without schema changes", migrationsSince(repo, v1, v2)?.files.length === 0);
+    check("migrations: unknown (null), never 'none', without a verified release or with an unknown commit",
+      migrationsSince(repo, null, v3) === null && migrationsSince(repo, "f".repeat(40), v3) === null);
+    const withMig = summaryMarkdown(buildRecord({ commit: v3, test: "success", upload: "success", verify: "success", uploadRecord: up,
+      smoke: smokeRecord(passOut, { base: "b", sha: v3 }), lastVerified: v1, migrations: m }));
+    check("summary: pending migrations named with how to apply them, and that D1 was not checked",
+      /Migrations since last verified \| `0002_jobs\.sql`: apply with `npm run migrate:remote`.*not checked against D1/.test(withMig), withMig);
+    check("summary: unknown migration state is stated as unknown", /Migrations since last verified \| unknown/.test(summaryMarkdown(recOk)));
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+}
+check("deploy.yml: the record job has full history (migrations since the last verified release)",
+  /release-record:[\s\S]*?fetch-depth: 0/.test(fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8")));
 
 // ---- consecutive unverified (hand-off to #84) ----
 const r = (end_state, at) => ({ end_state, generated_at: at });

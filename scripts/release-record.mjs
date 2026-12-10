@@ -26,6 +26,7 @@
 //
 // Every function used by those commands is exported and pure, for
 // test/release-record.mjs.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,7 +96,7 @@ export function endState({ test, upload, verify, verifyOnly = false, verifyAttem
 
 export function buildRecord({ commit, runId, runAttempt, event, test, upload, verify, verifyOnly = false,
                               uploadRecord = null, smoke = null, verifyAttempt = 1, lastVerified = null,
-                              at = new Date().toISOString() }) {
+                              migrations = null, at = new Date().toISOString() }) {
   const state = endState({ test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke });
   const failing = smoke ? smoke.results.filter((r) => !r.ok).map((r) => r.name) : [];
   return {
@@ -119,6 +120,11 @@ export function buildRecord({ commit, runId, runAttempt, event, test, upload, ve
     // roll back to if this release is live but unverified (#84, #133).
     rollback_target: state === "published-unverified" ? lastVerified : null,
     last_verified: lastVerified,
+    // Migration readiness (#84, #82): migration files that changed between
+    // the last verified release and this commit. Not checked against D1
+    // here (this job holds no database credential); null when there is no
+    // verified release to compare with or history was unavailable.
+    migrations,
     generated_at: at,
   };
 }
@@ -129,6 +135,25 @@ const HEAD = {
   "published-unverified": "## ❌ published-unverified — this release is live and NOT verified",
   "verify-rerun-passed": "## ✅ verify-rerun-passed — no new upload",
 };
+
+function migrationCell(m) {
+  if (!m) return "unknown (no verified release to compare with)";
+  if (!m.files.length) return `none since \`${String(m.since).slice(0, 12)}\``;
+  return `${m.files.map((f) => `\`${f.replace(/^migrations\//, "")}\``).join(", ")}: apply with \`npm run migrate:remote\` before or with this release (not checked against D1 here)`;
+}
+
+// Migration files added or changed in (from, to], from git history. null
+// when either end is missing or git cannot answer (shallow clone, unknown
+// commit): unknown is reported as unknown, never as "none".
+export function migrationsSince(cwd, from, to, run = execFileSync) {
+  if (!from || !to) return null;
+  try {
+    const out = run("git", ["diff", "--name-only", "--diff-filter=AMR", `${from}..${to}`, "--", "migrations/"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return { since: from, files: out.split("\n").filter((f) => /^migrations\/\d{4}_[^/]+\.sql$/.test(f)).sort(), checked_against_d1: false };
+  } catch {
+    return null;
+  }
+}
 
 export function summaryMarkdown(rec) {
   const s = rec.end_state;
@@ -155,6 +180,7 @@ export function summaryMarkdown(rec) {
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
     `| Assets uploaded / unchanged | ${rec.upload?.assets?.uploaded ?? "—"} / ${rec.upload?.assets?.already_uploaded ?? "—"} |`,
     `| Verify attempt | ${rec.verify.attempt} |`,
+    `| Migrations since last verified | ${migrationCell(rec.migrations)} |`,
     "",
     "Machine-readable: artifact `release-record` (`release-record.json`).",
     "");
@@ -207,6 +233,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       commit: arg("--commit"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
       test: arg("--test"), upload: arg("--upload"), verify: arg("--verify"), verifyOnly: has("--verify-only"),
       lastVerified: arg("--last-verified") || null, ...a,
+      migrations: migrationsSince(process.cwd(), arg("--last-verified") || null, arg("--commit")),
     });
     fs.writeFileSync(arg("--out", "release-record.json"), JSON.stringify(rec, null, 2) + "\n");
     const md = summaryMarkdown(rec);

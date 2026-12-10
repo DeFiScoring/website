@@ -201,7 +201,11 @@ jobs:
       contents: read
       actions: read   # find the last verified deploy (rollback target); download artifacts
     steps:
+      # Full history: the record lists migration files changed since the
+      # last verified release (#84).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
