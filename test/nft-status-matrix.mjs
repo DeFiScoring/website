@@ -101,6 +101,12 @@ const stored = async (env, c = ETH) => { const v = await env.DEFI_CACHE.get(KEY(
   const within = await getNftCollections(ETH, env, W);
   check("4 stale: within the 300 s window the observation is replayed, labelled cached with its as_of",
     within.status === "observed" && within.cached === true && within.as_of === first.as_of, within);
+  // S02-069: further failures inside the window neither rewrite the stored
+  // entry nor move its as_of, so the 300 s budget still runs from `first`.
+  const storedBefore = JSON.stringify(await stored(env));
+  const again = await getNftCollections(ETH, env, W);
+  check("4 stale: a second failure replays the same as_of and leaves the stored entry unchanged (S02-069)",
+    again.cached === true && again.as_of === first.as_of && JSON.stringify(await stored(env)) === storedBefore, again);
   clock += 2 * 1000; // 301 s: past the budget, and this store ignored the TTL
   const { body } = await api(env);
   check("4 stale: past the budget a store that outlived its TTL is not replayed; outage is unavailable",
