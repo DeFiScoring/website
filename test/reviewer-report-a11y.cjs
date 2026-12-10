@@ -72,6 +72,12 @@ async function report(browser, base, vp) {
   ok(`${vp.name} integrity failure: alert, no content at all`, !!(await page.$('[data-integrity="failed"][role="alert"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#rr-body")));
   ok(`${vp.name} integrity failure: announced`, await heard(page, "reviewer-report", /Integrity check failed/));
   await ctx.close();
+  const bad = JSON.parse(JSON.stringify(OWN)); bad.verification.matches = false;
+  ({ ctx, page } = await open(browser, base, vp, stub({ body: bad }), rurl(RID), "rr-body"));
+  ok(`${vp.name} 200 without a hash match: verification failed, no content, no download`, !!(await page.$('[data-integrity="unverified"][role="alert"]')) && !(await page.$("table")) &&
+    !(await page.$("[data-download]")) && !(await page.$('[data-verified="true"]')) && !/\$/.test(await page.textContent("#rr-body")));
+  ok(`${vp.name} 200 without a hash match: announced as failed, never as verified`, (await heard(page, "reviewer-report", /Verification failed/)) && !/Hash verified/.test(await page.textContent("#reviewer-report [data-defi-live]")));
+  await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, null, rurl(RID), "rr-body"));
   ok(`${vp.name} service missing: unavailable`, !!(await page.$('#rr-body [data-state="unavailable"]')));
   await ctx.close();

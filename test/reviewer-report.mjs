@@ -40,6 +40,19 @@ ok("report: verified and hash shown", /data-verified="true"/.test(h) && h.includ
 ok("report: download named with the id, link to the verify page", /download="rpt_43m2yxnxrm6576q255rbfzr69p\.json"/.test(h) && h.includes('href="/research/review/verify/"'));
 ok("report: no banner when current", !/data-banner=/.test(h));
 
+// S06-30: a 200 without a confirmed hash match is a failed verification.
+const unv = [["matches false", (b) => { b.verification.matches = false; }], ["matches \"true\" (string)", (b) => { b.verification.matches = "true"; }],
+  ["verification missing", (b) => { delete b.verification; }], ["hash differs from the report's", (b) => { b.verification.content_hash = "sha256:" + "0".repeat(64); }],
+  ["report hash missing", (b) => { delete b.report.content_hash; }]];
+for (const [name, mut] of unv) {
+  const b = clone(own); mut(b); const u = V.view(b);
+  ok(`unverified (${name}): alert, no content, no download, never "verified"`, !V.verified(b) && /data-integrity="unverified"/.test(u) && /role="alert"/.test(u) &&
+    !/<table|data-download|data-verified="true"|\$1,500|snap_a/.test(u) && /Verification failed/.test(text(u)), text(u));
+}
+ok("verified only with matches === true and the same hash", V.verified(own));
+ok("public verify: known must be exactly true", /data-verify="unknown"/.test(V.verifyText({ known: "true", created_at: "2026-12-01T10:00:00Z" })) && /data-verify="unknown"/.test(V.verifyText({ known: 1 })) &&
+  /data-verify="known"/.test(V.verifyText(P.public_verify_known.body)));
+
 const cor = clone(own); cor.status = P.report_read_corrected.body.status;
 const ch = V.view(cor);
 ok("corrected: banner before the content, with changelog link, says the report is unchanged", ch.indexOf('data-banner="corrected"') >= 0 && ch.indexOf('data-banner="corrected"') < ch.indexOf("Holdings as issued") &&

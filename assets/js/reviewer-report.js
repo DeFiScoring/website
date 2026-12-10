@@ -68,8 +68,18 @@
     return t;
   }
 
+  // #422 answers 200 only for a stored copy whose hash matches; a mismatch is
+  // 500 integrity_check_failed. Any 200 without that confirmation is treated
+  // as a failed verification too: no content, no download, never "verified".
+  function verified(b) {
+    var r = (b && b.report) || {}, v = (b && b.verification) || {};
+    return v.matches === true && typeof r.content_hash === "string" && v.content_hash === r.content_hash;
+  }
+  var UNVERIFIED = '<div class="ri-error" role="alert" data-integrity="unverified"><p><strong>Verification failed.</strong> The report service returned this report without a matching content hash, so none of it is shown and it cannot be downloaded. Treat it as not issued until it verifies.</p></div>';
+
   function view(b) {
-    var r = b.report || {}, v = b.verification || {}, i = r.inputs || {};
+    if (!verified(b)) return UNVERIFIED;
+    var r = b.report || {}, i = r.inputs || {};
     var h = banner(b.status);
     h += '<dl class="pf-facts">' +
       "<div><dt>Report</dt><dd><code>" + esc(r.id) + "</code></dd></div>" +
@@ -83,7 +93,7 @@
       "<li>Registry: " + esc(i.registry_version || "not listed") + "</li></ul></section>";
     h += '<section aria-labelledby="rr-snap-h" data-section="content"><h2 id="rr-snap-h">Report as issued</h2>' + holdings(r.snapshot) + "</section>";
     h += '<section aria-labelledby="rr-ver-h" data-section="verify"><h2 id="rr-ver-h">Verify and download</h2>' +
-      (v.matches ? '<p data-verified="true">The stored copy matches its content hash, checked when you opened it.</p>' : '<p class="ri-error" data-verified="false">The stored copy was not verified.</p>') +
+      '<p data-verified="true">The stored copy matches its content hash, checked when you opened it.</p>' +
       '<p>Content hash: <code data-hash>' + esc(r.content_hash) + "</code></p>" +
       '<p><a class="pf-act" data-download download="' + esc(r.id) + '.json" href="#">Download the report record (JSON)</a> ' +
       '<span class="ri-note">The exact stored record. Anyone can check it with the id and hash on the <a href="/research/review/verify/">verify page</a>.</span></p>' +
@@ -101,7 +111,7 @@
   }
 
   function verifyText(b, created) {
-    return b.known
+    return b.known === true
       ? '<p data-verify="known"><strong>Recognised.</strong> This report id and content hash were issued by DeFi Scoring on ' + esc(when(b.created_at)) + ".</p>"
       : '<p data-verify="unknown"><strong>Not recognised.</strong> Either the id or the hash does not match a report we issued. For privacy the answer does not say which.</p>';
   }
@@ -125,7 +135,7 @@
     return null;
   }
 
-  root.DefiReviewerReport = { view: view, regenText: regenText, verifyText: verifyText, checkVerify: checkVerify, recordText: recordText, money: money };
+  root.DefiReviewerReport = { view: view, verified: verified, regenText: regenText, verifyText: verifyText, checkVerify: checkVerify, recordText: recordText, money: money };
 
   /* ---------------- pages ---------------- */
   var doc = root.document, S = root.DefiStatus, A = root.DefiAccess;
@@ -166,6 +176,7 @@
       }
       body.innerHTML = view(r.body);
       done();
+      if (!verified(r.body)) { say("Verification failed. No content shown."); return; }
       var rec = recordText(r.raw);
       var a = body.querySelector("[data-download]");
       if (rec && root.Blob && root.URL && root.URL.createObjectURL) a.href = root.URL.createObjectURL(new root.Blob([rec + "\n"], { type: "application/json" }));
