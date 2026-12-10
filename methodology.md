@@ -19,7 +19,7 @@ DeFi Scoring publishes **two separate scores**. They answer different questions,
 | **Wallet Score** | 300 – 850 | Higher = more creditworthy | A single wallet address | `GET /api/wallet-score` |
 | **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
-Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100).
+Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100). Asset risk ratings, which run on a demo model and are not published, are described in [section 6](#asset-risk).
 
 ---
 
@@ -339,7 +339,7 @@ Contract-level pattern analysis is available separately through the AI contract 
 | **Snapshot** | Wallet governance voting records |
 | **Cloudflare Workers AI** | Narrative summaries and the separate contract auditor — never score inputs |
 
-Scores are computed at request time from these sources. No score is ever set, adjusted, or overridden by hand.
+The wallet score is computed at request time from these sources. It is never set, adjusted, or overridden by hand. These sources do not feed the demo asset risk ratings in [section 6](#asset-risk).
 
 ---
 
@@ -348,6 +348,30 @@ Scores are computed at request time from these sources. No score is ever set, ad
 Version 1.0 of this page described a four-pillar protocol model (Security 35% / Decentralization 30% / Market 25% / Maturity 10%) and a 0–100 protocol rating as the platform's primary score. That model was never the one in production: the wallet score has always used the five pillars documented in section 1, and the protocol score has always used the three pillars in section 3.
 
 This version documents what the code computes. Where version 1.0 described signals we do not collect — timelock detection, admin-key custody analysis, oracle reliability grading, whale-concentration analysis of protocol TVL — those claims have been removed rather than restated, and the limitations sections now say plainly what each model does not look at.
+
+---
+
+## 6. Asset risk ratings (demo model) {#asset-risk}
+
+The asset research pages show risk ratings for individual assets. **They run on a demo model with synthetic data.** Every asset, figure and source behind them is invented, and none of them is a live or published rating.
+
+An asset risk rating is a **risk severity from 0 to 100** for one asset, as of a stated date, over a stated horizon (30 days in the demo data). **Higher means more risk.** That is the opposite direction to the Protocol Safety Score in [section 3](#protocol-safety-score-0100), where higher means safer, and it is a different subject and scale from the 300–850 wallet score. A severity is never compared with, or combined into, either of them.
+
+Each rating also states its own **model confidence** (low, medium or high) and its own **coverage**, the share of the model's inputs that were observed for that asset. Those are separate quantities with their own labels; neither is part of the severity number.
+
+### 6.1 Ranking and ties {#ranking}
+
+Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
+
+Equal capitalization shares a rank, and the next rank is skipped: 1, 2, 2, 4. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
+
+### 6.2 Peer groups {#peer-groups}
+
+A peer group is a set of assets that meet one written definition, for example "native coin of its own chain, not bridged or wrapped". Comparisons are meant within a peer group. The peer groups in the demo data are synthetic and are not final definitions.
+
+### 6.3 Sources {#sources}
+
+Each rating lists the evidence behind it: the kind of source (a market feed, a chain read, an issuer filing or a reviewer note), when it was observed and when it was ingested. In the demo data every source is synthetic and is named "Demo …"; none is a real provider. The data sources in [section 4](#data-sources) feed the wallet score and the Protocol Safety Score, not these demo ratings.
 
 </div>
 
