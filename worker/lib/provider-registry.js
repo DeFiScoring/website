@@ -213,7 +213,7 @@ export async function updateEndpoint(db, { id, baseVersion, patch = {}, actor, r
  * cur.version + 1 and record that version, attributed. Every statement after
  * the first is conditional on the first having applied (compare-and-swap on
  * the version), and the second aborts the whole batch with `cas_conflict` if it
- * did not (migration 0032's batch_guards), so callers can put them in a larger
+ * did not (migration 0035's batch_guards), so callers can put them in a larger
  * batch — for example with an audit row (#214) — and nothing in it commits on
  * a lost race.
  */
