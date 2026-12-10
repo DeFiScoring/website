@@ -131,6 +131,15 @@
   partial, conflicting) and checks the cache, API, exposure, badge and alert
   outcome for each. `test/protocol-score-status.mjs` now expects `stale`
   within the budget and `unavailable` beyond it.
+## Unreleased — RWA evidence and export checks (#120, #121, #128)
+
+- Tests only; no behaviour change. New fixture checks pin rules that held but were not asserted:
+  - Custody evidence alone gives no oracle rating, points or diagnostics, in the asset score and in the
+    Oracle Integrity module, which exports `insufficient`.
+  - A known issuer whose evidence is all expired, future-dated or undated gets no score, grade or tier.
+  - A redemption restriction keeps its own `as_of` and source, not the issuer factor's.
+  - A partial portfolio aggregate stays `partial`, with its coverage, in the CSV, JSON and HTML exports.
+
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
 - **Bug.** During a provider outage, failed reads were scored as empty
