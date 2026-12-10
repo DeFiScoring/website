@@ -1,0 +1,270 @@
+// Finality policy and hash-anchored checkpointing (#208), driven by the #206
+// fixture chain (session 13, test/sim/) through the #205 interface adapter.
+// Offline: no network, no wall clock in the simulator, no real node.
+//
+// Scenarios from the #208 issue: reorganization above the finalized pointer;
+// reorganization deeper than the configured depth (halts and alerts);
+// endpoint disconnect mid-range, then reconnect and failback; fallback lagging
+// behind the checkpoint; fallback with a different hash at the checkpoint;
+// rebuild from block N; flapping endpoint. Plus: equal results at the same
+// checkpoint from different sources, and the policy gate for published data.
+import * as iface from "../worker/lib/chain/interface.js";
+import { createChain } from "./sim/chain.mjs";
+import { createEndpoint } from "./sim/endpoints.mjs";
+import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
+import { validatePolicy, publishable, coverage, targetPointer, FinalityError } from "../worker/lib/chain/finality.js";
+import { createCheckpointer, createMemoryStore, logDataset, headerDataset, lineage, canonicalRows, rebuildFrom } from "../worker/lib/chain/checkpoint.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20);
+const APPROVED = { method: "finalized_tag", max_reorg_depth: 4, source_ref: "fixture: network documentation reference", status: "approved", approved_by: "u_fixture", approved_at: 1 };
+const policy = (chain, extra = {}) => validatePolicy({ chain_id: chain, ...APPROVED, ...extra });
+
+// A chain with token traffic in most blocks.
+function world(seed, { blocks = 40, finalized = 30 } = {}) {
+  const chain = createChain({ profile: "evm", seed });
+  chain.fund(A, 1000n).mint(A, 10_000n).mint(B, 10_000n).advance(1);
+  for (let i = 0; i < blocks; i++) chain.transfer(i % 2 ? B : A, i % 2 ? C : B, BigInt(1 + (i % 7))).advance(1);
+  chain.finalize(finalized);
+  const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
+  const ep = (id, opts = {}) => { const e = createEndpoint(chain, { id, ...opts }); return { id, e, adapter: createSimulator205Adapter(iface, e, { expected }) }; };
+  return { chain, expected, ep, dataset: logDataset({ address: chain.token.address }) };
+}
+async function runUntil(cp, pred, max = 200) {
+  let s;
+  for (let i = 0; i < max; i++) { s = await cp.round(); if (pred(s)) return s; }
+  return s;
+}
+const events = (store, type) => store.events.filter((e) => e.type === type);
+
+// ===== policy ==========================================================================
+{
+  const err = (p) => { try { validatePolicy(p); return null; } catch (e) { return e instanceof FinalityError ? e.detail : String(e); } };
+  check("policy: method, depth, max_reorg_depth and source reference are required",
+    /method/.test(err({ chain_id: "x", max_reorg_depth: 1, source_ref: "doc" })) && /depth/.test(err({ chain_id: "x", method: "confirmation_depth", max_reorg_depth: 1, source_ref: "doc" }))
+    && /source_ref/.test(err({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1 })) && /max_reorg_depth/.test(err({ chain_id: "x", method: "finalized_tag", source_ref: "doc" })));
+  check("policy: approved needs an approver and time", /approval/.test(err({ chain_id: "x", method: "finalized_tag", max_reorg_depth: 1, source_ref: "doc", status: "approved" })));
+  check("policy: a tag policy carries no depth", /depth_not_used_with_tag/.test(err({ chain_id: "x", method: "finalized_tag", depth: 3, max_reorg_depth: 1, source_ref: "doc" })));
+  const cov = coverage([{ id: "fx-a" }, { id: "fx-b" }, { id: "fx-c" }, { id: "fx-old", status: "retired" }],
+    [policy("fx-a"), validatePolicy({ chain_id: "fx-b", method: "finalized_tag", max_reorg_depth: 2, source_ref: "doc" })]);
+  check("coverage: every active chain listed; without an approved policy → unavailable",
+    cov.length === 3 && cov.find((c) => c.chain_id === "fx-a").published === "available"
+    && cov.find((c) => c.chain_id === "fx-b").reason === "policy_draft" && cov.find((c) => c.chain_id === "fx-c").reason === "no_policy", cov);
+  check("publishable: suspended policy → unavailable", publishable({ ...policy("x"), status: "suspended" }).status === "unavailable");
+}
+
+// ===== published data only up to the finalized pointer ===================================
+{
+  const w = world("pub");
+  const p = w.ep("primary");
+  const draft = createCheckpointer({ chainId: "fx", policy: validatePolicy({ chain_id: "fx", method: "finalized_tag", max_reorg_depth: 4, source_ref: "doc" }), sources: [p], expected: w.expected, dataset: w.dataset });
+  const ds = await draft.round();
+  check("gate: a chain without an approved policy feeds nothing (halted, unavailable)", ds.status === "halted" && ds.halt_reason === "policy_not_approved" && draft.store.observations.size === 0, ds);
+
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [p], expected: w.expected, dataset: w.dataset, batch: 8 });
+  let s = await runUntil(cp, (x) => x.status === "waiting_for_finality");
+  const fin = w.chain.finalizedNumber;
+  const rows = [...cp.store.observations.values()];
+  check("published: checkpoint stops at the finalized pointer, never above", s.checkpoint.number === fin && rows.length > 0 && rows.every((o) => o.number <= fin), { s, fin });
+  const tp = await targetPointer(p.adapter, policy("fx"), "interactive");
+  check("read class: interactive reads are labelled latest", tp.ok && tp.method === "latest" && /latest/.test(tp.label) && tp.number > fin);
+  const before = canonicalRows(cp.store).join("\n");
+  w.chain.reorg(3, [[{ type: "transfer", from: A, to: C, amount: 5n }]]);   // above finalized
+  s = await cp.round();
+  check("reorganization above the finalized pointer leaves published rows untouched", canonicalRows(cp.store).join("\n") === before && cp.store.orphaned.length === 0 && events(cp.store, "reorg").length === 0, s);
+  w.chain.advance(4); w.chain.finalize(fin + 5);
+  s = await runUntil(cp, (x) => x.status === "waiting_for_finality" && x.checkpoint.number === fin + 5);
+  check("published: follows the pointer forward, still only finalized blocks", s.checkpoint.number === fin + 5 && [...cp.store.observations.values()].every((o) => o.number <= fin + 5), s);
+  const lin = lineage(cp.store);
+  check("lineage: one range from the one source, no gap or overlap, every row attributed", lin.ranges.length === 1 && lin.gaps.length === 0 && lin.overlaps.length === 0 && lin.unattributed === 0, lin);
+  check("exactly once: re-applying the canonical range changes nothing", (await cp.reapply(1)) === 0);
+
+  // Confirmation-depth policy: head − depth.
+  const cd = createCheckpointer({ chainId: "fx", policy: policy("fx", { method: "confirmation_depth", depth: 6 }), sources: [p], expected: w.expected, dataset: w.dataset });
+  s = await runUntil(cd, (x) => x.status === "waiting_for_finality");
+  check("confirmation_depth: checkpoint at head − depth", s.checkpoint.number === w.chain.head.number - 6, { s, head: w.chain.head.number });
+}
+
+// ===== interactive: reorg replaced exactly once; too deep halts ===========================
+{
+  const w = world("inter", { finalized: 10 });
+  const p = w.ep("primary");
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx", { max_reorg_depth: 4 }), readClass: "interactive", sources: [p], expected: w.expected, dataset: w.dataset });
+  let s = await runUntil(cp, (x) => x.checkpoint && x.checkpoint.number === w.chain.head.number);
+  const head = w.chain.head.number;
+  const affected = [...cp.store.observations.values()].filter((o) => o.number > head - 2).length;
+  const applied0 = cp.store.applyCount;
+  w.chain.reorg(2, [[{ type: "transfer", from: A, to: C, amount: 3n }], [{ type: "transfer", from: A, to: B, amount: 4n }]]);
+  w.chain.advance(1);
+  s = await runUntil(cp, (x) => x.checkpoint.number === w.chain.head.number && x.checkpoint.hash === w.chain.head.hash);
+  const rg = events(cp.store, "reorg");
+  check("reorg: detected by parent-hash continuity, depth recorded", rg.length === 1 && rg[0].depth === 2, rg);
+  check("reorg: the replaced block's observations are orphaned, not deleted", cp.store.orphaned.length === affected && affected > 0, { orphaned: cp.store.orphaned.length, affected });
+  check("reorg: every canonical row now matches the canonical chain", [...cp.store.observations.values()].every((o) => w.chain.isCanonical(o.blockHash)));
+  const applied1 = cp.store.applyCount;
+  await cp.round(); await cp.round();
+  check("reorg: a second run changes nothing", cp.store.applyCount === applied1 && (await cp.reapply(1)) === 0 && applied1 > applied0);
+
+  const deep = createCheckpointer({ chainId: "fx", policy: policy("fx", { max_reorg_depth: 2 }), readClass: "interactive", sources: [w.ep("p2")], expected: w.expected, dataset: w.dataset });
+  await runUntil(deep, (x) => x.checkpoint && x.checkpoint.number === w.chain.head.number);
+  const rowsBefore = canonicalRows(deep.store).join("\n");
+  w.chain.reorg(4, [[{ type: "transfer", from: A, to: C, amount: 9n }]], { length: 5 });
+  for (let i = 0; i < 4; i++) s = await deep.round();
+  const al = events(deep.store, "alert");
+  check("deep reorg: halts (does not continue silently) with one operator alert", s.status === "halted" && s.halt_reason === "reorg_too_deep" && al.length === 1 && al[0].max === 2, { s, al });
+  check("deep reorg: nothing rewritten while halted", canonicalRows(deep.store).join("\n") === rowsBefore && deep.store.orphaned.length === 0);
+}
+
+{
+  const w = world("inter-floor", { finalized: 3 });
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx", { method: "confirmation_depth", depth: 1, max_reorg_depth: 10 }), readClass: "interactive", sources: [w.ep("p")], expected: w.expected, dataset: w.dataset });
+  await runUntil(cp, (x) => x.checkpoint && x.checkpoint.number === w.chain.head.number);
+  w.chain.reorg(3, [[{ type: "transfer", from: A, to: C, amount: 1n }]], { length: 4 });
+  let s; for (let i = 0; i < 3; i++) s = await cp.round();
+  check("interactive: a rewind across the policy's finalized block halts even within max_reorg_depth", s.status === "halted" && s.halt_reason === "reorg_too_deep" && cp.store.orphaned.length === 0, s);
+}
+
+// ===== published, depth policy violated by a deeper reorg → halt ==========================
+{
+  const w = world("pub-deep", { finalized: 5 });
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx", { method: "confirmation_depth", depth: 2 }), sources: [w.ep("only")], expected: w.expected, dataset: w.dataset });
+  await runUntil(cp, (x) => x.status === "waiting_for_finality");
+  w.chain.reorg(5, [[{ type: "transfer", from: A, to: C, amount: 2n }]], { length: 6 });   // deeper than depth 2
+  let s; for (let i = 0; i < 3; i++) s = await cp.round();
+  check("published: a reorganization deeper than the policy depth halts with one alert", s.status === "halted" && s.halt_reason === "reorg_below_final" && events(cp.store, "alert").length === 1, s);
+}
+
+// ===== disconnect mid-range → failover → reconnect → failback ============================
+{
+  const w = world("failover", { blocks: 60, finalized: 55 });
+  const P = w.ep("primary"), S = w.ep("standby");
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [P, S], expected: w.expected, dataset: w.dataset, batch: 10, healthyRounds: 3 });
+  await cp.round(); await cp.round();
+  const mid = cp.status().checkpoint.number;
+  P.e.disconnect();
+  let s = await cp.round();
+  const fo = events(cp.store, "failover");
+  check("disconnect mid-range: fails over to the standby and records the switch at the checkpoint", s.serving === "standby" && fo.length === 1 && fo[0].from === "primary" && fo[0].at.number === mid, { s, fo });
+  s = await runUntil(cp, (x) => x.checkpoint.number === w.chain.finalizedNumber);
+  P.e.reconnect();
+  const r1 = await cp.round(), r2 = await cp.round();
+  check("failback: not before the preferred source re-passes verification for 3 rounds", r1.serving === "standby" && r2.serving === "standby");
+  s = await cp.round();
+  check("failback: after 3 healthy rounds, back on the preferred source", s.serving === "primary" && events(cp.store, "failback").length === 1, s);
+  w.chain.advance(10); w.chain.finalize(65);
+  s = await runUntil(cp, (x) => x.checkpoint.number === 65);
+  const lin = lineage(cp.store);
+  check("lineage after failover and failback: every block names its endpoint; no gap, no overlap", lin.gaps.length === 0 && lin.overlaps.length === 0 && lin.unattributed === 0
+    && lin.ranges.map((r) => r.endpoint_id).join(",") === "primary,standby,primary" && lin.ranges[0].to === mid, lin.ranges);
+  check("lineage: every observation carries the endpoint and attempt that supplied it", [...cp.store.observations.values()].every((o) => o.endpoint_id && o.attempt_id));
+}
+
+// ===== fallback lagging behind the checkpoint; fallback with a different hash ============
+{
+  const w = world("fallbacks", { blocks: 40, finalized: 35 });
+  const P = w.ep("primary"), LAG = w.ep("lagging", { lag: 30 });
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [P, LAG], expected: w.expected, dataset: w.dataset });
+  await runUntil(cp, (x) => x.status === "waiting_for_finality");
+  P.e.disconnect();
+  let s = await cp.round();
+  check("lagging fallback (head below the checkpoint) is not used: halted no_eligible_endpoint + alert", s.status === "halted" && s.halt_reason === "no_eligible_endpoint" && events(cp.store, "alert").length === 1, s);
+  s = await cp.round();
+  check("alert is not repeated for the same incident", events(cp.store, "alert").length === 1);
+  LAG.e.setLag(0);
+  s = await cp.round();
+  check("once the fallback catches up past the checkpoint, it serves", s.status !== "halted" && s.serving === "lagging", s);
+
+  const w2 = world("divergent", { blocks: 40, finalized: 35 });
+  const P2 = w2.ep("primary"), DIV = w2.ep("divergent", { divergeFrom: 20 }), OK = w2.ep("third");
+  const cp2 = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [P2, DIV, OK], expected: w2.expected, dataset: w2.dataset });
+  await runUntil(cp2, (x) => x.status === "waiting_for_finality");
+  P2.e.disconnect();
+  s = await cp2.round();
+  const ref = events(cp2.store, "source_refused");
+  check("fallback with a different hash at the checkpoint is refused; the next verified source serves", s.serving === "third" && ref.length === 1 && ref[0].source === "divergent" && ref[0].reason === "checkpoint_hash_mismatch", { s, ref });
+  check("the refused source is not retried", (await cp2.round()).refused.divergent === "checkpoint_hash_mismatch");
+
+  const w3 = world("wrongnet", { blocks: 10, finalized: 8 });
+  const P3 = w3.ep("primary"), WN = w3.ep("wrongnet", { wrongNetwork: true });
+  const cp3 = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [P3, WN], expected: w3.expected, dataset: w3.dataset });
+  await runUntil(cp3, (x) => x.status === "waiting_for_finality");
+  P3.e.disconnect();
+  s = await cp3.round();
+  check("a wrong-network fallback is refused, never used", s.status === "halted" && s.refused.wrongnet === "wrong_network", s);
+}
+
+// ===== unhealthy signal from #209 ==========================================================
+{
+  const w = world("health", { blocks: 20, finalized: 15 });
+  const health = { primary: "healthy" };
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [w.ep("primary"), w.ep("standby")], expected: w.expected, dataset: w.dataset, health: () => health });
+  await cp.round();
+  health.primary = "unhealthy";
+  const s = await cp.round();
+  check("health: an unhealthy serving source (#209 signal) triggers failover", s.serving === "standby" && events(cp.store, "failover")[0].reason === "unhealthy", s);
+}
+
+// ===== flapping endpoint: bounded switches ================================================
+{
+  const w = world("flap", { blocks: 80, finalized: 5 });
+  const P = w.ep("primary"), S = w.ep("standby");
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [P, S], expected: w.expected, dataset: w.dataset, batch: 1, healthyRounds: 2, maxSwitches: 4, windowRounds: 1000 });
+  let fin = 5;
+  for (let r = 0; r < 70; r++) {
+    if (r % 3 === 0) P.e.disconnect(); else P.e.reconnect();   // up two rounds, down one
+    if (fin < 75) w.chain.finalize(++fin);
+    await cp.round();
+  }
+  const sw = events(cp.store, "failover").length + events(cp.store, "failback").length;
+  check("flapping: at most maxSwitches (4) switches", sw <= 4 && sw >= 1, sw);
+  const lin = lineage(cp.store);
+  check("flapping: lineage still has no gap or overlap", lin.gaps.length === 0 && lin.overlaps.length === 0 && lin.unattributed === 0, lin);
+  check("flapping: suppressed failbacks are recorded", events(cp.store, "failback_suppressed").length >= 1);
+}
+
+// ===== rebuild from block N and equality at the same checkpoint ===========================
+{
+  const w = world("rebuild", { blocks: 50, finalized: 45 });
+  const mk = (sources) => (store) => createCheckpointer({ chainId: "fx", policy: policy("fx"), sources, expected: w.expected, dataset: w.dataset, store });
+  const P = w.ep("primary"), S = w.ep("standby");
+  const cp = mk([P])(createMemoryStore());
+  await runUntil(cp, (x) => x.status === "waiting_for_finality");
+  const r = await rebuildFrom(cp.store, 20, mk([S]));
+  check("rebuild from block N (from another source) is byte-equal to the original run", r.equal && r.rows.current === r.rows.rebuilt && r.rows.current > 0, r.rows);
+  const resolved = canonicalRows(r.store).join("\n") === canonicalRows(cp.store).join("\n");
+  check("rebuild: canonical rows identical; lineage names the rebuild source from N", resolved && lineage(r.store, { from: 20 }).ranges.every((x) => x.endpoint_id === "standby"));
+
+  const D = w.ep("divergent", { divergeFrom: 25 });
+  const bad = await rebuildFrom(cp.store, 20, mk([D]));
+  check("rebuild from a divergent source is not equal (must not be promoted)", !bad.equal, bad.rows);
+
+  // Same checkpoint, different sources → equal results.
+  const one = mk([P])(createMemoryStore()), two = mk([S])(createMemoryStore());
+  await runUntil(one, (x) => x.status === "waiting_for_finality");
+  await runUntil(two, (x) => x.status === "waiting_for_finality");
+  check("same checkpoint from two sources: equal checkpoint hash and byte-equal rows",
+    one.status().checkpoint.hash === two.status().checkpoint.hash && canonicalRows(one.store).join("\n") === canonicalRows(two.store).join("\n")
+    && lineage(one.store).ranges[0].endpoint_id === "primary" && lineage(two.store).ranges[0].endpoint_id === "standby");
+}
+
+// ===== non-EVM profile (headers dataset, depth finality) ====================================
+{
+  const chain = createChain({ profile: "utxo", seed: "utxo-cp", confirmations: 3 });
+  chain.fund("addr1", 50n).advance(12);
+  const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
+  const ad = createSimulator205Adapter(iface, createEndpoint(chain, { id: "u1" }), { expected });
+  const cp = createCheckpointer({ chainId: "fx-utxo", policy: validatePolicy({ chain_id: "fx-utxo", ...APPROVED, method: "confirmation_depth", depth: 3 }), sources: [{ id: "u1", adapter: ad }], expected, dataset: headerDataset });
+  const s = await runUntil(cp, (x) => x.status === "waiting_for_finality");
+  check("non-EVM profile: depth policy and header dataset work unchanged", s.checkpoint.number === chain.head.number - 3 && cp.store.observations.size === s.checkpoint.number, s);
+}
+
+check("worker library imports nothing from test/sim", !(await import("node:fs")).readFileSync("worker/lib/chain/checkpoint.js", "utf8").includes("test/sim")
+  && !(await import("node:fs")).readFileSync("worker/lib/chain/finality.js", "utf8").includes("test/sim"));
+
+const failed = results.filter((x) => !x.ok);
+console.log(`\nfinality-checkpoint: ${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);
