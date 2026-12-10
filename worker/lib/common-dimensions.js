@@ -78,10 +78,34 @@ export const CLASS_MAPPINGS = Object.freeze({
     settlement: { maps_to: 'liquidity', note: 'primary settlement cycle; secondary ladder where a market exists' },
     gates_recourse: { maps_to: 'class_specific', justification: 'contractual gate and recourse rights are legal terms, not market or control facts' },
   } },
-  native_crypto: { issue: 187, draft: null, factors: {} },
-  protocol_token: { issue: 188, draft: null, factors: {} },
-  derivative_position: { issue: 191, draft: null, factors: {} },
-  nft_collection: { issue: 192, draft: null, factors: {} },
+  native_crypto: { issue: 187, draft: 'PR #440', factors: {
+    consensus_finality: { maps_to: 'class_specific', justification: 'finality, reorg depth and consensus failures are properties of the network itself, with no counterpart for a token on a host chain' },
+    concentration: { maps_to: 'concentration', note: 'operator and client shares instead of holder balances' },
+    liveness: { maps_to: 'operational_dependencies', note: 'the network is its own operational dependency: halts and degraded periods' },
+    custody: { maps_to: 'operational_dependencies', note: 'custody and wrapped representations as dependencies of holders, kept apart from network health' },
+    market_liquidity: { maps_to: 'liquidity', note: 'exit cost at the ladder, same rule as every class' },
+  } },
+  protocol_token: { issue: 188, draft: 'PR #400', factors: {
+    supply_unlocks: { maps_to: 'class_specific', justification: 'scheduled unlocks and mint authority dilute a governance token; there is no counterpart for a reserve-backed or native asset' },
+    governance_controls: { maps_to: 'governance' },
+    treasury: { maps_to: 'class_specific', justification: "a treasury holding the protocol's own token is a reflexive exposure specific to protocol tokens" },
+    exploit_history: { maps_to: 'operational_dependencies', note: 'incident record of the protocol the token governs' },
+    realizable_liquidity: { maps_to: 'liquidity', note: 'exit cost at the ladder; protocol-owned liquidity stated separately' },
+  } },
+  derivative_position: { issue: 191, draft: 'PR #433', factors: {
+    underlying: { maps_to: 'class_specific', justification: 'look-through to the underlying asset’s own dimensions; a position has no market or holder facts of its own beyond the wrapper' },
+    counterparty: { maps_to: 'operational_dependencies', note: 'issuer or protocol of the receipt and its redemption path' },
+    leverage: { maps_to: 'class_specific', justification: 'leverage multiplies exposure through the position structure, which no spot asset has' },
+    slashing: { maps_to: 'operational_dependencies', note: 'validator operators the staking position depends on' },
+    depeg: { maps_to: 'volatility_drawdown', note: 'pegged treatment: discount of the receipt to its underlying' },
+    bridge: { maps_to: 'operational_dependencies', note: 'bridge of a bridged representation' },
+  } },
+  nft_collection: { issue: 192, draft: 'PR #437', factors: {
+    sales_activity: { maps_to: 'liquidity', note: 'executed, wash-filtered sales stand in for a continuous market' },
+    ownership_concentration: { maps_to: 'concentration', note: 'holders after escrow, staking and bridge exclusions' },
+    bid_depth: { maps_to: 'liquidity', note: 'executable bids at item-count ladder sizes' },
+    metadata_mutability: { maps_to: 'governance', note: 'who can change what the token points to' },
+  } },
 });
 
 const round = (x, dp = 9) => Math.round(x * 10 ** dp) / 10 ** dp;

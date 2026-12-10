@@ -110,6 +110,10 @@ const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
   const all = Object.values(CLASS_MAPPINGS).flatMap((m) => Object.values(m.factors));
   check("every mapped factor targets a common key or is class-specific with a justification",
     all.every((x) => COMMON_DIMENSIONS.includes(x.maps_to) || (x.maps_to === "class_specific" && x.justification?.length >= 30)));
+  check("every class track names its draft and maps at least four factors",
+    tracks.every((t) => /^PR #\d+$/.test(CLASS_MAPPINGS[t].draft || "") && Object.keys(CLASS_MAPPINGS[t].factors).length >= 4), tracks.map((t) => [t, CLASS_MAPPINGS[t].draft]));
+  check("every common key is used by at least one class (no orphan dimension)",
+    COMMON_DIMENSIONS.every((k) => all.some((x) => x.maps_to === k)), COMMON_DIMENSIONS.filter((k) => !all.some((x) => x.maps_to === k)));
   check("spec's class-mapping table names every mapped factor", Object.values(CLASS_MAPPINGS).every((m) => Object.keys(m.factors).every((k) => DOC.includes(`| ${k} |`))));
 }
 

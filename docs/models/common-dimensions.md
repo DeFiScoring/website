@@ -185,7 +185,28 @@ Each class track maps its factors onto these keys, or records a class-specific d
 | | reserve_attestation | class-specific | Off-chain holdings have no on-chain measure |
 | | settlement | liquidity | Primary settlement cycle |
 | | gates_recourse | class-specific | Contractual terms |
-| native crypto (#187), protocol token (#188), derivative position (#191), NFT collection (#192) | not yet mapped | | No class draft yet |
+| native crypto (#187, draft #440) | consensus_finality | class-specific | Finality and reorgs are properties of the network itself |
+| | concentration | concentration | Operator and client shares instead of holder balances |
+| | liveness | operational_dependencies | Halts and degraded periods of the network |
+| | custody | operational_dependencies | Custody and wrapped representations, kept apart from network health |
+| | market_liquidity | liquidity | Exit cost at the ladder |
+| protocol token (#188, draft #400) | supply_unlocks | class-specific | Unlocks and mint authority dilute a governance token |
+| | governance_controls | governance | |
+| | treasury | class-specific | Treasury held in the protocol's own token is reflexive |
+| | exploit_history | operational_dependencies | Incident record of the governed protocol |
+| | realizable_liquidity | liquidity | Exit cost at the ladder; protocol-owned liquidity stated separately |
+| derivative position (#191, draft #433) | underlying | class-specific | Look-through to the underlying asset's own dimensions |
+| | counterparty | operational_dependencies | Issuer or protocol and its redemption path |
+| | leverage | class-specific | Leverage comes from the position structure |
+| | slashing | operational_dependencies | Validator operators of a staking position |
+| | depeg | volatility_drawdown | Pegged treatment: discount to the underlying |
+| | bridge | operational_dependencies | Bridge of a bridged representation |
+| NFT collection (#192, draft #437) | sales_activity | liquidity | Executed, wash-filtered sales |
+| | ownership_concentration | concentration | Holders after escrow, staking and bridge exclusions |
+| | bid_depth | liquidity | Executable bids at item-count ladder sizes |
+| | metadata_mutability | governance | Who can change what the token points to |
+
+The factor keys are copied from each draft's evaluator. `test/class-acceptance.mjs` (#444) checks them against the modules once this PR and the drafts are integrated.
 
 ## Keys and storage
 The dimension keys are `COMMON_DIMENSIONS` in `worker/lib/common-dimensions.js`, re-exported as `DIMENSION_KEYS` from `worker/lib/quantity.js`. Keys are stable once a snapshot uses them; a rename is an additive alias. Adopting the keys in the `dimension_values` table (#175) is a follow-up to #331.
