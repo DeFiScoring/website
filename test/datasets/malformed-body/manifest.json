@@ -1,0 +1,30 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197"
+  ],
+  "description": "The explorer answers 200 with a truncated JSON body. The read is unavailable, not an observed zero.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "reason": "malformed",
+    "status": "unavailable"
+  },
+  "files": {
+    "responses.json": "sha256:348c0e354e5162a738308e984799952ec556c9b74427da94b553e5f2cc55c19c"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7102
+  },
+  "id": "malformed-body",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [
+    "0xccf48a4e059867fa5fa520e95a3cbe17666ea895",
+    "0xaafa9ff9988440a4d8f2e02503b5c6f7b6315c83",
+    "0xabb3485e90355470db795d6a30ef1f5a55846a2f"
+  ],
+  "version": 1
+}
