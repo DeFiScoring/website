@@ -13,7 +13,7 @@ import {
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
 import {
-  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL,
+  DIMENSIONS, COMMON_KEY_OF, NOT_APPLICABLE, WASH_FILTERS, COLLECTION_STATEMENT, INDICATIVE_LABEL, dedupeSales,
   washFilter, bidDepth, holderConcentration, floorView, holdingsFigure, evaluateNftCollection, toDecideInput, unsetThresholds,
 } from "../worker/lib/class-nft.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, WASH_HAND } from "./fixtures/class-nft/collections.mjs";
@@ -165,6 +165,28 @@ check("source hierarchy covers every dimension and the floor", [...DIMENSIONS, "
   check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 check("card claims no price view, valuation or safety", !/price target|fair value is|\bis safe\b|worth \$/i.test(CARD));
+
+// ── S05-060: a sale or bid recorded twice is counted once ──────────────────
+{
+  const ev = (d) => evaluateNftCollection(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const base = healthy("col_dup_base");
+  const dup = healthy("col_dup", { sales: { ...base.sales, trades: [...base.sales.trades, ...base.sales.trades.slice(0, 10).map((t) => ({ ...t }))] } });
+  const f = (e) => e.factors.sales_activity;
+  check("duplicate sale records: raw and filtered volume equal the de-duplicated series, with the duplicates counted",
+    f(ev(dup)).raw.volume === f(ev(base)).raw.volume && f(ev(dup)).filtered.trades === f(ev(base)).filtered.trades && f(ev(dup)).duplicate_records_removed === 10,
+    { dup: f(ev(dup)).raw, base: f(ev(base)).raw });
+  const tx = [{ tx_hash: "0x1", log_index: 0, token_id: 1, t: AS_OF, price: 2, buyer: "a", seller: "b", venue: "v" },
+    { tx_hash: "0x1", log_index: 0, token_id: 1, t: AS_OF, price: 2.0000001, buyer: "a", seller: "b", venue: "v2" },
+    { tx_hash: "0x1", log_index: 1, token_id: 2, t: AS_OF, price: 2, buyer: "a", seller: "b", venue: "v" }];
+  const d = dedupeSales(tx);
+  check("duplicate sale records: one transaction log reported by two venues is one sale; another log in the same transaction is not a duplicate",
+    d.unique.length === 2 && d.duplicates === 1);
+  check("duplicate sale records: two genuine sales of one token at different times both count",
+    dedupeSales([{ token_id: 5, t: "2026-11-01T00:00:00.000Z", price: 1, buyer: "a", seller: "b", venue: "v" }, { token_id: 5, t: "2026-11-02T00:00:00.000Z", price: 1, buyer: "a", seller: "b", venue: "v" }]).unique.length === 2);
+  const once = bidDepth([{ order_id: "o1", price: 2, quantity: 3 }, { order_id: "o2", price: 1.5, quantity: 3 }], [5]);
+  const twice = bidDepth([{ order_id: "o1", price: 2, quantity: 3 }, { order_id: "o1", price: 2, quantity: 3 }, { order_id: "o2", price: 1.5, quantity: 3 }], [5]);
+  check("repeated bid: the same order listed twice does not deepen the book", JSON.stringify(once) === JSON.stringify(twice) && twice[0].value === 2 * 3 + 1.5 * 2, twice);
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
