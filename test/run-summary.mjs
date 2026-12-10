@@ -9,9 +9,11 @@
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseSuiteOutput, runSuite, report, mdCell } from "./lib/run-summary.mjs";
 import { answer, EMPTY_WALLET, calls, resetCalls } from "./lib/wallet-score-upstream.mjs";
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -83,6 +85,65 @@ function check(name, cond, detail) {
   check("job-summary cells escape backslashes before pipes and stay on one line",
     mdCell("a\\|b\nc") === "a\\\\\\|b c" && mdCell(null) === "", mdCell("a\\|b\nc"));
   check("annotation text escapes %, CR and LF", esc.join("\n").includes("a%25b%0Ac"), esc);
+}
+
+// --- S02-06..09: two failures, missing suite, a large passing suite, credentials -------------
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "run-summary-2-"));
+  const summary = path.join(dir, "summary.md");
+  // Main 59ef855..e63d800: loadtest failed on metering while toolchain failed separately.
+  const two = [
+    { name: "loadtest", code: 1, passed: 51, total: 52, refused: 0, firstFailure: "metering: batch statements counted once each, bound statements counted" },
+    { name: "coverage-inventory", code: 1, passed: 25, total: 26, refused: 0, firstFailure: "every worker file that calls fetch() is in the inventory" },
+    { name: "flow", code: 0, passed: 18, total: 18, refused: 0, firstFailure: null },
+  ];
+  const lines = [];
+  report(two, { env: { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: summary }, log: (x) => lines.push(x) });
+  const out = lines.join("\n"), md = readFileSync(summary, "utf8");
+  check("S02-06: two failed suites are both named, with counts, in the log, the annotations and the job summary",
+    /FAILED  loadtest  51\/52/.test(out) && /FAILED  coverage-inventory  25\/26/.test(out) &&
+    out.includes("::error title=Suite loadtest failed (51/52)::") && out.includes("::error title=Suite coverage-inventory failed (25/26)::") &&
+    /\| `loadtest` \| \*\*FAIL\*\* \| 51\/52 \|/.test(md) && /\| `coverage-inventory` \| \*\*FAIL\*\* \| 25\/26 \|/.test(md), { out, md });
+
+  // S02-07: a SUITES entry without a file.
+  const errs = [];
+  const origErr = console.error; console.error = (x) => errs.push(String(x));
+  const miss = await runSuite(process.execPath, ["--no-warnings", path.join("test", "no-such-suite.mjs")], { cwd: path.resolve(here, ".."), echo: true });
+  console.error = origErr;
+  check("S02-07: a missing suite file fails with an actionable message naming the file and test/run.mjs",
+    miss.code === 1 && miss.missing === true && miss.firstFailure ===
+      "suite file test/no-such-suite.mjs does not exist: add it, or remove its SUITES entry in test/run.mjs" &&
+    errs.some((e) => e.includes("no-such-suite.mjs")), { miss, errs });
+  const crashed = await runSuite(process.execPath, ["-e", "null.x"], { echo: false });
+  check("S02-07: a suite that crashes before any check is reported by its first error line",
+    crashed.code !== 0 && /^crashed: TypeError: Cannot read properties of null/.test(crashed.firstFailure || ""), crashed);
+  const noisy = [{ name: "quiet-pass", code: 0, passed: 3, total: 3, refused: 0, firstFailure: "crashed: Error: expected log line" }];
+  const md2 = path.join(dir, "md2.md");
+  report(noisy, { env: { GITHUB_STEP_SUMMARY: md2 }, log: () => {} });
+  check("S02-07: an error line logged by a passing suite never appears as a failure", !readFileSync(md2, "utf8").includes("expected log line"));
+
+  // S02-08: an assertion-heavy passing suite.
+  const big = await runSuite(process.execPath, ["-e",
+    "for (let i = 0; i < 20000; i++) console.log('PASS  check ' + i + ' ' + 'x'.repeat(40)); console.log('\\n20000/20000 passed')"], { echo: false });
+  check("S02-08: a 20,000-check passing suite (~1 MB of output) is counted from its total", big.code === 0 && big.passed === 20000 && big.total === 20000, big);
+  const md3 = path.join(dir, "md3.md");
+  report([{ name: "big", ...big }, ...two.slice(2)], { env: { GITHUB_STEP_SUMMARY: md3 }, log: () => {} });
+  const t3 = readFileSync(md3, "utf8");
+  check("S02-08: the job summary stays one row per suite, under 1 KB here, with no per-check lines",
+    t3.split("\n").filter((l) => l.startsWith("| `")).length === 2 && t3.length < 1024 && !t3.includes("check 19999"), t3.length);
+
+  // S02-09: a genuine unmocked upstream call that carries credentials.
+  const leak = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "-e", [
+    "try { await fetch('https://api.etherscan.io/v2/api?module=account&action=balance&apikey=SECRETKEY123', { headers: { authorization: 'Bearer TOKEN456' } }); } catch {}",
+    "try { await fetch('https://user:PASSWORD789@rpc.example.com/p?token=TOKEN999'); } catch {}",
+    "console.log('1/1 passed');"].join("\n")], { cwd: path.resolve(here, ".."), echo: false, env: { ...process.env, DEFI_NET_GUARD: "enforce" } });
+  const lines4 = [];
+  report([{ name: "leaky", ...leak }], { env: { GITHUB_ACTIONS: "true" }, log: (x) => lines4.push(x) });
+  const seen = JSON.stringify(leak) + lines4.join("\n");
+  check("S02-09: an unmocked upstream call fails the suite even when the code catches the error",
+    leak.code !== 0 && leak.refused === 2 && leak.passed === 1, leak);
+  check("S02-09: no API key, bearer token, URL password or token parameter reaches the output or the annotation",
+    !/SECRETKEY123|TOKEN456|PASSWORD789|TOKEN999/.test(seen) && lines4.some((l) => l.startsWith("::error title=Suite leaky")), seen.slice(0, 400));
 }
 
 // --- the wallet-score fixture ----------------------------------------------------------------
