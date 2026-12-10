@@ -78,6 +78,13 @@
     return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk"
          : score >= 550 ? "Elevated Risk" : "High Risk";
   }
+  // #119: as_of is an ISO-8601 time. A dated record ("2026-10-01") is read as
+  // the start of that day in UTC: never later than the evidence says.
+  function isoAsOf(v) {
+    if (v == null || v === "") return null;
+    const s = String(v);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s + "T00:00:00.000Z" : s;
+  }
   function shortWallet(w) { return w ? w.slice(0, 6) + "…" + w.slice(-4) : null; }
 
   // ---- normalisation ---------------------------------------------------------------
@@ -89,7 +96,7 @@
     if (!status) return Object.assign(base, { reason: "invalid_status" });
     const out = Object.assign({}, base, {
       status,
-      as_of: r.as_of || null, source: r.source || null,
+      as_of: isoAsOf(r.as_of), source: r.source || null,
       model_version: r.model_version || null,
       coverage: num(r.coverage),
       reason: r.reason || null,
@@ -137,8 +144,11 @@
     // and none of the answered reads found a balance is not "no holdings", and
     // a partial scan with rows is not complete (#124).
     const scanGap = h.status === "partial" || h.status === "stale" ? h.status : null;
+    // A partial scan states how much of it answered (#119); unknown stays null.
+    const cov = typeof h.coverage === "number" && h.coverage >= 0 && h.coverage <= 1 ? h.coverage : null;
     return {
       status: scanGap || (rows.length ? "observed" : "observed_zero"),
+      coverage: scanGap ? cov : 1,
       as_of: h.as_of || null, source: h.source || null,
       reason: scanGap ? (h.reason || (scanGap === "partial" ? "some_reads_failed" : "stale_scan")) : null, rows,
     };
@@ -215,6 +225,7 @@
       watermark: subject.kind === "demo" ? DEMO_WATERMARK : null,
       holdings: {
         status: hold.status, as_of: hold.as_of, source: hold.source, reason: hold.reason,
+        coverage: typeof hold.coverage === "number" ? hold.coverage : null,
         total_usd: total, total_status: totalStatus,
         priced_count: priced.length, unpriced_count: unpricedCount,
         rows: hold.rows,

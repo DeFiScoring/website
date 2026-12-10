@@ -87,6 +87,16 @@ const allStatuses = (s) => {
     some.holdings.total_usd === 1000 && some.holdings.total_status === "partial" &&
     /holdings,total_usd,1000,partial/.test(g.csv) && /partial: a floor/.test(g.html) && g.json.total_status === "partial", g.json);
   check("partial scan: the report is not marked complete", some.status !== "observed", some.status);
+  // #119: a partial value states its coverage. The scan's own share of answered reads is kept;
+  // a partial scan that did not say is null (unknown), never assumed complete.
+  const half = snap({ wallet: WALLET, holdings: { status: "partial", reason: "some_calls_failed", coverage: 0.5, rows: [], as_of: AT, source: "wallet:eth_call" } });
+  check("partial scan: coverage carried into the frozen record and JSON (0.5); unstated coverage stays null",
+    half.holdings.coverage === 0.5 && JSON.parse(R.toJson(half)).holdings.coverage === 0.5 && some.holdings.coverage === null, { half: half.holdings.coverage, some: some.holdings.coverage });
+  const full = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet:eth_call", rows: [{ asset: "FIXT", value_usd: 1, status: "observed" }] } });
+  check("complete scan: coverage 1", full.holdings.coverage === 1, full.holdings);
+  const dated = snap({ wallet: WALLET, modules: { assetRisk: { status: "observed", value: 700, as_of: "2026-10-01", source: "fixture" } } });
+  check("a module dated by day gets an ISO as_of at the start of that UTC day (#119), not a later time",
+    dated.modules.assetRisk.as_of === "2026-10-01T00:00:00.000Z", dated.modules.assetRisk);
   const stale = snap({ wallet: WALLET, holdings: { status: "stale", reason: "scan_failed_serving_last", as_of: "2026-12-08T12:00:00.000Z",
     source: "wallet:eth_call", rows: [{ asset: "FIXT", value_usd: 1000, status: "observed" }] } });
   check("stale scan: status and total stale, own as_of kept", stale.holdings.status === "stale" && stale.holdings.total_status === "stale" &&

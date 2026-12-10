@@ -107,6 +107,15 @@
   were already pure; a test now checks it.
 - **Found by** the #124 causal outage fixture. Tests:
   `test/rwa-report-snapshot.mjs`, 5 new checks; 4 of them fail before the fix.
+- **#119 value-object fields.** A partial scan states its `coverage` (share
+  of tracked-token reads that answered, computed by the wallet scan in
+  `rwa-asset-score.js`); a complete one is `coverage: 1`; a partial scan that
+  did not report coverage stays `null`. A module dated by day
+  (`"2026-10-01"`) is exported with the ISO `as_of`
+  `"2026-10-01T00:00:00.000Z"`. Both gaps were found by running the causal
+  fixture's real outputs through the #314 release-contract evaluator.
+  **Changed assertion:** `test/rwa-dossier-modules.mjs` now expects that exact
+  ISO value instead of the bare date. It is the same day and just as strict.
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
