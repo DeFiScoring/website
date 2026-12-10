@@ -16,6 +16,16 @@ import { FACTOR_GROUPS as NAT_FACTORS } from "../worker/lib/class-native.js";
 import { FACTOR_GROUPS as PT_FACTORS } from "../worker/lib/class-protocol-token.js";
 import { DIMENSIONS as DRV_DIMS } from "../worker/lib/lookthrough.js";
 import { DIMENSIONS as NFT_DIMS } from "../worker/lib/class-nft.js";
+import { evaluateStablecoin } from "../worker/lib/class-stablecoin.js";
+import { evaluateNative } from "../worker/lib/class-native.js";
+import { evaluateNftCollection } from "../worker/lib/class-nft.js";
+import { evaluatePosition } from "../worker/lib/lookthrough.js";
+import * as FX_STB from "./fixtures/class-stablecoin/dossiers.mjs";
+import * as FX_RWA from "./fixtures/class-rwa/dossiers.mjs";
+import * as FX_NAT from "./fixtures/class-native/networks.mjs";
+import * as FX_PT from "./fixtures/class-protocol-token/dossiers.mjs";
+import * as FX_DRV from "./fixtures/class-derivative/positions.mjs";
+import * as FX_NFT from "./fixtures/class-nft/collections.mjs";
 import { FIXTURE_PARAMS as STB } from "./fixtures/class-stablecoin/dossiers.mjs";
 import { FIXTURE_PARAMS as PT, healthy as ptHealthy, AS_OF as PT_AS_OF, daysFrom as ptDays } from "./fixtures/class-protocol-token/dossiers.mjs";
 import { FIXTURE_PARAMS as RWA, complete, AS_OF as RWA_AS_OF, daysBefore } from "./fixtures/class-rwa/dossiers.mjs";
@@ -189,6 +199,37 @@ const H = 3600000, DAY = 86400000;
   }
   check("mapping: no class dimension is named like a common key but mapped elsewhere",
     Object.values(CLASS_MAPPINGS).every((m) => Object.entries(m.factors).every(([k, v]) => !COMMON_DIMENSIONS.includes(k) || v.maps_to === k)));
+}
+
+// ── 7. evaluators never change their inputs (S05-015) ───────────────────────
+{
+  const deepFreeze = (o) => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
+  const runs = {
+    stablecoin: [FX_STB, (f) => evaluateStablecoin(f.dossier, FX_STB.FIXTURE_PARAMS, { as_of: FX_STB.AS_OF, hybrid_rules: FX_STB.HYBRID_RULES })],
+    rwa: [FX_RWA, (f) => evaluateRwa(f.dossier, FX_RWA.FIXTURE_PARAMS, { as_of: FX_RWA.AS_OF })],
+    native_crypto: [FX_NAT, (f) => evaluateNative(f.dossier, FX_NAT.FIXTURE_PARAMS, { as_of: FX_NAT.AS_OF })],
+    protocol_token: [FX_PT, (f) => evaluateProtocolToken(f.dossier, FX_PT.FIXTURE_PARAMS, { as_of: FX_PT.AS_OF })],
+    derivative_position: [FX_DRV, (f) => evaluatePosition(f.position, { edges: FX_DRV.EDGES, ratings: FX_DRV.RATINGS, P: FX_DRV.FIXTURE_PARAMS, as_of: FX_DRV.AS_OF })],
+    nft_collection: [FX_NFT, (f) => evaluateNftCollection(f.dossier, FX_NFT.FIXTURE_PARAMS, { as_of: FX_NFT.AS_OF })],
+  };
+  for (const [cls, [FX, run]] of Object.entries(runs)) {
+    const fixtures = FX.FIXTURES.map((f) => structuredClone({ ...f, dossier: f.dossier, position: f.position }));
+    const before = JSON.stringify(fixtures);
+    const thrown = [];
+    for (const f of fixtures) { deepFreeze(f); try { run(f); } catch (e) { if (e instanceof TypeError && /read only|not extensible|frozen|Cannot (assign|add|delete)/i.test(e.message)) thrown.push(`${f.id}: ${e.message}`); } }
+    check(`inputs: the ${cls} evaluator mutates none of its ${fixtures.length} fixture inputs`, !thrown.length && JSON.stringify(fixtures) === before, thrown);
+  }
+  // Contradiction lowers confidence; the severity and the raw evidence stay as observed.
+  const plain = evaluateRwa(complete("rwa_cx"), RWA, { as_of: RWA_AS_OF });
+  const withCounter = complete("rwa_cx", {}, (l) => [...l, { id: "e_cx", subject_id: "rwa_cx", factor: "reserve_attestation", document_ref: "synthetic-doc/rwa_cx/e_cx",
+    document_date: daysBefore(5), source_class: "curated_research", reviewers: ["reviewer_a"], contradicts: "e_att", finding: { claim: "composition differs" },
+    resolution: { outcome: "superseded", reviewers: ["reviewer_a", "reviewer_b"] } }]);
+  const rawBefore = JSON.stringify(withCounter.evidence);
+  const cx = evaluateRwa(deepFreeze(withCounter), RWA, { as_of: RWA_AS_OF });
+  const sev = (ev) => ev.dimensions.find((d) => d.key === "reserve_attestation").severity;
+  check("contradiction: resolved counterevidence lowers confidence, keeps the severity, and leaves the evidence as recorded",
+    cx.confidence_level === "Medium confidence" && plain.confidence_level === "High confidence" && sev(cx) === sev(plain) && JSON.stringify(withCounter.evidence) === rawBefore,
+    { cx: cx.confidence_level, plain: plain.confidence_level });
 }
 
 const failed = results.filter((r) => !r.ok);
