@@ -19,7 +19,7 @@
   if (!view || !S || !SRC) return;
   var $ = function (id) { return document.getElementById(id); };
 
-  var FIELDS = ["cohort", "as_of", "class", "band", "status", "q", "sort", "page"];
+  var FIELDS = ["cohort", "as_of", "class", "band", "status", "q", "sort", "page", "compare"];
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   // Symbol per band, so a band never depends on colour alone.
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
@@ -193,7 +193,7 @@
     ans.rows.forEach(function (r) {
       var x = secondary(r);
       h.push('<tr data-asset="' + esc(r.asset_id) + '">' + rankCell(r) +
-        '<th scope="row" data-label="Asset" data-value="' + esc(r.name) + '"><a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" +
+        '<th scope="row" data-label="Asset" data-value="' + esc(r.name) + '"><a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" + pickBox(r) +
         '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" +
         (dupes[r.symbol] > 1 ? '<span class="rs-dup">Ticker ' + esc(r.symbol) + " is shared by another asset; identifiers differ</span>" : "") +
         '<details class="rs-more"><summary>More<span class="defi-sr-only"> about ' + esc(r.name) + "</span></summary><dl>" +
@@ -207,6 +207,46 @@
     });
     h.push("</tbody></table>");
     return h.join("");
+  }
+
+  // ---- Compare tray (#219) ------------------------------------------------
+  // Up to SRC.MAX_COMPARE assets picked from any page, kept in ?compare= so
+  // paging, sorting and reload keep the selection. Order is the order picked.
+  var names = {};
+  function picked() { return (readQuery().compare || "").split(",").filter(Boolean); }
+  function pickBox(r) {
+    names[r.asset_id] = r.name;
+    var sel = picked(), on = sel.indexOf(r.asset_id) >= 0, full = !on && sel.length >= SRC.MAX_COMPARE;
+    return '<label class="rs-pick"><input type="checkbox" data-compare="' + esc(r.asset_id) + '"' + (on ? " checked" : "") + (full ? " disabled" : "") +
+      ' aria-describedby="rs-tray-note"> Compare<span class="defi-sr-only"> ' + esc(r.name) + "</span></label>";
+  }
+  function tray() {
+    var el = $("rs-tray"), sel = picked(), q = readQuery();
+    if (!sel.length) { el.hidden = true; el.innerHTML = '<p id="rs-tray-note" hidden></p>'; document.documentElement.style.scrollPaddingBottom = ""; return; }
+    var href = "/research/compare/?ids=" + sel.map(encodeURIComponent).join("%2C") + (q.as_of ? "&as_of=" + encodeURIComponent(q.as_of) : "");
+    el.hidden = false;
+    el.innerHTML = '<h2 class="rs-tray-h">Compare</h2><ul>' + sel.map(function (id) {
+      return '<li data-picked="' + esc(id) + '">' + esc(names[id] || shortId(id)) + ' <button type="button" class="rc-remove" data-unpick="' + esc(id) + '">Remove<span class="defi-sr-only"> ' +
+        esc(names[id] || id) + " from the comparison</span></button></li>"; }).join("") + "</ul>" +
+      (sel.length >= 2 ? '<a class="rs-btn rs-tray-go" href="' + esc(href) + '">Compare ' + sel.length + " assets</a>" : "") +
+      '<p id="rs-tray-note" class="rs-sub">' + (sel.length < 2 ? "Select at least one more asset to compare." :
+        sel.length >= SRC.MAX_COMPARE ? "At most " + SRC.MAX_COMPARE + " assets can be compared. Remove one to pick another." : "Up to " + SRC.MAX_COMPARE + " assets.") + "</p>";
+    // The tray is sticky: keep focused rows from scrolling underneath it.
+    document.documentElement.style.scrollPaddingBottom = (el.offsetHeight + 16) + "px";
+  }
+  function setPicked(sel, focusSel, msg) {
+    var q = readQuery();
+    q.compare = sel.join(",");
+    writeQuery(q, false);
+    view.querySelectorAll("input[data-compare]").forEach(function (b) {
+      var id = b.getAttribute("data-compare"), on = sel.indexOf(id) >= 0;
+      b.checked = on;
+      b.disabled = !on && sel.length >= SRC.MAX_COMPARE;
+    });
+    tray();
+    S.announce(view, msg + " " + sel.length + " of " + SRC.MAX_COMPARE + " selected for comparison.");
+    var f = focusSel && view.querySelector(focusSel);
+    if (f) f.focus();
   }
 
   function pager(ans) {
@@ -270,6 +310,7 @@
       return;
     }
     results.innerHTML = table(ans, q);
+    tray();
     pager(ans);
     var count = $("rs-count");
     count.textContent = ans.total + " of " + ans.unfiltered + " assets" + (ans.pages > 1 ? ", page " + ans.page + " of " + ans.pages : "") + ".";
@@ -314,6 +355,21 @@
     if (!a) return;
     e.preventDefault();
     go({ page: parseInt(a.getAttribute("data-page"), 10) }, "focus");
+  });
+  view.addEventListener("change", function (e) {
+    var id = e.target && e.target.getAttribute && e.target.getAttribute("data-compare");
+    if (!id) return;
+    var sel = picked().filter(function (x) { return x !== id; });
+    if (e.target.checked) sel.push(id);
+    setPicked(sel.slice(0, SRC.MAX_COMPARE), null, (names[id] || id) + (e.target.checked ? " added." : " removed."));
+  });
+  $("rs-tray").addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-unpick]");
+    if (!b) return;
+    var id = b.getAttribute("data-unpick");
+    var sel = picked().filter(function (x) { return x !== id; });
+    // Focus the row's checkbox if it is on this page, else the tray.
+    setPicked(sel, view.querySelector('input[data-compare="' + id + '"]') ? 'input[data-compare="' + id + '"]' : sel.length ? "#rs-tray [data-unpick]" : "#rs-q", (names[id] || id) + " removed.");
   });
   window.addEventListener("popstate", function () { load(); });
   load();

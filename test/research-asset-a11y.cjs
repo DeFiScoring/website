@@ -157,6 +157,44 @@ async function cases(browser, base, vp) {
   await o.ctx.close();
 }
 
+// Peers section (#219): the published group, a compare link per peer and
+// for the group, a "no peer group" state, and a failure that stays local.
+async function peers(browser, base, vp) {
+  let o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`);
+  await settled(o.page);
+  const sec = '[data-section="peers"]';
+  const t = await text(o.page, sec);
+  const list = await o.page.$$eval(`${sec} li[data-peer]`, (lis) => lis.map((li) => li.dataset.peer));
+  ok(`${vp.name} peers (AUR): group named and defined, ten peers, itself not listed`, /Layer-1 native coins/.test(t) && /Native coin of its own chain/.test(t) && list.length === 10 && !list.includes(ID.AUR), list.length);
+  ok(`${vp.name} peers: each compare link names both assets`, /Compare\s+Aurelia with Basalt/.test(await o.page.$eval(`${sec} li[data-peer] .rs-btn`, (a) => a.textContent)));
+  const g = await o.page.getAttribute(`${sec} [data-compare="group"]`, "href");
+  ok(`${vp.name} peers: group link is this asset plus the first three listed`, g === `/research/compare/?ids=${[ID.AUR, ...list.slice(0, 3)].join("%2C")}`, g);
+  ok(`${vp.name} peers: no winner language`, !/\b(winner|best|safest|safer|better)\b/i.test(t));
+  ok(`${vp.name} peers: no horizontal page scroll`, await fits(o.page, vp));
+  await o.page.click(`${sec} li[data-peer="${list[0]}"] .rs-btn`);
+  await o.page.waitForSelector("#rc-table", { timeout: 10000 });
+  ok(`${vp.name} peers: compare link opens the two assets side by side`,
+    (await o.page.$$eval("#rc-table thead th[data-subject]", (th) => th.map((x) => x.dataset.subject))).join() === [ID.AUR, list[0]].join());
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}&as_of=2026-11-24`);
+  await settled(o.page);
+  ok(`${vp.name} peers (historical): links carry the as-of`, (await o.page.$$eval('[data-section="peers"] a[href*="compare"]', (as) => as.every((a) => a.getAttribute("href").includes("as_of=2026-11-24")))));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.CVO}`);
+  await settled(o.page);
+  ok(`${vp.name} peers (CVO): no peer group, none suggested`, /No peer group is published/.test(await text(o.page, sec)) && !(await o.page.$(`${sec} li[data-peer]`)));
+  await o.ctx.close();
+
+  const { ctx, page } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  await ctx.route("**/assets/fixtures/research/peer-groups.json", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.goto(base + `/research/asset/?id=${ID.AUR}`);
+  await settled(page);
+  ok(`${vp.name} peers unavailable: labelled in its section; rating still shown`, !!(await page.$(`${sec} [data-state="unavailable"]`)) && !!(await page.$(".ra-rating")));
+  await ctx.close();
+}
+
 (async () => {
   H.requireBuilt("research/asset/index.html");
   const server = await H.serve();
@@ -167,6 +205,7 @@ async function cases(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await rated(browser, base, vp);
       await cases(browser, base, vp);
+      await peers(browser, base, vp);
     }
   } finally {
     await browser.close();

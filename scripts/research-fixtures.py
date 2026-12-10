@@ -8,6 +8,7 @@ test/research-index.mjs checks the output.
     python3 scripts/research-fixtures.py
 """
 import json, hashlib, os
+from decimal import Decimal
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","assets","fixtures","research")+os.sep
 ALPH="0123456789abcdefghjkmnpqrstvwxyz"
 def aid(prefix, seed):
@@ -171,6 +172,23 @@ def mkdim(key,label,sev,w,status,as_of,evid,feature_value,extra=None):
     return d
 def feature_values(sevs):
     return [str(4000000+sevs[0]*120000), f"{sevs[1]/2:.1f}", f"{sevs[2]/2+5:.1f}", str(max(0,96-sevs[3]))]
+# #222: the capitalization record carries the observations it is computed
+# from, so an export can be recomputed: cap = price x circulating supply. A
+# fixed demo supply of 1,000,000,000 units keeps the price an exact decimal.
+SUPPLY=Decimal(1000000000)
+def cap_inputs(row):
+    if row["cap_usd"] is None:
+        why=row.get("rank_reason") or "missing_circulating_supply"
+        gap=lambda unit,src: {"value":None,"unit":unit,"source":src,"status":"unavailable","reason":why,"observed_at":None}
+        return {"price":gap("USD per unit","Demo price feed"),"circulating_supply":gap(row["symbol"]+" units","Demo supply registry"),
+                "formula":"cap_usd = price_usd x circulating_supply"}
+    st=row.get("cap_status","observed")
+    price=(Decimal(row["cap_usd"])/SUPPLY).normalize()
+    obs={"status":st,"observed_at":row["cap_as_of"]}
+    if st!="observed": obs["reason"]="budget_exceeded"
+    return {"price":dict(value=format(price,"f"),unit="USD per unit",source="Demo price feed",**obs),
+            "circulating_supply":dict(value=str(SUPPLY),unit=row["symbol"]+" units",source="Demo supply registry",**obs),
+            "formula":"cap_usd = price_usd x circulating_supply"}
 def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
     g=row["rating"]; day=as_of[:10]
     ev=[]; dims=[]
@@ -186,6 +204,7 @@ def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
     snap={"snapshot_id":snap_id,"as_of":as_of,"model_version":g["model_version"],"aggregation":"weighted_mean",
           "rank":row["rank"],"rank_status":row["rank_status"],"rank_reason":row["rank_reason"],
           "cap_usd":row["cap_usd"],"cap_as_of":row["cap_as_of"],"cap_status":row.get("cap_status","observed"),
+          "cap_inputs":cap_inputs(row),
           "rating":g,"dimensions":dims,"evidence":ev}
     return snap
 def tweak(key, snap, day):
@@ -209,6 +228,8 @@ def tweak(key, snap, day):
             if e["id"] in dims["custody_control"]["evidence_ids"]:
                 e.update({"type":"issuer_filing","source":"Demo issuer filings","observed_at":"2026-11-27T00:00:00Z","status":"stale","reason":"budget_exceeded"})
     if key=="TBL26":
+        # #222 fixture: an affirmative zero next to a missing input.
+        dims["contract_upgrade"]["features"][0].update({"value":"0","status":"observed_zero"})
         r=dims["custody_control"]; r.update({"key":"reserve_attestation","label":"Reserve attestation","status":"insufficient","reason":"no_attestation","severity":None})
         r["features"][0].update({"label":"Reserve attestation age","value":None,"unit":"days","status":"insufficient","reason":"no_attestation"})
         r["evidence_ids"]=[]
@@ -311,4 +332,16 @@ groups=[]
 for g in PEER_GROUPS:
     g=dict(g); g["members"]=[by_sym[m] for m in g["members"]]; groups.append(g)
 json.dump({"note":"Synthetic demo peer groups; not #113 definitions.","freshness_budget_hours":24,"groups":groups},open(OUT+"peer-groups.json","w"),indent=1)
+# #222 / #195 stand-in: a licence register keyed by source. Exports omit the
+# values of a source whose licence forbids redistribution and say so; the
+# rule lives here, not in the page code.
+licences={"note":"Synthetic demo licence register; not #195 data.","register_version":"demo-1","sources":{
+  "Demo market feed A":{"redistribution":"allowed","licence":"Demo open terms"},
+  "Demo market feed B":{"redistribution":"forbidden","licence":"Demo vendor terms (display only)"},
+  "Demo chain reader":{"redistribution":"allowed","licence":"Public chain data"},
+  "Demo research desk":{"redistribution":"allowed","licence":"DeFi Scoring demo"},
+  "Demo issuer filings":{"redistribution":"allowed","licence":"Issuer publication"},
+  "Demo price feed":{"redistribution":"allowed","licence":"Demo open terms"},
+  "Demo supply registry":{"redistribution":"allowed","licence":"Demo open terms"}}}
+json.dump(licences,open(OUT+"licences.json","w"),indent=1)
 print("wrote", len(groups), "peer groups")

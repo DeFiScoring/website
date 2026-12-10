@@ -257,6 +257,43 @@
     document.title = t + " — asset research — DeFi Scoring";
   }
 
+  // Peers (#219): the published peer group for this asset's class, each
+  // with a link to a two-asset comparison. Peers are listed in the order the
+  // source returns them (cohort rank); the list does not rate them.
+  var COMPARE = "/research/compare/";
+  function compareHref(ids, asOf) {
+    return COMPARE + "?ids=" + ids.map(encodeURIComponent).join("%2C") + (asOf ? "&amp;as_of=" + esc(asOf) : "");
+  }
+  async function peersSection(a, asOf) {
+    var h = ['<section aria-labelledby="ra-peers-h" data-section="peers"><h2 id="ra-peers-h">Peers</h2>'];
+    var pr = await SRC.peers(a.asset_id, asOf);
+    if (!pr.ok) {
+      h.push(S.block("unavailable", { title: "Peers", missing: pr.message, rely: "The rest of this page does not depend on it." }));
+    } else if (pr.status === "no_peer_group") {
+      h.push(S.block("empty", { title: "Peers", detail: "No peer group is published for this asset's class, so no peers are suggested. A comparison with any other asset will say it is across groups." }));
+      h.push('<p><a href="' + compareHref([a.asset_id], asOf) + '" data-compare="self">Open the comparison page with ' + esc(a.name) + "</a></p>");
+    } else {
+      var g = pr.peer_group, list = pr.peers;
+      h.push('<p class="ra-lead">' + esc(a.name) + " is in the <strong>" + esc(g.name) + "</strong> peer group: " + esc(g.definition) + "." +
+        (g.definition_url ? ' <a href="' + esc(g.definition_url) + '">How peer groups are defined</a>' : "") + "</p>");
+      if (!list.length) {
+        h.push(S.block("empty", { title: "Peers", detail: "No other asset is in this peer group yet." }));
+      } else {
+        h.push('<ul class="ra-peers">' + list.map(function (x) {
+          var r = x.rating_summary || {};
+          return '<li data-peer="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + (asOf ? "&amp;as_of=" + esc(asOf) : "") + '">' + esc(x.name) + "</a> " +
+            '<span class="rs-sub" style="display:inline">' + esc(x.symbol) + (x.rank != null ? " · #" + esc(x.rank) + " in cohort" : "") + " · " +
+            (r.value == null ? "Not scored" : esc(r.value) + "/100 severity") + "</span> " +
+            '<a class="rs-btn rs-btn--small" href="' + compareHref([a.asset_id, x.asset_id], asOf) + '">Compare<span class="defi-sr-only"> ' + esc(a.name) + " with " + esc(x.name) + "</span></a></li>";
+        }).join("") + "</ul>");
+        var pick = [a.asset_id].concat(list.slice(0, SRC.MAX_COMPARE - 1).map(function (x) { return x.asset_id; }));
+        h.push('<p><a href="' + compareHref(pick, asOf) + '" data-compare="group">Compare ' + esc(a.name) + " with " + (pick.length - 1) + " peer" + (pick.length === 2 ? "" : "s") + "</a>" +
+          (list.length > pick.length - 1 ? ' <span class="rs-sub" style="display:inline">(the first ' + (pick.length - 1) + " listed; at most " + SRC.MAX_COMPARE + " assets side by side)</span>" : "") + "</p>");
+      }
+    }
+    return h.join("") + "</section>";
+  }
+
   function asOfSelector(ans) {
     if (!ans.snapshots || ans.snapshots.length < 2) return "";
     var cur = ans.snapshot ? day(ans.snapshot.as_of) : "";
@@ -317,7 +354,8 @@
     var html = [asOfSelector(ans), header(a, snap, ans)];
     if (snap) {
       html.push(rating(snap, ans), drivers(snap), evidence(snap));
-      html.push('<p><a href="/research/compare/?ids=' + esc(a.asset_id) + '">Compare with peers</a></p>');
+      html.push(await peersSection(a, asOf));
+      if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.innerHTML = html.join("");
@@ -337,6 +375,7 @@
       S.announce(view, view.querySelectorAll(".ra-tl li[data-type]").length + " events shown.");
     }
   });
+  if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
   window.addEventListener("popstate", load);
   load();
 })();

@@ -1,0 +1,34 @@
+{
+ "note": "Synthetic demo licence register; not #195 data.",
+ "register_version": "demo-1",
+ "sources": {
+  "Demo market feed A": {
+   "redistribution": "allowed",
+   "licence": "Demo open terms"
+  },
+  "Demo market feed B": {
+   "redistribution": "forbidden",
+   "licence": "Demo vendor terms (display only)"
+  },
+  "Demo chain reader": {
+   "redistribution": "allowed",
+   "licence": "Public chain data"
+  },
+  "Demo research desk": {
+   "redistribution": "allowed",
+   "licence": "DeFi Scoring demo"
+  },
+  "Demo issuer filings": {
+   "redistribution": "allowed",
+   "licence": "Issuer publication"
+  },
+  "Demo price feed": {
+   "redistribution": "allowed",
+   "licence": "Demo open terms"
+  },
+  "Demo supply registry": {
+   "redistribution": "allowed",
+   "licence": "Demo open terms"
+  }
+ }
+}
