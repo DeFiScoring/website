@@ -80,6 +80,7 @@
   },
   "$other_comment": "Files outside providers/prices/nft that call fetch() directly. Listed so a new outbound caller is noticed; their read paths are out of scope for this table (#115 capability registry).",
   "other_outbound_modules": [
+    "worker/handlers/auth-google.js",
     "worker/index.js",
     "worker/lib/email.js",
     "worker/lib/fx.js",
