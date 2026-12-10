@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/corrections"
+  },
+  "handler": "handleV1Corrections",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"a49fb3445b15455c95db09cae1d0c089\""
+  },
+  "body": {
+    "data": [
+      {
+        "request_id": "crq_h4m3d7z37r10sc4fanrx9gb9fv",
+        "subject_id": "ast_7mvm03n55bqa28jw889c5502rj",
+        "subject_type": "asset",
+        "field": "ticker",
+        "state": "accepted",
+        "reason_category": "applied-as-requested",
+        "old_value": {
+          "value": "abc"
+        },
+        "new_value": {
+          "value": "ABD",
+          "corrects": 2
+        },
+        "effective_at": "2026-11-02T02:00:00.000Z",
+        "recorded_at": "2026-11-02T02:00:00.000Z",
+        "received_at": "2026-11-02T00:00:00.000Z",
+        "lifecycle_event_key": "corr:crq_h4m3d7z37r10sc4fanrx9gb9fv",
+        "evidence_locator": "fixture:v1-payloads#corr",
+        "restatement_ref": null,
+        "reporter_kind": "anonymous"
+      },
+      {
+        "request_id": "crq_f6xdj3cjh816z80wpjsyk2qswm",
+        "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
+        "subject_type": "asset",
+        "field": "issuer",
+        "state": "rejected",
+        "reason_category": "evidence-insufficient",
+        "old_value": null,
+        "new_value": null,
+        "effective_at": null,
+        "recorded_at": "2026-11-02T01:00:00.000Z",
+        "received_at": "2026-11-02T00:00:00.000Z",
+        "lifecycle_event_key": null,
+        "evidence_locator": null,
+        "restatement_ref": null,
+        "reporter_kind": "anonymous"
+      }
+    ],
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": null,
+      "methodology_url": "/docs/methodology/corrections/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": {
+        "scope": "corrections",
+        "open": 0,
+        "accepted": 1,
+        "rejected": 1,
+        "duplicate": 0,
+        "withdrawn": 0,
+        "total": 2,
+        "median_handling_ms": 5400000
+      }
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/corrections",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": [
+      {
+        "effective_at": "\"null\"|\"string\"",
+        "evidence_locator": "\"null\"|\"string\"",
+        "field": "string",
+        "lifecycle_event_key": "\"null\"|\"string\"",
+        "new_value": "\"null\"|{\"corrects\":\"number\",\"value\":\"string\"}",
+        "old_value": "\"null\"|{\"value\":\"string\"}",
+        "reason_category": "string",
+        "received_at": "string",
+        "recorded_at": "string",
+        "reporter_kind": "string",
+        "request_id": "string",
+        "restatement_ref": "null",
+        "state": "string",
+        "subject_id": "string",
+        "subject_type": "string"
+      }
+    ],
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": {
+        "accepted": "number",
+        "duplicate": "number",
+        "median_handling_ms": "number",
+        "open": "number",
+        "rejected": "number",
+        "scope": "string",
+        "total": "number",
+        "withdrawn": "number"
+      },
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "null",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}
