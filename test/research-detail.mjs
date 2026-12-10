@@ -17,6 +17,32 @@ function check(name, cond, detail) {
 }
 const read = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
 
+// #119 data-status contract: data-quality fields (dimension, input, evidence
+// and cap status) use only its words. Publication states (rating.status,
+// #269), rank_status and lifecycle.status are other contracts and are skipped.
+const PINNED = { statuses: ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "unpriced", "demo", "conflicting"],
+  usable: ["observed", "observed_zero", "stale", "partial"] };
+const modPath = path.join(root, "worker/lib/data-status.js");
+const C = fs.existsSync(modPath) ? await import(modPath).then((m) => ({ statuses: [...m.STATUSES], usable: [...m.USABLE] })) : PINNED;
+const USABLE = C.usable;
+const SKIP = new Set(["rating", "lifecycle"]);
+function violations(o, at, out) {
+  if (Array.isArray(o)) { o.forEach((x, i) => violations(x, at + "[" + i + "]", out)); return out; }
+  if (!o || typeof o !== "object") return out;
+  for (const [k, v] of Object.entries(o)) {
+    if (SKIP.has(k)) continue;
+    if ((k === "status" || (k.endsWith("_status") && k !== "rank_status")) && !(typeof v === "string" && C.statuses.includes(v))) out.push(at + "." + k + "=" + v);
+    else if ((k === "status" || k.endsWith("_status")) && v !== "observed" && v !== "observed_zero" && k !== "rank_status" && !("reason" in o) && k === "status") out.push(at + ".reason missing for " + v);
+    violations(v, at + "." + k, out);
+  }
+  return out;
+}
+const vocabBad = [];
+for (const f of fs.readdirSync(FIX, { recursive: true }).filter((x) => x.endsWith(".json") && x !== "index.json" && x !== "peer-groups.json")) {
+  violations(JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8")), f, vocabBad);
+}
+check("every data-quality status in the research fixtures is a #119 word, and every non-observed one has a reason", vocabBad.length === 0, vocabBad.slice(0, 8));
+
 const index = {};
 for (const f of fs.readdirSync(FIX).filter((x) => x.startsWith("rankings-"))) {
   const d = read(f);
@@ -45,7 +71,7 @@ for (const f of files) {
       check(`${tag}: withheld or partial rating has no contribution anywhere`, contrib.length === 0, contrib.map((x) => x.key));
     }
     for (const x of s.dimensions) {
-      const unusable = x.features.some((ft) => ft.status === "unavailable" || ft.status === "insufficient" || ft.status === "withheld");
+      const unusable = x.features.some((ft) => !USABLE.includes(ft.status) && ft.status !== "conflicting");
       if (unusable) check(`${tag} ${x.key}: no contribution or severity for an unusable input`, x.contribution == null && x.severity == null, x);
       check(`${tag} ${x.key}: evidence ids resolve to items in the snapshot`,
         x.evidence_ids.every((id) => s.evidence.some((e) => e.id === id)), x.evidence_ids);

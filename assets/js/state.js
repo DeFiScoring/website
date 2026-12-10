@@ -8,9 +8,14 @@
  * as a confirmed zero. The vocabulary is documented in
  * docs/state-vocabulary.md; test/states.mjs keeps the two in step.
  *
- * State names are provisional until the wire contract in #119 lands. Until
- * then fromScan() maps today's response fields (per-chain `errors[]`,
- * `scored: false`) onto them.
+ * The data words follow the #119 data-status contract (status_version "1",
+ * docs/data-status.md): observed, observed_zero, stale, partial, unavailable,
+ * insufficient, unpriced, demo, conflicting. Each of those (except observed,
+ * which shows the figure itself) is a state here under the same name, and
+ * fromStatus() maps a wire status onto one. The other states (loading, empty,
+ * no-holdings, withheld, error, signed-out, tier-limited) are display-only and
+ * never appear on the wire. fromScan() still maps today's scan fields
+ * (per-chain `errors[]`, `scored: false`) until those payloads carry status.
  *
  * Public API (window.DefiStatus — not DefiState, which dashboard.js already
  * uses for the connected wallet):
@@ -19,6 +24,10 @@
  *   badge(state, opts)  -> html  the state-badge: an inline label for a cell
  *   figure(value, state, fmt)    the formatted value, or the state label when
  *                                the state forbids showing a figure
+ *   fromStatus(status|valueObj)  display state for a #119 status (null for
+ *                                observed: show the figure)
+ *   isUsable(state)              may it enter a total or score? (#119 USABLE)
+ *   DATA_STATUSES, USABLE        the #119 words, for tests and adapters
  *   fromScan(portfolio)          { state, missing, total } from a scan answer
  *   freshness(asOf, now, budget) "stale" or null — thresholds belong to #109
  *   render(el, state, opts)      writes a block into el, maintains aria-busy
@@ -32,67 +41,80 @@
   "use strict";
 
   // `figures: false` means the state is the answer: no number may be shown in
-  // its place, because any number would be invented. `announce` is how a
+  // its place, because any number would be invented. `figures: true` means a
+  // labelled number may be DISPLAYED; whether it may be ADDED into a real
+  // total or score is `usable`, which follows the #119 contract exactly
+  // (demo figures are shown, watermarked, but never usable). `announce` is how a
   // change INTO this state is spoken: "polite" through the view's live region,
   // "none" when the change is not news (the page simply has nothing to show).
   var STATES = {
     "loading": {
-      label: "Loading", icon: "◌", tone: "neutral", figures: false, announce: "none",
+      label: "Loading", icon: "◌", tone: "neutral", figures: false, usable: false, announce: "none",
       sentence: "Fetching the latest data.",
     },
     "empty": {
-      label: "Nothing to show", icon: "∅", tone: "neutral", figures: false, announce: "none",
+      label: "Nothing to show", icon: "∅", tone: "neutral", figures: false, usable: false, announce: "none",
       sentence: "There is nothing here yet.",
     },
-    "observed-zero": {
-      label: "Observed zero", icon: "0", tone: "neutral", figures: true, announce: "polite",
+    "observed_zero": {
+      label: "Observed zero", icon: "0", tone: "neutral", figures: true, usable: true, announce: "polite",
       sentence: "Every source answered, and the answer was zero.",
     },
     "no-holdings": {
-      label: "No holdings", icon: "∅", tone: "neutral", figures: true, announce: "polite",
+      label: "No holdings", icon: "∅", tone: "neutral", figures: true, usable: true, announce: "polite",
       sentence: "The scan completed on every chain and found no balances.",
     },
     "unpriced": {
-      label: "Unpriced", icon: "?", tone: "warn", figures: false, announce: "polite",
+      label: "Unpriced", icon: "?", tone: "warn", figures: false, usable: false, announce: "polite",
       sentence: "The quantity is known but no price source answered, so no value is shown or counted.",
     },
     "stale": {
-      label: "Stale", icon: "⏱", tone: "warn", figures: true, announce: "polite",
+      label: "Stale", icon: "⏱", tone: "warn", figures: true, usable: true, announce: "polite",
       sentence: "This figure is older than its freshness budget.",
     },
     "partial": {
-      label: "Partial", icon: "◐", tone: "warn", figures: true, announce: "polite",
+      label: "Partial", icon: "◐", tone: "warn", figures: true, usable: true, announce: "polite",
       sentence: "Some sources did not answer. Figures cover only the sources that did.",
     },
     "unavailable": {
-      label: "Unavailable", icon: "✕", tone: "bad", figures: false, announce: "polite",
+      label: "Unavailable", icon: "✕", tone: "bad", figures: false, usable: false, announce: "polite",
       sentence: "The source did not answer. This is not a zero.",
     },
     "insufficient": {
-      label: "Rating withheld", icon: "⊘", tone: "warn", figures: false, announce: "polite",
+      label: "Rating withheld", icon: "⊘", tone: "warn", figures: false, usable: false, announce: "polite",
       sentence: "There is not enough evidence to rate this, so no score is shown.",
     },
     "withheld": {
-      label: "Withheld by review", icon: "⏸", tone: "warn", figures: false, announce: "polite",
+      label: "Withheld by review", icon: "⏸", tone: "warn", figures: false, usable: false, announce: "polite",
       sentence: "A reviewer has paused this rating while evidence is checked.",
     },
     "demo": {
-      label: "Demo data", icon: "◇", tone: "info", figures: true, announce: "none",
+      label: "Demo data", icon: "◇", tone: "info", figures: true, usable: false, announce: "none",
       sentence: "These are fixed example figures, not live data.",
     },
+    "conflicting": {
+      label: "Sources disagree", icon: "≠", tone: "warn", figures: false, usable: false, announce: "polite",
+      sentence: "Sources disagree beyond tolerance. Both values are kept; no single figure is shown for them.",
+    },
     "error": {
-      label: "Something went wrong", icon: "!", tone: "bad", figures: false, announce: "polite",
+      label: "Something went wrong", icon: "!", tone: "bad", figures: false, usable: false, announce: "polite",
       sentence: "We could not display this. The fault is ours, not the source's.",
     },
     "signed-out": {
-      label: "Sign in to see this", icon: "→", tone: "neutral", figures: false, announce: "none",
+      label: "Sign in to see this", icon: "→", tone: "neutral", figures: false, usable: false, announce: "none",
       sentence: "This view belongs to an account.",
     },
     "tier-limited": {
-      label: "Plan limit", icon: "↑", tone: "neutral", figures: false, announce: "none",
+      label: "Plan limit", icon: "↑", tone: "neutral", figures: false, usable: false, announce: "none",
       sentence: "Your plan does not include this view.",
     },
   };
+
+  // The #119 vocabulary (worker/lib/data-status.js STATUSES and USABLE, at
+  // status_version "1"). test/states.mjs pins these to that module.
+  var STATUS_VERSION = "1";
+  var DATA_STATUSES = ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "unpriced", "demo", "conflicting"];
+  var USABLE = ["observed", "observed_zero", "stale", "partial"];
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -186,6 +208,24 @@
     return { state: null, total: total, failed: 0, missing: null };
   }
 
+  // A #119 status word, or a value object carrying one, to the state to
+  // display. `observed` needs no state: show the figure. A word outside the
+  // vocabulary is a contract violation on our side, so it reads as `error`,
+  // never as a figure.
+  function fromStatus(x) {
+    var st = x && typeof x === "object" ? x.status : x;
+    if (st === "observed") return null;
+    if (DATA_STATUSES.indexOf(st) >= 0) return st;
+    return "error";
+  }
+
+  // May a value in this state enter a real total or score? `null` (a plain
+  // observed figure) may; every state answers by its `usable` flag.
+  function isUsable(state) {
+    if (state == null || state === "observed") return true;
+    return !!get(state).usable;
+  }
+
   // A wallet score answer: `scored: false` or a null score means withheld.
   function fromScore(score) {
     if (!score) return "unavailable";
@@ -248,6 +288,8 @@
   var api = {
     STATES: STATES, block: block, badge: badge, figure: figure,
     fromScan: fromScan, fromScore: fromScore, freshness: freshness,
+    fromStatus: fromStatus, isUsable: isUsable,
+    STATUS_VERSION: STATUS_VERSION, DATA_STATUSES: DATA_STATUSES, USABLE: USABLE,
     render: render, announce: announce, liveRegion: liveRegion,
   };
   root.DefiStatus = api;
