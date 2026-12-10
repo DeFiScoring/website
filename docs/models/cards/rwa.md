@@ -1,0 +1,70 @@
+# Model card: rwa · rwa-risk@0.1.0-draft
+
+Owner: Session 05 lane (models, evidence and validation), issue #190. Evidence review: risk research, following `docs/models/rwa-evidence-review.md`. Consumers owned elsewhere: ranking (Session 04), the public evidence view (#222, Session 06), schedules (Session 07), outcome validation (#118, Session 10), the review-queue UI (#116) and reviewer roles (#117).
+
+## Coverage
+Assets with registry class label `rwa` whose structure is a fund share, note, direct claim or beneficial interest. Registry version `rwa-risk@0.1.0-draft`. It is a draft: every limit and severity is null in `docs/models/classes/rwa/params.draft.json`, so the version abstains with `class_model_not_ready` until the limits are measured and the #186 gate passes. The interim browser rule (`rwa-asset-2`, #121) is separate and is not migrated.
+
+## Question and quantity
+How severe is the documented evidence that a holder may not receive the value the token represents, or may not be able to exit, over the horizon? Quantity: `risk_severity`, 0 to 100.
+
+## Direction, horizon and bands
+`higher_is_more_risk`. Horizon `P30D`. Bands are the #178 `REFERENCE_BANDS` (severe ≥ 80, high ≥ 60, elevated ≥ 40, moderate ≥ 20, low ≥ 0), aggregated worst-of over the six factor groups. Cut-offs and hysteresis have no effective date until measured.
+
+## Dimensions and features
+Each factor group is one dimension. It is assessed only from dated evidence items about this subject, each with a document reference, a document date, a source class and its reviewers. Every dimension carries its `evidence_ids` and `evidence_date`.
+- **legal_claim**: what the token represents and where the holder ranks relative to other creditors. This is recorded as a reviewer finding; it is not legal advice.
+- **issuer_custodian**: issuer, custodians, transfer agent and administrator, as #110 entity ids. If the issuer also acts as custodian, the independence flag is set and the higher severity applies.
+- **nav_valuation**: valuation source (published report or on-chain feed), frequency and valuation time. NAV age is shown with every item. Past the confidence limit, confidence drops one step. Past the abstention limit, the factor is `stale`.
+- **reserve_attestation**: type, attestor, date and scope. Past the confidence limit, confidence drops one step. Past the lapse limit, the factor is `stale`.
+- **settlement**: settlement time in days and transfer restrictions (allow-lists, permitted counterparties).
+- **gates_recourse**: the right to gate or suspend redemptions, gates used in the window, and the holder's recourse. The severity is the largest of these.
+
+Factor states: `evidenced`, `evidenced_with_counterevidence`, `undocumented`, `stale`. Size measures (`distributed`, `represented`, `nav_total`, #111) are shown and are never read for severity.
+
+## Required and optional inputs
+All six factor groups are required, and each needs at least one dated evidence item. A factor without one is `undocumented` and the overall rating is withheld (`required_dimension_insufficient`); assessed factors can still be shown. The following are not usable as evidence:
+- an item dated after the as-of;
+- an item about another subject;
+- an item without a document reference.
+
+A material finding needs two distinct reviewers; until then the subject is `review_pending`. Subject states: `assessable` (rated or partially assessed by #178), `review_pending`, `review_expired`, `unassigned`, `excluded`, `withheld`.
+
+## Intended use
+Reading the dated, reviewed documents behind each factor of a tokenized fund, note or claim, with NAV age, review date and next-review date shown, and seeing which factor is missing or stale when no rating is given.
+
+## Uses it must not be put to
+- Not a probability of loss or default.
+- Not legal advice, and not a determination of any issuer's or holder's legal or regulatory standing.
+- Not a statement about who may hold the asset.
+- Not advice to hold, buy, sell or list it.
+- Issuer names are not evidence: name matching confers nothing.
+
+## Exclusions
+- `no_offering_documents`: offering documents not accessible to the reviewer (`subject_excluded`).
+- `structure_not_researched`: tokenized equity and real estate, until researched (`subject_excluded`).
+- `structure_unknown`: any other structure label (`subject_excluded`).
+- `routed_to_stablecoin_model`: stablecoins filed under RWA, which go to #189 (`subject_model_mismatch`).
+- `issuer_unidentified`: no issuer entity id; the subject stays unassigned and is not rated (`required_dimension_insufficient`).
+
+## Known limitations and failure modes
+The model is only as current as its last review. Between reviews, a change in the documents is not seen until counterevidence is filed. Reviewer findings are judgements recorded against documents; the second-reviewer rule covers material findings only. An on-chain NAV feed and a published report can disagree; both are recorded and the higher-ranked source is used. Secondary-market liquidity is not yet a dimension; items show "primary redemption only" until the trade-size ladder is wired. Severity mappings are fixture values until baseline measurement (#118/#247). Importing `assets/data/rwa-provenance.json` as curated-review evidence (#184) is not part of this slice.
+
+## Fixture summary
+Synthetic dossiers in `test/fixtures/class-rwa/dossiers.mjs`; none describes a real asset, issuer, custodian or attestor. Results from `test/class-rwa.mjs`:
+
+| Kind | Count | Passed | Failed |
+|---|---|---|---|
+| positive | 7 | 7 | 0 |
+| missing_required_input | 3 | 3 | 0 |
+| stale_input | 4 | 4 | 0 |
+| conflicting_sources | 1 | 1 | 0 |
+| excluded_structure | 2 | 2 | 0 |
+| mislabelled_class | 1 | 1 | 0 |
+| adversarial_lookalike | 1 | 1 | 0 |
+
+## Validation status
+Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results, including the redemption-suspension outcome.
+
+## Change history
+- 0.1.0-draft (2026-12-10): first draft for #190. Limits null, gate not passed, no reviewer sign-off.
