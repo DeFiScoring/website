@@ -152,6 +152,8 @@
   - An expired redemption review is `stale` (`review_expired`) and withholds the score. An active, dated
     restriction is `observed` at its own rating. A known issuer with no NAV evidence gets no score. A holding
     observed at $0 is listed as `$0` and counted as priced, not unpriced.
+- The AI-output inventory (#389) no longer lists `rwa_chatbot_scraper`. This branch removes the page-text score
+  scraping, and the inventory says to drop an entry once it is fixed (`test/ai-narrative.mjs` 63/63).
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
