@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- Self-test page for browser-matrix.cjs: every probe must FAIL here. Not part of the site. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>negative</title>
+<style>
+  body{margin:0;font:16px sans-serif} .bar{position:fixed;top:0;left:0;right:0;height:120px;background:#123;z-index:10}
+  main{padding-top:0} .wide{width:900px;height:20px;background:#ccc}
+  button{outline:none} button:focus{outline:none}
+</style></head>
+<body><div class="bar"></div>
+<main><h1>Negative fixture</h1>
+  <button id="hidden-under-bar" style="position:relative;top:10px">covered</button>
+  <div class="wide"></div>
+  <p id="out">Total: NaN</p>
+  <canvas id="chart" width="300" height="150"></canvas>
+</main></body></html>

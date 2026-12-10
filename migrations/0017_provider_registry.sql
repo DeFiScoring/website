@@ -174,16 +174,20 @@ INSERT OR IGNORE INTO provider_endpoints (id, provider_id, chain_id, priority, c
 INSERT OR IGNORE INTO provider_endpoints (id, provider_id, chain_id, priority, created_at, updated_at)
   SELECT 'etherscan:' || id, 'etherscan', id, 30, 0, 0 FROM chains WHERE family = 'evm';
 
+-- A VALUES list, not a UNION ALL chain: D1 caps a compound SELECT at 5 terms
+-- ("too many terms in compound SELECT"), and a 7-term UNION ALL made this
+-- migration fail on D1 (wrangler d1 migrations apply --local) while the
+-- node:sqlite test shim accepted it. Same seven rows.
 INSERT OR IGNORE INTO provider_endpoint_capabilities (endpoint_id, capability, state)
-  SELECT e.id, c.cap, 'declared'
+  SELECT e.id, c.column2, 'declared'
     FROM provider_endpoints e
-    JOIN (SELECT 'alchemy' AS p, 'latest_block' AS cap
-          UNION ALL SELECT 'alchemy',   'index_token_discovery'
-          UNION ALL SELECT 'moralis',   'latest_block'
-          UNION ALL SELECT 'moralis',   'index_token_discovery'
-          UNION ALL SELECT 'etherscan', 'latest_block'
-          UNION ALL SELECT 'etherscan', 'index_transfer_history'
-          UNION ALL SELECT 'etherscan', 'index_first_tx') c ON c.p = e.provider_id;
+    JOIN (VALUES ('alchemy',   'latest_block'),
+                 ('alchemy',   'index_token_discovery'),
+                 ('moralis',   'latest_block'),
+                 ('moralis',   'index_token_discovery'),
+                 ('etherscan', 'latest_block'),
+                 ('etherscan', 'index_transfer_history'),
+                 ('etherscan', 'index_first_tx')) c ON c.column1 = e.provider_id;
 
 INSERT OR IGNORE INTO provider_registry_versions
   (entity_type, entity_id, version, snapshot_json, actor_id, actor_label, reason, valid_from)
