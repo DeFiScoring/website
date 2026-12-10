@@ -5,6 +5,7 @@
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
   reachability, latency, attempts, schema conformance, value and the data's
   own timestamp, and store the #194 `safeLocator` identity, never a URL.
+  Data staleness is judged only by the injected #146 `freshness()`.
 - `aggregate()` keeps four questions apart. Source state is ok, degraded,
   rate-limited, failing, misconfigured, schema-drift, diverging,
   not-configured or unknown. `data_status` is observed, observed_zero, stale

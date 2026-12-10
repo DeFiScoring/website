@@ -10,7 +10,9 @@
 //   source state  is the upstream answering correctly? (this module's state)
 //   rate limit    is it refusing *us* (our budget), not down? (rate-limited)
 //   data status   is what it answers fresh, empty or stale? (data_status;
-//                 a stale chain tip is not a source outage)
+//                 a stale chain tip is not a source outage). Whether data
+//                 is stale is decided only by the injected #146 freshness()
+//                 (worker/lib/freshness.js); this module holds no budget.
 //   licence       do we know the terms? (licence; unknown is reported,
 //                 never an outage)
 // Retries that recover are recorded (attempts) but are not failures.
@@ -137,7 +139,7 @@ async function attempt(fetchFn, probe, { clock, timeoutMs }) {
 /**
  * Run one probe, with up to `retries` further attempts for retryable errors.
  * probe: { source_id, probe_id, request: {url, method?, body?}, shape,
- *          value_path?, data_time?: { path, unit, stale_after_ms },
+ *          value_path?, data_time?: { path, unit, dataset },
  *          error_envelope?: { path, equals, message_path? },
  *          expect_value?: { path, equals } }
  * clock: () => ms, injected so tests are deterministic. A retry never waits
@@ -157,7 +159,7 @@ export async function probeOnce(fetchFn, probe, { clock, timeoutMs = 10_000, ret
     request: safeLocator(probe.request.method || "GET", probe.request.url),
     at: new Date(startedAt).toISOString(),
     ok: a.error === null, attempts, ...a,
-    stale_after_ms: probe.data_time?.stale_after_ms ?? null,
+    freshness_dataset: probe.data_time?.dataset ?? null,
   };
 }
 
@@ -167,9 +169,15 @@ export function divergenceBp(primary, corroborating) {
   return Math.abs(corroborating - primary) / Math.abs(primary) * 10_000;
 }
 
-function dataStatus(last, nowMs) {
+// freshness: the injected #146 freshness(dataset, asOf, now). Anything but
+// "fresh" (stale, expired, unknown-age, invalid-age) is stale data. Without
+// it, or without a registry dataset on the probe, no staleness is judged.
+function dataStatus(last, nowMs, freshness) {
   if (!last || !last.ok) return DATA_STATUS.NONE;
-  if (last.data_as_of != null && last.stale_after_ms != null && nowMs - last.data_as_of > last.stale_after_ms) return DATA_STATUS.STALE;
+  if (freshness && last.freshness_dataset && last.data_as_of != null) {
+    const f = freshness(last.freshness_dataset, last.data_as_of, nowMs);
+    if (f && f.freshness !== "fresh") return DATA_STATUS.STALE;
+  }
   if (last.value === 0) return DATA_STATUS.OBSERVED_ZERO;
   return DATA_STATUS.OBSERVED;
 }
@@ -179,7 +187,7 @@ function dataStatus(last, nowMs) {
  *   sources   [{ source_id, configured: bool, corroborated_by?: source_id, licence_class? }]
  *   results   result rows (any order), newest decides "latest"
  *   cfg       { now, monitorLastRunAt, intervalMs, failAfter (consecutive),
- *               degradedLatencyMs, divergenceTolBp }
+ *               degradedLatencyMs, divergenceTolBp, freshness? }
  * Returns rows { source_id, state, reasons[], last_success, last_failure,
  *   consecutive_failures, latest_latency_ms, latest_attempts, schema_drift,
  *   diverging, divergence_bp, data_status, data_age_ms, licence }.
@@ -187,7 +195,7 @@ function dataStatus(last, nowMs) {
  * every configured source is `unknown`, never a stale `ok`.
  */
 export function aggregate(sources, results, cfg) {
-  const { now, monitorLastRunAt, intervalMs, failAfter = 3, degradedLatencyMs = 5_000, divergenceTolBp = 200 } = cfg;
+  const { now, monitorLastRunAt, intervalMs, failAfter = 3, degradedLatencyMs = 5_000, divergenceTolBp = 200, freshness = null } = cfg;
   const nowMs = Date.parse(now);
   const monitorStale = monitorLastRunAt == null || nowMs - Date.parse(monitorLastRunAt) > 2 * intervalMs;
   const bySource = new Map();
@@ -225,7 +233,7 @@ export function aggregate(sources, results, cfg) {
     row.latest_latency_ms = last.latency_ms;
     row.latest_attempts = last.attempts ?? 1;
     row.schema_drift = last.error === PROBE_ERROR.SCHEMA;
-    row.data_status = dataStatus(last, nowMs);
+    row.data_status = dataStatus(last, nowMs, freshness);
     row.data_age_ms = last.ok && last.data_as_of != null ? nowMs - last.data_as_of : null;
 
     // Consecutive failures that are all rate limits are our budget, not an outage.

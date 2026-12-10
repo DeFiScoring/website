@@ -33,7 +33,7 @@ A retry that recovers is recorded (`attempts`, reason `recovered_after_retry:n`)
 
 and returns:
 
-`{ source_id, probe_id, request, at, ok, attempts, latency_ms, http_status, error, drift, value, data_as_of, retry_after_s, stale_after_ms }`
+`{ source_id, probe_id, request, at, ok, attempts, latency_ms, http_status, error, drift, value, data_as_of, retry_after_s, freshness_dataset }`
 
 - `request` is `safeLocator(method, url)` (#194). **No URL and no credential is ever stored.**
 - `error` is one of:
@@ -52,9 +52,11 @@ and returns:
 - An error envelope is checked **before** the shape, so an upstream saying no is never reported as schema drift.
 - `drift` lists `missing` and `wrong_type` field paths against the recorded `shape`. Extra fields are not drift.
 - `retry_after_s` records a `Retry-After` header. The probe never waits on the wall clock; honouring it is the scheduler's job.
-- `data_time` (`{ path, unit: "hex_seconds" | "seconds" | "iso", stale_after_ms }`) reads the data's own timestamp into `data_as_of`.
+- `data_time` (`{ path, unit: "hex_seconds" | "seconds" | "iso", dataset }`) reads the data's own timestamp into `data_as_of`. `dataset` names a #146 freshness registry entry (`worker/lib/freshness.js`). The monitor holds no freshness budget of its own.
 
 ## Per-source state
+
+Freshness has one owner. `cfg.freshness` is the injected #146 `freshness()`. Without it, or without a `data_time.dataset`, no staleness is judged. The registry has no chain-tip entry yet: the suite uses a stand-in with the same result shape for the tip, and the real `freshness()` (`price_observation`) for DefiLlama's own timestamp. Adding a chain-tip budget is #146's decision.
 
 `aggregate(sources, results, cfg)` takes sources `{ source_id, configured, corroborated_by?, licence_class? }` and returns one row per source:
 
@@ -76,9 +78,9 @@ When several conditions hold, the most severe is reported: `unknown` > `failing`
 
 | Data status | When |
 |---|---|
-| `observed` | The last probe succeeded with a value, and the data is within `stale_after_ms`. |
+| `observed` | The last probe succeeded with a value, and the injected #146 `freshness()` says `fresh` (or no freshness is judged). |
 | `observed_zero` | The last probe succeeded and the value is `0` (a verified empty answer, not a failure). |
-| `stale` | The last probe succeeded, but its `data_as_of` is older than `stale_after_ms`. |
+| `stale` | The last probe succeeded, but #146 `freshness(dataset, data_as_of, now)` is anything other than `fresh`. |
 | `none` | The last probe failed, or nothing was probed. |
 
 `licence` is the source's configured `licence_class`, or `unknown` when none is configured. The monitor does not validate the vocabulary; reconciling the licence lists is #195's decision.
@@ -132,7 +134,8 @@ All of these are fixture-only (#332 datasets through `createReplay`, plus four i
 | wrong chain | `wrong-chain` (chain id `0x89`) | `misconfigured`, incident opened |
 | diverging | `conflicting-sources` (800 bp) | `diverging`; the corroborating source stays `ok` |
 | verified empty | `verified-empty` | `ok`, data `observed_zero`, no incident |
-| stale data | `stale` (tip 6 h old) | `ok`, data `stale`, no incident |
+| stale data | `stale` (tip 6 h old, stand-in tip budget) | `ok`, data `stale`, no incident |
+| price data age | `conflicting-sources` (DefiLlama timestamp, real #146 `freshness()`) | `observed` just after; `stale` past the budget, with the source still `ok` |
 | retry recovers | inline (timeout, then 200) | `ok`, `attempts` 2, `recovered_after_retry:2` |
 | licence unknown | `clean-cohort-25`, no licence configured | `ok`, `licence` `unknown`, no incident |
 | monitor not run | no recent run | `unknown` |

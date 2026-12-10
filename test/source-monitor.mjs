@@ -12,6 +12,7 @@ import {
   conformance, divergenceBp,
 } from "../worker/lib/source-monitor.js";
 import { safeLocator } from "../worker/lib/evidence.js";
+import { freshness as realFreshness, DATASETS } from "../worker/lib/freshness.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -23,7 +24,12 @@ function check(name, cond, detail) {
 const NOW = "2026-12-01T00:00:00Z";
 const T = Date.parse(NOW);
 const MIN = 60_000, HOUR = 60 * MIN;
-const CFG = { now: NOW, monitorLastRunAt: NOW, intervalMs: 15 * MIN, failAfter: 3, degradedLatencyMs: 5_000, divergenceTolBp: 200 };
+// Stand-in for a chain-tip budget, in the #146 freshness() result shape:
+// the registry has no chain-tip dataset yet (adding one is #146's call).
+const TIP_STALE_AFTER = HOUR;
+const freshnessStandIn = (ds, asOf, now) =>
+  ds === "chain_tip_standin" ? { freshness: now - asOf < TIP_STALE_AFTER ? "fresh" : "stale" } : realFreshness(ds, asOf, now);
+const CFG = { now: NOW, monitorLastRunAt: NOW, intervalMs: 15 * MIN, failAfter: 3, degradedLatencyMs: 5_000, divergenceTolBp: 200, freshness: freshnessStandIn };
 // A key-shaped value built at run time; it must never reach a result row.
 const KEY = ["MON", "ITOR", "KEY", String(123456)].join("-");
 const replays = [];
@@ -44,7 +50,7 @@ const balanceProbe = (id, source_id = "etherscan_balance") => ({ source_id, prob
 const tipProbe = (id, source_id = "etherscan_tip") => ({
   source_id, probe_id: "tip", request: { url: urlOf(id) },
   shape: { "result.hash": "string", "result.timestamp": "string" },
-  data_time: { path: "result.timestamp", unit: "hex_seconds", stale_after_ms: HOUR },
+  data_time: { path: "result.timestamp", unit: "hex_seconds", dataset: "chain_tip_standin" },
 });
 
 async function runTicks(dataset, probes, ticks, { latency = 120, intervalMs = 15 * MIN, now = T, retries = 0 } = {}) {
@@ -163,6 +169,17 @@ const one = (src, rows, cfg = CFG) => aggregate([{ configured: true, licence_cla
     rows[0].state === SOURCE_STATE.DIVERGING && rows[0].divergence_bp === Math.round(ds.manifest.expect.spread * 10_000), rows[0]);
   check("[diverging] the corroborating source itself stays ok", rows[1].state === SOURCE_STATE.OK, rows[1]);
   check("divergenceBp is null without both values", divergenceBp(null, 1) === null);
+  // Data status through the real #146 freshness() (price_observation budget),
+  // on DefiLlama's own timestamp: fresh just after, stale past the budget.
+  const llProbe = { ...probes[1], data_time: { path: "coins.coingecko:ethereum.timestamp", unit: "seconds", dataset: "price_observation" } };
+  const ts = ds.entries.find((e) => e.request === ll).responses[0].json.coins["coingecko:ethereum"].timestamp * 1000;
+  const at = (ms) => ({ ...CFG, now: new Date(ms).toISOString(), monitorLastRunAt: new Date(ms).toISOString(), freshness: realFreshness });
+  const f1 = await runTicks(ds, [llProbe], 1, { now: ts + MIN });
+  check("[data status, real #146 freshness()] fresh price within budget", one({ source_id: "defillama" }, f1.out, at(ts + MIN)).data_status === DATA_STATUS.OBSERVED);
+  const late = ts + DATASETS.price_observation.withhold_after_ms - MIN;
+  const f2 = await runTicks(ds, [llProbe], 1, { now: late });
+  const r2 = one({ source_id: "defillama" }, f2.out, at(late));
+  check("[data status, real #146 freshness()] past the stale budget: source ok, data stale", r2.state === SOURCE_STATE.OK && r2.data_status === DATA_STATUS.STALE, r2);
 }
 
 /* ---------- 8. verified empty is data, not a failure (verified-empty) ---------- */
