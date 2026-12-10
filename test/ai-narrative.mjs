@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   NARRATIVE_STATES, NARRATIVE_LABEL, generateNarrative, parseModelJson, stripScores, narrativeCacheKey, fromCache, displayFor, inputHash,
-  UNAVAILABLE_REASONS, narrativeContext, checkAgainstClassification, CLASSIFICATION_VOCABULARY,
+  UNAVAILABLE_REASONS, narrativeContext, checkAgainstClassification, CLASSIFICATION_VOCABULARY, attachNarrative,
 } from "../worker/lib/ai-narrative.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,7 +18,7 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const INV = JSON.parse(read("test/fixtures/ai-output-inventory.json"));
-const M = { model: "@cf/meta/llama-3.1-8b-instruct-fast", prompt_version: "audit-2026-12-a", now: () => "2026-12-10T00:00:00.000Z" };
+const M = { provider: "workers-ai", model: "@cf/meta/llama-3.1-8b-instruct-fast", prompt_version: "audit-2026-12-a", as_of: "2026-12-09T00:00:00.000Z", now: () => "2026-12-10T00:00:00.000Z" };
 const stub = (out) => () => (out instanceof Error ? Promise.reject(out) : Promise.resolve(out));
 const auditShape = (o) => (typeof o.summary === "string" ? [] : ["summary_missing"]);
 
@@ -167,6 +167,57 @@ check("input hash is deterministic and input-sensitive", (await inputHash("a")) 
   const fail = checkAgainstClassification(await generateNarrative({ call: stub(new Error("3040")), json: true, input: ctx, ...M }), ctx);
   check("a failed generation stays unavailable with its own reason (no default narrative)", fail.state === "unavailable" && fail.reason === "model_error" && fail.narrative === null);
   check("the vocabulary is the risk-severity labels plus the absent label", CLASSIFICATION_VOCABULARY.length === 6 && CLASSIFICATION_VOCABULARY.includes("Not scored"));
+}
+
+// ── S05-072..075, S05-080: structure first, narrative second ───────────────
+{
+  const rated = Object.freeze({ subject: { type: "asset", id: "tok_x" }, state: "rated", model_version: "protocol-token-risk@0.1.0-draft", class_label: "protocol_token",
+    overall: { value: 34, label: "Moderate risk" }, dimensions: [{ key: "treasury", state: "assessed", severity: 20 }], reasons: [], label: "Moderate risk" });
+  const structured = JSON.stringify(rated);
+  // A model that answers with the structured fields themselves.
+  const hostile = JSON.stringify({ summary: "Treasury is diversified.", overall: { value: 5, label: "Low risk" }, severity: 1, dimensions: [{ key: "treasury", severity: 0 }],
+    confidence_level: "High confidence", model_version: "llm@1", label: "Low risk", state: "rated" });
+  const env = await generateNarrative({ call: stub({ response: hostile }), json: true, validate: auditShape, input: rated, ...M });
+  check("S05-072: overall, severity, dimensions, confidence and model version from the model are stripped",
+    ["overall", "severity", "dimensions", "confidence_level", "model_version"].every((k) => env.stripped.includes(k)) && !("overall" in env.narrative) && !("dimensions" in env.narrative), env.stripped);
+  const out = attachNarrative(rated, env);
+  const { narrative, ...rest } = out;
+  check("S05-072: attaching a narrative leaves every structured field exactly as the deterministic result had it",
+    JSON.stringify(rest) === structured && out.overall.value === 34 && out.label === "Moderate risk" && out.dimensions[0].severity === 20, rest);
+  check("S05-072: the narrative lives only under `narrative`, and a second attach is refused",
+    Object.keys(out).filter((k) => !(k in rated)).join() === "narrative" && (() => { try { attachNarrative(out, env); return false; } catch { return true; } })());
+
+  // S05-073: a timeout attaches as unavailable with no text, never a generic scored sentence.
+  const slow = await generateNarrative({ call: () => new Promise((r) => setTimeout(() => r({ response: "All good, Low risk." }), 200)), timeout_ms: 20, input: rated, ...M });
+  const ts = attachNarrative(rated, slow);
+  check("S05-073: a timed-out narrative attaches as unavailable (timeout), with no text and the structured result intact",
+    ts.narrative.state === "unavailable" && ts.narrative.reason === "timeout" && ts.narrative.text === null && /timed out/.test(ts.narrative.note) && !/Low risk/.test(JSON.stringify(ts.narrative)) && ts.overall.value === 34, ts.narrative);
+
+  // S05-074: provider, model, prompt version and data as-of are on every available narrative.
+  const p = out.narrative.provenance;
+  check("S05-074: an available narrative carries provider, model, prompt version, data as-of and generation time",
+    out.narrative.state === "available" && p.provider === M.provider && p.model === M.model && p.prompt_version === M.prompt_version && p.as_of === M.as_of && p.generated_at === M.now() && /^[0-9a-f]{64}$/.test(p.input_hash), p);
+  const refuses = async (over) => { try { await generateNarrative({ call: stub("x"), input: rated, ...M, ...over }); return false; } catch { return true; } };
+  check("S05-074: generation without a provider or a dated as-of is refused, not left blank",
+    (await refuses({ provider: undefined })) && (await refuses({ as_of: undefined })) && (await refuses({ as_of: "yesterday" })));
+
+  // S05-075: numbers in prose are prose.
+  const prose = await generateNarrative({ call: stub({ response: "This token scores 91/100 and its credit score is 812; overall 12." }), input: rated, ...M });
+  const withProse = attachNarrative(rated, prose);
+  check("S05-075: a plain-text narrative with numbers stays text; no score field is created and none is changed",
+    typeof withProse.narrative.text === "string" && withProse.overall.value === 34 && JSON.stringify(Object.keys(withProse).sort()) === JSON.stringify([...Object.keys(rated), "narrative"].sort())
+    && !Object.keys(withProse.narrative).some((k) => /score|overall|rating/i.test(k)), withProse);
+  const withheld = { subject: { type: "asset", id: "tok_w" }, state: "withheld", overall: null, reasons: ["input_stale"], dimensions: [], label: "Not scored" };
+  const wp = attachNarrative(withheld, prose);
+  check("S05-075: numeric prose on a withheld result does not give it a value", wp.overall === null && wp.state === "withheld" && wp.label === "Not scored");
+
+  // S05-080: deterministic fixtures, no real inference.
+  const code = (f) => read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const lib = code("worker/lib/ai-narrative.js");
+  check("S05-080: the narrative library makes no model or network call of its own (callers pass `call`)", !/\benv\.AI\b|\bAI\.run\b|\bfetch\(/.test(lib));
+  check("S05-080: every generateNarrative call in this suite passes a stub or no binding", [...read("test/ai-narrative.mjs").matchAll(/generateNarrative\(\{ call: ([^,]+),/g)].every((m) => /^(stub\(|undefined|\(\) => new Promise)/.test(m[1])));
+  const again = await generateNarrative({ call: stub({ response: hostile }), json: true, validate: auditShape, input: rated, ...M });
+  check("S05-080: the same stub and input give the same envelope", JSON.stringify(again) === JSON.stringify(env));
 }
 
 const failed = results.filter((r) => !r.ok);

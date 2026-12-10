@@ -33,6 +33,8 @@ export const NARRATIVE_LABEL = 'Generated text';
 /** Field names that must never leave a narrative envelope as values. */
 export const SCORE_LIKE_KEYS = Object.freeze([
   'score', 'safetyScore', 'overallPortfolioScore', 'rating', 'grade', 'band', 'riskScore', 'riskProfile', 'riskLevel', 'tier',
+  // Structured result fields (#178 decide(), #180 quantities): a model never supplies these (S05-072).
+  'overall', 'severity', 'dimensions', 'confidence_level', 'model_version', 'credit_score', 'creditworthiness',
 ]);
 
 /** SHA-256 hex of a canonical string (Web Crypto: Workers and Node ≥ 18). */
@@ -89,11 +91,13 @@ export function withTimeout(promise, ms) {
  *  call: () => Promise<raw>   (the handler's env.AI.run wrapper)
  *  validate: (obj) => string[] problems, for JSON outputs; omit for plain text.
  */
-export async function generateNarrative({ call, enabled = true, model, prompt_version, input, truncated = false, json = false, validate = () => [], timeout_ms, now = () => new Date().toISOString() }) {
-  const base = { label: NARRATIVE_LABEL, model: model || null, prompt_version: prompt_version || null, input_hash: await inputHash(input ?? ''), input_truncated: !!truncated };
+export async function generateNarrative({ call, enabled = true, provider, model, prompt_version, as_of, input, truncated = false, json = false, validate = () => [], timeout_ms, now = () => new Date().toISOString() }) {
+  // S05-074: provider, model, prompt version and the as-of of the data it describes travel with every envelope.
+  const base = { label: NARRATIVE_LABEL, provider: provider || null, model: model || null, prompt_version: prompt_version || null, as_of: as_of || null,
+    input_hash: await inputHash(input ?? ''), input_truncated: !!truncated };
   if (!enabled) return { success: false, state: 'disabled', reason: 'feature_disabled', ...base, generated_at: null, narrative: null };
   if (typeof call !== 'function') return { success: false, state: 'unavailable', reason: 'no_binding', ...base, generated_at: null, narrative: null };
-  if (!model || !prompt_version) throw new Error('generateNarrative needs model and prompt_version');
+  if (!provider || !model || !prompt_version || !as_of || Number.isNaN(Date.parse(as_of))) throw new Error('generateNarrative needs provider, model, prompt_version and a dated as_of');
   let raw;
   try { raw = await (Number.isFinite(timeout_ms) ? withTimeout(call(), timeout_ms) : call()); }
   catch (e) { return { success: false, state: 'unavailable', reason: e?.code === 'timeout' ? 'timeout' : 'model_error', ...base, generated_at: null, narrative: null }; }
@@ -130,6 +134,26 @@ export function displayFor(env) {
       return { show_text: false, badge: null, note: env.reason === 'timeout' ? 'Generated text timed out. Nothing is shown in its place.' : 'Generated text is unavailable. Nothing is shown in its place.' };
     default: return { show_text: false, badge: null, note: 'Generated text is unavailable. Nothing is shown in its place.' };
   }
+}
+
+/**
+ * Attach a narrative to a deterministic result (S05-072). The result's own fields are copied
+ * unchanged; the narrative lives only under `narrative`, so no model output can overwrite a
+ * score, rating, label or dimension. Only what displayFor allows is shown.
+ */
+export function attachNarrative(result, env) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('attachNarrative needs a result object');
+  if ('narrative' in result) throw new Error('result already carries a narrative');
+  const d = displayFor(env);
+  return {
+    ...result,
+    narrative: {
+      state: env?.state || 'unavailable', reason: env?.reason || null, badge: d.badge, note: d.note,
+      text: d.show_text ? env.narrative : null,
+      provenance: env ? { provider: env.provider ?? null, model: env.model ?? null, prompt_version: env.prompt_version ?? null, as_of: env.as_of ?? null,
+        generated_at: env.generated_at ?? null, input_hash: env.input_hash ?? null } : null,
+    },
+  };
 }
 
 /** Result states a deterministic module result may have (#178 decide() vocabulary). */

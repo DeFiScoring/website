@@ -8,8 +8,10 @@ Status: the library and its tests are in place. The four call sites are **not ye
 | Field | Meaning |
 |---|---|
 | `label` | Always `Generated text`. Shown next to the text. |
+| `provider` | Who ran the model, e.g. `workers-ai`. Required. |
 | `model` | Language-model identifier, e.g. the Workers AI model id. |
 | `prompt_version` | Version of the prompt template. Changing the prompt changes this. |
+| `as_of` | As-of of the deterministic data the text describes. Required and dated; distinct from `generated_at`. |
 | `generated_at` | When this text was generated (not when it was served from cache). |
 | `input_hash` | SHA-256 of the exact input sent to the model. |
 | `input_truncated` | `true` when the model saw only part of the input. |
@@ -29,7 +31,8 @@ Cache keys include `model` and `prompt_version` (`narrativeCacheKey`), so entrie
 Timeouts are a distinct `unavailable` reason (`timeout`), so a timeout is not shown as an empty result and not retried silently into a default.
 
 ## 3. What generated text must never be
-- **Not a score, grade, band or rating.** Model-originated numbers (`safetyScore`, sub-scores, `overallPortfolioScore`) and classifications (`riskProfile`, `riskLevel`) are removed by `stripScores` before display.
+- **Not a score, grade, band or rating.** Model-originated numbers (`safetyScore`, sub-scores, `overallPortfolioScore`), classifications (`riskProfile`, `riskLevel`) and structured result fields (`overall`, `severity`, `dimensions`, `confidence_level`, `model_version`, `credit_score`) are removed by `stripScores` before display. Numbers in plain prose stay prose: nothing parses them into a field.
+- **Never merged into a result.** `attachNarrative(result, envelope)` copies the deterministic result unchanged and puts the narrative only under `narrative` (state, reason, badge, note, text when shown, provenance). It refuses a result that already carries one. A timeout attaches as `unavailable` with no text.
 - **Not reused downstream.** Generated text is excluded from ratings, rankings, exports, alerts and the quantity contract (#174).
 - **Not styled as a score.** It is never placed in a score's visual style (score number, band colour, grade chip).
 - **Not advice.** Project mentions in generated text are not recommendations or statements of suitability; the disclaimer applies.
