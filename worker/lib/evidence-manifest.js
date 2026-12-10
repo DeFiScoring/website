@@ -14,7 +14,7 @@
 
 export const COLLECTOR_KINDS = Object.freeze(['scheduled', 'curated_record']);
 export const COLLECTOR_STATUSES = Object.freeze(['not_built', 'built_shadow', 'running']);
-export const INPUT_STATES = Object.freeze(['present', 'observed_zero', 'stale', 'missing', 'unavailable', 'budget_unset']);
+export const INPUT_STATES = Object.freeze(['present', 'observed_zero', 'stale', 'missing', 'unavailable', 'licence_missing', 'budget_unset']);
 const SOURCE_CLASSES = ['node_rpc', 'indexer', 'market_feed', 'issuer_filing', 'attestation', 'marketplace', 'curated_research'];
 const CURATED_FIELDS = ['as_of', 'review_by', 'source', 'author_role'];
 
@@ -57,18 +57,23 @@ export function uncoveredFactors(m, class_label, factorGroups) {
 
 /**
  * Coverage record for one subject: the state of each required input and of
- * each factor, and whether the publisher may rate. Inputs whose freshness
- * budget is unset are `budget_unset`, which never counts as fresh.
+ * each factor, and whether the publisher may rate. An input whose source has
+ * no licence record is `licence_missing` and never counts (lawful availability
+ * first, #195). Inputs whose freshness budget is unset are `budget_unset`,
+ * which never counts as fresh.
  *  observations: { [entry_id]: { state?: 'unavailable', value, as_of } | undefined }
  *  budgets: { [entry_id]: seconds | null }
+ *  licences: { [entry_id]: true } — licence records confirmed for this run, in
+ *            addition to an entry's own licence_record_ref
  */
-export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {} }) {
+export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {} }) {
   const entries = m.entries.filter((e) => e.class_label === class_label);
   const inputs = entries.map((e) => {
     const o = observations[e.id];
     let state;
     if (!o) state = 'missing';
     else if (o.state === 'unavailable') state = 'unavailable';
+    else if (!e.licence_record_ref && licences[e.id] !== true) state = 'licence_missing';
     else if (!Number.isFinite(budgets[e.id])) state = 'budget_unset';
     else if ((Date.parse(as_of) - Date.parse(o.as_of)) / 1000 > budgets[e.id]) state = 'stale';
     else state = o.value === 0 ? 'observed_zero' : 'present';
