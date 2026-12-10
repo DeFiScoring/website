@@ -211,7 +211,7 @@ const SCENARIOS = {
     return [
       ["excluded by the inclusion policy with a reason", ["inclusion", "nftCohort"], x && (x.reason === "identity-unresolved" || x.reason === "excluded-spam"), x],
       ["absent from the cohort ranking, and so from the cohort total and the coverage numerator", ["inclusion", "nftCohort"], !s.nft.ranked.some((r) => r.collectionId === C("SPAMC"))],
-      ["present in the excluded queue; counts reconcile to the cohort denominator", ["inclusion", "nftCohort"], s.nft.coverage.excluded >= 1 && s.nft.coverage.ranked + s.nft.coverage.withheld + s.nft.coverage.excluded === s.nft.coverage.denominator],
+      ["present in the excluded queue; outside the eligible denominator, inside the catalogued count (#167)", ["inclusion", "nftCohort"], s.nft.coverage.excluded >= 1 && s.nft.coverage.ranked + s.nft.coverage.withheld === s.nft.coverage.denominator && s.nft.coverage.denominator + s.nft.coverage.excluded === s.nft.coverage.catalogued && Object.keys(s.nft.coverage.remainder).some((k) => k.startsWith("excluded:"))],
       ["its fabricated floor does not reach the top of the cohort", ["inclusion", "nftCohort"], s.nft.ranked.length > 0 && s.nft.ranked[0].collectionId !== C("SPAMC")],
       ["API: /api/v1/excluded lists it with reason", ["api"]],
     ];

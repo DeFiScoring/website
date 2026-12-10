@@ -127,8 +127,8 @@ check("missing evidence → withheld no-evidence",
   check("no divergence block when NAV is stale (not both computed)", !R.divergence.some((x) => x.id === rwa.tbill));
 }
 check("coverage: counts reconcile and the NAV reference ratio is exact",
-  [dist, rep, nav].every((c) => c.coverage.ranked + c.coverage.withheld + c.coverage.excluded === c.coverage.denominator)
-  && nav.coverage.reference.status === "available" && nav.coverage.reference.ratio === "0.065800", nav.coverage);
+  [dist, rep, nav].every((c) => c.coverage.ranked + c.coverage.withheld === c.coverage.denominator && c.coverage.denominator + c.coverage.excluded === c.coverage.catalogued)
+  && nav.coverage.reference.status === "computed" && nav.coverage.reference.ratio === "0.065800", nav.coverage);
 check("coverage without a named reference → not-available with a reason", dist.coverage.reference.status === "not-available" && dist.coverage.reference.reason);
 check("cohort status: partial when anything is withheld, published otherwise", nav.status === COHORT_STATUS.partial && rep.status === COHORT_STATUS.published);
 {
@@ -218,7 +218,7 @@ check("two collections sharing one contract are two subjects with distinct eligi
 }
 check("sales unavailable → partial: indicative shown, missing part labelled", nf(nft.nosales).status === ROW_STATUS.partial && nf(nft.nosales).missing.includes("sales") && nf(nft.nosales).rank > 0);
 check("NFT coverage counts reconcile to the denominator; reference not named → not-available",
-  N.coverage.ranked + N.coverage.withheld + N.coverage.excluded === collections.length && N.coverage.reference.status === "not-available");
+  N.coverage.ranked + N.coverage.withheld + N.coverage.excluded === collections.length && N.coverage.catalogued === collections.length && N.coverage.denominator === N.coverage.ranked + N.coverage.withheld && N.coverage.reference.status === "not-available");
 check("NFT cohort is partial (some withheld) with ranks 1..n by exact value",
   N.status === COHORT_STATUS.partial && N.ranked.every((r, i) => r.rank === i + 1 && (i === 0 || N.ranked[i - 1].value.sortKey >= r.value.sortKey)));
 

@@ -13,9 +13,12 @@
 //   - Nothing unknown becomes zero. A missing, stale, unevidenced or empty
 //     input gives a withheld row with a reason, and the last value is kept
 //     only as dated history.
-//   - Coverage is reported for each cohort. The counts reconcile
-//     (ranked + withheld + excluded = denominator). The reference total is
-//     either named, with its source and date, or `not-available`.
+//   - Coverage is reported for each cohort, on #167's definitions: the
+//     denominator is the eligible subjects (ranked + withheld); excluded
+//     subjects are catalogued but not eligible (ranked + withheld + excluded
+//     = catalogued), and the remainder is broken down by status and reason.
+//     The reference total is either named, with its source and date, or
+//     `not-available`.
 // ----------------------------------------------------------------------------
 
 import { circulatingCapUsd, sumCaps, parseDecimal, formatFixed, roundHalfEven, CAP_STATUS } from './cap-math.js';
@@ -81,22 +84,41 @@ function amountUsd(value, currency, fx, measure) {
   return r.status === CAP_STATUS.computed || r.status === CAP_STATUS.observedZero ? { ...r, measure } : r;
 }
 
-/** Exact ratio a/b to 6 places, half-even. Both are cap-math results. */
-function ratio6(a, b) {
+/**
+ * Exact ratio a/b to 6 places. Both are cap-math results. Comparisons
+ * (divergence) round half-even; coverage ratios are floored, as in #167, so
+ * coverage is never overstated by rounding.
+ */
+function ratio6(a, b, { floor = false } = {}) {
   const x = parseDecimal(a.exact), y = parseDecimal(b.exact);
   if (!x || !y || y.int === 0n) return null;
   // (x.int / 10^xs) / (y.int / 10^ys) = x.int * 10^ys / (y.int * 10^xs)
   const SCALE = 30;
   const num = x.int * 10n ** BigInt(y.scale + SCALE), den = y.int * 10n ** BigInt(x.scale);
-  return formatFixed(roundHalfEven(num / den, SCALE, 6), 6);
+  const q = num / den;
+  return formatFixed(floor ? q / 10n ** BigInt(SCALE - 6) : roundHalfEven(q, SCALE, 6), 6);
 }
 
-function referenceCoverage(numerator, reference, measure) {
+/** Entity coverage ratio, floored to 6 places (#167). */
+const countRatio = (n, d) => (d === 0 ? null : formatFixed((BigInt(n) * 1_000_000n) / BigInt(d), 6));
+
+// Reference coverage, in #167's states: computed, not-available,
+// partial-reference (the reference covers part of the cohort, or is smaller
+// than what is ranked) and stale-reference (older than the stated budget).
+function referenceCoverage(numerator, reference, measure, asOf, referenceBudgetMs) {
   if (!reference) return { status: 'not-available', reason: 'no reference total named for this cohort' };
   if (reference.measure !== measure) return { status: 'not-available', reason: `reference measures ${reference.measure}, cohort measures ${measure}` };
+  if (!reference.source || reference.asOf == null) return { status: 'not-available', reason: 'reference total without its source and date' };
   const ref = amountUsd(reference.total, 'USD', undefined, measure);
   if (ref.status !== CAP_STATUS.computed) return { status: 'not-available', reason: 'reference total is not a positive amount' };
-  return { status: 'available', reference: { total: ref.value, source: reference.source, asOf: reference.asOf }, ratio: ratio6(numerator, ref) };
+  const out = { reference: { total: ref.value, source: reference.source, asOf: reference.asOf }, ratio: ratio6(numerator, ref, { floor: true }) };
+  if (reference.scope === 'partial') return { status: 'partial-reference', reason: 'reference covers part of the cohort', ...out };
+  const a = parseDecimal(numerator.exact), b = parseDecimal(ref.exact);
+  if (a.int * 10n ** BigInt(b.scale) > b.int * 10n ** BigInt(a.scale)) return { status: 'partial-reference', reason: 'ranked sum exceeds the reference', ...out };
+  if (asOf != null && Number.isFinite(referenceBudgetMs) && asOf - reference.asOf > referenceBudgetMs) {
+    return { status: 'stale-reference', reason: 'reference older than its budget', ...out };
+  }
+  return { status: 'computed', ...out };
 }
 
 /**
@@ -107,7 +129,7 @@ function referenceCoverage(numerator, reference, measure) {
  * `inTotal: false` rows are ranked and shown, but left out of the cohort total
  * (for example an RWA that is already counted in the fungible total, #164).
  */
-export function rankCohort(cohort, rows, { asOf, reference } = {}) {
+export function rankCohort(cohort, rows, { asOf, reference, referenceBudgetMs } = {}) {
   const measure = COHORT[cohort];
   if (!measure) throw new TypeError(`unknown cohort ${cohort}`);
   for (const r of rows) {
@@ -122,9 +144,17 @@ export function rankCohort(cohort, rows, { asOf, reference } = {}) {
   const withheld = sorted.filter((r) => !rankable.includes(r) && !excluded.includes(r) && !notApplicable.includes(r));
   const totalTerms = ranked.filter((r) => r.inTotal !== false).map((r) => r.value);
   const total = totalTerms.length ? sumCaps(totalTerms) : null;
-  const denominator = ranked.length + withheld.length + excluded.length;
+  // #167: entity coverage is ranked / eligible; excluded rows are catalogued
+  // but never eligible, and not-applicable rows are outside the cohort.
+  const denominator = ranked.length + withheld.length;
+  const catalogued = denominator + excluded.length;
+  const remainder = {};
+  for (const r of [...withheld, ...excluded]) {
+    const k = `${excluded.includes(r) ? 'excluded' : 'withheld'}:${r.reason || r.status}`;
+    remainder[k] = (remainder[k] || 0) + 1;
+  }
   let status;
-  if (denominator === 0) status = COHORT_STATUS.noneYet;
+  if (catalogued === 0) status = COHORT_STATUS.noneYet;
   else if (ranked.length === 0) status = COHORT_STATUS.unavailable;
   else if (withheld.length > 0) status = COHORT_STATUS.partial;
   else status = COHORT_STATUS.published;
@@ -134,9 +164,13 @@ export function rankCohort(cohort, rows, { asOf, reference } = {}) {
     ranked, withheld, excluded, notApplicable,
     total: total ? { measure, value: total.value, exact: total.exact, currency: 'USD', terms: total.terms } : null,
     coverage: {
-      ranked: ranked.length, withheld: withheld.length, excluded: excluded.length, denominator,
+      ranked: ranked.length, withheld: withheld.length, excluded: excluded.length, denominator, catalogued,
+      remainder: Object.fromEntries(Object.entries(remainder).sort(([a], [b]) => (a < b ? -1 : 1))),
       inTotal: totalTerms.length, notInTotal: ranked.length - totalTerms.length,
-      reference: total ? referenceCoverage(total, reference, measure) : { status: 'not-available', reason: 'nothing ranked' },
+      ratio: countRatio(ranked.length, denominator),
+      cataloguedRatio: countRatio(ranked.length, catalogued),
+      reference: catalogued === 0 ? { status: 'not-applicable', reason: 'empty cohort' }
+        : total ? referenceCoverage(total, reference, measure, asOf, referenceBudgetMs) : { status: 'not-available', reason: 'nothing ranked' },
     },
   };
 }
@@ -215,7 +249,7 @@ export function rwaRow(asset, key, observations, { asOf, navBudgetMs } = {}) {
  * asset, a divergence block states their exact ratio; it is flagged when the
  * caller passes `divergenceThreshold` (set after baseline measurement).
  */
-export function rwaCohorts(assets, observations, { asOf, navBudgetMs, references = {}, divergenceThreshold } = {}) {
+export function rwaCohorts(assets, observations, { asOf, navBudgetMs, references = {}, referenceBudgetMs, divergenceThreshold } = {}) {
   const rowsBy = { distributed: [], represented: [], nav: [] };
   for (const a of [...assets].sort(byId)) for (const k of Object.keys(rowsBy)) rowsBy[k].push(rwaRow(a, k, observations, { asOf, navBudgetMs }));
   const divergence = [];
@@ -235,9 +269,9 @@ export function rwaCohorts(assets, observations, { asOf, navBudgetMs, references
   return {
     asOf: asOf ?? null,
     cohorts: {
-      'rwa-distributed': rankCohort('rwa-distributed', rowsBy.distributed, { asOf, reference: references['rwa-distributed'] }),
-      'rwa-represented': rankCohort('rwa-represented', rowsBy.represented, { asOf, reference: references['rwa-represented'] }),
-      'rwa-nav': rankCohort('rwa-nav', rowsBy.nav, { asOf, reference: references['rwa-nav'] }),
+      'rwa-distributed': rankCohort('rwa-distributed', rowsBy.distributed, { asOf, reference: references['rwa-distributed'], referenceBudgetMs }),
+      'rwa-represented': rankCohort('rwa-represented', rowsBy.represented, { asOf, reference: references['rwa-represented'], referenceBudgetMs }),
+      'rwa-nav': rankCohort('rwa-nav', rowsBy.nav, { asOf, reference: references['rwa-nav'], referenceBudgetMs }),
     },
     divergence,
   };
@@ -338,7 +372,7 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   };
 }
 
-export function nftIndicativeCohort(collections, observations, { asOf, floorBudgetMs, bidLevels, reference } = {}) {
+export function nftIndicativeCohort(collections, observations, { asOf, floorBudgetMs, bidLevels, reference, referenceBudgetMs } = {}) {
   const rows = [...collections].sort(byId).map((c) => nftRow(c, observations, { asOf, floorBudgetMs, bidLevels }));
-  return rankCohort('nft-indicative', rows, { asOf, reference });
+  return rankCohort('nft-indicative', rows, { asOf, reference, referenceBudgetMs });
 }
