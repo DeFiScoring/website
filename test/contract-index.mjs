@@ -22,7 +22,7 @@ const { facts: baseFacts, cases } = fx("cases.json");
 const factsFor = (over = {}) => {
   const f = { ...baseFacts, ...over };
   const docs = new Set(f.docs);
-  return { migrationFiles: f.migrationFiles, tables: f.tables, routes: f.routes, exists: (p) => docs.has(p) };
+  return { migrationFiles: f.migrationFiles, tables: f.tables, routes: f.routes, suites: f.suites, exists: (p) => docs.has(p) };
 };
 const codes = (r) => r.problems.map((p) => p.code);
 
@@ -39,6 +39,15 @@ const landed = checkIndex(base, factsFor({ migrationFiles: ["0001_init.sql", "00
   tables: { "0001_init.sql": ["users"], "0002_jobs.sql": ["jobs"], "0003_registry.sql": ["registry_assets"] } }));
 check("fixture: a planned migration landing as allocated is stale (needs promoting), not a failure",
   landed.ok && landed.stale.join() === "0003_registry.sql: planned → main (record its sha256),registry_assets: planned → implemented", landed);
+{
+  const f = factsFor({ suites: ["flow", "jobs"], docs: [...baseFacts.docs, "test/jobs.mjs"] });
+  const r = checkIndex(base, f);
+  check("fixture: a requested runner line that reached test/run.mjs is stale (needs promoting), not a failure",
+    r.ok && r.stale.join() === "jobs: requested → main (in test/run.mjs)", r);
+  const promoted = structuredClone(base);
+  promoted.registrations[0].status = "main";
+  check("fixture: once promoted to main it is clean", checkIndex(promoted, f).ok && checkIndex(promoted, f).stale.length === 0);
+}
 check("fixtures: every failing fixture #200 names is present", cases.filter((c) => c.issue200).length >= 5);
 
 // ---- facts: a table rebuilt through a temporary copy keeps its first owner ----

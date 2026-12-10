@@ -1,23 +1,110 @@
 {
   "$comment": "Minimal valid index for test/contract-index.mjs. Each failing case in cases.json applies one change to it.",
   "migrations": [
-    { "slot": "0001", "file": "0001_init.sql", "status": "main", "owner_issue": "legacy" },
-    { "slot": "0002", "file": "0002_jobs.sql", "status": "main", "owner_issue": 142 },
-    { "slot": "0003", "file": "0003_registry.sql", "status": "planned", "owner_issue": 150, "pr": 266 }
+    {
+      "slot": "0001",
+      "file": "0001_init.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0002",
+      "file": "0002_jobs.sql",
+      "status": "main",
+      "owner_issue": 142
+    },
+    {
+      "slot": "0003",
+      "file": "0003_registry.sql",
+      "status": "planned",
+      "owner_issue": 150,
+      "pr": 266
+    }
   ],
   "tables": [
-    { "name": "users", "owner_issue": "legacy", "migration": "0001", "status": "implemented" },
-    { "name": "jobs", "owner_issue": 142, "migration": "0002", "status": "implemented" },
-    { "name": "registry_assets", "owner_issue": 150, "migration": "0003", "status": "planned" }
+    {
+      "name": "users",
+      "owner_issue": "legacy",
+      "migration": "0001",
+      "status": "implemented"
+    },
+    {
+      "name": "jobs",
+      "owner_issue": 142,
+      "migration": "0002",
+      "status": "implemented"
+    },
+    {
+      "name": "registry_assets",
+      "owner_issue": 150,
+      "migration": "0003",
+      "status": "planned"
+    }
   ],
   "routes": [
-    { "route": "/api/v1/assets", "owner_issue": 217, "status": "implemented" },
-    { "route": "/api/v1/ratings/{id}", "owner_issue": 179, "status": "planned" }
+    {
+      "route": "/api/v1/assets",
+      "owner_issue": 217,
+      "status": "implemented"
+    },
+    {
+      "route": "/api/v1/ratings/{id}",
+      "owner_issue": 179,
+      "status": "planned"
+    }
   ],
   "contracts": [
-    { "id": "job-state", "owner_issue": 142, "status": "merged", "doc": "docs/job-state.md", "milestone": "M1", "consumers": [{ "issue": 162, "milestone": "M1" }] },
-    { "id": "ratings", "owner_issue": 179, "status": "planned", "doc": null, "milestone": "M2", "consumers": [{ "issue": 220, "milestone": "M2" }] }
+    {
+      "id": "job-state",
+      "owner_issue": 142,
+      "status": "merged",
+      "doc": "docs/job-state.md",
+      "milestone": "M1",
+      "consumers": [
+        {
+          "issue": 162,
+          "milestone": "M1"
+        }
+      ]
+    },
+    {
+      "id": "ratings",
+      "owner_issue": 179,
+      "status": "planned",
+      "doc": null,
+      "milestone": "M2",
+      "consumers": [
+        {
+          "issue": 220,
+          "milestone": "M2"
+        }
+      ]
+    }
   ],
-  "shared_files": [{ "path": "test/run.mjs", "integrator": "session 03", "issue": 200 }],
-  "overlaps": [{ "topic": "source registry", "status": "open", "candidates": [161, 195] }]
+  "shared_files": [
+    {
+      "path": "test/run.mjs",
+      "integrator": "session 03",
+      "issue": 200
+    }
+  ],
+  "overlaps": [
+    {
+      "topic": "source registry",
+      "status": "open",
+      "candidates": [
+        161,
+        195
+      ]
+    }
+  ],
+  "registrations": [
+    {
+      "file": "test/run.mjs",
+      "entry": "jobs",
+      "test": "test/jobs.mjs",
+      "pr": 10,
+      "status": "requested"
+    }
+  ]
 }

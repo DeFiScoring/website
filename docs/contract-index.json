@@ -941,6 +941,18 @@
       "integrator": "session 03",
       "issue": 200,
       "note": "slot allocation only; each migration is owned by its issue"
+    },
+    {
+      "path": "_data/nav.yml",
+      "integrator": "session 03",
+      "issue": 200,
+      "note": "site navigation entries, scheduled from #200 requests"
+    },
+    {
+      "path": "admin/index.html",
+      "integrator": "session 03",
+      "issue": 200,
+      "note": "admin console tab bar"
     }
   ],
   "overlaps": [
@@ -993,6 +1005,1319 @@
         220,
         252
       ]
+    }
+  ],
+  "registrations": [
+    {
+      "file": "test/run.mjs",
+      "entry": "access-classes",
+      "test": "test/access-classes.mjs",
+      "pr": 418,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-audit",
+      "test": "test/admin-audit.mjs",
+      "pr": 357,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-authz",
+      "test": "test/admin-authz.mjs",
+      "pr": 296,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-backfill",
+      "test": "test/admin-backfill.mjs",
+      "pr": 352,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-health-ui",
+      "test": "test/admin-health-ui.mjs",
+      "pr": 415,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-nodes-view",
+      "test": "test/admin-nodes-view.mjs",
+      "pr": 438,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ai-narrative",
+      "test": "test/ai-narrative.mjs",
+      "pr": 389,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "alert-delivery",
+      "test": "test/alert-delivery.mjs",
+      "pr": 325,
+      "status": "carried",
+      "also": [
+        406
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "alert-pipeline",
+      "test": "test/alert-pipeline.mjs",
+      "pr": 406,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "alert-state",
+      "test": "test/alert-state.mjs",
+      "pr": 298,
+      "status": "carried",
+      "also": [
+        406
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "api-legacy-additive",
+      "test": "test/api-legacy-additive.mjs",
+      "pr": 367,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "api-legacy-shapes",
+      "test": "test/api-legacy-shapes.mjs",
+      "pr": 367,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "approval-cursor",
+      "test": "test/approval-cursor.mjs",
+      "pr": 352,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "asset-bands",
+      "test": "test/asset-bands.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "asset-watchlist",
+      "test": "test/asset-watchlist.mjs",
+      "pr": 435,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "attest",
+      "test": "test/attest.mjs",
+      "pr": 291,
+      "status": "requested",
+      "note": "session 03 (integrator); lands with its PR"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "backfill",
+      "test": "test/backfill.mjs",
+      "pr": 352,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "baseline-comparison",
+      "test": "test/baseline-comparison.mjs",
+      "pr": 302,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "canvas-inventory",
+      "test": "test/canvas-inventory.mjs",
+      "pr": 267,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "cap-scenarios",
+      "test": "test/cap-scenarios.mjs",
+      "pr": 401,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "cap-scenarios-api",
+      "test": "test/cap-scenarios-api.mjs",
+      "pr": 410,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "causal-outage",
+      "test": "test/causal-outage.mjs",
+      "pr": 393,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "chain-conformance",
+      "test": "test/chain-conformance.mjs",
+      "pr": 307,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "chain-credentials",
+      "test": "test/chain-credentials.mjs",
+      "pr": 360,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "chain-interface",
+      "test": "test/chain-interface.mjs",
+      "pr": 307,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-derivative",
+      "test": "test/class-derivative.mjs",
+      "pr": 433,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-gate",
+      "test": "test/class-gate.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-native",
+      "test": "test/class-native.mjs",
+      "pr": 440,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-nft",
+      "test": "test/class-nft.mjs",
+      "pr": 437,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-protocol-token",
+      "test": "test/class-protocol-token.mjs",
+      "pr": 400,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-rwa",
+      "test": "test/class-rwa.mjs",
+      "pr": 383,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-stablecoin",
+      "test": "test/class-stablecoin.mjs",
+      "pr": 379,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "classification",
+      "test": "test/classification.mjs",
+      "pr": 349,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "cohort-expansion",
+      "test": "test/cohort-expansion.mjs",
+      "pr": 408,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "cohort-replay-oracle",
+      "test": "test/cohort-replay-oracle.mjs",
+      "pr": 420,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "cohort-transforms",
+      "test": "test/cohort-transforms.mjs",
+      "pr": 401,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "cohorts",
+      "test": "test/cohorts.mjs",
+      "pr": 333,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "common-dimensions",
+      "test": "test/common-dimensions.mjs",
+      "pr": 395,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "connector",
+      "test": "test/connector.mjs",
+      "pr": 421,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "contract-index",
+      "test": "test/contract-index.mjs",
+      "pr": 380,
+      "status": "requested",
+      "note": "session 03 (integrator); lands with its PR"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "control-plane-observe",
+      "test": "test/control-plane-observe.mjs",
+      "pr": 431,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "corrections",
+      "test": "test/corrections.mjs",
+      "pr": 385,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "coverage",
+      "test": "test/coverage.mjs",
+      "pr": 397,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "coverage-oracle",
+      "test": "test/coverage-oracle.mjs",
+      "pr": 420,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "crosswalk-apply",
+      "test": "test/crosswalk-apply.mjs",
+      "pr": 417,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "data-plane",
+      "test": "test/data-plane.mjs",
+      "pr": 341,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "endpoint-enrollment",
+      "test": "test/endpoint-enrollment.mjs",
+      "pr": 359,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "endpoint-health",
+      "test": "test/endpoint-health.mjs",
+      "pr": 384,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "enrollment-actions-conformance",
+      "test": "test/enrollment-actions-conformance.mjs",
+      "pr": 434,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "evidence",
+      "test": "test/evidence.mjs",
+      "pr": 308,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "evidence-manifest",
+      "test": "test/evidence-manifest.mjs",
+      "pr": 402,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "evidence-runtime",
+      "test": "test/evidence-runtime.mjs",
+      "pr": 377,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "evidence-store",
+      "test": "test/evidence-store.mjs",
+      "pr": 369,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "finality-checkpoint",
+      "test": "test/finality-checkpoint.mjs",
+      "pr": 381,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "financial-deps",
+      "test": "test/financial-deps.mjs",
+      "pr": 386,
+      "status": "requested",
+      "note": "session 03 (integrator); lands with its PR"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "first-cohort",
+      "test": "test/first-cohort.mjs",
+      "pr": 404,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "fx-status",
+      "test": "test/fx-status.mjs",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ha-controller",
+      "test": "test/ha-controller.mjs",
+      "pr": 425,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "https-rpc-adapter",
+      "test": "test/https-rpc-adapter.mjs",
+      "pr": 398,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ids",
+      "test": "test/ids.mjs",
+      "pr": 266,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "incidents",
+      "test": "test/incidents.mjs",
+      "pr": 344,
+      "status": "carried",
+      "also": [
+        422
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "inclusion",
+      "test": "test/inclusion.mjs",
+      "pr": 342,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ingest",
+      "test": "test/ingest.mjs",
+      "pr": 351,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ingest-contract",
+      "test": "test/ingest-contract.mjs",
+      "pr": 413,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ingest-market",
+      "test": "test/ingest-market.mjs",
+      "pr": 354,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ingest-retry",
+      "test": "test/ingest-retry.mjs",
+      "pr": 351,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "input-trace",
+      "test": "test/input-trace.mjs",
+      "pr": 388,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "integration-evidence",
+      "test": "test/integration-evidence.mjs",
+      "pr": 436,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "job-lag",
+      "test": "test/job-lag.mjs",
+      "pr": 287,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "job-matrix",
+      "test": "test/job-matrix.mjs",
+      "pr": 329,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "legacy-health-score",
+      "test": "test/legacy-health-score.mjs",
+      "pr": 300,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "lineage",
+      "test": "test/lineage.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "loadtest",
+      "test": "test/loadtest.mjs",
+      "pr": 356,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "lookthrough",
+      "test": "test/lookthrough.mjs",
+      "pr": 310,
+      "status": "carried",
+      "also": [
+        426
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "migration-readiness-scenarios",
+      "test": "test/migration-readiness-scenarios.mjs",
+      "pr": 299,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "migrations-order",
+      "test": "test/migrations-order.mjs",
+      "pr": 299,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "model-change",
+      "test": "test/model-change.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "model-registry",
+      "test": "test/model-registry.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "nft-status",
+      "test": "test/nft-status.mjs",
+      "pr": 281,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "nft-status-matrix",
+      "test": "test/nft-status-matrix.mjs",
+      "pr": 363,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-acceptance",
+      "test": "test/node-acceptance.mjs",
+      "pr": 312,
+      "status": "requested",
+      "also": [
+        381,
+        434
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-ha",
+      "test": "test/node-ha.mjs",
+      "pr": 374,
+      "status": "requested",
+      "also": [
+        425,
+        434
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-journey",
+      "test": "test/node-journey.mjs",
+      "pr": 411,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-manifest",
+      "test": "test/node-manifest.mjs",
+      "pr": 337,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-ops-fixtures",
+      "test": "test/node-ops-fixtures.mjs",
+      "pr": 375,
+      "status": "requested",
+      "also": [
+        434
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-ops-payloads",
+      "test": "test/node-ops-payloads.mjs",
+      "pr": 427,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "node-restore-credentials",
+      "test": "test/node-restore-credentials.mjs",
+      "pr": 432,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "observations",
+      "test": "test/observations.mjs",
+      "pr": 347,
+      "status": "carried",
+      "also": [
+        394
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "outcomes",
+      "test": "test/outcomes.mjs",
+      "pr": 302,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "overrides",
+      "test": "test/overrides.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "owner-lifecycle",
+      "test": "test/owner-lifecycle.mjs",
+      "pr": 358,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "pages-router",
+      "test": "test/pages-router.mjs",
+      "pr": 86,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "portfolio-adapter",
+      "test": "test/portfolio-adapter.mjs",
+      "pr": 426,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "portfolio-rwa-exposure",
+      "test": "test/portfolio-rwa-exposure.mjs",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "prerequisites",
+      "test": "test/prerequisites.mjs",
+      "pr": 353,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "price-identity",
+      "test": "test/price-identity.mjs",
+      "pr": 260,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "protocol-score-status",
+      "test": "test/protocol-score-status.mjs",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "provider-matrix",
+      "test": "test/provider-matrix.mjs",
+      "pr": 329,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "provider-scenarios",
+      "test": "test/provider-scenarios.mjs",
+      "pr": 396,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "rating-citation",
+      "test": "test/rating-citation.mjs",
+      "pr": 403,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "read-api-v1",
+      "test": "test/read-api-v1.mjs",
+      "pr": 378,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "read-api-v1-caps",
+      "test": "test/read-api-v1-caps.mjs",
+      "pr": 394,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "reconcile",
+      "test": "test/reconcile.mjs",
+      "pr": 349,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "registry",
+      "test": "test/registry.mjs",
+      "pr": 266,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "registry-lifecycle",
+      "test": "test/registry-lifecycle.mjs",
+      "pr": 349,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "registry-parity",
+      "test": "test/registry-parity.mjs",
+      "pr": 350,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "registry-repoint",
+      "test": "test/registry-repoint.mjs",
+      "pr": 419,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "release-boundary",
+      "test": "test/release-boundary.mjs",
+      "pr": 346,
+      "status": "unrequested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "release-candidates",
+      "test": "test/release-candidates.mjs",
+      "pr": 416,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "release-contract",
+      "test": "test/release-contract.mjs",
+      "pr": 382,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "release-ledger",
+      "test": "test/release-ledger.mjs",
+      "pr": 297,
+      "status": "requested",
+      "note": "session 03 (integrator); lands with its PR"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "release-record",
+      "test": "test/release-record.mjs",
+      "pr": 284,
+      "status": "requested",
+      "note": "session 03 (integrator); lands with its PR"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "report-record",
+      "test": "test/report-record.mjs",
+      "pr": 335,
+      "status": "carried",
+      "also": [
+        422
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "rescore-queue",
+      "test": "test/rescore-queue.mjs",
+      "pr": 330,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "research-compare",
+      "test": "test/research-compare.mjs",
+      "pr": 323,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "research-detail",
+      "test": "test/research-detail.mjs",
+      "pr": 267,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "research-entry",
+      "test": "test/research-entry.mjs",
+      "pr": 376,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "research-export",
+      "test": "test/research-export.mjs",
+      "pr": 387,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "research-index",
+      "test": "test/research-index.mjs",
+      "pr": 267,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "review-queue",
+      "test": "test/review-queue.mjs",
+      "pr": 361,
+      "status": "carried",
+      "also": [
+        422
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "reviewer-api",
+      "test": "test/reviewer-api.mjs",
+      "pr": 422,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "risk-cohort",
+      "test": "test/risk-cohort.mjs",
+      "pr": 409,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "roles",
+      "test": "test/roles.mjs",
+      "pr": 292,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "routing-revisions",
+      "test": "test/routing-revisions.mjs",
+      "pr": 320,
+      "status": "carried",
+      "also": [
+        388
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "rwa-asset-score",
+      "test": "test/rwa-asset-score.mjs",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "rwa-dossier-modules",
+      "test": "test/rwa-dossier-modules.mjs",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "rwa-report-snapshot",
+      "test": "test/rwa-report-snapshot.mjs",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "scenarios",
+      "test": "test/scenarios.mjs",
+      "pr": 310,
+      "status": "carried",
+      "also": [
+        426
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "scheduled-runs",
+      "test": "test/scheduled-runs.mjs",
+      "pr": 293,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "schema-readiness",
+      "test": "test/schema-readiness.mjs",
+      "pr": 391,
+      "status": "requested",
+      "note": "session 03 (integrator); lands with its PR"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "sim-chain",
+      "test": "test/sim-chain.mjs",
+      "pr": 312,
+      "status": "requested",
+      "also": [
+        381,
+        434
+      ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "site-build",
+      "test": "test/site-build.mjs",
+      "pr": 86,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "snapshot",
+      "test": "test/snapshot.mjs",
+      "pr": 331,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "source-monitor",
+      "test": "test/source-monitor.mjs",
+      "pr": 430,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "source-policy",
+      "test": "test/source-policy.mjs",
+      "pr": 348,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "states",
+      "test": "test/states.mjs",
+      "pr": 267,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "status-matrix",
+      "test": "test/status-matrix.mjs",
+      "pr": 362,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "step-up",
+      "test": "test/step-up.mjs",
+      "pr": 340,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "subject",
+      "test": "test/subject.mjs",
+      "pr": 266,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "supply-netting",
+      "test": "test/supply-netting.mjs",
+      "pr": 401,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "supply-netting-overlap",
+      "test": "test/supply-netting-overlap.mjs",
+      "pr": 420,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "threshold-rule",
+      "test": "test/threshold-rule.mjs",
+      "pr": 439,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-archive",
+      "test": "test/validation-archive.mjs",
+      "pr": 382,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-baselines",
+      "test": "test/validation-baselines.mjs",
+      "pr": 399,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-benchmark-rehearsal",
+      "test": "test/validation-benchmark-rehearsal.mjs",
+      "pr": 429,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-class-robustness",
+      "test": "test/validation-class-robustness.mjs",
+      "pr": 414,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-history-ledger",
+      "test": "test/validation-history-ledger.mjs",
+      "pr": 428,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-ops-adapter",
+      "test": "test/validation-ops-adapter.mjs",
+      "pr": 373,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-ops-metrics",
+      "test": "test/validation-ops-metrics.mjs",
+      "pr": 373,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-runner-bridge",
+      "test": "test/validation-runner-bridge.mjs",
+      "pr": 407,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-stability",
+      "test": "test/validation-stability.mjs",
+      "pr": 399,
+      "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "walk-forward",
+      "test": "test/walk-forward.mjs",
+      "pr": 302,
+      "status": "carried"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "wallet-score-inputs",
+      "test": "test/wallet-score-inputs.mjs",
+      "pr": 392,
+      "status": "carried",
+      "also": [
+        393
+      ]
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "edge headers import + Pages site routing",
+      "pr": 86,
+      "status": "carried",
+      "note": "conflicts with #352 on adjacent import lines only: keep both"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "protocol-score block (data-status abstain)",
+      "pr": 265,
+      "status": "carried"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "scheduled(): job-run recording, alert-scan resume",
+      "pr": 293,
+      "status": "carried"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "handleHealthScore body + wallet-score import",
+      "pr": 300,
+      "status": "carried"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "scheduled(): asset ingestion branch",
+      "pr": 351,
+      "status": "carried"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "/api/admin/backfill route + import",
+      "pr": 352,
+      "status": "carried",
+      "note": "see #86 note"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "data status through cache, exposure, badge, alerts",
+      "pr": 362,
+      "status": "carried"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "GET /api/admin/provider-registry",
+      "pr": 270,
+      "status": "requested",
+      "note": "session 08 deferred list"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "retire shared-secret POST /api/account/retention/run",
+      "pr": 270,
+      "status": "requested",
+      "note": "session 08 deferred list"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "POST /api/admin/step-up/{challenge,verify,cancel}",
+      "pr": 340,
+      "status": "requested"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "handleV1Directory (/api/v1 assets, resolve, excluded, entities, registry/changes)",
+      "pr": 378,
+      "status": "requested",
+      "note": "behind the per-IP limiter; order: corrections, rankings, coverage, directory"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "handleV1Rankings",
+      "pr": 394,
+      "status": "requested"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "handleV1Coverage",
+      "pr": 397,
+      "status": "requested"
+    },
+    {
+      "file": "worker/index.js",
+      "entry": "handleV1Corrections",
+      "pr": 385,
+      "status": "requested"
+    },
+    {
+      "file": "wrangler.jsonc",
+      "entry": "*/30 ingest cron + INGEST_ENABLED \"0\"",
+      "pr": 351,
+      "status": "carried",
+      "note": "update scripts/dryrun-expected.json in the same change"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "research browser steps",
+      "pr": 267,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "release-record unit step",
+      "pr": 284,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "research-compare browser step",
+      "pr": 323,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "research-export browser step",
+      "pr": 387,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "rating-citation browser step",
+      "pr": 403,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "access-classes browser step",
+      "pr": 418,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "asset-watchlist browser step",
+      "pr": 435,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "threshold-rule browser step",
+      "pr": 439,
+      "status": "carried"
+    },
+    {
+      "file": ".github/workflows/deploy.yml",
+      "entry": "release-record job (fetch-depth 0, migrations since last verified)",
+      "pr": 284,
+      "status": "carried"
+    },
+    {
+      "file": "_data/nav.yml",
+      "entry": "research navigation",
+      "pr": 376,
+      "status": "carried"
+    },
+    {
+      "file": "_data/nav.yml",
+      "entry": "Asset watchlists → /research/watchlists/",
+      "pr": 435,
+      "status": "requested",
+      "note": "waits on route decision #216/#157"
+    },
+    {
+      "file": "_data/nav.yml",
+      "entry": "Changelog → /research/changelog/",
+      "pr": 403,
+      "status": "requested",
+      "note": "or _data/footer.yml; waits on route decision #216/#157"
+    },
+    {
+      "file": "admin/index.html",
+      "entry": "admin audit tab",
+      "pr": 357,
+      "status": "carried"
+    },
+    {
+      "file": "admin/index.html",
+      "entry": "research admin tab",
+      "pr": 376,
+      "status": "carried"
+    },
+    {
+      "file": "admin/index.html",
+      "entry": "Blockchain nodes → /admin/nodes/ after Health",
+      "pr": 438,
+      "status": "requested",
+      "note": "lands with #359 and #427"
     }
   ]
 }

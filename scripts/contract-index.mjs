@@ -11,7 +11,8 @@
 //     (a rebuild through a temporary table keeps its original owner);
 //   - routes: every "/api/v1/..." string literal under worker/;
 //   - contract docs: the files the index names;
-//   - checksums: sha256 of each migration's bytes, against the index (#82).
+//   - checksums: sha256 of each migration's bytes, against the index (#82);
+//   - suites: the names in test/run.mjs SUITES, for the registration list.
 // Ordering, gaps and the populated upgrade are #299's (migrations-order);
 // this checks allocation and ownership only. Pure checks are exported so the
 // test drives them with fixtures.
@@ -64,6 +65,13 @@ export function routesInWorker(root) {
   return [...found].sort();
 }
 
+// Suite names registered in test/run.mjs (`["name", "description"]` rows).
+export function suitesInRunner(root) {
+  const p = path.join(root, "test", "run.mjs");
+  if (!fs.existsSync(p)) return null;
+  return [...fs.readFileSync(p, "utf8").matchAll(/^\s*\["([a-z0-9-]+)"\s*,/gm)].map((m) => m[1]);
+}
+
 export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
 export async function readFacts(root) {
@@ -73,6 +81,7 @@ export async function readFacts(root) {
     checksums: Object.fromEntries(files.map((f) => [f, sha256(fs.readFileSync(path.join(root, "migrations", f)))])),
     tables: await tablesByMigration(root, files),
     routes: routesInWorker(root),
+    suites: suitesInRunner(root),
     exists: (p) => fs.existsSync(path.join(root, p)),
   };
 }
@@ -177,6 +186,29 @@ export function checkIndex(index, facts) {
     if (shared.has(s.path)) add("shared-duplicate-integrator", s.path);
     else shared.set(s.path, s);
     if (!s.integrator) add("shared-no-integrator", s.path);
+  }
+
+  // Registrations: the single list of entries feature PRs need in shared
+  // files (runner lines, router wiring, CI steps, nav). Each names the file,
+  // the entry, the PR that introduces it and its state. A runner line that is
+  // already in test/run.mjs but still listed as pending is stale, not wrong.
+  const REG_STATUS = new Set(["carried", "requested", "unrequested", "main"]);
+  const covers = (p) => [...shared.keys()].some((k) => p === k || (k.endsWith("/") && p.startsWith(k)));
+  const seenReg = new Set();
+  const suites = facts.suites ? new Set(facts.suites) : null;
+  for (const r of index.registrations ?? []) {
+    const key = `${r.file} ${r.entry}`;
+    if (seenReg.has(key)) add("registration-duplicate", key);
+    seenReg.add(key);
+    if (!covers(r.file)) add("registration-file-not-shared", `${key}: ${r.file} has no integrator in shared_files`);
+    if (!Number.isInteger(r.pr)) add("registration-no-pr", key);
+    if (!REG_STATUS.has(r.status)) add("registration-status", `${key}: ${r.status}`);
+    if (r.file === "test/run.mjs" && suites) {
+      const present = suites.has(r.entry);
+      if (present && r.status !== "main") stale.push(`${r.entry}: ${r.status} → main (in test/run.mjs)`);
+      if (!present && r.status === "main") add("registration-missing", `${r.entry} is listed as on main but test/run.mjs has no such suite`);
+      if (present && r.test && !facts.exists(r.test)) add("registration-test-missing", `${r.entry}: test/run.mjs names it but ${r.test} is not in the tree`);
+    }
   }
 
   // Overlaps are either resolved to one owner, or left open with their
