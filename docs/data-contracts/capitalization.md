@@ -340,6 +340,45 @@ These parts belong to other issues and are not connected yet:
 - The scheduled job in `worker/index.js` (#109).
 - The content-addressed immutable copy (#114).
 
+## Coverage (#167)
+
+Kernel `worker/lib/coverage.js` (rules `1.0.0`), table `coverage_metrics` (migration `0037`), route `GET /api/v1/coverage` in `worker/handlers/v1/coverage.js`. Tests: `node test/coverage.mjs`.
+
+**Metrics.** There is one row per snapshot × chain × metric. Chain `*` is the cohort.
+
+| Metric | Numerator ÷ denominator |
+|---|---|
+| `entity` | ranked ÷ eligible catalogued (`ranked + withheld`) |
+| `entity_catalogued` | ranked ÷ every catalogued subject in the snapshot |
+| `cap_weighted` | sum of published caps ÷ a stated reference total |
+
+Numerator and denominator are always stored. A ratio is exact and floored to 6 dp.
+
+**States.**
+- `computed`.
+- `not-available`: no reference total, or a zero one. The reason is given, and no code path defaults the ratio to 1.
+- `partial-reference`: the reference covers only part of the cohort, or is smaller than the ranked sum. The ratio is kept above 1, never capped.
+- `stale-reference`: the reference is older than a budget, which is set after a baseline.
+- `not-applicable`: empty cohort. It is never 0% or 100%.
+
+**Reference totals.** A reference must name `source`, `as_of` and `licence`, and the table refuses a cap-weighted ratio without them. Using a licensed reference total waits on #114 and #195. Until then cap-weighted coverage is `not-available`.
+
+**By chain.**
+- An asset's cap is split across chains in proportion to its counted native-leg supply, as netted under #164. Bridged and excluded legs carry no share.
+- Shares are allocated in micro-USD by largest remainder, with ties broken by chain id. Per-chain caps therefore sum exactly to the asset's cap, and with unattributable assets listed separately they sum exactly to the cohort cap (`invariants.chain_sum_exact`).
+- Entity coverage per chain counts subjects deployed on that chain. These counts do not sum across chains, because multichain subjects are counted on each chain they are on.
+
+**Remainder.** The uncovered subjects are broken down by `row_status:reason`, using the snapshot's withheld reasons and inclusion decisions. The counts reconcile to the snapshot's `n_*` universe, and `computeCoverage` refuses rows that do not reconcile.
+
+**Immutability.** Rows can be written only for a published snapshot, once, and can never be updated or deleted. A restatement is a new snapshot id with its own rows. Write coverage in the same job that publishes the snapshot, so that a snapshot-addressed ranking read (#166), which carries `coverage_metrics` in its metadata, never changes after the first fetch.
+
+**Wording.** Coverage is "of the catalogue" or "of the stated reference". It is never "of the market" unless the reference itself is a stated market total. Each API row carries its `wording`.
+
+**Series.**
+- `GET /api/v1/coverage?cohort=&chain=&metric=&from=&to=` returns the series, oldest first. `chain` defaults to `*`.
+- `?snapshot=` returns every row of one snapshot. It is stamped with the snapshot's `published_at`, so it is byte-identical on every fetch.
+- A read failure gives a 503. It is never reported as zero coverage.
+
 ## History
 
 - Observations 1.0.0: price, supply, FX, TVL, cap and FDV observation tables (#160).
