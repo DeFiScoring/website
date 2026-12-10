@@ -1,0 +1,949 @@
+{
+  "$comment": "Contract index (#200). One owner per table, /api/v1 route, shared contract and integration file. Checked by scripts/contract-index.mjs (test/contract-index.mjs). Migration ordering and populated upgrades are checked separately by #299.",
+  "schema": 1,
+  "rules": {
+    "migration_allocation": "Ask on #200 before using a slot. The first request in that thread keeps a contested slot; a later one moves to the next free number. A slot on main is never renumbered or removed, because production may have applied it (migrations are applied by hand with npm run migrate:remote).",
+    "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
+    "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
+    "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it."
+  },
+  "migrations": [
+    {
+      "slot": "0001",
+      "file": "0001_init.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0002",
+      "file": "0002_watchlists.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0003",
+      "file": "0003_community_votes.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0004",
+      "file": "0004_market_intel.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0005",
+      "file": "0005_risk_chatbot.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0006",
+      "file": "0006_auth_subscriptions.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0007",
+      "file": "0007_alerts.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0008",
+      "file": "0008_address_book.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0009",
+      "file": "0009_admin.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0010",
+      "file": "0010_alert_webhooks.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0011",
+      "file": "0011_alert_deliveries_audit.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0012",
+      "file": "0012_watched_wallets.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0013",
+      "file": "0013_api_keys.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0014",
+      "file": "0014_stripe_events.sql",
+      "status": "main",
+      "owner_issue": "legacy"
+    },
+    {
+      "slot": "0015",
+      "file": "0015_account_identities.sql",
+      "status": "main",
+      "owner_issue": 255,
+      "pr": 256
+    },
+    {
+      "slot": "0016",
+      "file": "0016_job_state.sql",
+      "status": "main",
+      "owner_issue": 142,
+      "pr": 273
+    },
+    {
+      "slot": "0017",
+      "file": "0017_provider_registry.sql",
+      "status": "main",
+      "owner_issue": 204,
+      "pr": 270
+    },
+    {
+      "slot": "0018",
+      "file": "0018_registry.sql",
+      "status": "planned",
+      "owner_issue": 150,
+      "pr": 266
+    },
+    {
+      "slot": "0019",
+      "file": "0019_model_registry.sql",
+      "status": "planned",
+      "owner_issue": 176,
+      "pr": 331
+    },
+    {
+      "slot": "0020",
+      "file": "0020_risk_lineage.sql",
+      "status": "planned",
+      "owner_issue": 175,
+      "pr": 331
+    },
+    {
+      "slot": "0021",
+      "file": "0021_risk_snapshots.sql",
+      "status": "planned",
+      "owner_issue": 179,
+      "pr": 331
+    },
+    {
+      "slot": "0022",
+      "file": "0022_routing_revisions.sql",
+      "status": "planned",
+      "owner_issue": 258,
+      "pr": 320
+    },
+    {
+      "slot": "0023",
+      "file": "0023_rank_snapshots.sql",
+      "status": "main",
+      "owner_issue": 165,
+      "pr": 321
+    },
+    {
+      "slot": "0024",
+      "file": "0024_inclusion_decisions.sql",
+      "status": "planned",
+      "owner_issue": 153,
+      "pr": 342
+    },
+    {
+      "slot": "0025",
+      "file": "0025_model_change_control.sql",
+      "status": "planned",
+      "owner_issue": 185,
+      "pr": 364
+    },
+    {
+      "slot": "0026",
+      "file": "0026_ingest_staging.sql",
+      "status": "planned",
+      "owner_issue": 144,
+      "pr": 351
+    },
+    {
+      "slot": "0027",
+      "file": "0027_cap_observations.sql",
+      "status": "planned",
+      "owner_issue": 160,
+      "pr": 347
+    },
+    {
+      "slot": "0028",
+      "file": "0028_admin_audit_durable.sql",
+      "status": "planned",
+      "owner_issue": 236,
+      "pr": 357
+    },
+    {
+      "slot": "0029",
+      "file": "0029_roles.sql",
+      "status": "planned",
+      "owner_issue": 239,
+      "pr": 292
+    },
+    {
+      "slot": "0030",
+      "file": "0030_step_up.sql",
+      "status": "planned",
+      "owner_issue": 242,
+      "pr": 340
+    },
+    {
+      "slot": "0031",
+      "file": "0031_owner_lifecycle.sql",
+      "status": "planned",
+      "owner_issue": 243,
+      "pr": 358
+    },
+    {
+      "slot": "0032",
+      "file": "0032_endpoint_enrollment.sql",
+      "status": "planned",
+      "owner_issue": 214,
+      "pr": 359
+    },
+    {
+      "slot": "0033",
+      "file": "0033_chain_credentials.sql",
+      "status": "planned",
+      "owner_issue": 210,
+      "pr": 360
+    },
+    {
+      "slot": "0034",
+      "file": "0034_risk_overrides.sql",
+      "status": "planned",
+      "owner_issue": 184,
+      "pr": 366,
+      "renamed_from": "0030_risk_overrides.sql"
+    },
+    {
+      "slot": "0035",
+      "file": "0035_evidence_objects.sql",
+      "status": "planned",
+      "owner_issue": 196,
+      "pr": 355,
+      "renamed_from": "0032_evidence_objects.sql"
+    }
+  ],
+  "tables": [
+    {
+      "name": "health_scores",
+      "owner_issue": "legacy",
+      "migration": "0001",
+      "status": "implemented"
+    },
+    {
+      "name": "watchlists",
+      "owner_issue": "legacy",
+      "migration": "0002",
+      "status": "implemented"
+    },
+    {
+      "name": "community_votes",
+      "owner_issue": "legacy",
+      "migration": "0003",
+      "status": "implemented"
+    },
+    {
+      "name": "intel_daily_aggregates",
+      "owner_issue": "legacy",
+      "migration": "0004",
+      "status": "implemented"
+    },
+    {
+      "name": "intel_events",
+      "owner_issue": "legacy",
+      "migration": "0004",
+      "status": "implemented"
+    },
+    {
+      "name": "chatbot_leads",
+      "owner_issue": "legacy",
+      "migration": "0005",
+      "status": "implemented"
+    },
+    {
+      "name": "sessions",
+      "owner_issue": "legacy",
+      "migration": "0006",
+      "status": "implemented"
+    },
+    {
+      "name": "siwe_nonces",
+      "owner_issue": "legacy",
+      "migration": "0006",
+      "status": "implemented"
+    },
+    {
+      "name": "subscriptions",
+      "owner_issue": "legacy",
+      "migration": "0006",
+      "status": "implemented"
+    },
+    {
+      "name": "tier_quotas",
+      "owner_issue": "legacy",
+      "migration": "0006",
+      "status": "implemented"
+    },
+    {
+      "name": "users",
+      "owner_issue": "legacy",
+      "migration": "0006",
+      "status": "implemented"
+    },
+    {
+      "name": "wallet_connections",
+      "owner_issue": "legacy",
+      "migration": "0006",
+      "status": "implemented"
+    },
+    {
+      "name": "alert_channels",
+      "owner_issue": "legacy",
+      "migration": "0007",
+      "status": "implemented"
+    },
+    {
+      "name": "alert_deliveries",
+      "owner_issue": "legacy",
+      "migration": "0007",
+      "status": "implemented"
+    },
+    {
+      "name": "alert_rules",
+      "owner_issue": "legacy",
+      "migration": "0007",
+      "status": "implemented"
+    },
+    {
+      "name": "admin_audit_log",
+      "owner_issue": "legacy",
+      "migration": "0009",
+      "status": "implemented"
+    },
+    {
+      "name": "admin_notes",
+      "owner_issue": "legacy",
+      "migration": "0009",
+      "status": "implemented"
+    },
+    {
+      "name": "watched_wallets",
+      "owner_issue": "legacy",
+      "migration": "0012",
+      "status": "implemented"
+    },
+    {
+      "name": "api_key_usage",
+      "owner_issue": "legacy",
+      "migration": "0013",
+      "status": "implemented"
+    },
+    {
+      "name": "api_keys",
+      "owner_issue": "legacy",
+      "migration": "0013",
+      "status": "implemented"
+    },
+    {
+      "name": "stripe_events",
+      "owner_issue": "legacy",
+      "migration": "0014",
+      "status": "implemented"
+    },
+    {
+      "name": "account_identities",
+      "owner_issue": 255,
+      "migration": "0015",
+      "status": "implemented"
+    },
+    {
+      "name": "auth_email_challenges",
+      "owner_issue": 255,
+      "migration": "0015",
+      "status": "implemented"
+    },
+    {
+      "name": "auth_email_throttles",
+      "owner_issue": 255,
+      "migration": "0015",
+      "status": "implemented"
+    },
+    {
+      "name": "auth_google_states",
+      "owner_issue": 255,
+      "migration": "0015",
+      "status": "implemented"
+    },
+    {
+      "name": "job_checkpoints",
+      "owner_issue": 142,
+      "migration": "0016",
+      "status": "implemented"
+    },
+    {
+      "name": "job_runs",
+      "owner_issue": 142,
+      "migration": "0016",
+      "status": "implemented"
+    },
+    {
+      "name": "jobs",
+      "owner_issue": 142,
+      "migration": "0016",
+      "status": "implemented"
+    },
+    {
+      "name": "work_items",
+      "owner_issue": 142,
+      "migration": "0016",
+      "status": "implemented"
+    },
+    {
+      "name": "chains",
+      "owner_issue": 204,
+      "migration": "0017",
+      "status": "implemented"
+    },
+    {
+      "name": "provider_endpoint_capabilities",
+      "owner_issue": 204,
+      "migration": "0017",
+      "status": "implemented"
+    },
+    {
+      "name": "provider_endpoints",
+      "owner_issue": 204,
+      "migration": "0017",
+      "status": "implemented"
+    },
+    {
+      "name": "provider_registry_versions",
+      "owner_issue": 204,
+      "migration": "0017",
+      "status": "implemented"
+    },
+    {
+      "name": "providers",
+      "owner_issue": 204,
+      "migration": "0017",
+      "status": "implemented"
+    },
+    {
+      "name": "rank_snapshot_rows",
+      "owner_issue": 165,
+      "migration": "0023",
+      "status": "implemented"
+    },
+    {
+      "name": "rank_snapshots",
+      "owner_issue": 165,
+      "migration": "0023",
+      "status": "implemented"
+    },
+    {
+      "name": "registry_entities",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_assets",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_deployments",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_relationships",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_names",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_labels",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_control_facets",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_identifier_mappings",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "registry_events",
+      "owner_issue": 150,
+      "migration": "0018",
+      "status": "planned"
+    },
+    {
+      "name": "model_families",
+      "owner_issue": 176,
+      "migration": "0019",
+      "status": "planned"
+    },
+    {
+      "name": "model_versions",
+      "owner_issue": 176,
+      "migration": "0019",
+      "status": "planned"
+    },
+    {
+      "name": "model_transitions",
+      "owner_issue": 176,
+      "migration": "0019",
+      "status": "planned"
+    },
+    {
+      "name": "model_gate_artifacts",
+      "owner_issue": 176,
+      "migration": "0019",
+      "status": "planned"
+    },
+    {
+      "name": "class_gate_events",
+      "owner_issue": 176,
+      "migration": "0019",
+      "status": "planned"
+    },
+    {
+      "name": "observations",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "planned"
+    },
+    {
+      "name": "features",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "planned"
+    },
+    {
+      "name": "feature_inputs",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "planned"
+    },
+    {
+      "name": "model_evaluations",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "planned"
+    },
+    {
+      "name": "evaluation_inputs",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "planned"
+    },
+    {
+      "name": "dimension_values",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "planned"
+    },
+    {
+      "name": "risk_snapshots",
+      "owner_issue": 179,
+      "migration": "0021",
+      "status": "planned"
+    },
+    {
+      "name": "risk_snapshot_items",
+      "owner_issue": 179,
+      "migration": "0021",
+      "status": "planned"
+    },
+    {
+      "name": "risk_snapshot_pointer_events",
+      "owner_issue": 179,
+      "migration": "0021",
+      "status": "planned"
+    },
+    {
+      "name": "routing_revisions",
+      "owner_issue": 258,
+      "migration": "0022",
+      "status": "planned"
+    },
+    {
+      "name": "routing_active",
+      "owner_issue": 258,
+      "migration": "0022",
+      "status": "planned"
+    },
+    {
+      "name": "routing_events",
+      "owner_issue": 258,
+      "migration": "0022",
+      "status": "planned"
+    },
+    {
+      "name": "inclusion_decisions",
+      "owner_issue": 153,
+      "migration": "0024",
+      "status": "planned"
+    },
+    {
+      "name": "model_change_reviews",
+      "owner_issue": 185,
+      "migration": "0025",
+      "status": "planned"
+    },
+    {
+      "name": "model_shadow_runs",
+      "owner_issue": 185,
+      "migration": "0025",
+      "status": "planned"
+    },
+    {
+      "name": "model_canary_plans",
+      "owner_issue": 185,
+      "migration": "0025",
+      "status": "planned"
+    },
+    {
+      "name": "model_guardrail_events",
+      "owner_issue": 185,
+      "migration": "0025",
+      "status": "planned"
+    },
+    {
+      "name": "model_promotions",
+      "owner_issue": 185,
+      "migration": "0025",
+      "status": "planned"
+    },
+    {
+      "name": "model_rollbacks",
+      "owner_issue": 185,
+      "migration": "0025",
+      "status": "planned"
+    },
+    {
+      "name": "ingest_staging",
+      "owner_issue": 144,
+      "migration": "0026",
+      "status": "planned"
+    },
+    {
+      "name": "price_observations",
+      "owner_issue": 160,
+      "migration": "0027",
+      "status": "planned"
+    },
+    {
+      "name": "supply_observations",
+      "owner_issue": 160,
+      "migration": "0027",
+      "status": "planned"
+    },
+    {
+      "name": "fx_observations",
+      "owner_issue": 160,
+      "migration": "0027",
+      "status": "planned"
+    },
+    {
+      "name": "tvl_observations",
+      "owner_issue": 160,
+      "migration": "0027",
+      "status": "planned"
+    },
+    {
+      "name": "cap_observations",
+      "owner_issue": 160,
+      "migration": "0027",
+      "status": "planned"
+    },
+    {
+      "name": "fdv_observations",
+      "owner_issue": 160,
+      "migration": "0027",
+      "status": "planned"
+    },
+    {
+      "name": "roles",
+      "owner_issue": 239,
+      "migration": "0029",
+      "status": "planned"
+    },
+    {
+      "name": "role_assignments",
+      "owner_issue": 239,
+      "migration": "0029",
+      "status": "planned"
+    },
+    {
+      "name": "step_up_grants",
+      "owner_issue": 242,
+      "migration": "0030",
+      "status": "planned"
+    },
+    {
+      "name": "step_up_consumptions",
+      "owner_issue": 242,
+      "migration": "0030",
+      "status": "planned"
+    },
+    {
+      "name": "owner_bootstrap",
+      "owner_issue": 243,
+      "migration": "0031",
+      "status": "planned"
+    },
+    {
+      "name": "endpoint_transitions",
+      "owner_issue": 214,
+      "migration": "0032",
+      "status": "planned"
+    },
+    {
+      "name": "endpoint_verifications",
+      "owner_issue": 214,
+      "migration": "0032",
+      "status": "planned"
+    },
+    {
+      "name": "endpoint_shadow_reports",
+      "owner_issue": 214,
+      "migration": "0032",
+      "status": "planned"
+    },
+    {
+      "name": "enrollment_criteria",
+      "owner_issue": 214,
+      "migration": "0032",
+      "status": "planned"
+    },
+    {
+      "name": "endpoint_events",
+      "owner_issue": 214,
+      "migration": "0032",
+      "status": "planned"
+    },
+    {
+      "name": "batch_guards",
+      "owner_issue": 214,
+      "migration": "0032",
+      "status": "planned"
+    },
+    {
+      "name": "chain_credentials",
+      "owner_issue": 210,
+      "migration": "0033",
+      "status": "planned"
+    },
+    {
+      "name": "risk_overrides",
+      "owner_issue": 184,
+      "migration": "0034",
+      "status": "planned"
+    },
+    {
+      "name": "risk_override_audit",
+      "owner_issue": 184,
+      "migration": "0034",
+      "status": "planned"
+    },
+    {
+      "name": "risk_override_events",
+      "owner_issue": 184,
+      "migration": "0034",
+      "status": "planned"
+    },
+    {
+      "name": "evidence_objects",
+      "owner_issue": 196,
+      "migration": "0035",
+      "status": "planned"
+    }
+  ],
+  "routes": [],
+  "contracts": [
+    {
+      "id": "data-status",
+      "owner_issue": 119,
+      "status": "planned",
+      "doc": null,
+      "pr": 265
+    },
+    {
+      "id": "job-state",
+      "owner_issue": 142,
+      "status": "merged",
+      "doc": "docs/data-contracts/job-state.md"
+    },
+    {
+      "id": "freshness",
+      "owner_issue": 146,
+      "status": "merged",
+      "doc": "docs/data-contracts/freshness.md"
+    },
+    {
+      "id": "capitalization-arithmetic",
+      "owner_issue": 163,
+      "status": "merged",
+      "doc": "docs/data-contracts/capitalization.md",
+      "consumers": [
+        {
+          "issue": 160
+        },
+        {
+          "issue": 165
+        }
+      ]
+    },
+    {
+      "id": "quantities",
+      "owner_issue": 174,
+      "status": "merged",
+      "doc": "docs/data-contracts/quantities.md"
+    },
+    {
+      "id": "evidence-types-and-envelope",
+      "owner_issue": 194,
+      "status": "merged",
+      "doc": "docs/data-contracts/evidence-types.md"
+    },
+    {
+      "id": "provider-registry",
+      "owner_issue": 204,
+      "status": "merged",
+      "doc": "docs/data-contracts/provider-registry.md"
+    },
+    {
+      "id": "pit-archive",
+      "owner_issue": 245,
+      "status": "merged",
+      "doc": "docs/data-contracts/pit-archive.md"
+    },
+    {
+      "id": "session-is-admin",
+      "owner_issue": "legacy",
+      "status": "merged",
+      "doc": "docs/session-contract.md"
+    }
+  ],
+  "shared_files": [
+    {
+      "path": "test/run.mjs",
+      "integrator": "session 03",
+      "issue": 200,
+      "note": "SUITES lines are applied from #200 requests, in recorded order"
+    },
+    {
+      "path": "worker/index.js",
+      "integrator": "session 03",
+      "issue": 200,
+      "note": "router and scheduled() wiring"
+    },
+    {
+      "path": "wrangler.jsonc",
+      "integrator": "session 03",
+      "issue": 200,
+      "note": "vars, crons, bindings; claim on #200 first"
+    },
+    {
+      "path": ".github/workflows/",
+      "integrator": "session 03",
+      "issue": 105,
+      "note": "release engineering (#130–#133)"
+    },
+    {
+      "path": "migrations/",
+      "integrator": "session 03",
+      "issue": 200,
+      "note": "slot allocation only; each migration is owned by its issue"
+    }
+  ],
+  "overlaps": [
+    {
+      "topic": "source registry",
+      "status": "open",
+      "candidates": [
+        161,
+        195,
+        184,
+        204,
+        141
+      ],
+      "note": "provider registry (0017, #204) is on main; #161/#195 fields not yet assigned"
+    },
+    {
+      "topic": "observation identity",
+      "status": "open",
+      "candidates": [
+        160,
+        175,
+        194,
+        197,
+        245
+      ],
+      "note": "envelope merged (#194); 0020 observations (#175) and 0027 *_observations (#160) are both planned"
+    },
+    {
+      "topic": "ranking-row composition",
+      "status": "open",
+      "candidates": [
+        166,
+        217
+      ]
+    },
+    {
+      "topic": "rating by identifier route",
+      "status": "open",
+      "candidates": [
+        179,
+        220
+      ]
+    },
+    {
+      "topic": "model and coverage history routes",
+      "status": "open",
+      "candidates": [
+        176,
+        167,
+        220,
+        252
+      ]
+    }
+  ]
+}
