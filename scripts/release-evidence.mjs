@@ -1,0 +1,411 @@
+#!/usr/bin/env node
+// Release evidence (#133 follow-up): what production serves, who published
+// it, how far back the ledger can be trusted, and whether legacy GitHub Pages
+// still answers. It combines scripts/attest.mjs (attestation.json) and
+// scripts/release-ledger.mjs (ledger.json) with two things they do not cover:
+//
+// 1. Artifact fetch outcome per deploy run. A run's `release-record` artifact
+//    can be:
+//      present            downloaded and parsed (schema 1)
+//      absent             the run uploaded no release-record (it predates
+//                         #132, or stopped before the record job)
+//      expired            the artifact passed its retention (listing says
+//                         expired, or the download answers 410)
+//      unreadable         downloaded, but not a schema-1 record
+//      permission-denied  401, or 403 without a rate-limit signal
+//      rate-limited       429, or 403 with x-ratelimit-remaining: 0
+//      not-found          404 listing a run's artifacts (deleted run, or no
+//                         access to a private repository)
+//      fetch-failed       network error, timeout or 5xx
+//    `absent` and `expired` are known gaps. The rest are failures to read,
+//    and the ledger built from such a set is incomplete, not "empty".
+//
+// 2. The served static identity. /release.json and / are read with their
+//    headers, so the report can say which artifact pipeline stamped the
+//    static build (`{"sha"}` from the Worker deploy, `{"sha","built_at"}` from
+//    the Pages build of #86) and whether GitHub Pages answered instead.
+//
+//   node scripts/release-evidence.mjs collect --repo o/n [--workflow deploy.yml] [--branch main]
+//        [--limit 50] --dir records --report fetch-report.json
+//   node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
+//        --fetch-report fetch-report.json [--base https://…] [--repo o/n] [--out evidence.json]
+//
+// Read-only. `collect` needs `actions: read`; `report` makes public GETs and
+// lists workflow runs. Every function below takes its fetch or API injected,
+// so test/release-evidence.mjs drives each state offline.
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+
+export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
+export const KNOWN_GAPS = new Set(["absent", "expired"]);
+export const READ_FAILURES = new Set(["unreadable", "permission-denied", "rate-limited", "not-found", "fetch-failed"]);
+const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
+const SHA = /^[0-9a-f]{7,40}$/i;
+
+// ---------------------------------------------------------------- HTTP outcome
+// r = { status, headers: {lower-case name: value}, body } | { error }
+export function classifyHttp(r) {
+  if (!r || r.error) return "fetch-failed";
+  const s = r.status, h = r.headers || {};
+  if (s >= 200 && s < 300) return "ok";
+  if (s === 410) return "expired";
+  if (s === 429) return "rate-limited";
+  if (s === 403 && (h["x-ratelimit-remaining"] === "0" || h["retry-after"] != null)) return "rate-limited";
+  if (s === 401 || s === 403) return "permission-denied";
+  if (s === 404) return "not-found";
+  return "fetch-failed";
+}
+
+// ---------------------------------------------------------------- zip
+// Enough of the zip format to read one entry of an Actions artifact
+// (stored or deflated). Returns a Buffer, or null when the entry is absent.
+export function readZipEntry(buf, name) {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("not a zip archive (no end-of-central-directory record)");
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error("corrupt zip central directory");
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
+    const nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const entry = buf.subarray(p + 46, p + 46 + nlen).toString("utf8");
+    if (entry === name) {
+      const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+      const data = buf.subarray(start, start + csize);
+      if (method === 0) return Buffer.from(data);
+      if (method === 8) return zlib.inflateRawSync(data);
+      throw new Error(`zip entry ${name} uses unsupported compression method ${method}`);
+    }
+    p += 46 + nlen + elen + clen;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- collect
+// api(path) → { status, headers, json?, body? } | { error }
+// download(artifact) → { status, headers, bytes } | { error }
+export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, at = new Date().toISOString() }) {
+  const report = { schema: 1, repo, workflow, branch, collected_at: at, listing: null, listing_detail: null, runs: [], counts: {} };
+  const records = [];
+  const list = await api(`/repos/${repo}/actions/workflows/${workflow}/runs?branch=${encodeURIComponent(branch)}&per_page=${limit}`);
+  report.listing = classifyHttp(list);
+  if (report.listing !== "ok") {
+    report.listing_detail = list.error ?? `HTTP ${list.status}`;
+    return { report: finishCounts(report), records };
+  }
+  for (const run of list.json?.workflow_runs ?? []) {
+    const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, head_sha: run.head_sha, event: run.event,
+                  conclusion: run.conclusion ?? run.status ?? null, created_at: run.created_at, state: null, detail: null };
+    report.runs.push(row);
+    const arts = (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
+    const ac = classifyHttp(arts);
+    if (ac !== "ok") { row.state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; continue; }
+    const named = (arts.json?.artifacts ?? []).filter((a) => a.name === "release-record")
+      .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+    if (!named.length) { row.state = "absent"; row.detail = "the run uploaded no release-record artifact"; continue; }
+    const live = named.find((a) => !a.expired);
+    if (!live) { row.state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; row.artifact_id = named[0].id; continue; }
+    row.artifact_id = live.id; row.expires_at = live.expires_at ?? null;
+    const d = (await download(live)) ?? { error: "downloader returned nothing" };
+    const dc = classifyHttp(d);
+    if (dc !== "ok") { row.state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; continue; }
+    let rec = null;
+    try {
+      const raw = d.json ?? JSON.parse(String(readZipEntry(d.bytes, "release-record.json") ?? ""));
+      rec = raw && raw.schema === 1 && raw.commit && raw.end_state ? raw : null;
+      if (!rec) row.detail = "release-record.json is not a schema-1 record";
+    } catch (e) { row.detail = e.message; }
+    if (!rec) { row.state = "unreadable"; continue; }
+    row.state = "present"; row.end_state = rec.end_state;
+    records.push(rec);
+  }
+  return { report: finishCounts(report), records };
+}
+function finishCounts(report) {
+  report.counts = Object.fromEntries(FETCH_STATES.map((s) => [s, report.runs.filter((r) => r.state === s).length]));
+  return report;
+}
+
+// ---------------------------------------------------------------- served identity
+// GET /release.json and GET / with headers. GitHub Pages marks its answers
+// with x-github-request-id (and `server: GitHub.com`); Cloudflare with cf-ray.
+export function servedBy(h = {}) {
+  if (h["x-github-request-id"] || /github\.com/i.test(h.server || "")) return "github-pages";
+  if (h["cf-ray"] || /cloudflare/i.test(h.server || "")) return "cloudflare";
+  return "unknown";
+}
+export async function probeServed({ base, fetchImpl = fetch, timeoutMs = 10000 }) {
+  const b = base.replace(/\/+$/, "");
+  const one = async (p) => {
+    try {
+      const res = await fetchImpl(b + p, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      const headers = {};
+      res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+      return { status: res.status, headers, body: await res.text() };
+    } catch (e) { return { error: e.message }; }
+  };
+  const [stamp, home] = [await one("/release.json"), await one("/")];
+  return { base: b, stamp, home };
+}
+// The static build's identity from /release.json:
+//   format "worker-deploy"  {"sha"} written by deploy.yml before wrangler deploy
+//   format "pages-build"    {"sha","built_at"[,"head_sha"]} from scripts/build-site.mjs (#86)
+export function staticIdentity(probe) {
+  if (!probe) return { state: "not-probed" };
+  const { stamp, home } = probe;
+  const by = [stamp, home].filter((r) => r && !r.error).map((r) => servedBy(r.headers));
+  const out = { served_by: by.includes("github-pages") ? "github-pages" : by[0] ?? "unknown",
+                legacy_pages_answering: stamp?.error && home?.error ? null : by.includes("github-pages") };
+  if (stamp?.error || (stamp?.status ?? 0) >= 500) return { ...out, state: "unreachable", detail: stamp.error ?? `HTTP ${stamp.status}` };
+  const type = (stamp.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
+  if (stamp.status !== 200 || type !== "application/json") return { ...out, state: "missing", detail: `/release.json answered ${stamp.status} ${type || "no type"}` };
+  let j; try { j = JSON.parse(stamp.body); } catch { return { ...out, state: "missing", detail: "/release.json is not JSON" }; }
+  if (!j || !SHA.test(j.sha || "")) return { ...out, state: "missing", detail: `/release.json sha ${JSON.stringify(j?.sha ?? null)} is not a commit id` };
+  const id = { ...out, state: "stamped", sha: j.sha.toLowerCase(), format: j.built_at ? "pages-build" : "worker-deploy",
+               built_at: j.built_at ?? null, head_sha: j.head_sha ?? null };
+  // A pull_request build stamps the merge commit as sha and the PR head as
+  // head_sha (#467): production must never serve one.
+  if (j.head_sha && j.head_sha !== j.sha) id.pr_build = true;
+  return id;
+}
+
+// ---------------------------------------------------------------- workflow observations
+const hoursBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
+// Scheduled attestation on the default branch: GitHub only runs `schedule`
+// for workflows on the default branch, so until attest.yml is on main every
+// run is a pull_request fixture run and nothing is attested.
+export function observeSchedule(runs = [], { branch = "main", now = new Date().toISOString(), expectEveryHours = 1 } = {}) {
+  const sched = runs.filter((r) => r.event === "schedule" && r.head_branch === branch)
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const last = sched[0] ?? null;
+  const day = sched.filter((r) => hoursBetween(r.created_at, now) <= 24);
+  const out = { observed: !!last, branch, total_runs: runs.length, scheduled_runs: sched.length,
+                last_run_at: last?.created_at ?? null, last_conclusion: last?.conclusion ?? null,
+                last_run_url: last?.html_url ?? null, runs_last_24h: day.length,
+                expected_last_24h: Math.floor(24 / expectEveryHours) };
+  if (!last) out.reason = runs.length
+    ? `no scheduled run on ${branch}: ${runs.length} run(s), all ${[...new Set(runs.map((r) => r.event))].join("/")}; the workflow is not on the default branch or its schedule is disabled`
+    : `no run of the attestation workflow at all on ${branch}`;
+  else if (hoursBetween(last.created_at, now) > 3 * expectEveryHours) out.reason = `last scheduled run ${last.created_at} is ${hoursBetween(last.created_at, now).toFixed(1)} h old`;
+  return out;
+}
+
+// Legacy GitHub Pages: GitHub's own `pages-build-deployment` workflow runs on
+// every push while Pages is enabled for the repository.
+// `mainPushes` (created_at of push runs on main, e.g. deploy.yml's) makes a
+// quiet period evidence: no Pages build although main moved. Quiet with no
+// pushes proves nothing.
+export function legacyPages(runs = [], { now = new Date().toISOString(), quietDays = 14, mainPushes = null } = {}) {
+  const sorted = [...runs].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const last = sorted[0] ?? null;
+  const lastOk = sorted.find((r) => r.conclusion === "success") ?? null;
+  const d30 = sorted.filter((r) => hoursBetween(r.created_at, now) <= 720);
+  return {
+    builds_observed: !!last, last_run_at: last?.created_at ?? null, last_conclusion: last?.conclusion ?? null,
+    last_success_at: lastOk?.created_at ?? null, last_success_sha: lastOk?.head_sha ?? null,
+    runs_last_30d: d30.length, successes_last_30d: d30.filter((r) => r.conclusion === "success").length,
+    quiet: !last || hoursBetween(last.created_at, now) >= quietDays * 24,
+    ...(mainPushes ? retirement(last, mainPushes, { now, quietDays }) : {}),
+  };
+}
+function retirement(last, pushes, { now, quietDays }) {
+  const window = pushes.filter((t) => hoursBetween(t, now) <= quietDays * 24 && (!last || String(t) > String(last.created_at)));
+  const quiet = !last || hoursBetween(last.created_at, now) >= quietDays * 24;
+  return { pushes_since_last_build: window.length,
+           retirement_evidence: quiet && window.length > 0 ? "met" : quiet ? "quiet-without-pushes" : "not-met" };
+}
+
+// ---------------------------------------------------------------- evidence
+// The rollback target is the newest verified ledger entry. It is only
+// "confirmed" if no deploy run after it went unread: a record that could
+// not be fetched may be a newer verified release (a better target) or an
+// outcome-uncertain upload (production changed without a record).
+export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null,
+                                schedule = null, legacy = null, now = new Date().toISOString(), maxAgeHours = 2 }) {
+  const findings = [];
+  const add = (code, severity, message) => findings.push({ code, severity, message });
+
+  // Production identity and its freshness.
+  const age = attestation?.checked_at ? hoursBetween(attestation.checked_at, now) : null;
+  const production = {
+    state: attestation?.state ?? "missing", checked_at: attestation?.checked_at ?? null,
+    age_hours: age == null ? null : Math.round(age * 10) / 10,
+    freshness: !attestation ? "missing" : age > maxAgeHours ? "stale" : "fresh",
+    worker: attestation?.worker?.sha ?? null, site: attestation?.site?.sha ?? null,
+  };
+  production.agree = production.worker && production.site
+    ? production.worker.startsWith(production.site) || production.site.startsWith(production.worker) : null;
+  if (production.freshness === "missing") add("attestation-missing", "unknown", "no attestation: nothing says what production serves");
+  else if (production.freshness === "stale") add("attestation-stale", "unknown", `attestation is ${production.age_hours} h old (limit ${maxAgeHours} h)`);
+  if (attestation && attestation.state !== "match") {
+    add(`production-${attestation.state.replace("/", "-")}`, attestation.state === "unreachable" ? "unknown" : "attention", attestation.reason ?? attestation.state);
+  }
+
+  // Served static identity.
+  if (staticId && staticId.state !== "not-probed") {
+    if (staticId.legacy_pages_answering) add("legacy-pages-answering", "attention", "GitHub Pages answered a production request (x-github-request-id / server: GitHub.com)");
+    if (staticId.pr_build) add("pr-build-served", "attention", `/release.json names a pull-request merge build (sha ${staticId.sha.slice(0, 12)}, head ${String(staticId.head_sha).slice(0, 12)})`);
+    if (staticId.state === "stamped" && production.site && !(staticId.sha.startsWith(production.site) || production.site.startsWith(staticId.sha)))
+      add("static-identity-changed", "attention", `/release.json changed between reads: ${production.site.slice(0, 12)} then ${staticId.sha.slice(0, 12)}`);
+  }
+
+  // Record coverage.
+  const runs = fetchReport?.runs ?? [];
+  // Counted from the runs, not trusted from the report's own tally.
+  const counts = Object.fromEntries(FETCH_STATES.map((s) => [s, runs.filter((r) => r.state === s).length]));
+  const failed = runs.filter((r) => READ_FAILURES.has(r.state));
+  const coverage = {
+    listing: fetchReport ? fetchReport.listing : "missing",
+    runs: runs.length, counts,
+    known_gaps: runs.filter((r) => KNOWN_GAPS.has(r.state)).length,
+    read_failures: failed.length,
+    complete: !!fetchReport && fetchReport.listing === "ok" && failed.length === 0,
+  };
+  if (!fetchReport) add("records-not-collected", "unknown", "no fetch report: the ledger's inputs are unknown");
+  else if (fetchReport.listing !== "ok") add(`records-listing-${fetchReport.listing}`, "unknown", `deploy runs could not be listed (${fetchReport.listing_detail ?? fetchReport.listing}); an empty ledger here means unread, not no releases`);
+  for (const s of READ_FAILURES) if (counts[s]) add(`records-${s}`, "unknown", `${counts[s]} deploy run(s) with release-record ${s}`);
+  if (counts.expired) add("records-expired", "info", `${counts.expired} release-record artifact(s) past retention; those runs are permanently outside the ledger`);
+
+  // Rollback target.
+  const target = ledger?.rollback_target ?? null;
+  const rollback = { commit: target?.commit ?? null, version_id: target?.version_id ?? null, run_id: target?.run_id ?? null,
+                     verified_at: target?.verified_at ?? null, basis: "none", reason: null };
+  if (!target) {
+    rollback.reason = coverage.complete ? "no verified release in the ledger" : "no verified release among the records that could be read";
+  } else {
+    const since = target.published_at ?? target.verified_at;
+    const after = runs.filter((r) => String(r.created_at) > String(since) && (READ_FAILURES.has(r.state) || r.state === "expired"));
+    if (!fetchReport || fetchReport.listing !== "ok") { rollback.basis = "unconfirmed"; rollback.reason = "deploy runs could not be listed"; }
+    else if (after.length) {
+      rollback.basis = "unconfirmed";
+      rollback.reason = `${after.length} newer run(s) unread (${[...new Set(after.map((r) => r.state))].join(", ")}): run ${after.map((r) => r.run_id).join(", ")}`;
+    } else { rollback.basis = "confirmed"; rollback.reason = "every deploy run after it was read"; }
+  }
+  if (rollback.basis === "unconfirmed") add("rollback-unconfirmed", "attention", `rollback target ${String(rollback.commit).slice(0, 12)} unconfirmed: ${rollback.reason}`);
+  if (rollback.basis === "none") add("rollback-none", "attention", rollback.reason);
+
+  // Uploads whose outcome is unknown (#468 `outcome-uncertain`): the ledger
+  // lists only published-* runs, so a later uncertain upload is invisible to
+  // it although production may have changed.
+  const current = ledger?.current ?? null;
+  const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || String(r.generated_at) > String(current.published_at)))
+    .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, generated_at: r.generated_at }));
+  for (const u of uncertain) add("upload-outcome-uncertain", "attention", `run ${u.run_id} (${String(u.commit).slice(0, 12)}) may have published after the latest recorded release`);
+
+  // Publisher.
+  const serving = ledger?.serving ?? null;
+  if (serving?.publisher === "unidentified") add("publisher-unidentified", "attention", serving.reason);
+
+  if (schedule && !schedule.observed) add("schedule-not-observed", "unknown", schedule.reason);
+  if (legacy && !legacy.quiet) add("legacy-pages-building", "attention", `pages-build-deployment ran ${legacy.runs_last_30d} time(s) in 30 days, last ${legacy.last_run_at} (${legacy.last_conclusion})`);
+
+  const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions"
+    && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
+  const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
+  return { schema: 1, generated_at: now, verdict, production, static_identity: staticId, publisher: serving,
+           records: coverage, rollback, uncertain_uploads: uncertain, schedule, legacy_pages: legacy, findings };
+}
+
+export function summaryMarkdown(e) {
+  const short = (x) => (x ? `\`${String(x).slice(0, 12)}\`` : "—");
+  const icon = { verified: "✅", attention: "❌", unknown: "⚪" }[e.verdict];
+  return [
+    `## ${icon} Release evidence: \`${e.verdict}\``, "",
+    "| | |", "|---|---|",
+    `| Production | \`${e.production.state}\` (${e.production.freshness}${e.production.age_hours != null ? `, ${e.production.age_hours} h` : ""}) |`,
+    `| Worker / static | ${short(e.production.worker)} / ${short(e.production.site)} |`,
+    `| Static stamp | ${e.static_identity?.state ?? "not probed"}${e.static_identity?.format ? ` (${e.static_identity.format})` : ""}, served by ${e.static_identity?.served_by ?? "—"} |`,
+    `| Publisher | ${e.publisher?.publisher ?? "—"} |`,
+    `| Records | listing ${e.records.listing}; ${e.records.runs} run(s); ${Object.entries(e.records.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"} |`,
+    `| Rollback target | ${short(e.rollback.commit)} — ${e.rollback.basis}${e.rollback.reason ? `: ${e.rollback.reason}` : ""} |`,
+    `| Scheduled attestation | ${e.schedule ? (e.schedule.observed ? `last ${e.schedule.last_run_at} (${e.schedule.last_conclusion}), ${e.schedule.runs_last_24h}/${e.schedule.expected_last_24h} in 24 h` : "not observed") : "—"} |`,
+    `| Legacy GitHub Pages | ${e.legacy_pages ? (e.legacy_pages.quiet ? "quiet" : `building: ${e.legacy_pages.runs_last_30d} run(s) in 30 d, last ${e.legacy_pages.last_run_at}`) : "—"} |`,
+    "", ...e.findings.map((f) => `- **${f.severity}** \`${f.code}\`: ${f.message}`), "",
+  ].join("\n");
+}
+
+// ---------------------------------------------------------------- CLI
+function ghApi() {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  return async (p) => {
+    try {
+      const res = await fetch(`https://api.github.com${p}`, {
+        headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        signal: AbortSignal.timeout(20000),
+      });
+      const headers = {}; res.headers.forEach((v, k) => { headers[k] = v; });
+      const body = await res.text();
+      let json = null; try { json = JSON.parse(body); } catch { /* not JSON */ }
+      return { status: res.status, headers, json, body };
+    } catch (e) { return { error: e.message }; }
+  };
+}
+function ghDownload(repo) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  return async (a) => {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${repo}/actions/artifacts/${a.id}/zip`, {
+        headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        signal: AbortSignal.timeout(30000),
+      });
+      const headers = {}; res.headers.forEach((v, k) => { headers[k] = v; });
+      return { status: res.status, headers, bytes: res.ok ? Buffer.from(await res.arrayBuffer()) : null };
+    } catch (e) { return { error: e.message }; }
+  };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [cmd] = process.argv.slice(2);
+  const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
+  const readJson = (f) => { try { return f ? JSON.parse(fs.readFileSync(f, "utf8")) : null; } catch { return null; } };
+  const repo = arg("--repo");
+  if (cmd === "collect") {
+    if (!repo) { console.error("usage: release-evidence.mjs collect --repo <o/n> --dir <records> --report <file>"); process.exit(2); }
+    const { report, records } = await collectRecords({ api: ghApi(), download: ghDownload(repo), repo,
+      workflow: arg("--workflow", "deploy.yml"), branch: arg("--branch", "main"), limit: Number(arg("--limit", "50")) });
+    const dir = arg("--dir", "records");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const r of records) fs.writeFileSync(path.join(dir, `${r.run?.id ?? r.commit}-${r.run?.attempt ?? 1}.json`), JSON.stringify(r, null, 2) + "\n");
+    fs.writeFileSync(arg("--report", "fetch-report.json"), JSON.stringify(report, null, 2) + "\n");
+    console.log(`release records: listing ${report.listing}; ${Object.entries(report.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "no runs"}`);
+    if (report.listing !== "ok") console.log(`::warning::deploy runs could not be listed: ${report.listing_detail}`);
+    for (const r of report.runs.filter((x) => READ_FAILURES.has(x.state))) console.log(`::warning::run ${r.run_id}: release-record ${r.state} (${r.detail})`);
+    process.exit(0);
+  }
+  if (cmd === "report") {
+    const fetchReport = readJson(arg("--fetch-report"));
+    const ledger = readJson(arg("--ledger"));
+    const records = arg("--dir") && fs.existsSync(arg("--dir"))
+      ? fs.readdirSync(arg("--dir")).filter((f) => f.endsWith(".json")).map((f) => readJson(path.join(arg("--dir"), f))).filter(Boolean) : [];
+    let staticId = null, schedule = null, legacy = null;
+    if (arg("--base")) staticId = staticIdentity(await probeServed({ base: arg("--base") }));
+    if (repo) {
+      const api = ghApi();
+      const attest = await api(`/repos/${repo}/actions/workflows/${arg("--attest-workflow", "attest.yml")}/runs?per_page=100`);
+      if (classifyHttp(attest) === "ok") schedule = observeSchedule(attest.json.workflow_runs, { branch: arg("--branch", "main") });
+      const wf = await api(`/repos/${repo}/actions/workflows?per_page=100`);
+      const pagesWf = wf.json?.workflows?.find((w) => w.path === "dynamic/pages/pages-build-deployment");
+      const dep = await api(`/repos/${repo}/actions/workflows/deploy.yml/runs?branch=${encodeURIComponent(arg("--branch", "main"))}&event=push&per_page=100`);
+      const mainPushes = classifyHttp(dep) === "ok" ? dep.json.workflow_runs.map((r) => r.created_at) : null;
+      if (pagesWf) {
+        const pr = await api(`/repos/${repo}/actions/workflows/${pagesWf.id}/runs?per_page=100`);
+        if (classifyHttp(pr) === "ok") legacy = legacyPages(pr.json.workflow_runs, { mainPushes });
+      } else if (classifyHttp(wf) === "ok") legacy = legacyPages([], { mainPushes });
+    }
+    const ev = buildEvidence({ attestation: readJson(arg("--attestation")), ledger, fetchReport, records, staticId, schedule, legacy,
+                               maxAgeHours: Number(arg("--max-age-hours", "2")) });
+    const md = summaryMarkdown(ev);
+    console.log(md);
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+    if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(ev, null, 2) + "\n");
+    if (ev.verdict !== "verified") console.log(`::warning::release evidence is ${ev.verdict}: ${ev.findings.map((f) => f.code).join(", ")}`);
+    process.exit(0);
+  }
+  console.error("usage: release-evidence.mjs collect|report …"); process.exit(2);
+}
