@@ -130,7 +130,13 @@
       "status": "main",
       "owner_issue": 204,
       "pr": 270,
-      "sha256": "5b8405fbeb5d0bdf24ebd4d69a22233de0db993299e1319144e8330b3bb40210"
+      "sha256": "a7cd5fbb18b73470c02e305fe3b458cf3fb80f3609a0419e2b87ed00f2495706",
+      "amended": {
+        "commit": "bd9726fa",
+        "pr": 472,
+        "previous_sha256": "5b8405fbeb5d0bdf24ebd4d69a22233de0db993299e1319144e8330b3bb40210",
+        "reason": "D1 caps a compound SELECT at 5 terms; the original 7-term UNION ALL failed on wrangler d1 migrations apply, so no D1 database holds the old bytes. Same seeded rows (test/migration-d1-limits.mjs)."
+      }
     },
     {
       "slot": "0018",
@@ -165,7 +171,9 @@
       "file": "0022_routing_revisions.sql",
       "status": "planned",
       "owner_issue": 258,
-      "pr": 320
+      "pr": 307,
+      "merged_via": 320,
+      "note": "#320 merged into chain-interface; carried by #307 (and #438)"
     },
     {
       "slot": "0023",
@@ -180,7 +188,8 @@
       "file": "0024_inclusion_decisions.sql",
       "status": "planned",
       "owner_issue": 153,
-      "pr": 342
+      "pr": 342,
+      "note": "#342 merged after its base had merged down; stranded on the relaxed-sagan stack. Recovery (clean, 49/49 suites) requested on #266, comment 7598002728"
     },
     {
       "slot": "0025",
@@ -194,7 +203,9 @@
       "file": "0026_ingest_staging.sql",
       "status": "planned",
       "owner_issue": 144,
-      "pr": 351
+      "pr": 293,
+      "merged_via": 351,
+      "note": "#351 merged into s07-cron-wiring; carried by #293"
     },
     {
       "slot": "0027",
@@ -206,16 +217,19 @@
     {
       "slot": "0028",
       "file": "0028_admin_audit_durable.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 236,
-      "pr": 357
+      "pr": 357,
+      "sha256": "040311d62af799beb8e2ea47156b325c5260de113fcc7806e581a5c4285c863f"
     },
     {
       "slot": "0029",
       "file": "0029_roles.sql",
       "status": "planned",
       "owner_issue": 239,
-      "pr": 292
+      "pr": 340,
+      "merged_via": 292,
+      "note": "#292 merged into durable-audit-main after it reached main; carried by #340 (and #359)"
     },
     {
       "slot": "0030",
@@ -229,21 +243,27 @@
       "file": "0031_owner_lifecycle.sql",
       "status": "planned",
       "owner_issue": 243,
-      "pr": 358
+      "pr": 340,
+      "merged_via": 358,
+      "note": "#358 merged into step-up; carried by #340 (and #359)"
     },
     {
       "slot": "0032",
       "file": "0032_evidence_objects.sql",
       "status": "planned",
       "owner_issue": 196,
-      "pr": 377
+      "pr": 369,
+      "merged_via": 377,
+      "note": "#377 merged into 196-store; carried by #369"
     },
     {
       "slot": "0033",
       "file": "0033_chain_credentials.sql",
       "status": "planned",
       "owner_issue": 210,
-      "pr": 360
+      "pr": 359,
+      "merged_via": 360,
+      "note": "#360 merged into enrollment; carried by #359"
     },
     {
       "slot": "0034",
@@ -264,14 +284,34 @@
       "file": "0036_correction_requests.sql",
       "status": "planned",
       "owner_issue": 158,
-      "pr": 385
+      "pr": 385,
+      "note": "#385 merged after its base had merged down; stranded on the relaxed-sagan stack. Recovery (clean, 49/49 suites) requested on #266, comment 7598002728"
     },
     {
       "slot": "0037",
       "file": "0037_coverage_metrics.sql",
       "status": "planned",
       "owner_issue": 167,
-      "pr": 397
+      "pr": 397,
+      "note": "#397 merged after its base had merged down; stranded on the relaxed-sagan stack. Recovery (clean, 49/49 suites) requested on #266, comment 7598002728"
+    },
+    {
+      "slot": "0038",
+      "file": "0038_endpoint_hosting.sql",
+      "status": "main",
+      "owner_issue": 244,
+      "pr": 461,
+      "sha256": "d49deba8af4a6a41a47cbff30ecf7f52edb043ef770bb95924c022526ea5a017",
+      "note": "slot granted on #200 (comment 7573033652); adds provider_endpoints.hosting"
+    },
+    {
+      "slot": "0039",
+      "file": "0039_chain_checkpoints.sql",
+      "status": "planned",
+      "owner_issue": 208,
+      "pr": 307,
+      "merged_via": 464,
+      "note": "slot granted on #200 (comment 7573033652); #464 merged into finality, carried only by #307"
     }
   ],
   "tables": [
@@ -844,6 +884,42 @@
       "owner_issue": 167,
       "migration": "0037",
       "status": "planned"
+    },
+    {
+      "name": "chain_checkpoints",
+      "owner_issue": 208,
+      "migration": "0039",
+      "status": "planned"
+    },
+    {
+      "name": "chain_checkpoint_blocks",
+      "owner_issue": 208,
+      "migration": "0039",
+      "status": "planned"
+    },
+    {
+      "name": "chain_observations",
+      "owner_issue": 208,
+      "migration": "0039",
+      "status": "planned"
+    },
+    {
+      "name": "chain_observations_applied",
+      "owner_issue": 208,
+      "migration": "0039",
+      "status": "planned"
+    },
+    {
+      "name": "chain_observations_orphaned",
+      "owner_issue": 208,
+      "migration": "0039",
+      "status": "planned"
+    },
+    {
+      "name": "chain_checkpoint_events",
+      "owner_issue": 208,
+      "migration": "0039",
+      "status": "planned"
     }
   ],
   "routes": [
@@ -1135,7 +1211,8 @@
       "entry": "admin-audit",
       "test": "test/admin-audit.mjs",
       "pr": 357,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -1170,14 +1247,15 @@
       "entry": "ai-narrative",
       "test": "test/ai-narrative.mjs",
       "pr": 389,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
       "entry": "alert-delivery",
       "test": "test/alert-delivery.mjs",
       "pr": 325,
-      "status": "carried",
+      "status": "main",
       "also": [
         406
       ]
@@ -1187,14 +1265,15 @@
       "entry": "alert-pipeline",
       "test": "test/alert-pipeline.mjs",
       "pr": 406,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
       "entry": "alert-state",
       "test": "test/alert-state.mjs",
       "pr": 298,
-      "status": "carried",
+      "status": "main",
       "also": [
         406
       ]
@@ -1557,7 +1636,7 @@
       "entry": "incidents",
       "test": "test/incidents.mjs",
       "pr": 344,
-      "status": "carried",
+      "status": "main",
       "also": [
         422
       ]
@@ -1581,7 +1660,8 @@
       "entry": "ingest-contract",
       "test": "test/ingest-contract.mjs",
       "pr": 413,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -1609,7 +1689,8 @@
       "entry": "integration-evidence",
       "test": "test/integration-evidence.mjs",
       "pr": 436,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -1623,7 +1704,7 @@
       "entry": "job-matrix",
       "test": "test/job-matrix.mjs",
       "pr": 329,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1644,14 +1725,14 @@
       "entry": "loadtest",
       "test": "test/loadtest.mjs",
       "pr": 356,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "lookthrough",
       "test": "test/lookthrough.mjs",
       "pr": 310,
-      "status": "carried",
+      "status": "main",
       "also": [
         426
       ]
@@ -1801,7 +1882,8 @@
       "entry": "portfolio-adapter",
       "test": "test/portfolio-adapter.mjs",
       "pr": 426,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -1815,7 +1897,7 @@
       "entry": "prerequisites",
       "test": "test/prerequisites.mjs",
       "pr": 353,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1836,14 +1918,15 @@
       "entry": "provider-matrix",
       "test": "test/provider-matrix.mjs",
       "pr": 329,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "provider-scenarios",
       "test": "test/provider-scenarios.mjs",
       "pr": 396,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -1906,21 +1989,23 @@
       "entry": "release-boundary",
       "test": "test/release-boundary.mjs",
       "pr": 346,
-      "status": "unrequested"
+      "status": "requested",
+      "note": "needs #291's ledger and attestation modules; runner line added in #291 (58b85a0)"
     },
     {
       "file": "test/run.mjs",
       "entry": "release-candidates",
       "test": "test/release-candidates.mjs",
       "pr": 416,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
       "entry": "release-contract",
       "test": "test/release-contract.mjs",
       "pr": 382,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1936,14 +2021,14 @@
       "test": "test/release-record.mjs",
       "pr": 284,
       "status": "requested",
-      "note": "session 03 (integrator); lands with its PR"
+      "note": "session 03 (integrator); lands with its PR; test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
       "entry": "report-record",
       "test": "test/report-record.mjs",
       "pr": 335,
-      "status": "carried",
+      "status": "main",
       "also": [
         422
       ]
@@ -1995,7 +2080,7 @@
       "entry": "review-queue",
       "test": "test/review-queue.mjs",
       "pr": 361,
-      "status": "carried",
+      "status": "main",
       "also": [
         422
       ]
@@ -2005,7 +2090,8 @@
       "entry": "reviewer-api",
       "test": "test/reviewer-api.mjs",
       "pr": 422,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -2057,7 +2143,7 @@
       "entry": "scenarios",
       "test": "test/scenarios.mjs",
       "pr": 310,
-      "status": "carried",
+      "status": "main",
       "also": [
         426
       ]
@@ -2114,7 +2200,7 @@
       "entry": "source-policy",
       "test": "test/source-policy.mjs",
       "pr": 348,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2170,7 +2256,7 @@
       "entry": "validation-archive",
       "test": "test/validation-archive.mjs",
       "pr": 382,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2184,7 +2270,8 @@
       "entry": "validation-benchmark-rehearsal",
       "test": "test/validation-benchmark-rehearsal.mjs",
       "pr": 429,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
@@ -2198,21 +2285,24 @@
       "entry": "validation-history-ledger",
       "test": "test/validation-history-ledger.mjs",
       "pr": 428,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
       "entry": "validation-ops-adapter",
       "test": "test/validation-ops-adapter.mjs",
       "pr": 373,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
       "entry": "validation-ops-metrics",
       "test": "test/validation-ops-metrics.mjs",
       "pr": 373,
-      "status": "requested"
+      "status": "requested",
+      "note": "test file on main; runner line in #487"
     },
     {
       "file": "test/run.mjs",
