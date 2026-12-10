@@ -212,7 +212,8 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
 
   const env2 = envOf();
   let fail = true;
-  const flaky = { id: "flaky", async write(e, args) { if (fail) throw new Error("D1 busy"); return SINKS.staging.write(e, args); } };
+  const pagesSeen = [];
+  const flaky = { id: "flaky", async write(e, args) { pagesSeen.push(JSON.stringify(args.page)); if (fail) throw new Error("D1 busy"); return SINKS.staging.write(e, args); } };
   const S2 = [{ source_id: "fx", adapter: "fixture", partitions: ["paged"], sink: "flaky" }];
   const f1 = await quiet(() => runScheduledIngest(env2, null, { sources: S2, now: T0, sinks: { flaky } }));
   const st1 = await status(env2, src("paged"));
@@ -221,6 +222,9 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
   fail = false;
   await quiet(() => runScheduledIngest(env2, null, { sources: S2, now: T0 + MIN, sinks: { flaky } }));
   check("…and the next tick re-reads and completes", (await status(env2, src("paged"))).paged.state === "fresh" && await rows(env2) === 3);
+  check("a sink receives the page identity, and the re-read after a sink failure carries the same identity",
+    pagesSeen.length === 3 && pagesSeen[0] === pagesSeen[1] && JSON.parse(pagesSeen[0]).cursor === null
+      && JSON.parse(pagesSeen[0]).next_cursor != null && JSON.parse(pagesSeen[2]).cursor === JSON.parse(pagesSeen[0]).next_cursor, pagesSeen);
 }
 
 const failed = results.filter((r) => !r.ok);

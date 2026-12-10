@@ -103,7 +103,8 @@ Tests: `test/ingest-retry.mjs`.
 
 The scheduler owns the trigger, budget, checkpoints, retry and order. A **sink** owns only the write. Each source names its sink in `INGEST_SOURCES` (`"sink": "<id>"`); the default is `staging`, the `ingest_staging` table.
 
-Contract: `async write(env, { source, partition, observations, runId, now }) → { written }`.
+Contract: `async write(env, { source, partition, observations, runId, now, page }) → { written }`.
+- `page` is `{ cursor, next_cursor, as_of }`, the identity of the page being written. A re-read of the same page after a crash or a sink failure carries the same `cursor` and `as_of`, so a sink can key an idempotent attempt to it. The #197 contract's `applyBatch` uses it as its `attempt_id`.
 - It must be idempotent: a replayed page writes 0.
 - It throws only on a storage failure. The partition is then reported `sink_failed`, with no backoff because the source is not at fault, and the checkpoint stays put so the page is read again.
 

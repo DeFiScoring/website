@@ -92,7 +92,8 @@ function decodeState(cp) {
 
 // Sinks: where a page's observations are written. The scheduler owns the
 // trigger, budget, checkpoints, retry and order; a sink owns only the write.
-// Contract: async write(env, { source, partition, observations, runId, now })
+// Contract: async write(env, { source, partition, observations, runId, now, page })
+// (page = { cursor, next_cursor, as_of }: the page's identity)
 // → { written: number } and must be idempotent (a replayed page writes 0).
 // It throws only on a storage failure; the scheduler then leaves the
 // checkpoint where it was so the page is read again. A source names its sink
@@ -203,7 +204,12 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else {
         let n;
         try {
-          ({ written: n } = await w.sink.write(env, { source: w.source, partition: w.partition, observations: page.observations || [], runId, now }));
+          ({ written: n } = await w.sink.write(env, {
+            source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
+            // Page identity: stable across a re-read of the same page, so a sink
+            // can key an idempotent attempt to it (#197).
+            page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
+          }));
         } catch (e) {
           // Storage failed after a good page: the source is not at fault, so no
           // backoff; the checkpoint stays put and the page is read again.
