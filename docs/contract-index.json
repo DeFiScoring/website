@@ -136,35 +136,35 @@
       "file": "0018_registry.sql",
       "status": "planned",
       "owner_issue": 150,
-      "pr": 385
+      "pr": 266
     },
     {
       "slot": "0019",
       "file": "0019_model_registry.sql",
       "status": "planned",
       "owner_issue": 176,
-      "pr": 383
+      "pr": 331
     },
     {
       "slot": "0020",
       "file": "0020_risk_lineage.sql",
       "status": "planned",
       "owner_issue": 175,
-      "pr": 383
+      "pr": 331
     },
     {
       "slot": "0021",
       "file": "0021_risk_snapshots.sql",
       "status": "planned",
       "owner_issue": 179,
-      "pr": 383
+      "pr": 331
     },
     {
       "slot": "0022",
       "file": "0022_routing_revisions.sql",
       "status": "planned",
       "owner_issue": 258,
-      "pr": 388
+      "pr": 320
     },
     {
       "slot": "0023",
@@ -179,56 +179,56 @@
       "file": "0024_inclusion_decisions.sql",
       "status": "planned",
       "owner_issue": 153,
-      "pr": 385
+      "pr": 342
     },
     {
       "slot": "0025",
       "file": "0025_model_change_control.sql",
       "status": "planned",
       "owner_issue": 185,
-      "pr": 366
+      "pr": 331
     },
     {
       "slot": "0026",
       "file": "0026_ingest_staging.sql",
       "status": "planned",
       "owner_issue": 144,
-      "pr": 352
+      "pr": 351
     },
     {
       "slot": "0027",
       "file": "0027_cap_observations.sql",
       "status": "planned",
       "owner_issue": 160,
-      "pr": 354
+      "pr": 347
     },
     {
       "slot": "0028",
       "file": "0028_admin_audit_durable.sql",
       "status": "planned",
       "owner_issue": 236,
-      "pr": 360
+      "pr": 357
     },
     {
       "slot": "0029",
       "file": "0029_roles.sql",
       "status": "planned",
       "owner_issue": 239,
-      "pr": 360
+      "pr": 292
     },
     {
       "slot": "0030",
       "file": "0030_step_up.sql",
       "status": "planned",
       "owner_issue": 242,
-      "pr": 360
+      "pr": 340
     },
     {
       "slot": "0031",
       "file": "0031_owner_lifecycle.sql",
       "status": "planned",
       "owner_issue": 243,
-      "pr": 360
+      "pr": 358
     },
     {
       "slot": "0032",
@@ -249,14 +249,14 @@
       "file": "0034_risk_overrides.sql",
       "status": "planned",
       "owner_issue": 184,
-      "pr": 366
+      "pr": 331
     },
     {
       "slot": "0035",
       "file": "0035_endpoint_enrollment.sql",
       "status": "planned",
       "owner_issue": 214,
-      "pr": 360
+      "pr": 359
     },
     {
       "slot": "0036",
@@ -264,6 +264,13 @@
       "status": "planned",
       "owner_issue": 158,
       "pr": 385
+    },
+    {
+      "slot": "0037",
+      "file": "0037_coverage_metrics.sql",
+      "status": "planned",
+      "owner_issue": 167,
+      "pr": 397
     }
   ],
   "tables": [
@@ -829,6 +836,12 @@
       "name": "correction_actions",
       "owner_issue": 158,
       "migration": "0036",
+      "status": "planned"
+    },
+    {
+      "name": "coverage_metrics",
+      "owner_issue": 167,
+      "migration": "0037",
       "status": "planned"
     }
   ],
