@@ -17,7 +17,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PUBLISHED = new Set(["published-verified", "published-unverified", "verify-rerun-passed"]);
+// outcome-uncertain (#468): wrangler ran or was cancelled without a version id,
+// so Cloudflare may have accepted it. Counted as live and unverified, never as
+// a rollback target, until a read-only check or a later release settles it.
+const PUBLISHED = new Set(["published-verified", "published-unverified", "outcome-uncertain", "verify-rerun-passed"]);
 const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
 
 export function buildLedger(records) {
