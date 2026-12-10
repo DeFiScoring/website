@@ -1,0 +1,400 @@
+// Rank snapshots (#165): build, freeze, restate and replay capitalization ranks.
+//
+// The builder is pure: given a declared snapshot time, a cohort and its
+// members' already-selected inputs, it returns a header and one row per
+// catalogued member, ranked or not, plus a content hash. Input selection
+// (#161), supply netting (#164), ingestion (#160/#162) and the inclusion
+// decision (#153) are upstream; this module takes their outputs as declared
+// inputs and records their policy versions in the header.
+//
+// Storage (migrations/0023_rank_snapshots.sql) freezes a snapshot once it
+// leaves 'building'. Corrections are new revisions (restate), never edits.
+
+import {
+  CAP_MATH_VERSION, CAP_STATUS, MEASURES, OUTPUT_SCALE, ROUNDING,
+  circulatingCapUsd, parseDecimal,
+} from './cap-math.js';
+
+export const SNAPSHOT_BUILDER_VERSION = '1.0.0';
+
+/** The published tie policy (#165). One total order; ranks dense and unique. */
+export const TIE_POLICY = Object.freeze({
+  version: '1.0.0',
+  compare: `published value at ${OUTPUT_SCALE} decimal places (${ROUNDING})`,
+  equal_values: 'distinct-ranks',
+  tiebreak: 'subject_id ascending (byte order)',
+});
+
+export const ROW_STATUS = Object.freeze({
+  ranked: 'ranked', withheld: 'withheld', excluded: 'excluded',
+  tombstoned: 'tombstoned', pending: 'pending',
+});
+
+export const WITHHELD_REASONS = Object.freeze({
+  staleInput: 'stale-input',
+  conflictingSources: 'conflicting-sources',
+  noAttributableSupply: 'no-attributable-supply',
+  unreconciledRepresentation: 'unreconciled-representation',
+  underCorrection: 'under-correction',
+  licenceRestricted: 'licence-restricted',
+  noPrice: 'no-price',
+  observedZero: 'observed-zero',
+  capNotComputed: 'cap-not-computed',
+});
+
+// Flag name on a member -> withheld reason, in precedence order.
+const FLAG_REASONS = [
+  ['underCorrection', WITHHELD_REASONS.underCorrection],
+  ['licenceRestricted', WITHHELD_REASONS.licenceRestricted],
+  ['conflictingSources', WITHHELD_REASONS.conflictingSources],
+  ['unreconciled', WITHHELD_REASONS.unreconciledRepresentation],
+];
+
+const DECISIONS = new Set(['eligible', 'excluded', 'pending', 'tombstoned']);
+const REQUIRED_POLICIES = ['inclusion', 'source', 'netting'];
+
+// ---- canonical JSON + hash ---------------------------------------------------
+
+/** JSON with object keys sorted at every level: the hashed byte form. */
+export function canonicalJson(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(canonicalJson).join(',') + ']';
+  return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort()
+    .map((k) => JSON.stringify(k) + ':' + canonicalJson(v[k])).join(',') + '}';
+}
+
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The fields that define a snapshot's content (not its id, status or links). */
+export function hashedContent(header, rows) {
+  const h = {};
+  for (const k of HASHED_HEADER_FIELDS) h[k] = header[k];
+  return { header: h, rows: rows.map((r) => {
+    const o = {};
+    for (const k of ROW_FIELDS) o[k] = r[k];
+    return o;
+  }) };
+}
+
+export async function contentHash(header, rows) {
+  return sha256Hex(canonicalJson(hashedContent(header, rows)));
+}
+
+const HASHED_HEADER_FIELDS = [
+  'cohort_id', 'snapshot_at', 'measure', 'max_observation_age_s', 'tie_policy',
+  'inclusion_policy_version', 'source_policy_version', 'netting_policy_version',
+  'arithmetic_version', 'builder_version',
+  'n_catalogued', 'n_eligible', 'n_ranked', 'n_withheld', 'n_excluded', 'n_pending',
+  'coverage', 'complete', 'incomplete_reason',
+];
+const ROW_FIELDS = [
+  'subject_type', 'subject_id', 'row_status', 'rank', 'reason',
+  'cap_status', 'cap_value', 'cap_exact', 'inputs',
+];
+
+// ---- builder -----------------------------------------------------------------
+
+function isoMs(s, what) {
+  const t = typeof s === 'string' ? Date.parse(s) : NaN;
+  if (!Number.isFinite(t)) throw new TypeError(`${what} must be an ISO-8601 time`);
+  return t;
+}
+
+function compareBytes(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+function rowBase(m) {
+  return {
+    subject_type: m.subject_type, subject_id: m.subject_id,
+    rank: null, reason: null, cap_status: null, cap_value: null, cap_exact: null,
+    inputs: m.inputs ?? null,
+  };
+}
+
+function evaluate(m, snapshotMs, maxAgeMs) {
+  const row = rowBase(m);
+  if (m.decision === 'excluded') return { ...row, row_status: ROW_STATUS.excluded, reason: m.reason || 'inclusion-policy' };
+  if (m.decision === 'pending') return { ...row, row_status: ROW_STATUS.pending, reason: m.reason || 'inclusion-pending' };
+  if (m.decision === 'tombstoned') return { ...row, row_status: ROW_STATUS.tombstoned, reason: m.reason || 'tombstoned' };
+  const withheld = (reason, extra) => ({ ...row, ...extra, row_status: ROW_STATUS.withheld, reason });
+  for (const [flag, reason] of FLAG_REASONS) if (m.flags?.[flag]) return withheld(reason);
+  if (!m.supply) return withheld(WITHHELD_REASONS.noAttributableSupply);
+  if (!m.price) return withheld(WITHHELD_REASONS.noPrice);
+  const observed = [m.supply.observed_at, m.price.observed_at, m.fx?.observed_at].filter((x) => x !== undefined);
+  if (!observed.length) return withheld(WITHHELD_REASONS.staleInput);
+  for (const t of observed) {
+    const ms = isoMs(t, `observed_at of ${m.subject_id}`);
+    if (ms > snapshotMs || snapshotMs - ms > maxAgeMs) return withheld(WITHHELD_REASONS.staleInput);
+  }
+  const cap = circulatingCapUsd(m.supply, m.price, m.fx);
+  if (cap.status === CAP_STATUS.computed) {
+    return { ...row, row_status: ROW_STATUS.ranked, cap_status: cap.status, cap_value: cap.value, cap_exact: cap.exact };
+  }
+  const reason = cap.status === CAP_STATUS.observedZero ? WITHHELD_REASONS.observedZero : WITHHELD_REASONS.capNotComputed;
+  return withheld(reason, { cap_status: cap.status, cap_value: cap.value ?? null, cap_exact: cap.exact ?? null });
+}
+
+/**
+ * Build a snapshot. Pure and deterministic: the same input yields the same
+ * header, rows and content hash, whatever the member order.
+ *
+ * input = {
+ *   cohort_id, snapshot_at (ISO), max_observation_age_s,
+ *   policies: { inclusion, source, netting },          // versions
+ *   crawl: { complete: boolean, reason? },             // publication guard
+ *   members: [{ subject_type, subject_id, decision: eligible|excluded|pending|tombstoned,
+ *               reason?, supply?, price?, fx?, flags?, inputs? }],
+ * }
+ */
+export async function buildSnapshot(input) {
+  const { cohort_id, snapshot_at, max_observation_age_s, policies, crawl, members } = input || {};
+  if (typeof cohort_id !== 'string' || !cohort_id) throw new TypeError('cohort_id is required');
+  const snapshotMs = isoMs(snapshot_at, 'snapshot_at');
+  if (!Number.isInteger(max_observation_age_s) || max_observation_age_s <= 0) {
+    throw new TypeError('max_observation_age_s must be a positive integer');
+  }
+  for (const p of REQUIRED_POLICIES) {
+    if (typeof policies?.[p] !== 'string' || !policies[p]) throw new TypeError(`policies.${p} version is required`);
+  }
+  if (!crawl || typeof crawl.complete !== 'boolean') throw new TypeError('crawl.complete is required');
+  if (!Array.isArray(members)) throw new TypeError('members must be an array');
+
+  const seen = new Set();
+  for (const m of members) {
+    if (!m || typeof m.subject_type !== 'string' || typeof m.subject_id !== 'string') {
+      throw new TypeError('each member needs subject_type and subject_id');
+    }
+    if (!DECISIONS.has(m.decision)) throw new TypeError(`unknown decision ${m.decision} for ${m.subject_id}`);
+    const k = m.subject_type + '\u0000' + m.subject_id;
+    if (seen.has(k)) throw new TypeError(`duplicate member ${m.subject_id}`);
+    seen.add(k);
+  }
+
+  const evaluated = members.map((m) => evaluate(m, snapshotMs, max_observation_age_s * 1000));
+  const ranked = evaluated.filter((r) => r.row_status === ROW_STATUS.ranked)
+    .map((r) => ({ r, key: parseDecimal(r.cap_value).int }))
+    .sort((a, b) => (a.key > b.key ? -1 : a.key < b.key ? 1 : compareBytes(a.r.subject_id, b.r.subject_id)));
+  ranked.forEach(({ r }, i) => { r.rank = i + 1; });
+
+  // Rows in a stable order: ranked by rank, then the rest by subject.
+  const rest = evaluated.filter((r) => r.row_status !== ROW_STATUS.ranked)
+    .sort((a, b) => compareBytes(a.subject_type, b.subject_type) || compareBytes(a.subject_id, b.subject_id));
+  const rows = [...ranked.map((x) => x.r), ...rest];
+
+  const count = (s) => rows.filter((r) => r.row_status === s).length;
+  const n_ranked = count(ROW_STATUS.ranked);
+  const n_withheld = count(ROW_STATUS.withheld);
+  const header = {
+    cohort_id,
+    snapshot_at: new Date(snapshotMs).toISOString(),
+    measure: MEASURES.circulatingMarketCap,
+    max_observation_age_s,
+    tie_policy: TIE_POLICY,
+    inclusion_policy_version: policies.inclusion,
+    source_policy_version: policies.source,
+    netting_policy_version: policies.netting,
+    arithmetic_version: CAP_MATH_VERSION,
+    builder_version: SNAPSHOT_BUILDER_VERSION,
+    n_catalogued: rows.length,
+    n_eligible: n_ranked + n_withheld,
+    n_ranked,
+    n_withheld,
+    // Tombstoned rows are kept and counted with the excluded.
+    n_excluded: count(ROW_STATUS.excluded) + count(ROW_STATUS.tombstoned),
+    n_pending: count(ROW_STATUS.pending),
+    coverage: null,
+    complete: crawl.complete,
+    incomplete_reason: crawl.complete ? null : (crawl.reason || 'crawl-incomplete'),
+  };
+  assertInvariants(header, rows);
+  header.content_hash = await contentHash(header, rows);
+  return { header, rows };
+}
+
+/** Throws when a header/rows pair breaks a #165 invariant. */
+export function assertInvariants(header, rows) {
+  const h = header;
+  if (h.n_catalogued !== h.n_ranked + h.n_withheld + h.n_excluded + h.n_pending) {
+    throw new Error('denominator invariant broken: catalogued ≠ ranked + withheld + excluded + pending');
+  }
+  if (h.n_catalogued !== rows.length) throw new Error('catalogued count does not match rows');
+  const ranks = rows.filter((r) => r.rank !== null).map((r) => r.rank).sort((a, b) => a - b);
+  ranks.forEach((r, i) => { if (r !== i + 1) throw new Error('ranks are not dense and unique'); });
+  for (const r of rows) {
+    if ((r.rank !== null) !== (r.row_status === ROW_STATUS.ranked)) throw new Error(`rank/status mismatch on ${r.subject_id}`);
+    if (r.rank !== null && r.cap_status !== CAP_STATUS.computed) throw new Error(`ranked row without a computed cap: ${r.subject_id}`);
+  }
+}
+
+/** Rows that differ between two snapshots, keyed by subject. */
+export function diffSnapshots(a, b) {
+  const key = (r) => r.subject_type + ':' + r.subject_id;
+  const am = new Map(a.rows.map((r) => [key(r), r]));
+  const bm = new Map(b.rows.map((r) => [key(r), r]));
+  const out = [];
+  for (const k of [...new Set([...am.keys(), ...bm.keys()])].sort()) {
+    const x = am.get(k), y = bm.get(k);
+    if (!x || !y) { out.push({ subject: k, change: x ? 'removed' : 'added' }); continue; }
+    const fields = ROW_FIELDS.filter((f) => canonicalJson(x[f] ?? null) !== canonicalJson(y[f] ?? null));
+    if (fields.length) out.push({ subject: k, change: 'changed', fields });
+  }
+  const header = HASHED_HEADER_FIELDS.filter((f) => canonicalJson(a.header[f] ?? null) !== canonicalJson(b.header[f] ?? null));
+  return { same: a.header.content_hash === b.header.content_hash, header, rows: out };
+}
+
+// ---- storage -----------------------------------------------------------------
+
+export function snapshotId(cohort_id, snapshot_at, revision) {
+  return `rsn:${cohort_id}:${snapshot_at}:r${revision}`;
+}
+
+const HEADER_COLS = [
+  'snapshot_id', 'cohort_id', 'revision', 'snapshot_at', 'measure', 'max_observation_age_s', 'tie_policy',
+  'inclusion_policy_version', 'source_policy_version', 'netting_policy_version', 'arithmetic_version',
+  'builder_version', 'n_catalogued', 'n_eligible', 'n_ranked', 'n_withheld', 'n_excluded', 'n_pending',
+  'coverage', 'content_hash', 'status', 'incomplete_reason', 'supersedes', 'restatement_note', 'created_at',
+];
+
+function insertStatements(db, built, { revision, supersedes, note, now }) {
+  const id = snapshotId(built.header.cohort_id, built.header.snapshot_at, revision);
+  const h = {
+    ...built.header, snapshot_id: id, revision, status: 'building',
+    tie_policy: canonicalJson(built.header.tie_policy),
+    coverage: built.header.coverage === null ? null : canonicalJson(built.header.coverage),
+    incomplete_reason: null, // set together with the final status
+    supersedes: supersedes ?? null, restatement_note: note ?? null, created_at: now,
+  };
+  const stmts = [db.prepare(
+    `INSERT INTO rank_snapshots (${HEADER_COLS.join(', ')}) VALUES (${HEADER_COLS.map(() => '?').join(', ')})`,
+  ).bind(...HEADER_COLS.map((c) => h[c]))];
+  for (const r of built.rows) {
+    stmts.push(db.prepare(
+      `INSERT INTO rank_snapshot_rows (snapshot_id, subject_type, subject_id, row_status, rank, reason,
+         cap_status, cap_value, cap_exact, inputs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, r.subject_type, r.subject_id, r.row_status, r.rank, r.reason,
+      r.cap_status, r.cap_value, r.cap_exact, canonicalJson(r.inputs ?? null)));
+  }
+  stmts.push(built.header.complete
+    ? db.prepare(`UPDATE rank_snapshots SET status = 'published', published_at = ? WHERE snapshot_id = ?`).bind(now, id)
+    : db.prepare(`UPDATE rank_snapshots SET status = 'incomplete', incomplete_reason = ? WHERE snapshot_id = ?`)
+      .bind(built.header.incomplete_reason, id));
+  return { id, stmts };
+}
+
+async function latestRevision(db, cohort_id, snapshot_at) {
+  return db.prepare(
+    `SELECT snapshot_id, revision, status, content_hash FROM rank_snapshots
+      WHERE cohort_id = ? AND snapshot_at = ? ORDER BY revision DESC LIMIT 1`,
+  ).bind(cohort_id, snapshot_at).first();
+}
+
+/**
+ * Write a built snapshot. Publishes when the crawl was complete, else stores
+ * it as 'incomplete' (never public). Idempotent: an identical rebuild is a
+ * no-op; a different rebuild of a published snapshot is refused (use restate).
+ * An incomplete earlier attempt for the same time is followed by a revision.
+ */
+export async function persistSnapshot(db, built, { now = new Date().toISOString() } = {}) {
+  const { cohort_id, snapshot_at } = built.header;
+  const prev = await latestRevision(db, cohort_id, snapshot_at);
+  if (prev && prev.content_hash === built.header.content_hash) {
+    return { result: 'no-op', snapshot_id: prev.snapshot_id, status: prev.status };
+  }
+  if (prev && prev.status !== 'incomplete' && prev.status !== 'failed') {
+    return { result: 'rejected-conflict', snapshot_id: prev.snapshot_id,
+      reason: 'a frozen snapshot exists for this cohort and time; corrections go through restate' };
+  }
+  const revision = prev ? prev.revision + 1 : 1;
+  const note = prev ? `rebuild after ${prev.status} attempt ${prev.snapshot_id}` : null;
+  const { id, stmts } = insertStatements(db, built, { revision, supersedes: prev?.snapshot_id, note, now });
+  if (prev) {
+    stmts.push(db.prepare('UPDATE rank_snapshots SET superseded_by = ? WHERE snapshot_id = ?').bind(id, prev.snapshot_id));
+  }
+  await db.batch(stmts);
+  return { result: 'applied', snapshot_id: id, status: built.header.complete ? 'published' : 'incomplete' };
+}
+
+/**
+ * Restate a published snapshot: a new revision linked to the original, with a
+ * note (#158). The original keeps its rows and hash and is marked 'restated'.
+ */
+export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString() } = {}) {
+  if (typeof note !== 'string' || !note.trim()) return { result: 'rejected-missing-evidence', reason: 'restatement note required' };
+  const orig = await db.prepare('SELECT * FROM rank_snapshots WHERE snapshot_id = ?').bind(originalId).first();
+  if (!orig) return { result: 'rejected-missing-evidence', reason: 'no such snapshot' };
+  if (orig.superseded_by) {
+    const cur = await db.prepare('SELECT content_hash FROM rank_snapshots WHERE snapshot_id = ?').bind(orig.superseded_by).first();
+    if (cur?.content_hash === built.header.content_hash) return { result: 'no-op', snapshot_id: orig.superseded_by };
+    return { result: 'rejected-conflict', reason: `already restated by ${orig.superseded_by}; restate that revision` };
+  }
+  if (orig.status !== 'published' && orig.status !== 'superseded') {
+    return { result: 'rejected-conflict', reason: `cannot restate a ${orig.status} snapshot` };
+  }
+  if (built.header.cohort_id !== orig.cohort_id || built.header.snapshot_at !== orig.snapshot_at) {
+    return { result: 'rejected-conflict', reason: 'a restatement keeps the cohort and snapshot time' };
+  }
+  if (!built.header.complete) return { result: 'rejected-conflict', reason: 'restatement build is incomplete' };
+  if (built.header.content_hash === orig.content_hash) return { result: 'no-op', snapshot_id: originalId };
+  const top = await latestRevision(db, orig.cohort_id, orig.snapshot_at);
+  const { id, stmts } = insertStatements(db, built, { revision: top.revision + 1, supersedes: originalId, note, now });
+  stmts.push(db.prepare(
+    `UPDATE rank_snapshots SET status = 'restated', superseded_by = ? WHERE snapshot_id = ?`,
+  ).bind(id, originalId));
+  await db.batch(stmts);
+  return { result: 'applied', snapshot_id: id, supersedes: originalId };
+}
+
+/** Read a stored snapshot back in builder shape, and verify its hash. */
+export async function loadSnapshot(db, snapshotIdValue) {
+  const h = await db.prepare('SELECT * FROM rank_snapshots WHERE snapshot_id = ?').bind(snapshotIdValue).first();
+  if (!h) return null;
+  const { results } = await db.prepare(
+    'SELECT * FROM rank_snapshot_rows WHERE snapshot_id = ?',
+  ).bind(snapshotIdValue).all();
+  const rows = results.map((r) => ({
+    subject_type: r.subject_type, subject_id: r.subject_id, row_status: r.row_status, rank: r.rank,
+    reason: r.reason, cap_status: r.cap_status, cap_value: r.cap_value, cap_exact: r.cap_exact,
+    inputs: JSON.parse(r.inputs),
+  }));
+  rows.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)
+    || compareBytes(a.subject_type, b.subject_type) || compareBytes(a.subject_id, b.subject_id));
+  const header = {
+    ...h,
+    tie_policy: JSON.parse(h.tie_policy),
+    coverage: h.coverage === null ? null : JSON.parse(h.coverage),
+    complete: h.status !== 'incomplete',
+  };
+  const recomputed = await contentHash(header, rows);
+  return { header, rows, hash_verified: recomputed === h.content_hash };
+}
+
+/**
+ * The cohort's current snapshot: the latest published (not incomplete,
+ * failed or restated) snapshot time, labelled with its age.
+ *   fresh | stale (older than budgetSeconds) | none-yet
+ */
+export async function currentSnapshot(db, cohort_id, { now = new Date().toISOString(), budgetSeconds } = {}) {
+  const row = await db.prepare(
+    `SELECT snapshot_id, snapshot_at, revision FROM rank_snapshots
+      WHERE cohort_id = ? AND status = 'published'
+      ORDER BY snapshot_at DESC, revision DESC LIMIT 1`,
+  ).bind(cohort_id).first();
+  if (!row) return { state: 'none-yet', snapshot_id: null, age_seconds: null };
+  const age = Math.floor((Date.parse(now) - Date.parse(row.snapshot_at)) / 1000);
+  const stale = Number.isFinite(budgetSeconds) && age > budgetSeconds;
+  return { state: stale ? 'stale' : 'fresh', snapshot_id: row.snapshot_id, snapshot_at: row.snapshot_at, age_seconds: age };
+}
+
+/**
+ * Replay: rebuild from archived inputs and compare with the archived hash.
+ * archive = { input, header: { content_hash }, rows? }
+ */
+export async function replaySnapshot(archive) {
+  const rebuilt = await buildSnapshot(archive.input);
+  const expected = archive.header?.content_hash;
+  const match = rebuilt.header.content_hash === expected;
+  const diff = match || !archive.rows ? null : diffSnapshots({ header: archive.header, rows: archive.rows }, rebuilt);
+  return { match, expected, actual: rebuilt.header.content_hash, diff, rebuilt };
+}
