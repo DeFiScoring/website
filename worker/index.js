@@ -761,6 +761,13 @@ async function protocolUnavailableOrStale(env, slug, reason, error) {
   return protocolUnavailable(reason, error);
 }
 
+// Does the stored labelled entry describe a later observation than `t` (ms)?
+async function newerStored(env, key, t) {
+  const cur = await env.DEFI_CACHE.get(key, "json").catch(() => null);
+  const at = cur && isLabelledEntry(cur) ? Date.parse(cur.as_of) : NaN;
+  return Number.isFinite(at) && at > t;
+}
+
 async function handleProtocolScore(slug, env) {
   if (!/^[a-z0-9-]+$/i.test(slug)) {
     return json({ success: false, error: "Invalid protocol slug" }, 400);
@@ -788,6 +795,10 @@ async function handleProtocolScore(slug, env) {
 
   const read = readLlamaInputs(llama);
   if (!read.ok) return protocolUnavailableOrStale(env, slug, read.reason, "DeFiLlama fetch failed: unreadable protocol body");
+  // as_of is when the feed answered, not when this handler finished: the
+  // Etherscan calls below can take a while, and a slow request must not
+  // carry a later time than the data it holds (S02-028).
+  const observedAt = Date.now();
 
   // Resolve a primary contract for age + source-code checks.
   const primary = pickPrimaryContract(llama);
@@ -856,7 +867,7 @@ async function handleProtocolScore(slug, env) {
     cached: false,
     timestamp: new Date().toISOString(),
   };
-  payload.as_of = new Date(Date.now()).toISOString(); // Date.now so a test clock governs age
+  payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
   if (env.DEFI_CACHE) {
     // A score is cached for SCORE_CACHE_TTL_SECONDS (6h). An abstention is
@@ -865,10 +876,14 @@ async function handleProtocolScore(slug, env) {
     const ttl = result.score == null
       ? Number(env.SCORE_ABSTAIN_TTL_SECONDS || "300")
       : Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
-    await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
-    if (typeof result.score === "number") {
-      await env.DEFI_CACHE.put(PROTOCOL_LASTGOOD_KEY + slug.toLowerCase(), JSON.stringify(payload),
-        { expirationTtl: withholdSeconds("protocol_catalog") });
+    // An older observation never replaces a newer stored one: two refreshes
+    // that overlap finish in any order (S02-028).
+    if (!(await newerStored(env, cacheKey, observedAt))) {
+      await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
+    }
+    const lgKey = PROTOCOL_LASTGOOD_KEY + slug.toLowerCase();
+    if (typeof result.score === "number" && !(await newerStored(env, lgKey, observedAt))) {
+      await env.DEFI_CACHE.put(lgKey, JSON.stringify(payload), { expirationTtl: withholdSeconds("protocol_catalog") });
     }
   }
   return json(payload);
