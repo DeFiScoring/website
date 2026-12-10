@@ -1,0 +1,45 @@
+{
+  "entries": [
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_chainId&chainid=1&module=proxy",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x89"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_blockNumber&chainid=1&module=proxy",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x39d9456"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getBlockByNumber&boolean=false&chainid=1&module=proxy&tag=0x39d9456",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": {
+              "hash": "0xbb6cb75a24099a97d0cc97f298a2a437b58685c5b0b12c99646f9e3055bf7b18",
+              "number": "0x39d9456",
+              "parentHash": "0x75f3fd6ef156f3c90337cb2858d95920a8992a7be4c4d6c98eabdaed4b4945b0",
+              "timestamp": "0x6955b8fe"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
