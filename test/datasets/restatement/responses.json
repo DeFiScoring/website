@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "request": "GET api.llama.fi/tvl/synthetic-protocol",
+      "responses": [
+        {
+          "json": 3533659
+        },
+        {
+          "json": 3356976
+        }
+      ]
+    }
+  ]
+}
