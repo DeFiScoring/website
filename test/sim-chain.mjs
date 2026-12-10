@@ -75,7 +75,8 @@ async function readAll(ad, chain) {
     check("a different seed gives a different genesis and chain", c1.genesisHash !== c3.genesisHash && c1.head.hash !== c3.head.hash, null);
     check("block linkage: each parentHash is the previous block's hash", c1.hashes().every((h, i) => i === 0 || c1.blockByNumber(i).parentHash === c1.hashes()[i - 1]), null);
     check("timestamps come from the virtual clock (genesis + n × blockTime)", c1.blockByNumber(10).timestamp === 1_700_000_000 + 10 * 12, c1.blockByNumber(10).timestamp);
-    const src = fs.readdirSync(path.join(here, "sim")).map((f) => fs.readFileSync(path.join(here, "sim", f), "utf8")).join("\n");
+    const walkSim = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walkSim(path.join(d, e.name)) : [path.join(d, e.name)]);
+    const src = walkSim(path.join(here, "sim")).map((f) => fs.readFileSync(f, "utf8")).join("\n");
     check("no wall-clock or randomness source in test/sim (Date.now, new Date, Math.random, setTimeout)", !/Date\.now|new Date|Math\.random|setTimeout|performance\.now/.test(src), null);
   }
 
