@@ -41,6 +41,12 @@ jobs:
         id: install
         run: npm ci
 
+      # The runner's own guarantees: every suite under the enforcing net
+      # guard, failed suites named with counts. A separate step for the same
+      # reason as the toolchain check below; its SUITES line is requested on #200.
+      - name: Test runner (offline mode, failure summary)
+        run: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
+
       # test/run.mjs exits non-zero when any suite fails, so this step alone
       # is the gate. Every suite runs under the enforcing net guard (no
       # outbound connections). On failure it annotates each failed suite with
@@ -57,13 +63,6 @@ jobs:
       - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/toolchain.mjs
-
-      # The runner's own guarantees: every suite under the enforcing net
-      # guard, failed suites named with counts. A separate step for the same
-      # reason as the toolchain check; its SUITES line is requested on #200.
-      - name: Test runner (offline mode, failure summary)
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
 
   # Builds the static site exactly once, the way production does: through
   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
