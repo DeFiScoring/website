@@ -2,6 +2,12 @@
 
 ## Unreleased — NFT reader: an outage is not an empty wallet (#123)
 
+- **Response-level labels.** The `/api/nfts` response also carries
+  `coverage` (answering chains / requested), `as_of` (oldest answering
+  chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
+  or `unavailable`. Before this, only the chain rows had them, so the
+  response failed the #119 value-object contract checked by the #314
+  release-contract evaluator.
 - **Contract change — `GET /api/nfts`:** each chain row and the response
   carry `status` (`observed`, `observed_zero`, `partial`, `unavailable`),
   `status_version`, `as_of` and `source`. When every provider fails for a
