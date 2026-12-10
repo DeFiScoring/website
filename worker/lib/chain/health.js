@@ -26,6 +26,7 @@
 // ----------------------------------------------------------------------------
 
 import { ERROR_CODES } from "./interface.js";
+import { targetPointer } from "./finality.js";
 
 export const HEALTH_STATES = Object.freeze(["healthy", "degraded", "unhealthy", "unknown"]);
 export const FALLBACK_STATES = Object.freeze(["serving", "standby", "failed_over_from", "failed_over_to", "quarantined"]);
@@ -293,16 +294,24 @@ export function instrument(adapter, recorder, { chainId, clock = () => Date.now(
 /**
  * Periodic probe of one endpoint: identity, then latest and finalized heads.
  * A wrong network or failed read counts as a failed probe (no verified head).
+ * `policy` (#208, optional): on a confirmation_depth chain (e.g. a UTXO
+ * network with no finalized tag) the finalized head is head − depth from the
+ * same source, so finalized lag is measured instead of left unknown.
  */
-export async function probeEndpoint(recorder, adapter, { chainId, expected, at }) {
+export async function probeEndpoint(recorder, adapter, { chainId, expected, at, policy = null }) {
   const id = await adapter.identifyNetwork({});
   if (!id.ok || (expected && (id.value.networkId !== expected.networkId || String(id.value.genesisHash).toLowerCase() !== String(expected.genesisHash).toLowerCase()))) {
     const reason = id.ok ? "wrong_network" : id.error.code;
     recorder.probeFailed(adapter.id, chainId, at, reason);
     return { ok: false, reason };
   }
-  const [h, f] = [await adapter.getHead({ tag: "latest" }), await adapter.getHead({ tag: "finalized" })];
+  const h = await adapter.getHead({ tag: "latest" });
   if (!h.ok) { recorder.probeFailed(adapter.id, chainId, at, h.error.code); return { ok: false, reason: h.error.code }; }
+  let f;
+  if (policy && policy.method === "confirmation_depth") {
+    const t = await targetPointer(adapter, policy, "published");
+    f = t.ok ? { ok: true, value: { number: t.number, hash: t.hash } } : { ok: false, error: t.error };
+  } else f = await adapter.getHead({ tag: "finalized" });
   recorder.observeHeads(adapter.id, chainId, { latest: h.value, finalized: f.ok ? f.value : null }, at);
   return { ok: true, latest: h.value, finalized: f.ok ? f.value : null };
 }
