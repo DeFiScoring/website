@@ -219,6 +219,9 @@
   `px:fx:usd:*` entries are not read.
 - Dashboards format portfolio figures in the response's currency and show a
   note when it fell back to USD; the snapshot fallback declares `fiat: "USD"`.
+- **Bug (S02-N26).** A cached FX rate was replayed whatever its `as_of`, so a cache that returned an entry late,
+  or with no date, still converted. Now a rate older than its 600 s budget, or with no `as_of`, is `unavailable`,
+  and the portfolio stays in USD. Test: `test/fx-status.mjs` (22/22; the two new expiry checks fail on the old code).
 
 ## Unreleased — RWA research modules: no default issuer, no generic profile (#128)
 
