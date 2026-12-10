@@ -158,8 +158,11 @@
     if (asOf && !r.date && r.dates.length) {
       return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
     }
+    // The next newer snapshot, if any: the one that superseded this one.
+    var i = r.date ? r.dates.indexOf(r.date) : -1, newer = i > 0 ? d.snapshots[r.dates[i - 1]] : null;
     return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: r.date ? d.snapshots[r.date] : null,
-      snapshots: r.dates, latest: !asOf || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null } };
+      snapshots: r.dates, latest: !asOf || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null },
+      superseded_by: newer ? { snapshot_id: newer.snapshot_id, as_of: newer.as_of } : null };
   }
 
   async function liveAsset(id, asOf) {
@@ -316,5 +319,15 @@
     });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  // Licence register (#195 stand-in): which sources may be redistributed in an
+  // export. Live mode reads the API's register when #195 publishes one.
+  var licP = null;
+  function licences() {
+    if (!licP) licP = getJson(live() ? (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/licences" : FIXTURES + "licences.json")
+      .then(function (j) { return { ok: true, register: j }; })
+      .catch(function (e) { licP = null; return { ok: false, reason: "unavailable", message: "The licence register could not be loaded (" + e.message + ")." }; });
+    return licP;
+  }
+
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

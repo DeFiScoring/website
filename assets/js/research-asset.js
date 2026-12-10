@@ -349,6 +349,7 @@
     if (snap) {
       html.push(rating(snap, ans), drivers(snap), evidence(snap));
       html.push(await peersSection(a, asOf));
+      if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.innerHTML = html.join("");
@@ -368,6 +369,7 @@
       S.announce(view, view.querySelectorAll(".ra-tl li[data-type]").length + " events shown.");
     }
   });
+  if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
   window.addEventListener("popstate", load);
   load();
 })();

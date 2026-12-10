@@ -33,6 +33,25 @@
    "cap_usd": null,
    "cap_as_of": "2026-12-01T00:00:00Z",
    "cap_status": "unavailable",
+   "cap_inputs": {
+    "price": {
+     "value": null,
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "unavailable",
+     "reason": "missing_circulating_supply",
+     "observed_at": null
+    },
+    "circulating_supply": {
+     "value": null,
+     "unit": "MIN units",
+     "source": "Demo supply registry",
+     "status": "unavailable",
+     "reason": "missing_circulating_supply",
+     "observed_at": null
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
    "rating": {
     "value": null,
     "band": null,
@@ -161,6 +180,25 @@
    "cap_usd": null,
    "cap_as_of": "2026-11-24T00:00:00Z",
    "cap_status": "unavailable",
+   "cap_inputs": {
+    "price": {
+     "value": null,
+     "unit": "USD per unit",
+     "source": "Demo price feed",
+     "status": "unavailable",
+     "reason": "missing_circulating_supply",
+     "observed_at": null
+    },
+    "circulating_supply": {
+     "value": null,
+     "unit": "MIN units",
+     "source": "Demo supply registry",
+     "status": "unavailable",
+     "reason": "missing_circulating_supply",
+     "observed_at": null
+    },
+    "formula": "cap_usd = price_usd x circulating_supply"
+   },
    "rating": {
     "value": null,
     "band": null,
