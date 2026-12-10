@@ -1,0 +1,4 @@
+{
+  "_doc": "Documented values the identity hygiene check (#237) accepts on added lines. Synthetic values only. Reserved example domains (example.com/.org/.net, .example, .test, .invalid, .localhost) and repeated-byte addresses (0x1111…) are accepted without an entry. Every entry needs value, kind (email | evm_address | internal_host) and a reason of at least 10 characters. Never add a real person's address, email or hostname here.",
+  "entries": []
+}

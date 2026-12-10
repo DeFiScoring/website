@@ -1,0 +1,36 @@
+{
+  "$comment": "Pinned candidate heads for test/release-candidates.mjs --pins. Re-pin only after reviewing a new head; the harness refuses a moved head.",
+  "pinned_at": "2026-12-10T00:48:57Z",
+  "heads": [
+    {
+      "pr": 362,
+      "sha": "57ab6627261597ddf693a2a553619a66bb2ce74f",
+      "what": "#124 status propagation (slice 1)"
+    },
+    {
+      "pr": 363,
+      "sha": "a53e83901117637a11328add770440e366bb05d5",
+      "what": "#124 NFT status matrix (slice 2)"
+    },
+    {
+      "pr": 390,
+      "sha": "78591b099a1492b8d7fb96db0fb9abf1b83b9230",
+      "what": "#120/#124 RWA export keeps partial/stale scan"
+    },
+    {
+      "pr": 392,
+      "sha": "1b907cc2299e73666ea308d87474a4daa738a18b",
+      "what": "#124 wallet score inputs"
+    },
+    {
+      "pr": 393,
+      "sha": "b8866168760adb120648458e33a8931a607ff2b8",
+      "what": "#124 causal outage fixture (owner-run only)"
+    },
+    {
+      "pr": 387,
+      "sha": "cb16ac7fdc846e2811d35ed31b9766c50dfa66b9",
+      "what": "#222 signed-out evidence export"
+    }
+  ]
+}
