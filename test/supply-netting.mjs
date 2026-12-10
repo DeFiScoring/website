@@ -116,7 +116,8 @@ check("inclusion-policy exclusion: out of total and naive total, listed with its
   const b = row(ids.brdg);
   check("escrow < bridged supply → unreconciled with the residual shown (300 − 250 = 50 tokens)",
     b.residuals[0].residual.base === "50000000" && b.residuals[0].reconciled === false && b.reasons.includes(REASONS.residual), b.residuals);
-  check("unreconciled v1 policy: flagged, cap kept from evidenced native legs", b.inUniverseTotal && b.cap.value === "1000.000000");
+  check("unreconciled policy (rules 1.1.0): withheld — no counted supply, no cap, out of the total, residual still shown",
+    !b.inUniverseTotal && b.counted === null && b.cap === null && uni.notInTotal.some((x) => x.assetId === ids.brdg && x.reason === NETTING_STATUS.unreconciled));
   const tol = nettedSupply(U.assets.find((a) => a.id === ids.brdg), U.relationships, U.supplyObservations, { asOf: AS_OF, tolerance: { base: "50000000", decimals: 6 } });
   check("residual within the tolerance reconciles", tol.status === NETTING_STATUS.netted && tol.residuals[0].reconciled === true, tol);
   const noEsc = nettedSupply(U.assets.find((a) => a.id === ids.brdg), U.relationships, U.supplyObservations.filter((o) => o.measure !== "escrow"), { asOf: AS_OF });

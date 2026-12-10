@@ -154,13 +154,14 @@ export const prices = {
 //   STBL  (1,000,000 + 250,000 + 125,000.5) × 0.999   = 1,373,625.4995
 //   BASE  1,000 × 2,000.5                              = 2,000,500
 //   STK   500 × 2,000                                  = 1,000,000
-//   BRDG  1,000 × 1   (unreconciled: flagged, kept)    =     1,000
-//   total                                              = 4,375,125.4995
+//   total                                              = 4,374,125.4995
+//   (BRDG is unreconciled and so withheld under rules 1.1.0; under 1.0.0 it
+//    was flagged and kept at 1,000, for a total of 4,375,125.4995)
 //
 // What a naive sum adds on top (every observed leg of every priced,
 // policy-included row):
 //   STBL bridged leg   40,000 × 0.999   = 39,960
-//   BRDG bridged leg   300 × 1          =    300
+//   BRDG both legs     1,000 + 300      =  1,300   (withheld: unreconciled)
 //   RCPT receipt       200,000 × 1.05   = 210,000
 //   WSTK wrapper       100 × 2,300      = 230,000
 //   WBASE wrapper      300 × 2,000.5    = 600,150
@@ -169,12 +170,12 @@ export const prices = {
 //   CYA + CYB loop     1 + 1            =      2
 //   NOEV both legs     100 + 20         =    120
 //   PART observed leg  70 × 1           =     70
-//   planted                              = 1,180,612
-//   naive = 4,375,125.4995 + 1,180,612 = 5,555,737.4995
+//   planted                              = 1,181,612
+//   naive = 4,374,125.4995 + 1,181,612 = 5,555,737.4995
 export const oracle = {
-  total: "4375125.499500",
-  totalExact: "4375125.4995",
-  planted: "1180612",
+  total: "4374125.499500",
+  totalExact: "4374125.4995",
+  planted: "1181612",
   naive: "5555737.499500",
   stblCounted: { base: "1375000500000000000000000", decimals: 18 },
   status: {
@@ -193,6 +194,6 @@ export const oracle = {
     [ids.cyb]: "cycle-detected",
     [ids.noev]: "backing-unknown",
   },
-  inTotal: [ids.stbl, ids.base, ids.stk, ids.brdg],
+  inTotal: [ids.stbl, ids.base, ids.stk],
 };
 export { dep, OBS, T0 };
