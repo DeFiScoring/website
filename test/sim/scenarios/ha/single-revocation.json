@@ -1,0 +1,83 @@
+{
+  "name": "single-revocation",
+  "title": "Revoking one connector's credential stops it and leaves the others usable",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    },
+    {
+      "do": "revoke",
+      "ref": "cred:CONN_A1"
+    },
+    {
+      "expect_route": {
+        "serving": "a2"
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "credential_revoked"
+      }
+    },
+    {
+      "do": "failback",
+      "instance": "a1",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 1,
+      "finalize": 1
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a2"
+      }
+    },
+    {
+      "expect_usable": [
+        "a2",
+        "b1"
+      ]
+    }
+  ]
+}
