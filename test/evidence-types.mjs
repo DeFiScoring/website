@@ -136,6 +136,21 @@ check("the contract doc covers all eight types with can / cannot attest",
   TYPE_NAMES.every((t) => doc.includes("`" + t + "`") && doc.includes(EVIDENCE_TYPES[t].can_attest) && doc.includes(EVIDENCE_TYPES[t].cannot_attest)));
 check(`the doc states taxonomy version ${EVIDENCE_TAXONOMY_VERSION} and has a changelog entry for it`,
   doc.includes(`Version: \`${EVIDENCE_TAXONOMY_VERSION}\``) && new RegExp(`^- \\*\\*${EVIDENCE_TAXONOMY_VERSION}\\*\\*`, "m").test(doc.split("## Changelog")[1] || ""));
+/* ---------- credential shapes without a parameter name (#194 gap) ---------- */
+// Built at run time so this file holds no token-shaped literal.
+const J = (s) => Buffer.from(JSON.stringify(s)).toString("base64url");
+const TOKENS = {
+  jwt: `${J({ alg: "HS256" })}.${J({ sub: "synthetic-test" })}.c3ludGhldGljLXNpZ25hdHVyZQ`,
+  stripe: ["sk", "live", "SYNTHETIC0000000000000000"].join("_"),
+  github: ["gh" + "p", "SYNTHETIC".padEnd(36, "0")].join("_"),
+  json_field: JSON.stringify({ apiKey: "SYNTHETIC-not-a-key" }),
+};
+for (const [k, v] of Object.entries(TOKENS)) check(`containsCredential detects a bare ${k}`, containsCredential(v), v);
+check("a secret-named JSON field holding 0x-hex or <redacted> is not a credential",
+  !containsCredential(JSON.stringify({ privateKey: "0x" + "ab".repeat(32) })) && !containsCredential(JSON.stringify({ apiKey: "<redacted>" })));
+check("ordinary field names that contain 'key' or 'token' are not flagged",
+  !containsCredential(JSON.stringify({ token: "0x" + "fe".repeat(20), token_symbol: "USDC", keyword: "lending", monkey: "abcdefgh" })));
+
 check("the doc lists every classified call site", Object.keys(CALL_SITES).every((s) => doc.includes("`" + s + "`")));
 
 const failed = results.filter((r) => !r.ok);

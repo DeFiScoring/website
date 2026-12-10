@@ -95,6 +95,13 @@ const CREDENTIAL_PATTERNS = [
   /\bbearer\s+[A-Za-z0-9._-]+/i,
   /\b(x-api-key|x-cg-pro-api-key|authorization)\s*[:=]/i,
   /\/\/[^/\s:@]+:[^/\s@]+@/,                      // user:password@host
+  // Token shapes that carry no parameter name, e.g. echoed in a response body.
+  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,  // JWT
+  /\b[sr]k_(live|test)_[A-Za-z0-9]{16,}/,                                // Stripe secret / restricted key
+  /\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/,       // GitHub token
+  // A secret-named JSON field with a literal value. 0x-hex (addresses,
+  // hashes) and an already redacted value are not credentials.
+  /"[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*"(?!0x[0-9a-fA-F]*")(?!<redacted>")[^"]{6,}"/i,
 ];
 
 export function containsCredential(s) {

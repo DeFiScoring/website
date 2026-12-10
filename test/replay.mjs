@@ -183,6 +183,31 @@ function child(code) {
   check("recorder: a restricted capture defaults to a directory outside the repository", !outputDir("cap", undefined, "restricted").startsWith(root));
 }
 
+// --------------------------------------- recorder: unlisted credentials (#194 gap)
+{
+  // Credentials the developer did not pass with --secret-env, echoed by an upstream.
+  const J = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const PATHKEY = "SYNTHETICpathKEY0123456789";
+  const jwt = `${J({ alg: "HS256" })}.${J({ sub: "synthetic-test" })}.c3ludGhldGljLXNpZ25hdHVyZQ`;
+  const gh = ["gh" + "p", "SYNTHETIC".padEnd(36, "0")].join("_");
+  const stripe = ["sk", "live", "SYNTHETIC0000000000000000"].join("_");
+  const upstream = async () => new Response(JSON.stringify({
+    echo: `https://eth-mainnet.g.alchemy.com/v2/${PATHKEY}`, session: jwt, note: `token ${gh} and ${stripe}`,
+    config: { apiKey: "SYNTHETIC-echoed-key", privateKey: "0x" + "ab".repeat(32) }, auth: `Bearer ${PATHKEY}`,
+  }), { headers: { "content-type": "application/json" } });
+  const rec = makeRecorder(upstream, { secrets: [] });
+  await rec.fetch("https://api.example.invalid/x");
+  const out = JSON.stringify(rec.entries());
+  for (const [k, v] of Object.entries({ path_key: PATHKEY, jwt, github: gh, stripe, json_field: "SYNTHETIC-echoed-key" })) {
+    check(`recorder: an unlisted ${k} echoed by the upstream is redacted`, !out.includes(v), out.slice(0, 400));
+  }
+  check("recorder: 0x-hex under a secret-named field is kept (it is not a credential)", out.includes("ab".repeat(32)));
+  check("recorder: the scrubbed capture passes the final check", (() => { try { scrubCapture(rec.entries()); return true; } catch { return false; } })());
+  let caught = null;
+  try { scrubCapture([{ request: "GET a.invalid/", responses: [{ json: { session: jwt } }] }]); } catch (e) { caught = e; }
+  check("recorder: the final check refuses a capture with a bare JWT in a body", /credential/.test(caught?.message || ""));
+}
+
 // ------------------------------------------------------------- R2 shim
 {
   const b = new R2Bucket();
