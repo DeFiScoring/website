@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — One outage followed end to end (#124)
+
+- New `test/causal-outage.mjs`, 57 checks. A single wallet and a single
+  clock. DeFiLlama, Reservoir and the wallet RPC fail by timeout, by HTTP
+  error and with a malformed body; then Etherscan and the price feeds fail.
+  It checks:
+  - the protocol score cache and its last-good copy;
+  - `/api/score`, the exposure row and the risk badge;
+  - `/api/nfts`;
+  - `/api/wallet-score`, the stored row and the `score_change` alert;
+  - the RWA asset score and its report snapshot in JSON, CSV, PDF and HTML.
+
+  It also covers the stale budget, recovery, partial reads, a garbage RPC
+  answer, verified-empty (`observed_zero`) sources and conflicting sources.
+  Stale data keeps its own time and source, and never introduces holdings.
+- It found two defects, each fixed in its own PR: a partial wallet scan was
+  exported as complete or as `$0`, and a wallet score alert fired on an
+  outage. Without those fixes, 5 checks fail.
+
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
 - A stored NFT entry is replayed only when it is labelled: an observed

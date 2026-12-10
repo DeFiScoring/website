@@ -61,6 +61,7 @@ const SUITES = [
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["nft-status", "NFT reader: provider exhaustion is unavailable, never zero, never cached; unknown floor is null"],
   ["nft-status-matrix", "NFT six-condition status matrix: unlabelled or expired stored entries are never a value (#124)"],
+  ["causal-outage", "one outage followed from the source to cache, protocol, exposure, badge, NFT, wallet score, alert and RWA export (#124)"],
   ["fx-status", "a missing FX rate prices the portfolio in USD and says so; never relabels USD as the requested currency"],
   ["portfolio-rwa-exposure", "portfolio RWA: unpriced excluded, no invented values, no default score, demo marked"],
   ["rwa-report-snapshot", "RWA export: one typed snapshot, no scraping, no invented holdings; HTML/JSON/CSV/PDF parity"],
