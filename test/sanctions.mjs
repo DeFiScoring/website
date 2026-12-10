@@ -8,6 +8,11 @@ import {
   isSanctioned, anySanctioned, refreshSanctionsList, sanctionsStatus,
   SEED_ADDRESSES, KV_KEY, _resetSanctionsCache,
 } from "../worker/lib/sanctions.js";
+// Offline answers for the /api/wallet-score scan (#199): imported before the
+// worker so every upstream read is a fixture and the suite runs under the
+// enforcing net guard.
+import { calls as upstreamCalls } from "./lib/wallet-score-upstream.mjs";
+import { blocked as netBlocked } from "./lib/net-guard.mjs";
 import worker from "../worker/index.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -180,7 +185,7 @@ const realFetch = globalThis.fetch;
     body.error === "Request blocked." && !/sanction|ofac|sdn/i.test(JSON.stringify(body)), body);
 
   const allowed = await call("/api/wallet-score?wallet=" + CLEAN);
-  check("a clean address is not blocked", allowed.status !== 403, allowed.status);
+  check("a clean address is not blocked (200 on the offline fixture)", allowed.status === 200, allowed.status);
 
   await wEnv.DEFI_CACHE.put(KV_KEY, JSON.stringify({
     addresses: [OVERLAY_ONE], source: "test", updated_at: Date.now(),
@@ -270,6 +275,12 @@ const realFetch = globalThis.fetch;
     // exercised through its pure helpers rather than the route.
     check("admin health is guarded by requireAdmin", hRes.status === 401 || hRes.status === 403, hRes.status);
   }
+
+  // Offline mode (#199): every upstream read came from the fixture, and the
+  // net guard refused nothing, so no result depended on a live service.
+  check("every /api/wallet-score upstream read was answered by the offline fixture",
+    upstreamCalls.total > 0 && upstreamCalls.etherscan.eth_call > 0, upstreamCalls);
+  check("no outbound connection was attempted (net guard refused none)", netBlocked.length === 0, netBlocked.slice(0, 5));
 
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
