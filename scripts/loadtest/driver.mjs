@@ -25,7 +25,23 @@ import { meterKV, meterD1, zeroCounts } from "./metering.mjs";
 
 export const RESULTS_SCHEMA = "defiscoring.loadtest.results/1";
 export const RUN_STATES = ["planned", "running", "completed", "aborted", "invalid"];
-export const LIMIT_STATES = ["measured", "reached", "not_exercised"];
+// Limit statuses follow #371's methodology: an offline run can only model a
+// limit from counted operations; "measured" and "limit_reached" are reserved
+// for a full run against an isolated environment.
+export const LIMIT_STATES = ["measured", "limit_reached", "modelled_offline", "not_exercised"];
+
+// The #193 limits, by their id in docs/architecture/data-plane.json (#341),
+// where the confirmed value, plan, docs link and date live. Shared with #371.
+export const LIMITS = Object.freeze([
+  { id: "subrequests_per_invocation", data_plane_id: "workers.subrequests", metric: "subrequests_per_invocation" },
+  { id: "cpu_ms_per_invocation", data_plane_id: "workers.cpu.cron", metric: "cpu_ms" },
+  { id: "d1_rows_read_written", data_plane_id: "d1.queries", metric: "d1_statements" },
+  { id: "d1_database_size", data_plane_id: "d1.size", metric: null },
+  { id: "kv_reads_writes", data_plane_id: "kv.write_rate", metric: "kv_writes" },
+  { id: "r2_class_a_b_operations", data_plane_id: "r2.classes", metric: null },
+  { id: "queue_depth_and_age", data_plane_id: "queues.delivery", metric: null },
+  { id: "log_volume", data_plane_id: null, metric: null },
+]);
 
 export function canonical(v) {
   if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
@@ -96,40 +112,43 @@ export function createLocalTarget({ worker, makeEnv, crons, origin = "https://lo
 }
 
 // ── Limits and cost ─────────────────────────────────────────────────────────
-// limits: [{ id, metric, value }] (the #193 table). observed: { metric: n }.
-export function markLimits(limits, observed, runId) {
+// limits: [{ id, data_plane_id, metric, value }] — value is the confirmed
+// limit from #193, or null while unconfirmed. observed: { metric: n }.
+// mode "dry_run" models; mode "full" measures.
+export function markLimits(limits, observed, runId, mode = "dry_run") {
   return (limits || []).map((l) => {
-    const seen = observed[l.metric];
-    if (seen === undefined || seen === null) return { id: l.id, metric: l.metric, state: "not_exercised", observed: null, headroom: null, run_id: runId };
-    if (l.value === null || l.value === undefined) {
-      return { id: l.id, metric: l.metric, state: "measured", observed: seen, headroom: null, note: "limit_value_unconfirmed", run_id: runId };
-    }
-    if (seen >= l.value) return { id: l.id, metric: l.metric, state: "reached", observed: seen, headroom: 0, run_id: runId };
-    return { id: l.id, metric: l.metric, state: "measured", observed: seen, headroom: l.value - seen, run_id: runId };
+    const base = { id: l.id, data_plane_id: l.data_plane_id ?? null, metric: l.metric ?? null, run_id: runId };
+    const seen = l.metric ? observed[l.metric] : undefined;
+    if (seen === undefined || seen === null) return { ...base, state: "not_exercised", observed: null, headroom: null };
+    if (mode !== "full") return { ...base, state: "modelled_offline", observed: seen, headroom: null, note: "counted operations in the local runtime, not a measurement on Cloudflare" };
+    if (l.value === null || l.value === undefined) return { ...base, state: "measured", observed: seen, headroom: null, note: "limit_value_unconfirmed" };
+    if (seen >= l.value) return { ...base, state: "limit_reached", observed: seen, headroom: 0 };
+    return { ...base, state: "measured", observed: seen, headroom: l.value - seen };
   });
 }
 
-// usage: { unit: count|null } for one run; denominators: { scored_assets, public_reads }.
-// Returns null costs with the reason whenever a used unit lacks a confirmed
-// price or the usage itself was not measurable. Never estimates.
-export function computeCost(usage, pricing, denominators, ceiling = null, monthly = null) {
+// prices: docs/architecture/load-prices.json (shared with #371):
+//   { units: { [unit]: { usd_per_million|null, source_url, read_on|null } } }
+// A unit is priced only with both a price and the date it was read. usage:
+// { unit: count|null } for this run. Nothing is estimated: an unpriced unit
+// or an unmeasured quantity leaves every figure null, with the reasons.
+export const PRICED_UNITS = ["worker_requests", "subrequests", "d1_rows_written", "d1_rows_read", "kv_reads"];
+
+export function computeCost(usage, prices, denominators, ceiling = null, monthly = null) {
   const missing = [];
-  if (!pricing || pricing.status !== "confirmed" || !pricing.read_on) missing.push("pricing_unconfirmed");
   let total = 0;
+  const sources = {};
   for (const [unit, count] of Object.entries(usage)) {
     if (count === 0) continue;
     if (count === null || count === undefined) { missing.push("usage_unmeasured:" + unit); continue; }
-    const price = pricing?.units?.[unit]?.per_million_usd;
-    if (price === null || price === undefined) { missing.push("price_missing:" + unit); continue; }
-    total += (count / 1e6) * price;
+    const p = prices?.units?.[unit];
+    if (!p || p.usd_per_million === null || p.usd_per_million === undefined || !p.read_on) { missing.push("unpriced:" + unit); continue; }
+    sources[unit] = { source_url: p.source_url ?? null, read_on: p.read_on };
+    total += (count / 1e6) * p.usd_per_million;
   }
-  const base = {
-    source_url: pricing?.source_url ?? null,
-    read_on: pricing?.read_on ?? null,
-  };
   if (missing.length) {
     return {
-      ...base, status: "not_computed", reasons: missing,
+      status: "unpriced", reasons: missing.sort(), sources,
       run_usd: null, per_1000_scored_assets_usd: null, per_1000_public_reads_usd: null,
       monthly_projection_usd: null,
       ceiling: { approved_monthly_usd: ceiling, comparison: ceiling === null ? "ceiling_not_set" : "not_computed" },
@@ -138,7 +157,7 @@ export function computeCost(usage, pricing, denominators, ceiling = null, monthl
   const per = (n) => (n ? (total / n) * 1000 : null);
   const projection = monthly && denominators.public_reads ? (total / denominators.public_reads) * monthly.public_reads : null;
   return {
-    ...base, status: "computed", reasons: [],
+    status: "priced", reasons: [], sources,
     run_usd: total,
     per_1000_scored_assets_usd: per(denominators.scored_assets),
     per_1000_public_reads_usd: per(denominators.public_reads),
@@ -154,14 +173,18 @@ export function computeCost(usage, pricing, denominators, ceiling = null, monthl
 function emptyStats() {
   return { requests: 0, errors: 0, status_counts: {}, latencies: [], subrequests: [] };
 }
-function summarise(s) {
+// A laptop timing says nothing about the edge (#371's methodology): a dry
+// run reports operation counts only and leaves latency null.
+function summarise(s, timed = true) {
   const sub = s.subrequests;
   return {
     requests: s.requests,
     errors: s.errors,
     error_rate: s.requests ? s.errors / s.requests : null,
     status_counts: s.status_counts,
-    latency_ms: { p50: percentile(s.latencies, 50), p95: percentile(s.latencies, 95), p99: percentile(s.latencies, 99), max: s.latencies.length ? Math.max(...s.latencies) : null },
+    latency_ms: timed
+      ? { p50: percentile(s.latencies, 50), p95: percentile(s.latencies, 95), p99: percentile(s.latencies, 99), max: s.latencies.length ? Math.max(...s.latencies) : null }
+      : { p50: null, p95: null, p99: null, max: null, note: "not_recorded_offline" },
     subrequests: {
       total: sub.reduce((a, b) => a + b, 0),
       per_invocation_max: sub.length ? Math.max(...sub) : null,
@@ -181,7 +204,7 @@ async function timed(clock, fn) {
 }
 
 export async function runLoadTest({
-  plan, target, ident, dryRun = true, commit = null, dataset = [], limits = [], pricing = null,
+  plan, target, ident, dryRun = true, commit = null, dataset = [], limits = LIMITS, pricing = null,
   ceiling = null, monthly = null, clock = () => performance.now(), now = () => new Date(),
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => {},
 }) {
@@ -266,10 +289,12 @@ export async function runLoadTest({
     kv_writes: results.usage.kv_writes,
     d1_statements: results.usage.d1_statements,
   };
-  results.limits = markLimits(limits, observedMetrics, runId);
+  results.limits = markLimits(limits, observedMetrics, runId, dryRun ? "dry_run" : "full");
   const u = results.usage;
+  // Units as in load-prices.json. Subrequests are the observer's count; D1 rows
+  // are not measurable locally (the shim counts statements, not rows).
   results.cost = computeCost(
-    { requests: u.requests, cpu_ms: u.cpu_ms, kv_reads: u.kv_reads, kv_writes: u.kv_writes, d1_rows_read: u.d1_rows_read, d1_rows_written: u.d1_rows_written },
+    { worker_requests: u.requests, subrequests: u.subrequests, kv_reads: u.kv_reads, d1_rows_read: u.d1_rows_read, d1_rows_written: u.d1_rows_written },
     pricing,
     { scored_assets: scoredAssets(results.workloads), public_reads: u.public_reads },
     ceiling, monthly,
@@ -341,7 +366,7 @@ async function runHttp(w, { plan, target, replay, observer, dryRun, clock, sleep
     }
   }
   replay.setFaults({});
-  return { id: w.id, kind: "http", status: "completed", routes, faults: w.upstream_faults || null, reset_cache: !!w.reset_cache, ...summarise(stats) };
+  return { id: w.id, kind: "http", status: "completed", routes, faults: w.upstream_faults || null, reset_cache: !!w.reset_cache, ...summarise(stats, !dryRun) };
 }
 
 async function runScheduled(w, { plan, target, observer, dryRun, clock, totals }) {
@@ -381,5 +406,5 @@ async function runScheduled(w, { plan, target, observer, dryRun, clock, totals }
   } finally {
     console.error = origError;
   }
-  return { id: w.id, kind: "scheduled", status: "completed", jobs, cohorts: cohortOut, window_days: w.window_days ?? null, job_errors: errors.slice(0, 5), ...summarise(stats) };
+  return { id: w.id, kind: "scheduled", status: "completed", jobs, cohorts: cohortOut, window_days: w.window_days ?? null, job_errors: errors.slice(0, 5), ...summarise(stats, !dryRun) };
 }

@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync, existsSync, statSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { execFileSync } from "node:child_process";
-import { runLoadTest, createLocalTarget } from "./driver.mjs";
+import { runLoadTest, createLocalTarget, LIMITS } from "./driver.mjs";
 import { loadProductionIdentity, parseJsonc } from "./guard.mjs";
 
 const here = new URL(".", import.meta.url).pathname;
@@ -34,11 +34,20 @@ function readDataset(path) {
     .map((f) => ({ name: relative(root, f), bytes: readFileSync(f) }));
 }
 
-function readLimits(path) {
-  if (!path || !existsSync(path)) return [];
-  const doc = JSON.parse(readFileSync(path, "utf8"));
-  const rows = Array.isArray(doc) ? doc : doc.limits || [];
-  return rows.map((r) => ({ id: r.id, metric: r.metric ?? null, value: r.value ?? null }));
+// The #193 limit rows (driver LIMITS) take their confirmed value from
+// docs/architecture/data-plane.json (#341) when that record is present and the
+// cell is confirmed; otherwise the value stays null and nothing is reached.
+export function readLimits(path) {
+  let cells = [];
+  if (path && existsSync(path)) {
+    const doc = JSON.parse(readFileSync(path, "utf8"));
+    cells = Array.isArray(doc) ? doc : doc.limits || [];
+  }
+  return LIMITS.map((l) => {
+    const cell = cells.find((c) => c.id === l.data_plane_id);
+    const confirmed = cell && cell.status === "confirmed" && cell.value !== null && cell.value !== undefined;
+    return { ...l, value: confirmed ? cell.value : null };
+  });
 }
 
 function commitSha() {
@@ -49,7 +58,7 @@ function commitSha() {
 export async function main(argv) {
   const args = parseArgs(argv);
   const plan = JSON.parse(readFileSync(args.plan || join(here, "workloads.json"), "utf8"));
-  const pricing = JSON.parse(readFileSync(join(here, "pricing.json"), "utf8"));
+  const pricing = JSON.parse(readFileSync(join(root, "docs/architecture/load-prices.json"), "utf8"));
   const wrangler = parseJsonc(readFileSync(join(root, "wrangler.jsonc"), "utf8"));
   const ident = loadProductionIdentity(join(root, "wrangler.jsonc"));
   let target;

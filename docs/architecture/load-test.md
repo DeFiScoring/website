@@ -1,6 +1,6 @@
 # Load test and capacity/cost baseline (#203)
 
-Status: **driver and dry run only.** No full run has been made, because no isolated environment exists yet (#80). The first full run will be the baseline, and its results set the pass criteria.
+Status: **driver and dry run only.** The methodology follows #371 (Session 12): operation counts rather than laptop timings, limits keyed by their #193 id, and per-unit prices with a read date. No full run has been made, because no isolated environment exists yet (#80). The first full run will be the baseline, and its results set the pass criteria.
 
 ## Command
 
@@ -64,30 +64,31 @@ The schema is `defiscoring.loadtest.results/1`. Each file records:
 - `commit`, `config_hash` and `dataset_hash`;
 - `target`, with its host only;
 - the isolation verdict;
-- for each workload: requests, errors, status counts, latency p50/p95/p99/max, and subrequests per invocation;
+- for each workload: requests, errors, status counts, latency p50/p95/p99/max (full runs only), and subrequests per invocation;
 - `network`: the two log counts, whether they are equal, and the third-party count;
 - `usage`;
-- `limits`: one row per #193 limit, marked `measured` (with headroom), `reached` or `not_exercised`, plus the run id that established it;
+- `limits`: one row per #193 limit, marked `modelled_offline`, `not_exercised`, `measured` (with headroom) or `limit_reached`, plus the run id that established it;
 - `cost`.
 
 Locators never contain a query string or userinfo.
 
 Quantities the local runtime cannot measure are `null`, never estimated: CPU time, D1 rows read and written, R2 operations, queue depth and log volume. A full run reads them from Cloudflare analytics for the isolated account.
 
+## Limits
+
+Each row in `LIMITS` names its `data_plane_id`, the limit's id in `docs/architecture/data-plane.json` (#193, #341). The same ids are used by #371. A limit's value is used only when that cell is `confirmed`. Each row gets one of these statuses:
+- `modelled_offline`: a dry run counted the operation in the local runtime (subrequests per invocation, D1 statements, KV writes). This is not a measurement on Cloudflare.
+- `not_exercised`: the run says nothing about it (CPU ms, D1 size, R2, queues, log volume).
+- `measured` / `limit_reached`: only a full run against an isolated environment can produce these.
+
 ## Cost
 
-`scripts/loadtest/pricing.json` holds the unit prices. Every price is `null`, with `status: unconfirmed` and no `read_on` date: the pricing pages could not be read from the session that wrote this. `computeCost` reports `not_computed`, with its reasons, until both of the following hold:
-
-- every used unit has a price and the file is dated;
-- every used quantity was measured.
-
-Once both hold, it reports:
-
+`docs/architecture/load-prices.json` is shared with #371 and has the same content. Every unit (`worker_requests`, `subrequests`, `d1_rows_written`, `d1_rows_read`, `kv_reads`) has its official pricing URL. `usd_per_million` and `read_on` are deliberately `null`. `computeCost` uses a price only when both are filled. Until then, or while any used quantity is unmeasured, it reports `status: "unpriced"` with the reasons, and every figure stays `null`. Once every unit is priced, it reports:
 - the cost per 1,000 scored assets;
 - the cost per 1,000 public reads;
-- a monthly projection, compared with the approved monthly ceiling.
+- a monthly projection against the approved ceiling (`ceiling_not_set` until the owner sets it).
 
-The ceiling is an owner decision; until it is set, the comparison reads `ceiling_not_set`.
+Latency is recorded only in a full run. A dry run reports `latency_ms` as `null` (`not_recorded_offline`).
 
 ## Not yet covered (acceptance in #203)
 

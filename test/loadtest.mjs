@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { checkIsolation, loadProductionIdentity, parseJsonc, productionIdentity } from "../scripts/loadtest/guard.mjs";
-import { runLoadTest, createLocalTarget, markLimits, computeCost, datasetHash, percentile, RUN_STATES } from "../scripts/loadtest/driver.mjs";
+import { runLoadTest, createLocalTarget, markLimits, computeCost, datasetHash, percentile, RUN_STATES, LIMITS, LIMIT_STATES, PRICED_UNITS } from "../scripts/loadtest/driver.mjs";
+import { readLimits } from "../scripts/loadtest/run.mjs";
 import { locatorOf, compareLogs, createReplayUpstream, installObserver } from "../scripts/loadtest/upstream.mjs";
 import { meterD1, zeroCounts } from "../scripts/loadtest/metering.mjs";
 import { main as cliMain, parseArgs } from "../scripts/loadtest/run.mjs";
@@ -18,7 +19,7 @@ function check(name, cond, detail) {
 }
 
 const plan = JSON.parse(readFileSync(new URL("../scripts/loadtest/workloads.json", import.meta.url), "utf8"));
-const pricing = JSON.parse(readFileSync(new URL("../scripts/loadtest/pricing.json", import.meta.url), "utf8"));
+const pricing = JSON.parse(readFileSync(new URL("../docs/architecture/load-prices.json", import.meta.url), "utf8"));
 const wrangler = parseJsonc(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
 const ident = loadProductionIdentity();
 const prodD1 = wrangler.d1_databases[0].database_id;
@@ -90,8 +91,13 @@ check("dry run: results carry commit, config hash and dataset hash",
   run.commit === "0".repeat(40) && /^[0-9a-f]{64}$/.test(run.config_hash) && /^[0-9a-f]{64}$/.test(run.dataset_hash) && run.schema === "defiscoring.loadtest.results/1");
 check("dry run: every workload in the plan reports a result, in order",
   run.workloads.map((w) => w.id).join() === "public-read,ingestion,backfill,failure,cold-start", run.workloads.map((w) => w.id));
-check("dry run: http workloads made requests and recorded latency percentiles",
-  run.workloads.filter((w) => w.kind === "http").every((w) => w.requests > 0 && w.latency_ms.p50 !== null && w.latency_ms.p99 >= w.latency_ms.p50));
+check("dry run: http workloads made requests; latency is not recorded offline (operations only)",
+  run.workloads.filter((w) => w.kind === "http").every((w) => w.requests > 0 && w.latency_ms.p50 === null && w.latency_ms.note === "not_recorded_offline"));
+check("dry run: every #193 limit row is modelled_offline or not_exercised, never measured",
+  run.limits.length === LIMITS.length && run.limits.every((l) => l.state === "modelled_offline" || l.state === "not_exercised") &&
+  run.limits.find((l) => l.id === "subrequests_per_invocation").state === "modelled_offline" &&
+  run.limits.find((l) => l.id === "cpu_ms_per_invocation").state === "not_exercised" &&
+  run.limits.every((l) => "data_plane_id" in l), run.limits);
 {
   const ing = run.workloads.find((w) => w.id === "ingestion");
   const bf = run.workloads.find((w) => w.id === "backfill");
@@ -106,8 +112,8 @@ check("dry run: no request reached a third party (observer log equals replay log
   run.network.equal && run.network.third_party_requests === 0 && run.network.verifiable && run.network.observed > 0, run.network);
 check("dry run: unmeasurable quantities are null, measured ones are counts",
   run.usage.cpu_ms === null && run.usage.d1_rows_read === null && run.usage.queue_depth_max === null && run.usage.kv_reads > 0 && Number.isInteger(run.usage.d1_statements));
-check("dry run: cost is not computed while pricing is unconfirmed",
-  run.cost.status === "not_computed" && run.cost.per_1000_public_reads_usd === null && run.cost.reasons.includes("pricing_unconfirmed") && run.cost.ceiling.comparison === "ceiling_not_set", run.cost);
+check("dry run: cost is unpriced while load-prices.json is unfilled",
+  run.cost.status === "unpriced" && run.cost.per_1000_public_reads_usd === null && run.cost.reasons.includes("unpriced:worker_requests") && run.cost.ceiling.comparison === "ceiling_not_set", run.cost);
 check("dry run: results contain no query strings", !/\?[a-z_]+=/i.test(JSON.stringify(run)));
 {
   const fail = run.workloads.find((w) => w.id === "failure");
@@ -158,31 +164,51 @@ check("dry run: results contain no query strings", !/\?[a-z_]+=/i.test(JSON.stri
 
 // ── Limits, cost, hashes, metering ─────────────────────────────────────────
 {
-  const m = markLimits([
-    { id: "a", metric: "subrequests_per_invocation", value: 50 },
-    { id: "b", metric: "kv_writes", value: 3 },
-    { id: "c", metric: "kv_reads", value: null },
-    { id: "d", metric: "queue_depth", value: 100 },
-    { id: "e", metric: null, value: null },
-  ], { subrequests_per_invocation: 15, kv_writes: 6, kv_reads: 13 }, "run1");
-  const st = Object.fromEntries(m.map((x) => [x.id, x.state]));
-  check("limits: measured / reached / not_exercised with the establishing run",
-    st.a === "measured" && m[0].headroom === 35 && st.b === "reached" && st.c === "measured" && m[2].note === "limit_value_unconfirmed" &&
-    st.d === "not_exercised" && st.e === "not_exercised" && m.every((x) => x.run_id === "run1"), m);
+  const rows = [
+    { id: "a", data_plane_id: "x.a", metric: "subrequests_per_invocation", value: 50 },
+    { id: "b", data_plane_id: "x.b", metric: "kv_writes", value: 3 },
+    { id: "c", data_plane_id: "x.c", metric: "kv_reads", value: null },
+    { id: "d", data_plane_id: "x.d", metric: "queue_depth", value: 100 },
+    { id: "e", data_plane_id: null, metric: null, value: null },
+  ];
+  const obs = { subrequests_per_invocation: 15, kv_writes: 6, kv_reads: 13 };
+  const full = markLimits(rows, obs, "run1", "full");
+  const st = Object.fromEntries(full.map((x) => [x.id, x.state]));
+  check("limits (full run): measured / limit_reached / not_exercised with the establishing run",
+    st.a === "measured" && full[0].headroom === 35 && st.b === "limit_reached" && st.c === "measured" && full[2].note === "limit_value_unconfirmed" &&
+    st.d === "not_exercised" && st.e === "not_exercised" && full.every((x) => x.run_id === "run1"), full);
+  const off = markLimits(rows, obs, "run2", "dry_run");
+  check("limits (offline): a counted metric is modelled_offline, never measured or reached, even above the value",
+    off[0].state === "modelled_offline" && off[1].state === "modelled_offline" && off[1].headroom === null && off[3].state === "not_exercised", off);
+  check("limit vocabulary matches #371", LIMIT_STATES.join() === "measured,limit_reached,modelled_offline,not_exercised");
 }
 {
-  const priced = { status: "confirmed", read_on: "2026-12-01", source_url: "https://example.invalid/pricing", units: { requests: { per_million_usd: 0.3 }, kv_reads: { per_million_usd: 0.5 } } };
-  const c = computeCost({ requests: 2_000_000, kv_reads: 1_000_000 }, priced, { scored_assets: 100, public_reads: 1_000_000 }, 10, { public_reads: 30_000_000 });
-  check("cost: computed from measured usage with dated pricing", c.status === "computed" && Math.abs(c.run_usd - 1.1) < 1e-9 &&
-    Math.abs(c.per_1000_public_reads_usd - 0.0011) < 1e-12 && Math.abs(c.per_1000_scored_assets_usd - 11) < 1e-9 && c.read_on === "2026-12-01", c);
-  check("cost: monthly projection compared with the approved ceiling", c.monthly_projection_usd === 33 && c.ceiling.comparison === "exceeds", c.ceiling);
-  const u = computeCost({ requests: 10, cpu_ms: null }, priced, { scored_assets: 1, public_reads: 10 });
-  check("cost: an unmeasured unit blocks the computation", u.status === "not_computed" && u.reasons.includes("usage_unmeasured:cpu_ms"));
-  const undated = computeCost({ requests: 10 }, { ...priced, read_on: null }, { public_reads: 10 });
-  check("cost: pricing without a read date is treated as unconfirmed", undated.status === "not_computed" && undated.reasons.includes("pricing_unconfirmed"));
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:os")).tmpdir() + "/lt-");
+  const f = dir + "/dp.json";
+  (await import("node:fs")).writeFileSync(f, JSON.stringify({ limits: [
+    { id: "workers.subrequests", value: 1000, status: "confirmed" },
+    { id: "kv.write_rate", value: 1, status: "unconfirmed" },
+  ] }));
+  const lim = readLimits(f);
+  check("limits read from data-plane.json: only confirmed cells give a value",
+    lim.find((l) => l.id === "subrequests_per_invocation").value === 1000 && lim.find((l) => l.id === "kv_reads_writes").value === null &&
+    readLimits("/nonexistent.json").every((l) => l.value === null), lim);
 }
-check("pricing file: every unit price is null until confirmed and dated",
-  pricing.status === "unconfirmed" && pricing.read_on === null && Object.values(pricing.units).every((u) => u.per_million_usd === null));
+{
+  const dated = (usd) => ({ usd_per_million: usd, source_url: "https://example.invalid/pricing", read_on: "2026-12-01" });
+  const priced = { units: { worker_requests: dated(0.3), kv_reads: dated(0.5) } };
+  const c = computeCost({ worker_requests: 2_000_000, kv_reads: 1_000_000 }, priced, { scored_assets: 100, public_reads: 1_000_000 }, 10, { public_reads: 30_000_000 });
+  check("cost: priced from measured usage with dated per-unit prices", c.status === "priced" && Math.abs(c.run_usd - 1.1) < 1e-9 &&
+    Math.abs(c.per_1000_public_reads_usd - 0.0011) < 1e-12 && Math.abs(c.per_1000_scored_assets_usd - 11) < 1e-9 && c.sources.kv_reads.read_on === "2026-12-01", c);
+  check("cost: monthly projection compared with the approved ceiling", c.monthly_projection_usd === 33 && c.ceiling.comparison === "exceeds", c.ceiling);
+  const u = computeCost({ worker_requests: 10, d1_rows_read: null }, priced, { scored_assets: 1, public_reads: 10 });
+  check("cost: an unmeasured unit blocks the computation", u.status === "unpriced" && u.reasons.includes("usage_unmeasured:d1_rows_read"));
+  const undated = computeCost({ worker_requests: 10 }, { units: { worker_requests: { usd_per_million: 0.3, read_on: null } } }, { public_reads: 10 });
+  check("cost: a price without its read date is not used", undated.status === "unpriced" && undated.reasons.includes("unpriced:worker_requests"));
+}
+check("prices file: shared with #371, every unit null until read and dated, and covers every unit the driver prices",
+  Object.values(pricing.units).every((u) => u.usd_per_million === null && u.read_on === null && /^https:\/\/developers\.cloudflare\.com\//.test(u.source_url)) &&
+  PRICED_UNITS.every((k) => k in pricing.units));
 check("workloads file: the five workloads from #203 and no pass criteria before the baseline",
   plan.workloads.map((w) => w.id).sort().join() === "backfill,cold-start,failure,ingestion,public-read" && plan.pass_criteria === null);
 check("dataset hash: order-independent and content-sensitive",
