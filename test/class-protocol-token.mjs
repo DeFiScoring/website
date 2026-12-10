@@ -12,7 +12,7 @@ import {
   cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
-import { FACTOR_GROUPS, COMMON_KEY_OF, evaluateProtocolToken, toDecideInput, unsetThresholds } from "../worker/lib/class-protocol-token.js";
+import { FACTOR_GROUPS, COMMON_KEY_OF, evaluateProtocolToken, toDecideInput, unsetThresholds, unlockTranches, unlockedBetween } from "../worker/lib/class-protocol-token.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, REQUIRED, daysFrom } from "./fixtures/class-protocol-token/dossiers.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -145,6 +145,62 @@ check("source hierarchy covers all five factor groups", FACTOR_GROUPS.every((k) 
   check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 check("card claims no probability, price view or safety", !/probability of (loss|exploit) is|price target|\bis safe\b/i.test(CARD));
+
+// ── S05-045: an unlock crossing the evaluation cutoff ──────────────────────
+{
+  const ev = (d) => evaluateProtocolToken(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  // Supply observed 2 days before the cutoff (fixture default), 1,000,000 circulating on the latest source.
+  const sched = (schedule, over = {}) => healthy("cut", { supply: { ...healthy("x").supply, observations: [healthy("x").supply.observations[0]], unlocks: { source: "synthetic_source", as_of: daysFrom(-2), state: "scheduled", schedule, ...over } } });
+  const f = (d) => ev(d).factors.supply_unlocks;
+  // A 100,000-token stream from 10 days before to 10 days after the cutoff: 2 of its 20 days fall
+  // between the supply observation and the cutoff, 10 inside the horizon.
+  const stream = f(sched([{ start: daysFrom(-10), end: daysFrom(10), amount: 100000 }]));
+  check("S05-045: a stream crossing the cutoff splits pro rata: 1% since the supply observation, 5% ahead",
+    stream.state === "assessed" && stream.unlocked_since_supply_observation_share === 0.01 && stream.unlock_share_in_horizon === 0.05 && stream.supply_observed_at === daysFrom(-2), stream);
+  const between = f(sched([{ t: daysFrom(-1), amount: 50000 }]));
+  check("S05-045: a tranche between the supply observation and the cutoff is counted (not in circulating, not ahead)",
+    between.unlocked_since_supply_observation_share === 0.05 && between.unlock_share_in_horizon === 0, between);
+  const before = f(sched([{ t: daysFrom(-3), amount: 50000 }]));
+  check("S05-045: a tranche before the supply observation is already in circulating and is not counted again",
+    before.unlocked_since_supply_observation_share === 0 && before.unlock_share_in_horizon === 0, before);
+  const atCut = f(sched([{ t: AS_OF, amount: 50000 }]));
+  check("S05-045: a tranche exactly at the cutoff counts once, as already unlocked", atCut.unlocked_since_supply_observation_share === 0.05 && atCut.unlock_share_in_horizon === 0, atCut);
+  const atEnd = f(sched([{ t: daysFrom(FIXTURE_PARAMS.horizon.days), amount: 50000 }, { t: daysFrom(FIXTURE_PARAMS.horizon.days + 1), amount: 50000 }]));
+  check("S05-045: the horizon end is inclusive and the day after it is outside", atEnd.unlock_share_in_horizon === 0.05, atEnd);
+  const sev = (d) => ev(d).dimensions.find((x) => x.key === "supply_unlocks").severity;
+  check("S05-045: severity uses both parts, so moving the cutoff past a tranche does not lower it",
+    sev(sched([{ t: daysFrom(-1), amount: 200000 }])) === sev(sched([{ t: daysFrom(1), amount: 200000 }])), [sev(sched([{ t: daysFrom(-1), amount: 200000 }])), sev(sched([{ t: daysFrom(1), amount: 200000 }]))]);
+  const bad = f(sched([{ t: daysFrom(5), amount: 1000 }, { when: "Q3", amount: 900000 }]));
+  check("S05-045: an item with no usable date is malformed and withholds the factor, never dropped", bad.state === "insufficient" && bad.reason === "unlock_schedule_malformed" && bad.malformed_items === 1, bad);
+  const learned = f(sched([{ t: daysFrom(5), amount: 1000 }], { as_of: daysFrom(1) }));
+  check("S05-045: a schedule learned after the cutoff is not read", learned.state === "insufficient" && learned.reason === "unlock_schedule_after_cutoff", learned);
+  const later = healthy("lat", { supply: { ...healthy("x").supply, observations: [...healthy("x").supply.observations, { source: "synthetic_source_c", as_of: daysFrom(3), circulating: 10 }] } });
+  check("S05-045: a supply observation after the cutoff is ignored", f(later).state === ev(healthy("x")).factors.supply_unlocks.state && !("spread" in f(later)), f(later));
+  const tr = unlockTranches([{ t: AS_OF, amount: 1 }, { start: AS_OF, end: AS_OF, amount: 1 }, { amount: 1 }, { t: AS_OF, amount: -1 }]);
+  check("S05-045: a zero-length stream, a missing date and a negative amount are each malformed", tr.items.length === 1 && tr.malformed === 3, tr);
+  check("S05-045: unlockedBetween is additive over adjacent intervals",
+    Math.abs(unlockedBetween(tr.items.concat(unlockTranches([{ start: daysFrom(-4), end: daysFrom(6), amount: 10 }]).items), Date.parse(daysFrom(-5)), Date.parse(daysFrom(0)))
+      + unlockedBetween(unlockTranches([{ start: daysFrom(-4), end: daysFrom(6), amount: 10 }]).items, Date.parse(daysFrom(0)), Date.parse(daysFrom(9))) - 11) < 1e-9);
+}
+
+// ── S05-046: governance/upgrade evidence and treasury evidence keep their roles ──
+{
+  const ev = (d) => evaluateProtocolToken(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const base = ev(healthy("r"));
+  const dim = (e, k) => JSON.stringify(e.dimensions.find((x) => x.key === k));
+  // A governance receipt (a passed vote that moves treasury funds) is control evidence; it is not a treasury disclosure.
+  const receipt = { source: "synthetic_governance", as_of: daysFrom(-1), state: "assessed", facets: ["upgrade", "treasury_spend"], min_change_delay_seconds: 172800, eoa_controlled_facets: [],
+    receipts: [{ kind: "vote_executed", action: "treasury_transfer", amount_usd: 4e7 }] };
+  const noTreasury = ev(healthy("r", { treasury: undefined, controls: receipt }));
+  check("S05-046: a governance receipt about treasury moves does not stand in for a treasury disclosure",
+    noTreasury.factors.treasury.state === "insufficient" && noTreasury.factors.treasury.reason === "treasury_undisclosed", noTreasury.factors.treasury);
+  const noControls = ev(healthy("r", { controls: undefined }));
+  check("S05-046: a treasury disclosure does not stand in for control evidence",
+    noControls.factors.governance_controls.state === "insufficient" && dim(noControls, "treasury") === dim(base, "treasury"), noControls.factors.governance_controls);
+  const withReceipt = ev(healthy("r", { controls: receipt }));
+  check("S05-046: adding treasury-related receipts to control evidence leaves the treasury factor unchanged", dim(withReceipt, "treasury") === dim(base, "treasury"));
+  check("S05-046: each factor cites its own source", withReceipt.factors.governance_controls.source === "synthetic_governance" && withReceipt.factors.treasury.source === "synthetic_source");
+}
 
 // ── S05-048: an unlabelled incident is not a confirmed loss ────────────────
 {
