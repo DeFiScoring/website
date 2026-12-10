@@ -1,0 +1,56 @@
+// worker/lib/score-inputs.js
+// ----------------------------------------------------------------------------
+// Which inputs of a wallet score failed to read (#124).
+//
+// The score engine treats a failed read and an empty one the same way: both
+// give a neutral pillar ("No positions found — neutral score"). So during a
+// provider outage a wallet can get a different number than it had a minute
+// ago. If that number were stored, the cron's score_change rule would fire
+// on the outage and again on recovery.
+//
+// This module lists the failures that the portfolio and DeFi scans, and the
+// governance and account-age pillars, already record. It returns failure
+// classes only, never provider messages, which can carry URLs or keys. A
+// scored result with any failed input is `partial` and is not persisted.
+// That stays the rule until a stored row can carry its own status, which
+// needs a migration slot via #200.
+// ----------------------------------------------------------------------------
+
+import { STATUS } from './data-status.js';
+
+const isArr = Array.isArray;
+
+export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
+  const out = [];
+  const add = (input, chain, source) => {
+    const key = `${input}|${chain || ''}|${source}`;
+    if (!out.some((x) => x._k === key)) out.push({ _k: key, input, chain: chain || null, source });
+  };
+  if (portfolio && portfolio.success === false) add('portfolio', null, 'request');
+  for (const c of (portfolio && isArr(portfolio.chains) ? portfolio.chains : [])) {
+    for (const e of (c && isArr(c.errors) ? c.errors : [])) add('portfolio', c.chain, String((e && e.source) || 'scan'));
+  }
+  for (const c of (isArr(defiByChain) ? defiByChain : [])) {
+    if (!c) continue;
+    if (c.error) add('defi', c.chain, 'scan');
+    for (const p of (isArr(c.protocols) ? c.protocols : [])) if (p && p.error) add('defi', c.chain, String(p.protocol || 'protocol'));
+  }
+  const gv = pillars && pillars.governance;
+  if (gv && gv.real === false && gv.error) add('governance', null, 'snapshot');
+  const ag = pillars && pillars.account_age;
+  if (ag && ag.real === false && /lookup failed/i.test(String(ag.rationale || ''))) add('account_age', null, 'first_tx');
+  return out.map(({ _k, ...rest }) => rest);
+}
+
+// Labels the score payload in place. Existing fields are not renamed:
+// `scored` / `reason` keep their meaning, `status` and `inputs_failed` are
+// added.
+export function markFailedInputs(result, failed) {
+  if (!result || typeof result !== 'object') return result;
+  const list = isArr(failed) ? failed : [];
+  if (list.length) result.inputs_failed = list;
+  if (result.scored !== false) result.status = list.length ? STATUS.PARTIAL : STATUS.OBSERVED;
+  return result;
+}
+
+export const hasFailedInputs = (payload) => !!(payload && isArr(payload.inputs_failed) && payload.inputs_failed.length);

@@ -76,6 +76,22 @@
 - **Found by** the #124 causal outage fixture. Tests:
   `test/rwa-report-snapshot.mjs`, 5 new checks; 4 of them fail before the fix.
 
+## Unreleased — An outage no longer fires a wallet score alert (#124)
+
+- **Bug.** During a provider outage, failed reads were scored as empty
+  ("No positions found", a neutral pillar). With the account age still
+  cached, the wallet got a number different from its real score (593
+  instead of 543 in the fixture). That row was persisted, so `score_change`
+  fired on the outage (+50) and again on recovery (−50).
+- **Fix.** `GET /api/wallet-score` now adds `status`: `observed`, or
+  `partial` together with `inputs_failed`, which lists failure classes only.
+  A `partial` score is not persisted, so history, the badge and the cron's
+  `score_change` input only compare complete observations. Existing fields
+  are unchanged. This is interim until a stored row can carry its own
+  status, which needs a migration slot via #200.
+- New `worker/lib/score-inputs.js`. Tests: `test/wallet-score-inputs.mjs`,
+  15 checks; 6 of them fail against the old handler.
+
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 
 - `/api/portfolio?fiat=XXX`: when the USD→XXX rate is unavailable the
