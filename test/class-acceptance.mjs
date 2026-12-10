@@ -14,10 +14,10 @@ import { lookthroughIndex, resolve, attributeExposure, parseDecimal, ratString }
 import { CLASS_MAPPINGS, COMMON_DIMENSIONS } from "../worker/lib/common-dimensions.js";
 import { DIMENSIONS as STB_DIMS } from "../worker/lib/class-stablecoin.js";
 import { FACTOR_GROUPS as RWA_FACTORS } from "../worker/lib/class-rwa.js";
-import { FACTOR_GROUPS as NAT_FACTORS } from "../worker/lib/class-native.js";
-import { FACTOR_GROUPS as PT_FACTORS } from "../worker/lib/class-protocol-token.js";
+import { FACTOR_GROUPS as NAT_FACTORS, COMMON_KEY_OF as NAT_KEYS } from "../worker/lib/class-native.js";
+import { FACTOR_GROUPS as PT_FACTORS, COMMON_KEY_OF as PT_KEYS } from "../worker/lib/class-protocol-token.js";
 import { DIMENSIONS as DRV_DIMS } from "../worker/lib/lookthrough.js";
-import { DIMENSIONS as NFT_DIMS } from "../worker/lib/class-nft.js";
+import { DIMENSIONS as NFT_DIMS, COMMON_KEY_OF as NFT_KEYS } from "../worker/lib/class-nft.js";
 import { evaluateStablecoin } from "../worker/lib/class-stablecoin.js";
 import { evaluateNative } from "../worker/lib/class-native.js";
 import { evaluateNftCollection } from "../worker/lib/class-nft.js";
@@ -199,6 +199,10 @@ const H = 3600000, DAY = 86400000;
     const mapped = Object.keys(CLASS_MAPPINGS[track].factors).sort();
     check(`mapping: ${track} maps exactly the evaluator's dimensions`, JSON.stringify(mapped) === JSON.stringify([...dims].sort()), { mapped, dims });
   }
+  // Where an evaluator states its own common key per factor, the registry must state the same one.
+  const own = { native_crypto: NAT_KEYS, protocol_token: PT_KEYS, nft_collection: NFT_KEYS };
+  const disagree = Object.entries(own).flatMap(([track, keys]) => Object.entries(keys).filter(([k, v]) => CLASS_MAPPINGS[track].factors[k]?.maps_to !== v).map(([k, v]) => `${track}.${k}: evaluator ${v}, registry ${CLASS_MAPPINGS[track].factors[k]?.maps_to}`));
+  check("mapping: the registry's common key equals the evaluator's own COMMON_KEY_OF for every factor that states one", !disagree.length, disagree);
   check("mapping: no class dimension is named like a common key but mapped elsewhere",
     Object.values(CLASS_MAPPINGS).every((m) => Object.entries(m.factors).every(([k, v]) => !COMMON_DIMENSIONS.includes(k) || v.maps_to === k)));
 }
