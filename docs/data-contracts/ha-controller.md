@@ -21,11 +21,12 @@ createHaController({
   readValue: async (adapter, key, block) => envelope,   // the scored read
   clock: () => seconds, minVersion, leaseSeconds, maxStandbyLag,
   store,                                   // persisted route, epoch, drains, session sequence
+  drainRequires,                           // "process" | "machine" | "site" (default), from #423 topology data
 })
 ```
 
 It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
-`siteRestored`, `dispatch`, `deliver`, `read`, `startDrain`, `cancelDrain`,
+`siteRestored`, `hostLoss`, `hostRestored`, `dispatch`, `deliver`, `read`, `startDrain`, `cancelDrain`,
 `completeDrain`, `failback`, `revoke`, `snapshot`, `restore` and
 `enableRouting`. It also exposes `events`, `observations`, `acceptCount`,
 `route`, `instances` and `revoked`.
@@ -45,6 +46,12 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
   skipped and recorded.
 - **Drain:** a drain is persisted and can be cancelled. It is blocked without a
   fresh independent spare unless forced; a forced drain records coverage loss.
+  "Independent" is a level (#423): another process on the same machine, another
+  machine on the same site, or another site. The preview names each spare's level,
+  and a spare counts only at or above `drainRequires`.
+- **Host loss:** losing a machine takes its node and every connector on it at once;
+  the route never stays on a lost machine or site. Every promotion records the
+  independence of the new instance from the one it replaces.
   It cannot complete while reads are in flight.
 - **Failback:** needs re-verified identity, a node caught up to the checkpoint,
   and the same hash at the checkpoint.

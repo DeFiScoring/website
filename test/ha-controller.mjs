@@ -15,8 +15,11 @@ import { steady, HOLDERS } from "./sim/scenarios/node-acceptance.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "sim/scenarios/ha");
-const topology = JSON.parse(fs.readFileSync(path.join(dir, "topology.json"), "utf8"));
-const scenarios = fs.readdirSync(dir).filter((f) => f !== "topology.json" && f.endsWith(".json")).sort()
+// #423: scenarios may name their own topology file (topology-*.json); the default is topology.json.
+const topologies = Object.fromEntries(fs.readdirSync(dir).filter((f) => f.startsWith("topology") && f.endsWith(".json"))
+  .map((f) => [f, JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))]));
+const topology = topologies["topology.json"];
+const scenarios = fs.readdirSync(dir).filter((f) => !f.startsWith("topology") && f.endsWith(".json")).sort()
   .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
 
 let fetched = 0;
@@ -31,7 +34,7 @@ const subset = (want, got) => Object.entries(want).every(([k, v]) => (got ?? {})
 const word = (a) => "0x70a08231" + a.slice(2).toLowerCase().padStart(64, "0");
 
 /** Build the live controller over fixture nodes: #205 adapters, a credential store, the canonical checkpoint. */
-function makeLive({ chain, nodes, instances, minVersion, leaseSeconds, credentials, store }) {
+function makeLive({ chain, nodes, instances, minVersion, leaseSeconds, credentials, store, drainRequires }) {
   const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
   const fixtureNodes = new Map(nodes.map((n) => {
     const ep = createEndpoint(chain, { id: n.id, ...(n.endpoint || {}) });
@@ -39,7 +42,7 @@ function makeLive({ chain, nodes, instances, minVersion, leaseSeconds, credentia
   }));
   const co = createHaController({
     nodes: [...fixtureNodes.values()].map((n) => ({ id: n.id, site: n.site, adapter: n.adapter })),
-    instances, expected, minVersion, leaseSeconds, store,
+    instances, expected, minVersion, leaseSeconds, store, drainRequires,
     checkpoint: () => ({ number: chain.finalizedNumber, hash: chain.blockByNumber(chain.finalizedNumber).hash }),
     credentialState: (ref) => credentials.get(ref) || "active",
     readValue: async (adapter, key, block) => {
@@ -54,11 +57,14 @@ function makeLive({ chain, nodes, instances, minVersion, leaseSeconds, credentia
 /** Run one timeline against a controller kind ("live" or "oracle"); returns the controller and its accepted reads. */
 async function runScenario(sc, kind) {
   const { chain } = steady("ha-" + sc.name);
+  const topology = topologies[sc.topology || "topology.json"];
+  if (!topology) { check(`[${kind}] ${sc.name}: topology ${sc.topology} exists`, false, Object.keys(topologies)); return null; }
   const nodes = topology.nodes.map((n) => ({ ...n }));
+  const lostNodes = new Set(), lostSites = new Set();
   const credentials = new Map();
   let co, fixtureNodes;
-  if (kind === "oracle") { co = createOracle({ chain, sites: topology.sites, nodes, instances: topology.instances, minVersion: topology.minVersion, leaseSeconds: topology.leaseSeconds }); fixtureNodes = co.fixtureNodes; }
-  else ({ co, fixtureNodes } = makeLive({ chain, nodes, instances: topology.instances, minVersion: topology.minVersion, leaseSeconds: topology.leaseSeconds, credentials, store: createMemoryStore() }));
+  if (kind === "oracle") { co = createOracle({ chain, sites: topology.sites, nodes, instances: topology.instances, minVersion: topology.minVersion, leaseSeconds: topology.leaseSeconds, drainRequires: topology.drainRequires }); fixtureNodes = co.fixtureNodes; }
+  else ({ co, fixtureNodes } = makeLive({ chain, nodes, instances: topology.instances, minVersion: topology.minVersion, leaseSeconds: topology.leaseSeconds, credentials, store: createMemoryStore(), drainRequires: topology.drainRequires }));
   const refs = {};
   const revokedAt = new Map();
   const accepted = [];
@@ -74,10 +80,16 @@ async function runScenario(sc, kind) {
       case "disconnect": await co.disconnect(step.instance); break;
       case "site_loss":
         if (kind === "live") for (const n of fixtureNodes.values()) if (n.site === step.site) n.ep.disconnect();
-        await co.siteLoss(step.site); break;
+        await co.siteLoss(step.site); lostSites.add(step.site); break;
       case "site_restored":
         if (kind === "live") for (const n of fixtureNodes.values()) if (n.site === step.site) n.ep.reconnect();
-        co.siteRestored(step.site); break;
+        co.siteRestored(step.site); lostSites.delete(step.site); break;
+      case "host_loss":
+        if (kind === "live") fixtureNodes.get(step.node).ep.disconnect();
+        await co.hostLoss(step.node); lostNodes.add(step.node); break;
+      case "host_restored":
+        if (kind === "live") fixtureNodes.get(step.node).ep.reconnect();
+        co.hostRestored(step.node); lostNodes.delete(step.node); break;
       case "chain_advance": chain.advance(step.blocks); if (step.finalize) chain.finalize(chain.finalizedNumber + step.finalize); break;
       case "node": {
         const n = fixtureNodes.get(step.node);
@@ -103,6 +115,15 @@ async function runScenario(sc, kind) {
     trace.push({ step: i, ok: r ? !!r.ok : null, reason: r && !r.ok ? r.reason : undefined, serving: co.route.serving });
     if (step.expect && !subset(step.expect, r)) fail(i, step, { expect: step.expect, got: r });
     if (step.expect_route && co.route.serving !== step.expect_route.serving) fail(i, step, { expect: step.expect_route, serving: co.route.serving });
+    if (step.expect_spares) {
+      const got = Object.fromEntries(((r && r.preview && r.preview.spares) || []).map((x) => [x.id, x.independence]));
+      if (JSON.stringify(got) !== JSON.stringify(step.expect_spares)) fail(i, step, { expect_spares: step.expect_spares, got });
+    }
+    if (co.route.serving) {
+      const inst = topology.instances.find((x) => x.id === co.route.serving);
+      const node = topology.nodes.find((n) => n.id === inst.node);
+      if (lostNodes.has(node.id) || lostSites.has(node.site)) fail(i, step, { serving_on_lost: co.route.serving });
+    }
     if (step.expect_event && !co.events.some((e) => subset(step.expect_event, e))) fail(i, step, { expect: step.expect_event, events: co.events.map((e) => e.type) });
     if (step.expect_usable) {
       const bad = step.expect_usable.filter((id) => co.instances.get(id).state !== "online" || co.revoked.has(co.instances.get(id).cred));
@@ -116,6 +137,8 @@ async function runScenario(sc, kind) {
     const obs = [...co.observations.values()];
     check(`[live] ${sc.name}: observations record node, instance, session, epoch and the canonical checkpoint hash`,
       obs.every((o) => o.node && o.instance && o.session?.startsWith(o.instance + "/s") && Number.isInteger(o.epoch) && o.checkpoint_hash === chain.blockByNumber(o.checkpoint).hash), obs);
+    const promos = co.events.filter((e) => e.type === "promoted" && e.from);
+    check(`[live] ${sc.name}: every promotion away from an instance records its independence level`, promos.every((e) => ["process", "machine", "site"].includes(e.independence)), promos);
     const instByCred = new Map(topology.instances.map((x) => [x.cred, x.id]));
     const late = [...revokedAt].flatMap(([ref, idx]) => accepted.slice(idx).filter((a) => a.instance === instByCred.get(ref)));
     check(`[live] ${sc.name}: nothing accepted from an instance after its credential was revoked`, late.length === 0, late);
@@ -233,6 +256,11 @@ const baseLive = (seed) => {
 }
 const src = fs.readFileSync(path.join(here, "../worker/lib/chain/ha-controller.js"), "utf8");
 check("the controller uses no wall clock, randomness, network or test fixtures", !/Date\.now|new Date|Math\.random|setTimeout|fetch\(|from\s+["'][^"']*test\//.test(src), null);
+{
+  let msg = null;
+  try { createHaController({ nodes: [], instances: [], expected: {}, checkpoint: () => ({ number: 0 }), credentialState: () => "active", readValue: async () => null, clock: () => 0, drainRequires: "rack" }); } catch (e) { msg = e.message; }
+  check("an unknown drainRequires level is refused at construction (topology data is validated, not guessed)", /drainRequires/.test(msg || ""), msg);
+}
 check("no network request was attempted", fetched === 0, fetched);
 
 const failed = results.filter((r) => !r.ok).length;

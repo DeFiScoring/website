@@ -46,12 +46,17 @@ export function createMemoryStore(seed = {}) {
  *   readValue        async (adapter, key, block) => envelope   the scored read (e.g. callAt balanceOf)
  *   clock            () => seconds
  *   minVersion, leaseSeconds, maxStandbyLag
+ *   drainRequires    "process" | "machine" | "site" (default): how independent a
+ *                    spare must be for a drain to keep coverage (#423 topology data)
  *   store            createMemoryStore()
  */
+export const INDEPENDENCE = Object.freeze(["process", "machine", "site"]);
+
 export function createHaController({
   nodes, instances, expected, checkpoint, credentialState, readValue, clock,
-  minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, store = createMemoryStore(),
+  minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, store = createMemoryStore(), drainRequires = "site",
 }) {
+  if (!INDEPENDENCE.includes(drainRequires)) throw new Error("drainRequires must be one of " + INDEPENDENCE.join("/"));
   const N = new Map(nodes.map((n) => [n.id, n]));
   const I = new Map(instances.map((i) => [i.id, { ...i, state: "offline", session: null, leaseUntil: 0, inFlight: new Set() }]));
   const events = [];
@@ -74,6 +79,10 @@ export function createHaController({
     return r;
   };
   const siteOf = (id) => N.get(I.get(id).node).site;
+  // Independence of instance a from instance b: another site, another machine
+  // (node) on the same site, or another process on the same machine.
+  const independence = (a, b) => (siteOf(a) !== siteOf(b) ? "site" : I.get(a).node !== I.get(b).node ? "machine" : "process");
+  const atLeast = (level, need) => INDEPENDENCE.indexOf(level) >= INDEPENDENCE.indexOf(need);
   const draining = (id) => drains[id] && drains[id].state === "draining";
 
   async function identityOk(nodeId) {
@@ -112,7 +121,7 @@ export function createHaController({
       route.serving = id; route.epoch++;
       I.get(id).session.epoch = route.epoch;
       persist();
-      log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite });
+      log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite, independence: prev != null ? independence(id, prev) : null });
       return id;
     }
     route.serving = null; route.epoch++;
@@ -171,6 +180,15 @@ export function createHaController({
       if (live.length <= 1) log("redundancy_exhausted", { remaining: live });
     },
     siteRestored(site) { log("site_restored", { site }); },
+    /** A whole machine was lost: its node and every connector on it go at once. */
+    async hostLoss(nodeId) {
+      log("host_lost", { node: nodeId });
+      for (const id of I.keys()) if (I.get(id).node === nodeId) offline(id);
+      if (route.serving && I.get(route.serving).state !== "online") await promote("host_loss");
+      const live = [...I.keys()].filter((id) => eligible(id));
+      if (live.length <= 1) log("redundancy_exhausted", { remaining: live });
+    },
+    hostRestored(nodeId) { log("host_restored", { node: nodeId }); },
 
     dispatch(key) {
       const id = route.serving;
@@ -219,12 +237,11 @@ export function createHaController({
     },
 
     async startDrain(id, { reason = "maintenance", force = false } = {}) {
-      const ex = I.get(id);
       const sp = [...I.keys()].filter((x) => x !== id && eligible(x))
-        .map((x) => ({ id: x, independent: I.get(x).node !== ex.node && siteOf(x) !== siteOf(id) }));
+        .map((x) => { const level = independence(x, id); return { id: x, independence: level, independent: atLeast(level, drainRequires) }; });
       const fresh = [];
       for (const s of sp) if (s.independent && (await standbyFresh(s.id))) fresh.push(s.id);
-      const preview = { instance: id, spares: sp, fresh_independent_spares: fresh, coverage_loss: fresh.length === 0 };
+      const preview = { instance: id, requires: drainRequires, spares: sp, fresh_independent_spares: fresh, coverage_loss: fresh.length === 0 };
       if (preview.coverage_loss && !force) { log("drain_blocked", { instance: id, reason: "no_independent_spare" }); return { ok: false, reason: "no_independent_spare", preview }; }
       drains[id] = { state: "draining", reason, requested: clock(), forced: !!force };
       persist();
