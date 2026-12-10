@@ -295,6 +295,31 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
     && again.store.checkpoint.hash === canon(again.store.checkpoint.number) && s.serving === "Q", { s, refused: events(again.store, "source_refused") });
 }
 
+// Interactive: a reorg that replaces the tip with a SHORTER chain is rewound now,
+// not left on a replaced block until the chain grows back past the old height.
+{
+  const w = world("shorter-reorg", { blocks: 40, finalized: 20 });
+  const Q = w.ep("Q");
+  const cp = createCheckpointer({ chainId: "shorter-reorg", policy: policy("shorter-reorg"), readClass: "interactive", sources: [{ id: "Q", adapter: Q.adapter }], expected: w.expected, dataset: w.dataset, batch: 8 });
+  await runUntil(cp, () => cp.store.checkpoint && cp.store.checkpoint.number >= w.chain.head.number);
+  const oldHead = w.chain.head.number;
+  w.chain.reorg(4, [[{ type: "transfer", from: A, to: C, amount: 3n }]], { length: 1 });
+  const s = await runUntil(cp, () => cp.store.checkpoint.number === w.chain.head.number && cp.store.checkpoint.hash === w.chain.head.hash, 6);
+  const canon = (n) => w.chain.blockByNumber(n).hash;
+  check("interactive: a reorg to a shorter chain is rewound at once (canonical tip, replaced rows orphaned, depth recorded)",
+    cp.store.checkpoint.number === w.chain.head.number && cp.store.checkpoint.number < oldHead && [...cp.store.blocks.values()].every((b) => b.hash === canon(b.number))
+    && cp.store.orphaned.length > 0 && events(cp.store, "reorg").some((e) => e.depth === 4), { s, oldHead, head: w.chain.head.number });
+  // A source that only lags (its head below the checkpoint, same hashes) is not a reorg.
+  const w2 = world("lag-not-reorg", { blocks: 40, finalized: 20 });
+  const L = w2.ep("L");
+  const c2 = createCheckpointer({ chainId: "lag-not-reorg", policy: policy("lag-not-reorg"), readClass: "interactive", sources: [{ id: "L", adapter: L.adapter }], expected: w2.expected, dataset: w2.dataset, batch: 8 });
+  await runUntil(c2, () => c2.store.checkpoint && c2.store.checkpoint.number >= w2.chain.head.number);
+  const at = c2.store.checkpoint.number;
+  L.e.configure({ lag: 3 });
+  for (let i = 0; i < 3; i++) await c2.round();
+  check("interactive: a source that merely lags below the checkpoint causes no rewind", c2.store.checkpoint.number === at && events(c2.store, "reorg").length === 0, c2.status());
+}
+
 check("worker library imports nothing from test/sim", !(await import("node:fs")).readFileSync("worker/lib/chain/checkpoint.js", "utf8").includes("test/sim")
   && !(await import("node:fs")).readFileSync("worker/lib/chain/finality.js", "utf8").includes("test/sim"));
 
