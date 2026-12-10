@@ -1,0 +1,116 @@
+{
+  "class_label": "native_crypto",
+  "exclusions": {
+    "items": [
+      {
+        "id": "identity_unresolved",
+        "description": "No registry subject or network identifier for the native asset (#110).",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "token_claiming_native",
+        "description": "A token contract presenting itself as a network's native asset (ticker clones); identity is by network, not ticker.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "routed_to_derivative_model",
+        "description": "Wrapped, bridged or staked representations of a native asset; assessed by look-through under #191.",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "security_derived_from_other_network",
+        "description": "L2 gas tokens whose settlement security derives from another network; handled as a dependency, not rated here.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "not_a_native_asset",
+        "description": "Subjects whose form is not a network's native asset.",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "insufficient_public_data",
+        "description": "Networks without enough public data for the five factor groups.",
+        "reason_code": "subject_excluded"
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "consensus_finality",
+        "sources": [
+          "curated_research",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "protocol specification and client documentation outrank a research summary; reorganizations and finality failures need a dated source",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank",
+        "m1_sources_external": true
+      },
+      {
+        "feature": "concentration",
+        "sources": [
+          "indexer",
+          "curated_research",
+          "node_rpc"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "public explorers and pool trackers until first-party node data exists (later_first_party); the most concentrated agreeing reading is used",
+        "max_age_days": null,
+        "on_disagreement": "withhold",
+        "m1_sources_external": true
+      },
+      {
+        "feature": "liveness",
+        "sources": [
+          "curated_research",
+          "indexer",
+          "node_rpc"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "the network's own status history and incident reports outrank third-party summaries; first-party block-production data later",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank",
+        "m1_sources_external": true
+      },
+      {
+        "feature": "custody",
+        "sources": [
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "protocol specification outranks commentary; a freeze or admin capability is recorded only as observed",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank",
+        "m1_sources_external": true
+      },
+      {
+        "feature": "market_liquidity",
+        "sources": [
+          "market_feed"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "executable order-book depth at the ladder sizes outranks reported volume; capitalization is display only",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_median",
+        "m1_sources_external": true
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "source_count",
+      "source_agreement",
+      "coverage",
+      "input_age"
+    ],
+    "derivation": "Start at High. One step lower when concentration or liveness is computed from external data while first-party node data is planned (later_first_party), or when concentration has a single source. Concentration sources disagreeing beyond the limit is conflicting and withholds.",
+    "min_for_overall": "Medium confidence"
+  }
+}
