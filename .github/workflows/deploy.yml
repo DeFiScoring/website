@@ -1,100 +1,420 @@
 name: Deploy to Cloudflare
 
-# Auto-deploys the Worker (and bundled static site) on every push to main.
-# The Jekyll build runs inside `wrangler deploy` thanks to the build.command
-# in wrangler.jsonc, so we just need Ruby + Node available.
+# Deploys the Worker and the static site it serves on every push to main.
+# Publisher contract and owner runbook: docs/release-publisher.md.
 #
-# Required GitHub Actions secret:
-#   CLOUDFLARE_API_TOKEN  — scoped token with "Edit Cloudflare Workers"
-#                           permission on the defiscoring account.
-#                           Create at: https://dash.cloudflare.com/profile/api-tokens
+# Toolchain (#130): every job takes Node from .node-version, the only place
+# it is declared. The upload runs the Wrangler pinned in package-lock.json
+# and nothing else, and scripts/toolchain-check.mjs fails the job before
+# upload if either one drifts. Upgrading Wrangler or Node:
+# docs/release-toolchain.md.
 #
-# Account ID is not a secret (already in wrangler.jsonc).
+# Jobs (#132 and the deploy audit):
+#   test            worker suite, toolchain, release-record and release-assets
+#                   tests. Blocking: nothing below runs unless it passes.
+#   build           NO credential. Builds the candidate once, through the same
+#                   `wrangler deploy --dry-run` gate pull requests run
+#                   (scripts/check-dryrun.mjs: lockfile CLI, Jekyll via
+#                   build.command, Worker bundle, pinned config facts). Stamps
+#                   _site/release.json with the commit and hands _site plus a
+#                   digest manifest to upload (scripts/release-assets.mjs).
+#   upload          the only job with the deploy token, in the `production`
+#                   environment, main only. It runs no build tool: it deploys
+#                   with wrangler.release.jsonc (wrangler.jsonc minus `build`)
+#                   after proving that the _site and Worker bundle it would
+#                   upload are byte-identical to build's, and that this commit
+#                   is still the head of main.
+#   verify          production smoke checks, with no token, so it can be re-run
+#                   alone. ("Re-run job" on verify never re-uploads.)
+#   release-record  one end state per run: not-published, outcome-uncertain,
+#                   superseded, published-verified, published-unverified or
+#                   verify-rerun-passed. Also writes artifact `release-record`.
+# To retry verification without publishing, re-run the `verify` job, or run
+# this workflow manually with `verify_only` (optionally naming a commit).
+#
+# Deploy token: CLOUDFLARE_API_TOKEN, a token scoped to "Edit Cloudflare
+# Workers" on the defiscoring account. It belongs in the `production`
+# environment's secrets, behind a main-only deployment branch policy (owner
+# step: docs/release-publisher.md). A repository-level secret of the same
+# name still resolves until the owner removes it. The account ID is not a
+# secret; it is already in wrangler.jsonc.
+#
+# Actions are pinned to full commit SHAs, using the same SHAs as
+# security-quality.yml. Bump them deliberately.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 'Only verify production (no tests, no upload)'
+        type: boolean
+        default: false
+      commit:
+        description: 'Expected release commit for verify_only (default: the dispatched ref)'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
+# One production lane. Every run that can publish (main, not verify_only)
+# shares the group `deploy-production`:
+#   - a run that has started is never cancelled (cancel-in-progress: false),
+#     so an upload is never interrupted part-way;
+#   - GitHub keeps at most ONE pending run per group, so a newer push replaces
+#     an older pending one. This is intended: main is linear, and the newer
+#     commit contains the older one, so intermediate commits are superseded
+#     and never published on their own. Their runs show as cancelled;
+#   - a run that does start but whose commit is no longer main's head (a
+#     re-run of an old run, or a push that landed while it was queued) skips
+#     the upload. Its end state is `superseded`. Production never moves
+#     backwards through a re-run; rollback is a separate, owner-run path
+#     (docs/release-publisher.md).
+# Runs that cannot publish (verify_only, or a dispatch from another ref) get
+# their own group, so they never replace a pending production run.
 concurrency:
-  group: deploy-${{ github.ref }}
+  group: ${{ (github.ref == 'refs/heads/main' && !inputs.verify_only) && 'deploy-production' || format('deploy-readonly-{0}', github.run_id) }}
   cancel-in-progress: false
 
+env:
+  # The commit production is expected to report. `commit` is honoured only
+  # for verify_only: a run that uploads always expects its own commit, so a
+  # dispatch cannot deploy one revision while verifying another.
+  RELEASE_COMMIT: ${{ (inputs.verify_only && inputs.commit) || github.sha }}
+
 jobs:
-  # Gate the production deploy on the worker integration suite. Previously
-  # every push to main deployed unverified — the suite existed but nothing
-  # ran it. Node 22 here (not the 20 below) because test/d1.mjs uses
-  # node:sqlite, which Node 20 does not ship.
+  # The test gate. Blocking: build and upload need it.
   test:
+    if: ${{ !inputs.verify_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: '22'
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
           cache: 'npm'
       - run: npm ci
       - run: npm test
+      - run: node test/toolchain.mjs
+      - run: node test/release-record.mjs
+      - run: node test/release-assets.mjs
+      - run: node test/worker-release-contract.mjs
 
-  deploy:
+  # The deploy candidate, built once and with no credential. This is the
+  # dry-run gate from tests.yml, run here on the exact commit being deployed,
+  # not on a parallel workflow that the deploy never waits for.
+  build:
     needs: test
+    if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Recorded by Actions with the run; no later job can change them. upload
+    # checks the artifact against these, not only against its own manifest.
+    outputs:
+      site_sha256: ${{ steps.manifest.outputs.site_sha256 }}
+      bundle_sha256: ${{ steps.manifest.outputs.bundle_sha256 }}
+    env:
+      # Belt and braces: no secret is referenced in this job, and
+      # check-dryrun.mjs also strips Cloudflare credentials from wrangler's env.
+      CLOUDFLARE_API_TOKEN: ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version-file: .node-version
+          cache: 'npm'
+
+      # .npmrc sets engine-strict, so an EBADENGINE here is an error.
+      - run: npm ci
+
+      - name: Toolchain preflight
+        run: node scripts/toolchain-check.mjs --summary
+
+      # Stamp the static build with the commit it came from. Jekyll copies
+      # this file into _site as-is, and scripts/smoke.mjs reads it back from
+      # production to prove the site being served is THIS build. The file is
+      # gitignored, so it only ever exists in a deploy.
+      - name: Stamp static build with the release
+        run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > release.json
+
+      # Jekyll (build.command) + Worker bundle + config facts, credential-free.
+      - name: Build and dry-run the deploy candidate
+        run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --summary
+
+      - name: Release manifest (commit, _site digest, bundle digest)
+        id: manifest
+        run: >
+          node scripts/release-assets.mjs manifest --sha "$GITHUB_SHA"
+          --site _site --bundle "$RUNNER_TEMP/bundle" --out release-manifest.json
+
+      # The rest of the PR gate (tests.yml "Site build, deploy dry-run and
+      # browser checks"), here on the candidate itself: dry-run negative
+      # fixtures, then the browser checks, which serve this _site read-only.
+      - name: Dry-run gate fixtures (recorded + live negatives)
+        run: node test/dryrun.mjs --live
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Onboarding and drawer accessibility (browser)
+        run: node test/onboarding-a11y.cjs
+
+      # The candidate is what was tested: the checks above left _site and
+      # release.json byte-identical.
+      - name: Candidate unchanged by the checks
+        run: >
+          node scripts/release-assets.mjs verify --manifest release-manifest.json --sha "$GITHUB_SHA" --site _site
+          --expect-site "${{ steps.manifest.outputs.site_sha256 }}" --expect-bundle "${{ steps.manifest.outputs.bundle_sha256 }}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deploy-candidate
+          path: |
+            _site/
+            release-manifest.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  upload:
+    needs: build
+    # Production is published from main only, whatever ref a manual run names;
+    # the `production` environment's branch policy enforces the same thing on
+    # GitHub's side.
+    if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://defiscoring.com
+    outputs:
+      version_id: ${{ steps.record.outputs.version_id }}
+      cli: ${{ steps.record.outputs.cli }}
+      superseded: ${{ steps.current.outputs.superseded }}
+    steps:
+      # Defence in depth behind the job condition and the environment's branch
+      # policy: a production upload is a push to, or a dispatch on, main.
+      - name: Production ref guard
+        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+        run: |
+          echo "::error::production uploads only from refs/heads/main (got $GITHUB_REF, event $GITHUB_EVENT_NAME)"
+          exit 1
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Node only. There is no Ruby in this job: nothing gets built while
+      # the token is present.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install Node deps
         run: npm ci
 
-      # Stamp the static build with the commit it came from. Jekyll copies
-      # this file into _site as-is; scripts/smoke.mjs reads it back from
-      # production to prove the site being served is THIS build. It is
-      # gitignored, so it only ever exists in a deploy.
-      - name: Stamp static build with the release
-        run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > release.json
+      # Fails before anything is uploaded if Node is not the .node-version
+      # one, or if the wrangler that will run is not the package-lock.json
+      # version.
+      - name: Toolchain preflight
+        id: preflight
+        run: node scripts/toolchain-check.mjs --summary
 
-      - name: Deploy Worker (runs jekyll build via wrangler.jsonc build.command)
-        id: upload
-        uses: cloudflare/wrangler-action@v3
-        env:
-          # Also expose as env var so the inline build.command subprocess
-          # in wrangler.jsonc inherits it. The action's `apiToken:` input
-          # alone isn't enough when wrangler spawns a child build process.
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          # RELEASE_SHA is reported by /health, so the canary can tell this
-          # worker from the previous one still answering.
-          command: deploy --var RELEASE_SHA:${{ github.sha }}
+          name: deploy-candidate
+          path: .
 
-      # Two different failures, and they call for different responses: if the
-      # upload failed nothing changed in production; if verification fails the
-      # release IS live. The summaries say which.
-      - name: Report upload failure
-        if: failure() && steps.upload.outcome == 'failure'
+      # The upload config is wrangler.jsonc minus `build`. It is bundled again,
+      # still with no credential, and the result must be byte-identical to
+      # what the build job bundled. _site and release.json must also be
+      # exactly what the build job produced for this commit.
+      - name: Verify release assets against the build job
+        id: assets
+        env:
+          CLOUDFLARE_API_TOKEN: ''
+          EXPECT_SITE: ${{ needs.build.outputs.site_sha256 }}
+          EXPECT_BUNDLE: ${{ needs.build.outputs.bundle_sha256 }}
         run: |
-          {
-            echo "## ❌ Upload failed — nothing was published"
-            echo
-            echo "Production is still serving the previous release. Fix the build or upload error above and re-run."
-          } >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release-assets.mjs config --out wrangler.release.jsonc
+          node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc
+          node scripts/release-assets.mjs verify --manifest release-manifest.json --sha "$GITHUB_SHA" \
+            --site _site --bundle "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc \
+            --expect-site "$EXPECT_SITE" --expect-bundle "$EXPECT_BUNDLE"
 
-      # Named checks with timeouts, retries for transient errors, and a
-      # summary of which assertion failed (scripts/smoke.mjs). Covered by
-      # test/smoke.mjs against the real router.
+      # Stale-run guard, checked as late as possible. Only main's current
+      # head is ever uploaded, so a re-run of an old run (or a run whose
+      # commit was overtaken while it was queued) cannot roll production
+      # back. It fails closed: if main's head cannot be read, nothing is
+      # uploaded.
+      - name: Is this commit still the head of main?
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not be uploaded"
+            echo "superseded=$head" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The lockfile CLI, run directly. cloudflare/wrangler-action used to do
+      # this step. When it judged the installed CLI incompatible, it silently
+      # installed its own default (wrangler 3.90.0), which does not read
+      # wrangler.jsonc, and the upload died on "Missing entry-point".
+      # `--no-install` means npx can only run node_modules/.bin/wrangler.
+      # WRANGLER_OUTPUT_FILE_PATH is where wrangler writes the new version id.
+      # The config has no `build`, so no build tool sees the token.
+      - name: Deploy Worker and the verified _site
+        id: upload
+        if: steps.current.outputs.superseded == ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+        # RELEASE_SHA is reported by /health, so the canary can tell this
+        # worker from the previous one still answering. The same commit is in
+        # _site/release.json (checked above).
+        run: |
+          set -o pipefail
+          npx --no-install wrangler deploy --config wrangler.release.jsonc \
+            --var "RELEASE_SHA:$GITHUB_SHA" \
+            --message "deploy.yml $GITHUB_SHA run $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" 2>&1 | tee "$RUNNER_TEMP/upload.log"
+
+      # This step always runs, whatever happened above. It reports by stage:
+      #   - the deploy step skipped: publication never started;
+      #   - the deploy step failed with no version id: outcome uncertain;
+      #   - a version id came back: that version may be live.
+      # It replaces the old message that blamed every failure on the upload and said production was unchanged.
+      - name: Record upload result
+        id: record
+        if: always()
+        run: >
+          node scripts/release-record.mjs upload --commit "$GITHUB_SHA"
+          --outcome "${{ steps.upload.outcome }}" --attempt "$GITHUB_RUN_ATTEMPT"
+          --superseded "${{ steps.current.outputs.superseded }}"
+          --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
+          --out "upload-$GITHUB_RUN_ATTEMPT.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: release-upload-${{ github.run_attempt }}
+          path: upload-${{ github.run_attempt }}.json
+          retention-days: 90
+
+  # Named checks with timeouts, retries for transient errors, and a summary of
+  # which assertion failed (scripts/smoke.mjs, covered by test/smoke.mjs).
+  # Both public markers must name the exact commit: /health `release` and
+  # /release.json `sha`. Also checked: the www → apex redirect. No deploy
+  # token: this job cannot publish, so re-running it is always safe.
+  verify:
+    needs: upload
+    if: ${{ always() && ((needs.upload.result == 'success' && needs.upload.outputs.superseded == '') || inputs.verify_only) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
       - name: Verify production
-        run: node scripts/smoke.mjs --base https://defiscoring.com --sha "$GITHUB_SHA"
+        run: >
+          node scripts/smoke.mjs --base https://defiscoring.com --sha "$RELEASE_COMMIT"
+          --json "verify-$GITHUB_RUN_ATTEMPT.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: release-verify-${{ github.run_attempt }}
+          path: verify-${{ github.run_attempt }}.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  release-record:
+    needs: [test, build, upload, verify]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # find the last verified deploy (rollback target); download artifacts
+    steps:
+      # Full history: the record lists migration files changed since the
+      # last verified release (#84).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      # Artifacts from every attempt of this run. A verify-only re-run keeps
+      # the original upload's record. The deploy-candidate artifact is not
+      # matched by this pattern.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+      # The rollback target is the commit of the last run whose upload AND
+      # verify jobs both succeeded. A green run alone does not qualify,
+      # because superseded runs are green too and they published nothing.
+      # Its own release-record artifact gives the Cloudflare version id for
+      # the owner's rollback record; if it cannot be fetched, the record says
+      # the version id is unknown.
+      - name: Last verified release
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=""
+          for row in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
+              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\(.id):\(.head_sha)\"" || true); do
+            ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${row%%:*}/jobs" \
+              --jq '[.jobs[] | select((.name == "upload" or .name == "verify") and .conclusion == "success")] | length' || echo 0)
+            if [ "$ok" = "2" ]; then sha="${row#*:}"; run="${row%%:*}"; break; fi
+          done
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=${run:-}" >> "$GITHUB_OUTPUT"
+          if [ -n "${run:-}" ]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "release-record" and (.expired | not))][0].id // empty' || true)
+            if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prior.zip"; then
+              unzip -p "$RUNNER_TEMP/prior.zip" release-record.json > "$RUNNER_TEMP/prior-record.json" || rm -f "$RUNNER_TEMP/prior-record.json"
+            fi
+          fi
+      - name: Release record and end state
+        run: >
+          node scripts/release-record.mjs finalize --dir "$RUNNER_TEMP/release"
+          --commit "$RELEASE_COMMIT" --event "$GITHUB_EVENT_NAME"
+          --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+          --test "${{ needs.test.result }}" --build "${{ needs.build.result }}"
+          --upload "${{ needs.upload.result }}" --verify "${{ needs.verify.result }}"
+          ${{ inputs.verify_only && '--verify-only' || '' }}
+          --last-verified "${{ steps.last.outputs.sha }}" --last-verified-run "${{ steps.last.outputs.run }}"
+          --last-verified-record "$RUNNER_TEMP/prior-record.json"
+          --out release-record.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-record
+          path: release-record.json
+          overwrite: true
+          retention-days: 90

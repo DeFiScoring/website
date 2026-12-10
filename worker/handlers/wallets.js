@@ -10,7 +10,8 @@
  * frontend wallet picker.
  */
 
-import { requireSession, verifySiwe, newId } from "../lib/auth.js";
+import { requireSession, verifySiwe } from "../lib/auth.js";
+import { RECENT_FACTOR_MS, RECENT_FACTOR_SESSION_SQL } from "../lib/identity-session.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
 
 function json(data, status = 200) {
@@ -92,9 +93,15 @@ export async function handleWalletUpdate(request, env, walletAddress) {
   return json({ success: true });
 }
 
+function recentSignInRequired() {
+  return json({ success: false, error: "recent_signin_required" }, 403);
+}
+
 export async function handleWalletLink(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
+
+  if (auth.session.created_at < Date.now() - RECENT_FACTOR_MS) return recentSignInRequired();
 
   // Tier gate: wallets-linked cap
   const sub = await requireTier(auth.user.id, "free", env); // any tier OK; we just need the tier
@@ -107,61 +114,46 @@ export async function handleWalletLink(request, env) {
   const { message, signature, label } = body || {};
   const result = await verifySiwe(env, {
     message, signature,
-    expectedDomains: allowedDomains(env),
+    expectedDomains: allowedDomains(env), linkSessionId: auth.session.id,
   });
   if (!result.ok) return json({ success: false, error: result.error }, 401);
 
   const newWallet = result.address.toLowerCase();
 
-  // Reject if this address belongs to a different user already.
-  const owner = await env.HEALTH_DB.prepare(
-    "SELECT user_id FROM wallet_connections WHERE wallet_address = ? LIMIT 1"
-  ).bind(newWallet).first();
-  if (owner && owner.user_id !== auth.user.id) {
-    return json({ success: false, error: "wallet_owned_by_another_user" }, 409);
-  }
-  if (owner && owner.user_id === auth.user.id) {
-    // Already ours. Linking is idempotent — returning success:false here made
-    // the client throw "link_failed:wallet_already_linked" for what is in
-    // fact the desired end state (the usual cause is a double-click, or a
-    // retry after a dropped response). Refresh last_seen_at and report
-    // success, flagged so the UI can skip the "wallet linked!" toast.
-    await env.HEALTH_DB.prepare(
-      "UPDATE wallet_connections SET last_seen_at = ? WHERE user_id = ? AND wallet_address = ?"
-    ).bind(Date.now(), auth.user.id, newWallet).run().catch(() => {});
-    return json({
-      success: true, already_linked: true,
-      wallet: { wallet_address: newWallet },
-    }, 200);
-  }
-
-  // Quota: how many wallets can this tier link?
-  // Atomic check-and-insert: a single SQL statement guards the cap so two
-  // concurrent /api/wallets/link requests can't both pass a stale COUNT(*)
-  // and double-insert past the limit. The UNIQUE(user_id, wallet_address)
-  // constraint also forms a second backstop against duplicates.
+  const db = env.HEALTH_DB;
   const cap = tierLimit(sub.tier, "wallets.linked");
   const now = Date.now();
-  const ins = await env.HEALTH_DB.prepare(
+  const sessionProof = [auth.session.id, now - RECENT_FACTOR_MS, now];
+  // One write tests the session, legacy primary ownership and capacity.
+  // Its unique index resolves simultaneous first claims across accounts.
+  const ins = await db.prepare(
     `INSERT INTO wallet_connections
        (user_id, wallet_address, label, signature, message_hash, is_primary, connected_at, last_seen_at)
      SELECT ?, ?, ?, ?, ?, 0, ?, ?
-      WHERE (SELECT COUNT(*) FROM wallet_connections WHERE user_id = ?) < ?`
-  ).bind(
-    auth.user.id, newWallet, label || null, signature, result.messageHash, now, now,
-    auth.user.id, cap,
-  ).run();
+     WHERE ${RECENT_FACTOR_SESSION_SQL}
+       AND NOT EXISTS (SELECT 1 FROM users WHERE primary_wallet = ? COLLATE NOCASE AND id <> ?)
+       AND (SELECT COUNT(*) FROM wallet_connections WHERE user_id = ?) < ?
+     ON CONFLICT DO NOTHING`
+  ).bind(auth.user.id, newWallet, label || null, signature, result.messageHash, now, now,
+    ...sessionProof, newWallet, auth.user.id, auth.user.id, cap).run();
 
-  if (!ins?.meta?.changes) {
-    // Either we hit the cap or another concurrent request raced us in. Re-
-    // read so we can return an accurate error to the user.
-    const row = await env.HEALTH_DB.prepare(
-      "SELECT COUNT(*) as count FROM wallet_connections WHERE user_id = ?"
-    ).bind(auth.user.id).first().catch(() => null);
-    return json({
-      success: false, error: "wallet_limit_reached",
-      current: row?.count ?? null, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/",
-    }, 402);
+  if (!ins.meta.changes) {
+    const state = await db.prepare(
+      `SELECT ${RECENT_FACTOR_SESSION_SQL} AS recent,
+        COALESCE((SELECT id FROM users WHERE primary_wallet = ? COLLATE NOCASE),
+                 (SELECT user_id FROM wallet_connections WHERE wallet_address = ? COLLATE NOCASE)) AS owner,
+        (SELECT COUNT(*) FROM wallet_connections WHERE user_id = ?) AS count`
+    ).bind(...sessionProof, newWallet, newWallet, auth.user.id).first();
+    if (!state.recent) return recentSignInRequired();
+    if (state.owner === auth.user.id) {
+      await db.prepare(`UPDATE wallet_connections SET last_seen_at = ?
+        WHERE user_id = ? AND wallet_address = ? COLLATE NOCASE AND ${RECENT_FACTOR_SESSION_SQL}`)
+        .bind(now, auth.user.id, newWallet, ...sessionProof).run();
+      return json({ success: true, already_linked: true, wallet: { wallet_address: newWallet } });
+    }
+    if (state.owner) return json({ success: false, error: "wallet_owned_by_another_user" }, 409);
+    return json({ success: false, error: "wallet_limit_reached",
+      current: state.count, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/" }, 402);
   }
 
   return json({ success: true, wallet: { wallet_address: newWallet, label: label || null } });
@@ -171,29 +163,40 @@ export async function handleWalletUnlink(request, env, walletAddress) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
 
+  if (auth.session.created_at < Date.now() - RECENT_FACTOR_MS) return recentSignInRequired();
   const target = (walletAddress || "").toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(target)) return json({ success: false, error: "invalid_address" }, 400);
-  if (target === auth.user.primary_wallet) {
+  if (target === auth.user.primary_wallet?.toLowerCase()) {
     return json({ success: false, error: "cannot_unlink_primary_wallet" }, 400);
   }
 
-  const res = await env.HEALTH_DB.prepare(
-    "DELETE FROM wallet_connections WHERE user_id = ? AND wallet_address = ? AND is_primary = 0"
-  ).bind(auth.user.id, target).run();
-  const removed = res?.meta?.changes || 0;
-
-  // alert_rules.wallet_address is a plain column, not a foreign key into
-  // wallet_connections, so unlinking a wallet used to leave its alert rules
-  // active — the 5-minute cron kept scanning and kept emailing about a wallet
-  // the user had explicitly disconnected. Deactivate rather than delete so the
-  // delivery log keeps its FK target and the audit trail stays intact.
-  let deactivatedRules = 0;
-  if (removed) {
-    const upd = await env.HEALTH_DB.prepare(
-      "UPDATE alert_rules SET is_active = 0, updated_at = ? WHERE user_id = ? AND wallet_address = ? AND is_active = 1"
-    ).bind(Date.now(), auth.user.id, target).run().catch(() => null);
-    deactivatedRules = upd?.meta?.changes || 0;
+  const now = Date.now();
+  const user = auth.user.id;
+  const proof = [auth.session.id, now - RECENT_FACTOR_MS, now];
+  const eligible = `user_id = ? AND wallet_address = ? COLLATE NOCASE AND is_primary = 0
+    AND ${RECENT_FACTOR_SESSION_SQL}
+    AND EXISTS (SELECT 1 FROM users u WHERE u.id = ? AND (
+      u.primary_wallet IS NOT NULL OR
+      (u.is_admin = 0 AND EXISTS (SELECT 1 FROM account_identities WHERE user_id = u.id)) OR
+      EXISTS (SELECT 1 FROM wallet_connections w WHERE w.user_id = u.id AND w.wallet_address <> ? COLLATE NOCASE)
+    ))`;
+  const args = [user, target, ...proof, user, target];
+  // All changes commit together. The delete trigger revokes the removed
+  // wallet's sessions; unrelated sign-in methods retain their sessions.
+  const db = env.HEALTH_DB;
+  const [rules, removed] = await db.batch([
+    db.prepare(`UPDATE alert_rules SET is_active = 0, updated_at = ?
+      WHERE user_id = ? AND wallet_address = ? COLLATE NOCASE AND is_active = 1
+        AND EXISTS (SELECT 1 FROM wallet_connections WHERE ${eligible})`)
+      .bind(now, user, target, ...args),
+    db.prepare(`DELETE FROM wallet_connections WHERE ${eligible}`).bind(...args),
+  ]);
+  if (!removed.meta.changes) {
+    const row = await db.prepare(`SELECT ${RECENT_FACTOR_SESSION_SQL} AS recent,
+      EXISTS (SELECT 1 FROM wallet_connections WHERE user_id = ? AND wallet_address = ? COLLATE NOCASE) AS linked`)
+      .bind(...proof, user, target).first();
+    if (!row.recent) return recentSignInRequired();
+    if (row.linked) return json({ success: false, error: "last_signin_method" }, 409);
   }
-
-  return json({ success: true, removed, deactivated_alert_rules: deactivatedRules });
+  return json({ success: true, removed: removed.meta.changes, deactivated_alert_rules: rules.meta.changes });
 }
