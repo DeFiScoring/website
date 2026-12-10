@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Reproducible integration evidence (#200)
+
+- New `scripts/integration-evidence.mjs`. It merges given local refs onto a
+  base in a throwaway worktree, runs named suites under the network guard,
+  and prints a JSON report with SHAs. `--union <file>` keeps both sides of
+  listed files only, such as stacked CHANGELOG sections. Recorded runs and
+  commands are in `docs/architecture/integration-evidence.md`. The new
+  `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
+
 ## Unreleased — Wallet backend fixes
 
 Bug-fix pass over the wallet path: SIWE sign-in, sessions, multi-wallet
