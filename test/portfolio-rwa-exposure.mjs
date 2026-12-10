@@ -74,6 +74,15 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("mixed: HHI computed on priced basis only (75/25 → 6250)", r.hhi === 6250, r.hhi);
   check("mixed: published partial with coverage", snap.modules.portfolioAggregate.status === "partial" &&
     snap.modules.portfolioAggregate.value === r.score && snap.modules.portfolioAggregate.coverage === 0.6667, snap.modules.portfolioAggregate);
+  // S02-39: the export carries the partial warning, not just the in-page chip.
+  const mod = { exports: {} }; vm.runInNewContext(LIB, { module: mod });
+  const R = mod.exports, csv = R.toCsv(snap), json = JSON.parse(R.toJson(snap)), html2 = R.toHtmlSummary(snap);
+  const row = csv.split("\n").find((l) => /portfolioAggregate/.test(l)) || "";
+  check("mixed: CSV export marks the portfolio aggregate partial with its coverage (S02-39)",
+    /,partial\b/.test(row) && /0\.6667/.test(row) && !/,observed\b/.test(row), row);
+  check("mixed: HTML summary export says partial for the aggregate", /data-field="module\.portfolioAggregate" data-status="partial"/.test(html2), html2.slice(0, 300));
+  check("mixed: JSON export keeps status partial and the report is not complete",
+    json.modules.portfolioAggregate.status === "partial" && json.status !== "observed", { m: json.modules.portfolioAggregate, s: json.status });
 }
 // all unpriced
 {
