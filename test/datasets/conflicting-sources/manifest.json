@@ -1,0 +1,27 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197",
+    "#194"
+  ],
+  "description": "CoinGecko and DefiLlama disagree on the ETH price by 8%. Neither figure may be shown as corroborated.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "spread": 0.08,
+    "status": "conflicting"
+  },
+  "files": {
+    "responses.json": "sha256:ea9aac9dd407c437845161acfe963219bb6d3a86372f60a7f0d95da121aed0c5"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7106
+  },
+  "id": "conflicting-sources",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [],
+  "version": 1
+}
