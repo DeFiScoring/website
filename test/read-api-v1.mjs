@@ -145,7 +145,8 @@ const list = await get(db, "/api/v1/assets");
   const addr = (r) => r.body.data.deployments.map((x) => x.address.toLowerCase());
   check("as_of before a contract migration returns the old deployment", addr(old).includes(R2.C1.toLowerCase()) && !addr(old).includes(R2.C2.toLowerCase()), addr(old));
   check("…and now returns the new one", addr(now).includes(R2.C2.toLowerCase()), addr(now));
-  check("an explicit past as_of is cached long; a current read is short", old.headers.get("cache-control").includes("86400") && now.headers.get("cache-control").includes("max-age=60"));
+  check("as_of alone is not immutable (a later correction may change it): short cache, like a current read",
+    old.headers.get("cache-control").includes("max-age=60") && now.headers.get("cache-control").includes("max-age=60"), old.headers.get("cache-control"));
   const bad = await get(db, "/api/v1/assets/not-an-id");
   check("a malformed id is 400 invalid_id", bad.status === 400 && bad.body.data.error.code === "invalid_id");
   const never = await get(db, "/api/v1/assets/ast_00000000000000000000000000");
@@ -278,6 +279,48 @@ for (const n of [25, 100]) {
 console.log("MEASURE (#114)", JSON.stringify(measured));
 check("list statements are constant in catalogue size (batched, #157)", measured[25].list_statements === measured[100].list_statements && measured[100].list_statements <= 8, measured);
 check("batched list items equal the per-subject detail projection, field for field", measured[25].list_vs_detail_field_diffs === 0 && measured[100].list_vs_detail_field_diffs === 0, measured);
+
+/* ---------- bitemporal acceptance: tombstones, aliases, known_at (S04-011, S04-012, S04-035) ---------- */
+{
+  const kdb = new D1(MIG);
+  for (const n of ["01-ticker-collision", "03-redenomination", "08-correction"]) for (const e of FX[n].events) await applyEvent(kdb, e);
+  const R3 = FX["03-redenomination"].ids, R1 = FX["01-ticker-collision"].ids, R8 = FX["08-correction"].ids;
+  const g = (u) => get(kdb, u);
+
+  // S04-011: a tombstone ends current visibility but keeps historical lookup.
+  const cur = await g(`/api/v1/assets/${R3.A}`);
+  const past = await g(`/api/v1/assets/${R3.A}?as_of=${T0 + DAY}`);
+  check("S04-011: currently the redenominated asset is a tombstone pointing at its successor",
+    cur.body.data.tombstone?.reason === "redenominated" && cur.body.data.tombstone.successor === R3.S && !cur.body.data.deployments?.length, cur.body.data);
+  check("S04-011: as of before the redenomination it is an ordinary record with its deployment",
+    !past.body.data.tombstone && past.body.data.deployments?.some((d) => d.id === R3.D1), past.body.data);
+  const listNow = (await g("/api/v1/assets?limit=100")).body.data.map((x) => x.id ?? x.subject?.subject_id);
+  const listPast = (await g(`/api/v1/assets?limit=100&as_of=${T0 + DAY}`)).body.data.map((x) => x.id ?? x.subject?.subject_id);
+  check("S04-011: the directory list drops it now and lists it as of the earlier date", !listNow.includes(R3.A) && listPast.includes(R3.A), { listNow, listPast });
+
+  // S04-012: a ticker resolved at two dates, with no later value leaking backwards.
+  const early = await g(`/api/v1/resolve?ticker=ABC&as_of=${T0 + 0.5 * DAY}`);
+  const late = await g(`/api/v1/resolve?ticker=ABC&as_of=${T0 + 4 * DAY}`);
+  check("S04-012: early, the ticker resolves to A only (B's later 'abc' does not leak back)", early.body.data.resolution === "resolved" && early.body.data.subject_id === R1.A, early.body.data);
+  check("S04-012: later, after A renamed away, it resolves to B", late.body.data.resolution === "resolved" && late.body.data.subject_id === R1.B, late.body.data);
+  const aEarly = await g(`/api/v1/assets/${R1.A}?as_of=${T0 + 0.5 * DAY}`);
+  check("S04-012: A's record at the early date shows ABC, not its later XYZ", aEarly.body.data.ticker === "ABC", aEarly.body.data.ticker);
+
+  // known_at: what was published before a correction was recorded is reproducible.
+  const ev = FX["08-correction"].events.find((e) => e.op === "correct");
+  const at = T0 + DAY;
+  const before = await g(`/api/v1/assets/${R8.A}?as_of=${at}&known_at=${ev.prov.recordedAt - 1}`);
+  const after = await g(`/api/v1/assets/${R8.A}?as_of=${at}&known_at=${ev.prov.recordedAt}`);
+  const asOfOnly = await g(`/api/v1/assets/${R8.A}?as_of=${at}`);
+  check("S04-035: as of T, known before the correction: the published wrong value", before.body.data.ticker === "WRNG", before.body.data.ticker);
+  check("S04-035: as of T, known after it (or now): the corrected value", after.body.data.ticker === "RIGHT" && asOfOnly.body.data.ticker === "RIGHT");
+  check("a read pinned on both axes is immutable and cached long; envelope states known_at",
+    before.headers.get("cache-control").includes("86400") && before.body.meta.known_at === new Date(ev.prov.recordedAt - 1).toISOString(), { cc: before.headers.get("cache-control"), meta: before.body.meta });
+  const res = await g(`/api/v1/resolve?ticker=WRNG&as_of=${at}&known_at=${ev.prov.recordedAt - 1}`);
+  check("resolve honours known_at too", res.body.data.resolution === "resolved" && res.body.data.subject_id === R8.A, res.body.data);
+  check("a malformed known_at is a typed 400", (await g(`/api/v1/assets/${R8.A}?known_at=yesterday`)).status === 400);
+  check("a future known_at is clamped to now", (await g(`/api/v1/assets/${R8.A}?known_at=${NOW + 100 * DAY}`)).body.meta.known_at === new Date(NOW).toISOString());
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} read-api-v1 checks passed`);

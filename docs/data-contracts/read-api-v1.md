@@ -43,7 +43,7 @@ Status: **beta; handler module only.**
 | `GET /api/v1/entities/{id}` | An issuer, custodian or other entity, and the assets linked to it (`issued_by`, `custodied_by`). |
 | `GET /api/v1/registry/changes` | Lifecycle and correction events, in sequence order. Takes `since`, `limit` and `cursor`. |
 
-All routes take `as_of` (ISO-8601 or unix ms), except the queue and the change feed, which are current.
+All routes take `as_of` and `known_at` (ISO-8601 or unix ms; `known_at` defaults to now and is clamped to now), except the queue and the change feed, which are current. `as_of` alone can still change when a retroactive correction is recorded, so it is cached for 60 s like a current read. A read with both `as_of` and `known_at` set is immutable and is cached for a day. To see what was published before a correction, pass a `known_at` just before the correction's lifecycle event was recorded.
 
 ### Rules
 - **Tombstones are 200.** A retired, merged, redenominated or delisted id returns `status: tombstoned` (or `delisted`) with the reason, effective time and successor links. A `404` means only a well-formed id that was never issued, or one not yet valid at `as_of`.
