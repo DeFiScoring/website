@@ -71,6 +71,11 @@ export async function reviewChange(db, { version_id, previous_version_id, fixtur
   if (v.family_id !== prev.family_id || v.class_label !== prev.class_label) throw new ChangeControlError('different_family_or_class');
   if (reviewer_role === v.author_role) throw new ChangeControlError('self_approval', reviewer_role);
   if (!v.card_ref) throw new ChangeControlError('card_required', 'an updated model card (#186) is part of the change');
+  // "Updated" is checked, not assumed: the candidate's latest card artifact must exist and differ from the replaced version's.
+  const cardHash = async (id) => (await db.prepare("SELECT content_hash FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' ORDER BY artifact_row_id DESC LIMIT 1").bind(id).first())?.content_hash || null;
+  const [candCard, prevCard] = [await cardHash(version_id), await cardHash(previous_version_id)];
+  if (!candCard) throw new ChangeControlError('card_required', 'the candidate has no model card artifact');
+  if (candCard === prevCard) throw new ChangeControlError('card_not_updated', 'the candidate card is identical to the replaced version\'s');
   if (!fixtures || typeof fixtures !== 'object') throw new ChangeControlError('fixture_results_required');
   const diff = paramDiff(prev.params, v.params);
   if (!diff.length) throw new ChangeControlError('no_parameter_change');
@@ -220,6 +225,29 @@ export function canaryObservations(items, previousLabels) {
   };
 }
 
+/**
+ * Canary against an eligible control (S05-083): the active-served items of the same snapshot,
+ * same class, that had a previous label. A market move shifts both groups; only the canary's
+ * excess over the control is attributable to the candidate. Eligible = has a previous label.
+ */
+export function canaryVsControl(items, previousLabels, { class_label = null } = {}) {
+  const eligible = (i) => previousLabels.has(i.subject.id) && (!class_label || i.class_label === undefined || i.class_label === class_label);
+  const group = (role) => {
+    const g = items.filter((i) => i.model_role === role && eligible(i));
+    const moved = g.filter((i) => previousLabels.get(i.subject.id) !== i.label).length;
+    const withheld = g.filter((i) => i.state !== 'rated').length;
+    return { n: g.length, band_change_share: g.length ? moved / g.length : null, abstention_rate: g.length ? withheld / g.length : null };
+  };
+  const canary = group('canary'), control = group('active');
+  const comparable = canary.n > 0 && control.n > 0;
+  return {
+    canary, control, comparable,
+    excess_band_change_share: comparable ? canary.band_change_share - control.band_change_share : null,
+    excess_abstention_rate: comparable ? canary.abstention_rate - control.abstention_rate : null,
+    ineligible: items.filter((i) => !eligible(i)).map((i) => i.subject.id).sort(),
+  };
+}
+
 // ── 4. promotion ───────────────────────────────────────────────────────────
 
 /**
@@ -235,6 +263,15 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
   const missing = await gateMissing(db, version_id);
   if (missing.length) throw new ChangeControlError('gate_not_passed', missing.join('; '));
   const prev = await activeFor(db, v.family_id, v.class_label);
+  // S05-081: the approval is bound to this revision. It must replace the version that is active now,
+  // and the candidate's card must be the one the reviewer read (nothing recorded after the review).
+  if (prev) {
+    const review = await db.prepare("SELECT * FROM model_change_reviews WHERE version_id = ? AND decision = 'approved' ORDER BY review_id DESC LIMIT 1").bind(version_id).first();
+    if (!review) throw new ChangeControlError('review_required');
+    if (review.previous_version_id !== prev.version_id) throw new ChangeControlError('review_base_changed', `approved against ${review.previous_version_id}, active is ${prev.version_id}`);
+    const later = await db.prepare("SELECT 1 FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' AND recorded_at > ? LIMIT 1").bind(version_id, review.at).first();
+    if (later) throw new ChangeControlError('card_changed_after_review');
+  }
   const stmts = [
     db.prepare('INSERT INTO model_promotions (version_id, previous_version_id, changelog_json, actor_role, at) VALUES (?,?,?,?,?)')
       .bind(version_id, prev?.version_id || null, canonicalJson(changelog), actor_role, at),

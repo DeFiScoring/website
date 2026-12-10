@@ -13,7 +13,7 @@ import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "..
 import { bandFor, REFERENCE_BANDS, BAND_LABELS } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import {
-  paramDiff, reviewChange, runShadow, canarySubset, startCanary, canaryPlan, checkGuardrails, canaryObservations,
+  paramDiff, reviewChange, runShadow, canarySubset, startCanary, canaryPlan, checkGuardrails, canaryObservations, canaryVsControl,
   promote, rollback, listTransitionsPublic, changelog, candidateState, ChangeControlError,
 } from "../worker/lib/model-change.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
@@ -37,7 +37,9 @@ await registerFamily(db, { family_id: FAM, quantity: "risk_severity", descriptio
 async function newVersion(version, params, at) {
   const v = await registerVersion(db, { family_id: FAM, version, class_label: "stablecoin", subject_types: ["asset"], params,
     author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
-  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
+  // Each version records its own card (the change is described in it); review refuses an unchanged card.
+  const card = { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion ${version}: synthetic fixture change.\n` };
+  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "model_card" ? card : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
   return v.version_id;
 }
 const v1 = await newVersion("1.0.0", PARAMS, T(0));
@@ -81,6 +83,20 @@ let rawSelf = null;
 try { db.db.prepare("INSERT INTO model_change_reviews (version_id, previous_version_id, param_diff_json, card_ref, fixtures_hash, decision, reviewer_role, reason, at) VALUES (?,?,?,?,?,?,?,?,?)")
   .run(v2, v1, "[]", "c", "a".repeat(64), "approved", "risk_research", "x", T(2)); } catch (e) { rawSelf = e.message; }
 check("self-approval is also rejected by the database", /reviewer role must differ/.test(rawSelf || ""), rawSelf);
+{
+  // An unchanged card, and no card at all, are refused before any review is recorded.
+  const same = await registerVersion(db, { family_id: FAM, version: "1.1.0-samecard", class_label: "stablecoin", subject_types: ["asset"], params: P2,
+    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(2));
+  const v1Card = JSON.parse(db.db.prepare("SELECT content_json FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' ORDER BY artifact_row_id DESC LIMIT 1").get(v1).content_json);
+  await recordArtifact(db, same.version_id, "model_card", v1Card, { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(2) });
+  check("review refuses a candidate whose model card is identical to the replaced version's",
+    (await throwsCode(() => reviewChange(db, { version_id: same.version_id, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "x", at: T(2) }))) === "card_not_updated");
+  const none = await registerVersion(db, { family_id: FAM, version: "1.1.0-nocard", class_label: "stablecoin", subject_types: ["asset"], params: P2,
+    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(2));
+  check("review refuses a candidate with a card reference but no card artifact",
+    (await throwsCode(() => reviewChange(db, { version_id: none.version_id, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "x", at: T(2) }))) === "card_required");
+  check("neither refused candidate has a review row", db.db.prepare("SELECT COUNT(*) n FROM model_change_reviews WHERE version_id IN (?, ?)").get(same.version_id, none.version_id).n === 0);
+}
 const rv = await reviewChange(db, { version_id: v2, previous_version_id: v1, fixtures: { positive: 3, negative: 6, failed: 0 }, decision: "approved", reviewer_role: "model_reviewer", reason: "diff and card reviewed", at: T(2) });
 check("an approved review records the parameter diff and card", rv.diff.length === 1 && (await candidateState(db, v2)) === "in_review");
 await transition(db, v2, "shadow", { actor_role: "model_owner", reason: "approved change enters shadow", at: T(2) });
@@ -134,6 +150,23 @@ check("the canary snapshot serves the subset on the candidate and the rest on th
 const prevLabels = new Map((await getSnapshot(db, (await currentSnapshot(db, COHORT, T(1, 13))).snapshot.snapshot_id)).items.map((i) => [i.subject.id, i.label]));
 const obs = canaryObservations(cs.items, prevLabels);
 const g = await checkGuardrails(db, { version_id: v2, stage: "canary", observed: obs, snapshot_id: cs.snapshot.snapshot_id, at: T(3, 1) });
+// S05-083: canary against an eligible control in the same snapshot
+{
+  const cmp = canaryVsControl(cs.items, prevLabels);
+  check("S05-083: canary and control are the candidate- and active-served items of one snapshot, both eligible (previous label known)",
+    cmp.comparable && cmp.canary.n === subset.length && cmp.canary.n + cmp.control.n + cmp.ineligible.length === cs.items.length, cmp);
+  check("S05-083: the excess is the canary's band-change share minus the control's", Math.abs(cmp.excess_band_change_share - (cmp.canary.band_change_share - cmp.control.band_change_share)) < 1e-12, cmp);
+  // Synthetic: a market move shifts every subject one band; the candidate adds nothing.
+  const it = (id, role, label) => ({ subject: { id }, model_role: role, state: "rated", label });
+  const prev = new Map(["a", "b", "c", "d"].map((x) => [x, "Low risk"]));
+  const market = canaryVsControl([it("a", "canary", "Moderate risk"), it("b", "canary", "Moderate risk"), it("c", "active", "Moderate risk"), it("d", "active", "Moderate risk")], prev);
+  check("S05-083: a market move seen equally in canary and control gives no excess (raw canary share alone would read 100%)",
+    market.canary.band_change_share === 1 && market.excess_band_change_share === 0, market);
+  const model = canaryVsControl([it("a", "canary", "Moderate risk"), it("b", "canary", "Low risk"), it("c", "active", "Low risk"), it("d", "active", "Low risk")], prev);
+  check("S05-083: a change only in the canary shows as excess", model.excess_band_change_share === 0.5, model);
+  const noControl = canaryVsControl([it("a", "canary", "Low risk"), it("e", "active", "Low risk")], prev);
+  check("S05-083: without an eligible control the comparison is not comparable (null, never 0)", noControl.comparable === false && noControl.excess_band_change_share === null && noControl.ineligible.join() === "e", noControl);
+}
 check("within the declared limits the canary is not halted", g.halted === false && (await candidateState(db, v2)) === "canary", { obs, g });
 
 // promotion
@@ -167,7 +200,13 @@ const asOf3b = (await job(asOf3)).snapshot_id;
 const rs = await getSnapshot(db, asOf3b);
 const v1Expect = ps.items.map((i) => ({ id: i.subject.id, label: i.attribution ? i.attribution.previous_label : i.label }));
 check("the next snapshot equals what the previous version produces, with no deploy",
-  rs.items.every((i) => i.model_version === v1) && JSON.stringify(rs.items.map((i) => ({ id: i.subject.id, label: i.label }))) === JSON.stringify(v1Expect) && rs.items.every((i) => !i.attribution));
+  rs.items.every((i) => i.model_version === v1) && JSON.stringify(rs.items.map((i) => ({ id: i.subject.id, label: i.label }))) === JSON.stringify(v1Expect));
+const rbAttr = rs.items.filter((i) => i.attribution);
+check("after rollback, exactly the items the promotion moved carry rollback attribution naming the withdrawn version and its label",
+  JSON.stringify(rbAttr.map((i) => i.subject.id)) === JSON.stringify(attributed.map((i) => i.subject.id)) &&
+  rbAttr.every((i) => i.attribution.kind === "model_change" && i.attribution.cause === "rollback" && i.attribution.previous_version_id === v2 &&
+    i.attribution.previous_label === BAND_LABELS.high && i.attribution.comparable === true), rbAttr.map((i) => i.attribution));
+check("promotion attribution names its cause and is comparable", attributed.every((i) => i.attribution.cause === "promotion" && i.attribution.comparable === true));
 const old = await getSnapshot(db, ps.snapshot.snapshot_id);
 check("snapshots produced by the withdrawn version stay readable and are marked", old.status === "ok" && old.items.every((i) => i.model_withdrawn === true) &&
   rs.items.every((i) => !i.model_withdrawn));
@@ -197,6 +236,40 @@ check("a halted version cannot be promoted", (await throwsCode(() => promote(db,
 const v4 = await newVersion("1.3.0", { ...PARAMS, hysteresis: 2 }, T(8));
 await reviewChange(db, { version_id: v4, previous_version_id: v1, fixtures: { positive: 1 }, decision: "rejected", reviewer_role: "model_reviewer", reason: "impact not justified", at: T(8) });
 check("a rejected change is retired and reads as rejected", (await candidateState(db, v4)) === "rejected");
+
+// S05-081: an approval is bound to the revision it reviewed
+{
+  const toCanary = async (vid, at) => {
+    await transition(db, vid, "shadow", { actor_role: "model_owner", reason: "approved change enters shadow", at });
+    await runShadow(db, { version_id: vid, cycles: [asOf4], subjects: SUBJECTS, contextFor, evaluators: EVAL, at });
+    await startCanary(db, { version_id: vid, subjects: SUBJECTS, fraction: 0.4, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
+      guardrails: { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, actor_role: "model_owner", at });
+  };
+  const CL = { what: "Hysteresis set.", why: "Synthetic fixture change.", expected_effect: "Fewer band flips." };
+  const active = () => db.db.prepare("SELECT version_id FROM model_versions WHERE family_id = ? AND state = 'active'").get(FAM).version_id;
+  check("S05-081 setup: v1 is active", active() === v1, active());
+
+  // a. The card is replaced after approval: the approval no longer covers what would ship.
+  const v5 = await newVersion("1.4.0", { ...PARAMS, hysteresis: 3 }, T(9));
+  await reviewChange(db, { version_id: v5, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed", at: T(9) });
+  await toCanary(v5, T(9, 1));
+  await recordArtifact(db, v5, "model_card", { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion 1.4.0, edited after review.\n` }, { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(9, 2) });
+  check("S05-081: a card recorded after the approval refuses promotion (card_changed_after_review)",
+    (await throwsCode(() => promote(db, { version_id: v5, changelog: CL, actor_role: "model_owner", at: T(9, 3) }))) === "card_changed_after_review" && active() === v1);
+  await reviewChange(db, { version_id: v5, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed with the edited card", at: T(9, 4) });
+  const ok5 = await promote(db, { version_id: v5, changelog: CL, actor_role: "model_owner", at: T(9, 5) });
+  check("S05-081: a fresh approval of the edited card allows the promotion", ok5.previous_version_id === v1 && active() === v5, ok5);
+
+  // b. The approval was against a version that is no longer active.
+  const v6 = await newVersion("1.5.0", { ...PARAMS, hysteresis: 4 }, T(10));
+  await reviewChange(db, { version_id: v6, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed against v1", at: T(10) });
+  await toCanary(v6, T(10, 1));
+  const code = await throwsCode(() => promote(db, { version_id: v6, changelog: CL, actor_role: "model_owner", at: T(10, 2) }));
+  check("S05-081: an approval against a version no longer active refuses promotion (review_base_changed)", code === "review_base_changed" && active() === v5, code);
+  const rv6 = await reviewChange(db, { version_id: v6, previous_version_id: v5, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed against v5", at: T(10, 3) });
+  const ok6 = await promote(db, { version_id: v6, changelog: CL, actor_role: "model_owner", at: T(10, 4) });
+  check("S05-081: re-reviewed against the active version, with that diff, it promotes", JSON.stringify(rv6.diff) === JSON.stringify([{ path: "hysteresis", from: 3, to: 4 }]) && ok6.previous_version_id === v5 && active() === v6, rv6.diff);
+}
 
 // attribution and immutability
 const tr = await listTransitionsPublic(db, v2);

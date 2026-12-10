@@ -228,7 +228,7 @@ export async function lineageChain(db, evaluation_id) {
     `SELECT e.evaluation_id, e.version_id, e.params_hash, e.as_of, e.status AS evaluation_status, e.resolved_weights_json,
             e.coverage_json, e.abstention_reason, e.output_json,
             f.feature_id, f.feature_key, f.definition_version, f.value_text AS feature_value, f.unit AS feature_unit, f.status AS feature_status,
-            f.window_start, f.window_end, f.sampling_json, f.age_seconds, f.missingness_json, f.disagreement_json,
+            f.window_start, f.window_end, f.sampling_json, f.age_seconds, f.computed_at AS feature_computed_at, f.missingness_json, f.disagreement_json,
             o.observation_id, o.metric_key, o.value_text AS observation_value, o.status AS observation_status,
             o.source_id, o.source_class, o.observed_at, o.ingested_at, o.raw_pointer, o.raw_hash
      FROM model_evaluations e
@@ -249,7 +249,7 @@ export async function lineageChain(db, evaluation_id) {
         feature_id: r.feature_id, feature_key: r.feature_key, definition_version: r.definition_version,
         value_text: r.feature_value, unit: r.feature_unit, status: r.feature_status,
         window: { start: r.window_start, end: r.window_end, sampling: JSON.parse(r.sampling_json) },
-        age_seconds: r.age_seconds, missingness: JSON.parse(r.missingness_json),
+        age_seconds: r.age_seconds, computed_at: r.feature_computed_at, missingness: JSON.parse(r.missingness_json),
         disagreement: r.disagreement_json ? JSON.parse(r.disagreement_json) : null, observations: [],
       });
     }
