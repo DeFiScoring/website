@@ -1,0 +1,59 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#111",
+    "#197",
+    "#198"
+  ],
+  "description": "25 subjects on chain 1, every provider answers, one block tip, one ETH price.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "block": {
+      "hash": "0xd9b4167543082b4367eeece024813a1f6d635e279ce5e99ca5c31b0139bc144a",
+      "number": 21597938,
+      "timestamp": 1767225588
+    },
+    "status": "observed",
+    "subjects": 25
+  },
+  "files": {
+    "responses.json": "sha256:752beab8eaf78a8f9ced4d49eb3e828b979d6fd781ae232b80dc3f6e380e550d"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 25
+  },
+  "id": "clean-cohort-25",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [
+    "0x544bed663adf0f56e467961e7f3e0f1e1d206511",
+    "0x15fa401c764fb30bbbe2758516d19268251ed5b8",
+    "0x6cd802a098e8578e1df2c5758d466d009dbc4f7c",
+    "0xa17d93e89f1b83cc758fa32963bf1f0cb4c9d00a",
+    "0x3b2ba2afeaed6f21ef1febb681b8094a029373b7",
+    "0x78ce5848ec0d1dc80a3df1cc1901b4c1628f0349",
+    "0xde6e8c6afc626492d1fb73af5aa1f9283cf48772",
+    "0xacffa53d01f23c8309dc8867fff775d847391cf1",
+    "0xea30ed4577294e46d5222a6c9d6d5366b284b5e0",
+    "0xe1620cfca121d6ff9986d30e7c4d201798325e87",
+    "0xfaee0543246518fda25d2a1ae937788b14711e7d",
+    "0x8bef2c0d4dc176a6ab7fbeb4f4fae906ffb7194b",
+    "0x27ae3bce6ea1a407409ff52da003a4ffdbae8861",
+    "0x98283f0a93457f288ee790fb1e63094edd4df18b",
+    "0xe43b01c6614ba3164c86d8cb2f4dd3efdae845a9",
+    "0xf7e384f9fe9aa6620a589264ab33ea46ac546d71",
+    "0x5d0fe5ed93b28eae6ee8e15ace858f2879b69279",
+    "0xd3e32b1df8f26b6427a76af9bf3cb62fdf395db1",
+    "0x3813daa60ee21c5489560bae699e350b9d62c561",
+    "0x84a43f988311c1980e2017dbf591f3db874c5de7",
+    "0xe1e0ed644422bbc54d2e4460c1511bebb6176803",
+    "0x64b340efd99cab9488a1976bdfa27390aa919f9b",
+    "0x3dd385998abcb4492783801a21e1ce2b35443e5c",
+    "0x0074e5a3b33c28bc4c6753a4ce9c7af7413b2f4b",
+    "0x5c108ccf868ff1c184a8d4dede3ab73d6b7f87bf"
+  ],
+  "version": 1
+}
