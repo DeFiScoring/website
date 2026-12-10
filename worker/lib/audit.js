@@ -54,6 +54,8 @@ export const ACTIONS = Object.freeze({
   "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
   "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
   "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind"] },
+  // Credential references (#210): never a value; fingerprint at most.
+  "credential.change": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "kind", "from_state", "to_state", "fingerprint", "env_class", "expires_at", "replaces_ref", "version"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
 });
 
@@ -180,6 +182,7 @@ const GUARDS = [
   { re: /\blast_owner\b/, code: "last_owner", status: 409, recordRefusal: true },
   { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
   { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0035) saw a lost CAS
+  { re: /credential_(immutable|transition|unverified)/, code: "credential_conflict", status: 409 },   // migration 0033
 ];
 
 async function recordRefusal(env, row, code) {

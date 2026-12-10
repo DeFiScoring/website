@@ -92,10 +92,13 @@ check("ceremony completes once", r.status === 201 && r.json.env === "test" && r.
 const st = await ownerStatus(env);
 check("one owner, bootstrap recorded", st.state === "one_owner" && st.bootstrap && st.bootstrap.principal_id === A.id, st);
 const bootRow = await db.prepare("SELECT * FROM admin_audit_log WHERE action = 'owner.bootstrap' AND outcome = 'succeeded'").first();
+check("ceremony audit row names the actor role (bootstrap_nominee), never NULL", bootRow && bootRow.actor_role === "bootstrap_nominee", bootRow && bootRow.actor_role);
 check("ceremony audited with reason and step-up record", bootRow && bootRow.reason === "first owner of test" && JSON.parse(bootRow.step_up_json).method_class === "wallet_signature", bootRow);
 r = await direct(handleAdminOwnerBootstrap, "/x", { cookie: A.cookie, method: "POST", body: { reason: "again", step_up_grant: boot.grant } });
 check("a second ceremony is refused (409) …", r.status === 409 && r.json.error === "already_bootstrapped", r.json);
 check("… and audited", (await refusals("already_bootstrapped")) === 1);
+check("refused ceremonies also record an actor role", (await db.prepare("SELECT COUNT(*) n FROM admin_audit_log WHERE action = 'owner.bootstrap' AND actor_role IS NULL").first()).n === 0);
+
 check("database refuses a second bootstrap record even if the check is skipped",
   /already_bootstrapped/.test(await sqlErr(() => db.prepare("INSERT INTO owner_bootstrap (env, principal_id, assignment_id, wallet, completed_at, reason) VALUES ('test', ?, 'x', 'w', 0, 'r')").bind(X.id).run()) || ""));
 check("the bootstrap record is immutable",
