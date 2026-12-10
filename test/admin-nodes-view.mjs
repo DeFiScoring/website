@@ -197,6 +197,14 @@ check("S08-39: no rendered screen draws a graph (svg, canvas or img) without a t
     !/owner_class_not_recorded|no_owner_nodes/.test(h2) && h2.includes("Owner node") && h2.includes("Managed provider") && h2.includes("On-premises node") && h2.includes("External hosted RPC"));
 }
 
+// S08-N32: a stale operator request (#359 answers 409 version_conflict, an
+// AuditError through guarded()) gets a precise review instruction, not an error.
+{
+  const stale = renderTransitionDenied(409, { success: false, error: "version_conflict" });
+  check("S08-N32: a stale request says someone changed the endpoint first and to reload and review before retrying",
+    /Someone else changed this endpoint first/.test(stale) && /reload and review the current state/.test(stale) && !CONTROL.test(stale), stale);
+}
+
 // ---- empty owner list ------------------------------------------------------------------
 const managedOnly = renderFleet({ rows: [{ endpoint_id: "M1", provider_id: "cloud", owner_class: "third_party", dimensions: { scoring_source: "serving" } }] });
 check("an empty owner-node list is worded as a healthy state while a managed source serves", managedOnly.includes('data-state="no_owner_nodes"') && managedOnly.includes("healthy state"));
