@@ -1,0 +1,279 @@
+/* RWA class model slice (#190): six factor groups from dated evidence, review expiry, counterevidence,
+ * size never read for severity, no default subject, gate artifacts. Synthetic dossiers only.
+ * Standalone: `node test/class-rwa.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
+import {
+  NEGATIVE_FIXTURE_KINDS, recordArtifact, gateMissing, gateFor,
+  cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
+} from "../worker/lib/class-gate.js";
+import { decide } from "../worker/lib/asset-bands.js";
+import { SOURCES_BY_FACTOR, RECOURSE_KINDS } from "../worker/lib/class-rwa.js";
+import { FACTOR_GROUPS, SIZE_FIELDS, evaluateRwa, toDecideInput, selectSubjects, unsetThresholds } from "../worker/lib/class-rwa.js";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, complete, daysBefore } from "./fixtures/class-rwa/dossiers.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const ART = JSON.parse(read("docs/models/classes/rwa/artifacts.json"));
+const DRAFT = JSON.parse(read("docs/models/classes/rwa/params.draft.json"));
+const CARD = read("docs/models/cards/rwa.md");
+const PROC = read("docs/models/rwa-evidence-review.md");
+
+function run(dossier, params = FIXTURE_PARAMS) {
+  const ev = evaluateRwa(dossier, params, { as_of: AS_OF });
+  const inp = toDecideInput(ev, { as_of: AS_OF, gate_passed: true, model_state: "active", coverage: 1, sources: 3, history_days: 60 });
+  return { ev, dec: inp && decide(inp, DECIDE_PARAMS) };
+}
+function meets(e, { ev, dec }) {
+  const bad = [];
+  if (e.subject_state && ev.subject_state !== e.subject_state) bad.push(["subject_state", ev.subject_state]);
+  if (e.reason && !e.decision && ev.reason !== e.reason) bad.push(["reason", ev.reason]);
+  if (e.decision === "rated" && dec?.state !== "rated") bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.decision === "not_rated" && (!dec || dec.state === "rated" || !dec.reasons.includes(e.reason))) bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.confidence && ev.confidence_level !== e.confidence) bad.push(["confidence", ev.confidence_level]);
+  if (e.band && dec?.overall?.band !== e.band) bad.push(["band", dec?.overall?.band]);
+  if (e.dimension && ev.dimensions.find((d) => d.key === e.dimension.key)?.severity !== e.dimension.severity) bad.push(["dimension", e.dimension.key]);
+  if (e.factor && ev.factors[e.factor.key]?.state !== e.factor.state) bad.push(["factor", ev.factors[e.factor.key]]);
+  if (e.note && !ev.notes?.includes(e.note)) bad.push(["note", ev.notes]);
+  if ("nav_age_days" in e && ev.display?.nav_age_days !== e.nav_age_days) bad.push(["nav_age_days", ev.display?.nav_age_days]);
+  return bad;
+}
+
+// ── 1. fixtures ─────────────────────────────────────────────────────────────
+const outcome = new Map();
+for (const f of FIXTURES) {
+  const r = run(f.dossier);
+  const bad = meets(f.expect, r);
+  outcome.set(f.id, { ...r, ok: !bad.length });
+  check(`fixture ${f.id} (${f.kind}): ${f.note}`, !bad.length, bad);
+}
+
+// ── 2. each factor group needs dated evidence ───────────────────────────────
+for (const factor of FACTOR_GROUPS) {
+  const { ev, dec } = run(complete(`rwa_drop_${factor}`, {}, (l) => l.filter((e) => e.factor !== factor)));
+  check(`no evidence for ${factor} → undocumented, overall withheld`,
+    ev.factors[factor].state === "undocumented" && dec && dec.state !== "rated" && dec.reasons.includes("required_dimension_insufficient"), { f: ev.factors[factor], dec: dec?.state });
+}
+{
+  const { dec } = run(complete("rwa_no_ref", {}, (l) => l.map((e) => (e.factor === "settlement" ? { ...e, document_ref: "" } : e))));
+  check("evidence item without a document reference is not evidence", dec.state !== "rated" && dec.reasons.includes("required_dimension_insufficient"));
+}
+
+// ── 3. issuer names confer nothing; no default subject ──────────────────────
+{
+  const named = run(complete("rwa_named", { entities: { issuer: null, issuer_name: "Large Famous Asset Manager", custodians: ["ent_custodian_1"] } }));
+  const anon = run(complete("rwa_anon", { entities: { issuer: null, custodians: ["ent_custodian_1"] } }));
+  check("issuer name with no entity id: unassigned, no dimensions, no decision", named.ev.subject_state === "unassigned" && !named.ev.dimensions.length && named.dec === null);
+  check("a name changes nothing compared with no name", JSON.stringify({ ...named.ev, subject_id: 0 }) === JSON.stringify({ ...anon.ev, subject_id: 0 }));
+  check("empty feed, no holdings → no subject selected", selectSubjects([], [], { rwa_ok: complete("rwa_ok") }).length === 0);
+  check("feed rows without a reviewed dossier are not selected; no fallback subject",
+    selectSubjects([{ subject_id: "rwa_x" }, { subject_id: "rwa_y" }], [], { rwa_ok: complete("rwa_ok") }).length === 0);
+  check("holdings first, then feed, only with dossiers, no duplicates",
+    JSON.stringify(selectSubjects([{ subject_id: "a" }, { subject_id: "b" }], [{ subject_id: "b" }], { a: {}, b: {} })) === JSON.stringify(["b", "a"]));
+}
+
+// ── 4. size never alters severity (property) ────────────────────────────────
+{
+  const sizes = [0, 1, 1e3, 1e6, 1e9, 1e12, null];
+  let same = true, checked = 0;
+  for (const f of FIXTURES) {
+    const ref = JSON.stringify(run(f.dossier).ev.dimensions);
+    for (const s of sizes) for (const k of SIZE_FIELDS) {
+      const d = { ...f.dossier, size: { ...f.dossier.size, [k]: s } };
+      checked++;
+      if (JSON.stringify(run(d).ev.dimensions) !== ref) { same = false; console.log("  size changed", f.id, k, s); }
+    }
+  }
+  check(`size fields never alter any dimension (${FIXTURES.length} fixtures × ${SIZE_FIELDS.length} fields × ${sizes.length} values)`, same && checked > 300);
+  check("draft parameters read no size field for severity", Array.isArray(DRAFT.size_fields_read_for_severity) && DRAFT.size_fields_read_for_severity.length === 0);
+  const big = outcome.get("large_no_redemption");
+  check("large size with no recourse is still severe", big.dec.overall.band === "severe" && big.ev.display.size.nav_total === 9e11);
+}
+
+// ── 5. what every rated item shows ──────────────────────────────────────────
+{
+  const rated = FIXTURES.map((f) => outcome.get(f.id)).filter((o) => o.dec?.state === "rated");
+  check("every rated item shows NAV age, review and next-review dates", rated.length >= 5 && rated.every((o) => Number.isFinite(o.ev.display.nav_age_days) && o.ev.display.reviewed_at && o.ev.display.next_review_at));
+  check("every rated item links each dimension to its evidence items and date",
+    rated.every((o) => o.ev.dimensions.every((d) => d.evidence_ids.length >= 1 && d.evidence_date && d.evidence_ids.every((id) => o.ev.display.evidence_ids.includes(id)))));
+  const nav = outcome.get("complete_recent").ev.dimensions.find((d) => d.key === "nav_valuation");
+  check("NAV source is recorded (published report vs on-chain feed)", nav.nav_source === "published_report");
+  const onchain = run(complete("rwa_onchain", {}, (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, source_class: "node_rpc", finding: { ...e.finding, nav_source: "onchain_feed" } } : e))));
+  check("on-chain NAV feed distinguished and used at its own severity", onchain.ev.dimensions.find((d) => d.key === "nav_valuation").severity === FIXTURE_PARAMS.nav_valuation.onchain_feed_severity);
+}
+
+// ── 6. review expiry and counterevidence ladders ────────────────────────────
+{
+  const at = (days) => run(complete("rwa_rv", { review: { reviewed_at: "2026-01-01T00:00:00.000Z", next_review_at: new Date(Date.parse(AS_OF) - days * 86400000).toISOString(), reviewers: ["reviewer_a", "reviewer_b"] } }));
+  const c0 = at(-1), c1 = at(29), c2 = at(31);
+  check("review: current → High; expired within grace → Medium; past grace → review_expired, not rated",
+    c0.ev.confidence_level === "High confidence" && c1.ev.confidence_level === "Medium confidence" && c1.dec.state === "rated" && c2.ev.subject_state === "review_expired" && c2.dec === null);
+  const noReview = run(complete("rwa_norev", { review: {} }));
+  check("no review record → review_pending, not rated", noReview.ev.subject_state === "review_pending" && noReview.dec === null);
+  const stack = run(complete("rwa_stack", { review: { reviewed_at: "2026-01-01T00:00:00.000Z", next_review_at: "2026-11-20T00:00:00.000Z", reviewers: ["reviewer_a", "reviewer_b"] } },
+    (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, finding: { ...e.finding, frequency_days: 30, valuation_at: "2026-11-25T00:00:00.000Z" } } : e))));
+  check("two lowering conditions stack to Low confidence", stack.ev.confidence_level === "Low confidence", stack.ev.notes);
+  const oneResolver = run(complete("rwa_half", {}, (l) => [...l, { id: "e_c", subject_id: "rwa_half", factor: "reserve_attestation", contradicts: "e_att", document_ref: "synthetic-doc/c", document_date: "2026-11-25T00:00:00.000Z",
+    source_class: "curated_research", reviewers: ["reviewer_a"], resolution: { outcome: "superseded", reviewers: ["reviewer_a"] } }]));
+  check("counterevidence resolved by one reviewer stays unresolved → sources_in_conflict", oneResolver.dec.reasons.includes("sources_in_conflict"));
+}
+
+// ── 7. draft parameters abstain ─────────────────────────────────────────────
+{
+  const leaves = [];
+  (function walk(o) { for (const v of Object.values(o)) { if (v && typeof v === "object") walk(v); else leaves.push(v); } })(DRAFT.params);
+  check("published draft parameters: every limit and severity is null", leaves.length >= 20 && leaves.every((v) => v === null));
+  check("draft onboarding is null with no effective date", Object.values(DRAFT.onboarding).every((v) => v === null));
+  const d = run(complete("rwa_draft"), DRAFT.params);
+  check("draft parameters → withheld, class_model_not_ready, unset thresholds listed", d.ev.subject_state === "withheld" && d.ev.reason === "class_model_not_ready" && d.ev.unset.length >= 15 && d.dec === null, d.ev);
+  check("fixture parameters leave nothing unset", unsetThresholds(FIXTURE_PARAMS).length === 0);
+  check("required factor groups agree between module and draft", JSON.stringify(DRAFT.required) === JSON.stringify(FACTOR_GROUPS) && JSON.stringify(DECIDE_PARAMS.dimensions.required) === JSON.stringify(FACTOR_GROUPS));
+  const { ev } = run(complete("rwa_gate"));
+  const g = decide({ ...toDecideInput(ev, { as_of: AS_OF, gate_passed: false, model_state: "shadow", coverage: 1, sources: 3, history_days: 60 }) }, DECIDE_PARAMS);
+  check("gate not passed → decide() withholds with class_model_not_ready", g.state !== "rated" && g.reasons.includes("class_model_not_ready"));
+}
+
+// ── 8. gate artifacts ───────────────────────────────────────────────────────
+const tally = (k) => { const xs = FIXTURES.filter((f) => f.kind === k); const passed = xs.filter((f) => outcome.get(f.id).ok).length; return { count: xs.length, passed, failed: xs.length - passed }; };
+const fixturesArtifact = { positive: tally("positive"), negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, tally(k)])) };
+check("card passes the #186 card check", cardProblems({ markdown: CARD }).length === 0, cardProblems({ markdown: CARD }));
+check("exclusions, source hierarchy and confidence rules pass",
+  !exclusionsProblems(ART.exclusions).length && !hierarchyProblems(ART.source_hierarchy).length && !confidenceProblems(ART.confidence_rules).length,
+  [exclusionsProblems(ART.exclusions), hierarchyProblems(ART.source_hierarchy), confidenceProblems(ART.confidence_rules)]);
+check("fixtures artifact derived from results passes (every negative kind present)", fixturesProblems(fixturesArtifact).length === 0, fixturesProblems(fixturesArtifact));
+{
+  const table = Object.fromEntries([...CARD.matchAll(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/gm)].map((m) => [m[1], { count: +m[2], passed: +m[3], failed: +m[4] }]));
+  const expected = { positive: fixturesArtifact.positive, ...fixturesArtifact.negative };
+  check("card fixture table matches the fixtures artifact", Object.keys(table).length === 7 && Object.entries(table).every(([k, v]) => JSON.stringify(v) === JSON.stringify(expected[k])), { table, expected });
+}
+check("every exclusion id is named in the card", ART.exclusions.items.every((e) => CARD.includes("`" + e.id + "`")));
+check("source hierarchy covers all six factor groups", FACTOR_GROUPS.every((k) => ART.source_hierarchy.features.some((f) => f.feature === k)));
+check("every reason the module can give for exclusion is in the exclusions artifact",
+  FIXTURES.map((f) => outcome.get(f.id).ev).filter((e) => e.subject_state === "excluded" || e.subject_state === "unassigned").every((e) => ART.exclusions.items.some((x) => x.id === e.reason)));
+{
+  const T0 = "2026-12-10T00:00:00.000Z";
+  const db = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(db, T0);
+  await registerFamily(db, { family_id: "rwa-risk", quantity: "risk_severity", description: "#190 draft", outside_gate: 0 }, T0);
+  const v = await registerVersion(db, { family_id: "rwa-risk", version: "0.1.0-draft", class_label: "rwa", subject_types: ["asset"], params: DECIDE_PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/rwa.md" }, T0);
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "draft", at: T0 });
+  const content = { model_card: { markdown: CARD }, exclusions: ART.exclusions, source_hierarchy: ART.source_hierarchy, fixtures: fixturesArtifact, confidence_rules: ART.confidence_rules };
+  for (const [k, c] of Object.entries(content)) await recordArtifact(db, v.version_id, k, c, { author_role: "risk_research", at: T0 });
+  const missing = await gateMissing(db, v.version_id);
+  check("all five artifacts pass structurally; only reviewer sign-off is missing", missing.length === 5 && missing.every((m) => m.endsWith("(no reviewer sign-off)")), missing);
+  let err = null;
+  try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
+  check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
+}
+
+// ── 9. claims: no legal-standing, eligibility or suitability statement ──────
+{
+  const outputs = JSON.stringify(FIXTURES.map((f) => outcome.get(f.id)));
+  check("outputs carry no compliance, eligibility, suitability or legal-advice wording", !/complian|eligib|suitab|legal advice|accredited|qualified investor/i.test(outputs));
+  for (const [name, md] of [["card", CARD], ["review procedure", PROC]]) {
+    const affirm = md.split(/(?<=[.!?])\s+/).filter((s) => /complian|eligib|suitab|legal advice|regulatory standing/i.test(s) && !/\b(not|never|no)\b/i.test(s));
+    check(`${name}: any legal/eligibility wording appears only in a negation`, affirm.length === 0, affirm);
+  }
+  check("card and procedure name the owner and the deferred dependencies", /Owner:/.test(CARD) && /#184/.test(PROC) && /#116/.test(PROC) && /#117/.test(PROC));
+}
+
+// ── S05-035: attestation age runs from its period end; scope is read ───────
+{
+  const swapAtt = (fn) => (l) => l.map((e) => (e.factor === "reserve_attestation" ? fn(e) : e));
+  const ev = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const att = (e) => e.dimensions.find((d) => d.key === "reserve_attestation");
+  const base = ev(complete("rwa_att_base"));
+  check("attestation: a full-holdings attestation published 20 days ago leaves confidence high", base.confidence_level === "High confidence" && att(base).attestation.scope === "holdings", base.confidence_level);
+  const oldPeriod = ev(complete("rwa_att_period", {}, swapAtt((e) => ({ ...e, document_date: daysBefore(5), finding: { ...e.finding, period_end: daysBefore(150) } }))));
+  check("attestation: published 5 days ago about a period that ended 150 days ago is stale (age from period end)",
+    att(oldPeriod).state === "stale" && att(oldPeriod).attestation.period_end === daysBefore(150) && att(oldPeriod).attestation.age_days === 150, att(oldPeriod));
+  const midPeriod = ev(complete("rwa_att_mid", {}, swapAtt((e) => ({ ...e, document_date: daysBefore(2), finding: { ...e.finding, period_end: daysBefore(60) } }))));
+  check("attestation: a recent publication about a 60-day-old period lowers confidence (past the confidence limit)",
+    midPeriod.confidence_level === "Medium confidence" && midPeriod.notes.includes("attestation_past_confidence_limit"), midPeriod.notes);
+  const partial = ev(complete("rwa_att_partial", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, scope: "cash_only" } }))));
+  check("attestation: a partial scope lowers confidence and leaves severity unchanged",
+    partial.confidence_level === "Medium confidence" && partial.notes.includes("attestation_scope_partial") && att(partial).severity === att(base).severity, partial.notes);
+  const noScope = ev(complete("rwa_att_noscope", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, scope: undefined } }))));
+  check("attestation: an unstated scope lowers confidence", noScope.notes.includes("attestation_scope_unstated") && noScope.confidence_level === "Medium confidence");
+  const badPeriod = ev(complete("rwa_att_bad", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, period_end: "not-a-date" } }))));
+  check("attestation: an unparseable period end falls back to the publication date, recorded as no period", att(badPeriod).attestation.period_end === null && att(badPeriod).state === "assessed");
+}
+
+// ── S05-033: NAV past the issuer's disclosed valuation frequency is withheld ──
+{
+  const ev = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const navDim = (e) => e.dimensions.find((d) => d.key === "nav_valuation");
+  const withNav = (id, age, finding) => complete(id, {}, (l) => l.map((e) => (e.factor === "nav_valuation" ? { ...e, document_date: daysBefore(age), finding: { ...e.finding, valuation_at: daysBefore(age), ...finding } } : e)));
+  const daily = ev(withNav("rwa_nav_daily_late", 2, { frequency_days: 1 }));
+  check("NAV: a daily-valued fund whose latest NAV is 2 days old is stale (overdue vs disclosed frequency) though inside both limits",
+    navDim(daily).state === "stale" && navDim(daily).nav_stale_reason === "nav_overdue_vs_disclosed_frequency" && navDim(daily).nav_disclosure.bound_days === 1, navDim(daily));
+  const r = run(withNav("rwa_nav_daily_late_dec", 2, { frequency_days: 1 }));
+  check("NAV: overdue vs disclosure is not rated (input_stale)", r.dec?.state !== "rated" && r.dec?.reasons?.includes("input_stale"), r.dec?.reasons);
+  check("NAV: overdue NAV withholds the NAV-derived size and says why; other size fields stay", daily.display.size.nav_total === null
+    && daily.display.nav_total_withheld === "nav_overdue_vs_disclosed_frequency" && daily.display.size.distributed === 1_000_000);
+  const lag = ev(withNav("rwa_nav_lag", 2, { frequency_days: 1, publication_lag_days: 1 }));
+  check("NAV: a disclosed publication lag extends the bound (1 + 1 day, 2 days old is current)", navDim(lag).state === "assessed" && navDim(lag).nav_disclosure.bound_days === 2 && lag.display.size.nav_total === 1_150_000);
+  const weekly = ev(withNav("rwa_nav_weekly", 5, { frequency_days: 7 }));
+  check("NAV: a weekly NAV 5 days old is current; only the class confidence limit applies", navDim(weekly).state === "assessed" && weekly.notes.includes("nav_age_past_confidence_limit") && !weekly.notes.includes("nav_overdue_vs_disclosed_frequency"));
+  const monthly = ev(withNav("rwa_nav_monthly", 15, { frequency_days: 30 }));
+  check("NAV: the class abstention limit still binds when the disclosed frequency is looser", navDim(monthly).nav_stale_reason === "nav_age_past_abstention_limit" && monthly.display.size.nav_total === null);
+  const unstated = ev(withNav("rwa_nav_nofreq", 1, { frequency_days: undefined }));
+  check("NAV: an unstated (or non-positive) frequency lowers confidence and is published as null, never assumed",
+    unstated.confidence_level === "Medium confidence" && unstated.notes.includes("nav_disclosed_frequency_unstated") && navDim(unstated).nav_disclosure.frequency_days === null
+    && ev(withNav("rwa_nav_zero", 1, { frequency_days: 0 })).notes.includes("nav_disclosed_frequency_unstated"));
+  const none = ev(complete("rwa_nav_none", {}, (l) => l.filter((e) => e.factor !== "nav_valuation")));
+  check("NAV: no NAV evidence withholds the NAV-derived size (nav_undocumented)", none.display.size.nav_total === null && none.display.nav_total_withheld === "nav_undocumented");
+}
+
+// ── S05-036: settlement and recourse rest on dated documentary terms ───────
+{
+  const ev = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const D = (e, k) => e.dimensions.find((d) => d.key === k);
+  const edit = (factor, fn) => (l) => l.map((e) => (e.factor === factor ? fn(e) : e));
+  const art = Object.fromEntries(ART.source_hierarchy.features.map((f) => [f.feature, f.sources]));
+  check("each factor's readable source classes equal the class source hierarchy artifact",
+    FACTOR_GROUPS.every((f) => JSON.stringify(SOURCES_BY_FACTOR[f]) === JSON.stringify(art[f])), { code: SOURCES_BY_FACTOR, art });
+  const base = ev(complete("rwa_terms_base"));
+  check("terms read are published with document ref, date and source", D(base, "settlement").terms?.document_ref === "synthetic-doc/rwa_terms_base/e_settle"
+    && D(base, "settlement").terms.source_class === "issuer_filing" && D(base, "gates_recourse").terms?.document_date === daysBefore(20) && base.ignored_evidence.length === 0);
+  const chain = ev(complete("rwa_terms_chain", {}, edit("settlement", (e) => ({ ...e, source_class: "indexer" }))));
+  check("a settlement term from a chain read is not read (source_not_in_hierarchy); the factor is undocumented",
+    D(chain, "settlement").state === "insufficient" && chain.ignored_evidence.some((i) => i.id === "e_settle" && i.reason === "source_not_in_hierarchy"), chain.ignored_evidence);
+  const gateRpc = ev(complete("rwa_terms_gaterpc", {}, edit("gates_recourse", (e) => ({ ...e, source_class: "node_rpc" }))));
+  check("gate rights and recourse from a node read are not terms (terms_need_documentary_source); gates used still come from dated events",
+    D(gateRpc, "gates_recourse").state === "insufficient" && gateRpc.ignored_evidence.some((i) => i.reason === "terms_need_documentary_source"), gateRpc.ignored_evidence);
+  const future = ev(complete("rwa_terms_future", {}, (l) => [...edit("settlement", (e) => e)(l),
+    { ...l.find((e) => e.factor === "settlement"), id: "e_settle_new", document_date: daysBefore(3), finding: { settlement_days: 10, restricted: true, effective_from: daysBefore(-30) } }]));
+  check("amended terms published before the as-of but effective after it are not read; the terms in force are",
+    D(future, "settlement").terms.document_ref.endsWith("/e_settle") && D(future, "settlement").severity === D(base, "settlement").severity
+    && future.ignored_evidence.some((i) => i.id === "e_settle_new" && i.reason === "terms_not_yet_effective"), D(future, "settlement"));
+  const inForce = ev(complete("rwa_terms_inforce", {}, (l) => [...l,
+    { ...l.find((e) => e.factor === "settlement"), id: "e_settle_new", document_date: daysBefore(3), finding: { settlement_days: 10, restricted: true, effective_from: daysBefore(1) } }]));
+  check("once effective, the amended terms are read", D(inForce, "settlement").terms.effective_from === daysBefore(1) && D(inForce, "settlement").severity > D(base, "settlement").severity);
+  const expired = ev(complete("rwa_terms_expired", {}, edit("gates_recourse", (e) => ({ ...e, finding: { ...e.finding, effective_until: daysBefore(2) } }))));
+  check("terms whose effective period ended are not read (terms_expired)", D(expired, "gates_recourse").state === "insufficient" && expired.ignored_evidence.some((i) => i.reason === "terms_expired"));
+  const badDate = ev(complete("rwa_terms_baddate", {}, edit("settlement", (e) => ({ ...e, finding: { ...e.finding, effective_from: "soon" } }))));
+  check("an unparseable effective date is not read (terms_effective_date_invalid)", badDate.ignored_evidence.some((i) => i.reason === "terms_effective_date_invalid"));
+  const noDays = ev(complete("rwa_terms_nodays", {}, edit("settlement", (e) => ({ ...e, finding: { restricted: false } }))));
+  check("an unstated settlement period is insufficient (settlement_indicator_unstated), not scored as the worst case",
+    D(noDays, "settlement").state === "insufficient" && D(noDays, "settlement").severity === undefined && D(noDays, "settlement").missing_indicators.join() === "settlement_days" && noDays.notes.includes("settlement_indicator_unstated"));
+  const noRestr = ev(complete("rwa_terms_norestr", {}, edit("settlement", (e) => ({ ...e, finding: { settlement_days: 2 } }))));
+  check("an unstated transfer restriction is insufficient, not read as unrestricted", D(noRestr, "settlement").missing_indicators?.join() === "restricted");
+  const oddRecourse = ev(complete("rwa_terms_recourse", {}, edit("gates_recourse", (e) => ({ ...e, finding: { gate_right: false, recourse: "best_efforts" } }))));
+  check(`a recourse value outside ${RECOURSE_KINDS.join("/")} is insufficient, not read as recourse`, D(oddRecourse, "gates_recourse").state === "insufficient" && D(oddRecourse, "gates_recourse").missing_indicators.join() === "recourse");
+  const noGateRight = run(complete("rwa_terms_nogate", {}, edit("gates_recourse", (e) => ({ ...e, finding: { recourse: "claim_on_issuer" } }))));
+  check("an unstated gate right withholds the rating (required_dimension_insufficient)", noGateRight.dec?.state !== "rated" && noGateRight.dec?.reasons?.includes("required_dimension_insufficient"), noGateRight.dec?.reasons);
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

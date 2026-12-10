@@ -1,0 +1,119 @@
+{
+  "class_label": "rwa",
+  "exclusions": {
+    "items": [
+      {
+        "id": "no_offering_documents",
+        "description": "Instruments whose offering documents are not accessible to the reviewer.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "structure_not_researched",
+        "description": "Tokenized equity and tokenized real estate, until researched and added to the card.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "structure_unknown",
+        "description": "A structure label outside fund share, note, direct claim or beneficial interest.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "routed_to_stablecoin_model",
+        "description": "Stablecoins filed under RWA; assessed by the stablecoin class (#189).",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "issuer_unidentified",
+        "description": "No issuer entity id (#110); a name alone never identifies the issuer, so the subject stays unassigned.",
+        "reason_code": "required_dimension_insufficient"
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "legal_claim",
+        "sources": [
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "offering document outranks a research summary; the latest dated document wins",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "issuer_custodian",
+        "sources": [
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "role named in the offering or custody agreement outranks any secondary listing",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "nav_valuation",
+        "sources": [
+          "issuer_filing",
+          "node_rpc",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "published administrator report outranks an on-chain NAV feed; both are recorded and the source is shown",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "reserve_attestation",
+        "sources": [
+          "attestation",
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "independent attestor report outranks an issuer statement; unresolved contradiction withholds",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "settlement",
+        "sources": [
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "offering document outranks a research summary",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "gates_recourse",
+        "sources": [
+          "issuer_filing",
+          "node_rpc",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "offering document for gate rights; on-chain events for gates used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "input_age",
+      "counterevidence",
+      "source_agreement"
+    ],
+    "derivation": "Start at High. Each of these lowers one step: NAV older than the confidence limit, an attestation older than its confidence limit, a review past its next-review date within the grace period, and counterevidence resolved by two reviewers. Past the second limits the factor is stale and the rating is withheld.",
+    "min_for_overall": "Medium confidence"
+  }
+}
