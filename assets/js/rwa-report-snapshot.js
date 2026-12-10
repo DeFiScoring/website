@@ -85,6 +85,17 @@
     const s = String(v);
     return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s + "T00:00:00.000Z" : s;
   }
+  // Base-unit quantity as an exact decimal string, from a decimal string or
+  // the eth_call hex word. Anything else is unknown (null), never zero.
+  function rawQuantity(r) {
+    const q = r.quantity_raw != null ? String(r.quantity_raw) : null;
+    if (q && /^\d+$/.test(q)) return q.replace(/^0+(?=\d)/, "");
+    const hex = r.rawBalance != null ? String(r.rawBalance) : null;
+    if (hex && /^0x[0-9a-fA-F]+$/.test(hex) && typeof BigInt === "function") {
+      try { return BigInt(hex).toString(); } catch (_) { return null; }
+    }
+    return null;
+  }
   function shortWallet(w) { return w ? w.slice(0, 6) + "…" + w.slice(-4) : null; }
 
   // ---- normalisation ---------------------------------------------------------------
@@ -133,6 +144,13 @@
       return {
         asset: String(r.asset || r.symbol || "RWA"),
         issuer: r.issuer ? String(r.issuer) : null,
+        // Identity and native amount (S02-042/S02-048): two tokens sharing a
+        // symbol stay distinct, and an unpriced holding keeps its quantity in
+        // integer base units (decimals are not in the registry, so none are
+        // assumed).
+        chain: r.chain ? String(r.chain) : null,
+        contract: /^0x[0-9a-fA-F]{40}$/.test(r.contract || r.address || "") ? String(r.contract || r.address).toLowerCase() : null,
+        quantity_raw: rawQuantity(r),
         value_usd: priced ? v : null,
         status: priced ? (v === 0 ? "observed_zero" : (r.status === "stale" ? "stale" : "observed")) : "unpriced",
         as_of: r.as_of || h.as_of || null,
@@ -304,8 +322,8 @@
     const c = s.composite;
     row(["composite", "score", c.value, c.status, SCORE_UNIT, "", "", c.model_version, c.included + "/" + c.of, c.reason]);
     L.push("");
-    L.push("asset,issuer,value_usd,share_pct,status,as_of,source,reason");
-    h.rows.forEach((r) => row([r.asset, r.issuer, r.value_usd, r.share_pct, r.status, r.as_of, r.source, r.reason]));
+    L.push("asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw");
+    h.rows.forEach((r) => row([r.asset, r.issuer, r.value_usd, r.share_pct, r.status, r.as_of, r.source, r.reason, r.chain, r.contract, r.quantity_raw]));
     return L.join("\n");
   }
 
@@ -331,8 +349,8 @@
         return [m.label, moduleValueText(m), m.value == null ? "—" : gradeFor(m.value), m.status,
           m.as_of || "—", m.source || "—", m.model_version || "—"];
       }),
-      holdingHead: ["Asset", "Issuer", "Value (USD)", "% of total", "Status"],
-      holdingRows: s.holdings.rows.map((r) => [r.asset, r.issuer || "—", usd(r.value_usd),
+      holdingHead: ["Asset", "Issuer", "Contract", "Quantity (base units)", "Value (USD)", "% of total", "Status"],
+      holdingRows: s.holdings.rows.map((r) => [r.asset, r.issuer || "—", r.contract || "—", r.quantity_raw || "—", usd(r.value_usd),
         r.share_pct == null ? "—" : r.share_pct.toFixed(2) + "%", r.status]),
       emptyHoldingsText: s.holdings.rows.length ? null
         : (s.holdings.status === "observed_zero" ? "Wallet scanned: no RWA holdings found."
@@ -355,7 +373,8 @@
         `<td>${esc(m.status)}</td><td>${esc(m.source || "—")}</td><td>${esc(m.model_version || "—")}</td><td>${esc(m.as_of || "—")}</td></tr>`;
     }).join("");
     const hrows = h.rows.map((r, i) =>
-      `<tr data-holding="${i}"><td>${esc(r.asset)}</td><td>${esc(r.issuer || "—")}</td>` +
+      `<tr data-holding="${i}" data-contract="${esc(r.contract || "")}"><td>${esc(r.asset)}</td><td>${esc(r.issuer || "—")}</td>` +
+      `<td>${esc(r.contract || "—")}</td><td>${esc(r.quantity_raw || "—")}</td>` +
       `<td>${f("holding." + i, usd(r.value_usd), r.status)}</td><td>${esc(r.status)}</td></tr>`).join("");
     return `<div class="rwa-report-summary" data-schema="${esc(s.schema_version)}" data-report-status="${esc(s.status)}">` +
       (s.watermark ? `<p class="rwa-report-watermark" role="note"><strong>${esc(s.watermark)}</strong></p>` : "") +
@@ -363,7 +382,7 @@
       `<p>Total RWA exposure: ${f("total", totalText(s), h.total_status)} · Unpriced holdings: ${f("unpriced_count", String(h.unpriced_count))}</p>` +
       `<p>Composite: ${f("composite", compositeText(c), c.status)} · ${f("composite_included", includedText(c))}</p>` +
       `<table><thead><tr><th>Module</th><th>Score</th><th>Status</th><th>Source</th><th>Model</th><th>As of</th></tr></thead><tbody>${rows}</tbody></table>` +
-      (hrows ? `<table><thead><tr><th>Asset</th><th>Issuer</th><th>Value (USD)</th><th>Status</th></tr></thead><tbody>${hrows}</tbody></table>`
+      (hrows ? `<table><thead><tr><th>Asset</th><th>Issuer</th><th>Contract</th><th>Quantity (base units)</th><th>Value (USD)</th><th>Status</th></tr></thead><tbody>${hrows}</tbody></table>`
         : `<p>${f("holdings_empty", toPdfModel(s).emptyHoldingsText, h.status)}</p>`) +
       `<p class="rwa-report-generated">Generated ${f("generated_at", s.generated_at)} · ${esc(s.schema_version)}</p></div>`;
   }

@@ -286,6 +286,7 @@
     return { status: scan.status, as_of: scan.as_of, source: scan.source, reason: scan.reason,
       coverage: typeof scan.coverage === "number" ? scan.coverage : null,
       rows: (scan.rows || []).map((r) => ({ asset: r.symbol, issuer: r.issuer || null, value_usd: null,
+        chain: r.chain || null, contract: r.address || null, rawBalance: r.rawBalance || null,
         status: "unpriced", reason: "no_price", as_of: r.as_of, source: r.source })) };
   }
 

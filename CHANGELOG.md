@@ -53,6 +53,15 @@
 
 ## Unreleased — NFT reader: an outage is not an empty wallet (#123)
 
+- **Unreadable counts (S02-066).** A provider count was parsed as
+  `Number(x || 0)` and collections with a non-finite or zero count were then
+  dropped. So a collection whose count was missing or unreadable silently
+  vanished, and a wallet whose only collection had such a count read as
+  `observed_zero`, "no NFTs". Such a collection is now listed with
+  `count: null` and kept out of every total. `count_excluded` states how many
+  were left out, and the response is `partial` with
+  `reason: some_counts_unreadable` and a reduced `coverage`. An explicit
+  count of 0 is still dropped.
 - **Response-level labels.** The `/api/nfts` response also carries
   `coverage` (answering chains / requested), `as_of` (oldest answering
   chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
@@ -77,6 +86,16 @@
 
 ## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
 
+- **Overlapping refreshes (S02-028).** A protocol score's `as_of` is now the
+  time DeFiLlama answered, not the time the handler finished after its
+  Etherscan reads. An older observation never replaces a newer stored score
+  or last-good copy (`newerStored`). Before, a slow refresh that read the
+  feed first but finished last was stamped with its finish time and
+  overwrote the newer copy. Tests in `test/status-matrix.mjs` also cover a
+  cache hit keeping its source and `as_of` (S02-024) and a stale replay
+  keeping its model (S02-086).
+- `reconcile()` keeps each source's reading in `observations` (the #119
+  ruling on `conflicting`).
 - **Stored copies carry their labels.** Protocol-score cache entries now
   include `status`, `as_of`, `source` and `coverage`. An entry missing any of
   them is never replayed as a value; the score is recomputed.
@@ -142,6 +161,16 @@
   coverage times the priced share of listed holdings. It appears in JSON and
   CSV, so unpriced rows are counted, never valued. **Changed assertion (this
   PR's own):** "unstated coverage stays null" is now "lower bound 0, marked".
+- **Holding identity and native quantity (S02-042, S02-048).** Export rows
+  now carry `chain`, `contract` and `quantity_raw`. `quantity_raw` is an exact
+  integer in base units, read from the scan's `eth_call` balance; decimals are
+  not in the registry, so none are assumed. Two tokens that share a symbol
+  stay distinct rows, and an unpriced holding keeps its amount with no USD
+  value. An unreadable quantity or contract is `null`, never 0. CSV gains
+  three trailing columns, and PDF and HTML gain Contract and Quantity columns.
+  **Changed assertions:** the parity tests now also compare `contract` and
+  `quantity_raw` across JSON, CSV, PDF and HTML (stricter). The toolkit PDF
+  text pattern includes the two new columns.
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 
