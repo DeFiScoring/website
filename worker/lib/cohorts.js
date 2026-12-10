@@ -64,6 +64,7 @@ export const REASON = Object.freeze({
   BAD_STATUS: "bad_status",
   VALUE_WITHOUT_OBSERVATION: "value_without_observation",
   CRAWL_FAILED: "crawl_failed",
+  NO_OBSERVATIONS: "no_observations",
 });
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -129,8 +130,8 @@ export function completeness(cohort, expectedSubjects) {
 
 /**
  * Close a crawl. A cohort meeting the rule becomes `complete`. Otherwise it
- * stays unpromotable: `abandoned` with the reason (missing subjects, coverage
- * below policy). policy: { allowPartial?: boolean, minCoverage?: number }.
+ * stays unpromotable: `abandoned` with the reason (missing subjects, nothing
+ * observed at all, coverage below policy). policy: { allowPartial?: boolean, minCoverage?: number }.
  * allowPartial lets a dataset whose policy explicitly permits it complete
  * with missing subjects, marked partial with its coverage.
  */
@@ -141,6 +142,10 @@ export function finalize(cohort, expectedSubjects, { completed_at, policy = {} }
   let reason = null;
   if (c.unexpected.length) reason = REASON.UNEXPECTED_SUBJECTS;
   else if (c.missing.length && !policy.allowPartial) reason = REASON.MISSING_SUBJECTS;
+  // A crawl in which nothing was observed is a failed crawl, whatever the
+  // policy: promoting it would replace the last complete cohort with nothing.
+  // A verified empty read is observed_zero, which counts as observed.
+  else if (c.observed === 0) reason = REASON.NO_OBSERVATIONS;
   else if (c.coverage < minCoverage) reason = REASON.BELOW_MIN_COVERAGE;
   if (reason) {
     return { ok: false, reason, completeness: c, cohort: Object.freeze({ ...cohort, state: COHORT_STATE.ABANDONED, reason, coverage: c.coverage }) };

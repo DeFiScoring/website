@@ -46,6 +46,7 @@ Both modules are pure. Storage is a later migration allocated through #200: `coh
 | `partial_by_policy` | The cohort was completed under an explicit partial policy. |
 | `missing_subjects` | The crawl did not cover every expected subject. The cohort is abandoned. |
 | `unexpected_subjects` | The crawl returned subjects outside the expected list. The cohort is abandoned. |
+| `no_observations` | Nothing in the crawl was observed (for example, every read timed out). The cohort is abandoned whatever the policy, so a total outage never replaces the last complete cohort. A verified empty read (`observed_zero`) counts as observed. |
 | `below_min_coverage` | The cohort is under the policy's minimum coverage. It is abandoned. |
 | `not_staging` | Items were added to, or the crawl was finalized on, a cohort that is no longer staging. |
 | `not_complete` | Only complete cohorts can be promoted. |

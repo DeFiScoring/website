@@ -55,9 +55,9 @@ function crawl(cohortId, asOf, { upTo = SUBJECTS.length, exceptions = {}, priceB
 }
 
 // Fake storage: D1 rows (canonical bytes) + pointer, and a KV copy.
-function makeStore() {
+function makeStore(dataset = "synthetic_price") {
   const d1 = new Map();
-  let pointer = emptyPointer("synthetic_price");
+  let pointer = emptyPointer(dataset);
   return {
     d1,
     get pointer() { return pointer; },
@@ -253,6 +253,103 @@ if (fs.existsSync(fr)) {
 } else {
   console.log("SKIP  #146 compatibility: worker/lib/freshness.js not on this branch yet (PR #283)");
 }
+/* ---------- #332 recorded/synthetic datasets through the replay harness ---------- */
+// The crawl below reads balances through createReplay(): no network, the
+// dataset's own faults (timeout, 429) become explicit exceptions, never values.
+{
+  const { loadDataset, createReplay } = await import("./lib/replay.mjs");
+  const tsIso = (s) => new Date(s * 1000).toISOString().replace(".000Z", "Z");
+  async function replayCrawl(id, { cohortId = id, upTo = Infinity, asOf } = {}) {
+    const ds = loadDataset(id);
+    const rp = createReplay(ds);
+    const reqs = ds.entries.map((e) => e.request).filter((r) => r.includes("action=balance&"));
+    const subjects = reqs.map((r) => r.match(/address=(0x[0-9a-f]{40})/)[1]);
+    let c = newCohort({ dataset: "replay_balance", cohort_id: cohortId, as_of: asOf, started_at: asOf });
+    for (const [i, r] of reqs.entries()) {
+      if (i >= upTo) break;
+      let item;
+      try {
+        const res = await rp.fetch("https://" + r.slice(4));
+        const body = await res.json().catch(() => null);
+        if (res.status !== 200 || !body || body.status !== "1") item = { status: "unavailable", reason: `http_${res.status}` };
+        else if (body.result === "0") item = { status: "observed_zero" };
+        else item = { status: "observed", value: String(body.result) };
+      } catch (e) {
+        item = { status: "unavailable", reason: /timeout/i.test(String(e && e.message)) ? "timeout" : "fetch_failed" };
+      }
+      const a = addItem(c, { subject_id: subjects[i], ...item });
+      if (!a.ok) throw new Error(`addItem ${a.reason}`);
+      c = a.cohort;
+    }
+    const problems = rp.problems();
+    rp.close();
+    return { cohort: c, subjects, manifest: ds.manifest, problems };
+  }
+  const AS0 = "2026-12-01T00:00:00Z";
+  const done = (c, subj, policy) => finalize(c, subj, { completed_at: plus(c.as_of, MIN), policy });
+
+  // Clean 25: completes, promotes, and two independent replays hash identically.
+  const store = makeStore("replay_balance");
+  const a = await replayCrawl("clean-cohort-25", { cohortId: "rp-clean-1", asOf: AS0 });
+  const b = await replayCrawl("clean-cohort-25", { cohortId: "rp-clean-1", asOf: AS0 });
+  const fa = done(a.cohort, a.subjects), fb = done(b.cohort, b.subjects);
+  check("replay clean-cohort-25: 25 subjects, complete, coverage 1", fa.ok && a.subjects.length === 25 && fa.cohort.coverage === 1, fa.reason);
+  check("replay clean-cohort-25: cohortHash reproducible across independent replays",
+    (await cohortHash(fa.cohort)) === (await cohortHash(fb.cohort)), null);
+  check("replay clean-cohort-25: every request matched, none unmatched", a.problems.length === 0, a.problems);
+  store.save(fa.cohort);
+  check("replay clean-cohort-25: promotes", store.tryPromote(fa.cohort, store.pointer.version).ok, null);
+  const goodBytes = store.d1.get("rp-clean-1");
+  const goodItems = JSON.stringify(served(store, plus(AS0, 2 * MIN)).items);
+  const servedOk = () => {
+    const s = served(store, plus(AS0, 2 * MIN));
+    return s.cohort_id === "rp-clean-1" && store.d1.get("rp-clean-1") === goodBytes && JSON.stringify(s.items) === goodItems;
+  };
+
+  // Total outage (every read times out): abandoned under the DEFAULT policy.
+  const t = await replayCrawl("provider-timeout", { cohortId: "rp-timeout", asOf: plus(AS0, HOUR) });
+  const ft = done(t.cohort, t.subjects);
+  check("replay provider-timeout: all items unavailable/timeout, no value", Object.values(t.cohort.items).every((it) => it.status === "unavailable" && it.reason === "timeout" && it.value == null), t.cohort.items);
+  check("replay provider-timeout: abandoned as no_observations (default policy)", !ft.ok && ft.reason === REASON.NO_OBSERVATIONS, ft.reason);
+  check("replay provider-timeout: promote refused", !store.tryPromote(ft.cohort, store.pointer.version).ok, null);
+  check("replay provider-timeout: served cohort byte-identical to last complete", servedOk(), null);
+
+  // Partial (5 of 10 rate-limited): default policy completes with explicit
+  // exceptions and no fabricated values; a coverage floor abandons it.
+  const p = await replayCrawl("partial", { cohortId: "rp-partial", asOf: plus(AS0, 2 * HOUR) });
+  const fp = done(p.cohort, p.subjects);
+  const unavailable = Object.entries(p.cohort.items).filter(([, it]) => it.status === "unavailable").map(([s]) => s).sort();
+  check("replay partial: unavailable set equals manifest expect.unavailable", JSON.stringify(unavailable) === JSON.stringify([...p.manifest.expect.unavailable].sort()), unavailable);
+  check("replay partial: unavailable items carry no value", unavailable.every((s) => p.cohort.items[s].value == null), null);
+  check("replay partial: default policy completes with coverage 0.5 and 5 exceptions", fp.ok && fp.cohort.coverage === 0.5 && fp.completeness.exceptions.length === 5, fp.reason);
+  const fp9 = done(p.cohort, p.subjects, { minCoverage: 0.9 });
+  check("replay partial: minCoverage 0.9 → below_min_coverage", !fp9.ok && fp9.reason === REASON.BELOW_MIN_COVERAGE, fp9.reason);
+  check("replay partial: promote of abandoned refused, served unchanged", !store.tryPromote(fp9.cohort, store.pointer.version).ok && servedOk(), null);
+
+  // Interrupted crawl: stopped after 10 of 25 → missing_subjects, nothing promoted.
+  const i = await replayCrawl("clean-cohort-25", { cohortId: "rp-interrupted", upTo: 10, asOf: plus(AS0, 3 * HOUR) });
+  const fi = done(i.cohort, i.subjects);
+  check("replay interrupted crawl: missing_subjects (15 missing)", !fi.ok && fi.reason === REASON.MISSING_SUBJECTS && fi.completeness.missing.length === 15, fi.reason);
+  check("replay interrupted crawl: promote refused, served byte-identical", !store.tryPromote(fi.cohort, store.pointer.version).ok && servedOk(), null);
+
+  // Verified empty: observed_zero is an observation; the cohort completes.
+  const z = await replayCrawl("verified-empty", { cohortId: "rp-empty", asOf: plus(AS0, 4 * HOUR) });
+  const fz = done(z.cohort, z.subjects);
+  check("replay verified-empty: observed_zero completes with coverage 1", fz.ok && fz.cohort.coverage === 1 && Object.values(z.cohort.items).every((it) => it.status === "observed_zero"), fz.reason);
+
+  // Stale: as_of = the dataset's tip time, evaluated at the manifest clock (6 h later).
+  const sd = loadDataset("stale");
+  const tip = sd.entries.find((e) => e.request.includes("eth_getBlockByNumber")).responses[0].json.result.timestamp;
+  const tipIso = tsIso(parseInt(tip, 16));
+  const s = await replayCrawl("stale", { cohortId: "rp-stale", asOf: tipIso });
+  const fs2 = done(s.cohort, s.subjects);
+  const st = makeStore("replay_balance");
+  st.tryPromote(fs2.cohort, st.pointer.version);
+  const sv = served(st, tsIso(sd.manifest.expect.clock));
+  check("replay stale: tip age equals manifest tip_age_seconds", Date.parse(tsIso(sd.manifest.expect.clock)) - Date.parse(tipIso) === sd.manifest.expect.tip_age_seconds * 1000, tipIso);
+  check("replay stale: served as stale view, still usable", fs2.ok && sv.view === VIEW.STALE && sv.usable === true, sv.view);
+}
+
 const doc = fs.readFileSync(path.join(root, "docs/data-contracts/cohorts.md"), "utf8");
 for (const r of Object.values(REASON)) check(`doc defines reason ${r}`, doc.includes("`" + r + "`"), r);
 for (const v of Object.values(VIEW)) check(`doc defines view ${v}`, doc.includes("`" + v + "`"), v);

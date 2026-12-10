@@ -15,6 +15,12 @@
   explicit failure markers at 300 s. `worker/lib/cache.js` is unchanged.
 - Contract in `docs/data-contracts/cohorts.md`. No migration and no endpoint
   change yet.
+- A crawl in which nothing was observed (for example, every read timed out)
+  is abandoned as `no_observations` whatever the policy, so a total outage
+  can never replace the last complete cohort. `observed_zero` still counts.
+- `test/cohorts.mjs` also runs the selector over #332 replay datasets
+  (clean-cohort-25, provider-timeout, partial, verified-empty, stale, and an
+  interrupted crawl). This is fixture-only: no network and no worker boot.
 
 ## Unreleased — Wallet backend fixes
 
