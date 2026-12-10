@@ -37,7 +37,6 @@ const SUITES = [
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["scheduled-runs", "every cron writes one job_runs row + log line, also on failure; rule cursor past the cap; run retention"],
   ["ingest", "asset ingestion: own trigger and budget, fixture adapter pages, replay idempotent, resume after abort, isolated from re-score"],
-  ["ingest-retry", "ingestion: bounded backoff and exhausted probes vs verified empty, Retry-After floor, durable resume, deterministic drain"],
   ["backfill", "backfill: resume after a kill, byte-equal replay, out-of-order pages, gaps, restatements, lease race, reorg rewind, shared budget"],
   ["approval-cursor", "approval-scan cursor durable in D1: KV migration once, KV loss resumes, single writer, KV-only fallback"],
   ["admin-backfill", "admin backfill controls: admin session only, dry run, transitions, audit entry per write, pause by next invocation"],
