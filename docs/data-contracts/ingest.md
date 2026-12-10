@@ -117,6 +117,6 @@ Contract: `async write(env, { source, partition, observations, runId, now, page 
 - It must be idempotent: a replayed page writes 0.
 - It throws only on a storage failure. The partition is then reported `sink_failed`, with no backoff because the source is not at fault, and the checkpoint stays put so the page is read again.
 
-An unknown sink id refuses the source; it is never defaulted to `staging`.
+An unknown sink id refuses the source; it is never defaulted to `staging`. Refused sources are listed in the tick result as `refused: [{ source, reason: "unknown_sink:<id>" }]`. A tick where every source was refused is `skipped: "all_refused"`, not `"no_sources"`, so the misconfiguration stays visible.
 
 This is the hook #162 (#354, Session 04) needs. Its #160 writer (natural-key dedupe, restatements by `supersedes`, no zeros) registers as a sink, and #144's single scheduler drives it. No change to `worker/index.js` or `wrangler.jsonc` is needed for that.
