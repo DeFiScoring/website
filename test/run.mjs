@@ -52,6 +52,7 @@ const SUITES = [
   ["finality-checkpoint", "finality policy + hash-anchored checkpoint (#208): continuity, exactly-once reorg, deep-reorg halt, failover/failback, lineage, rebuild"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
   ["https-rpc-adapter", "scoped HTTPS RPC adapter (#212) on the loopback shim: kit, identity gate, probes, budgets, pinning, parity, no leaks, offline"],
+  ["connector", "outbound connector (#213/#207): mutual-auth handshake, nine design walk-throughs, limits, lineage, revocation, offline"],
   ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
