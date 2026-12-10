@@ -148,6 +148,22 @@
    ]
   },
   {
+   "id": "page.portfolio-import",
+   "kind": "page",
+   "route": "/research/portfolio/import/",
+   "issue": "#224",
+   "class": "signed_in",
+   "data": "personal",
+   "quota_key": "portfolio.imports",
+   "quota_status": "proposed",
+   "limit_source": "as feature.portfolio-import",
+   "refusals": [
+    "sign_in_required",
+    "quota_exhausted",
+    "subscription_lapsed"
+   ]
+  },
+  {
    "id": "page.methodology",
    "kind": "page",
    "route": "/methodology/",
