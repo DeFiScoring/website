@@ -95,6 +95,7 @@ OV={
  "FLX":{"rating":{"status":"withheld","withheld_reason":"override_withholding","band":None,"value":None}},
  "MIN":{"rank_reason":"missing_circulating_supply","rating":{"status":"withheld","withheld_reason":"below_onboarding_threshold"}},
  "TWC":{"cap_as_of":"2026-11-27T00:00:00Z","stale":True,"rating":{"as_of":"2026-11-27T00:00:00Z"}},
+ "BSL":{"rating":{"model_version":"asset-2026.11-demo"}},
 }
 rows=build(AS_OF,SNAP,rows_spec,OV)
 for r in rows:
@@ -182,7 +183,7 @@ def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
         dims.append(mkdim(k,label,sevs[i],weights[i],"observed",as_of,[eid],fv[i]))
     if g["status"]=="rated":
         for i,d in enumerate(dims): d["contribution"]=contrib(weights[i],sevs[i])
-    snap={"snapshot_id":snap_id,"as_of":as_of,"model_version":model,"aggregation":"weighted_mean",
+    snap={"snapshot_id":snap_id,"as_of":as_of,"model_version":g["model_version"],"aggregation":"weighted_mean",
           "rank":row["rank"],"rank_status":row["rank_status"],"rank_reason":row["rank_reason"],
           "cap_usd":row["cap_usd"],"cap_as_of":row["cap_as_of"],"cap_status":row.get("cap_status","observed"),
           "rating":g,"dimensions":dims,"evidence":ev}
@@ -291,3 +292,23 @@ details[old]={"demo":True,"asset":{"asset_id":old,"name":"Kelvin Bridged AUR (v1
 for k,d in details.items():
     json.dump(d,open(OUT+"assets/"+k+".json","w"),indent=1)
 print("wrote", len(details), "asset details")
+
+# ---------------------------------------------------------------------------
+# Peer groups (#219, groups themselves are #113's to define). A class without a
+# group answers "no_peer_group".
+PEER_GROUPS=[
+ {"id":"pg_demo_l1_native","name":"Layer-1 native coins","model_family":"asset","definition_url":"/methodology/#peer-groups",
+  "definition":"Native coin of its own chain, not bridged or wrapped","members":["AUR","BSL","HLC","ORY","QLN","PLD","NMB","GSM","FRL","OST","RKY"]},
+ {"id":"pg_demo_usd_stable","name":"USD stablecoins","model_family":"asset","definition_url":"/methodology/#peer-groups",
+  "definition":"Fiat-referenced stablecoin redeemable for US dollars","members":["KUSD","MDUSD","VDUSD"]},
+ {"id":"pg_demo_rwa_credit","name":"Tokenized credit and bills","model_family":"asset","definition_url":"/methodology/#peer-groups",
+  "definition":"Token representing a claim on short-dated debt or credit","members":["TBL26","AGN","TWC"]},
+]
+by_sym={}
+for r in rows:
+    if r["symbol"]!="KEL": by_sym[r["symbol"]]=r["asset_id"]
+groups=[]
+for g in PEER_GROUPS:
+    g=dict(g); g["members"]=[by_sym[m] for m in g["members"]]; groups.append(g)
+json.dump({"note":"Synthetic demo peer groups; not #113 definitions.","freshness_budget_hours":24,"groups":groups},open(OUT+"peer-groups.json","w"),indent=1)
+print("wrote", len(groups), "peer groups")

@@ -196,5 +196,125 @@
     return out;
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  // ---- Peers and comparison (#219) -------------------------------------------
+  //
+  // compare(ids, as_of) → { ok, demo, subjects[], comparability, trimmed, as_of }
+  // comparability = { comparable, checks: [{ key, ok, label, detail }] } is the
+  // server's verdict. In fixture mode this file plays the server and computes
+  // it; the page only renders it (#219: "the browser performs no
+  // comparability logic beyond rendering it").
+  var MAX_COMPARE = 4;
+  var groupsP = null;
+  function peerGroups() {
+    if (!groupsP) groupsP = getJson(FIXTURES + "peer-groups.json").catch(function (e) { groupsP = null; throw e; });
+    return groupsP;
+  }
+  function groupOf(groups, id) { return groups.filter(function (g) { return g.members.indexOf(id) >= 0; })[0] || null; }
+
+  async function fixturePeers(id, asOf) {
+    var pg = await peerGroups();
+    var g = groupOf(pg.groups, id);
+    var all = [];
+    var first = await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank" });
+    if (!first.ok) return first;
+    all = first.rows;
+    for (var p = 2; p <= first.pages; p++) all = all.concat((await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", page: p })).rows);
+    var summary = function (r) {
+      var og = groupOf(pg.groups, r.asset_id);
+      return { asset_id: r.asset_id, name: r.name, symbol: r.symbol, rank: r.rank, peer_group_id: og ? og.id : null,
+        peer_group_name: og ? og.name : null, rating_summary: { value: r.rating.value, band: r.rating.band, status: r.rating.status } };
+    };
+    var others = all.filter(function (r) { return r.asset_id !== id && (!g || g.members.indexOf(r.asset_id) < 0); }).map(summary);
+    if (!g) return { ok: true, status: "no_peer_group", peer_group: null, peers: [], others: others };
+    return { ok: true, status: "ok", peer_group: { id: g.id, name: g.name, definition: g.definition, definition_url: g.definition_url, model_family: g.model_family },
+      peers: all.filter(function (r) { return r.asset_id !== id && g.members.indexOf(r.asset_id) >= 0; }).map(summary), others: others };
+  }
+
+  function ageDays(fromIso, toIso) {
+    return Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 864e5 * 10) / 10;
+  }
+
+  async function fixtureCompare(ids, asOf) {
+    var seen = {};
+    ids = (ids || []).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; });
+    var trimmed = ids.length > MAX_COMPARE ? ids.slice(MAX_COMPARE) : [];
+    ids = ids.slice(0, MAX_COMPARE);
+    var pg = await peerGroups();
+    var subjects = [];
+    for (var i = 0; i < ids.length; i++) {
+      var a = await fixtureAsset(ids[i], asOf);
+      if (!a.ok) {
+        if (a.reason === "unavailable") return a;
+        subjects.push({ asset_id: ids[i], status: "not_found", message: a.message });
+        continue;
+      }
+      if (a.asset.lifecycle && a.asset.lifecycle.status === "tombstoned") {
+        subjects.push({ asset_id: ids[i], status: "tombstoned", name: a.asset.name, lifecycle: a.asset.lifecycle });
+        continue;
+      }
+      var s = a.snapshot, g = groupOf(pg.groups, ids[i]);
+      var newest = (s.evidence || []).reduce(function (m, e) { return !m || e.observed_at > m ? e.observed_at : m; }, null);
+      subjects.push({
+        status: "ok", asset_id: a.asset.asset_id, name: a.asset.name, symbol: a.asset.symbol, classes: a.asset.classes,
+        subject_type: a.asset.subject_type, peer_group: g ? { id: g.id, name: g.name } : null,
+        rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of,
+        rating: s.rating, model_version: s.model_version, snapshot_as_of: s.as_of,
+        evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
+        dimensions: (s.dimensions || []).map(function (d) {
+          return { key: d.key, label: d.label, value: d.severity, unit: "severity 0–100", direction: "higher_is_more_risk", status: d.status, reason: d.reason || null };
+        }),
+      });
+    }
+    var ok = subjects.filter(function (x) { return x.status === "ok"; });
+    var checks = [];
+    if (ok.length >= 2) {
+      var types = uniq(ok.map(function (x) { return x.subject_type; }));
+      checks.push({ key: "subject_type", ok: types.length === 1 && types[0] === "asset", label: "Same subject type",
+        detail: types.length === 1 ? "All are " + types[0] + "s." : "Mixed subject types: " + types.join(", ") + "." });
+      var grp = uniq(ok.map(function (x) { return x.peer_group ? x.peer_group.id : "none"; }));
+      var allGrouped = ok.every(function (x) { return x.peer_group; });
+      checks.push({ key: "peer_group", ok: grp.length === 1 && allGrouped, label: "Same peer group",
+        detail: grp.length === 1 && allGrouped ? "All in " + ok[0].peer_group.name + "."
+          : "Not true peers: " + ok.map(function (x) { return x.symbol + " " + (x.peer_group ? "is in " + x.peer_group.name : "has no peer group"); }).join("; ") + "." });
+      var mv = uniq(ok.map(function (x) { return x.model_version; }));
+      checks.push({ key: "model_version", ok: mv.length === 1, label: "Same model version",
+        detail: mv.length === 1 ? "All rated under " + mv[0] + "." : "Rated under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + "." });
+      var dates = ok.map(function (x) { return Date.parse(x.rating.as_of); });
+      var spreadH = (Math.max.apply(null, dates) - Math.min.apply(null, dates)) / 36e5;
+      var budget = pg.freshness_budget_hours;
+      checks.push({ key: "as_of_spread", ok: spreadH <= budget, label: "Ratings dated within " + budget + " hours of each other",
+        detail: spreadH <= budget ? "All ratings dated within " + budget + " hours." : "Rating dates are " + Math.round(spreadH / 24) + " days apart: " +
+          ok.map(function (x) { return x.symbol + " " + String(x.rating.as_of).slice(0, 10); }).join(", ") + "." });
+    }
+    return { ok: true, demo: true, as_of: asOf || null, subjects: subjects, trimmed: trimmed, max: MAX_COMPARE,
+      comparability: { comparable: checks.length > 0 && checks.every(function (c) { return c.ok; }), checks: checks } };
+  }
+
+  async function liveCompare(ids, asOf) {
+    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+    try {
+      var j = await getJson(base + "/api/v1/compare?ids=" + encodeURIComponent(ids.join(",")) + (asOf ? "&as_of=" + encodeURIComponent(asOf) : ""));
+      return Object.assign({ ok: true, demo: false }, j);
+    } catch (e) {
+      return { ok: false, reason: "unavailable", message: "The comparison service did not answer (" + e.message + ")." };
+    }
+  }
+  async function livePeers(id, asOf) {
+    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+    try {
+      return Object.assign({ ok: true }, await getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/peers" + (asOf ? "?as_of=" + encodeURIComponent(asOf) : "")));
+    } catch (e) { return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." }; }
+  }
+  function compare(ids, asOf) {
+    return (live() ? liveCompare(ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: "The comparison could not be loaded (" + e.message + ")." };
+    });
+  }
+  function peers(id, asOf) {
+    return (live() ? livePeers(id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." };
+    });
+  }
+
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

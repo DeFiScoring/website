@@ -1,0 +1,224 @@
+/* DeFi Scoring – research-compare.js
+ *
+ * Peer comparison at /research/compare/?ids=a,b&as_of= (#219).
+ *
+ * Renders DefiResearchSource.compare(): the subjects in the order given and
+ * the server's comparability verdict. This file makes no comparability
+ * decision: a failed check becomes a visible warning and turns off the
+ * "differs" marks, exactly as the verdict says. Nothing here ranks the
+ * selection or names a winner; values sit side by side.
+ */
+(function () {
+  "use strict";
+  var S = window.DefiStatus, SRC = window.DefiResearchSource;
+  var view = document.getElementById("research-compare");
+  if (!view || !S || !SRC) return;
+  var $ = function (id) { return document.getElementById(id); };
+
+  var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
+  var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
+  var REASON = {
+    override_withholding: "Withheld by a reviewer while evidence is checked",
+    below_onboarding_threshold: "Below the evidence threshold to be rated",
+    required_dimension_insufficient: "A required dimension lacks evidence",
+    input_stale: "A required input is out of date",
+    missing_circulating_supply: "Circulating supply is not published",
+  };
+
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function day(iso) { return iso ? String(iso).slice(0, 10) : ""; }
+  function groupDigits(dec) {
+    var s = String(dec), parts = s.split("."), int = parts[0], out = "";
+    while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
+    return int + out + (parts[1] ? "." + parts[1] : "");
+  }
+  function pct(frac) { var n = Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+
+  function readQuery() {
+    var p = new URLSearchParams(location.search);
+    return { ids: (p.get("ids") || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean), as_of: p.get("as_of") || null };
+  }
+  function hrefFor(ids, asOf) {
+    var p = new URLSearchParams();
+    if (ids.length) p.set("ids", ids.join(","));
+    if (asOf) p.set("as_of", asOf);
+    return location.pathname + (p.toString() ? "?" + p.toString() : "");
+  }
+  function go(ids, asOf, focusSel) {
+    history.pushState(null, "", hrefFor(ids, asOf));
+    load().then(function () { var f = focusSel && view.querySelector(focusSel); if (f) f.focus(); });
+  }
+
+  // ---- Cells --------------------------------------------------------------
+  var NONE = function (text) { return S.badge("unavailable", { text: text || "No value" }); };
+  function ratingCell(x, asOf) {
+    var g = x.rating || {};
+    var link = '<a class="rs-sub" href="/research/asset/?id=' + esc(x.asset_id) + "&amp;as_of=" + esc(day(x.snapshot_as_of)) + '">Rating details<span class="defi-sr-only"> for ' + esc(x.name) + "</span></a>";
+    if (g.value == null) {
+      return S.badge(g.status === "partially_assessed" ? "partial" : g.withheld_reason === "override_withholding" ? "withheld" : "insufficient",
+        { text: g.status === "partially_assessed" ? "Partially assessed" : "Not scored" }) + '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + link;
+    }
+    return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline"> /100</span>' +
+      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span>" + link;
+  }
+  // Each row: label, unit note, per-subject html, and a comparable key used
+  // only to say whether the published values differ (never which is better).
+  function rows(ok, dimKeys) {
+    var R = [];
+    R.push({ label: "Classes and peer group", cells: ok.map(function (x) {
+      return esc(x.classes.join(", ")) + '<span class="rs-sub">' + (x.peer_group ? esc(x.peer_group.name) : "No peer group") + "</span>"; }) });
+    R.push({ label: "Rank by capitalization", unit: "in cohort", key: function (x) { return x.rank; }, cells: ok.map(function (x) {
+      return x.rank == null ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[x.rank_reason] || x.rank_reason || "") + "</span>"
+        : '<span class="num">#' + esc(x.rank) + "</span>" + (x.rank_status === "tied" ? " (tied)" : ""); }) });
+    R.push({ label: "Circulating cap", unit: "USD", key: function (x) { return x.cap_usd; }, cells: ok.map(function (x) {
+      return x.cap_usd == null ? NONE() : '<span class="num">$' + esc(groupDigits(x.cap_usd)) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>"; }) });
+    R.push({ label: "Overall risk severity", unit: "0–100, higher = more risk", key: function (x) { return x.rating.value; }, cells: ok.map(ratingCell) });
+    dimKeys.forEach(function (k) {
+      var lab = ok[0].dimensions.filter(function (d) { return d.key === k; })[0].label;
+      R.push({ label: lab, unit: "dimension severity 0–100", dim: k, key: function (x) { var d = dimOf(x, k); return d && d.value; }, cells: ok.map(function (x) {
+        var d = dimOf(x, k);
+        // #119 status words; a reviewer hold is insufficient + override_withholding.
+        var st = !d ? "insufficient" : d.reason === "override_withholding" ? "withheld" : S.fromStatus(d.status);
+        if (!d || d.value == null) return S.badge(st || "insufficient", { text: "No value" });
+        return '<span class="num">' + esc(d.value) + "</span>" + (st ? " " + S.badge(st) : "");
+      }) });
+    });
+    R.push({ label: "Confidence", key: function (x) { return x.rating.confidence; }, cells: ok.map(function (x) { return esc(x.rating.confidence || "n/a"); }) });
+    R.push({ label: "Coverage", unit: "of required inputs", key: function (x) { return x.rating.coverage; }, cells: ok.map(function (x) { return esc(pct(x.rating.coverage) || "n/a"); }) });
+    R.push({ label: "Newest evidence", unit: "days before the snapshot", key: function (x) { return x.evidence_age_days; }, cells: ok.map(function (x) {
+      return x.evidence_observed_at == null ? NONE("No evidence") : '<span class="num">' + esc(x.evidence_age_days) + " days</span>" + '<span class="rs-sub">observed ' + esc(day(x.evidence_observed_at)) + "</span>"; }) });
+    R.push({ label: "Model version", key: function (x) { return x.model_version; }, cells: ok.map(function (x) { return '<span class="rs-id">' + esc(x.model_version) + "</span>"; }) });
+    R.push({ label: "Rating as of", key: function (x) { return day(x.rating.as_of); }, cells: ok.map(function (x) {
+      return '<time datetime="' + esc(x.rating.as_of) + '">' + esc(String(x.rating.as_of).slice(0, 16).replace("T", " ")) + " UTC</time>"; }) });
+    return R;
+  }
+  function dimOf(x, k) { return (x.dimensions || []).filter(function (d) { return d.key === k; })[0]; }
+
+  // ---- Page -----------------------------------------------------------------
+  async function picker(ids, ok, asOf) {
+    var full = ids.length >= SRC.MAX_COMPARE;
+    var opts = "", note = "";
+    if (ok.length) {
+      var pr = await SRC.peers(ok[0].asset_id, asOf);
+      if (pr.ok) {
+        var keep = function (x) { return ids.indexOf(x.asset_id) < 0; };
+        if (pr.status === "no_peer_group") {
+          note = S.block("empty", { title: "Peer group", detail: "No peer group is published for " + ok[0].name + "'s class, so there are no suggested peers. Anything added is compared across groups and the checks will say so." });
+        } else {
+          opts += '<optgroup label="Peers in ' + esc(pr.peer_group.name) + '">' + pr.peers.filter(keep).map(function (x) {
+            return '<option value="' + esc(x.asset_id) + '">' + esc(x.name) + " (" + esc(x.symbol) + ")</option>"; }).join("") + "</optgroup>";
+        }
+        opts += '<optgroup label="Not peers of ' + esc(ok[0].name) + '">' + pr.others.filter(keep).map(function (x) {
+          return '<option value="' + esc(x.asset_id) + '">' + esc(x.name) + " (" + esc(x.symbol) + ") — not a peer: " +
+            esc(x.peer_group_name ? "in " + x.peer_group_name : "no peer group") + "</option>"; }).join("") + "</optgroup>";
+      }
+    } else {
+      var all = await SRC.rankings({ cohort: "fungible", sort: "rank", as_of: asOf });
+      var list = all.ok ? all.rows : [];
+      if (all.ok && all.pages > 1) list = list.concat((await SRC.rankings({ cohort: "fungible", sort: "rank", as_of: asOf, page: 2 })).rows);
+      opts = list.filter(function (x) { return ids.indexOf(x.asset_id) < 0; }).map(function (x) {
+        return '<option value="' + esc(x.asset_id) + '">' + esc(x.name) + " (" + esc(x.symbol) + ")</option>"; }).join("");
+    }
+    return note + '<form class="rc-picker" id="rc-add"><div class="rs-field"><label for="rc-pick">Add an asset</label><select id="rc-pick"' + (full ? " disabled" : "") + ">" + opts + "</select></div>" +
+      '<button type="submit" class="rs-btn"' + (full ? " disabled" : "") + ">Add</button>" +
+      (full ? '<span class="rs-sub" style="display:inline">At most ' + SRC.MAX_COMPARE + " assets. Remove one to add another.</span>" : "") + "</form>";
+  }
+
+  async function load() {
+    var q = readQuery(), body = $("rc-body");
+    $("rc-banners").innerHTML = "";
+    S.render(body, "loading", { title: "Comparison", view: view });
+    if (!q.ids.length) {
+      body.removeAttribute("aria-busy");
+      body.innerHTML = S.block("empty", { title: "Comparison", detail: "Choose two to four assets to compare." }) + (await picker([], [], q.as_of));
+      return;
+    }
+    var ans = await SRC.compare(q.ids, q.as_of);
+    body.removeAttribute("aria-busy");
+    if (!ans.ok) {
+      S.render(body, "unavailable", { title: "Comparison", missing: ans.message, rely: "No values are shown rather than guessed.", view: view, action: { label: "Back to the index", href: "/research/" } });
+      return;
+    }
+    var shown = ans.subjects.map(function (x) { return x.asset_id; });
+    if (ans.trimmed && ans.trimmed.length) history.replaceState(null, "", hrefFor(shown, q.as_of));
+    var ok = ans.subjects.filter(function (x) { return x.status === "ok"; });
+    var verdict = ans.comparability || { comparable: false, checks: [] };
+    var b = [];
+    if (ans.demo) b.push(S.block("demo", { title: "Comparison", detail: "Invented assets and figures from the research demo fixture, not market data." }));
+    if (ans.trimmed && ans.trimmed.length) {
+      b.push('<div class="rs-historical" data-banner="trimmed"><strong>Only ' + ans.max + " assets can be compared.</strong> " + ans.trimmed.length +
+        " further identifier" + (ans.trimmed.length === 1 ? " was" : "s were") + " left out: " + ans.trimmed.map(esc).join(", ") + ".</div>");
+    }
+    if (q.as_of) b.push('<div class="rs-historical" data-banner="historical"><strong>Historical view:</strong> each asset as published on or before ' + esc(q.as_of) +
+      '. <a href="' + esc(hrefFor(shown, null)) + '">Compare the most recent snapshots</a></div>');
+    verdict.checks.filter(function (c) { return !c.ok; }).forEach(function (c) {
+      b.push(S.block("partial", { title: c.label, detail: c.detail, rely: "Values are still shown side by side; differences are not marked while this check fails." })
+        .replace('data-state="partial"', 'data-state="partial" data-check="' + esc(c.key) + '"'));
+    });
+    $("rc-banners").innerHTML = b.join("");
+
+    var h = [];
+    if (verdict.checks.length) {
+      h.push('<h2 class="rs-sub" style="font-size:14px">Comparability checks</h2><ul class="rc-checks">' + verdict.checks.map(function (c) {
+        return '<li data-check="' + esc(c.key) + '" data-ok="' + c.ok + '"><span class="rc-mark" aria-hidden="true">' + (c.ok ? "✓" : "✕") + "</span><strong>" +
+          (c.ok ? "Passed: " : "Failed: ") + esc(c.label) + "</strong>. " + esc(c.detail) + "</li>";
+      }).join("") + "</ul>");
+    }
+    if (ok.length === 1) h.push(S.block("empty", { title: "Comparison", detail: "Add at least one more asset to compare." }));
+    h.push(await picker(shown, ok, q.as_of));
+
+    // Problem subjects (not found, tombstoned) are listed, not tabulated.
+    ans.subjects.filter(function (x) { return x.status !== "ok"; }).forEach(function (x) {
+      var succ = x.lifecycle && x.lifecycle.successor_id;
+      h.push('<div class="rs-historical" data-subject-problem="' + esc(x.status) + '"><strong>' + (x.status === "tombstoned" ? esc(x.name) + " is a retired identifier." : "Not found: " + esc(x.asset_id) + ".") + "</strong> " +
+        (x.status === "tombstoned" ? esc(x.lifecycle.reason) + "." + (succ ? ' <a href="' + esc(hrefFor(shown.map(function (i) { return i === x.asset_id ? succ : i; }), q.as_of)) + '">Compare its successor instead</a>' : "") : esc(x.message || "")) +
+        ' <button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.asset_id) + "</span></button></div>");
+    });
+
+    if (ok.length) {
+      // Common dimensions only: a class-specific one appears when every
+      // selected asset has it.
+      var dimKeys = ok[0].dimensions.map(function (d) { return d.key; }).filter(function (k) { return ok.every(function (x) { return dimOf(x, k); }); });
+      var R = rows(ok, dimKeys);
+      var mark = verdict.comparable && ok.length >= 2;
+      h.push('<div class="rc-wrap" tabindex="0" role="region" aria-labelledby="rc-cap"><table class="rc-table" id="rc-table"><caption id="rc-cap">' + ok.length + " asset" + (ok.length === 1 ? "" : "s") +
+        " side by side" + (q.as_of ? " as published on or before " + esc(q.as_of) : ", most recent snapshots") +
+        (mark ? ". Rows whose values differ are marked “Differs”." : ok.length >= 2 ? ". Differences are not marked because a comparability check failed." : ".") + "</caption>" +
+        '<thead><tr><th scope="col">Measure</th>' + ok.map(function (x) {
+          return '<th scope="col" data-subject="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + '">' + esc(x.name) + "</a>" +
+            '<span class="rs-sub">' + esc(x.symbol) + ' · <span class="rs-id">' + esc(x.asset_id.slice(0, 8)) + "…</span></span>" +
+            '<button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.name) + " from the comparison</span></button></th>";
+        }).join("") + "</tr></thead><tbody>");
+      R.forEach(function (r) {
+        var differs = false;
+        if (mark && r.key) {
+          var vals = ok.map(function (x) { var v = r.key(x); return v == null ? "∅" : String(v); });
+          differs = vals.some(function (v) { return v !== vals[0]; });
+        }
+        h.push('<tr' + (r.dim ? ' data-dim="' + esc(r.dim) + '"' : "") + (differs ? " data-differs" : "") + '><th scope="row">' + esc(r.label) +
+          (r.unit ? '<span class="rs-sub">' + esc(r.unit) + "</span>" : "") + (differs ? '<span class="rc-differs">Differs</span>' : "") + "</th>" +
+          r.cells.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>");
+      });
+      h.push("</tbody></table></div>");
+      h.push('<p class="rs-sub">Link to this comparison: <a href="' + esc(hrefFor(shown, q.as_of)) + '" data-share>' + esc(location.origin + hrefFor(shown, q.as_of)) + "</a></p>");
+    }
+    body.innerHTML = h.join("");
+    S.announce(view, ok.length + " asset" + (ok.length === 1 ? "" : "s") + " compared. " +
+      (verdict.checks.length ? (verdict.comparable ? "All comparability checks passed." : verdict.checks.filter(function (c) { return !c.ok; }).length + " comparability check(s) failed.") : ""));
+  }
+
+  view.addEventListener("submit", function (e) {
+    if (e.target.id !== "rc-add") return;
+    e.preventDefault();
+    var v = $("rc-pick").value, q = readQuery();
+    if (v && q.ids.indexOf(v) < 0) go(q.ids.concat([v]), q.as_of, "#rc-pick");
+  });
+  view.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-remove]");
+    if (!b) return;
+    var q = readQuery(), id = b.getAttribute("data-remove");
+    go(q.ids.filter(function (x) { return x !== id; }), q.as_of, "#rc-pick");
+  });
+  window.addEventListener("popstate", load);
+  load();
+})();
