@@ -293,9 +293,23 @@ that needs them (or before merging it to `main`):
    (#200), so a later `0018_registry.sql` sorts below `0038` and would pass
    unapplied. The gate therefore refuses any range, or bare single value
    (read as `0001`–N), that spans a slot with no file or with two files.
-   When two files share a slot, attest each by its file name. The variable is
-   not a secret. Setting it is the owner's decision. Once it is set, the gate
-   enforces it; while it is empty, the gate only reports.
+   When two files share a slot, attest each by its file name. A slot listed
+   twice (repeated, or inside two overlapping ranges) is refused, and the
+   refusal names both entries. The variable is not a secret. Setting it is
+   the owner's decision. Once it is set, the gate enforces it; while it is
+   empty, the gate only reports, with the number of unchecked files.
+
+   `scripts/schema-readiness.mjs` (#391) is the source of truth: it alone
+   decides ready, pending or drift. To transcribe the same read-only dump it
+   reads into the variable's value:
+
+   ```bash
+   node scripts/release-schema-gate.mjs --suggest d1-dump.json
+   ```
+
+   This prints `attestation`, plus the candidate files the dump does not
+   record (`pending`). It refuses to suggest anything when the dump records a
+   name this tree lacks, because that is #391's `drift`.
 4. Only then let the deploy proceed (merge to `main`, or approve the
    `production` environment if reviewers are configured).
 
@@ -323,6 +337,22 @@ consumes its result. The pipeline never holds a database credential.
 A dedicated `/health` schema-readiness field would make this checkable by the
 canary. That is a Worker change (`worker/index.js` is owned by the router
 lane) and is out of scope here.
+
+### What CI proves and what is still an approval
+
+| Check | Where | Holds a credential? | Approves a deploy? |
+|---|---|---|---|
+| Tests, site build, dry-run, browser checks (install retried at most 3 times; the browser check never retried) | `test`, `build` jobs | no | no: a failure stops the run |
+| Head of `main` and D1 schema attestation | `candidate` job | no (`GITHUB_TOKEN` read only) | no: it only refuses |
+| Artifact by id with `digest-mismatch: error`, manifest commit = `GITHUB_SHA`, site and bundle digests = build outputs | `upload` job, before `wrangler deploy` | Cloudflare token present but not yet used | no: it only refuses |
+| `/health` and `/release.json` name the commit; www → apex | `verify` job | no | no: it records published-unverified |
+| Merge to `main` | GitHub | owner | **yes** |
+| Required reviewers on the `production` environment (if configured) | GitHub environment | owner | **yes** |
+| `D1_SCHEMA_READY_THROUGH` value | repository variable | owner | **yes**, for releases with new migrations |
+| `npm run migrate:remote`, rollback, Workers Builds and Pages settings | owner's machine or dashboard | owner | **yes** |
+
+A green check only ever means "not refused". Every row marked **yes** is an
+owner action, and this pipeline never performs it.
 
 ## 8. Hand-off to Cloudflare Pages (#86 and #467, Session 03)
 

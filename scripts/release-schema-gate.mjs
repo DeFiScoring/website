@@ -35,6 +35,8 @@
 //               unless --require. Enforcement starts when the owner sets the
 //               variable; that is the owner's decision (docs/release-publisher.md §7)
 //
+//   node scripts/release-schema-gate.mjs --suggest <d1-dump.json> [--migrations <dir>]
+//       print the slot list for the files a #391 dump records (no decision)
 //   node scripts/release-schema-gate.mjs [--ready-through <slots>] [--require] [--json <out>] [--summary]
 import fs from "node:fs";
 import path from "node:path";
@@ -49,18 +51,30 @@ export function migrationFiles(dir = path.join(root, "migrations")) {
 
 const slot = (f) => f.slice(0, 4);
 
-// "0001-0017,0023,0038_endpoint_hosting.sql" → [{lo,hi}|{file}|{slot}], or null when malformed.
+// "0001-0017,0023,0038_endpoint_hosting.sql" → { entries: [{lo,hi}|{file}|{slot}] },
+// or { error } naming the exact token that is malformed.
 export function parseAttestation(att) {
-  const out = [];
-  for (const raw of att.split(",").map((e) => e.trim()).filter(Boolean)) {
+  const entries = [];
+  for (const raw of att.split(",").map((e) => e.trim())) {
     let m;
-    if ((m = raw.match(/^(\d{4})-(\d{4})$/)) && m[1] <= m[2]) out.push({ lo: m[1], hi: m[2] });
-    else if (/^\d{4}$/.test(raw)) out.push({ slot: raw });
-    else if (MIGRATION.test(raw)) out.push({ file: raw });
-    else return null;
+    if (!raw) return { error: `an empty entry (stray comma) in ${JSON.stringify(att)}` };
+    if ((m = raw.match(/^(\d{4})-(\d{4})$/))) {
+      if (m[1] > m[2]) return { error: `range ${JSON.stringify(raw)} runs backwards` };
+      entries.push({ lo: m[1], hi: m[2], raw });
+    } else if (/^\d{4}$/.test(raw)) entries.push({ slot: raw, raw });
+    else if (MIGRATION.test(raw)) entries.push({ file: raw, raw });
+    else return { error: `entry ${JSON.stringify(raw)} is neither a slot (0023), a range (0001-0017) nor a migration file name (0023_rank_snapshots.sql)` };
   }
-  return out.length ? out : null;
+  return entries.length ? { entries } : { error: "no entries" };
 }
+
+const span = (e) => {
+  if (e.file) return [slot(e.file)];
+  if (e.slot) return [e.slot];
+  const out = [];
+  for (let n = Number(e.lo); n <= Number(e.hi); n++) out.push(String(n).padStart(4, "0"));
+  return out;
+};
 
 const refuse = (att, reason, pending = []) => ({ state: "refused", ok: false, ready_through: att, pending, reason });
 
@@ -70,12 +84,28 @@ export function evaluateSchemaGate({ files, readyThrough = "", require = false }
   if (!att) {
     return { state: "unattested", ok: !require, ready_through: null, pending: [],
       reason: require ? "no D1_SCHEMA_READY_THROUGH attestation and --require is set" :
-        "no D1_SCHEMA_READY_THROUGH attestation: schema readiness is not enforced for this release" };
+        `no D1_SCHEMA_READY_THROUGH attestation: schema readiness is not enforced for this release (${files.length} migration file(s) in this candidate are unchecked)` };
   }
-  const entries = parseAttestation(att);
-  if (!entries) return refuse(att, `attestation ${JSON.stringify(att)} is malformed: use slots, ranges or file names, e.g. "0001-0017,0023,0038"`);
+  const parsed = parseAttestation(att);
+  if (parsed.error) return refuse(att, `attestation is malformed: ${parsed.error}; use slots, ranges or file names, e.g. "0001-0017,0023,0038"`);
+  const { entries } = parsed;
   const perSlot = new Map();
   for (const f of files) perSlot.set(slot(f), [...(perSlot.get(slot(f)) || []), f]);
+  const named = (s) => `${s}${(perSlot.get(s) || []).length > 1 ? ` (${perSlot.get(s).join(", ")})` : ""}`;
+
+  // Each slot is attested once. Overlapping or repeated entries usually mean
+  // the value was edited by hand; refuse and name both entries. Two files
+  // sharing a slot, each attested by its own name, are not a repeat.
+  const claimed = new Map();
+  for (const e of entries) {
+    for (const s of span(e)) {
+      const prev = claimed.get(s);
+      if (prev && !(prev.file && e.file && prev.file !== e.file)) {
+        return refuse(att, `slot ${named(s)} is attested twice, by ${JSON.stringify(prev.raw)} and ${JSON.stringify(e.raw)}: list each applied slot once`);
+      }
+      if (!prev) claimed.set(s, e);
+    }
+  }
 
   // A single slot or file that the candidate does not have was renamed,
   // renumbered or mistyped: refuse, never guess (ranges may span holes).
@@ -98,7 +128,10 @@ export function evaluateSchemaGate({ files, readyThrough = "", require = false }
     }
     if (holes.length) {
       const have = [...perSlot.keys()].filter((s) => s >= r.lo && s <= r.hi && perSlot.get(s).length === 1);
-      return refuse(att, `${r.bare ? `a single high-water mark (${att}) means ${r.lo}-${r.hi}, which` : `range ${r.lo}-${r.hi}`} is ambiguous here: slot(s) ${compactSlots(holes)} have no file or share a number, so an out-of-order file would pass unapplied; list the applied slots instead, e.g. "${compactSlots(have)}"`);
+      const shared = holes.filter((h) => perSlot.has(h));
+      return refuse(att, `${r.bare ? `a single high-water mark (${att}) means ${r.lo}-${r.hi}, which` : `range ${r.lo}-${r.hi}`} is ambiguous here: ${[
+        holes.length > shared.length ? `slot(s) ${compactSlots(holes.filter((h) => !perSlot.has(h)))} have no file` : "",
+        shared.length ? `slot(s) ${shared.map(named).join("; ")} hold more than one file (attest each by name)` : ""].filter(Boolean).join(" and ")}, so an out-of-order file would pass unapplied; list the applied slots instead, e.g. "${compactSlots(have)}"`);
     }
   }
   const all = [...ranges, ...entries.filter((e) => !e.lo)];
@@ -123,6 +156,28 @@ export function compactSlots(slots) {
   return out.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(",");
 }
 
+// #391 (scripts/schema-readiness.mjs) is the source of truth for whether
+// production's schema is ready, pending or drifted. This only transcribes the
+// same read-only dump it reads ({ migrations: [d1_migrations names] }, see its
+// DUMP_SQL) into the slot list for D1_SCHEMA_READY_THROUGH, for files of this
+// candidate that the dump records. It refuses to suggest anything if the dump
+// records a name this candidate does not have: that is #391's `drift`.
+export function suggestFromDump(dump, files) {
+  const recorded = Array.isArray(dump?.migrations) ? dump.migrations : null;
+  if (!recorded) return { ok: false, reason: "the dump has no migrations list (take it with #391's DUMP_SQL.migrations)" };
+  const unknown = recorded.filter((n) => !files.includes(n));
+  if (unknown.length) return { ok: false, reason: `the dump records ${unknown.join(", ")}, which this candidate does not have: run scripts/schema-readiness.mjs (#391); this is drift, not readiness`, unknown };
+  const perSlot = new Map();
+  for (const f of files) perSlot.set(slot(f), [...(perSlot.get(slot(f)) || []), f]);
+  const slots = [], names = [];
+  for (const [s, fs_] of [...perSlot].sort()) {
+    const done = fs_.filter((f) => recorded.includes(f));
+    if (fs_.length === 1 && done.length === 1) slots.push(s); else names.push(...done);
+  }
+  const attestation = [compactSlots(slots), ...names].filter(Boolean).join(",");
+  return { ok: true, attestation, pending: files.filter((f) => !recorded.includes(f)) };
+}
+
 export function summaryMarkdown(r) {
   const head = { ready: "✅ D1 schema ready", refused: "⛔ D1 schema readiness refused — publication will not start",
     unattested: "⚠️ D1 schema readiness not attested (not enforced)" }[r.state];
@@ -132,6 +187,12 @@ export function summaryMarkdown(r) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : undefined; };
+  if (arg("--suggest")) {
+    const sug = suggestFromDump(JSON.parse(fs.readFileSync(arg("--suggest"), "utf8")),
+      migrationFiles(arg("--migrations") && path.resolve(arg("--migrations"))));
+    console.log(JSON.stringify(sug, null, 2));
+    process.exit(sug.ok ? 0 : 1);
+  }
   const r = evaluateSchemaGate({ files: migrationFiles(arg("--migrations") && path.resolve(arg("--migrations"))),
     readyThrough: arg("--ready-through") ?? "", require: process.argv.includes("--require") });
   const md = summaryMarkdown(r);
