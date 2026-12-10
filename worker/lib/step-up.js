@@ -222,8 +222,9 @@ function required(action, digest, extra = {}) {
  * `consume` is the D1 statement to put in the same batch as the mutation and
  * its audit row; the trigger is the authority, this check only explains.
  */
-export async function checkStepUp(env, { principal, action, resource = {}, payload = {}, grantId, now = Date.now() }) {
-  if (!isEnforced(env, action)) return { required: false };
+export async function checkStepUp(env, { principal, action, resource = {}, payload = {}, grantId, now = Date.now(), force = false }) {
+  // `force`: always required here, whatever the rollout (the owner ceremony, #243).
+  if (!force && !isEnforced(env, action)) return { required: false };
   const digest = payloadDigest(action, resource, payload);
   if (!enabledMethods(env).length) return { required: true, ok: false, status: 403, body: { success: false, error: "step_up_unavailable", action } };
   if (!grantId) return { required: true, ok: false, status: 403, body: { success: false, ...required(action, digest) } };

@@ -9,7 +9,7 @@ Code: `worker/lib/audit.js` (contract, classification, redaction, chain),
 | Field | Meaning |
 |---|---|
 | `actor_id`, `actor_wallet` | the signed-in principal (SIWE session) |
-| `actor_role` | role in force (#292): live role ids joined with `+` in roles mode, `legacy_admin` for the legacy flag, both in dual mode, `system` for the expiry job. `NULL` on rows written before #292. |
+| `actor_role` | role in force (#292): live role ids joined with `+` in roles mode, `legacy_admin` for the legacy flag, both in dual mode, `system` for the expiry job, `bootstrap_nominee` for the owner ceremony (#358), whose actor holds no role yet. `NULL` on rows written before #292. |
 | `scope_env`, `target_type`, `target_id` | environment (`AUDIT_ENV`, else `unspecified`), resource class, resource id |
 | `action`, `criticality` | from `ACTIONS` in `worker/lib/audit.js` |
 | `before_json`, `after_json` | allowlisted and redacted snapshots |

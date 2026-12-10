@@ -157,8 +157,54 @@ async function transition(env, { actor, actorPrincipal, request, assignmentId, r
   const sets = Object.keys(patch).map((k) => `${k} = ?`).join(", ");
   await commitAudited(env, row, [...(su ? [su.consume(db, row.request_id, now)] : []), db.prepare(
     `UPDATE role_assignments SET ${sets} WHERE id = ? AND status = 'active'`
-  ).bind(...Object.values(patch), assignmentId)]);
+  ).bind(...Object.values(patch), assignmentId),
+  ...(patch.status === "revoked" ? endPrincipalAccess(db, cur.principal_id) : [])]);
   return next;
+}
+
+/**
+ * Revocation is immediate (#243): the principal's sessions end and any
+ * step-up challenge or grant they hold becomes unusable, in the same batch
+ * as the revocation and its audit row.
+ */
+function endPrincipalAccess(db, principalId) {
+  return [
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(principalId),
+    db.prepare("UPDATE step_up_grants SET status = 'cancelled' WHERE principal_id = ? AND status IN ('challenged','verified')").bind(principalId),
+  ];
+}
+
+/**
+ * Revoke every active assignment of a principal in one audited batch. The
+ * last-owner guard (migration 0031) applies to each row, so this is refused
+ * with 409 if it would leave no durable owner.
+ */
+export async function revokeAllRoles(env, { actor, actorPrincipal, request, principalId, reason, mode, now = Date.now(), stepUpGrant = null }) {
+  const db = env.HEALTH_DB;
+  const decision = authorize(actorPrincipal, "roles.revoke", { principal_id: principalId }, { mode, now });
+  if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
+  const live = (await db.prepare("SELECT * FROM role_assignments WHERE principal_id = ? AND status = 'active' ORDER BY id")
+    .bind(principalId).all()).results || [];
+  if (!live.length) throw new RoleError("no_active_assignments", 409);
+  const why = requireReason("role.revoke_all", reason);
+  const su = await stepUpFor(env, actor, "roles.revoke", { principal_id: principalId }, { all: true }, stepUpGrant, now);
+  const [sessions, grants] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?").bind(principalId).first(),
+    db.prepare("SELECT COUNT(*) AS n FROM step_up_grants WHERE principal_id = ? AND status IN ('challenged','verified')").bind(principalId).first(),
+  ]);
+  const row = buildAuditRow(env, {
+    actor, action: "role.revoke_all", targetId: principalId,
+    before: { principal_id: principalId, role_ids: live.map((a) => a.role_id) },
+    after: { principal_id: principalId, role_ids: [], revoked: live.length, sessions_ended: sessions.n, grants_cancelled: grants.n },
+    reason: why, request, now, stepUp: su ? su.audit : null,
+  });
+  await commitAudited(env, row, [
+    ...(su ? [su.consume(db, row.request_id, now)] : []),
+    db.prepare("UPDATE role_assignments SET status = 'revoked', revoked_by = ?, revoked_at = ? WHERE principal_id = ? AND status = 'active'")
+      .bind(String(actor.id), now, principalId),
+    ...endPrincipalAccess(db, principalId),
+  ]);
+  return { principal_id: principalId, revoked: live.map((a) => a.id) };
 }
 
 /** Revoke an assignment (takes effect at the principal's next request). */
