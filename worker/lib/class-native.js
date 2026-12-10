@@ -16,7 +16,9 @@
  *  - A factor computed from external data where the card plans first-party node
  *    data is `later_first_party`: assessed, at one step lower confidence.
  *  - Two concentration sources disagreeing beyond the limit is `conflicting`.
- *  - No halt in the window is a dated `observed_none`, never "safe".
+ *  - No halt in the window is a dated `observed_none`, never "safe". A gap in our own
+ *    observation is `observation_dropout`, never a halt, and lowers confidence (S05-042).
+ *  - The mechanism must be one with a finality rule here (PoS, PoW); any other is excluded (S05-041).
  *  - Market liquidity is reported at every ladder size; capitalization is shown and never read.
  *  - Wrapped, bridged and staked forms are routed to #191; an L2 gas token's
  *    security derives from another network and is excluded here.
@@ -29,6 +31,10 @@ export const COMMON_KEY_OF = Object.freeze({
   consensus_finality: 'class_specific', concentration: 'concentration', liveness: 'operational_dependencies', custody: 'governance', market_liquidity: 'liquidity',
 });
 /** Factors whose planned source is first-party node data; external data until then is later_first_party. */
+/** Consensus mechanisms this model has a finality rule for (S05-041). Any other is excluded, never scored as one of these. */
+export const MECHANISMS = Object.freeze(['pos', 'pow']);
+/** Liveness reason codes: a network fact versus our own observation gap (S05-042). */
+export const LIVENESS_REASONS = Object.freeze(['network_halt', 'network_degraded', 'observation_dropout']);
 export const FIRST_PARTY_PLANNED = Object.freeze(['concentration', 'liveness']);
 const ROUTED = { wrapped: 'routed_to_derivative_model', bridged: 'routed_to_derivative_model', staked_derivative: 'routed_to_derivative_model' };
 
@@ -61,6 +67,7 @@ function exclusion(d) {
   if (form === 'l2_gas') return { reason: 'security_derived_from_other_network', reason_code: 'subject_excluded' };
   if (form !== 'native') return { reason: 'not_a_native_asset', reason_code: 'subject_model_mismatch' };
   if (d.network.public_data === false) return { reason: 'insufficient_public_data', reason_code: 'subject_excluded' };
+  if (!MECHANISMS.includes(d.network.mechanism)) return { reason: 'consensus_mechanism_outside_model', reason_code: 'subject_excluded' };
   return null;
 }
 
@@ -80,6 +87,21 @@ export function outageHours(incidents, { from, to }) {
     if (i.kind === 'halt') halt += (e - s) / HOUR; else if (i.kind === 'degraded') degraded += (e - s) / HOUR;
   }
   return { halt_hours: halt, degraded_hours: degraded };
+}
+
+/**
+ * Hours of the window our own observation did not cover, from `observation_gaps`
+ * ({start, end}), clipped to the window and merged so an overlap is counted once.
+ */
+export function unobservedHours(gaps, { from, to }) {
+  const iv = (gaps || []).map((g) => [Math.max(ms(g.start), from), Math.min(ms(g.end), to)]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+  let total = 0, cur = null;
+  for (const [s, e] of iv) {
+    if (cur && s <= cur[1]) cur[1] = Math.max(cur[1], e);
+    else { if (cur) total += cur[1] - cur[0]; cur = [s, e]; }
+  }
+  if (cur) total += cur[1] - cur[0];
+  return total / HOUR;
 }
 
 /**
@@ -119,7 +141,7 @@ export function evaluateNative(d, P, { as_of }) {
     const failures = C.finality_failures.filter(inWin);
     const sev = Math.max(C.time_to_finality_seconds / P.consensus.full_severity_finality_seconds * 100,
       deep.length ? P.consensus.reorg_severity : 0, failures.length ? P.consensus.finality_failure_severity : 0);
-    push('consensus_finality', 'assessed', sev, { finality: C.finality, time_to_finality_seconds: C.time_to_finality_seconds, deep_reorgs_in_window: deep.length, finality_failures_in_window: failures.length, as_of: C.as_of, source: C.source });
+    push('consensus_finality', 'assessed', sev, { network_id: d.network.id, mechanism: d.network.mechanism, finality: C.finality, time_to_finality_seconds: C.time_to_finality_seconds, deep_reorgs_in_window: deep.length, finality_failures_in_window: failures.length, as_of: C.as_of, source: C.source });
   }
 
   // 2. Operator/pool and client concentration. Two sources must agree.
@@ -138,7 +160,12 @@ export function evaluateNative(d, P, { as_of }) {
       const maxClient = Math.max(...cl.shares.map((s) => s.share));
       const sev = Math.max(top / P.concentration.full_severity_top_share * 100, maxClient > P.concentration.client_share_limit ? P.concentration.client_severity : 0);
       const src = obs.every((o) => o.first_party === true) && cl.first_party === true ? { first_party: true } : {};
-      push('concentration', assessedOrLater('concentration', src), sev, { basis: obs[0].basis ?? null, top_n: P.concentration.top_n, top_share: Math.round(top * 1e6) / 1e6, max_client_share: maxClient, as_of: obs[0].as_of, source: obs.map((o) => o.source).join(',') });
+      // S05-043: every measurement is published with its own source and date; the factor date is the oldest input.
+      const measurements = obs.map((o) => ({ source: o.source, as_of: o.as_of, basis: o.basis ?? null, operators: o.operator_shares.length,
+        top_share: Math.round(topShare(o.operator_shares, P.concentration.top_n) * 1e6) / 1e6 }));
+      const clients = { source: cl.source, as_of: cl.as_of, implementations: cl.shares.length, max_share: maxClient };
+      push('concentration', assessedOrLater('concentration', src), sev, { basis: obs[0].basis ?? null, top_n: P.concentration.top_n, top_share: Math.round(top * 1e6) / 1e6, max_client_share: maxClient,
+        measurements, clients, as_of: [...obs, cl].map((o) => o.as_of).sort()[0], source: obs.map((o) => o.source).join(',') });
     }
   }
 
@@ -147,13 +174,21 @@ export function evaluateNative(d, P, { as_of }) {
   if (!L || !L.source || !L.reviewed_as_of || !Array.isArray(L.incidents)) push('liveness', 'insufficient', null, { reason: 'liveness_review_missing' });
   else if ((t - ms(L.reviewed_as_of)) / DAY > P.liveness.review_max_age_days) push('liveness', 'stale', null, { reason: 'liveness_review_stale', as_of: L.reviewed_as_of });
   else {
+    // S05-042: a halt is a fact about the network; a gap in our own observation is not, and never reads as one.
     const h = outageHours(L.incidents, { from, to: t });
-    if (!h.halt_hours && !h.degraded_hours) {
-      push('liveness', 'observed_none', P.liveness.none_recorded_severity, { statement: `No halt or degraded period recorded in the ${P.window.days}-day window to ${as_of.slice(0, 10)}.`, as_of: L.reviewed_as_of, source: L.source });
+    const windowHours = (t - from) / HOUR;
+    const unobserved = Math.round(unobservedHours(L.observation_gaps, { from, to: t }) * 1e6) / 1e6;
+    const reason_codes = [...(h.halt_hours ? ['network_halt'] : []), ...(h.degraded_hours ? ['network_degraded'] : []), ...(unobserved ? ['observation_dropout'] : [])];
+    if (unobserved) { lower = Math.max(lower, 1); notes.push('liveness_observation_dropout'); }
+    if (unobserved >= windowHours) push('liveness', 'insufficient', null, { reason: 'liveness_unobserved', reason_codes, unobserved_hours: unobserved });
+    else if (!h.halt_hours && !h.degraded_hours) {
+      const observed = unobserved ? ` in the ${Math.round((windowHours - unobserved) * 100) / 100} observed hours (${unobserved} hours unobserved)` : '';
+      push('liveness', 'observed_none', P.liveness.none_recorded_severity, { statement: `No halt or degraded period recorded${observed} in the ${P.window.days}-day window to ${as_of.slice(0, 10)}.`,
+        reason_codes, unobserved_hours: unobserved, as_of: L.reviewed_as_of, source: L.source });
       if (L.first_party !== true) { lower = Math.max(lower, 1); notes.push('liveness_from_external_data'); }
     } else {
       push('liveness', assessedOrLater('liveness', L), (h.halt_hours + h.degraded_hours * P.liveness.degraded_weight) / P.liveness.full_severity_halt_hours * 100,
-        { ...h, as_of: L.reviewed_as_of, source: L.source });
+        { ...h, reason_codes, unobserved_hours: unobserved, as_of: L.reviewed_as_of, source: L.source });
     }
   }
 

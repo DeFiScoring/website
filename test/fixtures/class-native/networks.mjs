@@ -92,6 +92,8 @@ export const FIXTURES = [
     expect: { subject_state: "excluded", reason: "security_derived_from_other_network", reason_code: "subject_excluded" } },
   { id: "no_public_data", kind: "excluded_structure", note: "network without sufficient public data", dossier: pos("ast_dark", { network: { id: "net_dark", mechanism: "pos", public_data: false } }),
     expect: { subject_state: "excluded", reason: "insufficient_public_data", reason_code: "subject_excluded" } },
+  { id: "mechanism_outside_model", kind: "excluded_structure", note: "consensus mechanism without a finality rule here is not scored as PoS or PoW", dossier: pos("ast_dag", { network: { id: "net_dag", mechanism: "dag", public_data: true } }),
+    expect: { subject_state: "excluded", reason: "consensus_mechanism_outside_model", reason_code: "subject_excluded" } },
 
   // mislabelled_class
   { id: "wrapped_as_native", kind: "mislabelled_class", note: "a wrapped representation submitted as native", dossier: pos("ast_wrapped", { labels: { form: "wrapped" } }),
