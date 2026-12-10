@@ -151,6 +151,8 @@ async function nfts(qs, env) {
   check("handler, exhaustion: chain row collections null, totals null", body.chains[0].collections === null &&
     body.chains[0].totalCount === null && body.chains[0].totalFloorEth === null, body.chains[0]);
   check("handler, exhaustion: not publicly cacheable", res.headers.get("cache-control") === "no-store", res.headers.get("cache-control"));
+  check("handler, exhaustion: the response carries its reason, coverage 0, no as_of (#119 value object)",
+    body.reason === "all_providers_failed" && body.coverage === 0 && body.as_of === null && body.source === null, body);
   check("handler: every status is in the vocabulary", findVocabularyViolations(body).length === 0, findVocabularyViolations(body));
 }
 {
@@ -163,6 +165,9 @@ async function nfts(qs, env) {
   check("partial: totals cover the observed chain only; failed chain marked", body.totalNfts === 2 && body.totalFloorEth === 1 &&
     body.chains.find((c) => c.chain === "base").status === "unavailable" && body.chains.find((c) => c.chain === "base").collections === null, body);
   check("partial: not publicly cacheable", res.headers.get("cache-control") === "no-store");
+  check("partial: coverage 0.5, reason some_chains_unavailable, as_of and source of the answering chain",
+    body.coverage === 0.5 && body.reason === "some_chains_unavailable" &&
+    body.as_of === body.chains.find((c) => c.chain === "ethereum").as_of && body.source === "reservoir", body);
 }
 {
   reset();
@@ -171,6 +176,8 @@ async function nfts(qs, env) {
   check("affirmative empty: observed_zero with totals 0 and public cache", body.status === "observed_zero" &&
     body.totalNfts === 0 && body.totalCollections === 0 && res.headers.get("cache-control") === "public, max-age=120", body);
   check("status_version exposed", body.status_version === "1");
+  check("affirmative empty: an observed zero names its as_of and source, coverage 1, no reason",
+    typeof body.as_of === "string" && body.source === "reservoir" && body.coverage === 1 && !("reason" in body), body);
 }
 {
   const { res } = await nfts("wallet=0x123", freshEnv());

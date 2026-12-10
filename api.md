@@ -452,8 +452,12 @@ contract (`docs/data-status.md`, `status_version` `"1"`):
   `reason` and a per-provider `tiers` list of reason classes (`not_configured`,
   `unsupported_chain`, `http_<code>`, `timeout`, `network_error`, `malformed`).
 * Top level: `partial` when some chains are unavailable — totals then cover
-  `chains_observed` of `chains_requested` only; `unavailable` when none
-  answered, with every total `null`.
+  `chains_observed` of `chains_requested` only, `coverage` is that share and
+  `reason` is `some_chains_unavailable`; `unavailable` when none answered,
+  with every total `null` and the chains' `reason` (or
+  `all_chains_unavailable` when they differ). `as_of` is the oldest answering
+  chain's `as_of` and `source` the answering providers, so the response is a
+  data-status value object on its own.
 
 A collection whose floor price is unknown has `floorEth: null`; it is left out
 of `totalFloorEth` and counted in `floor_excluded`. An answer is cached for
@@ -474,6 +478,9 @@ GET /api/nfts?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum
   "status_version": "1",
   "chains_requested": 1,
   "chains_observed": 1,
+  "coverage": 1,
+  "as_of": "2026-12-09T12:00:00.000Z",
+  "source": "reservoir",
   "totalCollections": 1,
   "totalNfts": 2,
   "totalFloorEth": 1,
@@ -505,6 +512,10 @@ GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
   "status_version": "1",
   "chains_requested": 1,
   "chains_observed": 0,
+  "coverage": 0,
+  "as_of": null,
+  "source": null,
+  "reason": "all_providers_failed",
   "totalCollections": null,
   "totalNfts": null,
   "totalFloorEth": null,

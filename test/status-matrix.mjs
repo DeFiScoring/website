@@ -183,6 +183,8 @@ const NUM_RE = /\b\d{1,3}\b/;
     a.body.reason === "upstream_http_503" && a.body.as_of === first.body.as_of, a.body);
   check("4 stale · exposure row keeps the number with status stale and its age", e.row && e.row.status === "stale" &&
     e.row.score === a.body.score && e.row.age_seconds === 7 * 3600, e.row);
+  check("4 stale · exposure row names the source and as_of of the stale score (#119: observed/stale carry both)",
+    e.row && !!e.row.source && e.row.source === a.body.source && e.row.as_of === a.body.as_of, e.row);
   check("4 stale · badge says 'Stale · 7h' and the aria-label gives as_of and the failure", /Stale · 7h/.test(b.text) &&
     b.state === "stale" && /as of 2026-12-09T12:00:00.000Z/.test(b.aria) && /upstream_http_503/.test(b.aria), b);
   clock += 8 * DAY * 1000;    // beyond the budget

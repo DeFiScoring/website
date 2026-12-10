@@ -35,6 +35,12 @@
 
 ## Unreleased — NFT reader: an outage is not an empty wallet (#123)
 
+- **Response-level labels.** The `/api/nfts` response also carries
+  `coverage` (answering chains / requested), `as_of` (oldest answering
+  chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
+  or `unavailable`. Before this, only the chain rows had them, so the
+  response failed the #119 value-object contract checked by the #314
+  release-contract evaluator.
 - **Contract change — `GET /api/nfts`:** each chain row and the response
   carry `status` (`observed`, `observed_zero`, `partial`, `unavailable`),
   `status_version`, `as_of` and `source`. When every provider fails for a
@@ -65,7 +71,7 @@
   draft used its own 7-day `SCORE_STALE_MAX_SECONDS`, which would have served
   scores the registry withholds.
 - **Exposure index.** `POST /api/exposure` rows carry `status`, `reason`,
-  `coverage`, `as_of` and `age_seconds`. A withheld or failed score is
+  `coverage`, `as_of`, `source` and `age_seconds`. A withheld or failed score is
   `score: null, band: null` with its reason, never a default band.
   `summary.by_status` is new. The cache key is bumped to `exposure:v2:`.
 - **Risk badge.** Not found, unavailable (with reason), not scored, stale
