@@ -14,12 +14,15 @@
  *     cooldown_secs, last_fired_at, last_value
  *   }
  *
- * NOTE: 'price' and 'approval_change' evaluators exist below but are refused
- * at rule creation (see UNSUPPORTED_KINDS in handlers/alerts.js) because the
- * state they read — state.prices / state.approvals — is still an empty stub in
- * the cron's fetchWalletState. The evaluators are kept so that wiring up a
- * price feed or the approval scanner is the only work left; drop the kind from
- * UNSUPPORTED_KINDS at that point.
+ * NOTE: every kind below is accepted at rule creation. UNSUPPORTED_KINDS in
+ * handlers/alerts.js is empty since the cron gained a live price feed and the
+ * approval scanner; a future kind added before its data source ships goes there.
+ *
+ * Edge memory here is the single previous snapshot in `last_value`. A tick
+ * with no data overwrites it, and there is no hysteresis or coverage-loss
+ * signal (#221). The replacement state machine for the threshold and delta
+ * kinds is worker/lib/alert-state.js; this evaluator stays in use until the
+ * cron is wired to it.
  *
  * State shape (built by cron handler from existing handlers):
  *   {

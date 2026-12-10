@@ -1,0 +1,8 @@
+# actionlint configuration, used by the "Lint workflow files" step in
+# security-quality.yml (owner: Session 06, #469).
+self-hosted-runner:
+  # GitHub-hosted labels newer than actionlint 1.7.12's built-in list. Each is
+  # listed only after a job on it has run in this repository:
+  # ubuntu-26.04: Pages run 48537995064 (PR #467).
+  labels:
+    - ubuntu-26.04

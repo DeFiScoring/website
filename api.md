@@ -320,6 +320,15 @@ the same claim, and the API tells you which one you have.
 `poor` (300–579). `model` names the scoring model version; when it changes, a
 wallet's score can move without its on-chain position changing.
 
+**Failed inputs.** A scored response carries `status`. It is `observed`
+when every portfolio, DeFi, governance and account-age read answered. It is
+`partial` when any of those reads failed; the response then lists
+`inputs_failed`, each entry an `{ input, chain, source }` failure class with
+no provider message. A failed read is scored like an empty one (a neutral
+pillar), so a `partial` number can differ from the wallet's real score. It
+is therefore **not stored**: score history, the badge and `score_change`
+alerts only ever compare complete observations.
+
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
 every data source failed, is not given a number. The response is still `200`,
 with `scored: false`, `score: null`, `score_band: "unscored"`, no `coverage`,

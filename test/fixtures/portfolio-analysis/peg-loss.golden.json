@@ -1,0 +1,495 @@
+{
+  "contract_version": "1.0.0",
+  "analysis_id": "pfa_782dc72794a7a9ab25b90ed26cfe39a2",
+  "kind": "portfolio_analysis",
+  "inputs": {
+    "portfolio_id": "prt_fixture1",
+    "as_of": "2026-06-02T00:00:00Z",
+    "base_currency": "USD",
+    "price_snapshot": {
+      "id": "snap_1",
+      "as_of": "2026-06-01T23:00:00Z"
+    },
+    "registry_version": "reg_2026_06_01",
+    "max_depth": 4,
+    "max_price_age_ms": 86400000,
+    "positions_sha256": "73b57d05bd220105645e6816d1240819b1003d95313c756ae246728ae1b2eb8a",
+    "position_count": 6
+  },
+  "totals": {
+    "valued": "1760.2495",
+    "opaque": "0",
+    "unpriced_count": 1,
+    "unknown_count": 1,
+    "unavailable_count": 1,
+    "duplicate_count": 0
+  },
+  "lookthrough": {
+    "lookthrough_id": "lkt_5ce97844e59cf351a770aa96cca8233c",
+    "legs": [
+      {
+        "position_id": "pos_5d95ea6f7304c8e7e15b58a4",
+        "source_id": "src_file1",
+        "chain": "ethereum",
+        "path": [
+          "ast_stab1"
+        ],
+        "underlying_id": "ast_stab1",
+        "direct": true,
+        "value": "1000",
+        "status": "observed",
+        "bridges": [],
+        "lineage": []
+      },
+      {
+        "position_id": "pos_7667a3c13bd67093a38d0595",
+        "source_id": "src_file1",
+        "chain": "arbitrum",
+        "path": [
+          "ast_stabb1",
+          "ast_stab1"
+        ],
+        "underlying_id": "ast_stab1",
+        "direct": false,
+        "value": "250.2495",
+        "status": "observed",
+        "bridges": [
+          "ent_brg1"
+        ],
+        "lineage": [
+          {
+            "from": "ast_stabb1",
+            "to": "ast_stab1",
+            "relation": "bridged_from",
+            "share": "1",
+            "as_of": "2026-06-01T00:00:00Z",
+            "source": "registry"
+          }
+        ]
+      },
+      {
+        "position_id": "pos_7e5418b5a38645f8da3fccd3",
+        "source_id": "src_file1",
+        "chain": "ethereum",
+        "path": [
+          "ast_gvt1"
+        ],
+        "underlying_id": "ast_gvt1",
+        "direct": true,
+        "value": null,
+        "status": "unpriced",
+        "bridges": [],
+        "lineage": []
+      },
+      {
+        "position_id": "pos_aa19440b8dceb753658141cd",
+        "source_id": "src_file1",
+        "chain": "ethereum",
+        "path": [
+          "ast_wstab1",
+          "ast_stab1"
+        ],
+        "underlying_id": "ast_stab1",
+        "direct": false,
+        "value": "510",
+        "status": "observed",
+        "bridges": [],
+        "lineage": [
+          {
+            "from": "ast_wstab1",
+            "to": "ast_stab1",
+            "relation": "wraps",
+            "share": "1",
+            "as_of": "2026-06-01T00:00:00Z",
+            "source": "registry"
+          }
+        ]
+      },
+      {
+        "position_id": "pos_addrfail",
+        "source_id": "src_addr1",
+        "chain": "ethereum",
+        "path": [
+          "ast_stab1"
+        ],
+        "underlying_id": "ast_stab1",
+        "direct": true,
+        "value": null,
+        "status": "unavailable",
+        "bridges": [],
+        "lineage": []
+      },
+      {
+        "position_id": "pos_db97efcc86db98b3af2bea19",
+        "source_id": "src_file1",
+        "chain": "ethereum",
+        "path": [
+          "unresolved"
+        ],
+        "underlying_id": null,
+        "direct": true,
+        "value": null,
+        "status": "unknown_asset",
+        "bridges": [],
+        "lineage": []
+      }
+    ],
+    "edges": [
+      {
+        "from": "ast_stabb1",
+        "to": "ast_stab1",
+        "relation": "bridged_from",
+        "share": "1",
+        "as_of": "2026-06-01T00:00:00Z",
+        "source": "registry",
+        "status": "observed",
+        "bridge_id": "ent_brg1"
+      },
+      {
+        "from": "ast_wstab1",
+        "to": "ast_stab1",
+        "relation": "wraps",
+        "share": "1",
+        "as_of": "2026-06-01T00:00:00Z",
+        "source": "registry",
+        "status": "observed",
+        "bridge_id": null
+      }
+    ],
+    "guards": {
+      "max_depth_hit": false,
+      "cycles": []
+    },
+    "duplicates": []
+  },
+  "concentration": {
+    "underlying": {
+      "by": "underlying",
+      "rows": [
+        {
+          "key": "ast_stab1",
+          "label": "Stable One",
+          "value": "1760.2495",
+          "share_of_valued": "1",
+          "positions": 3,
+          "paths": [
+            "pos_5d95ea6f7304c8e7e15b58a4:ast_stab1",
+            "pos_7667a3c13bd67093a38d0595:ast_stabb1>ast_stab1",
+            "pos_aa19440b8dceb753658141cd:ast_wstab1>ast_stab1"
+          ]
+        }
+      ],
+      "denominator": {
+        "valued": "1760.2495",
+        "opaque": "0",
+        "unpriced": 1,
+        "unknown": 1,
+        "unavailable": 1,
+        "duplicates": 0
+      },
+      "index": {
+        "name": "HHI",
+        "value": "1",
+        "formula": "sum of share_of_valued squared over identified rows; opaque and unknown rows excluded and reported",
+        "excluded_share": "0"
+      }
+    },
+    "issuer": {
+      "by": "issuer",
+      "rows": [
+        {
+          "key": "ent_ssr1",
+          "label": "Issuer One",
+          "value": "1760.2495",
+          "share_of_valued": "1",
+          "positions": 3,
+          "paths": [
+            "pos_5d95ea6f7304c8e7e15b58a4:ast_stab1",
+            "pos_7667a3c13bd67093a38d0595:ast_stabb1>ast_stab1",
+            "pos_aa19440b8dceb753658141cd:ast_wstab1>ast_stab1"
+          ]
+        }
+      ],
+      "denominator": {
+        "valued": "1760.2495",
+        "opaque": "0",
+        "unpriced": 1,
+        "unknown": 1,
+        "unavailable": 1,
+        "duplicates": 0
+      },
+      "index": {
+        "name": "HHI",
+        "value": "1",
+        "formula": "sum of share_of_valued squared over identified rows; opaque and unknown rows excluded and reported",
+        "excluded_share": "0"
+      }
+    },
+    "bridge": {
+      "by": "bridge",
+      "rows": [
+        {
+          "key": "not_bridged",
+          "label": "not_bridged",
+          "value": "1510",
+          "share_of_valued": "0.857832937887",
+          "positions": 2,
+          "paths": [
+            "pos_5d95ea6f7304c8e7e15b58a4:ast_stab1",
+            "pos_aa19440b8dceb753658141cd:ast_wstab1>ast_stab1"
+          ]
+        },
+        {
+          "key": "ent_brg1",
+          "label": "Bridge One",
+          "value": "250.2495",
+          "share_of_valued": "0.142167062113",
+          "positions": 1,
+          "paths": [
+            "pos_7667a3c13bd67093a38d0595:ast_stabb1>ast_stab1"
+          ]
+        }
+      ],
+      "denominator": {
+        "valued": "1760.2495",
+        "opaque": "0",
+        "unpriced": 1,
+        "unknown": 1,
+        "unavailable": 1,
+        "duplicates": 0
+      },
+      "index": null
+    },
+    "chain": {
+      "by": "chain",
+      "rows": [
+        {
+          "key": "ethereum",
+          "label": "ethereum",
+          "value": "1510",
+          "share_of_valued": "0.857832937887",
+          "positions": 2,
+          "paths": [
+            "pos_5d95ea6f7304c8e7e15b58a4:ast_stab1",
+            "pos_aa19440b8dceb753658141cd:ast_wstab1>ast_stab1"
+          ]
+        },
+        {
+          "key": "arbitrum",
+          "label": "arbitrum",
+          "value": "250.2495",
+          "share_of_valued": "0.142167062113",
+          "positions": 1,
+          "paths": [
+            "pos_7667a3c13bd67093a38d0595:ast_stabb1>ast_stab1"
+          ]
+        }
+      ],
+      "denominator": {
+        "valued": "1760.2495",
+        "opaque": "0",
+        "unpriced": 1,
+        "unknown": 1,
+        "unavailable": 1,
+        "duplicates": 0
+      },
+      "index": {
+        "name": "HHI",
+        "value": "0.756088822874",
+        "formula": "sum of share_of_valued squared over identified rows; opaque and unknown rows excluded and reported",
+        "excluded_share": "0"
+      }
+    }
+  },
+  "scenario": {
+    "run_id": "scn_b16911003520860805fc11072427f34e",
+    "kind": "scenario",
+    "contract_version": "1.0.0",
+    "template": {
+      "id": "peg_loss",
+      "version": 1,
+      "name": "Peg loss"
+    },
+    "subject": {
+      "type": "portfolio",
+      "id": "prt_fixture1"
+    },
+    "as_of": "2026-06-02T00:00:00Z",
+    "horizon": {
+      "value": "7",
+      "unit": "days"
+    },
+    "status": "partial",
+    "assumptions": [
+      {
+        "key": "asset_id",
+        "value": "ast_stab1",
+        "unit": "canonical asset id",
+        "source": "request"
+      },
+      {
+        "key": "discount",
+        "value": "0.05",
+        "low": "0.02",
+        "high": "0.1",
+        "unit": "fraction of peg",
+        "source": "template:provisional (until #113 parameters)"
+      }
+    ],
+    "inputs": {
+      "snapshot_ids": [
+        "snap_1"
+      ],
+      "registry_version": "reg_2026_06_01"
+    },
+    "results": [
+      {
+        "metric": "affected_exposure",
+        "unit": "USD",
+        "value": "1760.2495",
+        "low": "1760.2495",
+        "high": "1760.2495",
+        "range_basis": "exact: does not depend on a ranged parameter",
+        "status": "computed"
+      },
+      {
+        "metric": "value_change",
+        "unit": "USD",
+        "value": "-88.012475",
+        "low": "-176.02495",
+        "high": "-35.20499",
+        "range_basis": "discount 0.02–0.1 (stated parameter range)",
+        "status": "computed"
+      },
+      {
+        "metric": "concentration_share_before",
+        "unit": "fraction of valued exposure",
+        "value": "1",
+        "low": "1",
+        "high": "1",
+        "range_basis": "exact: does not depend on a ranged parameter",
+        "status": "computed"
+      },
+      {
+        "metric": "concentration_share_after",
+        "unit": "fraction of valued exposure",
+        "value": "1",
+        "low": "1",
+        "high": "1",
+        "range_basis": "discount 0.02–0.1 (stated parameter range)",
+        "status": "computed"
+      }
+    ],
+    "affected": [
+      {
+        "position_id": "pos_5d95ea6f7304c8e7e15b58a4",
+        "path": [
+          "ast_stab1"
+        ],
+        "direct": true,
+        "value": "1000",
+        "status": "observed"
+      },
+      {
+        "position_id": "pos_7667a3c13bd67093a38d0595",
+        "path": [
+          "ast_stabb1",
+          "ast_stab1"
+        ],
+        "direct": false,
+        "value": "250.2495",
+        "status": "observed"
+      },
+      {
+        "position_id": "pos_aa19440b8dceb753658141cd",
+        "path": [
+          "ast_wstab1",
+          "ast_stab1"
+        ],
+        "direct": false,
+        "value": "510",
+        "status": "observed"
+      }
+    ],
+    "excluded": [
+      {
+        "position_id": "pos_addrfail",
+        "path": [
+          "ast_stab1"
+        ],
+        "status": "unavailable",
+        "reason": "no_value"
+      }
+    ],
+    "breaches": [],
+    "not_modelled": [
+      "recovery of the peg within the horizon",
+      "second-order effects on other assets or protocols",
+      "liquidations triggered by the price change",
+      "redemption at par by the issuer"
+    ],
+    "disclaimer": "This is a what-if under the listed assumptions, not a forecast or a probability."
+  },
+  "provenance": {
+    "pos_5d95ea6f7304c8e7e15b58a4": {
+      "source_id": "src_file1",
+      "row": 1,
+      "raw_ref": "ast_stab1",
+      "file_sha256": "ca685c0e6b9ce8998df556de09a98afca4b770d029f78546074268e5e6e9e119"
+    },
+    "pos_aa19440b8dceb753658141cd": {
+      "source_id": "src_file1",
+      "row": 2,
+      "raw_ref": "ethereum:0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "file_sha256": "ca685c0e6b9ce8998df556de09a98afca4b770d029f78546074268e5e6e9e119"
+    },
+    "pos_7667a3c13bd67093a38d0595": {
+      "source_id": "src_file1",
+      "row": 3,
+      "raw_ref": "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "file_sha256": "ca685c0e6b9ce8998df556de09a98afca4b770d029f78546074268e5e6e9e119"
+    },
+    "pos_7e5418b5a38645f8da3fccd3": {
+      "source_id": "src_file1",
+      "row": 4,
+      "raw_ref": "ast_gvt1",
+      "file_sha256": "ca685c0e6b9ce8998df556de09a98afca4b770d029f78546074268e5e6e9e119"
+    },
+    "pos_db97efcc86db98b3af2bea19": {
+      "source_id": "src_file1",
+      "row": 5,
+      "raw_ref": "ethereum:0xffffffffffffffffffffffffffffffffffffffff",
+      "file_sha256": "ca685c0e6b9ce8998df556de09a98afca4b770d029f78546074268e5e6e9e119"
+    },
+    "pos_addrfail": {
+      "source_id": "src_addr1",
+      "raw_ref": "address-scan"
+    }
+  },
+  "uncertainty": [
+    {
+      "code": "unpriced_positions",
+      "count": 1,
+      "position_ids": [
+        "pos_7e5418b5a38645f8da3fccd3"
+      ],
+      "effect": "excluded from valued totals"
+    },
+    {
+      "code": "unknown_assets",
+      "count": 1,
+      "position_ids": [
+        "pos_db97efcc86db98b3af2bea19"
+      ],
+      "effect": "excluded from valued totals"
+    },
+    {
+      "code": "unavailable_reads",
+      "count": 1,
+      "position_ids": [
+        "pos_addrfail"
+      ],
+      "effect": "no value and no zero"
+    }
+  ]
+}
