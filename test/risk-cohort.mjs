@@ -8,7 +8,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
-import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS } from "../worker/lib/class-gate.js";
+import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS, classReadiness, gateMissing } from "../worker/lib/class-gate.js";
+import { REASONS } from "../worker/lib/asset-bands.js";
 import { recordObservation, recordFeature } from "../worker/lib/lineage.js";
 import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { PT_FEATURES, protocolTokenFeatureEvaluator, cohortOutcomes, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
@@ -28,7 +29,7 @@ await registerLegacyModels(db, T0);
 
 // ── registry: one ready class (fixture sign-off), three draft classes ───────
 const PT_PARAMS = { ...DECIDE_PARAMS, class_params: FIXTURE_PARAMS };
-const FAMILY = { protocol_token: "protocol-token-risk", stablecoin: "stablecoin-risk", native_crypto: "native-crypto-risk", derivative_position: "derivative-risk" };
+const FAMILY = { protocol_token: "protocol-token-risk", stablecoin: "stablecoin-risk", native_crypto: "native-crypto-risk", derivative_position: "derivative-risk", rwa: "rwa-risk", nft_collection: "nft-collection-risk" };
 const versionClass = {};
 for (const [cls, fam] of Object.entries(FAMILY)) {
   await registerFamily(db, { family_id: fam, quantity: "risk_severity", description: `#183 fixture ${cls}`, outside_gate: 0 }, T0);
@@ -152,6 +153,31 @@ check("the dropped member still reconstructs from the first snapshot", (await re
   check("S05-067: the original item still reconstructs exactly from its own lineage", (await reconstruct(db, orig.snapshot_id, "asset", "tok_full", EVAL)).equal);
   const cur = await currentSnapshot(db, "issuer-correction", fixedAt);
   check("S05-067: the cohort pointer names the revision current", cur.snapshot?.snapshot_id === rev.snapshot_id, cur.snapshot);
+}
+
+// ── 3c. every class without a passed gate refuses publication informatively (S05-090) ──
+{
+  const notReady = Object.keys(FAMILY).filter((c) => c !== "protocol_token");
+  const subjects = notReady.map((c) => ({ subject_type: "asset", subject_id: `gate_${c}` }));
+  const cls = Object.fromEntries(notReady.map((c) => [`gate_${c}`, c]));
+  const p = await runPublicationJob(db, { cohort_id: "gate-refusal", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: AS_OF_2, evaluators: EVAL,
+    contextFor: async (s) => ({ class: cls[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+  const snap = await getSnapshot(db, p.snapshot_id);
+  const text = Object.fromEntries(REASONS.map((r) => [r.code, r.text]));
+  const report = [];
+  for (const c of notReady) {
+    const it = snap.items.find((i) => i.subject.id === `gate_${c}`);
+    const r = await classReadiness(db, c);
+    const missing = await gateMissing(db, `${FAMILY[c]}@0.1.0-draft`);
+    const ok = it.state === "withheld" && it.reasons[0] === "class_model_not_ready" && it.overall == null && it.class_label === c && versionClass[it.model_version] === c
+      && /gate/.test(text[it.reasons[0]]) && r.ready === false && r.reason === "class_model_not_ready" && r.gate_state === "not_started" && missing.length > 0;
+    report.push({ c, ok, state: it.state, reason: it.reasons[0], model_version: it.model_version, gate_state: r.gate_state, missing: missing.length });
+  }
+  check("S05-090: each of the five classes without a passed gate is withheld as class_model_not_ready, naming its class, its draft version and a reason text that cites the gate",
+    report.length === 5 && report.every((x) => x.ok), report);
+  check("S05-090: for each, the readiness check states the gate state and the draft's missing artefacts (nothing is silently empty)",
+    report.every((x) => x.gate_state === "not_started" && x.missing >= 5), report.map((x) => [x.c, x.missing]));
+  check("S05-090: no refused class shows an overall value or a band label", snap.items.every((i) => i.overall == null && i.label === "Not scored"), snap.items.map((i) => i.label));
 }
 
 // ── 4. labelling ────────────────────────────────────────────────────────────
