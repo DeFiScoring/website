@@ -2,7 +2,7 @@
  * ids are readable placeholders and every number is invented for the test.
  */
 import { REFERENCE_BANDS } from "../../../worker/lib/asset-bands.js";
-import { DIMENSIONS } from "../../../worker/lib/lookthrough.js";
+import { DIMENSIONS } from "../../../worker/lib/class-derivative.js";
 
 export const AS_OF = "2026-12-01T00:00:00.000Z";
 const T = Date.parse(AS_OF);

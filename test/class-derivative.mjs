@@ -16,7 +16,7 @@ import { positionAmounts } from "../worker/lib/univ3-math.js";
 import {
   APPLICABILITY, FACTORS, DIMENSIONS, POSITION_TYPES, LOOKTHROUGH_KINDS, lookthroughIndex, resolve, lpLegs,
   attributeExposure, cohortSupply, depegFeature, loopLeverage, evaluatePosition, toDecideInput, unsetThresholds, parseDecimal, ratString,
-} from "../worker/lib/lookthrough.js";
+} from "../worker/lib/class-derivative.js";
 import {
   AS_OF, FIXTURE_PARAMS, DECIDE_PARAMS, EDGES, RATINGS, FIXTURES, F, POOL, POOL_LEGS_HAND, LP_TOLERANCE,
   PORTFOLIO, PORTFOLIO_HAND, COHORT, COHORT_HAND, COHORT_DIVERGENT,

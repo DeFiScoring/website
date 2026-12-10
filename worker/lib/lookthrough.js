@@ -1,443 +1,293 @@
-/**
- * Look-through for derivative, liquid-staking, LP and bridged positions (#191), first slice.
- *
- * Pure: no I/O. Inputs are plain rows: registry relationship edges shaped like
- * `registry_relationships` from the #110 schema, the published ratings of the
- * underlying subjects from ONE snapshot, observed pool state for LP positions,
- * and dated factor observations. Nothing is fetched here.
- *
- * Rules held here (fixture-proven in test/class-derivative.mjs):
- *  - A position resolves to its underlying subject(s) only through edges with an
- *    exact ratio, a source and an observation time. A ticker string is never an
- *    underlying; a missing ratio is never 1.
- *  - Traversal is bounded: a published maximum depth and a maximum number of
- *    edge visits. A cycle gives `unresolved_loop`, an over-depth chain or an
- *    exhausted step budget gives `unresolved_depth`; both list the edges.
- *  - Arithmetic on units is exact (rationals over BigInt), so portfolio and
- *    cohort exposure equals the hand-computed figure, not one within a tolerance.
- *  - One observed unit is attributed once: the same observation (by key) read
- *    twice, as a raw balance and as a classified position, counts once; a
- *    bridged or wrapped supply is a claim on its immediate underlying, never
- *    added to the canonical supply and never counted again one layer down.
- *  - The position is never rated better than its weakest underlying dependency:
- *    the `underlying` dimension is the worst severity and worst state across
- *    every underlying reached with non-zero weight. A withheld underlying
- *    withholds the position (abstention is inherited).
- *  - Wrapper factors (counterparty, leverage, slashing, depeg, bridge) apply per
- *    the applicability matrix; an inapplicable factor is `not_applicable`.
- *  - Any unset threshold abstains with `class_model_not_ready`.
- *
- * Edge direction (open question to #110, documented in the card): for `wraps`,
- * `bridged_from` and `receipt_of`, from_id is the derivative and to_id the
- * underlying, ratio = underlying units per derivative unit; `underlying_of` is
- * the reverse edge. LP positions use observed pool state, not an edge.
- */
-import { positionAmounts, fromRaw } from './univ3-math.js';
+// worker/lib/lookthrough.js
+// ----------------------------------------------------------------------------
+// Portfolio position status, look-through and concentration (#229 / #230).
+// Pure and deterministic: no D1, KV, fetch or clock. Contract:
+// docs/data-contracts/lookthrough.md.
+//
+//   normalizePosition(row)              → typed position (#229 statuses)
+//   dedupePositions(positions)          → { kept, duplicates }
+//   lookThrough(positions, graph, opts) → { legs, nodes, edges, guards, totals, inputs, lookthrough_id }
+//   concentration(result, by, graph)    → { by, rows, denominator, index }
+//
+// Value is conserved exactly: every valued position's value ends up in legs
+// that sum to it, whether they resolve to an underlying or stay opaque.
+// Nothing is dropped and nothing is counted twice.
+//
+// Privacy: outputs carry canonical ids, position ids and source ids only.
+// raw_ref, holder_ref and label are read for status and dedupe and are never
+// copied into a result.
+// ----------------------------------------------------------------------------
 
-export const POSITION_TYPES = Object.freeze(['receipt', 'lst', 'lp', 'bridged']);
-export const FACTORS = Object.freeze(['counterparty', 'leverage', 'slashing', 'depeg', 'bridge']);
-export const DIMENSIONS = Object.freeze(['underlying', ...FACTORS]);
+import { sha256 } from "@noble/hashes/sha256";
+import * as D from "./decimal.js";
 
-/** Applicability matrix: position type × factor. `true` = required, `false` = not applicable. */
-export const APPLICABILITY = Object.freeze({
-  receipt: Object.freeze({ counterparty: true, leverage: true, slashing: false, depeg: true, bridge: false }),
-  lst:     Object.freeze({ counterparty: true, leverage: false, slashing: true, depeg: true, bridge: false }),
-  lp:      Object.freeze({ counterparty: true, leverage: false, slashing: false, depeg: false, bridge: false }),
-  bridged: Object.freeze({ counterparty: true, leverage: false, slashing: false, depeg: true, bridge: true }),
+export const LOOKTHROUGH_CONTRACT_VERSION = "1.0.0";
+export const DEFAULT_MAX_DEPTH = 4;
+const SHARE_SCALE = 12;
+
+export const POSITION_STATUS = Object.freeze({
+  OBSERVED: "observed",
+  OBSERVED_ZERO: "observed_zero",
+  UNPRICED: "unpriced",
+  UNKNOWN_ASSET: "unknown_asset",
+  UNAVAILABLE: "unavailable",
+  STALE: "stale",
 });
+const VALUED = new Set([POSITION_STATUS.OBSERVED, POSITION_STATUS.OBSERVED_ZERO, POSITION_STATUS.STALE]);
 
-/** Edge kinds traversed for look-through, with direction. Other kinds are ignored here. */
-export const LOOKTHROUGH_KINDS = Object.freeze({ wraps: 'forward', bridged_from: 'forward', receipt_of: 'forward', underlying_of: 'reverse' });
+export const RELATIONS = Object.freeze(["wraps", "receipt_for", "bridged_from", "lp_of"]);
+export const DIMENSIONS = Object.freeze(["underlying", "issuer", "bridge", "custodian", "chain", "class"]);
 
-const EXCLUDED_INSTRUMENTS = { perpetual: 'instrument_outside_model', option: 'instrument_outside_model', offchain_derivative: 'instrument_outside_model' };
-const DAY = 86400000;
-const ms = (t) => (typeof t === 'number' ? t : Date.parse(t));
-const fin = (x) => typeof x === 'number' && Number.isFinite(x);
-const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
-const dated = (f) => f && f.source && f.as_of && !Number.isNaN(ms(f.as_of));
+const ID_RE = /^(ast|dep|col|ent|prt)_[0-9a-hjkmnp-tv-z]{1,26}$/;
 
-// ── exact rationals ──────────────────────────────────────────────────────────
-
-const babs = (a) => (a < 0n ? -a : a);
-const gcd = (a, b) => { a = babs(a); b = babs(b); while (b) [a, b] = [b, a % b]; return a || 1n; };
-function rat(n, d = 1n) { if (d === 0n) throw new Error('zero denominator'); if (d < 0n) { n = -n; d = -d; } const g = gcd(n, d); return { n: n / g, d: d / g }; }
-/** Parse an exact decimal string ("1.05", "20") into a rational. Returns null on anything else. */
-export function parseDecimal(s) {
-  if (typeof s !== 'string' || !/^\d+(\.\d+)?$/.test(s)) return null;
-  const [i, f = ''] = s.split('.');
-  return rat(BigInt(i + f), 10n ** BigInt(f.length));
-}
-const mul = (a, b) => rat(a.n * b.n, a.d * b.d);
-const add = (a, b) => rat(a.n * b.d + b.n * a.d, a.d * b.d);
-const inv = (a) => rat(a.d, a.n);
-const ZERO = rat(0n);
-const ONE = rat(1n);
-/** Exact string: a terminating decimal when it is one, otherwise "n/d". */
-export function ratString(r) {
-  let d = r.d, twos = 0, fives = 0;
-  while (d % 2n === 0n) { d /= 2n; twos++; }
-  while (d % 5n === 0n) { d /= 5n; fives++; }
-  if (d !== 1n) return `${r.n}/${r.d}`;
-  const k = Math.max(twos, fives);
-  const scaled = r.n * (10n ** BigInt(k)) / r.d;
-  if (!k) return scaled.toString();
-  const neg = scaled < 0n, s = babs(scaled).toString().padStart(k + 1, '0');
-  return (neg ? '-' : '') + (s.slice(0, -k) + '.' + s.slice(-k)).replace(/\.?0+$/, '');
-}
-
-// ── edges ────────────────────────────────────────────────────────────────────
-
-const edgeRef = (e) => e.id ?? `${e.kind}:${e.from_id}->${e.to_id}`;
-const validAt = (e, t) => ms(e.valid_from) <= t && (e.valid_to == null || t < ms(e.valid_to));
-
-/** Look-through edges out of each node at `as_of`, normalised to derivative → underlying. */
-export function lookthroughIndex(edges, as_of) {
-  const t = ms(as_of);
-  const out = new Map();
-  for (const e of edges || []) {
-    const dir = LOOKTHROUGH_KINDS[e.kind];
-    if (!dir || !validAt(e, t) || e.state === 'closed') continue;
-    const from = dir === 'forward' ? e.from_id : e.to_id;
-    const to = dir === 'forward' ? e.to_id : e.from_id;
-    const r = parseDecimal(e.ratio);
-    const ratio = r && r.n !== 0n ? (dir === 'forward' ? r : inv(r)) : null;
-    if (!out.has(from)) out.set(from, []);
-    out.get(from).push({ ref: edgeRef(e), kind: e.kind, from, to, ratio, disputed: e.state === 'disputed', source_ref: e.source_ref || null, observed_at: e.observed_at ?? null });
-  }
-  for (const list of out.values()) list.sort((a, b) => (a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
-  return out;
-}
+/* ---------- positions (#229) ---------- */
 
 /**
- * Resolve one subject to its underlying subjects and exact units of each per unit held.
- * Returns { state: 'resolved', weights: [{ subject_id, units_per_unit, paths }], depth, steps, edges_used }
- *      or { state: 'unresolved_loop' | 'unresolved_depth' | 'edge_unusable', edges, steps, ... }.
- * A node with no look-through edge is an underlying (terminal).
+ * Normalise one imported row into a typed position. Throws TypeError on a
+ * row that must not be imported (bad id, negative or non-decimal quantity);
+ * the import handler turns that into `400 invalid_row`.
+ *
+ * row: { position_id, source_id, holder_ref?, chain?, asset_id|null, raw_ref?,
+ *        quantity, value|null, price_as_of?, read: "ok"|"failed", stale?: bool,
+ *        oracle_feeds?, lending? }
  */
-export function resolve(subject_id, index, { max_depth, max_steps }) {
-  let steps = 0;
-  const weights = new Map();
-  const used = new Map();
-  let fail = null;
-  let deepest = 0;
-  function walk(node, factor, stack, path) {
-    if (fail) return;
-    const out = index.get(node);
-    if (!out || !out.length) {
-      if (node === subject_id) return; // not a derivative at all
-      const w = weights.get(node) || { units: ZERO, paths: [] };
-      w.units = add(w.units, factor); w.paths.push(path.map((e) => e.ref));
-      weights.set(node, w);
-      deepest = Math.max(deepest, path.length);
-      return;
-    }
-    for (const e of out) {
-      if (fail) return;
-      steps += 1;
-      if (steps > max_steps) { fail = { state: 'unresolved_depth', reason: 'step_bound_exceeded', edges: [...path, e].map((x) => x.ref) }; return; }
-      const at = stack.indexOf(e.to);
-      if (at !== -1) { fail = { state: 'unresolved_loop', reason: 'cycle', edges: [...path.slice(at), e].map((x) => x.ref) }; return; }
-      if (path.length + 1 > max_depth) { fail = { state: 'unresolved_depth', reason: 'max_depth_exceeded', edges: [...path, e].map((x) => x.ref) }; return; }
-      if (e.disputed) { fail = { state: 'edge_unusable', reason: 'edge_disputed', reason_code: 'sources_in_conflict', edges: [e.ref] }; return; }
-      if (!e.ratio) { fail = { state: 'edge_unusable', reason: 'exchange_rate_missing', reason_code: 'required_dimension_insufficient', edges: [e.ref] }; return; }
-      if (!e.source_ref || e.observed_at == null) { fail = { state: 'edge_unusable', reason: 'exchange_rate_unsourced', reason_code: 'required_dimension_insufficient', edges: [e.ref] }; return; }
-      used.set(e.ref, e);
-      walk(e.to, mul(factor, e.ratio), [...stack, e.to], [...path, e]);
-    }
+export function normalizePosition(row) {
+  if (!row || typeof row.position_id !== "string" || !row.position_id) throw new TypeError("position_id required");
+  if (typeof row.source_id !== "string" || !row.source_id) throw new TypeError("source_id required");
+  if (row.asset_id != null && !ID_RE.test(row.asset_id)) throw new TypeError("asset_id must be a canonical id");
+  if (row.value != null && !D.isDecimal(row.value)) throw new TypeError("value must be a decimal string");
+  if (row.read === "failed") {
+    // A failed read is unavailable: never a zero position, never a value.
+    return base(row, POSITION_STATUS.UNAVAILABLE, null, null);
   }
-  walk(subject_id, ONE, [subject_id], []);
-  if (fail) return { ...fail, steps };
-  return {
-    state: 'resolved', steps, depth: deepest,
-    weights: [...weights.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, w]) => ({ subject_id: id, units_per_unit: ratString(w.units), units: w.units, paths: w.paths })),
-    edges_used: [...used.values()],
+  if (!D.isDecimal(row.quantity) || D.cmp(row.quantity, "0") < 0) throw new TypeError("quantity must be a non-negative decimal string");
+  if (row.asset_id == null) return base(row, POSITION_STATUS.UNKNOWN_ASSET, row.quantity, null);
+  if (D.isZero(row.quantity)) return base(row, POSITION_STATUS.OBSERVED_ZERO, row.quantity, "0");
+  if (row.value == null) return base(row, POSITION_STATUS.UNPRICED, row.quantity, null);
+  return base(row, row.stale ? POSITION_STATUS.STALE : POSITION_STATUS.OBSERVED, row.quantity, row.value);
+}
+
+function base(row, status, quantity, value) {
+  const p = {
+    position_id: row.position_id, source_id: row.source_id,
+    holder_ref: row.holder_ref ?? null, chain: row.chain ?? null,
+    asset_id: row.asset_id ?? null, quantity, value, status,
+    price_as_of: value == null ? null : row.price_as_of ?? null,
   };
+  if (row.oracle_feeds) p.oracle_feeds = [...row.oracle_feeds];
+  if (row.lending) p.lending = { ...row.lending };
+  return p;
 }
 
-// ── LP legs from observed pool state (existing univ3-math, not a copy) ───────
-
-/** Two legs of a concentrated-liquidity position, in token units. Null when unusable. */
-export function lpLegs(pos) {
-  const a = positionAmounts(pos);
-  if (!a) return null;
-  const a0 = fromRaw(a.amount0, pos.decimals0), a1 = fromRaw(a.amount1, pos.decimals1);
-  if (a0 == null || a1 == null || !pos.token0_subject || !pos.token1_subject) return null;
-  return [{ subject_id: pos.token0_subject, amount: a0 }, { subject_id: pos.token1_subject, amount: a1 }];
-}
-
-// ── attribution: each observed unit once ─────────────────────────────────────
+// Which observation of one holding to keep when two sources report it:
+// a valued read beats an unpriced one, which beats an unreadable one.
+const KEEP_RANK = { observed: 0, stale: 1, observed_zero: 2, unpriced: 3, unknown_asset: 4, unavailable: 5 };
 
 /**
- * Exact underlying exposure of a set of holdings.
- * holdings: [{ observation_key, subject_id, amount: "decimal" }] or LP
- *           [{ observation_key, type: 'lp', legs: [{ subject_id, amount: "decimal" }] }].
- * The same observation_key read twice (e.g. raw balance and classified position) counts once.
- * Returns { state, exposure: { subject_id: "decimal" }, deduplicated: [keys], unresolved: [...] }.
+ * The same holding seen through two sources (an address source and a wallet
+ * reference to the same wallet) is counted once: the key is holder, chain and
+ * asset. The best-status observation is kept (ties: lowest position_id); the
+ * rest are reported as duplicates. A failed read never displaces a good one.
  */
-export function attributeExposure(holdings, index, limits) {
-  const seen = new Set();
-  const dedup = [];
-  const unresolved = [];
-  const total = new Map();
-  const credit = (id, units) => total.set(id, add(total.get(id) || ZERO, units));
-  const spread = (subject_id, amount, key) => {
-    const r = resolve(subject_id, index, limits);
-    if (r.state !== 'resolved') { unresolved.push({ observation_key: key, subject_id, ...r }); return; }
-    if (!r.weights.length) { credit(subject_id, amount); return; } // an underlying held directly
-    for (const w of r.weights) credit(w.subject_id, mul(amount, w.units));
-  };
-  for (const h of holdings || []) {
-    if (!h.observation_key) { unresolved.push({ subject_id: h.subject_id ?? null, state: 'unkeyed_observation' }); continue; }
-    if (seen.has(h.observation_key)) { dedup.push(h.observation_key); continue; }
-    seen.add(h.observation_key);
-    const legs = h.type === 'lp' ? h.legs || [] : [{ subject_id: h.subject_id, amount: h.amount }];
-    for (const l of legs) {
-      const a = parseDecimal(l.amount);
-      if (!a) { unresolved.push({ observation_key: h.observation_key, subject_id: l.subject_id, state: 'amount_not_exact' }); continue; }
-      spread(l.subject_id, a, h.observation_key);
+export function dedupePositions(positions) {
+  const sorted = [...positions].sort((a, b) =>
+    (KEEP_RANK[a.status] - KEEP_RANK[b.status]) || cmpStr(a.position_id, b.position_id));
+  const seen = new Map();
+  const kept = [], duplicates = [];
+  for (const p of sorted) {
+    if (p.holder_ref == null || p.asset_id == null) { kept.push(p); continue; }
+    const k = `${p.holder_ref}|${p.chain}|${p.asset_id}`;
+    if (seen.has(k)) duplicates.push({ position_id: p.position_id, source_id: p.source_id, duplicate_of: seen.get(k) });
+    else { seen.set(k, p.position_id); kept.push(p); }
+  }
+  kept.sort((a, b) => cmpStr(a.position_id, b.position_id));
+  duplicates.sort((a, b) => cmpStr(a.position_id, b.position_id));
+  return { kept, duplicates };
+}
+
+/* ---------- look-through (#230) ---------- */
+
+/**
+ * graph: { [asset_id]: { relation?, to?: [{ asset_id, share, as_of, source, status, bridge_id? }],
+ *                        issuer_id?, custodian_id?, class?, label? } }
+ * A node with `to` is looked through; shares are decimal strings summing to ≤ 1.
+ * An edge whose status is not "observed" is not followed: its share is opaque.
+ */
+export function lookThrough(positions, graph, { maxDepth = DEFAULT_MAX_DEPTH, inputs = {} } = {}) {
+  const typed = positions.map(normalizePosition);
+  const { kept, duplicates } = dedupePositions(typed);
+  const legs = [];
+  const edges = new Map();
+  const guards = { max_depth_hit: false, cycles: [] };
+
+  for (const p of kept) {
+    const common = { position_id: p.position_id, source_id: p.source_id, chain: p.chain };
+    if (p.oracle_feeds) common.oracle_feeds = p.oracle_feeds;
+    if (p.lending) common.lending = p.lending;
+    if (p.asset_id == null) {
+      legs.push({ ...common, path: ["unresolved"], underlying_id: null, direct: true, value: null,
+        status: p.status, bridges: [], lineage: [] });
+      continue;
     }
+    // Unavailable reads carry no value. Lending positions are kept whole (net
+    // value, one leg) so their lending fields are never split or repeated.
+    if (p.status === POSITION_STATUS.UNAVAILABLE || p.lending) {
+      legs.push({ ...common, path: [p.asset_id], underlying_id: p.asset_id, direct: true, value: p.value,
+        status: p.status, bridges: [], lineage: [] });
+      continue;
+    }
+    expand(p.asset_id, p.value, [p.asset_id], [], [], p.status, common, graph, maxDepth, legs, edges, guards);
   }
-  return {
-    state: unresolved.length ? 'partial' : 'complete',
-    exposure: Object.fromEntries([...total.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, ratString(v)])),
-    deduplicated: dedup, unresolved,
+
+  legs.sort((a, b) => cmpStr(legKey(a), legKey(b)));
+  guards.cycles = uniq(guards.cycles.map((c) => c.join(">"))).sort().map((s) => s.split(">"));
+
+  const valuedLegs = legs.filter((l) => l.value != null);
+  const totals = {
+    valued: D.sum(valuedLegs.map((l) => l.value)),
+    opaque: D.sum(valuedLegs.filter((l) => l.status === "opaque").map((l) => l.value)),
+    positions_valued: D.sum(kept.filter((p) => VALUED.has(p.status)).map((p) => p.value)),
+    unpriced_count: kept.filter((p) => p.status === POSITION_STATUS.UNPRICED).length,
+    unknown_count: kept.filter((p) => p.status === POSITION_STATUS.UNKNOWN_ASSET).length,
+    unavailable_count: kept.filter((p) => p.status === POSITION_STATUS.UNAVAILABLE).length,
+    duplicate_count: duplicates.length,
   };
-}
-
-/**
- * Cohort supply without double counting. A representation's supply is a claim
- * on its IMMEDIATE underlying (one hop), never added to the canonical supply
- * and never propagated further: wstETH is a claim on stETH that is already
- * inside stETH's supply, which is itself a claim on ETH. Claims on a subject
- * exceeding that subject's own supply are a #111 divergence. Loops and
- * unusable edges are reported, not guessed.
- * supplies: [{ subject_id, supply: "decimal", source, as_of }].
- */
-export function cohortSupply(supplies, index, limits) {
-  const own = new Map();
-  const claims = new Map();
-  const out = { canonical: {}, claims: {}, divergent: [], unresolved: [] };
-  for (const s of supplies || []) {
-    const amt = parseDecimal(s.supply);
-    if (!amt) { out.unresolved.push({ subject_id: s.subject_id, state: 'amount_not_exact' }); continue; }
-    const r = resolve(s.subject_id, index, limits);
-    if (r.state !== 'resolved') { out.unresolved.push({ subject_id: s.subject_id, ...r }); continue; }
-    own.set(s.subject_id, amt);
-    for (const e of index.get(s.subject_id) || []) claims.set(e.to, add(claims.get(e.to) || ZERO, mul(amt, e.ratio)));
-  }
-  for (const [id, v] of own) if (!index.get(id)?.length) out.canonical[id] = ratString(v);
-  for (const [id, v] of claims) {
-    out.claims[id] = ratString(v);
-    const c = own.get(id);
-    if (!c) out.unresolved.push({ subject_id: id, state: 'underlying_supply_missing' });
-    else if (v.n * c.d > c.n * v.d) out.divergent.push({ subject_id: id, claims: ratString(v), supply: ratString(c), route: '#111' });
-  }
-  return out;
-}
-
-// ── factor features ──────────────────────────────────────────────────────────
-
-/**
- * Depeg of a position against its underlying from dated discount observations
- * (discount = 1 − position price ÷ (underlying price × exchange rate)).
- * Returns { max_discount, longest_below_days } — exact on the observation grid.
- */
-export function depegFeature(series, threshold) {
-  const pts = (series || []).filter((p) => p && fin(p.discount) && !Number.isNaN(ms(p.t))).sort((a, b) => ms(a.t) - ms(b.t));
-  if (pts.length < 2) return null;
-  let max = 0, longest = 0, start = null;
-  for (let i = 0; i < pts.length; i++) {
-    max = Math.max(max, pts[i].discount);
-    if (pts[i].discount > threshold) { if (start === null) start = ms(pts[i].t); longest = Math.max(longest, (ms(pts[i].t) - start) / DAY); }
-    else start = null;
-  }
-  return { max_discount: max, longest_below_days: longest, observations: pts.length };
-}
-
-/** Largest single operator share of the validator set. */
-export function operatorConcentration(operators) {
-  const xs = (operators || []).filter((o) => fin(o.stake) && o.stake >= 0);
-  const tot = xs.reduce((s, o) => s + o.stake, 0);
-  if (!xs.length || tot <= 0) return null;
-  return { top_share: Math.max(...xs.map((o) => o.stake)) / tot, operators: xs.length };
-}
-
-/** Effective leverage of a recursive loop at loan-to-value `ltv` over `loops` iterations (geometric). */
-export function loopLeverage(ltv, loops) {
-  if (!fin(ltv) || ltv < 0 || ltv >= 1 || !Number.isInteger(loops) || loops < 0) return null;
-  return (1 - ltv ** (loops + 1)) / (1 - ltv);
-}
-
-// ── thresholds ───────────────────────────────────────────────────────────────
-
-/** Paths of thresholds left unset. */
-export function unsetThresholds(P) {
-  const need = [
-    ['traversal', 'max_depth'], ['traversal', 'max_steps'], ['traversal', 'max_edge_age_days'],
-    ['counterparty', 'instant_severity'], ['counterparty', 'queue_severity_per_day'], ['counterparty', 'no_redemption_severity'], ['counterparty', 'eoa_upgrade_severity'],
-    ['leverage', 'full_severity_leverage'],
-    ['slashing', 'concentration_limit'], ['slashing', 'concentration_severity'], ['slashing', 'history_severity'], ['slashing', 'base_severity'],
-    ['depeg', 'threshold'], ['depeg', 'full_severity_discount'], ['depeg', 'full_severity_days'], ['depeg', 'max_age_days'],
-    ['bridge', 'incident_lookback_days'], ['bridge', 'unremediated_severity'], ['bridge', 'remediated_severity'], ['bridge', 'min_signers'], ['bridge', 'few_signers_severity'],
+  const nodeIds = uniq(legs.flatMap((l) => l.path.filter((x) => x !== "unresolved" && x !== "opaque")));
+  const nodes = [
+    ...kept.map((p) => ({ id: p.position_id, type: "position", asset_id: p.asset_id })),
+    ...nodeIds.sort().map((id) => ({ id, type: "asset", asset_id: id, issuer_id: graph[id]?.issuer_id ?? null })),
   ];
-  const out = need.filter(([a, b]) => !fin(P?.[a]?.[b])).map((x) => x.join('.'));
-  const sm = P?.bridge?.security_model_severity;
-  if (!sm || ['native', 'light_client', 'optimistic', 'multisig'].some((k) => !fin(sm[k]))) out.push('bridge.security_model_severity');
-  return out;
+  const result = {
+    contract_version: LOOKTHROUGH_CONTRACT_VERSION,
+    legs,
+    nodes,
+    edges: [...edges.values()].sort((a, b) => cmpStr(`${a.from}>${a.to}`, `${b.from}>${b.to}`)),
+    guards,
+    duplicates,
+    totals,
+    inputs: { registry_version: inputs.registry_version ?? null, price_snapshot_id: inputs.price_snapshot_id ?? null },
+    lookthrough_id: null,
+  };
+  result.lookthrough_id = "lkt_" + hex(sha256(new TextEncoder().encode(canonicalJson({
+    legs, edges: result.edges, guards, duplicates, inputs: result.inputs, maxDepth,
+  })))).slice(0, 32);
+  return result;
 }
 
-// ── evaluation ───────────────────────────────────────────────────────────────
+function expand(assetId, value, path, bridges, lineage, status, common, graph, maxDepth, legs, edges, guards) {
+  const node = graph[assetId];
+  const outs = node?.to;
+  const leaf = (v, st, p, extra = {}) => legs.push({
+    ...common, path: p, underlying_id: st === "opaque" ? null : p[p.length - 1], direct: p.length === 1,
+    value: v, status: st, bridges: [...bridges], lineage: [...lineage], ...extra,
+  });
+  if (!Array.isArray(outs) || !outs.length) { leaf(value, status, path); return; }
 
-const STATE_RANK = { assessed: 0, stale: 1, insufficient: 2, conflicting: 3 };
-const LEVELS = ['Low confidence', 'Medium confidence', 'High confidence'];
+  if (path.length > maxDepth) {
+    guards.max_depth_hit = true;
+    leaf(value, value == null ? status : "opaque", [...path, "opaque"], { reason: "max_depth" });
+    return;
+  }
 
-function exclusion(p) {
-  if (EXCLUDED_INSTRUMENTS[p.instrument]) return { reason: EXCLUDED_INSTRUMENTS[p.instrument], reason_code: 'subject_excluded' };
-  if (typeof p.underlying === 'string') return { reason: 'underlying_by_ticker', reason_code: 'subject_excluded' };
-  if (p.wrapper_verified === false) return { reason: 'wrapper_unverified', reason_code: 'subject_excluded' };
-  if (!POSITION_TYPES.includes(p.position_type)) return { reason: 'position_type_unknown', reason_code: 'subject_model_mismatch' };
-  return null;
+  let followed = "0";
+  for (const e of [...outs].sort((a, b) => cmpStr(a.asset_id, b.asset_id))) {
+    const edge = { from: assetId, to: e.asset_id, relation: node.relation ?? null, share: e.share,
+      as_of: e.as_of ?? null, source: e.source ?? null, status: e.status ?? "observed", bridge_id: e.bridge_id ?? null };
+    edges.set(`${edge.from}>${edge.to}`, edge);
+    if (edge.status !== "observed" || !D.isDecimal(e.share)) continue;      // opaque remainder below
+    if (path.includes(e.asset_id)) {
+      guards.cycles.push([...path, e.asset_id]);
+      continue;                                                            // cycle: share stays opaque
+    }
+    const childValue = value == null ? null : D.mul(value, e.share);
+    followed = D.add(followed, e.share);
+    expand(e.asset_id, childValue, [...path, e.asset_id],
+      e.bridge_id ? [...bridges, e.bridge_id] : bridges,
+      [...lineage, { from: assetId, to: e.asset_id, relation: edge.relation, share: e.share, as_of: edge.as_of, source: edge.source }],
+      status, common, graph, maxDepth, legs, edges, guards);
+  }
+  // Whatever share was not followed (unavailable edge, cycle, shares < 1)
+  // stays with the parent as one opaque leg carrying exactly the remainder.
+  if (D.cmp(followed, "1") < 0) {
+    const rest = value == null ? null : D.sub(value, D.mul(value, followed));
+    if (rest == null || !D.isZero(rest)) {
+      leaf(rest, value == null ? status : "opaque", [...path, "opaque"], { reason: "unresolved_share" });
+    }
+  } else if (D.cmp(followed, "1") > 0) {
+    throw new RangeError(`shares out of ${assetId} sum to more than 1`);
+  }
 }
+
+/* ---------- concentration ---------- */
 
 /**
- * Evaluate one position. ratings = { snapshot_id, items: { [subject_id]: { state, reason?, confidence_level?, dimensions: [{ key, state, severity, as_of }] } } }.
- * Returns { subject_id, subject_state, reason?, reason_code?, edges?, weights, dimensions, factors, confidence_level, notes, underlying_snapshot_id }.
+ * rows[] { key, label, value, share_of_valued, positions, paths } over the
+ * valued legs. The denominator states valued (including opaque), opaque,
+ * unpriced, unknown, unavailable and duplicate counts; opaque value is its own
+ * row, never hidden. Shares round half-even to 12 dp.
  */
-export function evaluatePosition(p, { edges, ratings, P, as_of }) {
-  const base = { subject_id: p.subject_id, position_type: p.position_type ?? null, underlying_snapshot_id: ratings?.snapshot_id ?? null };
-  const ex = exclusion(p);
-  if (ex) return { ...base, subject_state: 'excluded', ...ex, dimensions: [], factors: {}, weights: [], notes: [] };
-  const unset = unsetThresholds(P);
-  if (unset.length) return { ...base, subject_state: 'withheld', reason: 'class_model_not_ready', reason_code: 'class_model_not_ready', unset, dimensions: [], factors: {}, weights: [], notes: [] };
-
-  const t = ms(as_of);
-  const notes = [];
-  let lower = 0;
-
-  // 1. Look-through: legs for an LP, edges for everything else.
-  let weights;
-  if (p.position_type === 'lp') {
-    const legs = lpLegs(p.pool || {});
-    if (!legs) return { ...base, subject_state: 'unresolved_underlying', reason: 'pool_state_unusable', reason_code: 'required_dimension_insufficient', dimensions: [], factors: {}, weights: [], notes };
-    weights = legs.filter((l) => l.amount > 0).map((l) => ({ subject_id: l.subject_id, amount: l.amount }));
-  } else {
-    const index = lookthroughIndex(edges, as_of);
-    if (!index.get(p.subject_id)?.length) {
-      return { ...base, subject_state: 'excluded', reason: 'no_lookthrough_edge', reason_code: 'subject_model_mismatch', dimensions: [], factors: {}, weights: [], notes };
+export function concentration(result, by, graph = {}) {
+  if (!DIMENSIONS.includes(by)) throw new TypeError("unknown dimension " + JSON.stringify(by));
+  const keysOf = (l) => {
+    if (l.status === "opaque") return ["opaque"];
+    const u = l.underlying_id;
+    switch (by) {
+      case "underlying": return [u];
+      case "issuer": return [graph[u]?.issuer_id ?? "unknown"];
+      case "custodian": return [graph[u]?.custodian_id ?? "unknown"];
+      case "class": return [graph[u]?.class ?? "unknown"];
+      case "chain": return [l.chain ?? "unknown"];
+      case "bridge": return l.bridges.length ? uniq(l.bridges) : ["not_bridged"];
     }
-    const r = resolve(p.subject_id, index, { max_depth: P.traversal.max_depth, max_steps: P.traversal.max_steps });
-    if (r.state === 'unresolved_loop' || r.state === 'unresolved_depth') {
-      return { ...base, subject_state: r.state, reason: r.reason, reason_code: 'required_dimension_insufficient', edges: r.edges, steps: r.steps, dimensions: [], factors: {}, weights: [], notes };
-    }
-    if (r.state === 'edge_unusable') return { ...base, subject_state: 'withheld', reason: r.reason, reason_code: r.reason_code, edges: r.edges, dimensions: [], factors: {}, weights: [], notes };
-    const old = r.edges_used.filter((e) => (t - ms(e.observed_at)) / DAY > P.traversal.max_edge_age_days);
-    if (old.length) return { ...base, subject_state: 'withheld', reason: 'exchange_rate_stale', reason_code: 'input_stale', edges: old.map((e) => e.ref), dimensions: [], factors: {}, weights: [], notes };
-    weights = r.weights.map((w) => ({ subject_id: w.subject_id, units_per_unit: w.units_per_unit, paths: w.paths }));
-    if (r.depth > 1) { lower++; notes.push('multi_hop_lookthrough'); }
-  }
-
-  // 2. Underlying ratings from one snapshot. Missing → unresolved; withheld → inherited.
-  const items = ratings?.items || {};
-  const missing = weights.filter((w) => !items[w.subject_id]);
-  if (missing.length) return { ...base, subject_state: 'unresolved_underlying', reason: 'underlying_not_in_snapshot', reason_code: 'required_dimension_insufficient', missing: missing.map((w) => w.subject_id), dimensions: [], factors: {}, weights, notes };
-  const withheld = weights.filter((w) => items[w.subject_id].state !== 'rated');
-  if (withheld.length) {
-    const first = items[withheld[0].subject_id];
-    return { ...base, subject_state: 'underlying_withheld', reason: 'underlying_withheld', reason_code: first.reason || 'required_dimension_insufficient',
-      withheld: withheld.map((w) => ({ subject_id: w.subject_id, state: items[w.subject_id].state, reason: items[w.subject_id].reason ?? null })), dimensions: [], factors: {}, weights, notes };
-  }
-  // Worst-of across every underlying with non-zero weight and every one of its dimensions.
-  let worstSev = -1, worstState = 'assessed', oldest = null;
-  for (const w of weights) {
-    const it = items[w.subject_id];
-    const c = LEVELS.indexOf(it.confidence_level);
-    if (c !== -1 && c < 2) lower = Math.max(lower, 2 - c);
-    for (const d of it.dimensions || []) {
-      if (d.state === 'not_applicable') continue;
-      if ((STATE_RANK[d.state] ?? 2) > STATE_RANK[worstState]) worstState = d.state in STATE_RANK ? d.state : 'insufficient';
-      if (d.state === 'assessed' && fin(d.severity)) worstSev = Math.max(worstSev, d.severity);
-      if (d.as_of && (!oldest || ms(d.as_of) < ms(oldest))) oldest = d.as_of;
-    }
-  }
-  const dims = [];
-  const factors = {};
-  const push = (key, state, severity, extra = {}) => {
-    factors[key] = { state, ...extra };
-    dims.push({ key, state, as_of: extra.as_of || as_of, ...(state === 'assessed' ? { severity: clamp(severity) } : {}), ...(state === 'conflicting' ? { conflict: true } : {}) });
   };
-  if (worstSev < 0 && worstState === 'assessed') push('underlying', 'insufficient', null, { reason: 'underlying_has_no_assessed_dimension' });
-  else push('underlying', worstState, worstSev, { as_of: oldest || as_of, subjects: weights.map((w) => w.subject_id) });
-
-  // 3. Wrapper factors, only where the matrix says they apply.
-  const app = APPLICABILITY[p.position_type];
-  const F = p.factors || {};
-  const stale = (f, maxDays) => (t - ms(f.as_of)) / DAY > maxDays;
-
-  if (app.counterparty) {
-    const c = F.counterparty;
-    if (!dated(c) || !['instant', 'queue', 'none'].includes(c.redemption)) push('counterparty', 'insufficient', null, { reason: 'redemption_path_unknown' });
-    else {
-      const red = c.redemption === 'instant' ? P.counterparty.instant_severity : c.redemption === 'none' ? P.counterparty.no_redemption_severity
-        : fin(c.queue_days) ? P.counterparty.instant_severity + c.queue_days * P.counterparty.queue_severity_per_day : null;
-      if (red === null) push('counterparty', 'insufficient', null, { reason: 'queue_length_unknown' });
-      else push('counterparty', 'assessed', Math.max(red, c.eoa_upgrade ? P.counterparty.eoa_upgrade_severity : 0), { redemption: c.redemption, queue_days: c.queue_days ?? null, eoa_upgrade: !!c.eoa_upgrade, as_of: c.as_of, source: c.source });
+  const valued = result.legs.filter((l) => l.value != null);
+  const total = result.totals.valued;
+  const rows = new Map();
+  for (const l of valued) {
+    for (const k of keysOf(l)) {
+      const r = rows.get(k) || { key: k, label: graph[k]?.label ?? k, value: "0", positions: new Set(), paths: [] };
+      r.value = D.add(r.value, l.value);
+      r.positions.add(l.position_id);
+      r.paths.push(`${l.position_id}:${l.path.join(">")}`);
+      rows.set(k, r);
     }
-  } else push('counterparty', 'not_applicable', null);
+  }
+  const out = [...rows.values()].map((r) => ({
+    key: r.key, label: r.label, value: r.value,
+    share_of_valued: D.isZero(total) ? null : D.div(r.value, total, SHARE_SCALE),
+    positions: r.positions.size, paths: r.paths.sort(),
+  })).sort((a, b) => D.cmp(b.value, a.value) || cmpStr(a.key, b.key));
 
-  if (app.leverage) {
-    const l = F.leverage;
-    if (!dated(l)) push('leverage', 'insufficient', null, { reason: 'leverage_unknown' });
-    else {
-      const lev = l.recursive ? loopLeverage(l.ltv, l.loops) : fin(l.stated_leverage) ? l.stated_leverage : null;
-      if (!fin(lev) || lev < 1) push('leverage', 'insufficient', null, { reason: 'leverage_not_computable' });
-      else push('leverage', 'assessed', (lev - 1) / (P.leverage.full_severity_leverage - 1) * 100, { leverage: Math.round(lev * 1e6) / 1e6, recursive: !!l.recursive, as_of: l.as_of, source: l.source });
-    }
-  } else push('leverage', 'not_applicable', null);
-
-  if (app.slashing) {
-    const s = F.slashing;
-    const conc = s && operatorConcentration(s.operators);
-    if (!dated(s) || !conc || !Array.isArray(s.history)) push('slashing', 'insufficient', null, { reason: 'validator_set_unknown' });
-    else {
-      const concSev = conc.top_share > P.slashing.concentration_limit ? P.slashing.concentration_severity : P.slashing.base_severity;
-      const histSev = s.history.length && !s.insurance_covers ? P.slashing.history_severity : P.slashing.base_severity;
-      push('slashing', 'assessed', Math.max(concSev, histSev),
-        { top_operator_share: Math.round(conc.top_share * 1e6) / 1e6, operators: conc.operators, slashing_events: s.history.length, as_of: s.as_of, source: s.source });
-    }
-  } else push('slashing', 'not_applicable', null);
-
-  if (app.depeg) {
-    const dp = F.depeg;
-    const feat = dp && depegFeature(dp.series, P.depeg.threshold);
-    if (!dated(dp) || !feat) push('depeg', 'insufficient', null, { reason: 'discount_series_missing' });
-    else if (stale(dp, P.depeg.max_age_days)) push('depeg', 'stale', null, { reason: 'discount_series_stale', as_of: dp.as_of });
-    else push('depeg', 'assessed', Math.max(feat.max_discount / P.depeg.full_severity_discount * 100, feat.longest_below_days / P.depeg.full_severity_days * 100), { ...feat, as_of: dp.as_of, source: dp.source });
-  } else push('depeg', 'not_applicable', null);
-
-  if (app.bridge) {
-    const b = F.bridge;
-    const smSev = b && P.bridge.security_model_severity[b.security_model];
-    if (!dated(b) || !fin(smSev) || !Array.isArray(b.incidents) || !b.incidents_reviewed_as_of) push('bridge', 'insufficient', null, { reason: 'bridge_security_unknown' });
-    else {
-      const recent = b.incidents.filter((i) => i.date && i.source && (t - ms(i.date)) / DAY <= P.bridge.incident_lookback_days);
-      const incSev = !recent.length ? 0 : recent.some((i) => !i.remediated) ? P.bridge.unremediated_severity : P.bridge.remediated_severity;
-      const signers = b.security_model === 'multisig' && fin(b.threshold) && b.threshold < P.bridge.min_signers ? P.bridge.few_signers_severity : 0;
-      push('bridge', 'assessed', Math.max(smSev, incSev, signers), {
-        security_model: b.security_model, canonical: !!b.canonical, incidents_in_lookback: recent.length,
-        statement: recent.length ? null : `No bridge incident recorded as of ${String(b.incidents_reviewed_as_of).slice(0, 10)}.`, as_of: b.as_of, source: b.source,
-      });
-    }
-  } else push('bridge', 'not_applicable', null);
-
-  return { ...base, subject_state: 'assessable', weights, dimensions: dims, factors, notes, confidence_level: LEVELS[Math.max(0, 2 - lower)] };
-}
-
-/** decide() input for an assessable position; null otherwise. */
-export function toDecideInput(ev, { as_of, gate_passed, model_state, coverage, sources, history_days }) {
-  if (ev.subject_state !== 'assessable') return null;
+  let index = null;
+  if (by !== "bridge" && !D.isZero(total)) {
+    const identified = out.filter((r) => !["opaque", "unknown"].includes(r.key));
+    index = {
+      name: "HHI",
+      value: D.round(D.sum(identified.map((r) => D.mul(r.share_of_valued, r.share_of_valued))), SHARE_SCALE),
+      formula: "sum of share_of_valued squared over identified rows; opaque and unknown rows excluded and reported",
+      excluded_share: D.sum(out.filter((r) => ["opaque", "unknown"].includes(r.key)).map((r) => r.share_of_valued)),
+    };
+  }
   return {
-    now: as_of, subject: { type: 'asset', class: 'derivative_position', excluded_by: null },
-    model: { subject_types: ['asset'], classes: ['derivative_position'], gate_passed, state: model_state },
-    override: null, coverage, sources, history_days, dimensions: ev.dimensions,
+    by, rows: out,
+    denominator: {
+      valued: total, opaque: result.totals.opaque,
+      unpriced: result.totals.unpriced_count, unknown: result.totals.unknown_count,
+      unavailable: result.totals.unavailable_count, duplicates: result.totals.duplicate_count,
+    },
+    index,
   };
 }
+
+/* ---------- helpers ---------- */
+
+function legKey(l) { return `${l.position_id}|${l.path.join(">")}`; }
+function cmpStr(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+function uniq(a) { return [...new Set(a)]; }
+function canonicalJson(v) {
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
+  return "{" + Object.keys(v).filter((k) => v[k] !== undefined).sort()
+    .map((k) => JSON.stringify(k) + ":" + canonicalJson(v[k])).join(",") + "}";
+}
+function hex(bytes) { return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""); }
