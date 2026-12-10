@@ -53,6 +53,7 @@ jobs:
       # its check count and first failing check, and writes the per-suite
       # table to the job summary (test/lib/run-summary.mjs).
       - name: Run test suites
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test
 
       # Separate step rather than a test/run.mjs entry while open PRs edit
