@@ -30,6 +30,7 @@ const SUITES = [
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
+  ["alert-delivery", "alert delivery: idempotent ids, quiet hours across DST, grouping, retry, at-most-once, replay"],
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
   ["dsar",  "wallet-proved account erasure"],
