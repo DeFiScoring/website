@@ -218,6 +218,7 @@ async function rankings(ctx, cohort) {
   const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
   const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
   const meta = snapshotMeta(h, prev);
+  meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
     data: page.map((x) => rowOut(x.r, { tieValues, prevRanks })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
@@ -251,6 +252,17 @@ async function snapshots(ctx, cohort) {
 // ---------------------------------------------------------------------------
 // Capitalization detail and history
 // ---------------------------------------------------------------------------
+
+// #167 coverage rows stored with this snapshot (cohort-wide '*' only), or
+// null when coverage has not been stored for it.
+async function coverageRows(db, snapshotId) {
+  if (!(await tableExists(db, 'coverage_metrics'))) return null;
+  const { results } = await db.prepare(
+    `SELECT metric, status, numerator, denominator, ratio, reason, reference_source, reference_as_of, reference_licence
+       FROM coverage_metrics WHERE snapshot_id = ? AND chain = '*' ORDER BY metric`,
+  ).bind(snapshotId).all();
+  return results.length ? results : null;
+}
 
 async function tableExists(db, name) {
   return !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").bind(name).first());
