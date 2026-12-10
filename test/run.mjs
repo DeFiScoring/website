@@ -36,6 +36,8 @@ const SUITES = [
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
+  ["scenarios", "stress-lab scenarios: exact decimals, stated ranges, insufficient inputs, not a forecast"],
+  ["lookthrough", "portfolio look-through: typed positions, duplicates, conservation, cycles, concentration, privacy"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
