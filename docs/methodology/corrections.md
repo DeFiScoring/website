@@ -107,7 +107,12 @@ recorded and reviewed, but not accepted.
   - effective and recorded times;
   - the evidence reference;
   - the restatement link;
-  - the reporter kind: anonymous, or self-declared issuer or other.
+  - the reporter kind: anonymous, or self-declared issuer or other;
+  - for an accepted entry, `known_at`, the time the registry recorded the change. Its `links.before` and `links.after` read the subject with `?known_at=` just before and at that time. Those reads show the record as published without and with the correction, and they stay the same later. A rejected entry changed nothing, so these are null.
+
+A request changes no published value until it is accepted: an open request only shows the marker. Rejected and withdrawn requests leave the record as it was, and withdrawn requests are not in the decision log. If the field changes for another reason while a request is open, acceptance replaces the value current at that time, and the entry's old value says which value that was.
+
+Steward actions have no public route. A `POST` carrying steward fields is treated as a new intake, and `PUT`, `PATCH` and `DELETE` return 405.
 
 ## Never published
 
