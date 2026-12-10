@@ -90,6 +90,15 @@ These are two different results, and the scheduler never treats one as the other
 - the oldest complete as-of;
 - the next attempt time.
 
+**Admin health (#148).** Ingestion's queue is its partitions, not `work_items`, so the admin health handler passes `ingestLagQueue` to `allJobLag` for the `ingest` job. Without it the row read depth 0 and `idle` even with every partition exhausted. Its fields are:
+- `depth`: the partitions without a complete cycle (not `fresh` or `verified_empty`, or mid-cycle).
+- `in_progress`: the mid-cycle partitions.
+- `parked`: the exhausted partitions.
+- `oldest_due_age_ms`: counted from the outstanding partition's `last_complete_as_of`, or from `failing_since` if it never completed.
+- `queue_detail`: the `ingestQueueSummary()` output.
+
+A partition that keeps failing while the job succeeds therefore shows as `lagging`, with the backlog warning. `failing_since` is set on the first failure after a complete cycle and is cleared when a cycle completes.
+
 **Local drain.** `drainIngest(env, { sources, now, maxTicks })` runs ticks at a fixed clock until one of three things happens:
 - nothing is due;
 - a tick finishes without hitting the budget;

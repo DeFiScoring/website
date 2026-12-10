@@ -46,7 +46,10 @@ export const DEFAULT_THRESHOLDS = Object.freeze({
 
 const n = (v) => Number(v || 0);
 
-export async function jobLag(env, job, { now = Date.now(), thresholds = {}, intervalMs } = {}) {
+// A job whose queue is not work_items (ingestion keeps per-partition state in
+// job_checkpoints) passes `queue`: async (env, now) → { depth, oldest_due_at,
+// in_progress, parked, total, detail? } | null. null falls back to work_items.
+export async function jobLag(env, job, { now = Date.now(), thresholds = {}, intervalMs, queue: queueOf } = {}) {
   const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const interval = intervalMs ?? JOB_CATALOG[job]?.interval_ms ?? DAY;
   const db = env.HEALTH_DB;
@@ -61,7 +64,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
            SUM(CASE WHEN state = 'failed_parked' THEN 1 ELSE 0 END) AS parked,
            COUNT(*) AS total
          FROM work_items WHERE job = ?`,
-      ).bind(now, now, job).first(),
+      ).bind(now, now, job).first().then(async (wi) => (queueOf ? (await queueOf(env, now)) ?? wi : wi)),
       db.prepare(
         `SELECT id, started_at, finished_at, lease_expires_at, outcome, items_attempted, items_failed,
                 subrequests_used, error_class
@@ -135,6 +138,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     in_progress: n(queue?.in_progress),
     parked: n(queue?.parked),
     queued_total: n(queue?.total),
+    ...(queue?.detail ? { queue_detail: queue.detail } : {}),
     attempts_window: n(windowAgg?.attempts),
     failures_window: n(windowAgg?.failures),
     window_ms: t.window_ms,
@@ -147,9 +151,11 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
   };
 }
 
+// opts.queues: { [job]: queue reader } for jobs whose queue is not work_items.
 export async function allJobLag(env, opts = {}) {
+  const { queues = {}, ...rest } = opts;
   const out = [];
-  for (const job of Object.keys(JOB_CATALOG)) out.push(await jobLag(env, job, opts));
+  for (const job of Object.keys(JOB_CATALOG)) out.push(await jobLag(env, job, { ...rest, queue: queues[job] }));
   return out;
 }
 

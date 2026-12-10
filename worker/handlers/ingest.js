@@ -68,7 +68,10 @@ export function failureState(st, page, now, policy) {
   if (Number.isFinite(hint) && hint > delaySec) delaySec = Math.min(hint, policy.exhaustedCooldownSec);
   return {
     ...st, state: exhausted ? "exhausted" : "unavailable", error: page.reason || "unavailable",
-    failed_at: now, attempts, next_attempt_at: now + delaySec * 1000,
+    // First failure since the partition last completed a cycle; a completed
+    // cycle writes a fresh state without it. job-lag ages a partition that has
+    // never completed from here.
+    failed_at: now, failing_since: st.failing_since ?? now, attempts, next_attempt_at: now + delaySec * 1000,
   };
 }
 
@@ -282,7 +285,7 @@ export async function ingestStatus(env, sources = parseSources(env), adapters = 
       out.push({
         partition: key, state: st.state, last_complete_as_of: st.last_complete_as_of ?? null, error: st.error ?? null,
         cursor: st.cursor ?? null, attempts: st.attempts || 0, next_attempt_at: st.next_attempt_at ?? null,
-        observed_empty_at: st.observed_empty_at ?? null, updated_at: cp.updatedAt ?? null,
+        observed_empty_at: st.observed_empty_at ?? null, failing_since: st.failing_since ?? null, updated_at: cp.updatedAt ?? null,
       });
     }
   }
@@ -312,6 +315,32 @@ export function ingestQueueSummary(rows, now = Date.now()) {
     available: true, partitions: rows.length, by_state: by, due, backing_off: backingOff, mid_cycle: midCycle,
     oldest_complete_as_of: oldest, next_attempt_at: nextAttempt,
   };
+}
+
+/**
+ * Queue reader for job-lag (#148). Ingestion's queue is its partitions, not
+ * work_items: a partition is outstanding until its cycle is complete (fresh
+ * or verified empty), and its age is counted from its last complete as-of, so
+ * a partition that keeps failing while others succeed shows as lagging. An
+ * exhausted partition counts as parked, a mid-cycle one as in progress. Null
+ * when the checkpoint table is unavailable (job-lag then reads work_items).
+ */
+export async function ingestLagQueue(env, now = Date.now(), sources = parseSources(env), adapters = ADAPTERS) {
+  const rows = await ingestStatus(env, sources, adapters);
+  if (!Array.isArray(rows)) return null;
+  let depth = 0, inProgress = 0, parked = 0, total = 0, oldest = null;
+  for (const r of rows) {
+    if (r.state === "disabled") continue;
+    total++;
+    if (r.cursor) inProgress++;
+    if (r.state === "exhausted") parked++;
+    const settled = (r.state === "fresh" || r.state === "verified_empty") && !r.cursor;
+    if (settled) continue;
+    depth++;
+    const since = r.last_complete_as_of ?? r.failing_since ?? r.updated_at ?? null;
+    if (since != null) oldest = oldest === null ? since : Math.min(oldest, since);
+  }
+  return { depth, oldest_due_at: oldest, in_progress: inProgress, parked, total, detail: ingestQueueSummary(rows, now) };
 }
 
 /**
