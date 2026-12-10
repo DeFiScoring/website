@@ -1,7 +1,7 @@
 {
   "schema": "evidence-manifest/1",
   "issue": 182,
-  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032).",
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032). Stablecoin reserve, peg-series and redemption entries name the fields class-stablecoin.js reads (S05-031).",
   "classes": {
     "protocol_token": {
       "issue": 188,
@@ -532,7 +532,7 @@
       "dossier_path": "prices[]",
       "observation_type": "venue_price_series",
       "feature": "class-stablecoin pegFeatures (deviation, time outside tolerance, venue spread)",
-      "unit": "reference-currency units per token",
+      "unit": "per point: t, price (reference-currency units per token), quote (ISO currency), venue, source",
       "window_param": "peer_groups.<group>.peg.window_seconds",
       "source_classes": [
         "market_feed",
@@ -592,7 +592,7 @@
       "dossier_path": "attestations[]",
       "observation_type": "reserve_attestation",
       "feature": "class-stablecoin reserveEvidence (type, age, coverage)",
-      "unit": "document reference + date + reserve composition",
+      "unit": "per attestation: date, type (key of reserve.type_severity), source + document reference and reserve composition",
       "window_param": "peer_groups.fiat_backed.reserve.abstain_age_days",
       "source_classes": [
         "attestation",
@@ -652,7 +652,7 @@
       "dossier_path": "redemption",
       "observation_type": "redemption_terms",
       "feature": "class-stablecoin redemption (access, suspension)",
-      "unit": "typed record",
+      "unit": "record: access (key of redemption.access_severity), suspensions[] {start, end}, source, as_of",
       "window_param": "point_in_time",
       "source_classes": [
         "issuer_filing",

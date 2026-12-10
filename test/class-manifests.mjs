@@ -151,6 +151,18 @@ check("every class in the manifest header names its card and PR", ["rwa", "stabl
   check("S05-032: settlement entry names its required indicators and effective period", /settlement_days/.test(by["rwa.settlement"].unit) && /restricted/.test(by["rwa.settlement"].unit) && /effective_until/.test(by["rwa.settlement"].unit));
 }
 
+// ── S05-031: stablecoin reserve, peg and redemption entries name fields the evaluator reads ──
+{
+  const src = fs.readFileSync(path.join(root, "worker/lib/class-stablecoin.js"), "utf8");
+  const by = Object.fromEntries(M.entries.map((e) => [e.id, e]));
+  const FIELDS = { "stb.prices": ["t", "price", "quote", "venue", "source"], "stb.attestations": ["date", "type", "source"], "stb.redemption": ["access", "suspensions", "source", "as_of"] };
+  for (const [id, fields] of Object.entries(FIELDS)) {
+    const named = fields.filter((f) => new RegExp(`\\b${f}\\b`).test(by[id]?.unit || ""));
+    const read = fields.filter((f) => new RegExp(`\\.${f}\\b`).test(src));
+    check(`S05-031: ${id} names every field the evaluator reads (${fields.join(", ")})`, named.length === fields.length && read.length === fields.length, { named, read });
+  }
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
