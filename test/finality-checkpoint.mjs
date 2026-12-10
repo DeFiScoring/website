@@ -277,6 +277,24 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
     s.serving === "G" && s.refused.B === "wrong_network" && again.store.events.some((e) => e.type === "source_refused" && e.source === "B" && e.reason === "wrong_network"), s);
 }
 
+// Restart after a reorg above the stored checkpoint while down: identity passes, the hash
+// mismatch is a reorg (rewind and orphan), not a reason to refuse honest sources.
+{
+  const w = world("restart-reorg", { blocks: 40, finalized: 20 });
+  const Q = w.ep("Q"), R = w.ep("R");
+  const mk = (store) => createCheckpointer({ chainId: "restart-reorg", policy: policy("restart-reorg"), readClass: "interactive", sources: [{ id: "Q", adapter: Q.adapter }, { id: "R", adapter: R.adapter }], expected: w.expected, dataset: w.dataset, store, batch: 8 });
+  const first = mk(createMemoryStore());
+  await runUntil(first, (s) => first.store.checkpoint && first.store.checkpoint.number >= w.chain.head.number);
+  w.chain.reorg(3, [[{ type: "transfer", from: A, to: C, amount: 6n }]]);
+  w.chain.advance(2);
+  const again = mk(first.store);
+  const s = await runUntil(again, (x) => again.store.checkpoint.number >= w.chain.head.number);
+  const canon = (n) => w.chain.blockByNumber(n).hash;
+  check("restart after a reorg while down: no source refused, the follower rewinds, orphans the replaced rows and ends canonical",
+    events(again.store, "source_refused").length === 0 && events(again.store, "reorg").length > 0 && again.store.orphaned.length > 0
+    && again.store.checkpoint.hash === canon(again.store.checkpoint.number) && s.serving === "Q", { s, refused: events(again.store, "source_refused") });
+}
+
 check("worker library imports nothing from test/sim", !(await import("node:fs")).readFileSync("worker/lib/chain/checkpoint.js", "utf8").includes("test/sim")
   && !(await import("node:fs")).readFileSync("worker/lib/chain/finality.js", "utf8").includes("test/sim"));
 
