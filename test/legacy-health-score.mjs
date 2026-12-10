@@ -118,6 +118,18 @@ for (const [name, m, scored, reason] of CASES) {
     check(`${name}: no number (was 520 / 575 · Poor)`, L.json.score === null && L.json.persisted === false, { score: L.json.score });
     check(`${name}: zero rows written`, (await rows(a)).length === 0, await rows(a));
     check(`${name}: badge reads as unscanned`, /no scan yet/.test(await badge(a)));
+    // S02-N15: the same shape /api/wallet-score answers with (production-compatible), band "unscored",
+    // and every pillar that was not read is labelled real:false (its 50 is the shared placeholder, not a reading).
+    const pl = L.json.pillars || {}, pc = C.json.pillars || {};
+    check(`${name}: unscored answer keeps the legacy fields and matches /api/wallet-score's pillars and band`,
+      ["wallet", "score", "score_band", "pillars", "adjustments", "persisted", "history", "cached"].every((k) => k in L.json) &&
+      L.json.score_band === "unscored" && C.json.score_band === "unscored" &&
+      JSON.stringify(Object.keys(pl).sort()) === JSON.stringify(Object.keys(pc).sort()) &&
+      Object.keys(pl).every((k) => pl[k].value === pc[k].value && pl[k].real === pc[k].real),
+      { band: L.json.score_band, legacy: pl, current: pc });
+    if (reason === "data_unavailable") {
+      check(`${name}: with every source down no pillar claims a reading`, Object.values(pl).every((p) => p.real === false), pl);
+    }
   } else {
     check(`${name}: still returns a number and model`, typeof L.json.score === "number" && L.json.model === SCORE_MODEL_VERSION &&
       typeof L.json.coverage === "number", { score: L.json.score, model: L.json.model });

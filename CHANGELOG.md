@@ -20,6 +20,9 @@
   `scored` is false. `health-score.js` share link no longer references an
   undefined `band`.
 - Test: `test/legacy-health-score.mjs` (28 checks; 5 pass on main).
+- Test: an unscored legacy answer keeps the legacy fields, reads `score_band: "unscored"`, and has the
+  same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
