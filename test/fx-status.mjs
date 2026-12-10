@@ -30,6 +30,8 @@ const wallet = (usd) => { const a = "0x" + (0xf0000 + nextAddr++).toString(16).p
 
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
+  let host = "";
+  try { host = new URL(u).hostname; } catch { /* not a URL */ }
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   if (u.startsWith("https://api.etherscan.io/v2/api")) {
     const q = new URL(u).searchParams;
@@ -41,7 +43,7 @@ globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "No records found", result: [] });
   }
-  if (u.includes("coingecko.com")) {
+  if (host === "api.coingecko.com" || host === "pro-api.coingecko.com") {
     const q = new URL(u).searchParams;
     const vs = (q.get("vs_currencies") || "").toLowerCase();
     const ids = (q.get("ids") || "").split(",");
@@ -55,7 +57,7 @@ globalThis.fetch = async (input, init) => {
     if (ids.includes("usd-coin")) out["usd-coin"] = { [vs]: rate };
     return J(out);
   }
-  if (u.includes("llama.fi")) {
+  if (host === "llama.fi" || host.endsWith(".llama.fi")) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: ETH_USD, symbol: "ETH" };

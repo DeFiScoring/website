@@ -1,0 +1,59 @@
+{
+  "entries": [
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_blockNumber&chainid=1&module=proxy",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x14981da"
+          }
+        },
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x14981d9"
+          }
+        },
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x14981da"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getBlockByNumber&boolean=false&chainid=1&module=proxy&tag=0x14981da",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": {
+              "hash": "0xdd689e27c5d7e060ce7e6236b79919f7a151d5982b59552a57624f13b99a9f17",
+              "number": "0x14981da",
+              "parentHash": "0x9035da2a2230c7c3e39b162bd08b3456710c2ead1f583b3c5f307ae49868c5e5",
+              "timestamp": "0x6955b8e8"
+            }
+          }
+        },
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": {
+              "hash": "0x7884c787fcc6f9609216e6ffdd19923316595658a2e443ca48cae7673aaf9fcc",
+              "number": "0x14981da",
+              "parentHash": "0x88493c8018eff733aedc2cceec9e766e20d7ed55859b804459ee2ca48b549817",
+              "timestamp": "0x6955b8f4"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
