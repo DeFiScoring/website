@@ -16,11 +16,18 @@
  *  - States: available, unavailable, partial (input truncated), stale (cached
  *    beyond the limit), disabled (feature off or no binding).
  *
+ *  - The model is given deterministic results as typed objects
+ *    (narrativeContext): rated results carry their label, others carry their
+ *    state and reasons; nothing is averaged. Text that names a classification
+ *    no rated result has is unavailable (checkAgainstClassification).
+ *
  * See docs/models/ai-narrative-contract.md for the display contract.
  */
+import { QUANTITIES } from './quantity.js';
+import { UNKNOWN_BAND } from './bands.js';
 
 export const NARRATIVE_STATES = Object.freeze(['available', 'unavailable', 'partial', 'stale', 'disabled']);
-export const UNAVAILABLE_REASONS = Object.freeze(['model_error', 'timeout', 'empty_output', 'unparseable_output', 'schema_mismatch', 'no_binding']);
+export const UNAVAILABLE_REASONS = Object.freeze(['model_error', 'timeout', 'empty_output', 'unparseable_output', 'schema_mismatch', 'no_binding', 'contradicts_classification']);
 export const NARRATIVE_LABEL = 'Generated text';
 
 /** Field names that must never leave a narrative envelope as values. */
@@ -123,4 +130,57 @@ export function displayFor(env) {
       return { show_text: false, badge: null, note: env.reason === 'timeout' ? 'Generated text timed out. Nothing is shown in its place.' : 'Generated text is unavailable. Nothing is shown in its place.' };
     default: return { show_text: false, badge: null, note: 'Generated text is unavailable. Nothing is shown in its place.' };
   }
+}
+
+/** Result states a deterministic module result may have (#178 decide() vocabulary). */
+export const CONTEXT_STATES = Object.freeze(['rated', 'withheld', 'partially_assessed', 'pending_review', 'not_applicable']);
+/** Classification labels generated text may only repeat when a rated result carries them. */
+export const CLASSIFICATION_VOCABULARY = Object.freeze([...QUANTITIES.risk_severity.labels, UNKNOWN_BAND.label]);
+
+export class NarrativeInputError extends Error {
+  constructor(code, detail) { super(detail ? `${code}: ${detail}` : code); this.code = code; }
+}
+
+/**
+ * Typed model input from deterministic results (#120 shape), never scraped text.
+ * results: [{ module, state, label?, reasons?, model_version?, as_of? }]
+ * A rated result passes its label; any other result passes as itself with its
+ * reasons and no label. No number is passed and nothing is aggregated.
+ */
+export function narrativeContext(results) {
+  if (!Array.isArray(results)) throw new NarrativeInputError('typed_input_required', typeof results);
+  const seen = new Set();
+  const modules = results.map((r, i) => {
+    if (!r || typeof r !== 'object' || typeof r.module !== 'string' || !r.module) throw new NarrativeInputError('typed_input_required', `result ${i}`);
+    if (seen.has(r.module)) throw new NarrativeInputError('duplicate_module', r.module);
+    seen.add(r.module);
+    if (!CONTEXT_STATES.includes(r.state)) throw new NarrativeInputError('unknown_state', `${r.module}: ${r.state}`);
+    const common = { module: r.module, state: r.state, model_version: r.model_version ?? null, as_of: r.as_of ?? null };
+    if (r.state === 'rated') {
+      if (!QUANTITIES.risk_severity.labels.includes(r.label)) throw new NarrativeInputError('label_not_in_vocabulary', `${r.module}: ${r.label}`);
+      return { ...common, label: r.label };
+    }
+    return { ...common, reasons: Array.isArray(r.reasons) ? r.reasons.filter((x) => typeof x === 'string') : [] };
+  });
+  return { modules, withheld: modules.filter((m) => m.state !== 'rated').map((m) => m.module) };
+}
+
+/**
+ * Refuse generated text that names a classification no rated result carries
+ * (e.g. "High risk" when every rated module is "Low risk", or any band label
+ * when nothing is rated). The absent label ("Not scored") is allowed only when
+ * some result is not rated. Returns the envelope unchanged, or an unavailable one
+ * listing the conflicting labels. It cannot tell which module a label was
+ * attached to; it only bounds the labels the text may use.
+ */
+export function checkAgainstClassification(envelope, context, vocabulary = CLASSIFICATION_VOCABULARY) {
+  if (!envelope?.success) return envelope;
+  const text = (typeof envelope.narrative === 'string' ? envelope.narrative : JSON.stringify(envelope.narrative)).toLowerCase();
+  const allowed = new Set(context.modules.filter((m) => m.state === 'rated').map((m) => m.label.toLowerCase()));
+  // The absent label is honest exactly when some result is not rated.
+  if (context.modules.some((m) => m.state !== 'rated')) allowed.add(UNKNOWN_BAND.label.toLowerCase());
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const conflicting = vocabulary.filter((l) => new RegExp(`\\b${esc(l.toLowerCase())}\\b`).test(text) && !allowed.has(l.toLowerCase()));
+  if (!conflicting.length) return envelope;
+  return { ...envelope, success: false, state: 'unavailable', reason: 'contradicts_classification', conflicting, generated_at: null, narrative: null, stripped: undefined };
 }

@@ -23,7 +23,7 @@ Cache keys include `model` and `prompt_version` (`narrativeCacheKey`), so entrie
 | `available` | Output parsed and passed its shape check | true | The text, with the `Generated text` badge and provenance |
 | `partial` | As available, but the input was truncated | true | The text, plus the statement "Generated from part of the input; the rest was not read." The statement is in the text block, not only a flag |
 | `stale` | Served from cache past the documented age limit | true | The text, plus "Generated earlier and not refreshed; may not reflect current data." |
-| `unavailable` | Model error, **timeout**, empty output, unparseable output, shape mismatch, no binding | **false** | "Generated text is unavailable" (or "timed out"). **Nothing is shown in its place**: no default profile, no placeholder number |
+| `unavailable` | Model error, **timeout**, empty output, unparseable output, shape mismatch, no binding, contradicts the deterministic classification | **false** | "Generated text is unavailable" (or "timed out"). **Nothing is shown in its place**: no default profile, no placeholder number |
 | `disabled` | Feature turned off | false | "Generated text is turned off." |
 
 Timeouts are a distinct `unavailable` reason (`timeout`), so a timeout is not shown as an empty result and not retried silently into a default.
@@ -33,7 +33,10 @@ Timeouts are a distinct `unavailable` reason (`timeout`), so a timeout is not sh
 - **Not reused downstream.** Generated text is excluded from ratings, rankings, exports, alerts and the quantity contract (#174).
 - **Not styled as a score.** It is never placed in a score's visual style (score number, band colour, grade chip).
 - **Not advice.** Project mentions in generated text are not recommendations or statements of suitability; the disclaimer applies.
-- **Not built from scraped page text.** A model receives deterministic results as typed objects (#120). A withheld result is passed as withheld, never averaged.
+- **Not built from scraped page text.** A model receives deterministic results as typed objects (#120), built by `narrativeContext`. A rated result passes its label from the risk-severity vocabulary. Any other result passes its state and reasons, with no label. No number is passed and nothing is averaged. Untyped input, an unknown state, a label outside the vocabulary or a duplicate module is refused.
+- **Not a different classification.** `checkAgainstClassification` makes text `unavailable` (reason `contradicts_classification`, listing the labels) when it names a band label that no rated result carries. It does the same for the absent label "Not scored" when every result is rated. It bounds which labels the text may use; it cannot tell which module a label was attached to.
+
+The deterministic fixture is `test/fixtures/ai-narrative-classification.json`: two rated modules, two withheld modules and a scraped-text string that must be refused. All checks use a stubbed binding and make no model call.
 
 ## 4. Relationship to the legacy score API (#180)
 Generated text sits outside the legacy 300–850 score scale. It must not change any frozen legacy response field, and it adds none to the frozen shapes in `test/fixtures/legacy-api-shapes.json` (#367). Any new field it introduces is additive and goes through #200.

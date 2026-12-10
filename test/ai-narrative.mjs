@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   NARRATIVE_STATES, NARRATIVE_LABEL, generateNarrative, parseModelJson, stripScores, narrativeCacheKey, fromCache, displayFor, inputHash,
+  UNAVAILABLE_REASONS, narrativeContext, checkAgainstClassification, CLASSIFICATION_VOCABULARY,
 } from "../worker/lib/ai-narrative.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -122,6 +123,50 @@ check("input hash is deterministic and input-sensitive", (await inputHash("a")) 
   const c = read("docs/models/ai-narrative-contract.md");
   check("contract lists every state and says unavailable shows nothing in its place", NARRATIVE_STATES.every((s) => c.includes("`" + s + "`")) && /Nothing is shown in its place/.test(c));
   check("contract states wiring is pending and routed through #200", /not yet wired/.test(c) && /#200/.test(c));
+}
+
+// ── deterministic classification → typed context → narrative (#181 with #120) ──
+{
+  const FIX = JSON.parse(read("test/fixtures/ai-narrative-classification.json"));
+  const ctx = narrativeContext(FIX.results);
+  const throwsCode = (fn) => { try { fn(); return null; } catch (e) { return e.code || e.message; } };
+  check("context: scraped page text is refused; only typed results are accepted",
+    throwsCode(() => narrativeContext(FIX.scraped_page_text)) === "typed_input_required" && throwsCode(() => narrativeContext([FIX.scraped_page_text])) === "typed_input_required");
+  check("context: rated results pass their deterministic label, nothing else is classified",
+    JSON.stringify(ctx.modules.filter((m) => m.state === "rated").map((m) => [m.module, m.label])) === JSON.stringify([["lending_positions", "Moderate risk"], ["stablecoin_exposure", "Low risk"]]));
+  check("context: withheld results pass as withheld with their reasons, with no label",
+    JSON.stringify(ctx.withheld) === JSON.stringify(["rwa_holdings", "nft_collections"]) &&
+    ctx.modules.filter((m) => m.state !== "rated").every((m) => !("label" in m) && m.reasons.length === 1), ctx.modules);
+  check("context: no number reaches the model and nothing is averaged", !/\d{2,}/.test(JSON.stringify(ctx.modules.map(({ as_of, model_version, ...m }) => m))) &&
+    !Object.keys(ctx).some((k) => /avg|average|mean|total|overall|score/i.test(k)) && ctx.modules.every((m) => !("overall_severity" in m)));
+  check("context: an unknown state, a label outside the vocabulary or a duplicate module is refused",
+    throwsCode(() => narrativeContext([{ module: "x", state: "insufficient" }])) === "unknown_state" &&
+    throwsCode(() => narrativeContext([{ module: "x", state: "rated", label: "Moderate" }])) === "label_not_in_vocabulary" &&
+    throwsCode(() => narrativeContext([{ module: "x", state: "withheld" }, { module: "x", state: "withheld" }])) === "duplicate_module");
+  check("context: building it twice gives the same input hash (deterministic)", (await inputHash(narrativeContext(FIX.results))) === (await inputHash(ctx)));
+
+  const gen = (raw) => generateNarrative({ call: stub({ response: raw }), json: true, validate: (o) => (typeof o.summary === "string" ? [] : ["summary_missing"]), input: ctx, ...M })
+    .then((e) => checkAgainstClassification(e, ctx));
+  const ok = await gen(JSON.stringify({ summary: "Lending positions read as Moderate risk and stablecoin exposure as Low risk. RWA holdings and NFT collections are not scored in this view." }));
+  check("narrative that repeats only the deterministic labels is available, bound to the context hash",
+    ok.state === "available" && ok.success && ok.input_hash === (await inputHash(ctx)), ok);
+  const contra = await gen(JSON.stringify({ summary: "Overall this portfolio is High risk." }));
+  check("narrative naming a classification no rated module has is unavailable, listing it",
+    contra.state === "unavailable" && contra.success === false && contra.reason === "contradicts_classification" && JSON.stringify(contra.conflicting) === JSON.stringify(["High risk"]) && contra.narrative === null, contra);
+  check("contradiction is a contract reason and displays nothing in its place",
+    UNAVAILABLE_REASONS.includes("contradicts_classification") && displayFor(contra).show_text === false);
+  const own = await gen(JSON.stringify({ summary: "Positions summarised.", riskProfile: "Aggressive", overallPortfolioScore: 640, modules: [{ module: "rwa_holdings", riskLevel: "Low" }] }));
+  check("model-originated profile, level and portfolio score are stripped even when the text is consistent",
+    own.state === "available" && ["riskProfile", "overallPortfolioScore", "modules[0].riskLevel"].every((p) => own.stripped.includes(p)) && !/Aggressive|640/.test(JSON.stringify(own.narrative)), own);
+  const allRated = narrativeContext(FIX.results.filter((r) => r.state === "rated"));
+  const notScored = checkAgainstClassification(await generateNarrative({ call: stub({ response: JSON.stringify({ summary: "Lending is Not scored." }) }), json: true, input: allRated, ...M }), allRated);
+  check("the absent label is refused when every module is rated", notScored.reason === "contradicts_classification" && JSON.stringify(notScored.conflicting) === JSON.stringify(["Not scored"]), notScored);
+  const none = narrativeContext(FIX.results.filter((r) => r.state !== "rated"));
+  const allWithheld = checkAgainstClassification(await generateNarrative({ call: stub({ response: JSON.stringify({ summary: "Everything looks Low risk." }) }), json: true, input: none, ...M }), none);
+  check("with nothing rated, any classification label in the text is refused", allWithheld.reason === "contradicts_classification");
+  const fail = checkAgainstClassification(await generateNarrative({ call: stub(new Error("3040")), json: true, input: ctx, ...M }), ctx);
+  check("a failed generation stays unavailable with its own reason (no default narrative)", fail.state === "unavailable" && fail.reason === "model_error" && fail.narrative === null);
+  check("the vocabulary is the risk-severity labels plus the absent label", CLASSIFICATION_VOCABULARY.length === 6 && CLASSIFICATION_VOCABULARY.includes("Not scored"));
 }
 
 const failed = results.filter((r) => !r.ok);
