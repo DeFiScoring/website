@@ -233,7 +233,9 @@
         }
       } catch (_) { failed++; }
     }
-    const base = { rows, as_of: asOf, source: "wallet:eth_call", failed_calls: failed };
+    // coverage: the share of tracked-token reads that answered (#119: partial states its coverage).
+    const coverage = Math.round((answered / (answered + failed)) * 1e4) / 1e4;
+    const base = { rows, as_of: asOf, source: "wallet:eth_call", failed_calls: failed, coverage };
     if (!answered) return Object.assign(base, { status: "unavailable", reason: "all_calls_failed", rows: [] });
     if (failed) return Object.assign(base, { status: "partial", reason: "some_calls_failed" });
     return Object.assign(base, { status: rows.length ? "observed" : "observed_zero", reason: rows.length ? null : "no_rwa_holdings" });
@@ -282,7 +284,9 @@
   }
   function toReportHoldings(scan) {
     return { status: scan.status, as_of: scan.as_of, source: scan.source, reason: scan.reason,
+      coverage: typeof scan.coverage === "number" ? scan.coverage : null,
       rows: (scan.rows || []).map((r) => ({ asset: r.symbol, issuer: r.issuer || null, value_usd: null,
+        chain: r.chain || null, contract: r.address || null, rawBalance: r.rawBalance || null,
         status: "unpriced", reason: "no_price", as_of: r.as_of, source: r.source })) };
   }
 
