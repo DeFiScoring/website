@@ -1,6 +1,8 @@
 /* Class-specific acceptance not covered by the per-class suites (#185 reserve).
  * Peg boundaries (#189), unlock horizon (#188), legal claim and document date (#190),
  * raw versus filtered NFT sales (#192), derivative path conservation (#191).
+ * Invariances: determinism, popularity signals ignored, native factor independence, LP leg isolation,
+ * unsupported instruments excluded (section 8).
  * Pure functions on synthetic inputs; fixture parameters only (published drafts stay null).
  * Standalone: `node test/class-acceptance.mjs`.
  */
@@ -230,6 +232,53 @@ const H = 3600000, DAY = 86400000;
   check("contradiction: resolved counterevidence lowers confidence, keeps the severity, and leaves the evidence as recorded",
     cx.confidence_level === "Medium confidence" && plain.confidence_level === "High confidence" && sev(cx) === sev(plain) && JSON.stringify(withCounter.evidence) === rawBefore,
     { cx: cx.confidence_level, plain: plain.confidence_level });
+}
+
+// ── 8. invariances (S05-029, S05-034, S05-038, S05-044, S05-047, S05-054, S05-055) ─
+{
+  const evals = {
+    stablecoin: [FX_STB, (d) => evaluateStablecoin(d, FX_STB.FIXTURE_PARAMS, { as_of: FX_STB.AS_OF, hybrid_rules: FX_STB.HYBRID_RULES }), "dossier"],
+    rwa: [FX_RWA, (d) => evaluateRwa(d, FX_RWA.FIXTURE_PARAMS, { as_of: FX_RWA.AS_OF }), "dossier"],
+    native_crypto: [FX_NAT, (d) => evaluateNative(d, FX_NAT.FIXTURE_PARAMS, { as_of: FX_NAT.AS_OF }), "dossier"],
+    protocol_token: [FX_PT, (d) => evaluateProtocolToken(d, FX_PT.FIXTURE_PARAMS, { as_of: FX_PT.AS_OF }), "dossier"],
+    derivative_position: [FX_DRV, (p) => evaluatePosition(p, { edges: FX_DRV.EDGES, ratings: FX_DRV.RATINGS, P: FX_DRV.FIXTURE_PARAMS, as_of: FX_DRV.AS_OF }), "position"],
+    nft_collection: [FX_NFT, (d) => evaluateNftCollection(d, FX_NFT.FIXTURE_PARAMS, { as_of: FX_NFT.AS_OF }), "dossier"],
+  };
+  // Display-only echoes (market cap shown beside the rating) are excluded from the comparison.
+  const scored = (ev) => JSON.stringify({ ...ev, display: undefined });
+  // Popularity and reputation signals a reader might expect to matter. None is a model input.
+  const popular = (x) => ({ ...x, tvl_usd: 9e12, market_cap_usd: 9e12, volume_24h_usd: 9e12, rank: 1, audits_claimed: 12,
+    labels: { ...(x.labels || {}), reputation: "blue_chip", listed_on_major_exchanges: true } });
+  for (const [cls, [FX, run, key]] of Object.entries(evals)) {
+    const inputs = FX.FIXTURES.map((f) => f[key]).filter(Boolean);
+    const differ = inputs.filter((x) => JSON.stringify(run(structuredClone(x))) !== JSON.stringify(run(structuredClone(x))));
+    check(`determinism: the ${cls} evaluator gives identical output on a repeat run of its ${inputs.length} fixtures (S05-029)`, !differ.length, differ.map((x) => x.subject_id));
+    const moved = inputs.filter((x) => scored(run(structuredClone(x))) !== scored(run(popular(structuredClone(x)))));
+    check(`popularity: TVL, market cap, volume, rank and reputation labels change no ${cls} rating, severity or confidence (S05-034/038/047)`, !moved.length, moved.map((x) => x.subject_id));
+  }
+  // S05-044: removing one native factor's evidence changes that factor only.
+  const N = (over) => evaluateNative(FX_NAT.pos("ast_native_pos", over), FX_NAT.FIXTURE_PARAMS, { as_of: FX_NAT.AS_OF });
+  const base = N({});
+  const byKey = (ev) => Object.fromEntries(ev.dimensions.map((d) => [d.key, JSON.stringify(d)]));
+  const removals = { custody: { custody: undefined }, liveness: { liveness: undefined }, market_liquidity: { liquidity: undefined }, consensus_finality: { consensus: undefined } };
+  const leaks = [];
+  for (const [dim, over] of Object.entries(removals)) {
+    const ev = N(over), a = byKey(base), b = byKey(ev);
+    const changed = Object.keys(a).filter((k) => a[k] !== b[k]);
+    if (changed.join() !== dim || ev.dimensions.find((d) => d.key === dim).state !== "insufficient") leaks.push({ dim, changed });
+  }
+  check("native: removing one factor's evidence makes that factor insufficient and leaves the other four unchanged (S05-044)", !leaks.length, leaks);
+  // S05-054: one unreadable LP leg leaves the other leg attributed and the holding reported partial.
+  const LIMITS = { max_depth: DRV.traversal.max_depth, max_steps: DRV.traversal.max_steps };
+  const IDX = lookthroughIndex(EDGES, DRV_AS_OF);
+  const lp = attributeExposure([{ observation_key: "lp:1", type: "lp", legs: [{ subject_id: "ast_eth", amount: "3" }, { subject_id: "ast_wsteth", amount: "two" }] }], IDX, LIMITS);
+  check("LP: an unreadable leg is reported unresolved while the readable leg keeps its exact attribution (S05-054)",
+    lp.state === "partial" && lp.exposure.ast_eth === "3" && lp.unresolved.length === 1 && lp.unresolved[0].subject_id === "ast_wsteth" && lp.unresolved[0].state === "amount_not_exact", lp);
+  // S05-055: an unsupported instrument is excluded with a reason and carries no severity or weight.
+  const perp = FX_DRV.FIXTURES.find((f) => f.id === "perpetual");
+  const pe = evals.derivative_position[1](structuredClone(perp.position));
+  check("unsupported instrument: a perpetual is excluded with its reason, no dimension and no attributed weight (S05-055)",
+    pe.subject_state === "excluded" && pe.reason_code === "subject_excluded" && pe.reason === "instrument_outside_model" && !pe.dimensions.length && !pe.weights.length && !("severity" in pe), pe);
 }
 
 const failed = results.filter((r) => !r.ok);
