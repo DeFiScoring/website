@@ -49,6 +49,13 @@ globalThis.fetch = async (input) => {
   if (b === "http503") return new Response("down", { status: 503 });
   if (b === "http429") return new Response("slow down", { status: 429, headers: { "retry-after": "7200" } });
   if (b === "empty") return Response.json({ observations: [], next_page: null, as_of: T0 - MIN });
+  // One valid row, one without a quantity: the adapter reports the page partial.
+  if (b === "partial-row") return Response.json({ observations: [obs("p", "5", T0), { subject_id: "q" }], next_page: null, as_of: T0 });
+  if (b === "partial-first") {
+    return page === "1"
+      ? Response.json({ observations: [obs("p", "5", T0), { subject_id: "q" }], next_page: 2, as_of: T0 })
+      : Response.json({ observations: [obs("r", "6", T0)], next_page: null, as_of: T0 });
+  }
   if (b === "two-pages") {
     return page === "1"
       ? Response.json({ observations: [obs("a", "1", T0 - MIN), obs("b", "2", T0 - MIN)], next_page: 2, as_of: T0 - MIN })
@@ -196,6 +203,34 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
   check("drain: two runs over fresh databases end in identical state", strip(a) === strip(b));
   const off = await quiet(() => drainIngest({ HEALTH_DB: new D1("./migrations"), INGEST_ENABLED: "0" }, { sources: src("paged"), now: T0 }));
   check("drain respects the off switch (one skipped tick)", off.ticks === 1 && off.last.skipped === "disabled", off.last);
+}
+
+/* ---------- a partial cycle is stored but not promoted (S07-044/045) ---------- */
+{
+  const env = envOf();
+  behaviour.gen = "ok";
+  await tick(env, src("gen"), T0);
+  const s1 = (await status(env, src("gen"))).gen;
+  behaviour.gen = "partial-row";
+  await tick(env, src("gen"), T0 + 60 * MIN);
+  const s2 = (await status(env, src("gen"))).gen;
+  check("partial cycle: rows stored, state partial, complete as-of stays at the last complete cycle",
+    s1.state === "fresh" && s1.last_complete_as_of === T0 - MIN && s2.state === "partial" &&
+    s2.last_complete_as_of === T0 - MIN && s2.last_partial_as_of === T0 && s2.error === "invalid_rows" && await rows(env) === 2, { s1, s2 });
+  const lag = await ingestLagQueue(env, T0 + 61 * MIN, src("gen"));
+  check("partial cycle: job-lag counts it as outstanding, aged from the last complete cycle",
+    lag.depth === 1 && lag.oldest_due_at === T0 - MIN, lag);
+  const env2 = envOf();
+  behaviour.gen2 = "partial-first";
+  await tick(env2, src("gen2"), T0);
+  const s3 = (await status(env2, src("gen2"))).gen2;
+  check("partial first page, clean last page: the cycle is still partial, never-complete as-of stays null",
+    s3.state === "partial" && s3.last_complete_as_of === null && s3.last_partial_as_of === T0 && s3.error === "invalid_rows", s3);
+  behaviour.gen2 = "two-pages";
+  await tick(env2, src("gen2"), T0 + 60 * MIN);
+  const s4 = (await status(env2, src("gen2"))).gen2;
+  check("a following complete cycle promotes: fresh, as-of advanced, partial marker cleared",
+    s4.state === "fresh" && s4.last_complete_as_of === T0 - MIN && s4.last_partial_as_of === null && s4.error === null, s4);
 }
 
 /* ---------- pluggable sinks (#162 writer hook) ---------- */
