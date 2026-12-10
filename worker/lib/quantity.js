@@ -247,6 +247,8 @@ export function validateQuantity(v) {
       if (!isHorizon(v.horizon)) err(errors, 'severity_horizon_missing_or_invalid', JSON.stringify(v.horizon));
       if (!def.labels.includes(v.level)) err(errors, 'severity_level_not_in_vocabulary', JSON.stringify(v.level));
       if (v.amount !== undefined || v.currency !== undefined) err(errors, 'severity_carries_market_size');
+      // An optional severity index is on the 0–100 scale; a 300–850 wallet index is not a severity.
+      if (v.value !== undefined && v.value !== null && !(typeof v.value === 'number' && v.value >= 0 && v.value <= 100)) err(errors, 'severity_value_out_of_scale', JSON.stringify(v.value));
       break;
     case 'model_confidence':
       if (!def.labels.includes(v.level)) err(errors, 'confidence_level_not_in_vocabulary', JSON.stringify(v.level));
@@ -273,6 +275,9 @@ export function validateQuantity(v) {
     case 'wallet_creditworthiness':
       if (!Number.isInteger(v.value) || v.value < def.range[0] || v.value > def.range[1]) err(errors, 'wallet_index_out_of_range', JSON.stringify(v.value));
       if (v.band !== undefined && !def.labels.includes(v.band)) err(errors, 'wallet_band_not_in_vocabulary', JSON.stringify(v.band));
+      // A wallet item never carries a severity or confidence label, under any key.
+      if (v.level !== undefined && !def.labels.includes(v.level)) err(errors, 'wallet_band_not_in_vocabulary', JSON.stringify(v.level));
+      if (v.horizon !== undefined) err(errors, 'wallet_index_carries_horizon');
       break;
   }
   return { ok: errors.length === 0, errors };
@@ -309,3 +314,6 @@ export function labelOwners() {
   for (const [q, def] of Object.entries(QUANTITIES)) for (const l of def.labels) out.push({ quantity: q, label: l });
   return out;
 }
+
+/** Common asset risk dimension keys (#177); defined with their features in common-dimensions.js. */
+export { COMMON_DIMENSIONS as DIMENSION_KEYS } from './common-dimensions.js';

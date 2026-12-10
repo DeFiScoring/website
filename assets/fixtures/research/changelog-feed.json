@@ -1,0 +1,52 @@
+{
+ "version": "https://jsonfeed.org/version/1.1",
+ "title": "DeFi Scoring methodology changelog (demo)",
+ "home_page_url": "/research/changelog/",
+ "feed_url": "/assets/fixtures/research/changelog-feed.json",
+ "description": "Synthetic demo entries. Not market data.",
+ "items": [
+  {
+   "id": "cl-2026-12-03-correction-kelvin-bridged",
+   "url": "/research/changelog/#cl-2026-12-03-correction-kelvin-bridged",
+   "title": "Kelvin Bridged AUR: bridge exposure corrected",
+   "content_text": "Bridge exposure in the 2026-12-01 snapshot was corrected from 14% to 11% after reconciliation. The published rating is unchanged and kept as published. Effect: No rating change.",
+   "date_published": "2026-12-03T00:00:00Z",
+   "tags": [
+    "correction",
+    "asset-2026.12-demo"
+   ]
+  },
+  {
+   "id": "cl-2026-11-28-model-asset-2026-12",
+   "url": "/research/changelog/#cl-2026-11-28-model-asset-2026-12",
+   "title": "Demo asset model asset-2026.12-demo",
+   "content_text": "Weights move from 0.2/0.2/0.4/0.2 to 0.3/0.3/0.2/0.2: market liquidity and custody count more, holder concentration less. Effect: Bands can move without any input changing. Aurelia moved from Moderate to Low on identical inputs.",
+   "date_published": "2026-11-28T00:00:00Z",
+   "tags": [
+    "model",
+    "asset-2026.12-demo"
+   ]
+  },
+  {
+   "id": "cl-2026-11-27-data-tidewater-nav",
+   "url": "/research/changelog/#cl-2026-11-27-data-tidewater-nav",
+   "title": "Issuer NAV filings read weekly",
+   "content_text": "Issuer NAV filings are now read weekly. The freshness budget for NAV stays at two days, so a filing older than that is shown as stale. Effect: Tidewater Credit's custody input is stale in the 2026-12-01 snapshot.",
+   "date_published": "2026-11-27T00:00:00Z",
+   "tags": [
+    "data-source"
+   ]
+  },
+  {
+   "id": "cl-2026-11-20-model-asset-2026-11",
+   "url": "/research/changelog/#cl-2026-11-20-model-asset-2026-11",
+   "title": "Demo asset model asset-2026.11-demo",
+   "content_text": "First demo asset model: four dimensions (market liquidity, custody and control, holder concentration, contract and upgrade risk), weighted mean, severity 0-100 where higher means more risk. Effect: First demo ratings, published from the 2026-11-24 snapshot.",
+   "date_published": "2026-11-20T00:00:00Z",
+   "tags": [
+    "model",
+    "asset-2026.11-demo"
+   ]
+  }
+ ]
+}

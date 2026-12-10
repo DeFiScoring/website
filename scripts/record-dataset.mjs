@@ -1,172 +1,155 @@
 #!/usr/bin/env node
-// Record live upstream responses into the replay-dataset/1 format (#199).
-// Developer-run only, for local investigation. Never run by npm test or CI.
+// Developer-run recorder (#199). It captures live responses into the
+// dataset format for local investigation.
 //
-//   node scripts/record-dataset.mjs --requests reqs.json --id my-case \
-//     --licence-class vendor_terms_restricted --licence-id coingecko-free \
-//     --out /tmp/replay/my-case [--private-address 0xabc…]
+//   node scripts/record-dataset.mjs --id my-capture --url 'https://…' [--url …]
+//        [--secret-env ETHERSCAN_API_KEY] [--keep-address 0x…] [--out DIR]
+//        [--licence-class restricted|redistributable|owner-cleared]
 //
-// reqs.json is [{ "url": "...", "method": "GET", "body": null }]. A URL may
-// carry ${ENV_NAME} placeholders, filled from the environment at fetch time
-// so a key is never written into the request file.
+// What it does at capture time:
+//   - Credentials are removed. The request identity is safeLocator(), and
+//     the value of every --secret-env variable is replaced with "<redacted>"
+//     wherever it appears in a response.
+//   - Every 0x-prefixed 40-hex address is replaced with a pseudonym, except
+//     those passed with --keep-address (contracts). The pseudonym uses a
+//     random salt that is never written down, so a pseudonym cannot be
+//     linked back to the real address.
+//   - Recorded vendor data may be committed only when the source register
+//     (#195) allows it. The default licence class is "restricted", and a
+//     restricted capture is refused under test/datasets/. Write it to a
+//     directory outside the repository instead.
 //
-// At capture:
-//   - the request identity is credential-free (worker/lib/request-identity.js);
-//   - every secret value the request carried (query secret, path key,
-//     ${ENV} value, header value) is replaced in the response by [redacted];
-//   - every wallet address in the request, and every --private-address, is
-//     replaced everywhere by a salted pseudonym (0x + 40 hex), so a real
-//     person's address never reaches the file;
-//   - response headers are dropped except content-type.
-// Recorded data whose licence class does not permit committing it can only
-// be written outside test/datasets/ (the default --out is the OS temp dir).
-import fs from "node:fs";
-import os from "node:os";
+// Outside the CLI, makeRecorder() and scrubCapture() are exported for the
+// offline test, which feeds a sample containing a fake key and a fake
+// address and checks that neither survives.
+import { randomBytes, createHmac } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash, randomBytes } from "node:crypto";
-import {
-  requestIdentity, identityKey, isSecretParamName, findCredentialDeep, REDACTED,
-} from "../worker/lib/request-identity.js";
-import { COMMITTABLE_LICENCE_CLASSES, LICENCE_CLASSES } from "../worker/lib/licence-class.js";
+import { canonicalJson, sha256, requestIdentity, DATASET_FORMAT_VERSION, DATASETS_DIR, COMMITTABLE_RECORDED, LICENCE_CLASSES } from "../test/lib/replay.mjs";
+import { containsCredential } from "../worker/lib/evidence.js";
 
-export const RECORDER = "scripts/record-dataset.mjs@1";
-const ADDRESS_RE = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
+const SECRET_PARAM = /([?&;][\w-]*?(?:api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=)[^&\s"'\\]*/gi;
+// Credentials that carry no parameter name (#194 containsCredential shapes).
+// A response can echo them without the developer having listed them.
+const SECRET_SHAPES = [
+  // Alchemy-style path key (also covers /nft/v3/<key>). An address segment is
+  // not a key: it is left for the ADDRESS pseudonymisation below, so two
+  // wallets keep two distinct locators.
+  [/(\/v[23]\/)(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$|["'\s?])/g, "$1<redacted>"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "<redacted>"],
+  [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g, "<redacted>"],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/g, "<redacted>"],
+  [/(\bbearer\s+)[A-Za-z0-9._-]+/gi, "$1<redacted>"],
+  [/("[\w-]*?(?:api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*")(?!0x[0-9a-fA-F]*")[^"]{6,}"/gi, '$1<redacted>"'],
+];
 
-function sha(text) {
-  return "sha256:" + createHash("sha256").update(text).digest("hex");
-}
-
-/** Secret values carried by a request: query secrets, Alchemy path keys, header values, extra. */
-export function secretsOf(req, extra = []) {
-  const out = new Set(extra.filter(Boolean));
-  try {
-    const u = new URL(req.url);
-    for (const [k, v] of u.searchParams) if (isSecretParamName(k) && v) out.add(v);
-    if (u.password) out.add(u.password);
-    const segs = u.pathname.split("/");
-    if (/\.g\.alchemy\.com$/i.test(u.hostname)) {
-      for (let i = 0; i < segs.length - 1; i++) if (["v2", "v3"].includes(segs[i]) && segs[i + 1]) out.add(segs[i + 1]);
-    }
-  } catch { /* unparseable url: identity will throw later */ }
-  for (const v of Object.values(req.headers || {})) if (v && String(v).length >= 6) out.add(String(v).replace(/^bearer\s+/i, ""));
-  return [...out].filter((s) => s.length >= 6).sort((a, b) => b.length - a.length);
-}
-
-/** Salted, deterministic pseudonym for an address (stable within one recording). */
-export function pseudonym(addr, salt) {
-  return "0x" + createHash("sha256").update(`${salt}:${addr.toLowerCase()}`).digest("hex").slice(0, 40);
-}
-
-function scrub(text, secrets, addresses, salt) {
-  let t = text;
-  for (const s of secrets) t = t.split(s).join(REDACTED);
-  return t.replace(ADDRESS_RE, (m) => (addresses.has(m.toLowerCase()) ? pseudonym(m, salt) : m));
+/** Replace secrets and personal addresses in a string. */
+export function scrubText(text, { secrets = [], keep = [], salt, seen }) {
+  let out = String(text);
+  for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join("<redacted>");
+  // A response can echo a request URL. Redact credential-shaped parameters there too.
+  out = out.replace(SECRET_PARAM, "$1<redacted>");
+  for (const [re, to] of SECRET_SHAPES) out = out.replace(re, to);
+  const keepSet = new Set(keep.map((a) => a.toLowerCase()));
+  out = out.replace(ADDRESS, (a) => {
+    if (keepSet.has(a.toLowerCase())) return a;
+    seen?.add(a.toLowerCase());
+    return "0x" + createHmac("sha256", salt).update(a.toLowerCase()).digest("hex").slice(0, 40);
+  });
+  return out;
 }
 
 /**
- * Turn raw captures into redacted entries. Pure; used by the CLI and tests.
- * captures: [{ request: { url, method, body, headers }, response: { status, headers, bodyText }, secrets? }]
+ * Wrap a fetch so each call is captured as a dataset entry. Returns
+ * { fetch, entries() }. The identity and the body are scrubbed as they are
+ * captured. Nothing unscrubbed is retained.
  */
-export function captureEntries(captures, { privateAddresses = [], salt, observedAt, ingestedAt } = {}) {
-  if (!salt) throw new Error("captureEntries: salt required");
-  const entries = [];
-  for (const c of captures) {
-    const secrets = secretsOf(c.request, c.secrets || []);
-    const addresses = new Set(privateAddresses.map((a) => a.toLowerCase()));
-    const reqText = `${c.request.url} ${typeof c.request.body === "string" ? c.request.body : JSON.stringify(c.request.body ?? "")}`;
-    for (const m of reqText.matchAll(ADDRESS_RE)) addresses.add(m[0].toLowerCase());
-
-    const scrubbedReq = {
-      url: scrub(c.request.url, secrets, addresses, salt),
-      method: c.request.method || "GET",
-      body: c.request.body == null ? null : scrub(typeof c.request.body === "string" ? c.request.body : JSON.stringify(c.request.body), secrets, addresses, salt),
-    };
-    const key = identityKey(requestIdentity(scrubbedReq));
-    const bodyText = scrub(c.response.bodyText ?? "", secrets, addresses, salt);
-    const ct = (c.response.headers && (c.response.headers["content-type"] || c.response.headers["Content-Type"])) || null;
-    let response;
-    try {
-      if (!ct || !/json/i.test(ct)) throw new Error("not json");
-      response = { status: c.response.status, body: JSON.parse(bodyText) };
-    } catch {
-      response = { status: c.response.status, ...(ct ? { headers: { "content-type": ct } } : {}), body_text: bodyText };
-    }
-    const e = { key, meta: { observed_at: observedAt ?? null, ingested_at: ingestedAt ?? null, recorded: true }, response };
-    const leak = findCredentialDeep(e);
-    if (leak) throw new Error(`recorder: credential survived redaction at ${leak.path} (${leak.pattern}); refusing to write`);
-    entries.push(e);
-  }
-  entries.sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
-  return entries;
-}
-
-/** Refuse to put non-committable recorded data anywhere under the repository. */
-export function assertWritable(outDir, licenceClass) {
-  if (!(licenceClass in LICENCE_CLASSES)) throw new Error(`unknown licence class ${licenceClass}`);
-  const rel = path.relative(root, path.resolve(outDir));
-  const insideRepo = !rel.startsWith("..") && !path.isAbsolute(rel);
-  if (insideRepo && !COMMITTABLE_LICENCE_CLASSES.includes(licenceClass)) {
-    throw new Error(`licence class ${licenceClass} may not be written inside the repository (${rel}); use an --out outside it`);
-  }
-}
-
-export function buildRecordedDataset({ id, description, licenceClass, licenceId, entries }) {
-  const responses = '{"format":"replay-dataset/1","scenario":' + JSON.stringify(id) + ',"entries":[\n' +
-    entries.map((e) => JSON.stringify(e)).join(",\n") + "\n]}\n";
-  const files = [{ path: "responses.json", sha256: sha(responses) }];
-  const manifest = {
-    format: "replay-dataset/1", id, version: 1, state: "draft",
-    description: description || `recorded ${id}`,
-    provenance: "recorded", licence_class: licenceClass, licence_id: licenceId,
-    disclaimer: "Recorded upstream responses, redacted at capture (credentials removed, wallet addresses pseudonymized).",
-    recorder: RECORDER, files,
-    dataset_hash: sha(files.map((f) => `${f.path}\t${f.sha256}`).sort().join("\n")),
+export function makeRecorder(realFetch, { secrets = [], keep = [], salt = randomBytes(32) } = {}) {
+  const captured = new Map();
+  // Original addresses, held in memory only so that the final check can
+  // prove none of them was written.
+  const seen = new Set();
+  const opts = { secrets, keep, salt, seen };
+  return {
+    async fetch(input, init = {}) {
+      const url = typeof input === "string" ? input : input.url;
+      const method = init.method || "GET";
+      const res = await realFetch(input, init);
+      const text = await res.clone().text();
+      const id = scrubText(requestIdentity(method, url, init.body), opts);
+      let body;
+      try { body = { json: JSON.parse(scrubText(text, opts)) }; } catch { body = { text: scrubText(text, opts) }; }
+      const headers = {};
+      for (const h of ["content-type", "retry-after"]) if (res.headers.get(h)) headers[h] = res.headers.get(h);
+      const response = { status: res.status, ...(Object.keys(headers).length ? { headers } : {}), ...body };
+      if (!captured.has(id)) captured.set(id, { request: id, responses: [] });
+      captured.get(id).responses.push(response);
+      return res;
+    },
+    entries: () => [...captured.values()],
+    originals: () => [...seen],
   };
-  return { "manifest.json": JSON.stringify(manifest, null, 2) + "\n", "responses.json": responses };
 }
 
-function arg(name, dflt) {
-  const i = process.argv.indexOf(name);
-  return i > 0 ? process.argv[i + 1] : dflt;
-}
-function args(name) {
-  return process.argv.flatMap((a, i) => (a === name ? [process.argv[i + 1]] : []));
+/**
+ * Final check before anything is written. Throws if a secret or a
+ * credential-shaped parameter survived. Returns any original address
+ * that is still present (an empty list when the capture is clean).
+ */
+export function scrubCapture(entries, { secrets = [], originals = [] } = {}) {
+  const text = JSON.stringify(entries);
+  for (const s of secrets) if (s && text.includes(s)) throw new Error("recorder: a secret value survived scrubbing");
+  // A parameter whose value is already "<redacted>" is fine; anything else credential-shaped is not.
+  if (containsCredential(text.replace(/[?&;][\w-]*=<redacted>/g, ""))) throw new Error("recorder: a credential-shaped parameter survived scrubbing");
+  const lower = text.toLowerCase();
+  return originals.filter((a) => lower.includes(a.toLowerCase()));
 }
 
-async function main() {
-  const id = arg("--id");
-  const licenceClass = arg("--licence-class");
-  const licenceId = arg("--licence-id");
-  const reqFile = arg("--requests");
-  if (!id || !licenceClass || !licenceId || !reqFile) {
-    console.error("usage: --requests FILE --id NAME --licence-class CLASS --licence-id ID [--out DIR] [--private-address 0x…]");
-    process.exit(2);
+export function recordedManifest(id, entries, { licenceClass = "restricted", description = "Developer capture." } = {}) {
+  if (!LICENCE_CLASSES.includes(licenceClass) || licenceClass === "synthetic") throw new Error(`recorder: licence class must be one of restricted, ${COMMITTABLE_RECORDED.join(", ")}`);
+  const responses = canonicalJson({ entries });
+  const manifest = {
+    format: DATASET_FORMAT_VERSION, id, version: 1, status: "draft", description,
+    provenance: "recorded", licence_class: licenceClass,
+    disclaimer: "Recorded capture with credentials removed and addresses pseudonymised. It is not evidence about any customer.",
+    files: { "responses.json": sha256(Buffer.from(responses)) },
+  };
+  return { manifest, files: { "manifest.json": canonicalJson(manifest), "responses.json": responses } };
+}
+
+/** Where a capture may be written. Refuses test/datasets/ for a class that does not permit committing. */
+export function outputDir(id, out, licenceClass) {
+  const dir = path.resolve(out || path.join(process.env.TMPDIR || "/tmp", "defi-recordings"), id);
+  const inRepoDatasets = dir.startsWith(DATASETS_DIR + path.sep);
+  if (inRepoDatasets && !COMMITTABLE_RECORDED.includes(licenceClass)) {
+    throw new Error(`recorder: licence class "${licenceClass}" may not be written under test/datasets/ (#195)`);
   }
-  const out = arg("--out", path.join(os.tmpdir(), "defiscoring-replay", id));
-  assertWritable(out, licenceClass);
-  const reqs = JSON.parse(fs.readFileSync(reqFile, "utf8"));
-  const salt = randomBytes(16).toString("hex"); // never written: pseudonyms cannot be reversed from the file
-  const captures = [];
-  const ingestedAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  for (const r of reqs) {
-    const envVals = [];
-    const url = r.url.replace(/\$\{(\w+)\}/g, (_, n) => { const v = process.env[n] || ""; envVals.push(v); return v; });
-    const res = await fetch(url, { method: r.method || "GET", body: r.body ?? undefined, headers: r.headers || {} });
-    captures.push({
-      request: { url, method: r.method || "GET", body: r.body ?? null, headers: r.headers || {} },
-      response: { status: res.status, headers: Object.fromEntries(res.headers), bodyText: await res.text() },
-      secrets: envVals,
-    });
-  }
-  const entries = captureEntries(captures, { privateAddresses: args("--private-address"), salt, observedAt: ingestedAt, ingestedAt });
-  const files = buildRecordedDataset({ id, licenceClass, licenceId, entries });
-  fs.mkdirSync(out, { recursive: true });
-  for (const [n, t] of Object.entries(files)) fs.writeFileSync(path.join(out, n), t);
-  console.log(`recorded ${entries.length} entries -> ${out}`);
+  return dir;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e.message); process.exit(1); });
+  const args = process.argv.slice(2);
+  const all = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []));
+  const one = (flag, d) => all(flag)[0] ?? d;
+  const id = one("--id");
+  const urls = all("--url");
+  if (!id || !urls.length) { console.error("usage: record-dataset.mjs --id ID --url URL [--url …] [--secret-env NAME] [--keep-address 0x…] [--licence-class C] [--out DIR]"); process.exit(2); }
+  const licenceClass = one("--licence-class", "restricted");
+  const secrets = all("--secret-env").map((n) => process.env[n]).filter(Boolean);
+  const keep = all("--keep-address");
+  const dir = outputDir(id, one("--out"), licenceClass);
+  const rec = makeRecorder(globalThis.fetch, { secrets, keep });
+  for (const u of urls) {
+    const full = u.replace(/\$\{([A-Z0-9_]+)\}/g, (_, n) => process.env[n] ?? "");
+    try { await rec.fetch(full); } catch (e) { console.error("failed:", requestIdentity("GET", full), e.message); }
+  }
+  const entries = rec.entries();
+  const left = scrubCapture(entries, { secrets, originals: rec.originals() });
+  if (left.length) throw new Error("recorder: unpseudonymised addresses remain");
+  const { files } = recordedManifest(id, entries, { licenceClass });
+  mkdirSync(dir, { recursive: true });
+  for (const [n, b] of Object.entries(files)) writeFileSync(path.join(dir, n), b);
+  console.log(`wrote ${entries.length} entries to ${dir} (licence class ${licenceClass})`);
 }

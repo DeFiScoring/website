@@ -250,11 +250,52 @@
     } catch (e) { /* the tile just stays at its placeholder */ }
   }
 
+  // Text and table equivalent of the trend (#137), built from the same
+  // history array the chart plots. It is written before Chart.js is touched,
+  // so a blocked chart library still leaves the values readable.
+  function pointTime(p) {
+    const raw = p && (p.computed_at || p.date || p.captured_at);
+    if (raw == null) return null;
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function trendTable(canvas, history, expanded) {
+    if (!window.DefiChartTable) return;
+    const rows = (history || []).map((p) => {
+      const t = pointTime(p);
+      return { date: t ? t.toISOString().slice(0, 10) : (p.month || null), score: typeof p.score === "number" ? p.score : null, model: p.model || null };
+    });
+    const vals = rows.map((r) => r.score).filter((v) => typeof v === "number");
+    const last = (history || []).length ? pointTime(history[history.length - 1]) : null;
+    let summary;
+    if (!rows.length) summary = "No score snapshots yet for this wallet.";
+    else if (!vals.length) summary = rows.length + " snapshots, none with a score value.";
+    else {
+      summary = rows.length + " snapshot" + (rows.length === 1 ? "" : "s") +
+        (rows[0].date ? " from " + rows[0].date + " to " + rows[rows.length - 1].date : "") +
+        ". Latest score " + (rows[rows.length - 1].score == null ? "unavailable" : rows[rows.length - 1].score) +
+        "; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + " on a 300–850 scale." +
+        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "");
+    }
+    window.DefiChartTable.attach(canvas, {
+      title: "Score trend", unit: "score, 300–850", asOf: last, summary: summary, expanded: expanded,
+      empty: "No snapshots yet.",
+      columns: [
+        { key: "date", label: "Date (UTC)", rowHeader: true },
+        { key: "score", label: "Score", numeric: true },
+        { key: "model", label: "Model version", format: (v) => v },
+      ],
+      rows: rows.map((r) => Object.assign({}, r, { model: r.model || "not recorded" })),
+    });
+  }
+
   function renderTrend(history, meta) {
     const canvas = document.getElementById("score-trend");
     const note = document.getElementById("score-trend-note");
     if (!canvas) return;
     if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
+    const hasChart = typeof Chart !== "undefined";
+    trendTable(canvas, history, !hasChart && !!(history && history.length));
     // Chart.js is a CDN script. When it does not load, this used to fall
     // through to the "no snapshots yet" message below — telling the user their
     // history is empty when the truth is that we could not draw it. Same rule
