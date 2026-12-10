@@ -1,0 +1,229 @@
+{
+  "schema": "evidence-manifest/1",
+  "issue": 182,
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available.",
+  "classes": {
+    "protocol_token": {
+      "issue": 188,
+      "card": "docs/models/cards/protocol-token.md",
+      "card_status": "draft (#400)"
+    },
+    "native_crypto": {
+      "issue": 187,
+      "card": null,
+      "card_status": "no card drafted; inputs cannot be listed yet"
+    }
+  },
+  "entries": [
+    {
+      "id": "pt.circulating_supply",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "supply_unlocks",
+      "dossier_path": "supply.observations[].circulating",
+      "observation_type": "supply_observation",
+      "feature": "class-protocol-token supply_unlocks (agreement check, #111 routing)",
+      "unit": "token units",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy"
+    },
+    {
+      "id": "pt.unlock_schedule",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "supply_unlocks",
+      "dossier_path": "supply.unlocks",
+      "observation_type": "vesting_schedule",
+      "feature": "class-protocol-token supply_unlocks (share unlocking within horizon.days)",
+      "unit": "token units per date",
+      "window_param": "horizon.days",
+      "source_classes": [
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#large_unlock",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "pt.mint_authority",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "supply_unlocks",
+      "dossier_path": "supply.mint",
+      "observation_type": "control_fact",
+      "feature": "class-protocol-token supply_unlocks (mint_severity)",
+      "unit": "enum none|capped|uncapped",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy"
+    },
+    {
+      "id": "pt.control_facets",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "governance_controls",
+      "dossier_path": "controls",
+      "observation_type": "control_facets",
+      "feature": "#177 governanceFacets \u2192 class-protocol-token governance_controls",
+      "unit": "typed list; seconds",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#single_key_admin"
+    },
+    {
+      "id": "pt.treasury",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "treasury",
+      "dossier_path": "treasury",
+      "observation_type": "treasury_disclosure",
+      "feature": "class-protocol-token treasury (own_token_share \u00d7 own_token_scale)",
+      "unit": "fraction; USD",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "indexer",
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#treasury_own_token",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "pt.incidents",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "exploit_history",
+      "dossier_path": "incidents",
+      "observation_type": "incident_record",
+      "feature": "class-protocol-token exploit_history (lookback_days, review_max_age_days)",
+      "unit": "dated list",
+      "window_param": "incidents.lookback_days",
+      "source_classes": [
+        "curated_research",
+        "issuer_filing"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#exploit_unremediated",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "pt.ladder_depth",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "realizable_liquidity",
+      "dossier_path": "liquidity.steps",
+      "observation_type": "order_book_or_pool_state",
+      "feature": "#177 exitCostOrderBook / exitCostConstantProduct \u2192 liquidityAtLadder",
+      "unit": "basis points per ladder size",
+      "window_param": "point_in_time (ladder is a version parameter)",
+      "source_classes": [
+        "market_feed",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#thin_depth_high_cap"
+    },
+    {
+      "id": "pt.protocol_owned_liquidity",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "realizable_liquidity",
+      "dossier_path": "liquidity.protocol_owned_share",
+      "observation_type": "lp_ownership",
+      "feature": "class-protocol-token realizable_liquidity (pol_share_limit)",
+      "unit": "fraction",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy"
+    }
+  ]
+}
