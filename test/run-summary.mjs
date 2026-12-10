@@ -1,0 +1,115 @@
+// The runner's own guarantees (CI audit follow-up):
+//   - every suite runs under the enforcing net guard (NET_GUARD_WARN empty);
+//   - a failed suite is named with its counts and first failing check, in the
+//     log, as a GitHub annotation and in the job summary;
+//   - a suite that crashes before printing a count is still reported failed;
+//   - the wallet-score fixture answers every upstream read the scan makes and
+//     lets nothing else through.
+// Standalone: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
+import { readFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseSuiteOutput, runSuite, report } from "./lib/run-summary.mjs";
+import { answer, EMPTY_WALLET, calls, resetCalls } from "./lib/wallet-score-upstream.mjs";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+// --- offline mode is the only mode ---------------------------------------------------
+{
+  const run = readFileSync(new URL("./run.mjs", import.meta.url), "utf8");
+  const m = /const NET_GUARD_WARN = new Set\(\[([^\]]*)\]\)/.exec(run);
+  check("test/run.mjs: NET_GUARD_WARN exists and is empty, so every suite runs with the guard enforcing",
+    m && m[1].trim() === "", m && m[1]);
+  check("test/run.mjs: every suite is started with the net guard preloaded",
+    /"--import", "\.\/test\/lib\/net-guard\.mjs"/.test(run));
+}
+
+// --- parsing suite output ---------------------------------------------------------------
+{
+  const a = parseSuiteOutput("PASS  one\nFAIL  two  →  {\"x\":1}\nFAIL  three\n\n1/3 passed\n");
+  check("counts come from the suite's own n/m total; the first failing check is named without its detail",
+    a.passed === 1 && a.total === 3 && a.firstFailure === "two", a);
+  const b = parseSuiteOutput("\x1b[32mPASS\x1b[0m ok\n\n26/26 coverage-inventory checks passed\n");
+  check("a total with words before 'passed' and colour codes is read", b.passed === 26 && b.total === 26 && b.firstFailure === null, b);
+  const c = parseSuiteOutput("PASS populated account migration\n");
+  check("an assertion-style suite with only PASS lines is counted from them", c.passed === 1 && c.total === 1, c);
+  const d = parseSuiteOutput("41/41 passed\nnet-guard: 120 outbound attempt(s) refused; this suite fails:\n  - GET x\n");
+  check("net-guard refusals are counted even when every check passed", d.refused === 120 && d.passed === 41, d);
+  const e = parseSuiteOutput("TypeError: boom\n    at x\n");
+  check("a crash with no output to count reports no count, not 0/0", e.passed === null && e.total === null, e);
+}
+
+// --- a real child process: exit code wins over printed counts -----------------------------
+{
+  const r = await runSuite(process.execPath, ["-e", "console.log('PASS a'); console.log('1/1 passed'); process.exit(3)"], { echo: false });
+  check("a suite that prints all-passed but exits non-zero is a failure", r.code === 3 && r.passed === 1, r);
+  const k = await runSuite(process.execPath, ["-e", "throw new Error('crash before any check')"], { echo: false });
+  check("a suite that crashes is a failure with no count", k.code !== 0 && k.total === null, k);
+}
+
+// --- report: log line, annotation, job summary ---------------------------------------------
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "run-summary-"));
+  const summary = path.join(dir, "summary.md");
+  const lines = [];
+  const rows = [
+    { name: "flow", code: 0, passed: 18, total: 18, refused: 0, firstFailure: null },
+    { name: "coverage-inventory", code: 1, passed: 25, total: 26, refused: 0,
+      firstFailure: "every worker file that calls fetch() is in the inventory" },
+    { name: "crashy", code: 1, passed: null, total: null, refused: 3, firstFailure: null },
+  ];
+  const n = report(rows, { env: { GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: summary }, log: (s) => lines.push(s) });
+  const out = lines.join("\n");
+  check("report returns the number of failed suites", n === 2, n);
+  check("the log names each failed suite with its counts and first failing check",
+    /FAILED  coverage-inventory  25\/26/.test(out) && /first failing check: every worker file/.test(out) &&
+    /FAILED  crashy  no count printed  net-guard refused 3/.test(out), out);
+  check("one ::error annotation per failed suite, titled with the suite and its counts",
+    (out.match(/^::error /gm) || []).length === 2 &&
+    out.includes("::error title=Suite coverage-inventory failed (25/26)::First failing check: every worker file"), out);
+  check("passing suites get no annotation", !/::error title=Suite flow/.test(out), out);
+  const md = readFileSync(summary, "utf8");
+  check("the job summary lists failures first, then passes, with counts",
+    md.includes("### Worker suites: 1/3 passed (43/44 checks)") && md.indexOf("`coverage-inventory`") < md.indexOf("`flow`") && /\| `flow` \| pass \| 18\/18 \|/.test(md), md);
+  const quiet = [];
+  report(rows, { env: {}, log: (s) => quiet.push(s) });
+  check("outside GitHub Actions no workflow commands are printed", !quiet.join("\n").includes("::error"), quiet);
+  const esc = [];
+  report([{ name: "x", code: 1, passed: 0, total: 1, refused: 0, firstFailure: "a%b\nc" }], { env: { GITHUB_ACTIONS: "true" }, log: (s) => esc.push(s) });
+  check("annotation text escapes %, CR and LF", esc.join("\n").includes("a%25b%0Ac"), esc);
+}
+
+// --- the wallet-score fixture ----------------------------------------------------------------
+{
+  resetCalls();
+  const E = "https://api.etherscan.io/v2/api?chainid=1&module=";
+  const want = { txlist: "account&action=txlist", tokentx: "account&action=tokentx", balance: "account&action=balance",
+    eth_call: "proxy&action=eth_call&data=0x70a08231", getLogs: "logs&action=getLogs" };
+  for (const [action, q] of Object.entries(want)) {
+    const r = answer(E + q);
+    check(`fixture answers Etherscan ${action} as a verified empty wallet`,
+      r && JSON.stringify(await r.json()) === JSON.stringify(EMPTY_WALLET[action]), action);
+  }
+  check("an Etherscan action the fixture does not know is not answered (falls through to the guard)",
+    answer(E + "contract&action=getsourcecode") === null);
+  const llama = await answer("https://coins.llama.fi/prices/current/coingecko:ethereum,coingecko:unknown").json();
+  check("DefiLlama prices are fixed and only for known ids", llama.coins["coingecko:ethereum"].price === 3000 &&
+    !("coingecko:unknown" in llama.coins), llama);
+  check("Snapshot answers no votes", JSON.stringify(await answer("https://hub.snapshot.org/graphql").json()) === JSON.stringify({ data: { votes: [] } }));
+  check("any other host is not answered", answer("https://api.example.com/x") === null && answer("not a url") === null);
+  check("the fixture counts what it served", calls.etherscan.eth_call === 1 && calls.llama === 1 && calls.snapshot === 1, calls);
+  let refused = null;
+  try { await fetch("https://api.example.com/unstubbed"); } catch (e) { refused = e.code; }
+  check("an unknown host still reaches the net guard and is refused", refused === "E_NET_GUARD", refused);
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+// The deliberate refusal above is the guard working; do not let it fail this suite at exit.
+const guard = await import("./lib/net-guard.mjs");
+guard.blocked.length = 0;
+process.exit(failed ? 1 : 0);
