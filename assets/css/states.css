@@ -1,0 +1,101 @@
+/* DeFi Scoring – states.css
+ *
+ * Presentation for assets/js/state.js (issue #138): the state-block, the
+ * state-badge and the screen-reader-only live region. Every state carries a
+ * text label and a symbol, so colour only reinforces what the words say.
+ * Kept in its own file so pages adopt it one at a time; variables fall back
+ * to literal values when dashboard.css is not loaded (public pages).
+ */
+
+.defi-sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0;
+}
+
+.defi-state {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 16px;
+  border: 1px dashed var(--defi-border-hi, rgba(255, 255, 255, 0.14));
+  border-left-width: 4px; border-left-style: solid;
+  border-radius: 10px;
+  background: var(--defi-card, rgba(255, 255, 255, 0.035));
+  color: var(--defi-text, #e8e8f0);
+  font-size: 13px; line-height: 1.5;
+  /* Reasons wrap; they are never truncated, at 390px or at 200% zoom. */
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.defi-state p { margin: 0; }
+.defi-state p + p { margin-top: 4px; }
+.defi-state__icon {
+  flex: 0 0 auto;
+  display: inline-grid; place-items: center;
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 14px; line-height: 1; font-weight: 700;
+}
+.defi-state__body { flex: 1 1 auto; min-width: 0; }
+.defi-state__title { color: var(--defi-text-dim, #8b8b99); font-weight: 400; }
+.defi-state__k { color: var(--defi-text-dim, #8b8b99); }
+.defi-state__sentence { color: var(--defi-text, #e8e8f0); }
+.defi-state__action a { color: var(--defi-accent, #00f5ff); }
+.defi-state__action a:focus-visible { outline: 2px solid var(--defi-accent, #00f5ff); outline-offset: 2px; }
+
+.defi-state--neutral { border-left-color: var(--defi-text-dim, #8b8b99); }
+.defi-state--neutral .defi-state__icon { color: var(--defi-text-dim, #8b8b99); }
+.defi-state--info { border-left-color: var(--defi-accent-2, #a855f7); }
+.defi-state--info .defi-state__icon { color: var(--defi-accent-2, #a855f7); }
+.defi-state--warn { border-left-color: var(--defi-warn, #facc15); }
+.defi-state--warn .defi-state__icon { color: var(--defi-warn, #facc15); }
+.defi-state--bad { border-left-color: var(--defi-bad, #ff5d6c); }
+.defi-state--bad .defi-state__icon { color: var(--defi-bad, #ff5d6c); }
+
+/* Loading: the ring turns unless the reader asked for less motion. */
+.defi-state--loading .defi-state__icon { animation: defi-state-spin 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .defi-state--loading .defi-state__icon { animation: none; }
+}
+@keyframes defi-state-spin { to { transform: rotate(360deg); } }
+
+.defi-state-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 8px; border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 11px; font-weight: 600; line-height: 1.6;
+  white-space: nowrap;
+}
+.defi-state-badge--neutral { color: var(--defi-text-dim, #8b8b99); }
+.defi-state-badge--info { color: var(--defi-accent-2, #a855f7); }
+.defi-state-badge--warn { color: var(--defi-warn, #facc15); }
+.defi-state-badge--bad { color: var(--defi-bad, #ff5d6c); }
+
+/* Gallery page only (dashboard/states-gallery.html). */
+.defi-gallery { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.defi-gallery__item h3 { margin: 0 0 6px; font-size: 13px; font-family: "JetBrains Mono", monospace; color: var(--defi-text-dim, #8b8b99); }
+.defi-gallery table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.defi-gallery th, .defi-gallery td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--defi-border, rgba(255,255,255,0.08)); }
+.defi-gallery td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- Chart text and table equivalents (#137, assets/js/chart-table.js) ---- */
+.defi-chart-data { margin-top: 10px; font-size: 13px; }
+.defi-chart-data__summary { margin: 0 0 6px; color: var(--defi-text, #e8e8f0); overflow-wrap: anywhere; }
+.defi-chart-data__toggle,
+.defi-sort {
+  font: inherit; color: var(--defi-accent, #00f5ff);
+  background: none; border: 1px solid var(--defi-border-hi, rgba(255,255,255,0.14));
+  border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+.defi-sort { border: 0; padding: 2px 4px; color: inherit; font-weight: inherit; display: inline-flex; gap: 4px; align-items: center; }
+.defi-chart-data__toggle:focus-visible,
+.defi-sort:focus-visible { outline: 2px solid var(--defi-accent, #00f5ff); outline-offset: 2px; }
+.defi-chart-data__panel { margin-top: 8px; overflow-x: auto; }
+.defi-chart-data__table { width: 100%; border-collapse: collapse; }
+.defi-chart-data__table caption { text-align: left; color: var(--defi-text-dim, #8b8b99); font-size: 12px; padding-bottom: 6px; caption-side: top; }
+.defi-chart-data__table th, .defi-chart-data__table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--defi-border, rgba(255,255,255,0.08)); }
+.defi-chart-data__table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.defi-chart-data__unit { color: var(--defi-text-dim, #8b8b99); font-weight: 400; }
+th[aria-sort="ascending"] .defi-sort__dir::after { content: "\25B2"; font-size: 9px; }
+th[aria-sort="descending"] .defi-sort__dir::after { content: "\25BC"; font-size: 9px; }

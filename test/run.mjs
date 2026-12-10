@@ -89,6 +89,10 @@ const SUITES = [
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
+  ["canvas-inventory", "every chart canvas has a table equivalent, or is listed as non-data or pending (#137)"],
+  ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
+  ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
   ["loadtest", "load-test driver: production refused, five workloads dry-run offline, abort rules, limits and cost never estimated (#203)"],
 ];
 
