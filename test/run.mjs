@@ -51,6 +51,7 @@ const SUITES = [
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
   ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
+  ["finality-checkpoint", "finality policy + hash-anchored checkpoint (#208): continuity, exactly-once reorg, deep-reorg halt, failover/failback, lineage, rebuild"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
@@ -64,7 +65,6 @@ const SUITES = [
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
   ["sim-chain", "fixture chain (#206): determinism, reorg/finality, endpoint behaviours, replay, offline"],
   ["node-acceptance", "bring-your-own-node acceptance (#215): seven outcomes on fixtures, mutation matrix, readiness"],
-  ["finality-checkpoint", "finality policy + hash-anchored checkpoint (#208): continuity, exactly-once reorg, deep-reorg halt, failover/failback, lineage, rebuild"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
