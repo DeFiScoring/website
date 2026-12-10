@@ -53,14 +53,16 @@ const SUITES = [
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
   ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
-  ["evidence-store", "evidence store: content-addressed create-only objects, redaction, tamper check, tombstones, unavailable without evidence"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
+  ["evidence", "credential-free request identity for evidence locators and replay keys; provisional licence classes"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["evidence-store", "evidence store: content-addressed create-only objects, redaction before write, verify on read, tombstones"],
+  ["evidence-runtime", "evidence runtime: D1 manifest and create-only R2 adapters run the #369 store; tombstone-only triggers (#196)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
