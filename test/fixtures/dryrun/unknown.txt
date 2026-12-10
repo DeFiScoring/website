@@ -1,0 +1,18 @@
+
+ ⛅️ wrangler 4.172.1
+────────────────────
+▲ [WARNING] Processing <tmp>/neg/unknown.json configuration:
+
+    - Unexpected fields found in assets field: "bogus_field"
+
+✨ Read 2349 files from the assets directory <repo>/_site
+Total Upload: 491.82 KiB / gzip: 121.84 KiB
+Your Worker has access to the following bindings:
+Binding                                                                            Resource                  
+env.PROFILE_CACHE (5ff718ea7c8d4df1b23b2924dec9bf91)                               KV Namespace              
+env.DEFI_CACHE (c2559e9a326f458591367b20d0457cf7)                                  KV Namespace              
+env.HEALTH_DB (defi_health)                                                        D1 Database               
+env.AI                                                                             AI                        
+env.ASSETS                                                                         Assets                    
+
+--dry-run: exiting now.
