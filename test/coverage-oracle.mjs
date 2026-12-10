@@ -145,10 +145,10 @@ const input = {
 {
   const AS_OF = Date.parse(F.SNAPSHOT_AT), DAY = 86_400_000;
   const v = (usd) => circulatingCapUsd({ base: usd.replace(".", ""), decimals: usd.split(".")[1]?.length ?? 0 }, { amount: "1", currency: "USD" });
-  const row = (n, status, value, reason) => ({ id: F.sid(n), measure: MEASURE.rwaDistributed, status, value: value ? v(value) : null, reason: reason ?? null });
+  const row = (n, status, value, reason) => ({ id: F.sid(n), measure: MEASURE.rwaNavValue, status, value: value ? v(value) : null, reason: reason ?? null });
   const rws = [row(1, "computed", "200.000000"), row(2, "computed", "100.000000"),
     row(3, "withheld", null, "no-evidence"), row(4, "excluded-spam", null, "excluded-spam"), row(5, "not-applicable")];
-  const ref = (total, asOf, extra = {}) => ({ measure: MEASURE.rwaDistributed, total, source: "fixture:reference", asOf, ...extra });
+  const ref = (total, asOf, extra = {}) => ({ measure: MEASURE.rwaNavValue, total, source: "fixture:reference", asOf, ...extra });
   const c = (reference, opts = {}) => rankCohort("rwa-distributed", rws, { asOf: AS_OF, reference, referenceBudgetMs: 7 * DAY, ...opts });
   const base = c(ref("600", AS_OF - DAY));
   check("fixture-only", "cohort transform: denominator = eligible (ranked + withheld) = 3; excluded inside catalogued = 4; not-applicable in neither",
@@ -211,7 +211,7 @@ if (!has("worker/lib/coverage.js")) {
   {
     const v = (usd) => circulatingCapUsd({ base: usd.replace(".", ""), decimals: 6 }, { amount: "1", currency: "USD" });
     const tr = input.rows.filter((r) => r.row_status !== "pending").map((r) => ({
-      id: r.subject_id, measure: MEASURE.rwaDistributed,
+      id: r.subject_id, measure: MEASURE.rwaNavValue,
       status: r.row_status === "ranked" ? "computed" : r.row_status === "excluded" ? "excluded-spam" : "withheld",
       value: r.cap_value ? v(r.cap_value) : null, reason: r.reason,
     }));
