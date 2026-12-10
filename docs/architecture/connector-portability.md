@@ -78,7 +78,7 @@ flowchart LR
 | Private VM in a private cloud | `kind=connector`, `owner_class=designated_owner` | Designated owner (their cloud account) | None. Egress to the platform host only. | Same as on-prem. |
 | External hosted RPC | `kind=https_rpc` or `managed`, `owner_class=third_party` | Third party | Not applicable: the Worker calls out | `credential_ref` to a platform secret (#210). The value is never in the registry. |
 
-The registry cannot yet tell on-prem from a private VM: there is no hosting column. Showing that distinction needs a schema field and a #200 migration slot. Until then the console reads "Hosting not recorded" rather than guessing.
+Migration 0038 (on main, #461) adds `provider_endpoints.hosting` (`on_prem`, `private_vm`, `external_rpc`), so the registry can tell on-prem from a private VM. Rows without a value (every row before 0038) stay NULL, and the console reads "Hosting not recorded" rather than guessing.
 
 ## Mutations (each restored after)
 
