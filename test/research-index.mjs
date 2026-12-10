@@ -75,11 +75,12 @@ check("fixture has a duplicate symbol on two different assets", sym("KEL").lengt
 check("fixture has a partially assessed rating", fung.some((r) => r.rating.status === "partially_assessed"));
 
 // ── Source adapter (fixture mode) ───────────────────────────────────────────
-let fail500 = false;
+let fail500 = false, boundaryTie = null;
 const sandbox = {
   window: {}, URLSearchParams,
   fetch: async (url) => {
     const f = path.join(root, url.replace(/^\//, ""));
+    if (boundaryTie && url.includes("rankings-fungible-2026-12-01")) return { ok: true, status: 200, json: async () => boundaryTie };
     if (fail500 && url.includes("rankings-")) return { ok: false, status: 500, json: async () => ({}) };
     if (!fs.existsSync(f)) return { ok: false, status: 404, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(f, "utf8")) };
@@ -96,6 +97,23 @@ check("default order is the published rank order", JSON.stringify(a.rows.map((r)
 check("pagination: 25 per page, 2 pages", a.rows.length === 25 && a.pages === 2 && a.total === 30);
 a = await SRC.rankings({ page: 2 });
 check("page 2 holds the remaining 5, unranked last", a.rows.length === 5 && a.rows[4].rank == null);
+// A tie split by the page boundary keeps its shared rank on both pages: the
+// adapter pages the published order and never renumbers by position.
+{
+  const t = read("rankings-fungible-2026-12-01.json");
+  const at = SRC.PAGE_SIZE - 1;
+  for (const r of t.rows) if (r.rank_status === "tied") { r.rank_status = "ranked"; }
+  for (const i of [at, at + 1]) { t.rows[i].rank = t.rows[at].rank; t.rows[i].rank_status = "tied"; }
+  boundaryTie = t;
+  const p1 = await SRC.rankings({}), p2 = await SRC.rankings({ page: 2 });
+  const last = p1.rows.at(-1), first = p2.rows[0];
+  check("tie across the page boundary: same rank on page 1's last row and page 2's first, both marked tied",
+    last.rank === first.rank && last.rank_status === "tied" && first.rank_status === "tied" && last.asset_id !== first.asset_id, { last: last.rank, first: first.rank });
+  const d1 = await SRC.rankings({ sort: "-rank" }), all = d1.rows.concat((await SRC.rankings({ sort: "-rank", page: 2 })).rows);
+  check("tie across the boundary: no row lost or repeated across pages, either order",
+    new Set(p1.rows.concat(p2.rows).map((r) => r.asset_id)).size === t.rows.length && new Set(all.map((r) => r.asset_id)).size === t.rows.length);
+  boundaryTie = null;
+}
 a = await SRC.rankings({ sort: "-rank" });
 check("descending rank keeps unranked rows last", a.rows[0].rank === 29 && (await SRC.rankings({ sort: "-rank", page: 2 })).rows.at(-1).rank == null);
 a = await SRC.rankings({ sort: "severity" });
