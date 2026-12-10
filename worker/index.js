@@ -921,6 +921,7 @@ function exposureScoreOf(body) {
     reason: body.reason || null,
     coverage: typeof body.coverage === "number" ? body.coverage : null,
     as_of: body.as_of || null,
+    source: body.source || null,
     age_seconds: typeof body.age_seconds === "number" ? body.age_seconds : null,
   };
 }
@@ -938,11 +939,11 @@ async function fetchAndCacheScore(env, slug) {
   try {
     const body = await res.json();
     if (res.status === 404) {
-      return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "protocol_not_found", coverage: null, as_of: null, age_seconds: null };
+      return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "protocol_not_found", coverage: null, as_of: null, source: null, age_seconds: null };
     }
     if (body && (body.success || body.status)) return exposureScoreOf(body);
   } catch {}
-  return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "score_unreadable", coverage: null, as_of: null, age_seconds: null };
+  return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "score_unreadable", coverage: null, as_of: null, source: null, age_seconds: null };
 }
 
 async function handleExposure(request, env) {
@@ -1038,6 +1039,7 @@ async function handleExposure(request, env) {
       reason: sc.reason || null,
       coverage: sc.coverage ?? null,
       as_of: sc.as_of || null,
+      source: sc.source || null,   // #119: an observed or stale value names its source
       age_seconds: sc.age_seconds ?? null,
       high_risk: typeof sc.score === "number" && sc.score < 60,
     };

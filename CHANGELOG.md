@@ -14,7 +14,7 @@
   draft used its own 7-day `SCORE_STALE_MAX_SECONDS`, which would have served
   scores the registry withholds.
 - **Exposure index.** `POST /api/exposure` rows carry `status`, `reason`,
-  `coverage`, `as_of` and `age_seconds`. A withheld or failed score is
+  `coverage`, `as_of`, `source` and `age_seconds`. A withheld or failed score is
   `score: null, band: null` with its reason, never a default band.
   `summary.by_status` is new. The cache key is bumped to `exposure:v2:`.
 - **Risk badge.** Not found, unavailable (with reason), not scored, stale

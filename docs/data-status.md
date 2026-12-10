@@ -100,7 +100,7 @@ freshness registry (`worker/lib/freshness.js`, #146), currently 3 days; an
 
 **Exposure index.** The wallet exposure scanner (`handleExposure` in
 `worker/index.js`) gives each row the protocol's `status`, `reason`,
-`coverage`, `as_of` and `age_seconds` next to `score` and `band`. A withheld
+`coverage`, `as_of`, `source` and `age_seconds` next to `score` and `band`. A withheld
 or unavailable score is `score: null, band: null` with its reason, never a
 default band. `summary.by_status` counts rows per status.
 
