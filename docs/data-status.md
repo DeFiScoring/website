@@ -18,12 +18,12 @@ totals.
 | `observed` | Read from a source, with `as_of` and `source`. | yes |
 | `observed_zero` | The source affirmatively reported zero / empty. A real answer, distinct from a gap. | yes (as 0) |
 | `stale` | Last good observation is older than its freshness budget; shown with its age. | yes, labelled |
-| `partial` | Some required inputs observed, others not (or a documented fallback rule applied); coverage stated. | yes, labelled |
+| `partial` | Some required inputs observed, others not (or a documented fallback rule applied); `coverage` in [0, 1) is required (`statusValue` refuses a partial without it). | yes, labelled |
 | `unavailable` | The source could not be read: timeout, HTTP error, malformed body, quota. | **no** |
 | `insufficient` | Sources answered, but the evidence is too thin to score; score withheld. | **no** |
 | `unpriced` | A holding was observed but no value could be attached. Listed and counted; excluded from every total and share. | **no** |
 | `demo` | Illustrative data. Never mixed into real totals; never labelled with a real wallet or issuer. | **no** |
-| `conflicting` | Sources disagree beyond tolerance. Both values kept; the consuming rule treats it as `partial` or `insufficient`. | per rule |
+| `conflicting` | Sources disagree beyond tolerance. The value object's own `value` is `null`; each source's reading is kept, labelled, in `observations` (`[{ value, source, as_of }]`) and is not itself a published value. The consuming rule treats it as `partial` or `insufficient`. | **no** (readings kept) |
 
 The list is frozen at `status_version: "1"`. Adding or renaming a word is a
 contract change: bump `STATUS_VERSION`, note it in `CHANGELOG.md` and `api.md`.
