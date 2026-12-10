@@ -15,6 +15,7 @@
 //       asOf: number | null,          // source time the page represents (ms)
 //       status: "ok" | "empty" | "partial" | "unavailable",
 //       reason?: string,              // for partial / unavailable: timeout, http_429, malformed, …
+//       retryAfterSec?: number,       // the source's Retry-After, when it sent one
 //       subrequests: number,          // actually used
 //     }
 //   }
@@ -60,7 +61,14 @@ export const fixtureAdapter = Object.freeze({
     } catch (e) {
       return { observations: [], nextCursor: page, asOf: null, status: "unavailable", reason: classify(e), subrequests: 1 };
     }
-    if (!res.ok) return { observations: [], nextCursor: page, asOf: null, status: "unavailable", reason: `http_${res.status}`, subrequests: 1 };
+    if (!res.ok) {
+      // Retry-After (seconds form) is a hint the scheduler honours as a floor.
+      const ra = Number(res.headers.get("retry-after"));
+      return {
+        observations: [], nextCursor: page, asOf: null, status: "unavailable", reason: `http_${res.status}`, subrequests: 1,
+        ...(Number.isFinite(ra) && ra > 0 ? { retryAfterSec: ra } : {}),
+      };
+    }
     let body;
     try { body = await res.json(); } catch { return { observations: [], nextCursor: page, asOf: null, status: "unavailable", reason: "malformed", subrequests: 1 }; }
     if (!body || !Array.isArray(body.observations)) return { observations: [], nextCursor: page, asOf: null, status: "unavailable", reason: "malformed", subrequests: 1 };

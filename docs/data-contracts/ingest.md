@@ -56,3 +56,45 @@ Writes are `INSERT OR IGNORE` on `(source_id, subject_id, quantity, observed_at,
 
 - Item 4: wallet scans reading stored observations when they are fresh. That needs the observation tables of #111 / #110. Today scans keep their live lookups and write nothing here.
 - The real write path into those tables (#111 / #110).
+
+## Retry, empty and resume semantics
+
+These are two different results, and the scheduler never treats one as the other:
+
+| | Exhausted provider | Verified empty |
+|---|---|---|
+| What happened | requests time out or answer 5xx/429, or the body is malformed | the source answered every page of the cycle, with zero rows |
+| State | `unavailable`, then `exhausted` | `verified_empty` |
+| Evidence | none: `last_complete_as_of` does not move | yes: `last_complete_as_of` is the source's as-of, `observed_empty_at` is set |
+| Next request | after the backoff; exhausted: one probe per cooldown | the next tick, like a fresh partition |
+
+**Backoff.** After a failed page, the partition sets `attempts` and `next_attempt_at`. The delay is `INGEST_RETRY_BASE_SEC` (default 300) × 2^(attempts−1), capped at `INGEST_RETRY_MAX_SEC` (default 6 h). A source's `Retry-After` is a floor on the delay, but it is never allowed to exceed the exhausted cooldown. Until `next_attempt_at`, the partition is not requested at all, and its tick report shows `backing_off`.
+
+**Exhausted.** After `INGEST_MAX_ATTEMPTS` (default 5) consecutive failures, the partition is `exhausted`. It gets one probe per `INGEST_EXHAUSTED_COOLDOWN_SEC` (default 24 h). A successful page resets `attempts` and the schedule.
+
+**Mid-cycle failure.** The saved cursor and the rows already written are kept. After the backoff, the partition resumes at the failed page.
+
+**Order within a tick.** Partitions with a cycle in progress go first, then never-ingested ones, then the least recently advanced. A completed partition therefore cannot take the whole budget on every tick and starve a partition that is half read.
+
+**Durable resume.** Rows are written before the checkpoint advances. If the checkpoint write fails, as in a crash, the next tick re-reads the same page. `INSERT OR IGNORE` makes that re-read add nothing.
+
+**Queue state.** `ingestStatus()` reports these fields for each partition:
+- `attempts`;
+- `next_attempt_at`;
+- `observed_empty_at`;
+- `updated_at`.
+
+`ingestQueueSummary()` gives:
+- counts by state;
+- the number of partitions due, backing off and mid-cycle;
+- the oldest complete as-of;
+- the next attempt time.
+
+**Local drain.** `drainIngest(env, { sources, now, maxTicks })` runs ticks at a fixed clock until one of three things happens:
+- nothing is due;
+- a tick finishes without hitting the budget;
+- `maxTicks` is reached.
+
+It goes through the same off switch and production guard as the scheduled tick. Two drains over fresh databases end in identical state. The scheduled trigger never calls it.
+
+Tests: `test/ingest-retry.mjs`.
