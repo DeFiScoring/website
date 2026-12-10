@@ -188,7 +188,7 @@ Each class track maps its factors onto these keys, or records a class-specific d
 | native crypto (#187, draft #440) | consensus_finality | class-specific | Finality and reorgs are properties of the network itself |
 | | concentration | concentration | Operator and client shares instead of holder balances |
 | | liveness | operational_dependencies | Halts and degraded periods of the network |
-| | custody | operational_dependencies | Custody and wrapped representations, kept apart from network health |
+| | custody | governance | Protocol-level freeze or admin capability (who can change or stop holdings), as the native evaluator states |
 | | market_liquidity | liquidity | Exit cost at the ladder |
 | protocol token (#188, draft #400) | supply_unlocks | class-specific | Unlocks and mint authority dilute a governance token |
 | | governance_controls | governance | |

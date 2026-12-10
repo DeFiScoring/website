@@ -115,6 +115,8 @@ const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
   check("every common key is used by at least one class (no orphan dimension)",
     COMMON_DIMENSIONS.every((k) => all.some((x) => x.maps_to === k)), COMMON_DIMENSIONS.filter((k) => !all.some((x) => x.maps_to === k)));
   check("spec's class-mapping table names every mapped factor", Object.values(CLASS_MAPPINGS).every((m) => Object.keys(m.factors).every((k) => DOC.includes(`| ${k} |`))));
+  const rowMismatch = Object.entries(CLASS_MAPPINGS).flatMap(([c, m]) => Object.entries(m.factors).filter(([k, f]) => !DOC.includes(`| ${k} | ${f.maps_to.replace("class_specific", "class-specific")} |`)).map(([k, f]) => `${c}.${k}→${f.maps_to}`));
+  check("spec's class-mapping table states the same common key as the code for every factor", !rowMismatch.length, rowMismatch);
 }
 
 const failed = results.filter((r) => !r.ok);
