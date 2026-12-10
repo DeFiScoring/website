@@ -85,6 +85,7 @@ const EVIDENCE = { schema: "rwa-evidence/1", dataset_version: "fixture", max_age
 const fail = {};
 let empty = false;
 let nftBaseDown = false;
+let evidenceMode = "present";   // "present" | "unknown_issuer" (no record for the held token) | "absent" (404)
 const calls = [];
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 function failure(kind, malformedBody) {
@@ -98,7 +99,11 @@ async function source(input, init) {
   let url; try { url = new URL(u, "https://defiscoring.com/"); } catch { throw new Error("bad url " + u); }
   const host = url.hostname;
   calls.push(host);
-  if (url.pathname.endsWith("/rwa-evidence.json")) return J(EVIDENCE);
+  if (url.pathname.endsWith("/rwa-evidence.json")) {
+    if (evidenceMode === "absent") return J({ error: "not found" }, 404);
+    if (evidenceMode === "unknown_issuer") return J({ ...EVIDENCE, assets: [] });
+    return J(EVIDENCE);
+  }
   if (host === "catalog.test") {
     return J({ protocols: [{ slug: SLUG, name: "Causal Lend", category: "Lending", contracts: [{ chain_id: 1, address: LEND, label: "pool" }] }] });
   }
@@ -412,6 +417,10 @@ for (const kind of ["timeout", "http", "malformed"]) {
   check("partial · RWA scan partial; export keeps partial in every format, never complete",
     r.published.holdings.status === "partial" && r.json.holdings.status === "partial" && r.json.holdings.total_status === "partial" &&
     /holdings,total_usd,[^,]*,partial/.test(r.csv) && !/Wallet scanned: no RWA holdings found/.test(r.html + r.pdf), { x: r.json.holdings });
+  check("partial · the export keeps the scan's own provenance: source, ISO as_of, reason and coverage of the reads that answered",
+    r.json.holdings.source === "wallet:eth_call" && !Number.isNaN(Date.parse(r.json.holdings.as_of)) &&
+    r.json.holdings.reason === "some_calls_failed" && r.json.holdings.coverage === r.published.holdings.coverage &&
+    r.json.holdings.coverage > 0 && r.json.holdings.coverage < 1 && r.json.holdings.coverage_basis === "reported", r.json.holdings);
   evidence("no_fabrication", { path: "nft", condition: "partial", output: nftOut(n) });
   evidence("no_fabrication", { path: "export", condition: "partial", output: exportOut(r.json) });
   evidence("data_status", nftOut(n));
@@ -458,6 +467,28 @@ for (const kind of ["timeout", "http", "malformed"]) {
   freshAt("observed-zero NFTs", "nft_floor", nftOut(n));
   empty = false;
 }
+
+// =============================================================================================
+// RWA unknown issuer, and an absent evidence source: the score is withheld, never a default,
+// and the wallet's holding is still listed (identity kept) without a value
+// =============================================================================================
+for (const mode of ["unknown_issuer", "absent"]) {
+  evidenceMode = mode;
+  const r = await rwaReport();
+  const m = r.json.modules.assetRisk;
+  check(`${mode} · RWA asset score withheld: no value, no grade, non-usable status with a reason`,
+    m.value === null && !["observed", "partial", "stale"].includes(m.status) && !!m.reason &&
+    r.published.modules.assetRisk.grade == null, { m, pub: r.published.modules.assetRisk });
+  check(`${mode} · no format shows the T0 module value; composite excludes the module`,
+    !new RegExp("module,assetRisk," + r0.published.modules.assetRisk.value).test(r.csv.replace(/"/g, "")) &&
+    !(r.json.composite.included_modules || []).includes("assetRisk"), r.json.composite);
+  check(`${mode} · the held token is still listed with its contract and quantity, unpriced, no USD value`,
+    r.json.holdings.rows.length === 1 && r.json.holdings.rows[0].contract === TOKEN &&
+    r.json.holdings.rows[0].quantity_raw === (10n ** 18n).toString() && r.json.holdings.rows[0].value_usd === null, r.json.holdings.rows);
+  evidence("withheld", { label: `RWA asset module, evidence ${mode}`, output: { score: m.value, status: m.status, reason: m.reason, grade: r.published.modules.assetRisk.grade ?? null } });
+  evidence("no_fabrication", { path: "asset", condition: mode === "absent" ? "error" : "empty", output: { score: null, ...valueOf("asset", m) } });
+}
+evidenceMode = "present";
 
 // =============================================================================================
 // Conflicting sources: abstain everywhere the value would go
