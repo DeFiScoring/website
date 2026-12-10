@@ -27,6 +27,8 @@ export const DIMENSIONS = Object.freeze(['sales_activity', 'ownership_concentrat
 export const COMMON_KEY_OF = Object.freeze({
   sales_activity: 'liquidity', ownership_concentration: 'concentration', bid_depth: 'liquidity', metadata_mutability: 'governance',
 });
+/** How a bid book was observed (S05-058). Anything else, or none, is published as unstated and lowers confidence. */
+export const BID_METHODS = Object.freeze(['order_book_snapshot', 'marketplace_offers_api']);
 export const NOT_APPLICABLE = Object.freeze(['peg_stability', 'reserve_backing', 'supply_unlocks']);
 export const WASH_FILTERS = Object.freeze(['self_trade', 'circular_flow', 'reward_venue', 'zero_fee']);
 export const EXCLUDED_HOLDER_KINDS = Object.freeze(['escrow', 'staking', 'bridge']);
@@ -233,7 +235,19 @@ export function evaluateNftCollection(d, P, { as_of }) {
   const conc = H && holderConcentration(H.balances);
   if (!dated(H) || !conc) push('ownership_concentration', 'insufficient', null, { reason: 'holder_distribution_unavailable' });
   else if (age(H) > P.concentration.max_age_days) push('ownership_concentration', 'stale', null, { reason: 'holders_stale', as_of: H.as_of });
-  else push('ownership_concentration', 'assessed', conc.top_share / P.concentration.full_severity_top_share * 100, { ...conc, as_of: H.as_of, source: H.source });
+  else {
+    // S05-059: holder data that does not cover the supply, or is a sample, cannot show the true top holder.
+    // Severity uses the upper bound (every unseen item held by one holder); confidence is lowered.
+    const seen = conc.items_counted + conc.items_excluded;
+    const unseen = Number.isInteger(d.supply) && d.supply > seen ? d.supply - seen : 0;
+    const coverage = Number.isInteger(d.supply) && d.supply > 0 ? Math.min(1, seen / d.supply) : null;
+    const sampled = H.method === 'sample' || H.complete === false;
+    const upper = unseen ? Math.max(conc.top_share * conc.items_counted, unseen) / (conc.items_counted + unseen) : conc.top_share;
+    if (coverage === null || coverage < 1) { lower++; notes.push('holder_coverage_partial'); }
+    if (sampled) { lower++; notes.push('holder_sample_not_census'); }
+    push('ownership_concentration', 'assessed', upper / P.concentration.full_severity_top_share * 100,
+      { ...conc, top_share_upper_bound: Math.round(upper * 1e6) / 1e6, supply_coverage: coverage === null ? null : Math.round(coverage * 1e6) / 1e6, items_unseen: unseen, sampled, as_of: H.as_of, source: H.source });
+  }
 
   // 3. Executable bid depth at ≥ 3 quantities. The ask floor is never a bid.
   const B = d.bids;
@@ -241,13 +255,17 @@ export function evaluateNftCollection(d, P, { as_of }) {
   else if (age(B) > P.bids.max_age_days) push('bid_depth', 'stale', null, { reason: 'bids_stale', as_of: B.as_of });
   else {
     const depth = bidDepth(B.levels, P.bids.quantities);
-    if (!depth.some((x) => x.fillable > 0)) push('bid_depth', 'observed_none', P.bids.no_bids_severity, { depth, statement: `No executable bid recorded as of ${B.as_of.slice(0, 10)}.`, as_of: B.as_of, source: B.source });
+    // S05-058: every depth estimate states its size (quantity rows), its age and how the book was observed.
+    const method = BID_METHODS.includes(B.method) ? B.method : null;
+    if (!method) { lower++; notes.push('bid_depth_method_unstated'); }
+    const obsMeta = { method, observed_at: B.as_of, age_seconds: Math.round((ms(as_of) - ms(B.as_of)) / 1000) };
+    if (!depth.some((x) => x.fillable > 0)) push('bid_depth', 'observed_none', P.bids.no_bids_severity, { depth, ...obsMeta, statement: `No executable bid recorded as of ${B.as_of.slice(0, 10)}.`, as_of: B.as_of, source: B.source });
     else {
       const ref = depth.find((x) => x.quantity === P.bids.reference_quantity);
       const anchor = filtered?.median_price;
-      if (ref.state !== 'assessed') push('bid_depth', 'assessed', 100, { depth, reference: ref, as_of: B.as_of, source: B.source });
-      else if (!fin(anchor) || anchor <= 0) push('bid_depth', 'insufficient', null, { depth, reason: 'no_filtered_sale_to_compare', as_of: B.as_of, source: B.source });
-      else push('bid_depth', 'assessed', Math.max(0, 1 - ref.avg_price / anchor) / P.bids.full_severity_discount * 100, { depth, reference: ref, discount_to_filtered_median: 1 - ref.avg_price / anchor, as_of: B.as_of, source: B.source });
+      if (ref.state !== 'assessed') push('bid_depth', 'assessed', 100, { depth, ...obsMeta, reference: ref, as_of: B.as_of, source: B.source });
+      else if (!fin(anchor) || anchor <= 0) push('bid_depth', 'insufficient', null, { depth, ...obsMeta, reason: 'no_filtered_sale_to_compare', as_of: B.as_of, source: B.source });
+      else push('bid_depth', 'assessed', Math.max(0, 1 - ref.avg_price / anchor) / P.bids.full_severity_discount * 100, { depth, ...obsMeta, reference: ref, discount_to_filtered_median: 1 - ref.avg_price / anchor, as_of: B.as_of, source: B.source });
     }
   }
 
