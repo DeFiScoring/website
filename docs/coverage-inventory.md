@@ -22,10 +22,10 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 | `prices.js` | `priceNative` | coingecko | no | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
 | `prices.js` | `priceTokensWithFallback` (CoinGecko contract lookup, then CoinGecko symbol search, then DefiLlama) | coingecko → defillama | no | `empty-object` — observed-empty (silent) |
 | `prices.js` | `priceMultipleNatives` | coingecko → defillama | no | `empty-object` — observed-empty (silent) |
-| `nft.js` | `getNftCollections` (the empty result is cached for 300 s) | alchemy → moralis → reservoir | no | `empty-array` — observed-empty (silent) |
-| `nft.js` | `getAllNftCollections` (per chain; returns one entry per chain with collections: []) | alchemy → moralis → reservoir | no | `empty-array` — observed-empty (silent) |
+| `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | alchemy → moralis → reservoir | no | `status-unavailable` — unavailable |
+| `nft.js` | `getAllNftCollections` (per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)) | alchemy → moralis → reservoir | no | `null` — unavailable |
 
-Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`.
+Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
 
 ### Legacy reads in `worker/index.js`
 
@@ -81,6 +81,7 @@ Out of scope for the table above (input to the #115 capability registry); listed
 - `worker/handlers/auth-google.js`
 - `worker/index.js`
 - `worker/lib/email.js`
+- `worker/lib/fx.js`
 - `worker/lib/protocols.js`
 - `worker/lib/sanctions.js`
 - `worker/lib/score.js`

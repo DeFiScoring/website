@@ -77,7 +77,11 @@
           '</tr>'
         ).join("");
 
-      setNotice("port-notice", data.notice || "");
+      // #73: figures are in `data.fiat`. When the requested currency's rate
+      // was unavailable the worker priced in USD; say so rather than relabel.
+      const fxNote = data.requested_fiat && data.fiat && data.requested_fiat !== data.fiat
+        ? "Shown in " + data.fiat + ": the USD→" + data.requested_fiat + " rate is unavailable right now." : "";
+      setNotice("port-notice", [fxNote, data.notice || ""].filter(Boolean).join(" "));
     } catch (e) {
       console.error(e);
       setNotice("port-notice", "Unable to load balances: " + e.message);

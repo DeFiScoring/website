@@ -133,6 +133,7 @@ function classifyResult(threw, v) {
   if (v === 0) return "zero";
   if (Array.isArray(v) && v.length === 0) return "empty-array";
   if (v && typeof v === "object" && v.ok === false) return "ok-false";
+  if (v && typeof v === "object" && v.status === "unavailable") return "status-unavailable";
   if (v && typeof v === "object" && Object.keys(v).length === 0) return "empty-object";
   return `value:${JSON.stringify(v)}`;
 }

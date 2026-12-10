@@ -337,6 +337,9 @@
       const snap = await getSnapshot(wallet);
       return {
         wallet,
+        // #73: the snapshot path is dollar-denominated; say so, or the
+        // dashboards would format these numbers in the preferred currency.
+        fiat: "USD",
         total_value_usd: snap.total_native_value_usd,
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,

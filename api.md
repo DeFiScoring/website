@@ -97,12 +97,41 @@ S = 0.4 × Trust + 0.3 × Liveness + 0.3 × Security
 * **Liveness** — TVL relative to market cap (half) and 7-day TVL stability
   (half; a 20% drop or worse scores 0).
 * **Security** — source verified on Etherscan (60) and not an upgradeable
-  proxy (40). `security.real` is `false`, and the pillar scores 0, when no
-  primary contract could be resolved or Etherscan did not answer.
+  proxy (40). `security.real` is `false`, and the pillar's `value` is `null`
+  (it earns no points), when no primary contract could be resolved or
+  Etherscan did not answer.
+
+**Data status and abstention.** Every pillar and component carries a
+`status` from the data-status contract (`docs/data-status.md` in the repository,
+`status_version` `"1"`). A component that was not observed earns no points —
+an unknown 7-day TVL change is `unavailable`, not 50. `coverage` is the share
+of the composite weight backed by observed components. Below `min_coverage`
+(0.5) the score is withheld: `score` and `band` are `null`, `status` is
+`insufficient` and `reason` is `coverage_below_minimum`. Otherwise `status` is
+`observed` (coverage 1) or `partial` with a `reason`. `inputs` lists each raw
+input as `{ status, value, as_of, source, reason? }`; an observed TVL of zero
+is `observed_zero`, distinct from an unknown TVL (`unavailable`, `value: null`).
+Branch on `score === null`, never on `band`.
+
+A withheld score looks like this (abridged):
+
+```json
+{
+  "success": true,
+  "score": null, "band": null,
+  "status": "insufficient", "reason": "coverage_below_minimum",
+  "status_version": "1", "coverage": 0, "min_coverage": 0.5,
+  "pillars": { "liveness": { "value": null, "status": "unavailable",
+    "components": { "tvl_stability": { "status": "unavailable", "points": null,
+      "max": 50, "weight": 0.15, "reason": "tvl_history_missing" } } } }
+}
+```
 
 `band` is `green` (80+), `yellow` (50–79) or `red` (below 50).
 
-**Caching and rate limits.** A computed score is cached for **6 hours**.
+**Caching and rate limits.** A computed score is cached for **6 hours**; a
+withheld score (`score: null`) for **5 minutes**, and a replay keeps its
+`status` and `reason`.
 Within that window every request returns the cached payload with
 `cached: true`, and `timestamp` stays the time the score was *computed*, not
 the time it was served. This route applies no per-request rate limit; polling
@@ -146,8 +175,10 @@ GET /api/score/aave-v3
   },
   "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security",
   "sources": ["defillama", "etherscan"],
+  "source": "defillama+etherscan",
   "cached": false,
   "timestamp": "2026-12-08T16:00:00.000Z",
+  "as_of": "2026-12-08T16:00:00.000Z",
   "disclaimer": "Not financial advice. DeFi Scoring outputs are research opinions, not audits and not investment guidance. See https://defiscoring.com/disclaimer/."
 }
 ```
@@ -177,9 +208,28 @@ GET /api/score/aave_v3
 { "success": false, "error": "Invalid protocol slug" }
 ```
 
-If DeFiLlama itself is unreachable or errors, the route answers `502` with
-`"error": "DeFiLlama fetch failed: …"`. Nothing is cached in that case, so a
-retry fetches afresh.
+If DeFiLlama itself is unreachable or errors, or answers with something that
+is not a protocol object (non-JSON, `null`, an array or a string), the route
+answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
+`"status": "unavailable"` and a `reason` (`upstream_unreachable`,
+`upstream_http_<code>`, `upstream_non_json`, `upstream_null_body`,
+`upstream_malformed_body`). Nothing is cached in that case, so a retry fetches
+afresh.
+
+**Last observed score when the feed fails (#124).** Every scored response is
+also kept as the protocol's last observed score for the `protocol_catalog`
+withhold budget of the freshness registry (`worker/lib/freshness.js`,
+currently 3 days). If DeFiLlama then fails within that budget, the route answers
+`200` with that last score labelled `"status": "stale"`. The response keeps
+the original `as_of`, adds `age_seconds` and `stale_budget_seconds`, carries
+the failure in `reason` (for example `upstream_http_503`), and puts the status
+the score had when observed in `observed_status`. Beyond the budget the
+answer is the `502` above. A stale score is never relabelled as `observed`.
+
+Every stored copy (the 6-hour cache and the last observed copy) carries
+`status`, `as_of`, `source` and `coverage`. An entry missing any of them is
+not read as a value: the cache is skipped and the score is recomputed, and
+the last observed copy is not served.
 
 ### B. Wallet credit score
 
@@ -269,6 +319,15 @@ the same claim, and the API tells you which one you have.
 `score_band` is `excellent` (720+), `good` (660–719), `fair` (580–659) or
 `poor` (300–579). `model` names the scoring model version; when it changes, a
 wallet's score can move without its on-chain position changing.
+
+**Failed inputs.** A scored response carries `status`. It is `observed`
+when every portfolio, DeFi, governance and account-age read answered. It is
+`partial` when any of those reads failed; the response then lists
+`inputs_failed`, each entry an `{ input, chain, source }` failure class with
+no provider message. A failed read is scored like an empty one (a neutral
+pillar), so a `partial` number can differ from the wallet's real score. It
+is therefore **not stored**: score history, the badge and `score_change`
+alerts only ever compare complete observations.
 
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
 every data source failed, is not given a number. The response is still `200`,
@@ -374,6 +433,110 @@ GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
 ```
 
 Successful wallet scores are sent with `Cache-Control: public, max-age=120`.
+
+### C. NFT collections
+
+<span class="method-get">GET</span><span class="endpoint">/api/nfts</span>
+
+NFT collections held by a wallet, per chain. Pass the wallet as `?wallet=`
+(or `?address=`) and optionally `?chains=ethereum,base`. Providers are tried
+in order (Alchemy, Moralis, then the keyless Reservoir tier).
+
+Every chain row and the response carry a `status` from the data-status
+contract (`docs/data-status.md`, `status_version` `"1"`):
+
+* `observed` / `observed_zero` — a provider answered; `observed_zero` means it
+  affirmatively reported no collections.
+* `unavailable` — every provider failed for that chain. `collections`,
+  `totalCount` and `totalFloorEth` are `null` (not `[]` or `0`), with a
+  `reason` and a per-provider `tiers` list of reason classes (`not_configured`,
+  `unsupported_chain`, `http_<code>`, `timeout`, `network_error`, `malformed`).
+* Top level: `partial` when some chains are unavailable — totals then cover
+  `chains_observed` of `chains_requested` only, `coverage` is that share and
+  `reason` is `some_chains_unavailable`; `unavailable` when none answered,
+  with every total `null` and the chains' `reason` (or
+  `all_chains_unavailable` when they differ). `as_of` is the oldest answering
+  chain's `as_of` and `source` the answering providers, so the response is a
+  data-status value object on its own.
+
+A collection whose floor price is unknown has `floorEth: null`; it is left out
+of `totalFloorEth` and counted in `floor_excluded`. A collection whose held
+count is missing or unreadable is still listed, with `count: null`. It is left
+out of every total and counted in `count_excluded`, and the response is then
+`partial` (`reason: some_counts_unreadable`). `coverage` is the share of
+chains that answered times the share of listed collections with a readable
+count. An answer is cached for
+five minutes only when a provider actually answered; failures are never
+cached. Only `observed` and `observed_zero` responses are sent with
+`Cache-Control: public, max-age=120`; others are `no-store`.
+
+```http
+GET /api/nfts?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum
+```
+
+```json
+// 200
+{
+  "success": true,
+  "address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f",
+  "status": "observed",
+  "status_version": "1",
+  "chains_requested": 1,
+  "chains_observed": 1,
+  "coverage": 1,
+  "as_of": "2026-12-09T12:00:00.000Z",
+  "source": "reservoir",
+  "totalCollections": 1,
+  "totalNfts": 2,
+  "totalFloorEth": 1,
+  "floor_excluded": 0,
+  "chains": [{
+    "chain": "ethereum", "chainName": "Ethereum", "chainId": 1,
+    "status": "observed", "as_of": "2026-12-09T12:00:00.000Z", "source": "reservoir", "cached": false,
+    "collections": [{ "chain": "ethereum", "chainName": "Ethereum", "contract": "0xcccccccccccccccccccccccccccccccccccccccc",
+      "name": "Example Collection", "symbol": null, "standard": "ERC721", "count": 2, "image": null,
+      "floorEth": 0.5, "verified": false, "source": "reservoir" }],
+    "totalCount": 2, "totalFloorEth": 1, "floor_excluded": 0
+  }],
+  "updatedAt": "2026-12-09T12:00:00.000Z"
+}
+```
+
+When no provider can be read:
+
+```http
+GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
+```
+
+```json
+// 200
+{
+  "success": true,
+  "address": "0x00000000000000000000000000000000000000e1",
+  "status": "unavailable",
+  "status_version": "1",
+  "chains_requested": 1,
+  "chains_observed": 0,
+  "coverage": 0,
+  "as_of": null,
+  "source": null,
+  "reason": "all_providers_failed",
+  "totalCollections": null,
+  "totalNfts": null,
+  "totalFloorEth": null,
+  "floor_excluded": null,
+  "chains": [{
+    "chain": "ethereum", "chainName": "Ethereum", "chainId": 1,
+    "status": "unavailable", "as_of": null, "source": null,
+    "reason": "all_providers_failed",
+    "tiers": [{ "source": "alchemy", "reason": "not_configured" },
+              { "source": "moralis", "reason": "not_configured" },
+              { "source": "reservoir", "reason": "http_503" }],
+    "cached": false, "collections": null, "totalCount": null, "totalFloorEth": null, "floor_excluded": null
+  }],
+  "updatedAt": "2026-12-09T12:00:00.000Z"
+}
+```
 
 ## 4. Error Codes
 

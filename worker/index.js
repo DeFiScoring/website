@@ -69,6 +69,9 @@ import {
 // thresholds were the last literal copy of 720/660/580 anywhere in the worker
 // and would have drifted silently. The call is behaviour-identical.
 import { bandForScore } from "./lib/score.js";
+import { STATUS, STATUS_VERSION, isLabelledEntry, isUsable } from "./lib/data-status.js";
+import { freshness, withholdSeconds } from "./lib/freshness.js";
+import { readLlamaInputs, contractInputs, composeProtocolScore, PROTOCOL_SCORE_MODEL } from "./lib/protocol-score.js";
 import { handleScoreBadge } from "./handlers/badge.js";
 import { handleShareCard, handleSharePage } from "./handlers/share-card.js";
 import { runScheduledRescore } from "./handlers/rescore.js";
@@ -714,84 +717,67 @@ function pickPrimaryContract(llamaProtocol) {
   return null;
 }
 
-function computeTrustScore({ ageDays, audits }) {
-  // 0–100. Half from age, half from audits.
-  const ageComponent = ageDays == null
-    ? 0
-    : Math.min(50, Math.round((Math.min(ageDays, 730) / 730) * 50)); // 2y caps
-  const auditComponent = audits >= 2 ? 50 : audits === 1 ? 25 : 0;
-  const value = ageComponent + auditComponent;
-  return {
-    value,
-    breakdown: {
-      age_days: ageDays,
-      age_component: ageComponent,
-      audit_count: audits,
-      audit_component: auditComponent,
-    },
-  };
+// Protocol score model: worker/lib/protocol-score.js (pure, unit-tested).
+// The handler only fetches, classifies and caches. Data statuses come from
+// worker/lib/data-status.js (#119); a missing input earns no points.
+const PROTOCOL_SCORE_KEY = "score:v2:"; // v1 payloads had no status: never replay them
+// Last observed score per protocol (#124). Served as `stale` — with its age —
+// when the feed fails, within the protocol_catalog withhold budget of the
+// freshness registry (worker/lib/freshness.js, #146: 3 days), never longer.
+const PROTOCOL_LASTGOOD_KEY = "score:lastgood:v2:";
+
+function protocolUnavailable(reason, error) {
+  return json({
+    success: false, error, score: null, status: STATUS.UNAVAILABLE, reason,
+    status_version: STATUS_VERSION,
+  }, 502);
 }
 
-function computeLivenessScore({ tvl, mcap, tvlChange7d }) {
-  // 0–100. 50 from tvl/mcap ratio (capped), 50 from 7d stability.
-  let ratioComponent = 0;
-  if (tvl && mcap && mcap > 0) {
-    const ratio = tvl / mcap; // healthier protocols have higher locked-vs-cap
-    ratioComponent = Math.min(50, Math.round(Math.min(ratio, 2) * 25));
-  } else if (tvl && tvl > 0) {
-    ratioComponent = 25; // partial credit when mcap unavailable
+/**
+ * The feed failed. If a labelled last-observed score exists within the stale
+ * budget, serve it as `stale` (its own as_of, its age, the failure reason);
+ * otherwise answer `unavailable`. Never a zero, never a default band.
+ */
+async function protocolUnavailableOrStale(env, slug, reason, error) {
+  if (env.DEFI_CACHE) {
+    const lg = await env.DEFI_CACHE.get(PROTOCOL_LASTGOOD_KEY + slug.toLowerCase(), "json").catch(() => null);
+    // The registry decides how old a last-good score may be (#146): past its
+    // withhold budget, or with an unreadable or future as_of, it is withheld.
+    const f = freshness("protocol_catalog", lg && lg.as_of, Date.now());
+    const budget = withholdSeconds("protocol_catalog");
+    const age = f.age_ms == null ? null : Math.floor(f.age_ms / 1000);
+    if (isLabelledEntry(lg) && typeof lg.score === "number" && f.usable) {
+      return json({
+        ...lg,
+        status: STATUS.STALE,
+        observed_status: lg.status,
+        reason,
+        age_seconds: age,
+        stale_budget_seconds: budget,
+        cached: true,
+      });
+    }
   }
-  let stabilityComponent = 50;
-  if (typeof tvlChange7d === "number") {
-    if (tvlChange7d <= -20) stabilityComponent = 0;
-    else if (tvlChange7d < 0) stabilityComponent = Math.round(50 + (tvlChange7d / 20) * 50);
-    else stabilityComponent = 50;
-  }
-  const value = ratioComponent + stabilityComponent;
-  return {
-    value,
-    breakdown: {
-      tvl_usd: tvl,
-      mcap_usd: mcap,
-      tvl_mcap_ratio: tvl && mcap ? +(tvl / mcap).toFixed(3) : null,
-      tvl_change_7d_pct: tvlChange7d,
-      ratio_component: ratioComponent,
-      stability_component: stabilityComponent,
-    },
-  };
+  return protocolUnavailable(reason, error);
 }
 
-function computeSecurityScore({ source }) {
-  // 0–100. Real signals only: source verification + proxy detection.
-  if (!source) {
-    return { value: 0, breakdown: { detail: "Source code unavailable" }, real: false };
-  }
-  let value = 0;
-  const parts = {};
-  if (source.verified) { value += 60; parts.verified = 60; } else { parts.verified = 0; }
-  // Non-proxy gets a stability bonus; proxies are upgradable -> moderate risk.
-  if (!source.proxy) { value += 40; parts.non_proxy = 40; } else { parts.non_proxy = 0; }
-  return {
-    value,
-    breakdown: { source_verified: source.verified, is_proxy: source.proxy, ...parts },
-    real: true,
-  };
-}
-
-function band(score) {
-  if (score >= 80) return "green";
-  if (score >= 50) return "yellow";
-  return "red";
+// Does the stored labelled entry describe a later observation than `t` (ms)?
+async function newerStored(env, key, t) {
+  const cur = await env.DEFI_CACHE.get(key, "json").catch(() => null);
+  const at = cur && isLabelledEntry(cur) ? Date.parse(cur.as_of) : NaN;
+  return Number.isFinite(at) && at > t;
 }
 
 async function handleProtocolScore(slug, env) {
   if (!/^[a-z0-9-]+$/i.test(slug)) {
     return json({ success: false, error: "Invalid protocol slug" }, 400);
   }
-  const cacheKey = "score:v1:" + slug.toLowerCase();
+  const cacheKey = PROTOCOL_SCORE_KEY + slug.toLowerCase();
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
-    if (hit) return json({ ...hit, cached: true });
+    // An entry without status / as_of / source / coverage is not read as a
+    // value (#124): it is ignored and the score is recomputed.
+    if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
   }
 
   let llama;
@@ -799,27 +785,20 @@ async function handleProtocolScore(slug, env) {
     const res = await fetch(DEFILLAMA + "/protocol/" + encodeURIComponent(slug));
     if (!res.ok) {
       if (res.status === 404) return json({ success: false, error: "Protocol not found on DeFiLlama" }, 404);
-      throw new Error("DeFiLlama HTTP " + res.status);
+      return protocolUnavailableOrStale(env, slug, "upstream_http_" + res.status, "DeFiLlama fetch failed: DeFiLlama HTTP " + res.status);
     }
-    llama = await res.json();
+    try { llama = await res.json(); }
+    catch (e) { return protocolUnavailableOrStale(env, slug, "upstream_non_json", "DeFiLlama fetch failed: " + e.message); }
   } catch (e) {
-    return json({ success: false, error: "DeFiLlama fetch failed: " + e.message }, 502);
+    return protocolUnavailableOrStale(env, slug, "upstream_unreachable", "DeFiLlama fetch failed: " + e.message);
   }
 
-  // TVL and 7d change
-  const currentTvl = typeof llama.currentChainTvls === "object"
-    ? Object.values(llama.currentChainTvls).reduce((a, b) => a + (typeof b === "number" ? b : 0), 0)
-    : (typeof llama.tvl === "number" ? llama.tvl : null);
-  let tvlChange7d = null;
-  if (Array.isArray(llama.tvl) && llama.tvl.length >= 2) {
-    const last = llama.tvl[llama.tvl.length - 1];
-    const sevenAgo = llama.tvl[Math.max(0, llama.tvl.length - 8)];
-    if (last && sevenAgo && sevenAgo.totalLiquidityUSD > 0) {
-      tvlChange7d = +(((last.totalLiquidityUSD - sevenAgo.totalLiquidityUSD) / sevenAgo.totalLiquidityUSD) * 100).toFixed(2);
-    }
-  }
-  const audits = Number(llama.audits || 0);
-  const mcap = llama.mcap || null;
+  const read = readLlamaInputs(llama);
+  if (!read.ok) return protocolUnavailableOrStale(env, slug, read.reason, "DeFiLlama fetch failed: unreadable protocol body");
+  // as_of is when the feed answered, not when this handler finished: the
+  // Etherscan calls below can take a while, and a slow request must not
+  // carry a later time than the data it holds (S02-028).
+  const observedAt = Date.now();
 
   // Resolve a primary contract for age + source-code checks.
   const primary = pickPrimaryContract(llama);
@@ -831,12 +810,11 @@ async function handleProtocolScore(slug, env) {
       getSourceVerified(env, primary.chainId, primary.address),
     ]);
   }
-
-  const trust = computeTrustScore({ ageDays, audits });
-  const liveness = computeLivenessScore({ tvl: currentTvl, mcap, tvlChange7d });
-  const security = computeSecurityScore({ source });
-
-  const composite = Math.round(0.4 * trust.value + 0.3 * liveness.value + 0.3 * security.value);
+  const inputs = { ...read.inputs, ...contractInputs({ primary, ageDays, source }) };
+  const result = composeProtocolScore(inputs);
+  const P = result.pillars, C = (p, k) => P[p].components[k].points;
+  const tvl = inputs.tvl_usd.value, mcap = inputs.mcap_usd.value;
+  const src = inputs.contract_source.value;
 
   const payload = {
     success: true,
@@ -848,22 +826,65 @@ async function handleProtocolScore(slug, env) {
       logo: llama.logo || null,
       contract: primary,
     },
-    score: composite,
-    band: band(composite),
+    score: result.score,
+    band: result.band,
+    status: result.status,
+    ...(result.reason ? { reason: result.reason } : {}),
+    status_version: STATUS_VERSION,
+    coverage: result.coverage,
+    min_coverage: result.min_coverage,
+    model: PROTOCOL_SCORE_MODEL,
     pillars: {
-      trust:    { weight: 0.4, value: trust.value,    ...trust.breakdown },
-      liveness: { weight: 0.3, value: liveness.value, ...liveness.breakdown },
-      security: { weight: 0.3, value: security.value, real: security.real, ...security.breakdown },
+      // Legacy breakdown keys are kept for existing integrators; each is null
+      // when its input was not observed. `components` carries the statuses.
+      trust: {
+        ...P.trust,
+        age_days: inputs.contract_age_days.value, age_component: C("trust", "age"),
+        audit_count: inputs.audit_count.value, audit_component: C("trust", "audits"),
+      },
+      liveness: {
+        ...P.liveness,
+        tvl_usd: tvl, mcap_usd: mcap,
+        tvl_mcap_ratio: tvl != null && mcap ? +(tvl / mcap).toFixed(3) : null,
+        tvl_change_7d_pct: inputs.tvl_change_7d_pct.value,
+        ratio_component: C("liveness", "tvl_ratio"), stability_component: C("liveness", "tvl_stability"),
+      },
+      security: {
+        ...P.security,
+        real: !!src,
+        ...(src
+          ? { source_verified: src.verified, is_proxy: src.proxy,
+              verified: C("security", "source_verified"), non_proxy: C("security", "non_proxy") }
+          : { detail: "Source code unavailable" }),
+      },
     },
-    methodology: "S = 0.4*Trust + 0.3*Liveness + 0.3*Security",
+    inputs,
+    methodology: "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; " +
+      "score withheld below " + Math.round(result.min_coverage * 100) + "% coverage",
     sources: ["defillama", primary ? "etherscan" : null].filter(Boolean),
+    // Labels every stored copy carries (#124): status (above), as_of, source, coverage.
+    source: ["defillama", primary ? "etherscan" : null].filter(Boolean).join("+"),
     cached: false,
     timestamp: new Date().toISOString(),
   };
+  payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
   if (env.DEFI_CACHE) {
-    const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
-    await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
+    // A score is cached for SCORE_CACHE_TTL_SECONDS (6h). An abstention is
+    // cached only briefly so a transient gap is not replayed for hours; the
+    // replay still carries status/reason, so it is labelled either way.
+    const ttl = result.score == null
+      ? Number(env.SCORE_ABSTAIN_TTL_SECONDS || "300")
+      : Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
+    // An older observation never replaces a newer stored one: two refreshes
+    // that overlap finish in any order (S02-028).
+    if (!(await newerStored(env, cacheKey, observedAt))) {
+      await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
+    }
+    const lgKey = PROTOCOL_LASTGOOD_KEY + slug.toLowerCase();
+    if (typeof result.score === "number" && !(await newerStored(env, lgKey, observedAt))) {
+      await env.DEFI_CACHE.put(lgKey, JSON.stringify(payload), { expirationTtl: withholdSeconds("protocol_catalog") });
+    }
   }
   return json(payload);
 }
@@ -904,10 +925,27 @@ function buildContractIndex(catalog) {
   return idx;
 }
 
+// What the exposure index keeps from a protocol score (#124): the number only
+// with its status, reason, coverage and date — never a bare score or band.
+function exposureScoreOf(body) {
+  const usable = isUsable(body.status) && typeof body.score === "number";
+  return {
+    score: usable ? body.score : null,
+    band: usable ? (body.band || null) : null,
+    status: body.status,
+    reason: body.reason || null,
+    coverage: typeof body.coverage === "number" ? body.coverage : null,
+    as_of: body.as_of || null,
+    source: body.source || null,
+    age_seconds: typeof body.age_seconds === "number" ? body.age_seconds : null,
+  };
+}
+
 async function getCachedScore(env, slug) {
   if (!env.DEFI_CACHE) return null;
-  const hit = await env.DEFI_CACHE.get("score:v1:" + slug.toLowerCase(), "json");
-  return hit && hit.success ? { score: hit.score, band: hit.band } : null;
+  const hit = await env.DEFI_CACHE.get(PROTOCOL_SCORE_KEY + slug.toLowerCase(), "json");
+  // An unlabelled entry is not a value: fall through to a fresh read.
+  return hit && hit.success && isLabelledEntry(hit) ? exposureScoreOf(hit) : null;
 }
 
 async function fetchAndCacheScore(env, slug) {
@@ -915,9 +953,12 @@ async function fetchAndCacheScore(env, slug) {
   const res = await handleProtocolScore(slug, env);
   try {
     const body = await res.json();
-    if (body.success) return { score: body.score, band: body.band };
+    if (res.status === 404) {
+      return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "protocol_not_found", coverage: null, as_of: null, source: null, age_seconds: null };
+    }
+    if (body && (body.success || body.status)) return exposureScoreOf(body);
   } catch {}
-  return null;
+  return { score: null, band: null, status: STATUS.UNAVAILABLE, reason: "score_unreadable", coverage: null, as_of: null, source: null, age_seconds: null };
 }
 
 async function handleExposure(request, env) {
@@ -932,7 +973,7 @@ async function handleExposure(request, env) {
   const walletLower = wallet.toLowerCase();
 
   // Per-wallet exposure cache (10 min) so rescans don't re-hit Etherscan/DeFiLlama.
-  const exposureKey = "exposure:v1:" + walletLower;
+  const exposureKey = "exposure:v2:" + walletLower; // v1 rows carried no status
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(exposureKey, "json");
     if (hit) return json({ ...hit, cached: true });
@@ -996,7 +1037,7 @@ async function handleExposure(request, env) {
   }
 
   const exposures = Array.from(grouped.values()).map((m) => {
-    const sc = scoreBySlug[m.slug] || {};
+    const sc = scoreBySlug[m.slug] || { status: STATUS.UNAVAILABLE, reason: "score_unreadable" };
     return {
       slug: m.slug,
       name: m.name,
@@ -1006,7 +1047,15 @@ async function handleExposure(request, env) {
       contract_label: m.label,
       last_interaction_at: m.lastSeen || null,
       score: typeof sc.score === "number" ? sc.score : null,
-      band: sc.band || null,
+      band: typeof sc.score === "number" ? (sc.band || null) : null,
+      // #124: a withheld or unavailable score is "not scored" with its reason,
+      // never a default band; a stale one keeps its number and its age.
+      status: sc.status,
+      reason: sc.reason || null,
+      coverage: sc.coverage ?? null,
+      as_of: sc.as_of || null,
+      source: sc.source || null,   // #119: an observed or stale value names its source
+      age_seconds: sc.age_seconds ?? null,
       high_risk: typeof sc.score === "number" && sc.score < 60,
     };
   }).sort((a, b) => {
@@ -1021,6 +1070,7 @@ async function handleExposure(request, env) {
     total: exposures.length,
     high_risk: exposures.filter((e) => e.high_risk).length,
     unscored: exposures.filter((e) => e.score == null).length,
+    by_status: exposures.reduce((m, e) => { m[e.status] = (m[e.status] || 0) + 1; return m; }, {}),
     catalog_size: catalog.protocols.length,
     chain_errors: Object.keys(chainErrors).length ? chainErrors : null,
   };

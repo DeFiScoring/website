@@ -19,6 +19,7 @@ import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
+import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -83,6 +84,7 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   const portfolio = await portfolioRes.json();
 
   const result = await computeWalletScore(env, address, { portfolio, defiByChain });
+  markFailedInputs(result, failedInputs({ portfolio, defiByChain, pillars: result.pillars }));
   result.scoring_currency = SCORING_CURRENCY;
   // Only when it differs, so a caller who asked for JPY can see that it did
   // not apply to the number they got back. Absent on a plain USD request.
@@ -108,6 +110,8 @@ async function persistWalletScore(env, wallet, payload) {
   // number worth charting — persisting them would pollute the trend and the
   // badge with nulls.
   if (payload.scored === false) return false;
+  // A score computed while inputs failed is not stored (#124, worker/lib/score-inputs.js).
+  if (hasFailedInputs(payload)) return false;
   try {
     const p = payload.pillars;
     await env.HEALTH_DB.prepare(

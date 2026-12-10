@@ -14,6 +14,7 @@
     "throws":       { "meaning": "throws an Error carrying per-tier reasons", "maps_to_119": "unavailable" },
     "null":         { "meaning": "returns null", "maps_to_119": "unavailable" },
     "ok-false":     { "meaning": "returns { ok: false, error }", "maps_to_119": "unavailable" },
+    "status-unavailable": { "meaning": "returns { status: \"unavailable\", reason, tiers } with null data; never cached", "maps_to_119": "unavailable" },
     "zero":         { "meaning": "returns 0 — indistinguishable from an observed zero", "maps_to_119": "observed-zero (silent; defect recorded for #119, not fixed here)" },
     "empty-object": { "meaning": "returns {} — indistinguishable from 'no prices found'", "maps_to_119": "observed-empty (silent)" },
     "empty-array":  { "meaning": "returns [] (and caches it) — indistinguishable from 'wallet holds none'", "maps_to_119": "observed-empty (silent)" }
@@ -56,11 +57,12 @@
     { "module": "worker/lib/prices.js", "fn": "priceMultipleNatives", "outbound": true, "per_chain": false,
       "tiers": ["coingecko", "defillama"], "override": "no", "on_total_failure": "empty-object" },
     { "module": "worker/lib/nft.js", "fn": "getNftCollections", "outbound": true, "per_chain": true,
-      "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "empty-array",
-      "note": "the empty result is cached for 300 s" },
+      "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "status-unavailable",
+      "note": "an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s" },
+    { "module": "worker/lib/nft.js", "fn": "isReplayableNftEntry", "outbound": false },
     { "module": "worker/lib/nft.js", "fn": "getAllNftCollections", "outbound": true, "per_chain": true,
-      "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "empty-array",
-      "note": "per chain; returns one entry per chain with collections: []" }
+      "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "null",
+      "note": "per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)" }
   ],
   "legacy_reads": [
     { "where": "worker/index.js ethCall (Ethereum-only token reads)", "env": ["ETH_RPC_URL"],
@@ -83,6 +85,7 @@
     "worker/handlers/auth-google.js",
     "worker/index.js",
     "worker/lib/email.js",
+    "worker/lib/fx.js",
     "worker/lib/protocols.js",
     "worker/lib/sanctions.js",
     "worker/lib/score.js",

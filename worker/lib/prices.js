@@ -6,6 +6,7 @@
 // ----------------------------------------------------------------------------
 
 import { cacheGet, cacheSet } from './cache.js';
+import { getUsdFxRate } from './fx.js';
 
 const CG_FREE = 'https://api.coingecko.com/api/v3';
 const CG_PRO  = 'https://pro-api.coingecko.com/api/v3';
@@ -162,22 +163,10 @@ async function priceBySymbols(env, tokens, fiat) {
 // meant an 11-chain scan in EUR spent 11 subrequests re-asking CoinGecko for
 // the same number.
 async function usdToFiatRate(env, fiatLow) {
-  if (fiatLow === 'usd') return 1;
-  const ck = `px:fx:usd:${fiatLow}`;
-  const cached = await cacheGet(env, ck);
-  if (typeof cached === 'number' && cached > 0) return cached;
-  try {
-    const r = await fetch(`${cgBase(env)}/simple/price?ids=usd-coin&vs_currencies=${fiatLow}`,
-      { headers: cgHeaders(env) });
-    if (!r.ok) return 1;
-    const j = await r.json();
-    const rate = Number(j['usd-coin']?.[fiatLow]) || 0;
-    if (rate > 0) {
-      await cacheSet(env, ck, rate, 600);
-      return rate;
-    }
-  } catch { /* fall through */ }
-  return 1;
+  // #73: null when the rate is unavailable — never 1. A USD price times a
+  // made-up rate of 1 relabelled dollars as the requested currency.
+  const fx = await getUsdFxRate(env, fiatLow);
+  return fx.status === 'observed' ? fx.rate : null;
 }
 
 async function priceByLlama(chain, env, tokens, fiat) {
@@ -191,6 +180,7 @@ async function priceByLlama(chain, env, tokens, fiat) {
     const j = await r.json();
     const coins = j.coins || {};
     const usdToFiat = await usdToFiatRate(env, fiatLow);
+    if (usdToFiat == null) return {}; // left unpriced in this currency, never relabelled
     const out = {};
     for (const [k, v] of Object.entries(coins)) {
       const contract = k.split(':')[1]?.toLowerCase();
@@ -212,6 +202,7 @@ async function nativesByLlama(env, fiatLow, ids) {
     const j = await r.json();
     const coins = j.coins || {};
     const usdToFiat = await usdToFiatRate(env, fiatLow);
+    if (usdToFiat == null) return {}; // left unpriced in this currency, never relabelled
     const out = {};
     for (const [k, v] of Object.entries(coins)) {
       const id = k.slice('coingecko:'.length);

@@ -21,6 +21,7 @@
 import { CHAINS, CHAINS_BY_ID, TIER1_IDS } from '../lib/chains.js';
 import { getNativeBalance, getErc20Balances } from '../lib/providers.js';
 import { priceTokensWithFallback, priceMultipleNatives } from '../lib/prices.js';
+import { getUsdFxRate, FIAT_RE } from '../lib/fx.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
@@ -98,7 +99,12 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   const url = new URL(request.url);
   // Accept both `wallet` (legacy front-end) and `address` (new SPA + plan).
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
-  const fiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  // #73: `fiat` is the currency the figures are actually in. If the USD→fiat
+  // rate is unavailable the whole portfolio is priced in USD and says so
+  // (requested_fiat, fx.status) instead of relabelling dollars.
+  const rawFiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  const requestedFiat = FIAT_RE.test(rawFiat) ? rawFiat : 'USD';
+  let fiat = requestedFiat;
   const chainFilter = url.searchParams.get('chains'); // optional CSV
   // Default to Tier 1 chains (Ethereum, OP, Arb, Base, Polygon — 5 chains).
   // Cloudflare Workers free tier caps a single invocation at 50 subrequests;
@@ -118,6 +124,11 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   } else if (tier1Only) {
     chainsToScan = CHAINS.filter((c) => c.tier === 1);
   }
+
+  const fxProbe = await getUsdFxRate(env, requestedFiat);
+  if (fxProbe.status !== 'observed') fiat = 'USD';
+  const fx = { status: fxProbe.status, requested_fiat: requestedFiat, rate: fxProbe.rate,
+    as_of: fxProbe.as_of, source: fxProbe.source, ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
 
   // Batch every native price into one CoinGecko call. The per-chain scan reads
   // out of this map so we never fan out 11 separate /simple/price requests.
@@ -199,6 +210,8 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     chainSummaries: legacyChains,
 
     updatedAt: new Date().toISOString(),
+    requested_fiat: requestedFiat,
+    fx,
   }, 200, baseHeaders);
 }
 
