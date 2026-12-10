@@ -47,6 +47,48 @@ A 200 served with stale, partial or failed data is **available but degraded**, a
 
 A gap is reported as a gap. It is excluded from aggregates and is never counted as zero or as success.
 
+## Adapter: served response → request record
+
+`validation/lib/ops-adapter.js` turns one served response into the closed request record above. It reads only what the response states.
+
+- **`GET /api/protocols`** (class `protocol`, dataset `catalog_tvl`):
+  - `served_at` is the body `timestamp`;
+  - `observed_at` and `ingested_at` are the body `fetched_at`;
+  - `data_state` is:
+    - `failed` for a non-2xx response or `success: false`;
+    - `partial` when any catalog entry has no upstream data;
+    - `stale` or `fresh` from the age at serving against a freshness budget, passed as an argument and pending #254;
+    - `null`, a measurement gap, when no observation time is stated. A legacy cache without `fetched_at` is one example. It is never treated as fresh.
+- **Other endpoints** are reported `unmapped` until they state their observation time.
+- **Contents:** no address, wallet, user or IP field is copied.
+
+**Reproducible local samples:** `validation/fixtures/ops-metrics/protocols-samples.mjs` drives the **real** handler offline, with a stubbed upstream, an in-memory KV (TTL honoured) and a fixed clock. It produces:
+- six scenarios: cold, warm, aged, partial upstream failure, legacy cache, and 404;
+- a seeded 48 h series: one request every 15 min, with 2% of upstream lookups failing.
+
+The suite fails if any real network call is made.
+
+**Known limitation (reported on #247, not changed here):** `worker/lib/protocols.js` stores an upstream answer without `tvl` as `tvlUsd: 0` (`Number(j.tvl ?? 0)`). The adapter cannot tell this from a real zero.
+
+## Calibration worksheet (#254)
+
+`validation/lib/calibration-worksheet.js` shows what a baseline would show for each class and dataset, before any objective is chosen:
+- sample size, answered count, measurement gaps and data states;
+- the served-age distribution;
+- attainment at each **candidate** budget. The candidates are a sweep, not a choice, and gaps and failures count against attainment.
+
+Every row says where its data came from: `fixture`, `local_sample` or `production`.
+
+Below `min_samples`, which is an argument, a row is `baseline_in_progress` and shows no rate. The objective column is always `null`, with status `pending_owner_decision`. The worksheet never picks a number.
+
+Local sample result (the 48 h series above, `local_sample`, not production):
+
+| Class / dataset | n | Gaps | fresh / partial | Served age median / p90 / max | ≤ 600 s | ≤ 1800 s | ≤ 3600 s |
+|---|---|---|---|---|---|---|---|
+| protocol / catalog_tvl | 192 | 0 | 136 / 56 | 900 / 2700 / 2700 s | 0.2500 | 0.7500 | 1.0000 |
+
+This measures how the handler's own 1 h cache behaves at a 15-minute request cadence. It says nothing about production traffic, upstream latency or other endpoints, so it is not a baseline for an objective.
+
 ## No numeric target without a baseline
 
 `scanTargets` flags a numeric service target that has no link of the form `[baseline: bl_<id>]`, scanning published pages and `docs/`. Flagged forms:
