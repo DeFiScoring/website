@@ -1,0 +1,200 @@
+/* Stablecoin class model slice (#189): peer groups, peg/reserve/collateral/redemption features,
+ * gate artifacts per group, abstention. Synthetic dossiers only; no real ratings.
+ * Standalone: `node test/class-stablecoin.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
+import {
+  NEGATIVE_FIXTURE_KINDS, recordArtifact, gateMissing, gateFor,
+  cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
+} from "../worker/lib/class-gate.js";
+import { decide } from "../worker/lib/asset-bands.js";
+import {
+  PEER_GROUPS, DIMENSIONS, assignGroup, pegFeatures, evaluateStablecoin, toDecideInput, crossGroupView, unsetThresholds,
+} from "../worker/lib/class-stablecoin.js";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, HYBRID_RULES, AS_OF, hoursBefore, series, negativesFor, GROUP_OF_FIXTURE } from "./fixtures/class-stablecoin/dossiers.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const CARD = { fiat_backed: "stablecoin-fiat", crypto_collateralized: "stablecoin-crypto", algorithmic: "stablecoin-algorithmic" };
+const ART = (g) => JSON.parse(read(`docs/models/classes/stablecoin/${g}.artifacts.json`));
+const DRAFT = JSON.parse(read("docs/models/classes/stablecoin/params.draft.json"));
+
+/** Run one fixture through evaluation and, where assessable, decide(). Gate assumed passed only for fixture purposes. */
+function run(f, params = FIXTURE_PARAMS) {
+  const ev = evaluateStablecoin(f.dossier, params, { as_of: AS_OF, hybrid_rules: HYBRID_RULES });
+  let dec = null;
+  if (ev.group && ev.subject_state === "assessable") {
+    dec = decide(toDecideInput(ev, { as_of: AS_OF, gate_passed: true, model_state: "active", coverage: 1, sources: 3, history_days: 60 }),
+      DECIDE_PARAMS(ev.group, DIMENSIONS[ev.group].required));
+  }
+  return { ev, dec };
+}
+function meets(f, { ev, dec }) {
+  const e = f.expect, bad = [];
+  if (e.subject_state && ev.subject_state !== e.subject_state) bad.push(["subject_state", ev.subject_state]);
+  if (e.group && ev.group !== e.group) bad.push(["group", ev.group]);
+  if (e.decision === "rated" && dec?.state !== "rated") bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.decision === "not_rated" && (!dec || dec.state === "rated" || !dec.reasons?.includes(e.reason))) bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.confidence && ev.confidence_level !== e.confidence) bad.push(["confidence", ev.confidence_level]);
+  if (e.band && dec?.overall?.band !== e.band) bad.push(["band", dec?.overall?.band]);
+  if (e.dimension) { const d = ev.dimensions.find((x) => x.key === e.dimension.key); if (d?.severity !== e.dimension.severity) bad.push(["dimension", d]); }
+  if (e.peg) for (const [k, v] of Object.entries(e.peg)) if (ev.features?.peg?.[k] !== v) bad.push(["peg." + k, ev.features?.peg?.[k]]);
+  return bad;
+}
+
+// ── 1. every fixture meets its stated expectation ───────────────────────────
+const ALL = [...FIXTURES, ...PEER_GROUPS.flatMap(negativesFor)];
+const outcome = new Map();
+for (const f of ALL) {
+  const r = run(f);
+  const bad = meets(f, r);
+  outcome.set(f.id, { ...r, ok: bad.length === 0 });
+  check(`fixture ${f.id} (${f.kind}): ${f.note || JSON.stringify(f.expect)}`, bad.length === 0, bad);
+}
+
+// ── 2. exact peg arithmetic ─────────────────────────────────────────────────
+{
+  const p = outcome.get("algo_sustained_deviation").ev.features.peg;
+  check("sustained deviation: 30 h beyond tolerance, 30 h recovery, max 0.03, one episode",
+    p.seconds_beyond_tolerance === 108000 && p.recovery_seconds === 108000 && p.max_deviation === 0.03 && p.episodes?.length === 1, p);
+  const q = outcome.get("algo_depegged").ev.features.peg;
+  check("unrecovered episode: depegged_in_window, 12 h beyond, no recovery time, peg severity 100",
+    q.state === "depegged_in_window" && q.seconds_beyond_tolerance === 43200 && q.recovery_seconds === null
+      && outcome.get("algo_depegged").ev.dimensions.find((d) => d.key === "peg_stress").severity === 100, q);
+  const P = FIXTURE_PARAMS.groups.fiat_backed.peg;
+  const base = { reference_currency: "USD", tolerance: P.tolerance, min_venues: 2, max_venue_spread: 0.02, max_age_seconds: P.max_age_seconds, as_of: AS_OF,
+    window: { start: hoursBefore(168), end: AS_OF } };
+  const two = pegFeatures(series(["a", "b"], () => 0.001), base);
+  check("two venues within tolerance: within_tolerance, zero seconds beyond", two.state === "within_tolerance" && two.seconds_beyond_tolerance === 0, two);
+  const unset = pegFeatures(series(["a", "b"]), { ...base, tolerance: null });
+  check("peg tolerance unset → parameters_unset, nothing computed", unset.state === "parameters_unset" && unset.missing === "tolerance", unset);
+  const noRef = pegFeatures(series(["a", "b"]), { ...base, reference_currency: undefined });
+  check("no registered reference → reference_mismatch (registry is the reference, never the market)", noRef.state === "reference_mismatch", noRef);
+}
+
+// ── 3. groups, hybrids, no cross-group ranking ──────────────────────────────
+check("reserve models map to peer groups",
+  assignGroup({ reserve_model: "offchain_fiat" }).group === "fiat_backed" && assignGroup({ reserve_model: "onchain_crypto" }).group === "crypto_collateralized"
+  && assignGroup({ reserve_model: "endogenous" }).group === "algorithmic");
+check("unknown reserve model and unpublished hybrid rule → no group",
+  !assignGroup({ reserve_model: "mystery" }).group && !assignGroup({ reserve_model: "hybrid", hybrid_rule_id: "x" }, HYBRID_RULES).group);
+{
+  const rated = ["fiat_ok", "crypto_ratio_breach", "algo_sustained_deviation"].map((id) => ({ subject_id: id, ...outcome.get(id).ev }));
+  const view = crossGroupView(rated);
+  check("cross-group view names each group and carries no rank, score order or combined band",
+    view.every((v) => PEER_GROUPS.includes(v.group) && !("rank" in v) && !("band" in v) && !("overall" in v)) && new Set(view.map((v) => v.group)).size === 3, view);
+}
+
+// ── 4. evidence facts carry source and as-of ────────────────────────────────
+{
+  const ev = outcome.get("frozen_address_event").ev;
+  const fz = ev.dimensions.find((d) => d.key === "freeze_controls"), rd = ev.dimensions.find((d) => d.key === "redemption");
+  check("freeze and redemption dimensions carry as-of; features keep their source",
+    fz?.as_of && rd?.as_of && ev.features.freeze.source && ev.features.redemption.source && ev.features.freeze.events_in_window === 1, { fz, rd });
+  const noSrc = run({ dossier: { ...FIXTURES[0].dossier, redemption: { access: "anyone" } } }).ev;
+  check("redemption fact without source/as-of is not used (insufficient)", noSrc.dimensions.find((d) => d.key === "redemption").state === "insufficient");
+  const r = outcome.get("fiat_ok").ev.dimensions.find((d) => d.key === "reserve_evidence");
+  check("reserve dimension keeps the attestation date as evidence_date", r.evidence_date === hoursBefore(20 * 24) && r.as_of === AS_OF, r);
+}
+
+// ── 5. draft parameters abstain ─────────────────────────────────────────────
+{
+  const leaves = [];
+  (function walk(o, p) { for (const [k, v] of Object.entries(o)) { if (v && typeof v === "object" && !Array.isArray(v)) walk(v, p + "." + k); else if (!Array.isArray(v)) leaves.push([p + "." + k, v]); } })(DRAFT.peer_groups, "");
+  check("published draft parameters: every threshold is null", leaves.length > 20 && leaves.every(([, v]) => v === null), leaves.filter(([, v]) => v !== null));
+  check("draft onboarding thresholds are null with no effective date", Object.values(DRAFT.onboarding).every((v) => v === null));
+  const draftParams = { groups: DRAFT.peer_groups };
+  for (const g of PEER_GROUPS) {
+    const f = FIXTURES.find((x) => GROUP_OF_FIXTURE(x) === g && x.kind === "positive");
+    const { ev } = run(f, draftParams);
+    check(`draft ${g}: withheld with class_model_not_ready, unset thresholds listed`, ev.subject_state === "withheld" && ev.reason === "class_model_not_ready" && ev.unset.length > 0, ev);
+  }
+  check("fixture parameters leave nothing unset", PEER_GROUPS.every((g) => unsetThresholds(FIXTURE_PARAMS.groups[g]).length === 0));
+  const ev = outcome.get("fiat_ok").ev;
+  const notReady = decide(toDecideInput(ev, { as_of: AS_OF, gate_passed: false, model_state: "shadow", coverage: 1, sources: 3, history_days: 60 }),
+    DECIDE_PARAMS("fiat_backed", DIMENSIONS.fiat_backed.required));
+  check("gate not passed → decide() withholds with class_model_not_ready", notReady.state !== "rated" && notReady.reasons.includes("class_model_not_ready"), notReady);
+}
+
+// ── 6. gate artifacts per group ─────────────────────────────────────────────
+const fixturesArtifact = (g) => {
+  const mine = ALL.filter((f) => GROUP_OF_FIXTURE(f) === g);
+  const tally = (k) => { const xs = mine.filter((f) => f.kind === k); const passed = xs.filter((f) => outcome.get(f.id).ok).length; return { count: xs.length, passed, failed: xs.length - passed }; };
+  return { positive: tally("positive"), negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, tally(k)])) };
+};
+for (const g of PEER_GROUPS) {
+  const a = ART(g), fx = fixturesArtifact(g);
+  const card = { markdown: read(`docs/models/cards/${CARD[g]}.md`) };
+  check(`${g}: card passes the #186 card check`, cardProblems(card).length === 0, cardProblems(card));
+  check(`${g}: exclusions, source hierarchy and confidence rules pass`,
+    !exclusionsProblems(a.exclusions).length && !hierarchyProblems(a.source_hierarchy).length && !confidenceProblems(a.confidence_rules).length,
+    [exclusionsProblems(a.exclusions), hierarchyProblems(a.source_hierarchy), confidenceProblems(a.confidence_rules)]);
+  check(`${g}: fixtures artifact derived from results passes (every negative kind present)`, fixturesProblems(fx).length === 0, [fixturesProblems(fx), fx]);
+  const table = Object.fromEntries([...card.markdown.matchAll(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/gm)].map((m) => [m[1], { count: +m[2], passed: +m[3], failed: +m[4] }]));
+  const expected = { positive: fx.positive, ...fx.negative };
+  check(`${g}: card fixture table matches the fixtures artifact`, JSON.stringify(table) === JSON.stringify(Object.fromEntries(Object.keys(table).map((k) => [k, expected[k]]))) && Object.keys(table).length === 7, { table, expected });
+  check(`${g}: every exclusion id in the artifact is named in the card`, a.exclusions.items.every((e) => card.markdown.includes("`" + e.id + "`")));
+  const req = DIMENSIONS[g].required;
+  check(`${g}: source hierarchy covers every required dimension`, req.every((k) => a.source_hierarchy.features.some((f) => f.feature === k)));
+  check(`${g}: required dimensions agree with the draft parameter document`, JSON.stringify(DRAFT.peer_groups[g].required) === JSON.stringify(req));
+}
+
+// Gate in D1: artifacts recorded without sign-off do not pass; promotion refused.
+{
+  const T0 = "2026-12-10T00:00:00.000Z";
+  const db = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(db, T0);
+  await registerFamily(db, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "#189 draft", outside_gate: 0 }, T0);
+  const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "0.1.0-draft", class_label: "stablecoin", subject_types: ["asset"],
+    params: DECIDE_PARAMS("fiat_backed", DIMENSIONS.fiat_backed.required), author_role: "risk_research", card_ref: "docs/models/cards/stablecoin-fiat.md" }, T0);
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "draft", at: T0 });
+  const a = ART("fiat_backed");
+  const content = { model_card: { markdown: read("docs/models/cards/stablecoin-fiat.md") }, exclusions: a.exclusions, source_hierarchy: a.source_hierarchy,
+    fixtures: fixturesArtifact("fiat_backed"), confidence_rules: a.confidence_rules };
+  for (const [k, c] of Object.entries(content)) await recordArtifact(db, v.version_id, k, c, { author_role: "risk_research", at: T0 });
+  const missing = await gateMissing(db, v.version_id);
+  check("all five artifacts structurally pass; only reviewer sign-off is missing", missing.length === 5 && missing.every((m) => m.endsWith("(no reviewer sign-off)")), missing);
+  let err = null;
+  try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
+  check("promotion to canary refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
+}
+
+// ── 7. face-value guard ─────────────────────────────────────────────────────
+{
+  // A stablecoin amount must not be read as USD at face value. One known read is allowlisted by content
+  // (defi.js, Compound v3 base supply); correcting it changes the wallet score and is tracked on #189.
+  const ALLOW = ["supplyUsd:   supply,                        // base token IS USD-pegged for cUSDCv3"];
+  const hits = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (p.endsWith(".js")) read(path.relative(root, p)).split("\n").forEach((l, i) => {
+        if (/usd[- ]?pegged|face[- ]value|assume[sd]? \$?1\b|price\s*[:=]\s*1(\.0+)?\s*[,;]\s*\/\/.*stable/i.test(l) && !ALLOW.some((a) => l.includes(a)) && !p.endsWith("class-stablecoin.js"))
+          hits.push(`${path.relative(root, p)}:${i + 1}`);
+      });
+    }
+  })(path.join(root, "worker"));
+  check("no new face-value stablecoin read in worker/ (one allowlisted line)", hits.length === 0, hits);
+  check("allowlisted face-value line still present (remove it from ALLOW when corrected)", read("worker/lib/defi.js").includes(ALLOW[0]));
+}
+
+// ── 8. card wording ─────────────────────────────────────────────────────────
+for (const g of PEER_GROUPS) {
+  const md = read(`docs/models/cards/${CARD[g]}.md`);
+  check(`${g}: card states draft status, null thresholds and owner`, /0\.1\.0-draft/.test(md) && /null/.test(md) && /Owner:/.test(md) && /class_model_not_ready/.test(md));
+  check(`${g}: card claims no probability, calibration or accuracy`, !/probability of (default|depeg|loss) is|calibrated|accurate to/i.test(md));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);
