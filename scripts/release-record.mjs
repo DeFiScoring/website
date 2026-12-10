@@ -129,8 +129,34 @@ export function endState({ test, upload, verify, verifyOnly = false, verifyAttem
   return verifyAttempt > (uploadRecord?.attempt ?? 1) ? "verify-rerun-passed" : "published-verified";
 }
 
+// The owner's rollback record: what to return production to, and how. It is
+// never executed by the workflow. `prior` is the release-record.json of the
+// last run whose upload and verify both succeeded, when it could be fetched.
+// Without it, the version id is unknown and the record says where to find it.
+export function rollbackPlan({ state, lastVerified, prior = null, priorRunId = null }) {
+  if (state !== "published-unverified" && state !== "outcome-uncertain") return null;
+  if (!lastVerified) {
+    return { target_commit: null, target_version_id: null, target_run_id: null, owner_only: true,
+      steps: ["No verified release is on record: there is no known-good version to roll back to. Fix forward, or pick a version by hand in Cloudflare → Deployments."] };
+  }
+  const vid = prior && prior.commit === lastVerified ? prior.upload?.version_id ?? null : null;
+  return {
+    target_commit: lastVerified,
+    target_version_id: vid,
+    target_run_id: priorRunId ?? prior?.run?.id ?? null,
+    owner_only: true,
+    steps: [
+      vid ? `Cloudflare → Workers & Pages → defiscoring → Deployments → version ${vid} → Rollback, or \`npx wrangler rollback ${vid} --message "rollback to ${lastVerified.slice(0, 12)}"\``
+        : `Find the version for ${lastVerified.slice(0, 12)} in Cloudflare → Deployments (its message names the commit), then Rollback`,
+      `Run Deploy to Cloudflare with verify_only and commit=${lastVerified}: both markers must name it`,
+      "D1 is not rolled back: confirm the target release is compatible with the current schema (docs/release-publisher.md §6)",
+    ],
+  };
+}
+
 export function buildRecord({ commit, runId, runAttempt, event, test, build = null, upload, verify, verifyOnly = false,
                               uploadRecord = null, smoke = null, verifyAttempt = 1, lastVerified = null,
+                              lastVerifiedRecord = null, lastVerifiedRun = null,
                               migrations = null, at = new Date().toISOString() }) {
   const state = endState({ test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke });
   const failing = smoke ? smoke.results.filter((r) => !r.ok).map((r) => r.name) : [];
@@ -154,6 +180,7 @@ export function buildRecord({ commit, runId, runAttempt, event, test, build = nu
     // The last commit whose deploy run ended published-verified, i.e. what to
     // roll back to if this release is live but unverified (#84, #133).
     rollback_target: state === "published-unverified" || state === "outcome-uncertain" ? lastVerified : null,
+    rollback: rollbackPlan({ state, lastVerified, prior: lastVerifiedRecord, priorRunId: lastVerifiedRun }),
     state_check: state === "published-verified" ? null : STATE_CHECK,
     last_verified: lastVerified,
     // Migration readiness (#84, #82): migration files that changed between
@@ -232,6 +259,7 @@ export function summaryMarkdown(rec) {
     `| Commit | ${short(rec.commit)} |`,
     `| Jobs (test / build / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
     `| Worker version id | ${rec.upload?.version_id ? `\`${rec.upload.version_id}\`` : "—"} |`,
+    ...(rec.rollback ? [`| Rollback (owner-only) | ${rec.rollback.target_commit ? `${short(rec.rollback.target_commit)}${rec.rollback.target_version_id ? ` · version \`${rec.rollback.target_version_id}\`` : " · version id not on record"}` : "no verified release on record"} |`] : []),
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
     `| Assets uploaded / unchanged | ${rec.upload?.assets?.uploaded ?? "—"} / ${rec.upload?.assets?.already_uploaded ?? "—"} |`,
     `| Verify attempt | ${rec.verify.attempt} |`,
@@ -291,6 +319,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       commit: arg("--commit"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
       test: arg("--test"), build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), verifyOnly: has("--verify-only"),
       lastVerified: arg("--last-verified") || null, ...a,
+      lastVerifiedRun: arg("--last-verified-run") || null,
+      lastVerifiedRecord: (() => { try { return JSON.parse(readMaybe(arg("--last-verified-record"))); } catch { return null; } })(),
       migrations: migrationsSince(process.cwd(), arg("--last-verified") || null, arg("--commit")),
     });
     fs.writeFileSync(arg("--out", "release-record.json"), JSON.stringify(rec, null, 2) + "\n");

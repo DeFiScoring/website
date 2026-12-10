@@ -18,12 +18,21 @@
 //       after the build job's dry-run: the commit, the _site digest, the
 //       stamped release.json, the Worker bundle digest
 //   node scripts/release-assets.mjs verify --manifest release-manifest.json \
-//        --sha <commit> --site _site --bundle <dry-run outdir> [--config wrangler.release.jsonc]
+//        --sha <commit> --site _site [--bundle <dry-run outdir>] [--config wrangler.release.jsonc] \
+//        [--expect-site <sha256> --expect-bundle <sha256>]
 //       in the upload job, before wrangler runs with the token: the _site it
 //       downloaded is byte-identical to the build job's, release.json names
 //       exactly this commit, the bundle it would upload (from a second,
 //       credential-free dry-run of the release config) is the same bundle,
 //       and the release config is wrangler.jsonc minus `build` and nothing else
+//
+// The manifest travels inside the artifact, so on its own it proves only
+// that the artifact agrees with itself. The build job therefore also exports
+// the digests as job outputs (recorded by Actions, not writable by later
+// jobs), and upload passes them as --expect-site / --expect-bundle. A
+// replaced or wrong artifact fails even if it carries a consistent manifest.
+// In the build job, `verify` without --bundle runs once more after the
+// browser checks, to prove that the tests did not change the candidate.
 //
 // Both public markers then name one commit: _site/release.json (static) is
 // checked here, and RELEASE_SHA (/health) is passed to the same wrangler
@@ -95,9 +104,16 @@ export function buildManifest({ sha, site, bundle }) {
 }
 
 // Every reason the upload must not happen; empty means go.
-export function verifyAgainst(manifest, { sha, site, bundle, config, source }) {
+export function verifyAgainst(manifest, { sha, site, bundle, config, source, expect = null }) {
   const problems = [];
   if (manifest?.schema !== 1) return ["manifest missing or unreadable"];
+  if (expect) {
+    if (!expect.site || !expect.bundle) problems.push("build job digests missing: refusing to upload an artifact nothing vouches for");
+    else {
+      if (manifest.site.sha256 !== expect.site) problems.push(`artifact manifest site digest ${manifest.site.sha256} ≠ build job output ${expect.site}: wrong or replaced artifact`);
+      if (manifest.bundle.sha256 !== expect.bundle) problems.push(`artifact manifest bundle digest ${manifest.bundle.sha256} ≠ build job output ${expect.bundle}: wrong or replaced artifact`);
+    }
+  }
   if (manifest.sha !== sha) problems.push(`manifest is for ${manifest.sha}, this run deploys ${sha}`);
   const stamp = readStamp(site);
   if (!stamp || stamp.sha !== sha) problems.push(`${path.basename(site)}/release.json is ${JSON.stringify(stamp)}, expected {"sha":"${sha}"}`);
@@ -132,21 +148,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const m = buildManifest({ sha: arg("--sha"), site: path.resolve(arg("--site", "_site")), bundle: path.resolve(arg("--bundle")) });
       fs.writeFileSync(arg("--out", "release-manifest.json"), JSON.stringify(m, null, 2) + "\n");
       console.log(JSON.stringify(m, null, 2));
+      if (process.env.GITHUB_OUTPUT) {
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `site_sha256=${m.site.sha256}\nbundle_sha256=${m.bundle.sha256}\nsite_files=${m.site.files}\n`);
+      }
       summary(`### Release assets for \`${m.sha.slice(0, 12)}\`\n\n| | sha256 | files | bytes |\n|---|---|---|---|\n` +
         `| _site (incl. release.json) | \`${m.site.sha256.slice(0, 16)}…\` | ${m.site.files} | ${m.site.bytes} |\n` +
         `| Worker bundle | \`${m.bundle.sha256.slice(0, 16)}…\` | ${m.bundle.files} | ${m.bundle.bytes} |\n`);
     } else if (cmd === "verify") {
       const manifest = JSON.parse(fs.readFileSync(arg("--manifest"), "utf8"));
       const config = arg("--config") && path.resolve(arg("--config"));
+      const expect = process.argv.includes("--expect-site") || process.argv.includes("--expect-bundle")
+        ? { site: arg("--expect-site") || null, bundle: arg("--expect-bundle") || null } : null;
       const problems = verifyAgainst(manifest, { sha: arg("--sha"), site: path.resolve(arg("--site", "_site")),
-        bundle: arg("--bundle") && path.resolve(arg("--bundle")), config, source: config && path.join(root, "wrangler.jsonc") });
+        bundle: arg("--bundle") && path.resolve(arg("--bundle")), config, source: config && path.join(root, "wrangler.jsonc"), expect });
       if (problems.length) {
         for (const p of problems) console.error(`✘ ${p}`);
         summary(`### ❌ Release assets do not match the build job — upload refused\n\n${problems.map((p) => `- ${p}`).join("\n")}\n`);
         process.exit(1);
       }
-      console.log(`✓ _site, release.json and Worker bundle match the build job for ${manifest.sha}`);
-      summary(`### ✅ Release assets verified for \`${manifest.sha.slice(0, 12)}\` (site + bundle digests match the build job)\n`);
+      const what = arg("--bundle") ? "_site, release.json and Worker bundle" : "_site and release.json";
+      console.log(`✓ ${what} match the build job for ${manifest.sha}${expect ? " (and its recorded digests)" : ""}`);
+      summary(`### ✅ Release assets verified for \`${manifest.sha.slice(0, 12)}\`: ${what} match the build job${expect ? "'s recorded digests" : ""}\n`);
     } else {
       console.error("usage: release-assets.mjs config | manifest | verify  (see header)"); process.exit(2);
     }

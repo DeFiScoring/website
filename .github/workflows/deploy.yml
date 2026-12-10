@@ -79,8 +79,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The commit production is expected to report.
-  RELEASE_COMMIT: ${{ (github.event_name == 'workflow_dispatch' && inputs.commit) || github.sha }}
+  # The commit production is expected to report. `commit` is honoured only
+  # for verify_only: a run that uploads always expects its own commit, so a
+  # dispatch cannot deploy one revision while verifying another.
+  RELEASE_COMMIT: ${{ (inputs.verify_only && inputs.commit) || github.sha }}
 
 jobs:
   # The test gate. Blocking: build and upload need it.
@@ -101,6 +103,7 @@ jobs:
       - run: node test/toolchain.mjs
       - run: node test/release-record.mjs
       - run: node test/release-assets.mjs
+      - run: node test/worker-release-contract.mjs
 
   # The deploy candidate, built once and with no credential. This is the
   # dry-run gate from tests.yml, run here on the exact commit being deployed,
@@ -110,6 +113,11 @@ jobs:
     if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Recorded by Actions with the run; no later job can change them. upload
+    # checks the artifact against these, not only against its own manifest.
+    outputs:
+      site_sha256: ${{ steps.manifest.outputs.site_sha256 }}
+      bundle_sha256: ${{ steps.manifest.outputs.bundle_sha256 }}
     env:
       # Belt and braces: no secret is referenced in this job, and
       # check-dryrun.mjs also strips Cloudflare credentials from wrangler's env.
@@ -147,9 +155,29 @@ jobs:
         run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --summary
 
       - name: Release manifest (commit, _site digest, bundle digest)
+        id: manifest
         run: >
           node scripts/release-assets.mjs manifest --sha "$GITHUB_SHA"
           --site _site --bundle "$RUNNER_TEMP/bundle" --out release-manifest.json
+
+      # The rest of the PR gate (tests.yml "Site build, deploy dry-run and
+      # browser checks"), here on the candidate itself: dry-run negative
+      # fixtures, then the browser checks, which serve this _site read-only.
+      - name: Dry-run gate fixtures (recorded + live negatives)
+        run: node test/dryrun.mjs --live
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Onboarding and drawer accessibility (browser)
+        run: node test/onboarding-a11y.cjs
+
+      # The candidate is what was tested: the checks above left _site and
+      # release.json byte-identical.
+      - name: Candidate unchanged by the checks
+        run: >
+          node scripts/release-assets.mjs verify --manifest release-manifest.json --sha "$GITHUB_SHA" --site _site
+          --expect-site "${{ steps.manifest.outputs.site_sha256 }}" --expect-bundle "${{ steps.manifest.outputs.bundle_sha256 }}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -178,6 +206,14 @@ jobs:
       cli: ${{ steps.record.outputs.cli }}
       superseded: ${{ steps.current.outputs.superseded }}
     steps:
+      # Defence in depth behind the job condition and the environment's branch
+      # policy: a production upload is a push to, or a dispatch on, main.
+      - name: Production ref guard
+        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'workflow_dispatch')
+        run: |
+          echo "::error::production uploads only from refs/heads/main (got $GITHUB_REF, event $GITHUB_EVENT_NAME)"
+          exit 1
+
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -212,11 +248,14 @@ jobs:
         id: assets
         env:
           CLOUDFLARE_API_TOKEN: ''
+          EXPECT_SITE: ${{ needs.build.outputs.site_sha256 }}
+          EXPECT_BUNDLE: ${{ needs.build.outputs.bundle_sha256 }}
         run: |
           node scripts/release-assets.mjs config --out wrangler.release.jsonc
           node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc
           node scripts/release-assets.mjs verify --manifest release-manifest.json --sha "$GITHUB_SHA" \
-            --site _site --bundle "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc
+            --site _site --bundle "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc \
+            --expect-site "$EXPECT_SITE" --expect-bundle "$EXPECT_BUNDLE"
 
       # Stale-run guard, checked as late as possible. Only main's current
       # head is ever uploaded, so a re-run of an old run (or a run whose
@@ -339,6 +378,9 @@ jobs:
       # The rollback target is the commit of the last run whose upload AND
       # verify jobs both succeeded. A green run alone does not qualify,
       # because superseded runs are green too and they published nothing.
+      # Its own release-record artifact gives the Cloudflare version id for
+      # the owner's rollback record; if it cannot be fetched, the record says
+      # the version id is unknown.
       - name: Last verified release
         id: last
         env:
@@ -349,9 +391,16 @@ jobs:
               --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\(.id):\(.head_sha)\"" || true); do
             ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${row%%:*}/jobs" \
               --jq '[.jobs[] | select((.name == "upload" or .name == "verify") and .conclusion == "success")] | length' || echo 0)
-            if [ "$ok" = "2" ]; then sha="${row#*:}"; break; fi
+            if [ "$ok" = "2" ]; then sha="${row#*:}"; run="${row%%:*}"; break; fi
           done
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=${run:-}" >> "$GITHUB_OUTPUT"
+          if [ -n "${run:-}" ]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "release-record" and (.expired | not))][0].id // empty' || true)
+            if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prior.zip"; then
+              unzip -p "$RUNNER_TEMP/prior.zip" release-record.json > "$RUNNER_TEMP/prior-record.json" || rm -f "$RUNNER_TEMP/prior-record.json"
+            fi
+          fi
       - name: Release record and end state
         run: >
           node scripts/release-record.mjs finalize --dir "$RUNNER_TEMP/release"
@@ -360,7 +409,8 @@ jobs:
           --test "${{ needs.test.result }}" --build "${{ needs.build.result }}"
           --upload "${{ needs.upload.result }}" --verify "${{ needs.verify.result }}"
           ${{ inputs.verify_only && '--verify-only' || '' }}
-          --last-verified "${{ steps.last.outputs.sha }}"
+          --last-verified "${{ steps.last.outputs.sha }}" --last-verified-run "${{ steps.last.outputs.run }}"
+          --last-verified-record "$RUNNER_TEMP/prior-record.json"
           --out release-record.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -253,6 +253,20 @@ check("deploy.yml: every checkout drops the Git credential (persist-credentials:
   checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
 check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
 check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
+check("deploy.yml: the build job runs every PR gate on the candidate — dry-run, its negative fixtures and the browser checks",
+  /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /playwright install/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
+check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
+  build.indexOf("release-assets.mjs verify") > build.indexOf("onboarding-a11y"));
+check("deploy.yml: build exports the digests as job outputs and upload verifies the artifact against them",
+  /site_sha256: \$\{\{ steps\.manifest\.outputs\.site_sha256 \}\}/.test(build) && /needs\.build\.outputs\.site_sha256/.test(upload) &&
+  /needs\.build\.outputs\.bundle_sha256/.test(upload) && /--expect-site "\$EXPECT_SITE" --expect-bundle "\$EXPECT_BUNDLE"/.test(upload));
+check("deploy.yml: upload starts with a production ref guard (main, push or dispatch only)",
+  /Production ref guard\n\s+if: github\.ref != 'refs\/heads\/main'/.test(upload) && upload.indexOf("Production ref guard") < upload.indexOf("secrets.CLOUDFLARE_API_TOKEN"));
+check("deploy.yml: a dispatch's `commit` is honoured only for verify_only, so an upload always verifies its own commit",
+  /RELEASE_COMMIT: \$\{\{ \(inputs\.verify_only && inputs\.commit\) \|\| github\.sha \}\}/.test(wf));
+check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
+check("deploy.yml: the record job fetches the last verified run's record for the rollback version id",
+  /--last-verified-record/.test(record) && /artifacts\/\$id\/zip/.test(record));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
