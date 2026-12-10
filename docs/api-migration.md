@@ -43,4 +43,11 @@ Clients must ignore unknown keys until `api.md` marks these stable:
 - `quantity` and `scale: { min, max, direction, bands_ref }` (#174) on both score payloads;
 - `model` on the protocol payload.
 
-These are not added yet, because they change the shared router and wait for coordination on #200. When they ship, the golden-shape test passes unchanged, since additions are allowed.
+They are not served yet: adding them changes the shared router, which waits for coordination on #200. The values are already fixed by `worker/lib/legacy-additive.js`. That module takes the quantity and the scale `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model (`protocol-safety@legacy-2026`, with `superseded_by: null`). It refuses to overwrite any existing key.
+
+`test/api-legacy-additive.mjs` applies it to live legacy responses and checks three things:
+- every legacy key keeps its value;
+- the golden shapes still pass;
+- no asset-severity value appears.
+
+When the router change ships, the golden-shape test passes unchanged, since additions are allowed.
