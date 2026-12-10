@@ -240,6 +240,27 @@ Resolution results:
 
 Asset status at a time is rebuilt from the `effective_at` of its events. The replayable fixtures are in `test/fixtures/registry-lifecycle/`.
 
+## Crosswalk write side and attribution (#154 → #161)
+
+`worker/lib/reconcile.js` proposes contract-exact mappings and never writes anything. `worker/lib/crosswalk-apply.js` is the write side. Tests: `node test/crosswalk-apply.mjs`.
+
+**Acceptance.**
+- `applyAcceptedProposals(db, result, listings, { accepted, steward, recordedAt, sourceRefFor })` writes a mapping only for a proposal key a steward accepted. The actor must be `steward:<id>`; a job cannot accept.
+- The row keeps the listing's provenance:
+  - `source_ref`: the provider's source-register id;
+  - `observed_at` and `valid_from`: when the provider listed it;
+  - `recorded_by`: the steward;
+  - `evidence_locator`: `provider-listing:<provider>@<iso>#<provider_id>`;
+  - `evidence_hash`: sha256 of the canonical listing as received.
+- The event key is `xw:<provider>|<kind>|<id>-><subject>`, so a replay writes nothing.
+- A proposal is refused (`rejected-blocked`) when its subject is blocked by a conflict.
+- A proposal is refused (`rejected-stale`) when another current mapping now holds the provider id.
+
+**Attribution.**
+- `attributeObservation(db, obs)` attributes a provider observation to a subject only through a mapping that is non-disputed and valid at the observation's `observed_at`, as the registry knew it at the observation's `ingested_at`.
+- A later re-mapping or dispute therefore never re-attributes history.
+- The verdict is `attributed`, `unmapped`, `disputed`, `mismatch` or `ambiguous`. Only `attributed` is usable as a cap input under the #161 source policy, and the mapping's provenance comes back with the verdict.
+
 ## Compatibility and rollback
 
 - **Old Worker, new schema:** nothing reads these tables, and the existing suites run with the migration applied.
