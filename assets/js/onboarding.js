@@ -242,6 +242,7 @@
 
   function renderStep1(body) {
     var signedIn = window.DefiAuth && window.DefiAuth.snapshot().isSignedIn;
+    var accountUrl = '/account/?next=' + encodeURIComponent(location.pathname + location.search + location.hash);
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 1 of 4</div>' +
       '<h2 class="defi-ob__title" id="defi-ob-title">Welcome to DeFi Scoring</h2>' +
@@ -262,15 +263,22 @@
       '</p>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip">Skip for now</button>' +
+        (signedIn ? '' : '<a class="defi-ob__skip" id="ob-account">Other sign-in options</a>') +
         '<button class="defi-btn defi-btn--primary" id="ob-signin">' +
           (signedIn ? "Continue →" : "Connect wallet →") +
         '</button>' +
       '</div>';
 
+    if (!signedIn) document.getElementById("ob-account").href = accountUrl;
     document.getElementById("ob-skip").addEventListener("click", function () { finishOnboarding("skipped"); });
     document.getElementById("ob-signin").addEventListener("click", async function () {
       var btn = this;
-      if (window.DefiAuth.snapshot().isSignedIn) { renderStep(2); return; }
+      var session = window.DefiAuth.snapshot();
+      if (session.isSignedIn) {
+        if (session.primaryWallet) renderStep(2);
+        else finishOnboarding("skipped");
+        return;
+      }
       btn.disabled = true; btn.textContent = "Connecting…";
       try {
         // Route through the wallet modal — on desktop it shows the wallet
@@ -282,7 +290,7 @@
         if (!window.DefiWallet || typeof window.DefiWallet.connect !== "function") {
           throw new Error("Wallet picker is still loading — try again in a moment.");
         }
-        var addr = await window.DefiWallet.connect();
+        var addr = await window.DefiWallet.connect(btn);
         if (!addr) {
           // User closed the modal or rejected the request — silently reset
           // the button instead of throwing.
@@ -562,6 +570,8 @@
 
   function maybeOpenModal() {
     var st = getOb();
+    var session = window.DefiAuth && window.DefiAuth.snapshot();
+    if (session && session.isSignedIn && !session.primaryWallet) return;
     if (st.status === "complete" || st.status === "skipped") return;
     ensureModal();
     renderStep(st.step || 1);

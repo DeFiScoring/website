@@ -1,0 +1,57 @@
+{
+  "entries": [
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_blockNumber&chainid=1&module=proxy",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x141a3ff"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getBlockByNumber&boolean=false&chainid=1&module=proxy&tag=0x141a3ff",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": {
+              "hash": "0x0a41b388f41e928ab344dbe12af48e87c4cac2cb6cd9b261776e7d919b188333",
+              "number": "0x141a3ff",
+              "parentHash": "0x5a8d5355b8ef4a8fd4799e4362e33e74494cc91892a7cc7b509ec2671584f787",
+              "timestamp": "0x695564a0"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x4aeec62e4cb7224d5e980282ff3050977d379edd&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "message": "OK",
+            "result": "6212000000000000000",
+            "status": "1"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x4aeec62e4cb7224d5e980282ff3050977d379edd&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x4"
+          }
+        }
+      ]
+    }
+  ]
+}

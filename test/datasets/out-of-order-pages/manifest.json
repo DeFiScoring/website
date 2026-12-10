@@ -1,0 +1,32 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197",
+    "#145"
+  ],
+  "description": "Three transfer-history pages. Page 2 contains an older block than page 1's last row, and page 3 repeats a row from page 2.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "duplicate": "0x9b2ba336da6c1356c8f24ca4cf41e25ae280d0b60200496bab5092e8093e95cc",
+    "out_of_order": "0x79eca52982a82309a061b882b8c9aa67eb0a57d2a4af13cec6ad49c01075da5c",
+    "pages": 3,
+    "rows": 9,
+    "unique_rows": 8
+  },
+  "files": {
+    "responses.json": "sha256:52cb44df601d1e3f4209fca1d14b5fcebc9acc534949b250eb7d99707122b4bf"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7108
+  },
+  "id": "out-of-order-pages",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [
+    "0xc9496e32f291182bb85a082feb2da55a1addfacb"
+  ],
+  "version": 1
+}
