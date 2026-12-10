@@ -45,6 +45,7 @@ const SUITES = [
   ["scenarios", "stress-lab scenarios: exact decimals, stated ranges, insufficient inputs, not a forecast"],
   ["lookthrough", "portfolio look-through: typed positions, duplicates, conservation, cycles, concentration, privacy"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
+  ["rescore-queue", "re-score queue: a failing wallet cannot starve others; back-off, parking, fairness, leases, budget"],
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
