@@ -136,7 +136,10 @@ const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf
 const missingRefs = [];
 if (tracked.status === 0) {
   for (const f of tracked.stdout.split("\0").filter(Boolean)) {
-    if (!/\.(ya?ml|md|py|m?js|json|jsonc|html|txt|toml|sh)$/.test(f) || f.startsWith("test/fixtures/")) continue;
+    // Test inputs invent workflow paths (test/security-quality.mjs,
+    // test/dependabot-config.mjs). Those are fixtures, not claims that the
+    // path exists.
+    if (!/\.(ya?ml|md|py|m?js|json|jsonc|html|txt|toml|sh)$/.test(f) || f.startsWith("test/")) continue;
     let text;
     try { text = fs.readFileSync(path.join(root, f), "utf8"); } catch { continue; }
     for (const m of text.matchAll(/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml/g)) {
