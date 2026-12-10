@@ -1,0 +1,37 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#197",
+    "#198"
+  ],
+  "description": "The explorer times out on every balance read. The price feed answers. Balances are unavailable, never zero.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "fields": [
+      "balance",
+      "nonce"
+    ],
+    "reason": "timeout",
+    "status": "unavailable"
+  },
+  "files": {
+    "responses.json": "sha256:22c3ddb0c142ed1789528fd2b20fa95a1fe533a413d3179e21d416ace1418be3"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7101
+  },
+  "id": "provider-timeout",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [
+    "0xaaa464cceff90fbd526a95402ff9dcc0c029e3a9",
+    "0x716c7476208ffd91a54c4150a2bbadf1286d7a9a",
+    "0x5808e95c0457d883b31643471511a0fa26a33118",
+    "0x21b11e787007b82c823d7320c107b8c8f9e58bb2",
+    "0xb7504e3c5a660682133a08886f9411a9302daca0"
+  ],
+  "version": 1
+}

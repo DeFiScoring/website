@@ -23,6 +23,19 @@
   guarantee wording on these pages. 15 + 2 of the new checks fail on the
   previous copy.
 
+## Unreleased — A missing FX rate no longer relabels USD (#73)
+
+- `/api/portfolio?fiat=XXX`: when the USD→XXX rate is unavailable the
+  portfolio is priced in USD and labelled so (`fiat: "USD"`,
+  `requested_fiat`, `fx.status: "unavailable"` with a `reason`). It used to
+  multiply USD prices by a made-up rate of 1 and label them XXX. New fields on
+  every response: `requested_fiat` and `fx` (`status`, `rate`, `as_of`,
+  `source`). A malformed `?fiat=` prices in USD.
+- The FX rate is cached with its `as_of` under `px:fx:v2:usd:*`; the old
+  `px:fx:usd:*` entries are not read.
+- Dashboards format portfolio figures in the response's currency and show a
+  note when it fell back to USD; the snapshot fallback declares `fiat: "USD"`.
+
 ## Unreleased — RWA research modules: no default issuer, no generic profile (#128)
 
 - The six research modules (issuer due diligence, custody & PoR, legal &
@@ -82,6 +95,23 @@
 - The evidence dataset ships empty: every asset is "not rated" until risk
   research enters records.
 - Test: `test/rwa-asset-score.mjs` (42 checks; fixture A fails on the old code).
+
+## Unreleased — Portfolio RWA exposure: no invented values (#122)
+
+- A detected RWA holding with no observed value is now **unpriced**: listed,
+  counted ("unpriced: N"), and excluded from the total, weights, HHI and the
+  score. It used to be given a value of up to $100,000 by its position in the
+  list and scored under a "Live wallet" chip.
+- A connected wallet with no RWA holdings shows an empty state with no score
+  (it used to be shown the sample portfolio at 850 / A+); an empty list never
+  scores (the 650 / B default is gone); a scan that could not run is shown as
+  unavailable, distinct from empty.
+- An issuer with no curated profile is unassigned and not rated (the 540 /
+  0.45 fallback profile is gone). The score is computed only over holdings
+  that are priced and assigned, is marked partial with the basis stated, and
+  is withheld below 50% coverage by count (placeholder threshold).
+- The sample portfolio appears only with no wallet connected, is marked on
+  every card, and is published to the report snapshot as `demo`.
 
 ## Unreleased — RWA export from a typed snapshot (#120)
 
