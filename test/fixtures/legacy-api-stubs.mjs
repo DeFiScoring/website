@@ -22,6 +22,9 @@ export const EMPTY_WALLET = "0x00000000000000000000000000000000000000e1";
 export const unexpected = [];
 export function installStubs() { globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
+  let host = "";
+  try { host = new URL(u).hostname; } catch { /* not a URL: falls through to unexpected */ }
+  const isHost = (h) => host === h || host.endsWith("." + h);
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   if (u.startsWith("https://api.llama.fi/protocol/")) {
     return u.endsWith("/aave-v3") ? J(llamaProtocol) : J({ message: "Protocol not found" }, 404);
@@ -53,14 +56,14 @@ export function installStubs() { globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
   }
-  if (u.includes("coingecko.com")) return J({});
-  if (u.includes("llama.fi")) {
+  if (isHost("coingecko.com")) return J({});
+  if (isHost("llama.fi")) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };
     return J({ coins });
   }
-  if (u.includes("snapshot.org")) {
+  if (isHost("snapshot.org")) {
     const voter = String(JSON.parse(init?.body || "{}")?.variables?.voter || "").toLowerCase();
     if (voter === EMPTY_WALLET) return J({ data: { votes: [] } });
     return J({ data: { votes: [
