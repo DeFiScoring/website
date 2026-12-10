@@ -74,7 +74,7 @@
       return;
     }
 
-    var primary = s.primaryWallet;
+    var primary = s.primaryWallet || (s.wallets[0] && s.wallets[0].wallet_address) || null;
     var active = window.DefiState && window.DefiState.wallet ? window.DefiState.wallet.toLowerCase() : primary;
     if (!s.wallets.some(function (w) { return w.wallet_address === active; })) {
       active = primary;
@@ -82,16 +82,16 @@
     setLegacyWallet(active);
 
     if (status) {
-      status.textContent = fmtAddr(active);
+      status.textContent = active ? fmtAddr(active) : "Signed in · no linked wallet";
       status.className = "defi-wallet-status defi-wallet-status--connected";
-      status.title = active;
+      status.title = active || "";
     }
     if (connect) {
-      connect.textContent = "Switch";
+      connect.textContent = active ? "Switch" : "Link wallet";
       connect.disabled = false;
-      connect.dataset.action = "toggle-picker";
+      connect.dataset.action = active ? "toggle-picker" : "link";
     }
-    if (scan) scan.disabled = false;
+    if (scan) scan.disabled = !active;
 
     if (tierPill) {
       tierPill.style.display = "inline-flex";
@@ -135,25 +135,6 @@
 
   /* ---------- interactions ---------- */
 
-  async function doSignIn() {
-    var btn = $("#defi-connect-btn");
-    if (!window.ethereum) {
-      toast("Install MetaMask (or another EIP-1193 wallet) to sign in.", "warn");
-      return;
-    }
-    btn.disabled = true; var orig = btn.textContent; btn.textContent = "Signing…";
-    try {
-      var addr = await window.DefiAuth.ensureMetamaskAccount();
-      await window.DefiAuth.signIn(addr, window.DefiAuth.metamaskSign);
-      toast("Signed in as " + fmtAddr(addr), "ok");
-    } catch (e) {
-      console.error(e);
-      var msg = (e && e.message) || "Sign-in failed";
-      toast("Sign-in failed: " + msg, "bad");
-      btn.textContent = orig; btn.disabled = false;
-    }
-  }
-
   /* window.prompt() and window.confirm() block the main thread for as long as
      the dialog is open -- i.e. for the user's entire reading-and-typing time.
      Every caller below is reached from the document-level click delegate at the
@@ -170,20 +151,16 @@
   }
 
   async function doAddWallet() {
-    if (!window.ethereum) {
-      toast("Open MetaMask, switch to the wallet you want to add, then click Add wallet again.", "warn");
-      return;
-    }
-    await yieldToPaint();
-    var label = window.prompt("Optional label for this wallet (e.g. \"Cold storage\"):", "");
     try {
-      var addr = await window.DefiAuth.ensureMetamaskAccount();
+      var addr = await window.DefiWallet.connect();
+      if (!addr) return;
+      addr = addr.toLowerCase();
       var snap = window.DefiAuth.snapshot();
       if (snap.wallets.some(function (w) { return w.wallet_address === addr; })) {
         toast("That wallet is already linked.", "warn");
         return;
       }
-      await window.DefiAuth.linkWallet(addr, window.DefiAuth.metamaskSign, label);
+      await window.DefiAuth.linkWallet(addr, window.DefiWallet.signMessage);
       toast("Linked " + fmtAddr(addr), "ok");
     } catch (e) {
       console.error(e);
@@ -287,7 +264,10 @@
     if (t.closest("#defi-connect-btn")) {
       var btn = t.closest("#defi-connect-btn");
       var action = btn.dataset.action || "signin";
-      if (action === "signin") doSignIn();
+      if (action === "signin") {
+        var here = location.pathname + location.search + location.hash;
+        location.assign("/account/?next=" + encodeURIComponent(here));
+      } else if (action === "link") doAddWallet();
       else if (action === "toggle-picker") togglePicker();
       return;
     }
