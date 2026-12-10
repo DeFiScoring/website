@@ -1,0 +1,292 @@
+// Alert delivery (#228): idempotent ids, quiet periods across DST, grouping,
+// rate ceiling, bounded retry, at-most-once on unknown outcomes, replay.
+//
+// Fake clock, in-memory ledger and a fake sender that counts outbound sends.
+// All rules, users, channels and destinations are invented.
+import { readFileSync } from "node:fs";
+import {
+  STATUS, STATUSES, REASON, DEFAULT_POLICY, deliveryId, quietState, plan, dispatch,
+  retryMessages, reconcile, replayMessage, userStatusView, backoffMs,
+} from "../worker/lib/alert-delivery.js";
+// Same shape as eventId() in worker/lib/alert-state.js (#221, PR #298), inlined
+// so this suite does not depend on that PR.
+const eventId = (rule, type, at) => `ast:${rule}:${type}:${at}`;
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const Z = (s) => Date.parse(s);
+const MIN = 60_000;
+
+/* ---------- fakes ---------- */
+class Ledger {
+  constructor() { this.rows = new Map(); this.failFinish = 0; }
+  apply(rows) { for (const r of rows) this.rows.set(r.id, { ...r }); }
+  all() { return [...this.rows.values()]; }
+  get(id) { return this.rows.get(id); }
+  claim(ids, now) {
+    const rs = ids.map((id) => this.rows.get(id));
+    const ok = rs.every((r) => r && (r.status === STATUS.QUEUED || (r.status === STATUS.RETRY_SCHEDULED && r.next_at <= now)));
+    if (!ok) return false;
+    for (const r of rs) Object.assign(r, { status: STATUS.SENDING, claimed_at: now });
+    return true;
+  }
+  finish(ids, patch) {
+    if (this.failFinish > 0) { this.failFinish--; throw new Error("D1 write failed"); }
+    for (const id of ids) Object.assign(this.rows.get(id), patch);
+  }
+}
+class Sender {
+  constructor() { this.sent = []; this.failures = 0; }
+  async send(m) {
+    if (this.failures > 0) { this.failures--; throw new Error("HTTP 503"); }
+    this.sent.push(m);
+  }
+  count(channelId) { return this.sent.filter((m) => m.channel_id === channelId).length; }
+}
+
+const CHANNELS = [
+  { id: "ch_mail", kind: "email", verified: true, destination: "someone@example.invalid", secret: null },
+  { id: "ch_hook", kind: "webhook", verified: true, destination: "https://hooks.example.invalid/x", secret: "whsec_fixture_secret" },
+];
+const T0 = Z("2026-06-01T12:00:00Z");
+const ev = (rule, type, at, extra = {}) => ({
+  id: eventId(rule, type, at), rule_id: rule, user_id: "u_1", subject: "wallet:w_1",
+  severity: "warning", occurred_at: at, type, payload: { kind: "health_factor", value: 1.4, type }, ...extra,
+});
+
+async function tick(ledger, sender, { events = [], now, prefs = {}, channels = CHANNELS, policy = DEFAULT_POLICY }) {
+  const p = plan({ events, channels, prefs, rows: ledger.all(), now, policy });
+  ledger.apply(p.rows);
+  const report = await dispatch(p.messages, { ledger, sender, now, policy });
+  return { p, report };
+}
+
+/* ---------- ids ---------- */
+{
+  const a = deliveryId("ast:r1:breached:1", "ch_mail");
+  check("delivery id is deterministic per (event, channel) and differs across channels",
+    a === deliveryId("ast:r1:breached:1", "ch_mail") && a !== deliveryId("ast:r1:breached:1", "ch_hook") && /^dlv_[0-9a-f]{32}$/.test(a));
+}
+
+/* ---------- overlapping ticks ---------- */
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const e = ev("r_hf", "breached", T0);
+  await tick(ledger, sender, { events: [e], now: T0 });
+  await tick(ledger, sender, { events: [e], now: T0 + 5 * MIN });
+  check("overlapping ticks for one transition: exactly one send per channel",
+    sender.count("ch_mail") === 1 && sender.count("ch_hook") === 1, sender.sent.map((m) => m.channel_id));
+  const row = ledger.get(deliveryId(e.id, "ch_mail"));
+  check("the repeat is counted on the unique row, not sent", row.status === STATUS.SENT && row.duplicates === 1, row);
+
+  // Truly concurrent: two planners read the same empty ledger.
+  const l2 = new Ledger(), s2 = new Sender();
+  const p1 = plan({ events: [e], channels: CHANNELS, rows: [], now: T0 });
+  const p2 = plan({ events: [e], channels: CHANNELS, rows: [], now: T0 });
+  check("two planners produce identical rows and messages", eq(p1, p2));
+  l2.apply(p1.rows); l2.apply(p2.rows);
+  await Promise.all([dispatch(p1.messages, { ledger: l2, sender: s2, now: T0 }), dispatch(p2.messages, { ledger: l2, sender: s2, now: T0 })]);
+  check("concurrent dispatch of the same plan: the claim lets one send through per channel",
+    s2.count("ch_mail") === 1 && s2.count("ch_hook") === 1, s2.sent.length);
+  check("a webhook message carries the event id as its idempotency key",
+    s2.sent.find((m) => m.channel_id === "ch_hook").idempotency_key === e.id);
+}
+
+/* ---------- send succeeds, bookkeeping fails ---------- */
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const e = ev("r_lr", "breached", T0, { severity: "critical" });
+  ledger.failFinish = 2;               // both channels' finish writes fail
+  const first = await tick(ledger, sender, { events: [e], now: T0 });
+  check("a sent message whose bookkeeping failed is reported as sent_unrecorded",
+    first.report.every((r) => r.outcome === "sent_unrecorded"), first.report);
+  for (let i = 1; i <= 4; i++) await tick(ledger, sender, { events: [e], now: T0 + i * 5 * MIN });
+  check("failed bookkeeping: still exactly one outbound send per channel over the next ticks",
+    sender.count("ch_mail") === 1 && sender.count("ch_hook") === 1, sender.sent.length);
+  const stale = reconcile(ledger.all(), T0 + DEFAULT_POLICY.sending_lease_ms);
+  check("after the lease, the claim is recorded as failed: outcome_unknown (never resent)",
+    stale.length === 2 && stale.every((r) => r.status === STATUS.FAILED && r.reason === REASON.OUTCOME_UNKNOWN), stale);
+}
+
+/* ---------- retry ---------- */
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const one = [CHANNELS[1]];
+  const e = ev("r_hf", "breached", T0);
+  sender.failures = 2;
+  await tick(ledger, sender, { events: [e], now: T0, channels: one });
+  const id = deliveryId(e.id, "ch_hook");
+  const r1 = { ...ledger.get(id) };
+  check("a failed send is retry_scheduled with attempt 1 and a backoff",
+    r1.status === STATUS.RETRY_SCHEDULED && r1.attempt === 1 && r1.next_at === T0 + backoffMs(1, r1.message_id), r1);
+  let report = await dispatch(retryMessages(ledger.all(), r1.next_at - 1), { ledger, sender, now: r1.next_at - 1 });
+  check("not retried before next_at", report.length === 0);
+  await dispatch(retryMessages(ledger.all(), r1.next_at), { ledger, sender, now: r1.next_at });
+  const r2 = ledger.get(id);
+  await dispatch(retryMessages(ledger.all(), r2.next_at), { ledger, sender, now: r2.next_at });
+  check("third attempt succeeds: sent once, attempt 3", ledger.get(id).status === STATUS.SENT && ledger.get(id).attempt === 3 &&
+    sender.count("ch_hook") === 1, ledger.get(id));
+  const l2 = new Ledger(), s2 = new Sender();
+  s2.failures = 99;
+  await tick(l2, s2, { events: [e], now: T0, channels: one });
+  let now = T0;
+  for (let i = 0; i < 10; i++) {
+    const due = l2.all().find((r) => r.status === STATUS.RETRY_SCHEDULED);
+    if (!due) break;
+    now = due.next_at;
+    await dispatch(retryMessages(l2.all(), now), { ledger: l2, sender: s2, now });
+  }
+  const last = l2.get(id);
+  check("bounded: gives up as failed: max_attempts after policy.max_attempts",
+    last.status === STATUS.FAILED && last.reason === REASON.MAX_ATTEMPTS && last.attempt === DEFAULT_POLICY.max_attempts, last);
+  const b = [1, 2, 3, 4, 10].map((a) => backoffMs(a, "msg_x"));
+  check("backoff grows and is capped (with ±20% deterministic jitter)",
+    b[0] < b[1] && b[1] < b[2] && b[2] < b[3] && b[4] <= DEFAULT_POLICY.backoff_cap_ms && b[0] >= 48_000 && b[0] <= 72_000, b);
+}
+
+/* ---------- quiet periods across daylight saving ---------- */
+const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:00" };
+{
+  const spring = quietState(NY, "ch_mail", Z("2026-03-08T05:00:00Z"));      // 00:00 EST, DST starts 02:00
+  check("spring forward: quiet until 07:00 EDT = 11:00Z (not 12:00Z)",
+    spring.quiet && spring.until === Z("2026-03-08T11:00:00Z"), new Date(spring.until).toISOString());
+  const fall = quietState(NY, "ch_mail", Z("2026-11-01T04:00:00Z"));        // 00:00 EDT, DST ends 02:00
+  check("fall back: quiet until 07:00 EST = 12:00Z",
+    fall.quiet && fall.until === Z("2026-11-01T12:00:00Z"), new Date(fall.until).toISOString());
+  check("outside the window: not quiet", !quietState(NY, "ch_mail", Z("2026-06-01T16:00:00Z")).quiet);
+  check("exactly at the window end: not quiet", !quietState(NY, "ch_mail", Z("2026-06-01T11:00:00Z")).quiet);
+  const weekdays = { ...NY, days: [1, 2, 3, 4, 5] };                         // Mon–Fri nights
+  check("days: a Friday-night window covers Saturday 03:00, a Saturday-night one does not",
+    quietState(weekdays, "x", Z("2026-06-06T07:00:00Z")).quiet && !quietState(weekdays, "x", Z("2026-06-07T07:00:00Z")).quiet);
+  const bad = quietState({ timezone: "Mars/Olympus", quiet_start: "22:00", quiet_end: "07:00" }, "x", Z("2026-06-01T23:00:00Z"));
+  check("unknown time zone falls back to UTC and says so", bad.timezone === "UTC" && bad.tz_fallback && bad.quiet, bad);
+  const override = { ...NY, channels: { ch_hook: { quiet: false } } };
+  check("per-channel override: webhook not quiet while email is",
+    !quietState(override, "ch_hook", Z("2026-06-02T04:00:00Z")).quiet && quietState(override, "ch_mail", Z("2026-06-02T04:00:00Z")).quiet);
+}
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const at = Z("2026-03-08T05:00:00Z");
+  const evs = [ev("r_a", "breached", at, { subject: "wallet:w_1" }), ev("r_b", "breached", at + 30 * MIN, { subject: "wallet:w_2" })];
+  await tick(ledger, sender, { events: [evs[0]], now: at, prefs: NY });
+  await tick(ledger, sender, { events: [evs[1]], now: at + 30 * MIN, prefs: NY });
+  await tick(ledger, sender, { now: Z("2026-03-08T10:59:00Z"), prefs: NY });
+  check("quiet hours: nothing is sent during the window", sender.sent.length === 0, sender.sent);
+  check("deferred rows say why and until when",
+    ledger.all().every((r) => r.status === STATUS.DEFERRED && r.reason === REASON.QUIET_PERIOD && r.until === Z("2026-03-08T11:00:00Z")));
+  await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: NY });
+  const mail = sender.sent.filter((m) => m.channel_id === "ch_mail");
+  check("after the window: one digest per channel listing each deferred event with its original time",
+    sender.sent.length === 2 && mail.length === 1 && mail[0].digest &&
+    eq(mail[0].items.map((i) => i.occurred_at), [at, at + 30 * MIN]), sender.sent);
+  check("digested rows are sent with reason digest", ledger.all().every((r) => r.status === STATUS.SENT && r.reason === REASON.DIGEST));
+}
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const at = Z("2026-03-08T05:00:00Z");
+  await tick(ledger, sender, { events: [ev("r_lr", "breached", at, { severity: "critical" })], now: at,
+    prefs: { ...NY, bypass_severity: "critical" } });
+  check("bypass severity: a critical event during quiet hours is sent immediately", sender.sent.length === 2, sender.sent);
+  const l2 = new Ledger(), s2 = new Sender();
+  await tick(l2, s2, { events: [ev("r_hf", "breached", at, { severity: "warning" })], now: at, prefs: { ...NY, bypass_severity: "critical" } });
+  check("below the bypass severity: deferred", s2.sent.length === 0 && l2.all().every((r) => r.status === STATUS.DEFERRED));
+}
+
+/* ---------- grouping and rate ceiling ---------- */
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const evs = [0, 1, 2, 3, 4].map((i) => ev(`r_${i}`, "breached", T0 + i * MIN));
+  await tick(ledger, sender, { events: evs, now: T0 + 5 * MIN });
+  check("grouping: five events on one subject within the window → one message per channel with five items",
+    sender.sent.length === 2 && sender.sent.every((m) => m.items.length === 5), sender.sent.map((m) => m.items.length));
+  check("grouped rows record reason grouped and the message id",
+    ledger.all().every((r) => r.status === STATUS.SENT && r.reason === REASON.GROUPED && r.message_id));
+  const l2 = new Ledger(), s2 = new Sender();
+  const apart = [ev("r_x", "breached", T0), ev("r_y", "breached", T0 + 30 * MIN)];
+  await tick(l2, s2, { events: apart, now: T0 + 30 * MIN });
+  check("events further apart than the window are separate messages", s2.sent.length === 4);
+}
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const policy = { ...DEFAULT_POLICY, rate_ceiling_per_hour: 3 };
+  const evs = [0, 1, 2, 3, 4].map((i) => ev(`r_${i}`, "breached", T0 + i * MIN, { subject: `wallet:w_${i}` }));
+  await tick(ledger, sender, { events: evs, now: T0 + 5 * MIN, channels: [CHANNELS[0]], policy });
+  const sup = ledger.all().filter((r) => r.status === STATUS.SUPPRESSED);
+  check("rate ceiling 3/h: three sent, two recorded suppressed: rate_limited",
+    sender.sent.length === 3 && sup.length === 2 && sup.every((r) => r.reason === REASON.RATE_LIMITED), ledger.all().map((r) => r.status));
+}
+{
+  const ledger = new Ledger(), sender = new Sender();
+  await tick(ledger, sender, { events: [ev("r_hf", "breached", T0)], now: T0, channels: [{ id: "ch_x", kind: "email", verified: false }] });
+  check("no verified channel: one suppressed row with that reason, nothing sent",
+    sender.sent.length === 0 && ledger.all().length === 1 && ledger.all()[0].reason === REASON.NO_VERIFIED_CHANNEL);
+}
+
+/* ---------- nothing silent ---------- */
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const policy = { ...DEFAULT_POLICY, rate_ceiling_per_hour: 1 };
+  sender.failures = 1;
+  await tick(ledger, sender, { events: [ev("r_1", "breached", T0, { subject: "s1" }), ev("r_2", "breached", T0, { subject: "s2" })],
+    now: T0, channels: [CHANNELS[0]], policy });
+  const notSent = ledger.all().filter((r) => r.status !== STATUS.SENT);
+  check("every non-sent outcome has a row with a status in the vocabulary and a reason",
+    notSent.length === 2 && notSent.every((r) => STATUSES.includes(r.status) && r.reason), notSent);
+}
+
+/* ---------- replay ---------- */
+{
+  const ledger = new Ledger(), sender = new Sender();
+  const e = ev("r_hf", "breached", T0);
+  await tick(ledger, sender, { events: [e], now: T0, channels: [CHANNELS[1]] });
+  const original = { ...ledger.get(deliveryId(e.id, "ch_hook")) };
+  const render = (evn) => ({ subject: "Health Factor alert", text: `Health factor ${evn.payload.value}`,
+    body: { event: "alert.fired", snapshot: evn.payload } });
+  const { row, message } = replayMessage(original, e, T0 + 60 * MIN, render);
+  check("replay: a new row pointing at the original, which is unchanged",
+    row.replayed_from === original.id && row.id !== original.id && eq(ledger.get(original.id), original));
+  check("replay is marked in the event header, webhook body and text",
+    message.headers["x-defiscoring-event"] === "alert.replayed" && message.content.body.event === "alert.replayed" &&
+    message.content.body.replayed_from === original.id && message.content.text.startsWith("[Replay of an alert") &&
+    message.content.subject === "Replay: Health Factor alert", message);
+  check("replay carries the original content, not a placeholder",
+    message.content.text.includes("Health factor 1.4") && !JSON.stringify(message).includes("(no body)"));
+  let threw = false; try { replayMessage(original, e, T0, () => ({})); } catch { threw = true; }
+  check("a replay without content is refused", threw);
+  ledger.apply([row]);
+  await dispatch([message], { ledger, sender, now: T0 + 60 * MIN });
+  check("the replay is sent once and the original row stays sent", sender.count("ch_hook") === 2 &&
+    ledger.get(row.id).status === STATUS.SENT && ledger.get(original.id).status === STATUS.SENT);
+}
+
+/* ---------- user list mapping ---------- */
+{
+  const sql = readFileSync(new URL("../migrations/0011_alert_deliveries_audit.sql", import.meta.url), "utf8");
+  const existing = JSON.parse("[" + /status\s+TEXT NOT NULL CHECK \(status IN \(([^)]*)\)\)/.exec(sql)[1].replace(/'/g, '"') + "]");
+  check("every status in the current CHECK constraint is in the vocabulary", existing.every((s) => STATUSES.includes(s)), existing);
+  check("the user list maps every status (sent is success, not a warning)",
+    STATUSES.every((s) => userStatusView(s).label) && userStatusView("sent").tone === "success", STATUSES.map((s) => userStatusView(s)));
+  check("reasons render as human-readable text",
+    userStatusView("suppressed", "rate_limited").reason === "channel rate limit reached" &&
+    userStatusView("failed", "outcome_unknown").reason.includes("not resent"));
+  let threw = false; try { userStatusView("delivered"); } catch { threw = true; }
+  check("an unknown status (the old 'delivered' check) is refused, not shown as a warning", threw);
+}
+
+/* ---------- privacy and determinism ---------- */
+{
+  const p = plan({ events: [0, 1].map((i) => ev(`r_${i}`, "breached", T0 + i)), channels: CHANNELS, rows: [], now: T0 + 2 });
+  const text = JSON.stringify(p);
+  check("no destination address or webhook secret in rows or messages",
+    !text.includes("someone@example.invalid") && !text.includes("hooks.example.invalid") && !text.includes("whsec_fixture_secret"));
+  const again = plan({ events: [0, 1].map((i) => ev(`r_${i}`, "breached", T0 + i)).reverse(), channels: CHANNELS, rows: [], now: T0 + 2 });
+  check("plan is deterministic regardless of event order", eq(p, again));
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
