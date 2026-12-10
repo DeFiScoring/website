@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import {
   escapeHtml, redact, renderGate, renderAuditReceipts, errorCode, renderFleet, renderNodeDetail, renderScoreSource, renderHistory,
-  fromEnrollmentList, fromEnrollmentDetail,
+  fromEnrollmentList, fromEnrollmentDetail, hostingLabel, renderTransitionDenied, NEXT_BY_STATE, STATE_LABELS, stateLabel,
 } from "../assets/js/admin-nodes-view.js";
 import { buildWorld, fleetPayload, nodeDetailPayload, scoreImpactPayload } from "./sim/ops-payloads.mjs";
 
@@ -132,6 +132,69 @@ check("receipts: a broken chain is counted by kind, marked unconfirmed, without 
 check("receipts: no chain result reads unverified; no entries is worded", renderAuditReceipts({ entries: [] }).includes('data-chain="unverified"') && renderAuditReceipts({ entries: [] }).includes("No audit entries"));
 const rEvil = renderAuditReceipts({ entries: [{ chain_seq: hostile, action: hostile, actor_id: hostile, actor_role: hostile, outcome: hostile, reason: hostile, created_at: hostile, api_key: LEAK }], chain: { ok: false, problems: [{ kind: hostile }] } });
 check("receipts: data is escaped and secret-shaped fields dropped", !/<img|<script/i.test(rEvil) && !rEvil.includes(LEAK) && !/<[^>]*\sonerror=/i.test(rEvil.replace(/"[^"]*"/g, '""')) && rEvil.includes("1 other"));
+
+// ---- S08 queue: hosting, wrong network, revisions, accessibility, denied → next ----------
+{
+  const base = { endpoint_id: "ep-h", provider_id: "own", owner_class: "designated_owner", dimensions: { transport: "connected", chain_verification: "verified", routing_eligibility: "eligible", scoring_source: "serving" }, health: "healthy" };
+  const labels = ["on_prem", "private_vm", "external_rpc"].map(hostingLabel);
+  const fleetH = renderFleet({ rows: ["on_prem", "private_vm", "external_rpc", null].map((h, i) => ({ ...base, endpoint_id: "ep-" + i, hosting: h })) });
+  check("S08-083: on-prem, private VM and external hosted RPC have three distinct labels, all rendered in the fleet",
+    new Set(labels).size === 3 && labels.every((l) => fleetH.includes(l)), labels);
+  check("S08-083: an endpoint with no hosting recorded reads 'Hosting not recorded', never a guessed kind",
+    fleetH.includes('data-hosting="not_recorded"') && fleetH.includes("Hosting not recorded") && hostingLabel("datacenter") === "Hosting not recorded");
+  check("S08-083: node detail names the hosting next to the source class", renderNodeDetail({ ...base, hosting: "private_vm" }).includes("Owner node · Private VM"));
+
+  const wrong = renderNodeDetail({ ...base, dimensions: { ...base.dimensions, chain_verification: "wrong_network", routing_eligibility: "ineligible" } });
+  const wrongFleet = renderFleet({ rows: [{ ...base, dimensions: { ...base.dimensions, chain_verification: "wrong_network" } }] });
+  check("S08-084: a wrong-network endpoint has its own worded state (not 'failed', not merged into health)",
+    wrong.includes('data-state="wrong_network"') && wrong.includes("reports a different chain") && wrongFleet.includes(">Wrong network<") && !wrongFleet.includes("data-state=\"wrong_network\""));
+  const gates = { denied: renderGate(403), expired: renderGate(403, { error: "step_up_expired" }), unavailable: renderGate(503), reauth: renderGate(401) };
+  const gateKeys = Object.values(gates).map((h) => /data-gate="([a-z_]+)"/.exec(h)[1]);
+  check("S08-084: role-denied, step-up expired, unavailable, session-ended and wrong-network are five different states",
+    new Set([...gateKeys, "wrong_network"]).size === 5 && gateKeys.join() === "not_found,step_up_expired,unavailable,reauth", gateKeys);
+
+  const rev = (cur, obs) => renderFleet({ revision: cur && { id: cur }, observed_revision: obs && { id: obs }, rows: [base] });
+  check("S08-085: current routing revision and the router's observed revision are shown and compared",
+    rev("rev-2", "rev-2").includes('data-revision="in_sync"') && rev("rev-2", "rev-1").includes('data-revision="behind"') && rev("rev-2", "rev-1").includes("rev-1") && rev("rev-2", null).includes('data-revision="unreported"'));
+  check("S08-085: no revision data renders no revision claim", !rev(null, null).includes("data-revision"));
+  const hash = "0x" + "ab".repeat(32);
+  const det = renderNodeDetail(fromEnrollmentDetail({ endpoint: { id: "ep-c", provider_id: "own", state: "serving", traffic_bps: 1000, last_verified_block: { number: 812, hash, passed: true, at: 1 } } }));
+  check("S08-085: node detail shows the last verified checkpoint (block and shortened hash) and the fallback state",
+    det.includes("Last verified checkpoint: Block 812") && det.includes("0xabababab…ababab") && det.includes("Fallback: Unknown"));
+
+  const narrowFleet = rendered.filter((r) => r.screen === "fleet" && r.width === "390" && !r.p.denied && (r.p.rows || []).length);
+  check("S08-086: the 390px fleet table is a labelled, keyboard-focusable scroll region with a caption and header cells",
+    narrowFleet.length > 0 && narrowFleet.every((r) => /role="region" aria-label="[^"]+" tabindex="0"/.test(r.html) && r.html.includes("<caption>") && /<th scope="col">/.test(r.html) && /<th scope="row">/.test(r.html)));
+  check("S08-086: the history table is a labelled scroll region with a caption", /role="region"[^>]*tabindex="0"><table[^>]*><caption>/.test(renderHistory([{ at: 1, kind: "quarantine" }])));
+
+  // #359 WORKFLOW_STATES and TRANSITIONS (worker/lib/chain/enrollment.js on #359).
+  const WORKFLOW_STATES = ["registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined", "retired"];
+  const glossary = JSON.parse(fs.readFileSync(new URL("./fixtures/node-ops/health-glossary.json", import.meta.url), "utf8"));
+  const glossStates = Object.keys(glossary.codes).filter((k) => k.startsWith("state_")).map((k) => k.slice(6));
+  check("S08-059: every #359 workflow state has a label, and none falls back to 'Unknown state'",
+    WORKFLOW_STATES.every((st) => STATE_LABELS[st] && stateLabel(st) !== "Unknown state") && Object.keys(STATE_LABELS).length === WORKFLOW_STATES.length && stateLabel("bogus") === "Unknown state");
+  check("S08-059: where #427's glossary words a state, the view uses that exact wording",
+    glossStates.length > 0 && glossStates.every((st) => STATE_LABELS[st] === glossary.codes["state_" + st]), glossStates);
+  const missing = WORKFLOW_STATES.filter((st) => !glossStates.includes(st));
+  check("S08-059: the states #427's glossary lacks are exactly the recorded list (canary, serving, verification_failed)",
+    missing.join() === "verification_failed,canary,serving" && glossStates.every((st) => WORKFLOW_STATES.includes(st)), missing);
+
+  check("S08-060: every #359 workflow state names what can happen next", WORKFLOW_STATES.every((st) => typeof NEXT_BY_STATE[st] === "string" && NEXT_BY_STATE[st].length > 10));
+  const inv = renderTransitionDenied(409, { success: false, error: "invalid_transition", detail: { from: "shadow", kind: "increase" } });
+  check("S08-060: a refused transition says which state refused it and what can happen next",
+    inv.includes('data-denied="invalid_transition"') && inv.includes("while the endpoint is shadow") && inv.includes(NEXT_BY_STATE.shadow) && /role="alert"/.test(inv));
+  const self = renderTransitionDenied(403, { error: "approver_is_registrant" });
+  const stale = renderTransitionDenied(409, { error: "shadow_report_stale", detail: { report: "r1" } });
+  check("S08-060: approver-is-registrant and a stale shadow report each name their next step",
+    self.includes("another approver") && stale.includes("run a new shadow comparison"));
+  const evil = renderTransitionDenied(409, { error: "invalid_transition", detail: { from: '<img src=x onerror=alert(1)>' }, message: LEAK });
+  const unknown = renderTransitionDenied(409, { error: "db_exploded", message: LEAK });
+  check("S08-060: an unknown state or code is never echoed; the fallback says nothing changed",
+    !/<img/i.test(evil) && !evil.includes(LEAK) && evil.includes("reload") && unknown.includes('data-denied="other"') && unknown.includes("Nothing has changed") && !unknown.includes("db_exploded"));
+  check("S08-060: a role denial, step-up and session end still go to the gate (a denial reveals nothing)",
+    renderTransitionDenied(403, { error: "forbidden" }).includes('data-gate="not_found"') && renderTransitionDenied(403, { error: "step_up_required" }).includes('data-gate="step_up_expired"') && renderTransitionDenied(401).includes('data-gate="reauth"'));
+  check("S08-060: denial renderings hold no control (the view stays read-only)", [inv, self, stale, unknown].every((h) => !CONTROL.test(h)));
+}
 
 // ---- the page script is read-only ---------------------------------------------------------
 const page = fs.readFileSync(new URL("../assets/js/admin-nodes.js", import.meta.url), "utf8");

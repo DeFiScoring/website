@@ -48,6 +48,27 @@ const DIMENSION_LABELS = {
   scoring_source: "Scoring source",
 };
 const OWNER_CLASS = { designated_owner: "Owner node", third_party: "Managed provider", simulator: "Simulator" };
+// Where an endpoint runs (S08-083). The registry has no hosting field yet (a
+// migration slot is requested on #200), so an absent value is stated, never guessed.
+const HOSTING = { on_prem: "On-premises node", private_vm: "Private VM", external_rpc: "External hosted RPC" };
+export function hostingLabel(h) { return HOSTING[h] || "Hosting not recorded"; }
+// Dimension values with their own wording; anything else reads as the code.
+const VALUE_LABELS = { wrong_network: "Wrong network", unverified: "Not verified", not_serving: "Not serving" };
+function valueLabel(v) { return VALUE_LABELS[v] || word(v); }
+// #359 workflow states. The first five use #427's glossary wording (state_*);
+// the glossary has no entry for the last three, so this view words them (S08-059).
+export const STATE_LABELS = Object.freeze({
+  registered: "Registered, not verified",
+  verifying: "Verification in progress",
+  shadow: "Shadow: compared, never served",
+  quarantined: "Quarantined",
+  retired: "Retired",
+  verification_failed: "Verification failed",
+  canary: "Canary: serving a small allocation",
+  serving: "Serving",
+});
+export function stateLabel(st) { return STATE_LABELS[st] || "Unknown state"; }
+const WRONG_NETWORK_TEXT = "Wrong network: the node reports a different chain";
 
 function word(v, unknown = "Unknown") {
   if (v === null || v === undefined || v === "") return unknown;
@@ -102,6 +123,48 @@ export function renderGate(status, body = null) {
   return `<section class="ds-nodes__gate" data-gate="${e(gates[key] ? key : "unavailable")}"><h2>${e(title)}</h2><p>${e(msg)}${a}</p></section>`;
 }
 
+// What can happen next from each #359 workflow state (WORKFLOW_STATES / TRANSITIONS).
+export const NEXT_BY_STATE = Object.freeze({
+  registered: "Next: start verification.",
+  verifying: "Next: wait for the verification result.",
+  verification_failed: "Next: fix the endpoint, then start verification again, or retire it.",
+  shadow: "Next: a passing shadow comparison, then canary approval by someone other than the registrant.",
+  canary: "Next: increase the allocation, roll it back, or quarantine it.",
+  serving: "Next: increase the allocation, roll it back, or quarantine it.",
+  quarantined: "Next: start verification again, or retire it.",
+  retired: "Nothing further: a retired endpoint is kept in history only.",
+});
+const DENIED_TEXT = {
+  approver_is_registrant: ["The registrant cannot approve this endpoint", "Next: ask another approver who holds traffic allocation."],
+  at_top_of_ladder: ["The endpoint already has its full allocation", "Next: nothing to increase."],
+  not_routable: ["The endpoint is not routable for its capability", "Next: check verification and declared capabilities below."],
+  no_shadow_report: ["No shadow comparison has run", "Next: run a shadow comparison against the reference source."],
+  shadow_report_failed: ["The latest shadow comparison failed", "Next: fix the endpoint and run a new shadow comparison."],
+  shadow_report_stale: ["The latest passing shadow comparison is too old", "Next: run a new shadow comparison."],
+  version_conflict: ["Someone else changed this endpoint first", "Next: reload and review the current state before trying again."],
+  reference_unavailable: ["The reference source is unavailable", "Next: try again when a reference source is healthy. Nothing has changed."],
+};
+/**
+ * A refused node action (#359 409/403 body) rendered as what was refused and
+ * what can happen next (S08-060). Only known codes and known states are read;
+ * server text is never echoed. Gates (401, step-up, identity, role) take
+ * precedence and go through renderGate.
+ */
+export function renderTransitionDenied(status, body = null) {
+  const code = body && typeof body.error === "string" ? body.error : null;
+  if (status === 401 || code === "step_up_required" || code === "step_up_expired" || (code && code.startsWith("identity_")) || code === "forbidden" || status === 404) {
+    return renderGate(status, body);
+  }
+  let title, next;
+  if (code === "invalid_transition") {
+    const from = body.detail && typeof body.detail.from === "string" && NEXT_BY_STATE[body.detail.from] ? body.detail.from : null;
+    title = from ? `Not available while the endpoint is ${word(from)}` : "Not available in the endpoint's current state";
+    next = from ? NEXT_BY_STATE[from] : "Next: reload to see the current state.";
+  } else if (code && DENIED_TEXT[code]) [title, next] = DENIED_TEXT[code];
+  else { title = "The change was not made"; next = "Next: reload to see the current state. Nothing has changed."; }
+  return `<section class="ds-nodes__denied" data-denied="${e(code && (DENIED_TEXT[code] || code === "invalid_transition") ? code : "other")}" role="alert"><h3>${e(title)}</h3><p>${e(next)}</p></section>`;
+}
+
 /**
  * Audit receipts for one target from GET /api/admin/audit?target=<id>&verify=1
  * (#357): each change with its position in the tamper-evident hash chain, and
@@ -131,7 +194,26 @@ export function renderAuditReceipts(input) {
 }
 
 function dimensionsCells(d = {}) {
-  return Object.keys(DIMENSION_LABELS).map((k) => `<td data-dim="${e(k)}">${pill(d[k], word(d[k]))}</td>`).join("");
+  return Object.keys(DIMENSION_LABELS).map((k) => `<td data-dim="${e(k)}">${pill(d[k], valueLabel(d[k]))}</td>`).join("");
+}
+
+function shortHash(h) { const x = String(h); return x.length > 18 ? x.slice(0, 10) + "…" + x.slice(-6) : x; }
+
+/**
+ * Routing revision in force and the one the router reports serving (S08-085).
+ * The two are compared, never merged: a router that has not reported, or still
+ * serves an older revision, is said so.
+ */
+function revisionLine(p) {
+  const cur = p.revision && p.revision.id ? String(p.revision.id) : null;
+  const obs = p.observed_revision && p.observed_revision.id ? String(p.observed_revision.id) : null;
+  if (!cur && !obs) return "";
+  const curText = cur ? `Current routing revision: ${shortHash(cur)}` : "Current routing revision: Unknown";
+  let obsText, state;
+  if (!obs) { obsText = "Router has not reported which revision it serves"; state = "unreported"; }
+  else if (obs === cur) { obsText = "Router reports serving this revision"; state = "in_sync"; }
+  else { obsText = `Router reports serving ${shortHash(obs)}: the current revision is not applied there yet`; state = "behind"; }
+  return `<p class="ds-nodes__revision" data-revision="${state}">${e(curText)} · ${e(obsText)}</p>`;
 }
 
 export function renderFleet(input) {
@@ -148,28 +230,30 @@ export function renderFleet(input) {
     const sim = r.is_simulator ? ` ${pill("simulator", "Simulator: not eligible in production")}` : "";
     const health = (r.health_text && r.health_text.length ? r.health_text : [word(r.health)]).map(e).join("<br>");
     const elig = r.eligibility_text && r.eligibility_text.length ? `<br><small>${r.eligibility_text.map(e).join("<br>")}</small>` : "";
-    return `<tr data-endpoint="${e(r.endpoint_id)}"><th scope="row">${e(r.endpoint_id)}</th><td>${e(r.provider_id)} · ${e(OWNER_CLASS[cls] || word(cls))}${sim}</td>${dimensionsCells(r.dimensions)}<td>${pill(r.health, word(r.health))}<br><small>${health}</small>${elig}</td><td>${e(r.last_verified_text || (r.last_verified_block == null ? "Unknown: not verified yet" : `Block ${r.last_verified_block}`))}</td><td>${e(word(r.fallback_state))}</td></tr>`;
+    return `<tr data-endpoint="${e(r.endpoint_id)}"><th scope="row">${e(r.endpoint_id)}</th><td>${e(r.provider_id)} · ${e(OWNER_CLASS[cls] || word(cls))}<br><small data-hosting="${e(HOSTING[r.hosting] ? r.hosting : "not_recorded")}">${e(hostingLabel(r.hosting))}</small>${sim}</td>${dimensionsCells(r.dimensions)}<td>${pill(r.health, word(r.health))}<br><small>${health}</small>${elig}</td><td>${e(r.last_verified_text || (r.last_verified_block == null ? "Unknown: not verified yet" : `Block ${r.last_verified_block}`))}</td><td>${e(word(r.fallback_state))}</td></tr>`;
   }).join("");
   const table = rows.length
-    ? `<div class="ds-admin__table-wrap"><table class="ds-admin__table ds-nodes__fleet"><thead>${head}</thead><tbody>${body}</tbody></table></div>`
+    ? `<div class="ds-admin__table-wrap" role="region" aria-label="Blockchain nodes, scrollable" tabindex="0"><table class="ds-admin__table ds-nodes__fleet"><caption>Endpoints with connection, verification, routing, scoring and health shown separately</caption><thead>${head}</thead><tbody>${body}</tbody></table></div>`
     : `<p class="ds-nodes__empty" data-state="no_endpoints">No endpoints are registered.</p>`;
   const status = p.effective_status && p.effective_status !== "as_desired"
     ? `<p class="ds-nodes__warn" data-state="${e(p.effective_status)}">Effective configuration: ${e(word(p.effective_status))}.</p>` : "";
-  return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${readOnlyNote(p)}${status}${ownerNote}${table}</section>`;
+  return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${readOnlyNote(p)}${revisionLine(p)}${status}${ownerNote}${table}</section>`;
 }
 
 export function renderNodeDetail(input, { history = null } = {}) {
   const p = redact(input);
   if (!p || p.denied || !p.endpoint_id) return renderGate("not_found");
-  const dims = Object.entries(DIMENSION_LABELS).map(([k, l]) => `<div><dt>${e(l)}</dt><dd>${pill(p.dimensions?.[k], word(p.dimensions?.[k]))}</dd></div>`).join("");
+  const dims = Object.entries(DIMENSION_LABELS).map(([k, l]) => `<div><dt>${e(l)}</dt><dd>${pill(p.dimensions?.[k], valueLabel(p.dimensions?.[k]))}</dd></div>`).join("");
+  const wrongNet = p.dimensions?.chain_verification === "wrong_network"
+    ? `<p class="ds-nodes__warn" data-state="wrong_network" role="status">${e(WRONG_NETWORK_TEXT)}. Its answers are not compared or served.</p>` : "";
   const health = (p.health_text || []).map((t) => `<li>${e(t)}</li>`).join("") || `<li>${e(word(p.health))}</li>`;
   const elig = (p.eligibility_text || []).map((t) => `<li>${e(t)}</li>`).join("");
   const showActions = p.role !== "auditor" && !(p.width === "390" || p.width === 390);
   return `<section class="ds-nodes" data-screen="node_detail" data-endpoint="${e(p.endpoint_id)}">
-<h2>${e(p.endpoint_id)} <small>${e(p.provider_id)} · ${e(OWNER_CLASS[p.is_simulator ? "simulator" : p.owner_class] || word(p.owner_class))}</small></h2>${readOnlyNote(p)}
-<dl class="ds-nodes__dims">${dims}</dl>
+<h2>${e(p.endpoint_id)} <small>${e(p.provider_id)} · ${e(OWNER_CLASS[p.is_simulator ? "simulator" : p.owner_class] || word(p.owner_class))} · ${e(hostingLabel(p.hosting))}</small></h2>${readOnlyNote(p)}${wrongNet}
+<dl class="ds-nodes__dims">${dims}</dl>${revisionLine(p)}
 <h3>Health</h3><ul>${health}</ul>${elig ? `<h3>Routing eligibility</h3><ul>${elig}</ul>` : ""}
-<p>Last verified: ${e(p.last_verified_text || (p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`))} · Fallback: ${e(word(p.fallback_state))}</p>
+<p>Last verified checkpoint: ${e(p.last_verified_text || (p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`))}${p.last_verified_hash ? ` · <code>${e(shortHash(p.last_verified_hash))}</code>` : ""} · Fallback: ${e(word(p.fallback_state))}</p>
 ${p.note ? `<p class="ds-nodes__note">${e(p.note)}</p>` : ""}${showActions ? actionsText(p.actions) : ""}${history ? renderHistory(history) : ""}</section>`;
 }
 
@@ -196,7 +280,7 @@ export function renderHistory(rows) {
   const list = redact(rows || []);
   if (!list.length) return `<section class="ds-nodes__history" data-screen="history"><h3>History</h3><p>No recorded changes.</p></section>`;
   const body = list.map((h) => `<tr><td>${e(when(h.at ?? h.created_at))}</td><td>${e(word(h.kind))}</td><td>${e(word(h.from_state, "—"))} → ${e(word(h.to_state, "—"))}</td><td>${e(h.actor_id || "")}</td><td>${e(h.reason || "")}</td><td>${e(h.evidence_ref || "")}</td></tr>`).join("");
-  return `<section class="ds-nodes__history" data-screen="history"><h3>History</h3><div class="ds-admin__table-wrap"><table class="ds-admin__table"><thead><tr><th scope="col">When</th><th scope="col">Change</th><th scope="col">State</th><th scope="col">By</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+  return `<section class="ds-nodes__history" data-screen="history"><h3>History</h3><div class="ds-admin__table-wrap" role="region" aria-label="Endpoint history, scrollable" tabindex="0"><table class="ds-admin__table"><caption>Recorded changes, newest last</caption><thead><tr><th scope="col">When</th><th scope="col">Change</th><th scope="col">State</th><th scope="col">By</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 
 /** Map the #359 GET /api/admin/nodes list into the fleet shape. Unknown dimensions stay unknown. */
@@ -205,6 +289,7 @@ export function fromEnrollmentList(json, { role = null } = {}) {
     endpoint_id: r.id,
     provider_id: r.provider_id,
     owner_class: r.owner_class || null,
+    hosting: r.hosting || null,
     is_simulator: false,
     dimensions: {
       transport: null,
@@ -214,7 +299,7 @@ export function fromEnrollmentList(json, { role = null } = {}) {
     },
     health: null,
     health_text: ["Unknown: no health data in this view"],
-    eligibility_text: [`Enrollment: ${word(r.state)}`],
+    eligibility_text: [`Enrollment: ${stateLabel(r.state)}`],
     last_verified_block: null,
     last_verified_text: r.last_verified_at ? `Verified at ${r.last_verified_at}` : "Unknown: not verified yet",
     fallback_state: null,
@@ -228,12 +313,13 @@ export function fromEnrollmentDetail(json, { role = null, width = "desktop" } = 
   const v = ep.last_verified_block;
   return {
     screen: "node_detail", role, width,
-    endpoint_id: ep.id, provider_id: ep.provider_id, owner_class: ep.owner_class || null, is_simulator: false,
+    endpoint_id: ep.id, provider_id: ep.provider_id, owner_class: ep.owner_class || null, hosting: ep.hosting || null, is_simulator: false,
     dimensions: fromEnrollmentList({ endpoints: [{ ...ep, last_verification: v ? (v.passed ? "pass" : "fail") : null }] }).rows[0].dimensions,
     health: null,
     health_text: ["Unknown: no health data in this view"],
-    eligibility_text: [`Enrollment: ${word(ep.state)}`, `Allocation: ${ep.traffic_bps == null ? "Unknown" : (ep.traffic_bps / 100) + "%"}`],
+    eligibility_text: [`Enrollment: ${stateLabel(ep.state)}`, `Allocation: ${ep.traffic_bps == null ? "Unknown" : (ep.traffic_bps / 100) + "%"}`],
     last_verified_block: v ? v.number : null,
+    last_verified_hash: v && v.hash ? v.hash : null,
     last_verified_text: v ? `Block ${v.number}${v.passed ? "" : " (failed)"}` : "Unknown: not verified yet",
     fallback_state: null,
     actions: [],

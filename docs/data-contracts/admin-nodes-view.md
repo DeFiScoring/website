@@ -49,6 +49,29 @@ Tests: `test/admin-nodes-view.mjs`.
 
 Redaction of receipts is defence in depth only. The renderer never prints secret-shaped fields, so removing `redact` there fails no check.
 
+## Session 08 queue additions (S08-059, 060, 083 to 086)
+
+| Task | What the view does | Checked by |
+|---|---|---|
+| S08-083 | It labels where an endpoint runs: "On-premises node", "Private VM", "External hosted RPC". The registry has no hosting field yet; slot 0038 is requested on #200. Until it lands, every endpoint reads "Hosting not recorded", and an unknown value is never mapped to a guessed kind. | `S08-083` checks |
+| S08-084 | A wrong-network endpoint has its own state, "Wrong network: the node reports a different chain". It is separate from failed verification and from health. Role denial, expired step-up, unavailable and session ended remain four different gates. | `S08-084` checks |
+| S08-085 | It shows the routing revision in force and the revision the router reports serving, side by side. The comparison reads in sync, behind (the current revision is not applied there yet), or unreported. Node detail shows the last verified checkpoint (block and shortened hash) and the fallback state. With no revision data it makes no revision claim. | `S08-085` checks |
+| S08-086 | Fleet and history tables are labelled, keyboard-focusable scroll regions with a caption, column headers and row headers, at 390px as at desktop width. | `S08-086` checks |
+| S08-059 | Every #359 workflow state has a label. Five use #427's glossary wording (`state_*`) exactly. The glossary has no entry for `verification_failed`, `canary` or `serving`, so this view words those three. That list is checked exactly, so a new glossary entry or a new state fails the suite until it is reconciled. | `S08-059` checks |
+| S08-060 | `renderTransitionDenied(status, body)` turns a refused #359 node action into what was refused and what can happen next. It uses `NEXT_BY_STATE`, taken from #359's `TRANSITIONS`, plus worded codes (`approver_is_registrant`, `shadow_report_*`, `version_conflict`, …). Unknown codes and states are never echoed. Role denial, step-up and session end still go to the gate. This view performs no actions, so the renderer is there for the console page that will; nothing calls it yet. | `S08-060` checks |
+
+Mutations for these checks, each applied and reverted by hand:
+
+| Mutation | Checks failed |
+|---|---|
+| Unknown hosting guessed as on-prem | 1 |
+| Revision always reads in sync | 1 |
+| Refused state echoed | 1 |
+| Scroll region not focusable | 1 |
+| Raw state code shown | 1 |
+| Wrong network worded "Failed" | 1 |
+| `forbidden` explained instead of gated | 1 |
+
 ## Not in this slice
 - Linking the page from the console tab bar (`admin/index.html`) and serving health data on a read route. Both are requested through #200 and the console owners.
 - A signed receipt. #357 chains rows by hash, and signing needs a key decision that is not in this lane.
