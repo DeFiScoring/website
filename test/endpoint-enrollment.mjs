@@ -166,6 +166,11 @@ check("database refuses traffic to the wrong-genesis endpoint even if the workfl
   /endpoint_identity_unverified|not_routable/.test(await code(() => run("UPDATE provider_endpoints SET enrollment_state='canary', traffic_bps=100 WHERE id='BADG'")) || ""));
 r = await startVerification(env, O, "BADG", { reason: "retry with fixed node" });
 check("verification_failed may retry", r.state === "verifying");
+check("S08-N33: a wrong-genesis source retrying verification is still not a candidate and carries no traffic",
+  !(await routableFor("BADG")) && (await bps("BADG")) === 0);
+check("S08-N33: a second wrong-genesis probe fails again; only new passing verification can change that",
+  (await recordVerification(env, O, "BADG", sim({ genesis: "0x" + "77".repeat(32) }), { reason: "probe again" })).state === "verification_failed" && !(await routableFor("BADG")));
+r = await startVerification(env, O, "BADG", { reason: "retry after genesis fix" });
 
 await register(env, O, spec("NOLOGS", "fx-nologs", [{ capability: "state_at_block" }, { capability: "logs", max_log_range: 100 }]), { reason: "fixture" });
 await startVerification(env, O, "NOLOGS", { reason: "fixture" });
