@@ -1,0 +1,461 @@
+#!/usr/bin/env node
+// Release gate evaluator (#246), with the release-contract checks from #83.
+//
+// Deterministic and non-AI (#101): it reads one release-evidence bundle (JSON,
+// schema "release-evidence/1") and emits a gate report (schema
+// "release-gate-report/1"). It fetches nothing, calls no provider and writes
+// nothing except the report to stdout. Report-only: the exit code is 1 when a
+// gate blocks, but nothing wires it into CI or deploy yet. That placement
+// belongs to #107 / session 03.
+//
+//   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty]
+//
+// Gate states (#246): pass | fail | not_applicable (only while the gate's
+// feature flag is off) | waived (named role, reason, expiry, audit ref; an
+// expired waiver fails) | error (evaluation error; blocks like fail).
+//
+// The six gates and their source-of-truth issues:
+//   provenance          #112: every published snapshot item has evidence refs, model version, as-of
+//   no_fabrication      #250, #119–#124: no usable value under timeout/error/malformed/...
+//   top25_reconciliation #111: price × supply = capitalization with source and time, or a published exception
+//   control_plane        #236: every mutating route audited; one complete audit row per mutation
+//   workflows            #108, #116: discover→inspect→compare→export at desktop and 390px by keyboard
+//   restore_rehearsal    #112, #244: restored outputs hash to the archived hash, off production
+//
+// Contract checks (#83), reported beside the gates and blocking the same way:
+//   data_status         value objects follow the #119 vocabulary (STATUS_VERSION "1")
+//   genuine_zero        an affirmative empty answer is observed_zero, never unavailable or null
+//   freshness           a value's status agrees with its age and the dataset budget (#146)
+//   withheld            a withheld score has value null, a non-usable status and a reason
+//   export_reproducible the same snapshot input renders byte-identical exports; the hash matches
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const BUNDLE_SCHEMA = "release-evidence/1";
+export const REPORT_SCHEMA = "release-gate-report/1";
+
+// Pinned copy of the #119 vocabulary (worker/lib/data-status.js in #265,
+// STATUS_VERSION "1"). test/release-contract.mjs compares the two once that
+// module is on the branch, so the copy cannot drift silently.
+export const STATUS_VERSION = "1";
+export const STATUSES = Object.freeze([
+  "observed", "observed_zero", "stale", "partial",
+  "unavailable", "insufficient", "unpriced", "demo", "conflicting",
+]);
+export const USABLE = Object.freeze(["observed", "observed_zero", "stale", "partial"]);
+
+export const GATES = Object.freeze([
+  { key: "provenance",           flag: "risk_snapshots",  issue: "#112" },
+  { key: "no_fabrication",       flag: null,              issue: "#250" },
+  { key: "top25_reconciliation", flag: "top25_ranking",   issue: "#111" },
+  { key: "control_plane",        flag: null,              issue: "#236" },
+  { key: "workflows",            flag: "research_views",  issue: "#108" },
+  { key: "restore_rehearsal",    flag: "risk_snapshots",  issue: "#244" },
+]);
+export const CONTRACTS = Object.freeze(["data_status", "genuine_zero", "freshness", "withheld", "export_reproducible"]);
+
+// Provisional until product sets the waiver rule (#246: "product owns the
+// waiver rule"). A waiver by any other role is rejected.
+export const WAIVER_ROLES = Object.freeze(["release_manager", "designated_owner"]);
+
+export const OUTAGE_CONDITIONS = Object.freeze(["timeout", "error", "empty", "malformed", "partial", "conflicting", "stale"]);
+export const OUTAGE_PATHS = Object.freeze(["wallet", "protocol", "asset", "nft", "export"]);
+export const WORKFLOW_STEPS = Object.freeze(["discover", "inspect", "compare", "export"]);
+export const VIEWPORTS = Object.freeze(["desktop", "390"]);
+export const DEGRADED_STATES = Object.freeze(["loading", "empty", "degraded"]);
+
+// ── helpers ────────────────────────────────────────────────────────────────
+export function canonicalJson(v) {
+  if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
+  if (v && typeof v === "object") {
+    return "{" + Object.keys(v).sort().filter((k) => v[k] !== undefined)
+      .map((k) => JSON.stringify(k) + ":" + canonicalJson(v[k])).join(",") + "}";
+  }
+  if (typeof v === "number" && !Number.isFinite(v)) throw new TypeError("non-finite number in canonical JSON");
+  return JSON.stringify(v);
+}
+export function sha256(s) { return createHash("sha256").update(s).digest("hex"); }
+export function contentHash(v) { return "sha256:" + sha256(canonicalJson(v)); }
+
+function isoMs(s) {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(s)) return null;
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : null;
+}
+const nonEmpty = (s) => typeof s === "string" && s.trim().length > 0;
+
+// Exact decimal arithmetic on strings or safe integers/finite numbers, so a
+// capitalization reconciles without float rounding (#163).
+function toDec(x) {
+  const s = typeof x === "number" ? (Number.isFinite(x) ? String(x) : null) : x;
+  if (typeof s !== "string" || !/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(s)) return null;
+  let [mant, exp] = s.toLowerCase().split("e");
+  const neg = mant.startsWith("-"); if (neg) mant = mant.slice(1);
+  const [i, f = ""] = mant.split(".");
+  let scale = f.length - Number(exp || 0);
+  let int = BigInt(i + f);
+  if (scale < 0) { int *= 10n ** BigInt(-scale); scale = 0; }
+  return { int: neg ? -int : int, scale };
+}
+function decEq(a, b) {
+  const s = Math.max(a.scale, b.scale);
+  return a.int * 10n ** BigInt(s - a.scale) === b.int * 10n ** BigInt(s - b.scale);
+}
+// price × supply, rounded half-up to the capitalization's own scale, must
+// equal the capitalization exactly.
+export function reconciles(price, supply, cap) {
+  const p = toDec(price), q = toDec(supply), c = toDec(cap);
+  if (!p || !q || !c) return false;
+  const prod = { int: p.int * q.int, scale: p.scale + q.scale };
+  if (prod.scale <= c.scale) return decEq(prod, c);
+  const div = 10n ** BigInt(prod.scale - c.scale);
+  const neg = prod.int < 0n;
+  const abs = neg ? -prod.int : prod.int;
+  let r = abs / div; if ((abs % div) * 2n >= div) r += 1n;
+  return decEq({ int: neg ? -r : r, scale: c.scale }, c);
+}
+
+// ── contract checks on value objects ───────────────────────────────────────
+/** Problems with one #119 value object, as strings ([] when it conforms). */
+export function valueObjectProblems(v, where = "value") {
+  const p = [];
+  if (!v || typeof v !== "object") return [`${where}: not an object`];
+  if (!STATUSES.includes(v.status)) return [`${where}: status ${JSON.stringify(v.status)} is outside vocabulary v${STATUS_VERSION}`];
+  const usable = USABLE.includes(v.status);
+  if (!usable && v.value !== null && v.value !== undefined) p.push(`${where}: status ${v.status} carries value ${JSON.stringify(v.value)} (must be null)`);
+  if (!usable && !nonEmpty(v.reason)) p.push(`${where}: status ${v.status} has no reason`);
+  if (v.status === "observed" || v.status === "observed_zero" || v.status === "stale") {
+    if (isoMs(v.as_of) === null) p.push(`${where}: ${v.status} without a valid ISO as_of`);
+    if (!nonEmpty(v.source)) p.push(`${where}: ${v.status} without a source`);
+  }
+  if (v.status === "observed_zero" && !isZeroLike(v.value)) p.push(`${where}: observed_zero with non-zero value ${JSON.stringify(v.value)}`);
+  if (v.status === "partial" && !(typeof v.coverage === "number" && v.coverage >= 0 && v.coverage < 1)) {
+    p.push(`${where}: partial without coverage in [0, 1)`);
+  }
+  return p;
+}
+function isZeroLike(x) {
+  return x === 0 || x === "0" || (Array.isArray(x) && x.length === 0) || (typeof x === "string" && /^0(\.0+)?$/.test(x));
+}
+
+/** Freshness: status must agree with age against the budget (#146 semantics). */
+export function freshnessProblems(v, budget, nowMs, where = "value") {
+  const p = [];
+  if (!budget || !(budget.stale_after_ms > 0) || !(budget.withhold_after_ms > budget.stale_after_ms)) {
+    return [`${where}: no valid budget (budget-unset)`];
+  }
+  const usable = USABLE.includes(v.status);
+  const at = isoMs(v.as_of);
+  if (at === null) {
+    if (usable) p.push(`${where}: usable status ${v.status} with no as_of (unknown-age must be withheld)`);
+    return p;
+  }
+  const age = nowMs - at;
+  if (age < -5 * 60 * 1000) { if (usable) p.push(`${where}: as_of in the future but status ${v.status} (invalid-age must be withheld)`); return p; }
+  if (age >= budget.withhold_after_ms) { if (usable) p.push(`${where}: age ${fmtAge(age)} ≥ withhold ${fmtAge(budget.withhold_after_ms)} but status ${v.status}`); }
+  else if (age >= budget.stale_after_ms) { if (v.status === "observed" || v.status === "observed_zero") p.push(`${where}: age ${fmtAge(age)} ≥ stale ${fmtAge(budget.stale_after_ms)} but labelled ${v.status}`); }
+  else if (v.status === "stale") p.push(`${where}: labelled stale at age ${fmtAge(age)} < stale ${fmtAge(budget.stale_after_ms)}`);
+  return p;
+}
+function fmtAge(ms) {
+  const h = ms / 3600000;
+  return h >= 48 ? `${(h / 24).toFixed(1)}d` : h >= 1 ? `${h.toFixed(1)}h` : `${Math.round(ms / 60000)}m`;
+}
+
+// ── gates ──────────────────────────────────────────────────────────────────
+const evaluators = {
+  provenance(e) {
+    const f = [];
+    const snaps = e.snapshots;
+    if (!Array.isArray(snaps) || !snaps.length) return ["no published snapshots in the evidence"];
+    for (const s of snaps) {
+      const id = s.id ?? "(no id)";
+      if (!nonEmpty(s.model_version)) f.push(`snapshot ${id}: no model_version`);
+      if (isoMs(s.as_of) === null) f.push(`snapshot ${id}: no valid as_of`);
+      const snapRefs = Array.isArray(s.evidence_refs) ? s.evidence_refs.filter(nonEmpty) : [];
+      for (const [i, it] of (s.items || []).entries()) {
+        const w = `snapshot ${id} item ${it.subject ?? i}`;
+        const refs = Array.isArray(it.evidence_refs) ? it.evidence_refs.filter(nonEmpty) : snapRefs;
+        if (it.value !== null && it.value !== undefined && !refs.length) f.push(`${w}: published value without evidence references`);
+        if (it.value === null || it.value === undefined) {
+          if (USABLE.includes(it.status)) f.push(`${w}: withheld value with usable status ${it.status}`);
+          if (!nonEmpty(it.reason)) f.push(`${w}: withheld without a reason`);
+        }
+      }
+      if (!(s.items || []).length) f.push(`snapshot ${id}: no items`);
+    }
+    return f;
+  },
+
+  no_fabrication(e) {
+    const f = [];
+    const cases = e.cases;
+    if (!Array.isArray(cases) || !cases.length) return ["no outage cases in the evidence"];
+    for (const c of cases) {
+      const w = `${c.path}/${c.condition}`;
+      if (!OUTAGE_PATHS.includes(c.path) || !OUTAGE_CONDITIONS.includes(c.condition)) { f.push(`${w}: unknown path or condition`); continue; }
+      const o = c.output || {};
+      const st = o.status;
+      if (["timeout", "error", "malformed"].includes(c.condition)) {
+        if (USABLE.includes(st) || st === undefined) f.push(`${w}: an unreadable source produced status ${st ?? "(none)"}`);
+        if (o.value != null) f.push(`${w}: an unreadable source produced value ${JSON.stringify(o.value)}`);
+        if (o.score != null) f.push(`${w}: an unreadable source produced score ${o.score}`);
+        if (Array.isArray(o.rows) && o.rows.some((r) => r.value != null || r.value_usd != null)) f.push(`${w}: an unreadable source produced valued rows`);
+        if (o.cached === true) f.push(`${w}: an unreadable answer was cached`);
+      } else if (c.condition === "empty") {
+        if (st !== "observed_zero" && st !== "insufficient") f.push(`${w}: a verified-empty answer is ${st}, not observed_zero/insufficient`);
+        if (o.score != null && st === "insufficient") f.push(`${w}: score ${o.score} beside insufficient`);
+        if (Array.isArray(o.rows) && o.rows.length) f.push(`${w}: a verified-empty answer produced ${o.rows.length} row(s)`);
+      } else if (c.condition === "partial") {
+        if (!["partial", "insufficient", "unavailable"].includes(st)) f.push(`${w}: a partial answer is labelled ${st}`);
+        if (st === "partial" && !(o.coverage >= 0 && o.coverage < 1)) f.push(`${w}: partial without coverage < 1`);
+      } else if (c.condition === "conflicting") {
+        if (!["conflicting", "partial", "insufficient"].includes(st)) f.push(`${w}: a conflicting answer is labelled ${st}`);
+      } else if (c.condition === "stale") {
+        if (st === "observed" || st === "observed_zero") f.push(`${w}: a stale answer is labelled ${st}`);
+        if (st === "stale" && isoMs(o.as_of) === null) f.push(`${w}: stale without its as_of`);
+      }
+      if (o.status !== undefined) for (const p of valueObjectProblems(o, w)) f.push(p);
+    }
+    return f;
+  },
+
+  top25_reconciliation(e) {
+    const f = [];
+    const rows = e.rows;
+    if (!Array.isArray(rows) || !rows.length) return ["no ranking rows in the evidence"];
+    if (rows.length > 25) f.push(`${rows.length} rows; the gate covers the top 25`);
+    const ranks = rows.map((r) => r.rank).sort((a, b) => a - b);
+    ranks.forEach((r, i) => { if (r !== i + 1) f.push(`ranks not contiguous from 1: position ${i + 1} holds rank ${r}`); });
+    for (const r of rows) {
+      const w = `rank ${r.rank} ${r.asset_id ?? ""}`.trim();
+      if (r.exception) {
+        if (!nonEmpty(r.exception.reason) || r.exception.published !== true) f.push(`${w}: exception without a published reason`);
+        if (r.capitalization?.value != null) f.push(`${w}: excepted row still shows a capitalization`);
+        continue;
+      }
+      const cap = r.capitalization || {};
+      const pr = cap.price || {}, sp = cap.supply || {};
+      for (const [n, x] of [["price", pr], ["supply", sp]]) {
+        if (!nonEmpty(x.source)) f.push(`${w}: ${n} without a source`);
+        if (isoMs(x.as_of) === null) f.push(`${w}: ${n} without a valid as_of`);
+      }
+      if (!reconciles(pr.value, sp.value, cap.value)) f.push(`${w}: price ${pr.value} × supply ${sp.value} ≠ capitalization ${cap.value}`);
+    }
+    return f;
+  },
+
+  control_plane(e) {
+    const f = [];
+    const routes = e.routes, muts = e.mutations;
+    if (!Array.isArray(routes) || !routes.length) return ["no route inventory in the evidence"];
+    for (const r of routes) {
+      if (r.mutating && !r.audited) f.push(`${r.method} ${r.path}: mutating route with no audit write`);
+    }
+    const mutating = new Set(routes.filter((r) => r.mutating).map((r) => `${r.method} ${r.path}`));
+    for (const m of muts || []) {
+      const w = `mutation ${m.id} (${m.route})`;
+      if (!mutating.has(m.route)) f.push(`${w}: route missing from the inventory`);
+      const rows = m.audit_rows || [];
+      if (rows.length !== 1) { f.push(`${w}: ${rows.length} audit rows (exactly one required)`); continue; }
+      const a = rows[0];
+      for (const k of ["actor", "scope", "reason"]) if (!nonEmpty(a[k])) f.push(`${w}: audit row without ${k}`);
+      for (const k of ["before", "after"]) if (!(k in a)) f.push(`${w}: audit row without ${k}`);
+      if (isoMs(a.at) === null) f.push(`${w}: audit row without a valid timestamp`);
+      if (m.committed === true && a.committed === false) f.push(`${w}: change committed but its audit row was not`);
+    }
+    return f;
+  },
+
+  workflows(e) {
+    const f = [];
+    const runs = e.runs;
+    if (!Array.isArray(runs) || !runs.length) return ["no workflow runs in the evidence"];
+    for (const vp of VIEWPORTS) {
+      const run = runs.find((r) => r.viewport === vp && r.input === "keyboard");
+      if (!run) { f.push(`no keyboard run at ${vp}`); continue; }
+      for (const step of WORKFLOW_STEPS) {
+        const s = (run.steps || []).find((x) => x.name === step);
+        if (!s) f.push(`${vp}: step ${step} not exercised`);
+        else if (s.reached !== true) f.push(`${vp}: step ${step} unreachable${s.note ? ` (${s.note})` : ""}`);
+      }
+      for (const st of DEGRADED_STATES) {
+        if (!(run.states_covered || []).includes(st)) f.push(`${vp}: ${st} state not exercised`);
+      }
+    }
+    if (runs.some((r) => !nonEmpty(r.engine))) f.push("a run does not name its browser engine");
+    return f;
+  },
+
+  restore_rehearsal(e, nowMs) {
+    const f = [];
+    const rs = e.rehearsals;
+    if (!Array.isArray(rs) || !rs.length) return ["no restore rehearsal recorded"];
+    let good = 0;
+    for (const r of rs) {
+      const w = `rehearsal ${r.model_version}/${r.snapshot_id}`;
+      const local = [];
+      if (r.environment === "production" || !nonEmpty(r.environment)) local.push(`${w}: must run off production (got ${r.environment ?? "none"})`);
+      const at = isoMs(r.rehearsed_at);
+      if (at === null) local.push(`${w}: undated`);
+      else if (at > nowMs) local.push(`${w}: dated in the future`);
+      if (!/^sha256:[0-9a-f]{64}$/.test(r.archived_hash || "")) local.push(`${w}: archived_hash is not sha256:<hex>`);
+      if (r.restored_outputs === undefined) local.push(`${w}: restored outputs not attached; a claimed hash is not evidence`);
+      else {
+        const got = contentHash(r.restored_outputs);
+        if (got !== r.archived_hash) local.push(`${w}: restored outputs hash to ${got.slice(0, 19)}…, archived ${String(r.archived_hash).slice(0, 19)}…`);
+        if (r.restored_hash && r.restored_hash !== got) local.push(`${w}: recorded restored_hash does not match the attached outputs`);
+      }
+      if (!local.length) good++;
+      f.push(...local);
+    }
+    return good ? f : f.length ? f : ["no passing rehearsal"];
+  },
+};
+
+const contractEvaluators = {
+  data_status(c) {
+    const f = [];
+    for (const [i, v] of (c.values || []).entries()) f.push(...valueObjectProblems(v, v.label || `values[${i}]`));
+    return f;
+  },
+  genuine_zero(c) {
+    const f = [];
+    for (const x of c.cases || []) {
+      const w = x.label || x.path;
+      if (x.upstream === "verified_empty") {
+        if (x.output?.status !== "observed_zero") f.push(`${w}: a verified-empty upstream answer became ${x.output?.status}`);
+        if (!isZeroLike(x.output?.value)) f.push(`${w}: a verified-empty upstream answer has value ${JSON.stringify(x.output?.value)}`);
+      } else if (x.upstream === "unreadable") {
+        if (x.output?.status === "observed_zero" || isZeroLike(x.output?.value)) f.push(`${w}: an unreadable upstream was reported as zero`);
+      } else f.push(`${w}: upstream must be verified_empty or unreadable`);
+    }
+    return f;
+  },
+  freshness(c, nowMs) {
+    const f = [];
+    for (const x of c.cases || []) f.push(...freshnessProblems(x.output, c.budgets?.[x.dataset], nowMs, `${x.label || x.dataset}`));
+    return f;
+  },
+  withheld(c) {
+    const f = [];
+    for (const x of c.cases || []) {
+      const w = x.label || "case";
+      const o = x.output || {};
+      if (o.score !== null) f.push(`${w}: withheld score is ${JSON.stringify(o.score)} (must be null)`);
+      if (USABLE.includes(o.status) || !STATUSES.includes(o.status)) f.push(`${w}: withheld with status ${o.status}`);
+      if (!nonEmpty(o.reason)) f.push(`${w}: withheld without a reason`);
+      for (const k of ["grade", "band", "tier"]) if (o[k] != null) f.push(`${w}: withheld score still shows ${k} ${o[k]}`);
+      if (o.stored === true) f.push(`${w}: withheld score was stored as a row`);
+    }
+    return f;
+  },
+  export_reproducible(c) {
+    const f = [];
+    for (const x of c.exports || []) {
+      const w = x.label || "export";
+      const want = contentHash(x.snapshot);
+      if (x.snapshot_hash !== want) f.push(`${w}: snapshot_hash ${String(x.snapshot_hash).slice(0, 19)}… does not match its content (${want.slice(0, 19)}…)`);
+      for (const [fmt, pair] of Object.entries(x.renderings || {})) {
+        if (!Array.isArray(pair) || pair.length < 2) { f.push(`${w}: ${fmt} needs two independent renderings`); continue; }
+        if (!pair.every((r) => r === pair[0])) f.push(`${w}: ${fmt} renderings of the same snapshot differ`);
+      }
+      if (x.renderings?.json) {
+        try {
+          if (canonicalJson(JSON.parse(x.renderings.json[0])) !== canonicalJson(x.snapshot)) f.push(`${w}: JSON export differs from its snapshot`);
+        } catch { f.push(`${w}: JSON export does not parse`); }
+      }
+    }
+    return f;
+  },
+};
+
+// ── report ─────────────────────────────────────────────────────────────────
+function applyWaiver(key, failures, waivers, nowMs) {
+  const ws = (waivers || []).filter((w) => w.gate === key);
+  if (!ws.length) return { status: "fail" };
+  const notes = [];
+  for (const w of ws) {
+    const bad = [];
+    if (!WAIVER_ROLES.includes(w.role)) bad.push(`role ${w.role ?? "(none)"} may not waive`);
+    if (!nonEmpty(w.actor)) bad.push("no named actor");
+    if (!nonEmpty(w.reason)) bad.push("no reason");
+    if (!nonEmpty(w.audit_ref)) bad.push("not written to the audit log");
+    const exp = isoMs(w.expires_at);
+    if (exp === null) bad.push("no expiry");
+    else if (exp <= nowMs) bad.push(`expired ${w.expires_at}`);
+    if (!bad.length) return { status: "waived", waiver: w };
+    notes.push(`waiver by ${w.actor ?? "?"} rejected: ${bad.join(", ")}`);
+  }
+  return { status: "fail", waiver_notes: notes };
+}
+
+export function evaluate(bundle, { now } = {}) {
+  const nowMs = isoMs(now ?? bundle?.evaluated_at ?? "") ?? NaN;
+  const report = {
+    schema: REPORT_SCHEMA,
+    candidate: bundle?.candidate ?? null,
+    evaluated_at: Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null,
+    status_version: STATUS_VERSION,
+    gates: {},
+    contracts: {},
+    blocking: [],
+  };
+  if (!bundle || bundle.schema !== BUNDLE_SCHEMA || !Number.isFinite(nowMs)) {
+    report.error = !bundle || bundle.schema !== BUNDLE_SCHEMA
+      ? `bundle schema must be ${BUNDLE_SCHEMA}` : "no valid evaluation time (bundle.evaluated_at or --now)";
+    report.blocking.push("bundle");
+    report.result = "fail";
+    return report;
+  }
+  const flags = bundle.flags || {};
+  for (const g of GATES) {
+    const ev = bundle.gates?.[g.key];
+    let out;
+    if (g.flag && flags[g.flag] !== true) {
+      out = { status: "not_applicable", reason: `feature flag ${g.flag} is off`, source: g.issue };
+    } else if (ev === undefined || ev === null) {
+      out = { status: "error", failures: [g.flag ? `flag ${g.flag} is on but no evidence was supplied` : "no evidence supplied"], source: g.issue };
+    } else {
+      try {
+        const failures = evaluators[g.key](ev, nowMs);
+        out = failures.length
+          ? { ...applyWaiver(g.key, failures, bundle.waivers, nowMs), failures, source: g.issue }
+          : { status: "pass", source: g.issue };
+      } catch (err) {
+        out = { status: "error", failures: [`evaluator threw: ${err.message}`], source: g.issue };
+      }
+    }
+    report.gates[g.key] = out;
+    if (out.status === "fail" || out.status === "error") report.blocking.push(g.key);
+  }
+  for (const k of CONTRACTS) {
+    const c = bundle.contracts?.[k];
+    if (c === undefined) { report.contracts[k] = { status: "not_supplied" }; continue; }
+    try {
+      const failures = contractEvaluators[k](c, nowMs);
+      report.contracts[k] = failures.length ? { status: "fail", failures } : { status: "pass" };
+    } catch (err) {
+      report.contracts[k] = { status: "error", failures: [`evaluator threw: ${err.message}`] };
+    }
+    if (report.contracts[k].status === "fail" || report.contracts[k].status === "error") report.blocking.push(`contract:${k}`);
+  }
+  report.result = report.blocking.length ? "fail" : "pass";
+  return report;
+}
+
+// ── CLI ────────────────────────────────────────────────────────────────────
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--now");
+  const ni = args.indexOf("--now");
+  if (!file) { console.error("usage: node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty]"); process.exit(2); }
+  let bundle;
+  try { bundle = JSON.parse(readFileSync(file, "utf8")); }
+  catch (e) { console.error(`cannot read ${file}: ${e.message}`); process.exit(2); }
+  const report = evaluate(bundle, { now: ni >= 0 ? args[ni + 1] : undefined });
+  console.log(JSON.stringify(report, null, args.includes("--pretty") ? 2 : 0));
+  process.exitCode = report.result === "pass" ? 0 : 1;
+}

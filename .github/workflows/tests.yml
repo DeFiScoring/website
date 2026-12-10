@@ -7,8 +7,10 @@ name: Tests
 # SQL, and actual signature verification — only third-party HTTP is stubbed.
 # It needs no secrets and no external services.
 #
-# Node 22.6+ is required: test/d1.mjs uses node:sqlite, which does not exist
-# in Node 20 (the version deploy.yml pins for wrangler).
+# Node comes from .node-version, the single declaration that deploy.yml and
+# Cloudflare Workers Builds also read (#130); test/d1.mjs needs node:sqlite (Node >= 22.5)
+# and the lockfile Wrangler needs >= 22.12. test/toolchain.mjs fails if any
+# workflow declares its own Node version.
 
 on:
   pull_request:
@@ -32,21 +34,63 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install dependencies
+        id: install
         run: npm ci
 
+      # The runner's own guarantees: every suite under the enforcing net
+      # guard, failed suites named with counts. A separate step for the same
+      # reason as the toolchain check below; its SUITES line is requested on #200.
+      - name: Test runner (offline mode, failure summary)
+        run: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
+
       # test/run.mjs exits non-zero when any suite fails, so this step alone
-      # is the gate — no extra assertion plumbing needed.
+      # is the gate. Every suite runs under the enforcing net guard (no
+      # outbound connections). On failure it annotates each failed suite with
+      # its check count and first failing check, and writes the per-suite
+      # table to the job summary (test/lib/run-summary.mjs).
       - name: Run test suites
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test
 
+      # Separate step rather than a test/run.mjs entry while open PRs edit
+      # that file (#200); fold it into SUITES once they land. It runs whenever
+      # the install succeeded, even if a suite failed, so a toolchain problem
+      # is never hidden behind a suite failure (or the reverse). The job still
+      # fails if either step fails.
+      - name: Deploy toolchain (Node + lockfile Wrangler, workflows agree)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node test/toolchain.mjs
+
+      # Deploy end states and the upload/verify job split (#132).
+      - name: Release record (upload vs verify)
+        run: node test/release-record.mjs
+
+      # Build once, upload exactly that: release config and asset digests (deploy audit).
+      - name: Release assets (build-free upload config, digests)
+        run: node test/release-assets.mjs
+
+      # Release contract fixtures: stale/cancelled candidate, wrong artifact, partial upload, smoke mismatch, missing stamp, rollback record.
+      - name: Release contract (exact revision)
+        run: node test/worker-release-contract.mjs
+
+  # Builds the static site exactly once, the way production does: through
+  # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
+  # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
+  # config parsing, Worker bundle, bindings — with no credential (#131), and
+  # the browser test then reuses that _site/.
   jekyll-build:
-    name: Jekyll site build
+    name: Site build, deploy dry-run and browser checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # No secret is referenced anywhere in this workflow; this makes the
+    # absence explicit for the dry-run, which must work without one.
+    env:
+      CLOUDFLARE_API_TOKEN: ''
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
 
@@ -55,21 +99,36 @@ jobs:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
 
-      - name: Build static site
-        run: bundle exec jekyll build
-
-      # Keyboard/focus checks for the onboarding dialog and the mobile drawer
-      # (test/onboarding-a11y.cjs) need a fresh _site/ and a real Chromium,
-      # which is why they run here and not in the worker job. Playwright comes
-      # from package-lock.json, so the browser matches the library version.
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .node-version
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
+      # Same preflight as the deploy job: a Node outside engines.node or a CLI
+      # other than the lockfile's fails here, on the PR (#130).
+      - name: Toolchain preflight
+        run: node scripts/toolchain-check.mjs --summary
+
+      # Runs the Jekyll build (build.command) and bundles the Worker; nothing
+      # is uploaded. Fails with a named state: fail-site-build, fail-config,
+      # fail-bundle or fail-version. Summary: CLI, Node, bundle size, digest.
+      - name: Build site + wrangler deploy --dry-run (no credentials)
+        run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/dryrun" --summary
+
+      # Each negative config (unknown field, no main, cron removed) must fail
+      # with its own message against the real CLI, and recorded fixtures for
+      # every state must classify correctly.
+      - name: Dry-run gate fixtures (recorded + live negatives)
+        run: node test/dryrun.mjs --live
+
+      # Keyboard/focus checks for the onboarding dialog and the mobile drawer
+      # (test/onboarding-a11y.cjs) need the _site/ built above and a real
+      # Chromium, which is why they run here and not in the worker job.
+      # Playwright comes from package-lock.json, so the browser matches the
+      # library version.
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
