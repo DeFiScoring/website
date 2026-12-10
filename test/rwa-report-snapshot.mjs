@@ -92,6 +92,21 @@ const allStatuses = (s) => {
   check("stale scan: status and total stale, own as_of kept", stale.holdings.status === "stale" && stale.holdings.total_status === "stale" &&
     stale.holdings.as_of === "2026-12-08T12:00:00.000Z" && /holdings,total_usd,1000,stale/.test(R.toCsv(stale)), stale.holdings);
 }
+// --- one frozen record behind every format -------------------------------------------------
+{
+  const s = snap({ wallet: WALLET, modules: ALL_HEALTHY,
+    holdings: { status: "observed", as_of: AT, source: "wallet-scan", rows: [{ asset: "FIXT", value_usd: 500, status: "observed" }] } });
+  const render = () => [R.toJson(s), R.toCsv(s), JSON.stringify(R.toPdfModel(s)), R.toHtmlSummary(s)];
+  const before = render();
+  let threw = false;
+  try { s.holdings.rows[0].value_usd = 999; s.modules.assetRisk.value = 1; } catch { threw = true; }
+  check("the snapshot is deeply frozen: a consumer cannot change it between formats", Object.isFrozen(s) &&
+    Object.isFrozen(s.holdings.rows[0]) && Object.isFrozen(s.modules.assetRisk) && threw, { threw });
+  check("rendering is pure: the four formats are identical before and after an attempted change",
+    JSON.stringify(render()) === JSON.stringify(before));
+  check("every format names the same record (generated_at and schema_version)",
+    before.every((t) => t.includes(AT) && t.includes(s.schema_version)), before.map((t) => t.includes(AT)));
+}
 // --- B: one detected holding with no price ------------------------------------------------
 {
   const s = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet-scan",
