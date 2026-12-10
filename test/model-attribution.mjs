@@ -12,7 +12,7 @@ import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
-import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
+import { runPublicationJob, getSnapshot, reconstruct, dataAttribution, DATA_REASONS } from "../worker/lib/snapshot.js";
 import { ABSENT_LABEL } from "../worker/lib/asset-bands.js";
 import { reviewChange, runShadow, startCanary, promote, rollback } from "../worker/lib/model-change.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
@@ -110,6 +110,59 @@ check("the withdrawn version's snapshot keeps its own attribution and is marked 
 const s4 = await job(await ingest(5));
 check("later cycles keep comparing against the withdrawn version while the restored one stays active (same rule as after a promotion)",
   s4.items.filter((i) => i.attribution).every((i) => i.attribution.cause === "rollback"));
+
+// ── S05-088: model, input and coverage attribution are labelled apart ──────
+{
+  // Its own database: one version, never replaced, so only data can move a band.
+  const db = new D1(path.join(root, "migrations"));
+  await registerFamily(db, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+  const v = (await registerVersion(db, { family_id: FAM, version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: PARAMS,
+    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0))).version_id;
+  for (const a of ARTIFACTS) await recordArtifact(db, v, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+  for (const st of ["shadow", "canary", "active"]) await transition(db, v, st, { actor_role: "model_owner", reason: "single version", at: T(0), gate: gateFor(db) });
+  await recordGateEvent(db, "stablecoin", "passed", { version_id: v, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+  const C = "attr-088";
+  const subs = ["sub_in", "sub_cov", "sub_same"].map((id) => ({ subject_type: "asset", subject_id: id }));
+  const put = async (S, day, { price, share }) => {
+    for (const [metric_key, feature_key, unit, value] of [["price_usd", "price_consensus", "USD", price], ["top10_share", "top10_share", "ratio", share]]) {
+      const status = value == null ? "unavailable" : "observed";
+      const o = await recordObservation(db, { ...S, metric_key, unit, source_id: "feed_a", source_class: "market_feed", value_text: value, status, observed_at: T(day, 11), ingested_at: T(day, 11) });
+      await recordFeature(db, { ...S, feature_key, definition_version: "1", value_text: value, unit, status, window_start: T(day, 11), window_end: T(day, 11), sampling: {},
+        computed_at: T(day, 11), age_seconds: 0, missingness: value == null ? [{ source_id: "feed_a", status }] : [], disagreement: null }, [o.observation_id]);
+    }
+  };
+  const plan = { // day → subject → inputs (severity = max(peg, top10 share × 100))
+    20: { sub_in: { price: "1.0000", share: "0.30" }, sub_cov: { price: "1.0000", share: "0.30" }, sub_same: { price: "1.0000", share: "0.30" } },
+    21: { sub_in: { price: "1.0000", share: "0.70" }, sub_cov: { price: null, share: "0.30" }, sub_same: { price: "1.0000", share: "0.31" } },
+    22: { sub_in: { price: "1.0000", share: "0.70" }, sub_cov: { price: "1.0000", share: "0.30" }, sub_same: { price: "1.0000", share: "0.32" } },
+  };
+  const pub = async (day) => getSnapshot(db, (await runPublicationJob(db, { cohort_id: C, family_id: FAM, class_label: "stablecoin", subjects: subs,
+    as_of: T(day, 12), published_at: T(day, 12), evaluators: EVAL, contextFor })).snapshot_id);
+  const snaps = {};
+  for (const day of [20, 21, 22]) { for (const S of subs) await put(S, day, plan[day][S.subject_id]); snaps[day] = await pub(day); }
+  const at = (day, id) => snaps[day].items.find((i) => i.subject.id === id);
+  check("S05-088: the first snapshot of a cohort carries no attribution", snaps[20].items.every((i) => !i.attribution));
+  const inp = at(21, "sub_in");
+  check("S05-088: a band move under the same version with both sides rated is input_change, comparable, naming the previous snapshot and label",
+    inp.attribution?.kind === "input_change" && inp.attribution.comparable === true && inp.attribution.previous_snapshot_id === snaps[20].snapshot.snapshot_id &&
+    inp.attribution.previous_label === at(20, "sub_in").label && inp.label !== at(20, "sub_in").label, inp.attribution);
+  const cov = at(21, "sub_cov");
+  check("S05-088: a withholding for missing data is coverage_change, not comparable, and shows no band",
+    cov.state !== "rated" && DATA_REASONS.includes(cov.reasons[0]) && cov.attribution?.kind === "coverage_change" && cov.attribution.comparable === false && cov.overall == null, cov);
+  const back = at(22, "sub_cov");
+  check("S05-088: coverage returning is also coverage_change (from the absent label)", back.state === "rated" && back.attribution?.kind === "coverage_change" && back.attribution.previous_label === cov.label, back.attribution);
+  check("S05-088: no change in band, no attribution; a steady rated item stays unattributed", !at(21, "sub_same").attribution && !at(22, "sub_in").attribution);
+  check("S05-088: no item in these snapshots is labelled a model change (the version did not change)", [21, 22].every((d) => snaps[d].items.every((i) => i.attribution?.kind !== "model_change")));
+  const rerun = await pub(20);
+  check("S05-088: re-running an earlier cutoff compares with nothing later (same snapshot, still unattributed)", rerun.snapshot.snapshot_id === snaps[20].snapshot.snapshot_id && rerun.items.every((i) => !i.attribution));
+  for (const day of [21, 22]) for (const it of snaps[day].items) check(`S05-088: ${it.subject.id} on day ${day} reconstructs`, (await reconstruct(db, snaps[day].snapshot.snapshot_id, "asset", it.subject.id, EVAL)).equal);
+  // pure rule
+  const prevItem = (state, label, reasons = []) => ({ version_id: "v", item: { state, label, reasons } });
+  check("S05-088: a different version, the same label, or a non-data withholding gives no data attribution",
+    dataAttribution(prevItem("rated", "Low risk"), "w", { state: "rated", label: "High risk", reasons: [] }, "s") === null &&
+    dataAttribution(prevItem("rated", "Low risk"), "v", { state: "rated", label: "Low risk", reasons: [] }, "s") === null &&
+    dataAttribution(prevItem("rated", "Low risk"), "v", { state: "withheld", label: "Not scored", reasons: ["override_withholding"] }, "s") === null);
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

@@ -89,6 +89,12 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
  * so a model-caused withholding or first rating is attributed but never read
  * as a band move.
  *
+ * Otherwise (S05-088) the item is compared with the cohort's latest snapshot before this as-of,
+ * under the same model version: a band move with both sides rated is `input_change`; a change into or
+ * out of a data-availability withholding (below_onboarding_threshold, required_dimension_insufficient,
+ * sources_in_conflict, input_stale) is `coverage_change`. Both name previous_snapshot_id and
+ * previous_label; only `input_change` is comparable. A model attribution takes precedence.
+ *
  * Mixed-class cohorts (#183): pass `familyFor(class_label)` instead of a single
  * family. Each subject is then evaluated only by its own class's family, and a
  * class without a ready version is withheld with `class_model_not_ready`,
@@ -119,6 +125,16 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     return perClass.get(cls);
   };
   const canaryIds = new Set(canary ? canary.subject_ids : []);
+  // The cohort's latest published snapshot strictly before this as-of (a revision of it wins), for input and
+  // coverage attribution (S05-088). Not the current pointer: a re-run at an earlier cutoff must not see later snapshots.
+  const priorPtr = cohort_id && !revision_of
+    ? await db.prepare("SELECT snapshot_id FROM risk_snapshots WHERE cohort_id = ? AND state = 'published' AND as_of < ? ORDER BY as_of DESC, published_at DESC, rowid DESC LIMIT 1").bind(cohort_id, as_of).first()
+    : null;
+  const prior = new Map();
+  if (priorPtr) {
+    const { results } = await db.prepare('SELECT subject_type, subject_id, version_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ?').bind(priorPtr.snapshot_id).all();
+    for (const r of results) prior.set(`${r.subject_type}|${r.subject_id}`, { version_id: r.version_id, item: JSON.parse(r.item_json) });
+  }
   const items = [];
   for (const s of subjects) {
     const ctx = await contextFor(s);
@@ -156,6 +172,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
           comparable: before.decision.state === 'rated' && decision.state === 'rated' };
       }
     }
+    if (!attribution && !onCanary) attribution = dataAttribution(prior.get(`${s.subject_type}|${s.subject_id}`), lookup.version_id, decision, priorPtr?.snapshot_id);
     const status = decision.state === 'rated' ? 'complete' : 'abstained';
     const ev = await recordEvaluation(db, {
       subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
@@ -173,6 +190,20 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
   }
   if (revision_of) return publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items });
   return publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
+}
+
+/** Reasons that mean the data, not the model, kept an item from a rating. */
+export const DATA_REASONS = Object.freeze(['below_onboarding_threshold', 'required_dimension_insufficient', 'sources_in_conflict', 'input_stale']);
+
+/** Input or coverage attribution against the prior item under the same version (S05-088); null when none applies. */
+export function dataAttribution(prev, version_id, decision, previous_snapshot_id) {
+  if (!prev || prev.version_id !== version_id || prev.item.label === decision.label) return null;
+  const was = prev.item.state === 'rated', is = decision.state === 'rated';
+  const base = { previous_snapshot_id: previous_snapshot_id ?? null, previous_label: prev.item.label };
+  if (was && is) return { kind: 'input_change', ...base, comparable: true };
+  const dataReason = (r) => DATA_REASONS.includes(r?.[0]);
+  if ((!was && dataReason(prev.item.reasons)) || (!is && dataReason(decision.reasons))) return { kind: 'coverage_change', ...base, comparable: false };
+  return null;
 }
 
 function buildItem(it) {
