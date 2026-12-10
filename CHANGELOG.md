@@ -57,6 +57,8 @@
 - Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
   the newer observation, aged from it (S02-N22). One second inside the 3-day budget, the last-good score is
   still served as `stale` with its original `as_of`. One second past it, the score is withheld (S02-N27).
+- `test/provider-scenarios.mjs` (#396) reads the `{ status: "unavailable" }` NFT result the same way
+  `provider-matrix` does (10/10 on main and on this branch). Without this, it failed once #487 registered it.
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
@@ -202,6 +204,8 @@
   - An expired redemption review is `stale` (`review_expired`) and withholds the score. An active, dated
     restriction is `observed` at its own rating. A known issuer with no NAV evidence gets no score. A holding
     observed at $0 is listed as `$0` and counted as priced, not unpriced.
+- The AI-output inventory (#389) no longer lists `rwa_chatbot_scraper`. This branch removes the page-text score
+  scraping, and the inventory says to drop an entry once it is fixed (`test/ai-narrative.mjs` 63/63).
 
 ## Unreleased — An outage no longer fires a wallet score alert (#124)
 

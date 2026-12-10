@@ -58,7 +58,8 @@ const INVOKE = {
   priceNative: (c, env) => prices.priceNative(c, env, "USD"),
   priceTokensWithFallback: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: T, symbol: "SYN" }], "USD"),
   priceMultipleNatives: (c, env) => prices.priceMultipleNatives(env, "USD", [c.nativeCoingeckoId]),
-  getNftCollections: (c, env) => nft.getNftCollections(c, env, A),
+  // Since #123/#281 an unreadable chain is { status: "unavailable", collections: null } (as in provider-matrix).
+  getNftCollections: (c, env) => nft.getNftCollections(c, env, A).then((r) => (r && r.status === "unavailable" ? r : r && "collections" in r ? r.collections : r)),
   getAllNftCollections: (c, env) => nft.getAllNftCollections(env, A, [c]).then((r) => r[0].collections),
 };
 
@@ -69,6 +70,7 @@ function classify(threw, v) {
   if (Array.isArray(v)) return v.length === 0 ? "empty-array" : "value";
   if (v && typeof v === "object") {
     if (v.ok === false) return "ok-false";
+    if (v.status === "unavailable" && "collections" in v) return "status-unavailable";
     if (Object.keys(v).length === 0) return "empty-object";
   }
   return "value";
