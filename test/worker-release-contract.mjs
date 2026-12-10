@@ -184,15 +184,35 @@ try {
     rec.rollback?.target_version_id === PREV_VID && /is live/.test(summaryMarkdown(rec)), rec);
 
   // ---- D1 schema readiness refuses before any upload step (S04-06) ----
-  const files = ["0001_init.sql", "0016_job_state.sql", "0023_rank_snapshots.sql", "0038_endpoint_hosting.sql"];
-  let g = evaluateSchemaGate({ files, readyThrough: "0023_rank_snapshots.sql" });
-  check("schema gate: a migration above the owner's attestation is refused, named", !g.ok && g.state === "refused" && g.pending.join() === "0038_endpoint_hosting.sql", g);
+  // main@f879b98's real slot pattern: 0001-0017 dense, then 0023, 0028, 0038.
+  const dense = Array.from({ length: 17 }, (_, i) => `${String(i + 1).padStart(4, "0")}_m${i + 1}.sql`);
+  const files = [...dense, "0023_rank_snapshots.sql", "0028_admin_audit_durable.sql", "0038_endpoint_hosting.sql"];
+  const ATT = "0001-0017,0023,0028,0038";
+  let g = evaluateSchemaGate({ files, readyThrough: ATT });
+  check("schema gate: every candidate slot listed in the attestation → ready", g.ok && g.state === "ready" && g.ready_through === ATT, g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028" });
+  check("schema gate: a migration the attestation does not list is refused, named", !g.ok && g.state === "refused" && g.pending.join() === "0038_endpoint_hosting.sql", g);
+  const stacked = [...files, "0018_registry.sql", "0024_inclusion_decisions.sql"].sort();
+  g = evaluateSchemaGate({ files: stacked, readyThrough: ATT });
+  check("schema gate: out-of-order slots BELOW the newest attested one (0018, 0024 after 0038 shipped) are refused, named",
+    !g.ok && g.pending.join() === "0018_registry.sql,0024_inclusion_decisions.sql", g);
   g = evaluateSchemaGate({ files, readyThrough: "0038" });
-  check("schema gate: attested through the newest file (by number) → ready", g.ok && g.state === "ready" && g.ready_through === "0038_endpoint_hosting.sql", g);
-  g = evaluateSchemaGate({ files, readyThrough: "0030_step_up.sql" });
-  check("schema gate: an attestation naming no file in the candidate (renamed/renumbered slot) is refused, never guessed", !g.ok && /names no migration file/.test(g.reason), g);
-  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"], readyThrough: "0038_endpoint_hosting.sql" });
-  check("schema gate: a second file sharing the attested number but sorting after it is still pending", !g.ok && g.pending.join() === "0038_endpoint_hosting_b.sql", g);
+  check("schema gate: a bare high-water mark over a gapped history is refused as ambiguous, with the list to set instead",
+    !g.ok && /ambiguous/.test(g.reason) && g.reason.includes(`"${ATT}"`), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0038" });
+  check("schema gate: a range spanning empty slots is refused as ambiguous (a later 0018 would pass unapplied)", !g.ok && /range 0001-0038 is ambiguous/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: dense, readyThrough: "0017_m17.sql" });
+  check("schema gate: a bare mark over a dense history (one file per slot from 0001) is accepted", g.ok && g.state === "ready", g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028,0030_step_up.sql" });
+  check("schema gate: an attestation naming no file in the candidate (renamed/renumbered slot) is refused, never guessed", !g.ok && /not in this candidate/.test(g.reason), g);
+  g = evaluateSchemaGate({ files, readyThrough: "0001-0017,0023,0028,0030,0038" });
+  check("schema gate: an attested slot number with no file in the candidate is refused", !g.ok && /slot 0030/.test(g.reason), g);
+  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"].sort(), readyThrough: ATT });
+  check("schema gate: two files sharing a slot attested only by number are both pending (which one was applied is unknown)", !g.ok && g.pending.join() === "0038_endpoint_hosting.sql,0038_endpoint_hosting_b.sql", g);
+  g = evaluateSchemaGate({ files: [...files, "0038_endpoint_hosting_b.sql"].sort(), readyThrough: `${ATT.replace(",0038", "")},0038_endpoint_hosting.sql,0038_endpoint_hosting_b.sql` });
+  check("schema gate: both files sharing a number, each attested by name → ready", g.ok, g);
+  g = evaluateSchemaGate({ files, readyThrough: "through 0038" });
+  check("schema gate: a malformed attestation is refused", !g.ok && /malformed/.test(g.reason), g);
   g = evaluateSchemaGate({ files, readyThrough: "" });
   check("schema gate: no attestation → reported, not enforced (owner turns enforcement on by setting the variable)", g.ok && g.state === "unattested", g);
   check("schema gate: no attestation with --require → refused", !evaluateSchemaGate({ files, readyThrough: "", require: true }).ok);

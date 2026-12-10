@@ -286,10 +286,16 @@ that needs them (or before merging it to `main`):
    `pragma_table_info`) for the new tables and columns. The ledger alone is
    not proof (see § B).
 3. Record the result as the repository **variable**
-   `D1_SCHEMA_READY_THROUGH`: the last migration file confirmed applied
-   (for example `0038_endpoint_hosting.sql`). It is not a secret. Setting it
-   is the owner's decision. Once set, it is enforced; while it is empty, the
-   gate only reports.
+   `D1_SCHEMA_READY_THROUGH`: the migration **slots** confirmed applied, as
+   a list of slots, ranges or file names. For `main` at `f879b98` that is
+   `0001-0017,0023,0028,0038`. A high-water mark such as `0038` is not
+   enough: slots 0018–0022, 0024–0027 and 0029–0037 belong to open stacks
+   (#200), so a later `0018_registry.sql` sorts below `0038` and would pass
+   unapplied. The gate therefore refuses any range, or bare single value
+   (read as `0001`–N), that spans a slot with no file or with two files.
+   When two files share a slot, attest each by its file name. The variable is
+   not a secret. Setting it is the owner's decision. Once it is set, the gate
+   enforces it; while it is empty, the gate only reports.
 4. Only then let the deploy proceed (merge to `main`, or approve the
    `production` environment if reviewers are configured).
 
@@ -355,5 +361,5 @@ them one by one; the order is in §3.
 | GitHub → Settings → Secrets and variables → Actions | Delete the repository-level `CLOUDFLARE_API_TOKEN` | Only `production` jobs on `main` can read the token |
 | GitHub → Settings → Rules (main) | Require "Worker integration suite" and "Site build, deploy dry-run and browser checks", with branches up to date or a merge queue | `main` is unprotected today |
 | GitHub → Settings → Pages | Confirm GitHub Pages serves no production hostname; disable it ("None" source) if unused | It deploys every `main` push to `github-pages` (§1 update) |
-| GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` after each confirmed `migrate:remote` | Enforces the D1 readiness gate (§7) |
+| GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` (applied slot list, e.g. `0001-0017,0023,0028,0038`) after each confirmed `migrate:remote` | Enforces the D1 readiness gate (§7) |
 | (After the #86 cutover) Pages project settings | Production branch `main`; no Git-integration builds alongside `pages.yml` | One Pages publisher (#81) |
