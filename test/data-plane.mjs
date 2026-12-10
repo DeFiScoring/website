@@ -108,6 +108,11 @@ check("every open decision has an id, a question, an owner, a status, options an
   od.length > 0 && od.every((o) => o.id && o.question && o.owner && ["open", "decided"].includes(o.status) && o.options?.length && o.blocking?.every((b) => /^#\d+$/.test(b))), od.filter((o) => !o.owner || !o.options?.length).map((o) => o.id));
 check("the R2 interim-path conflict (#341 vs #369) and #195 licensing stay open decisions until the owner decides",
   ["r2-interim-path", "source-licensing"].every((id) => od.some((o) => o.id === id && (o.status === "open" || o.decided_by))));
+check("a decided entry records who decided, when, and the decision, and the prose shows it",
+  od.filter((o) => o.status === "decided").every((o) => o.decided_by && /^\d{4}-\d{2}-\d{2}$/.test(o.decided_at || "") && o.decision && md.includes(o.decision)),
+  od.filter((o) => o.status === "decided" && !(o.decided_by && o.decision)).map((o) => o.id));
+check("the R2 interim path agrees with its decision: no raw_ref-null publishing once it is decided as unavailable",
+  od.find((o) => o.id === "r2-interim-path")?.status !== "decided" || !/raw_ref null/.test(rec.components.r2.m1_interim_path));
 check("the prose lists every open decision", od.every((o) => md.includes("`" + o.id + "`")));
 
 // --- prose agrees with the tables ------------------------------------------

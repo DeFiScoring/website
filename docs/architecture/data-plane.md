@@ -28,7 +28,7 @@ This record fixes which Cloudflare component carries which responsibility in eac
 ### Components new in M1
 
 - `queues`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
-- `r2`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: Envelopes keep raw_ref null with a warning (worker/lib/evidence.js validateEnvelope). The D1 manifest records the body hash and safeLocator() only, which is enough to prove identity later but not to replay.
+- `r2`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
 
 M1 never waits on a purchase. Each component above has an interim path that uses only bindings already present.
 
@@ -124,14 +124,16 @@ Pass criteria:
 
 These are not settled by this record. Each names its owner and the issues it blocks; the facts test fails if one loses its owner or options.
 
-### `r2-interim-path` (open, owner: repository owner; blocks #193, #196)
+### `r2-interim-path` (decided 2026-12-10, owner: repository owner; blocks #193, #196)
 
 Until the R2 evidence bucket is approved, may a source publish observations with raw_ref null (body hash and safeLocator() recorded in the D1 manifest), or must it publish as unavailable?
+
+**Decision:** Publish as unavailable: no stored evidence, no published value (#369 publishWithEvidence). The raw_ref-null interim path is withdrawn.
 
 1. Publish with raw_ref null, a warning and the D1 hash/locator (the M1 interim path in this record)
 2. Refuse to publish: no stored evidence means unavailable (publishWithEvidence in #369)
 
-The two texts disagree today. Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so either rule can be enforced at the caller.
+Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.
 
 ### `limits-confirmation` (open, owner: repository owner; blocks #193, #203)
 
