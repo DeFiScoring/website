@@ -48,6 +48,48 @@ check("fixture: a planned migration landing as allocated is stale (needs promoti
   promoted.registrations[0].status = "main";
   check("fixture: once promoted to main it is clean", checkIndex(promoted, f).ok && checkIndex(promoted, f).stale.length === 0);
 }
+// ---- routes: one owner per method and path ----
+{
+  const two = structuredClone(base);
+  two.routes.push({ route: "/api/v1/assets", method: "POST", owner_issue: 158, status: "planned" });
+  two.routes[0].method = "GET";
+  check("routes: the same path with two methods is two routes, not a duplicate", checkIndex(two, factsFor()).ok, checkIndex(two, factsFor()).problems);
+  two.routes.push({ route: "/api/v1/assets", method: "GET", owner_issue: 166, status: "planned" });
+  check("routes: the same method and path claimed twice → route-duplicate-owner", codes(checkIndex(two, factsFor())).includes("route-duplicate-owner"));
+  const r = checkIndex(base, factsFor({ routes: ["/api/v1/assets", "/api/v1/ratings/{id}"] }));
+  check("routes: a planned route that appears in worker/ is stale (needs promoting), not a failure",
+    r.ok && r.stale.some((x) => /ratings\/\{id\}: planned → implemented/.test(x)), r);
+}
+
+// ---- carriers (#200, S03-027/028): recorded PR must be open and carry the file ----
+{
+  const withCarriers = (carriers, prState) => ({ ...factsFor(), carriers, prState });
+  let r = checkIndex(base, withCarriers({ "0003_registry.sql": { open: [266, 349], merged: [] } }, { 266: "open", 349: "open" }));
+  check("carriers: the recorded PR is open and carries the planned file → clean", r.ok, r.problems);
+  r = checkIndex(base, withCarriers({ "0003_registry.sql": { open: [349], merged: [] } }, { 266: "closed", 349: "open" }));
+  check("carriers: the recorded PR no longer carries the file → migration-carrier-stale, naming the open carrier",
+    codes(r).includes("migration-carrier-stale") && /#349/.test(r.problems[0].detail), r.problems);
+  r = checkIndex(base, withCarriers({ "0003_registry.sql": { open: [349], merged: [] } }, { 266: "merged", 349: "open" }));
+  check("carriers: a PR merged into an intermediate branch while the file is not on main → migration-carrier-merged-not-main",
+    codes(r).includes("migration-carrier-merged-not-main") && /not into main/.test(r.problems[0].detail), r.problems);
+  r = checkIndex(base, withCarriers({}, { 266: "closed" }));
+  check("carriers: no open PR carries a planned file → stale, and says so", /no open PR carries it/.test(r.problems[0]?.detail ?? ""), r.problems);
+  check("carriers: without PR facts the check is skipped (CI needs no GitHub access)", checkIndex(base, factsFor()).ok);
+}
+
+// ---- S03-030: the committed index carries no secret or private infrastructure identifier ----
+{
+  const raw = fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8");
+  const leaks = [
+    ["32-hex account or zone id", /\b[0-9a-f]{32}\b/],
+    ["workers.dev / pages.dev hostname", /[a-z0-9-]+\.(workers|pages)\.dev/i],
+    ["e-mail address", /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/],
+    ["bearer or API token", /\b(Bearer\s+[A-Za-z0-9._-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk_(live|test)_[A-Za-z0-9]{10,})/],
+    ["D1 / KV binding id (uuid)", /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/],
+  ].filter(([, re]) => re.test(raw.replace(/"sha256": "[0-9a-f]{64}"/g, "")));
+  check("repo: docs/contract-index.json names no account id, private hostname, e-mail, token or binding id", leaks.length === 0, leaks.map(([n]) => n));
+}
+
 check("fixtures: every failing fixture #200 names is present", cases.filter((c) => c.issue200).length >= 5);
 
 // ---- facts: a table rebuilt through a temporary copy keeps its first owner ----

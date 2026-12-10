@@ -4,18 +4,25 @@
 //
 //   node scripts/contract-index.mjs            report on this checkout; exit 1 on a problem
 //   node scripts/contract-index.mjs --json     the same, machine-readable
+//   node scripts/contract-index.mjs --carriers <prs.json>
+//        also check each planned migration's recorded carrier PR. prs.json is
+//        [{ number, state: "open"|"merged"|"closed", head }] (e.g. from the
+//        pulls API); heads must be fetched locally (refs/pull/*/head).
 //
 // The index is docs/contract-index.json. Facts come from the tree:
 //   - tables: migrations/*.sql applied in filename order to an empty SQLite
 //     database; a table belongs to the first migration after which it exists
 //     (a rebuild through a temporary table keeps its original owner);
-//   - routes: every "/api/v1/..." string literal under worker/;
+//   - routes: every "/api/v1/..." string literal under worker/, plus each
+//     route a handler documents in its header comment ("//   GET /api/v1/x"),
+//     since prefix-matched routes such as /api/v1/assets/{id} have no literal;
 //   - contract docs: the files the index names;
 //   - checksums: sha256 of each migration's bytes, against the index (#82);
 //   - suites: the names in test/run.mjs SUITES, for the registration list.
 // Ordering, gaps and the populated upgrade are #299's (migrations-order);
 // this checks allocation and ownership only. Pure checks are exported so the
 // test drives them with fixtures.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -50,6 +57,9 @@ export async function tablesByMigration(root, files = migrationFiles(root)) {
   return out;
 }
 
+// A documented route in a handler's header: "//   GET /api/v1/assets/{id}".
+export const DOC_ROUTE = /^\/\/\s+((?:GET|POST|PUT|PATCH|DELETE)(?:\s*\/\s*(?:GET|POST|PUT|PATCH|DELETE))*)\s+(\/api\/v1\/[A-Za-z0-9_\-/{}.]*)/gm;
+
 export function routesInWorker(root) {
   const found = new Set();
   const walk = (d) => {
@@ -57,7 +67,9 @@ export function routesInWorker(root) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (/\.m?js$/.test(e.name)) {
-        for (const m of fs.readFileSync(p, "utf8").matchAll(/["'`](\/api\/v1\/[A-Za-z0-9_\-/:{}.]*)["'`]/g)) found.add(m[1].replace(/\/+$/, ""));
+        const src = fs.readFileSync(p, "utf8");
+        for (const m of src.matchAll(/["'`](\/api\/v1\/[A-Za-z0-9_\-/:{}.]*)["'`]/g)) found.add(m[1].replace(/\/+$/, ""));
+        for (const m of src.matchAll(DOC_ROUTE)) found.add(m[2].replace(/\/+$/, ""));
       }
     }
   };
@@ -84,6 +96,23 @@ export async function readFacts(root) {
     suites: suitesInRunner(root),
     exists: (p) => fs.existsSync(path.join(root, p)),
   };
+}
+
+// Which PR heads carry each migration file, from local commits (read-only).
+export function carrierFacts(root, prs) {
+  const carriers = {};
+  const prState = {};
+  for (const p of prs) {
+    prState[p.number] = p.state;
+    if (p.state !== "open" || !p.head) continue;
+    let names = [];
+    try {
+      names = execFileSync("git", ["ls-tree", "--name-only", p.head, "migrations/"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+        .split("\n").filter(Boolean).map((f) => f.replace(/^migrations\//, ""));
+    } catch { continue; }
+    for (const f of names) (carriers[f] ??= { open: [], merged: [] }).open.push(p.number);
+  }
+  return { carriers, prState };
 }
 
 // ---- checks ----
@@ -154,16 +183,24 @@ export function checkIndex(index, facts) {
     if (t.status === "implemented" && !onDisk.has(t.name)) add("table-missing", `${t.name} is marked implemented but no migration on disk creates it`);
   }
 
-  // Routes: the router may not expose an /api/v1 route the index omits;
-  // an implemented route must be in the router.
+  // Routes: one owner per method and path; the router may not expose an
+  // /api/v1 path the index omits; an implemented route must be in worker/.
+  // A planned route that appears in worker/ is stale (needs promoting).
   const routes = new Map();
+  const paths = new Set();
   for (const r of index.routes ?? []) {
-    if (routes.has(r.route)) add("route-duplicate-owner", `${r.route}: #${routes.get(r.route).owner_issue} and #${r.owner_issue}`);
-    else routes.set(r.route, r);
-    if (!hasOneOwner(r)) add("route-no-owner", r.route);
+    const key = `${r.method ?? "ANY"} ${r.route}`;
+    if (routes.has(key)) add("route-duplicate-owner", `${key}: #${routes.get(key).owner_issue} and #${r.owner_issue}`);
+    else routes.set(key, r);
+    paths.add(r.route);
+    if (!hasOneOwner(r)) add("route-no-owner", key);
   }
-  for (const r of facts.routes) if (!routes.has(r)) add("route-unlisted", `${r} is in worker/ but not in the index`);
-  for (const r of routes.values()) if (r.status === "implemented" && !facts.routes.includes(r.route)) add("route-missing", `${r.route} is marked implemented but worker/ does not expose it`);
+  for (const r of facts.routes) if (!paths.has(r)) add("route-unlisted", `${r} is in worker/ but not in the index`);
+  for (const [key, r] of routes) {
+    const present = facts.routes.includes(r.route);
+    if (r.status === "implemented" && !present) add("route-missing", `${key} is marked implemented but worker/ does not expose it`);
+    if (r.status === "planned" && present) stale.push(`${key}: planned → implemented`);
+  }
 
   // Contracts: one owner each; a merged contract's file exists; no consumer
   // depends on a contract of a later milestone.
@@ -211,6 +248,20 @@ export function checkIndex(index, facts) {
     }
   }
 
+  // Carriers (only when PR facts are given): a planned migration's recorded
+  // PR must be open and carry the file. A PR merged into an intermediate
+  // branch while the file is still absent from main has not delivered it.
+  if (facts.carriers) {
+    for (const m of index.migrations ?? []) {
+      if (m.status !== "planned") continue;
+      const c = facts.carriers[m.file] ?? { open: [], merged: [] };
+      const pr = facts.prState?.[m.pr];
+      const others = c.open.length ? `; open carriers: ${c.open.map((n) => `#${n}`).join(", ")}` : "; no open PR carries it";
+      if (pr === "merged") add("migration-carrier-merged-not-main", `${m.file}: #${m.pr} was merged, but not into main (the file is not in migrations/)${others}`);
+      else if (!c.open.includes(m.pr)) add("migration-carrier-stale", `${m.file}: the index names #${m.pr}, which ${pr ? `is ${pr} and ` : ""}does not carry it${others}`);
+    }
+  }
+
   // Overlaps are either resolved to one owner, or left open with their
   // candidates; an open overlap is reported, not failed.
   const open = [];
@@ -227,7 +278,10 @@ export function checkIndex(index, facts) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const index = JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
-  const r = checkIndex(index, await readFacts(root));
+  const facts = await readFacts(root);
+  const ci = process.argv.indexOf("--carriers");
+  if (ci > -1) Object.assign(facts, carrierFacts(root, JSON.parse(fs.readFileSync(process.argv[ci + 1], "utf8"))));
+  const r = checkIndex(index, facts);
   if (process.argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
   else {
     for (const p of r.problems) console.log(`✗ ${p.code}: ${p.detail}`);

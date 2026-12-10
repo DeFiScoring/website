@@ -845,7 +845,110 @@
       "status": "planned"
     }
   ],
-  "routes": [],
+  "routes": [
+    {
+      "route": "/api/v1/assets",
+      "method": "GET",
+      "owner_issue": 157,
+      "pr": 378,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/assets/{id}",
+      "method": "GET",
+      "owner_issue": 157,
+      "pr": 378,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/resolve",
+      "method": "GET",
+      "owner_issue": 157,
+      "pr": 378,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/excluded",
+      "method": "GET",
+      "owner_issue": 157,
+      "pr": 378,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/entities/{id}",
+      "method": "GET",
+      "owner_issue": 157,
+      "pr": 378,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/registry/changes",
+      "method": "GET",
+      "owner_issue": 157,
+      "pr": 378,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/corrections",
+      "method": "POST",
+      "owner_issue": 158,
+      "pr": 385,
+      "status": "planned",
+      "note": "public intake; behind the per-IP limiter"
+    },
+    {
+      "route": "/api/v1/corrections",
+      "method": "GET",
+      "owner_issue": 158,
+      "pr": 385,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/assets/{id}/corrections",
+      "method": "GET",
+      "owner_issue": 158,
+      "pr": 385,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/rankings/{cohort}",
+      "method": "GET",
+      "owner_issue": 166,
+      "pr": 394,
+      "status": "planned",
+      "note": "ranking-row composition overlap (#166/#217) still open"
+    },
+    {
+      "route": "/api/v1/rankings/{cohort}/snapshots",
+      "method": "GET",
+      "owner_issue": 166,
+      "pr": 394,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/assets/{id}/capitalization",
+      "method": "GET",
+      "owner_issue": 166,
+      "pr": 394,
+      "status": "planned"
+    },
+    {
+      "route": "/api/v1/assets/{id}/capitalization/history",
+      "method": "GET",
+      "owner_issue": 166,
+      "pr": 394,
+      "status": "planned",
+      "note": "model and coverage history routes overlap still open"
+    },
+    {
+      "route": "/api/v1/coverage",
+      "method": "GET",
+      "owner_issue": 167,
+      "pr": 397,
+      "status": "planned",
+      "note": "model and coverage history routes overlap still open"
+    }
+  ],
   "contracts": [
     {
       "id": "data-status",
