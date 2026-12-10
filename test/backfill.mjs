@@ -20,7 +20,7 @@
  */
 import { D1, KV } from "./d1.mjs";
 import { fixtureAdapter, FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
-import { planBackfill, controlBackfill, runBackfillTick, backfillReport, exportRows, dryRun, specProblems } from "../worker/lib/backfill.js";
+import { planBackfill, controlBackfill, runBackfillTick, backfillReport, exportRows, dryRun, specProblems, BACKFILL_JOB, PARTITION_STATES } from "../worker/lib/backfill.js";
 import { runScheduledIngest } from "../worker/handlers/ingest.js";
 
 const results = [];
@@ -29,6 +29,11 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
+const quiet = async (fn) => {
+  const { log, warn, error } = console;
+  console.log = console.warn = console.error = () => {};
+  try { return await fn(); } finally { Object.assign(console, { log, warn, error }); }
+};
 const T = 1_800_000_000_000, DAY = 86_400_000, LEASE = 5 * 60_000 + 1;
 const hashOf = (n, alt = "") => "0x" + (alt + String(n)).padStart(64, "0");
 let served = [];          // page keys the source answered, in order
@@ -57,16 +62,18 @@ globalThis.fetch = async (input) => {
   return Response.json(t || pageBody(p, n));
 };
 let throwOn = null;
+let hangOn = null; // a killed worker: the call never returns, nothing after it runs
 const adapter = {
   id: "fx", costPerPage: 1,
   async fetchObservations(source, partition, cursor, ctx) {
-    if (throwOn && throwOn(partition, Number(cursor))) { throwOn = null; throw new Error("worker killed mid-run"); }
+    if (hangOn && hangOn(partition, Number(cursor))) { hangOn = null; return new Promise(() => {}); }
+    if (throwOn && throwOn(partition, Number(cursor))) { throwOn = null; throw new Error("adapter threw mid-run"); }
     return fixtureAdapter.fetchObservations(source, partition, cursor, ctx);
   },
 };
 const ADAPTERS = { fx: adapter };
 const envOf = (extra = {}) => ({ HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), INGEST_ENABLED: "1", ...extra });
-const reset = () => { served = []; tweak = () => null; throwOn = null; for (const k of Object.keys(seen)) delete seen[k]; };
+const reset = () => { served = []; tweak = () => null; throwOn = null; hangOn = null; for (const k of Object.keys(seen)) delete seen[k]; };
 const spec = (id, extra = {}) => ({ id, source_id: "hist-src", adapter: "fx", partitions: ["hist"], pages_per_invocation: 3, pages_hint: 10, gap_after: 2, rewind_pages: 2, ...extra });
 async function runToEnd(env, id, { budget = 100, start = T, max = 40 } = {}) {
   let ticks = 0, now = start;
@@ -121,16 +128,65 @@ let cleanExport;
   const env = envOf();
   await planBackfill(env, spec("kill", { pages_per_invocation: 10 }), { now: T, adapters: ADAPTERS });
   await controlBackfill(env, "kill", "start");
-  throwOn = (_p, page) => page === 5;
-  let threw = null;
-  try { await runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "a" }); } catch (e) { threw = e; }
+  hangOn = (_p, page) => page === 5;
+  // The killed invocation never returns: it is not awaited, and no code after the call runs.
+  runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "a" });
+  for (let i = 0; i < 200 && hangOn; i++) await new Promise((r) => setImmediate(r));
   const mid = await backfillReport(env, "kill");
-  check("1: a throw at page 5 leaves the checkpoint at page 5", threw && mid.partitions[0].next_page === "5" && mid.partitions[0].pages_done === 4, mid.partitions[0]);
+  check("1: a kill at page 5 leaves the checkpoint at page 5", hangOn === null && mid.partitions[0].next_page === "5" && mid.partitions[0].pages_done === 4, mid.partitions[0]);
   const blocked = await runBackfillTick(env, { adapters: ADAPTERS, now: T + 1, owner: "b" });
   check("1: the killed invocation's lease is respected until it expires", blocked.pages === 0, blocked);
   await runBackfillTick(env, { adapters: ADAPTERS, now: T + LEASE, owner: "c" });
   check("1: the next invocation resumes at page 5, and rows equal a clean run",
     served.join() === "hist:1,hist:2,hist:3,hist:4,hist:5,hist:6,hist:7,hist:8,hist:9,hist:10" && await exportRows(env, "hist-src") === cleanExport, served);
+}
+
+/* ---------- 1b. an adapter that throws fails its partition, not the tick ---------- */
+{
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("throw", { pages_per_invocation: 10 }), { now: T, adapters: ADAPTERS });
+  await controlBackfill(env, "throw", "start");
+  throwOn = (_p, page) => page === 5;
+  let threw = null, r = null;
+  try { r = await quiet(() => runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "a" })); } catch (e) { threw = e; }
+  const mid = await backfillReport(env, "throw");
+  check("1b: an adapter throw does not escape the tick (forward ingestion's result survives)",
+    !threw && r && r.plans.some((p) => p.error === "partition_threw"), threw ? String(threw) : r);
+  check("1b: the checkpoint stays at page 5 and the plan is still running", mid.partitions[0].next_page === "5" && mid.status === "running", mid);
+  const q = await env.HEALTH_DB.prepare("SELECT state, last_error_class FROM work_items WHERE job = 'backfill:throw'").first();
+  check("1b: the partition's work item is retryable with the error class, not parked", q && q.state === "failed_retryable" && q.last_error_class === "partition_threw", q);
+  for (let i = 1; i <= 3; i++) await runBackfillTick(env, { adapters: ADAPTERS, now: T + i * DAY, owner: "r" + i });
+  check("1b: after backoff it resumes at page 5, and rows equal a clean run",
+    served.join() === "hist:1,hist:2,hist:3,hist:4,hist:5,hist:6,hist:7,hist:8,hist:9,hist:10" && await exportRows(env, "hist-src") === cleanExport, served);
+}
+
+/* ---------- 1c. an unreadable or invalid cursor is parked, never guessed ---------- */
+for (const [label, cursor, problem] of [
+  ["corrupt JSON", "{not json", "cursor_unreadable"],
+  ["non-numeric page", JSON.stringify({ page: "abc", state: "leased", gaps: [], pages_done: 4, attempts: 0, rewinds: 0, rows: 8 }), "cursor_page_invalid"],
+  ["page 0", JSON.stringify({ page: "0", state: "leased", gaps: [], pages_done: 4, attempts: 0, rewinds: 0, rows: 8 }), "cursor_page_invalid"],
+  ["deleted checkpoint", null, "cursor_missing"],
+]) {
+  reset();
+  const env = envOf();
+  await planBackfill(env, spec("bad", { partitions: ["hist", "other"] }), { now: T, adapters: ADAPTERS });
+  await controlBackfill(env, "bad", "start");
+  if (cursor == null) await env.HEALTH_DB.prepare("DELETE FROM job_checkpoints WHERE job = ? AND partition_key = ?").bind(BACKFILL_JOB, "bad:hist").run();
+  else await env.HEALTH_DB.prepare("UPDATE job_checkpoints SET cursor = ? WHERE job = ? AND partition_key = ?").bind(cursor, BACKFILL_JOB, "bad:hist").run();
+  let threw = null, r = null;
+  try { r = await runBackfillTick(env, { adapters: ADAPTERS, now: T, owner: "a" }); } catch (e) { threw = e; }
+  const rep = await backfillReport(env, "bad");
+  const hist = rep.partitions.find((p) => p.partition === "hist");
+  check(`1c ${label}: no throw, no request for that partition, reported invalid_cursor:${problem}`,
+    !threw && !served.some((x) => x.startsWith("hist:")) && r.plans.some((p) => p.partition === "hist" && p.error === `invalid_cursor:${problem}`), threw ? String(threw) : { r, served });
+  const q = await env.HEALTH_DB.prepare("SELECT state, last_error_class FROM work_items WHERE job = 'backfill:bad' AND subject_id = 'hist'").first();
+  check(`1c ${label}: the partition is parked for an operator and shown as invalid_cursor`,
+    q.state === "failed_parked" && hist.state === "invalid_cursor" && hist.problem === problem, { q, hist });
+  for (let i = 1; i <= 5; i++) await runBackfillTick(env, { adapters: ADAPTERS, now: T + i * DAY, owner: "r" + i });
+  const after = await backfillReport(env, "bad");
+  check(`1c ${label}: the other partition completes, the plan is not marked completed`,
+    after.partitions.find((p) => p.partition === "other").state === "done" && after.status === "running" && !served.some((x) => x.startsWith("hist:")), after);
 }
 
 /* ---------- 3. out of order, and one page twice ---------- */

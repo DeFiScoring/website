@@ -21,7 +21,7 @@ Module: `worker/lib/backfill.js`. It runs inside the ingestion tick (`worker/han
 
 States:
 - **Backfill:** `planned`, `running`, `paused`, `completed`, `completed_with_gaps`, `cancelled`, `failed`.
-- **Partition:** `pending`, `leased`, `done`, `gap`, `rewound`.
+- **Partition:** `pending`, `leased`, `done`, `gap`, `rewound`, `invalid_cursor`. A partition is `invalid_cursor` when its checkpoint is missing or unreadable, or holds a page that is not a decimal integer ≥ 1. That partition is never resumed by guessing: it does not restart from page 1 and does not skip. Its work item is parked (`failed_parked`, `invalid_cursor:<problem>`) for an operator. The other partitions continue, and the plan does not complete. An adapter or storage throw fails only its partition (`failed_retryable`, `partition_threw`, retried with backoff). It never fails the ingestion tick that carries forward ingestion's result.
 
 **Spec validation.** `specProblems(spec)` runs before any dry run, plan or audit row. It returns stable reasons:
 

@@ -32,7 +32,7 @@ import { ADAPTERS } from "./ingest-adapters.js";
 
 export const BACKFILL_JOB = "backfill";
 export const BACKFILL_STATES = ["planned", "running", "paused", "completed", "completed_with_gaps", "cancelled", "failed"];
-export const PARTITION_STATES = ["pending", "leased", "done", "gap", "rewound"];
+export const PARTITION_STATES = ["pending", "leased", "done", "gap", "rewound", "invalid_cursor"];
 const NEVER = Number.MAX_SAFE_INTEGER; // due_at for a finished partition: never claimed again
 const TRANSITIONS = {
   start: { from: ["planned"], to: "running" },
@@ -151,8 +151,10 @@ export async function backfillReport(env, id) {
   if (!cur.available || !cur.plan) return cur;
   const parts = [];
   for (const p of cur.plan.partitions) {
-    const st = parse(await readCheckpoint(env, BACKFILL_JOB, partKey(id, p)), {});
-    parts.push({ partition: p, state: st?.state ?? "pending", next_page: st?.page ?? null, pages_done: st?.pages_done ?? 0, rows: st?.rows ?? 0, gaps: st?.gaps ?? [], rewinds: st?.rewinds ?? 0 });
+    const cp = await readCheckpoint(env, BACKFILL_JOB, partKey(id, p));
+    const st = parse(cp, {});
+    const bad = cp.available === false ? null : cursorProblem(cp, st);
+    parts.push({ partition: p, state: bad ? "invalid_cursor" : st?.state ?? "pending", ...(bad ? { problem: bad } : {}), next_page: st?.page ?? null, pages_done: st?.pages_done ?? 0, rows: st?.rows ?? 0, gaps: st?.gaps ?? [], rewinds: st?.rewinds ?? 0 });
   }
   return {
     available: true, id, status: cur.plan.status, partitions: parts,
@@ -199,7 +201,25 @@ export async function runBackfillTick(env, opts = {}) {
       const claim = await claimDue(env, itemJob(plan.id), { limit: 1, owner, now, subjectType: "partition" });
       const item = claim.items && claim.items[0];
       if (!item) break;
-      const r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId });
+      let r;
+      try {
+        r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId });
+      } catch (e) {
+        // An adapter or storage throw fails this partition, never the tick:
+        // the tick also carries forward ingestion's result. Retried with backoff.
+        console.warn(`[backfill] ${plan.id}/${item.subject_id} threw:`, e && e.message);
+        await completeItem(env, item, { ok: false, errorClass: "partition_threw", now });
+        report.push({ id: plan.id, partition: item.subject_id, error: "partition_threw" });
+        used += adapter.costPerPage; // the call may have been spent
+        continue;
+      }
+      if (r.invalid) {
+        // A cursor that cannot be read is never guessed at (no restart from
+        // page 1, no skip): the partition is parked for an operator.
+        await completeItem(env, item, { ok: false, errorClass: `invalid_cursor:${r.invalid}`, parkAfter: 1, now });
+        report.push({ id: plan.id, partition: item.subject_id, error: `invalid_cursor:${r.invalid}` });
+        continue;
+      }
       used += r.subrequests; pages += r.pages;
       // Due again from the next invocation, never this one: a partition yields after one bounded batch.
       await completeItem(env, item, { ok: true, nextDueAt: r.done ? NEVER : now + 1, now });
@@ -214,10 +234,22 @@ export async function runBackfillTick(env, opts = {}) {
   return { outcome: aborted ? "aborted" : "ok", subrequests: used, pages, plans: report };
 }
 
+// Why a partition checkpoint cannot be resumed from, or null. Pages are
+// decimal strings from 1; a finished partition has page null.
+export function cursorProblem(cp, st) {
+  if (!cp || cp.state !== "present") return "cursor_missing";
+  if (!st) return "cursor_unreadable";
+  if (st.state === "done") return null;
+  if (typeof st.page !== "string" || !/^[1-9]\d*$/.test(st.page) || !Number.isSafeInteger(Number(st.page))) return "cursor_page_invalid";
+  return null;
+}
+
 async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, runId }) {
   const key = partKey(plan.id, item.subject_id);
   let cp = await readCheckpoint(env, BACKFILL_JOB, key);
   let st = parse(cp, { gaps: [], pages_done: 0, attempts: 0, rewinds: 0, rows: 0 });
+  const invalid = cursorProblem(cp, st);
+  if (invalid) return { subrequests: 0, pages: 0, done: false, budgetStop: false, state: "invalid_cursor", invalid };
   let used = 0, pages = 0, done = st.state === "done", budgetStop = false;
   while (!done && pages < plan.pages_per_invocation) {
     if (used + adapter.costPerPage > budgetLeft) { budgetStop = true; break; }
