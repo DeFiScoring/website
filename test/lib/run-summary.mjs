@@ -1,0 +1,86 @@
+// Per-suite results for test/run.mjs: which suite failed, its check count,
+// its first failing check, and how many outbound connections the net guard
+// refused. Output is streamed unchanged; this module only keeps a short tail
+// of each suite's output to read those facts from.
+//
+// At the end the runner prints a compact table of failed suites. Under GitHub
+// Actions it also writes the full table to the job summary
+// ($GITHUB_STEP_SUMMARY) and one `::error` annotation per failed suite, so the
+// failing suite and its counts show on the PR without opening the log.
+import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+
+const TAIL = 64 * 1024;
+// "45/45 passed", "26/26 coverage-inventory checks passed", "3/4 passed".
+const COUNT = /(\d+)\s*\/\s*(\d+)\b[^\n]*\bpassed\b/g;
+const FAIL_LINE = /^(?:\x1b\[[0-9;]*m)*FAIL\s+(.+)$/m;
+const GUARD = /net-guard: (\d+) outbound attempt\(s\) refused/;
+
+const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+export function parseSuiteOutput(out) {
+  const text = strip(out);
+  let m, last = null;
+  COUNT.lastIndex = 0;
+  while ((m = COUNT.exec(text))) last = m;
+  const fail = FAIL_LINE.exec(text);
+  const guard = GUARD.exec(text);
+  // Assertion-style suites print PASS/FAIL lines but no "n/m passed" total.
+  const pass = (text.match(/^PASS\b/gm) || []).length, failN = (text.match(/^FAIL\b/gm) || []).length;
+  const lines = !last && pass + failN > 0;
+  return {
+    passed: last ? Number(last[1]) : lines ? pass : null,
+    total: last ? Number(last[2]) : lines ? pass + failN : null,
+    firstFailure: fail ? fail[1].split("  →  ")[0].trim().slice(0, 200) : null,
+    refused: guard ? Number(guard[1]) : 0,
+  };
+}
+
+// Runs one suite with output streamed to this process, and returns its exit
+// code plus what parseSuiteOutput read from the tail of its output.
+// `echo: false` keeps the output only for parsing (used by test/run-summary.mjs).
+export function runSuite(cmd, args, { echo = true, ...opts } = {}) {
+  return new Promise((resolve) => {
+    let tail = "";
+    const keep = (chunk) => { tail = (tail + chunk.toString("utf8")).slice(-TAIL); };
+    const p = spawn(cmd, args, { ...opts, stdio: ["inherit", "pipe", "pipe"] });
+    p.stdout.on("data", (c) => { if (echo) process.stdout.write(c); keep(c); });
+    p.stderr.on("data", (c) => { if (echo) process.stderr.write(c); keep(c); });
+    p.on("close", (code, signal) => resolve({ code: code ?? 1, signal, ...parseSuiteOutput(tail) }));
+  });
+}
+
+const counts = (r) => (r.total == null ? "no count printed" : `${r.passed}/${r.total}`);
+// Annotation text: one line, with the characters workflow commands reserve escaped.
+// Job-summary table cell: backslashes first, then pipes, on one line.
+export const mdCell = (s) => (s == null ? "" : String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " "));
+const esc = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+
+export function report(results, { env = process.env, log = console.log } = {}) {
+  const failed = results.filter((r) => r.code !== 0);
+  const checks = results.reduce((a, r) => a + (r.passed || 0), 0);
+  const total = results.reduce((a, r) => a + (r.total || 0), 0);
+  log(`\n\x1b[1m── summary\x1b[0m  ${results.length - failed.length}/${results.length} suites passed, ${checks}/${total} checks`);
+  for (const r of failed) {
+    log(`  FAILED  ${r.name}  ${counts(r)}` + (r.refused ? `  net-guard refused ${r.refused}` : "") +
+      (r.signal ? `  signal ${r.signal}` : "") + (r.firstFailure ? `\n          first failing check: ${r.firstFailure}` : ""));
+  }
+  if (env.GITHUB_ACTIONS === "true") {
+    for (const r of failed) {
+      log(`::error title=Suite ${esc(r.name)} failed (${esc(counts(r))})::` +
+        esc(r.firstFailure ? `First failing check: ${r.firstFailure}` : `exit code ${r.code}${r.refused ? `, net-guard refused ${r.refused}` : ""}`));
+    }
+  }
+  if (env.GITHUB_STEP_SUMMARY) {
+    const md = [
+      `### Worker suites: ${results.length - failed.length}/${results.length} passed (${checks}/${total} checks)`, "",
+      "| Suite | Result | Checks | Net-guard refused | First failing check |",
+      "|---|---|---|---|---|",
+      ...[...failed, ...results.filter((r) => r.code === 0)].map((r) =>
+        `| \`${r.name}\` | ${r.code === 0 ? "pass" : "**FAIL**"} | ${counts(r)} | ${r.refused || 0} | ${mdCell(r.firstFailure)} |`),
+      "",
+    ].join("\n");
+    try { appendFileSync(env.GITHUB_STEP_SUMMARY, md); } catch { /* the summary is a convenience, never the gate */ }
+  }
+  return failed.length;
+}
