@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Integration evidence: packages resolve, crashes named (#436 follow-up)
+
+- `scripts/integration-evidence.mjs` links the checkout's `node_modules`
+  into its temporary worktree, so suites that import `@noble/*` run. A suite
+  that dies before printing a count is reported as `crashed`, with its first
+  error line. Session 08's portability note on #436.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
