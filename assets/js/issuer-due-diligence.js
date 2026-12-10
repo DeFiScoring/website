@@ -14,6 +14,8 @@
  */
 (function () {
   if (window.DefiIssuerDD) return;
+  // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
+  const R = () => window.DefiRwaResearch;
 
   // -------- Curated 10-issuer due-diligence dossier ---------------------
   const ISSUER_DATA = {
@@ -89,17 +91,10 @@
     },
   };
 
-  const FALLBACK = {
-    scoreBase: 540, redFlags: 3, defaults: 1, trend: "Insufficient data",
-    jurisdiction: "Unknown", regulator: "Unknown",
-    aum: null, founded: null,
-    description: "Issuer not in our curated registry — proceed with elevated caution and request audited financials directly.",
-    trend12m: [520, 525, 530, 532, 535, 538, 540, 540, 540, 540, 540, 540],
-  };
-
   let chartTrend = null;
   let activeIssuer = null;
   let inflight = null;
+  let lastResult = null;   // typed result published to DefiRwaReport
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
   function fmtAum(v) {
@@ -107,18 +102,6 @@
     if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
     if (v >= 1e6) return "$" + (v / 1e6).toFixed(0) + "M";
     return "$" + v;
-  }
-
-  function matchIssuerKey(issuerLike) {
-    if (!issuerLike) return null;
-    const s = issuerLike.toLowerCase();
-    for (const k of Object.keys(ISSUER_DATA)) {
-      const ks = k.toLowerCase();
-      const tokens = ks.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => t.length > 3 && s.includes(t))) return k;
-      if (s.split(/[^a-z0-9]+/).some((t) => t.length > 3 && ks.includes(t))) return k;
-    }
-    return null;
   }
 
   function gradeFor(score) {
@@ -138,7 +121,7 @@
   }
 
   function calculate(issuerKey) {
-    const data = ISSUER_DATA[issuerKey] || FALLBACK;
+    const data = ISSUER_DATA[issuerKey];
     let score = data.scoreBase;
     score -= data.redFlags * 35;
     score -= data.defaults * 55;
@@ -268,14 +251,16 @@
 
     inflight = (async () => {
       try {
-        const candidate = activeIssuer
-          || (window.DefiRWAScore && window.DefiRWAScore.activeIssuer)
-          || "BlackRock / Securitize";
-        const matchedKey = matchIssuerKey(candidate);
-        const issuerDisplay = matchedKey || candidate;
-        const result = calculate(matchedKey || "__fallback__");
-
-        container.innerHTML = buildHtml(issuerDisplay, result, !!matchedKey);
+        const g = R().gate({ table: ISSUER_DATA, chosen: activeIssuer, required: ["scoreBase", "redFlags", "defaults", "trend12m"] });
+        if (!g.ok) {
+          container.innerHTML = R().stateHtml("Issuer Due Diligence", g, ISSUER_DATA);
+          R().bindChooser(container, setIssuer);
+          lastResult = R().publish("issuerDueDiligence", R().result(g, null));
+          return;
+        }
+        const result = calculate(g.key);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
+        lastResult = R().publish("issuerDueDiligence", R().result(g, result.score));
         const btn = document.getElementById("issuer-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
         renderTrendChart(result.trend12m, color(result.score));
@@ -299,8 +284,9 @@
     if (!document.getElementById("issuer-diligence-container")) return;
     render(false);
     window.addEventListener("defi:rwa:issuer", (e) => {
-      const newIssuer = e && e.detail && e.detail.issuer;
-      if (newIssuer && newIssuer !== activeIssuer) {
+      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+      const newIssuer = R().issuerFromEvent(e);
+      if (newIssuer !== activeIssuer) {
         activeIssuer = newIssuer;
         render(true);
       }
@@ -310,7 +296,8 @@
     }
   }
 
-  window.DefiIssuerDD = { render: () => render(false), refresh: () => render(true), setIssuer };
+  window.DefiIssuerDD = { render: () => render(false), refresh: () => render(true), setIssuer,
+    result: () => lastResult, records: ISSUER_DATA };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

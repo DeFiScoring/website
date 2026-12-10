@@ -15,6 +15,12 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 
+// Every suite runs with test/lib/net-guard.mjs preloaded: a connection to
+// anything but loopback is refused and fails the suite (#199). These suites
+// still make unstubbed upstream reads through /api/wallet-score, so the
+// guard only reports them. Remove each entry once its reads are stubbed.
+const NET_GUARD_WARN = new Set(["api-keys", "sanctions"]);
+
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
@@ -27,6 +33,7 @@ const SUITES = [
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
   ["dsar",  "wallet-proved account erasure"],
+  ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["explain", "AI score explanations: prompts from persisted data, caching, failure modes"],
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
@@ -45,6 +52,7 @@ const SUITES = [
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
   ["evidence-types", "evidence taxonomy: envelope validation, credential-free locators, lineage independence, call-site classification"],
+  ["replay", "replay datasets: manifest hashes, fail-closed fetch, seeded generator, recorder scrubbing, R2 and queue shims"],
   ["morpho", "Morpho Blue: market discovery, derived per-market health factors, pillar parity"],
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
@@ -54,7 +62,10 @@ const SUITES = [
   ["nft-status", "NFT reader: provider exhaustion is unavailable, never zero, never cached; unknown floor is null"],
   ["nft-status-matrix", "NFT six-condition status matrix: unlabelled or expired stored entries are never a value (#124)"],
   ["fx-status", "a missing FX rate prices the portfolio in USD and says so; never relabels USD as the requested currency"],
+  ["portfolio-rwa-exposure", "portfolio RWA: unpriced excluded, no invented values, no default score, demo marked"],
   ["rwa-report-snapshot", "RWA export: one typed snapshot, no scraping, no invented holdings; HTML/JSON/CSV/PDF parity"],
+  ["rwa-asset-score", "no issuer is assumed and no RWA score is published without dated evidence per factor (#121)"],
+  ["rwa-dossier-modules", "the six RWA research modules show nothing without a dated research record; no default issuer or generic profile (#128)"],
   ["protocol-score-status", "data-status vocabulary; protocol score abstains on missing inputs, never caches unreadable upstream"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
 ];
@@ -69,8 +80,9 @@ let failed = 0;
 for (const [name, desc] of SUITES) {
   console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
   const code = await new Promise((resolve) => {
-    const p = spawn(process.execPath, ["--no-warnings", path.join(here, `${name}.mjs`)], {
+    const p = spawn(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
       cwd: repoRoot, stdio: "inherit",
+      env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
     });
     p.on("close", resolve);
   });

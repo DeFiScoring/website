@@ -15,6 +15,8 @@
  */
 (function () {
   if (window.DefiLegalCompliance) return;
+  // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
+  const R = () => window.DefiRwaResearch;
 
   // -------- Curated issuer regulatory dossier ---------------------------
   // Each entry is auditable and easy to extend. Numbers are 0–100 strength
@@ -133,39 +135,14 @@
     },
   };
 
-  const FALLBACK = {
-    jurisdiction: "Unknown",
-    kycAml: "Not disclosed",
-    micaSec: "No registration found",
-    transferRestrictions: "Unknown",
-    complianceScoreBase: 500,
-    riskMap: { USA: "High", EU: "High", APAC: "High", Global: "High" },
-    pillars: { kyc: 35, aml: 35, sec: 30, mica: 30, transfer: 40 },
-    trendData: [470, 478, 485, 490, 495, 498, 500, 500],
-    sources: [],
-  };
-
   let chartHeatmap = null;
   let chartTrend = null;
   let activeIssuer = null;
   let inflight = null;
+  let lastResult = null;   // typed result published to DefiRwaReport
 
   // -------- helpers ------------------------------------------------------
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-
-  function matchIssuerKey(issuerLike) {
-    if (!issuerLike) return null;
-    const s = issuerLike.toLowerCase();
-    const keys = Object.keys(REGULATORY_DATA);
-    // exact-ish substring match in either direction
-    for (const k of keys) {
-      const ks = k.toLowerCase();
-      const tokens = ks.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => t.length > 3 && s.includes(t))) return k;
-      if (s.split(/[^a-z0-9]+/).some((t) => t.length > 3 && ks.includes(t))) return k;
-    }
-    return null;
-  }
 
   function gradeFor(score) {
     return score >= 800 ? "A+"
@@ -196,7 +173,7 @@
   }
 
   function calculate(issuerKey) {
-    const data = REGULATORY_DATA[issuerKey] || FALLBACK;
+    const data = REGULATORY_DATA[issuerKey];
     const score = Math.min(850, Math.max(300, Math.floor(data.complianceScoreBase)));
     return {
       score,
@@ -263,7 +240,7 @@
 
         <div class="defi-card" style="text-align:center">
           <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
-            <span>Compliance Grade</span>
+            <span>Regulatory research review</span>
             <button id="legal-refresh-btn" class="defi-btn defi-btn--ghost" type="button" style="font-size:12px;padding:4px 10px">Refresh</button>
           </div>
           <div style="font-size:64px;font-weight:800;line-height:1;color:${c};margin-top:18px">${result.score}</div>
@@ -271,6 +248,10 @@
           <div style="display:inline-block;margin-top:14px;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;background:${c}22;color:${c}">${result.tier}</div>
           <div style="margin-top:14px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap">${matchBadge}</div>
           <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim)">Issuer: <strong style="color:var(--defi-text)">${esc(issuerDisplay)}</strong></div>
+          <div style="margin-top:10px;font-size:11px;color:var(--defi-text-dim);line-height:1.5" data-legal-disclaimer>
+            A research score summarising the public filings and registers listed below, as of the review date shown above.
+            It is not a compliance determination and not legal advice.
+          </div>
         </div>
 
         <div class="defi-card">
@@ -303,7 +284,7 @@
         </div>
 
         <div class="defi-card">
-          <div class="defi-card__title">Compliance trend (8 months)</div>
+          <div class="defi-card__title">Research review trend (8 months)</div>
           <div style="height:240px;margin-top:10px"><canvas id="legal-trend"></canvas></div>
         </div>
       </div>
@@ -398,17 +379,16 @@
 
     inflight = (async () => {
       try {
-        // Resolve the issuer to score: explicit override > rwa-asset-score
-        // active issuer > sensible default.
-        const candidate = activeIssuer
-          || (window.DefiRWAScore && window.DefiRWAScore.activeIssuer)
-          || "BlackRock / Securitize";
-        const matchedKey = matchIssuerKey(candidate);
-        const issuerKey = matchedKey || candidate;
-        const issuerDisplay = matchedKey || candidate;
-
-        const result = calculate(matchedKey || "__fallback__");
-        container.innerHTML = buildHtml(issuerKey, issuerDisplay, result, !!matchedKey);
+        const g = R().gate({ table: REGULATORY_DATA, chosen: activeIssuer, required: ["complianceScoreBase", "riskMap", "pillars", "trendData"] });
+        if (!g.ok) {
+          container.innerHTML = R().stateHtml("Regulatory research review", g, REGULATORY_DATA);
+          R().bindChooser(container, setIssuer);
+          lastResult = R().publish("legalCompliance", R().result(g, null));
+          return;
+        }
+        const result = calculate(g.key);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.key, result, true);
+        lastResult = R().publish("legalCompliance", R().result(g, result.score));
 
         const btn = document.getElementById("legal-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
@@ -438,8 +418,9 @@
     if (!document.getElementById("legal-compliance-container")) return;
     render(false);
     window.addEventListener("defi:rwa:issuer", (e) => {
-      const newIssuer = e && e.detail && e.detail.issuer;
-      if (newIssuer && newIssuer !== activeIssuer) {
+      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+      const newIssuer = R().issuerFromEvent(e);
+      if (newIssuer !== activeIssuer) {
         activeIssuer = newIssuer;
         render(true);
       }
@@ -449,7 +430,8 @@
     }
   }
 
-  window.DefiLegalCompliance = { render: () => render(false), refresh: () => render(true), setIssuer };
+  window.DefiLegalCompliance = { render: () => render(false), refresh: () => render(true), setIssuer,
+    result: () => lastResult, records: REGULATORY_DATA };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

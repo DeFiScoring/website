@@ -45,6 +45,83 @@
 - Dashboards format portfolio figures in the response's currency and show a
   note when it fell back to USD; the snapshot fallback declares `fiat: "USD"`.
 
+## Unreleased — RWA research modules: no default issuer, no generic profile (#128)
+
+- The six research modules (issuer due diligence, custody & PoR, legal &
+  compliance, liquidity & redemption, oracle integrity, risk-adjusted yield)
+  used to fall back twice: first to a hard-coded issuer when none was set,
+  then to a generic `FALLBACK` profile when the issuer was not in their table.
+  The generic profile was scored and rendered as if observed — e.g.
+  "300 · D · High Risk", "Oracle incidents (7-day) 49".
+- **Unassigned and unknown issuers.** With no issuer selected, a module shows
+  "No issuer selected" and a chooser. An issuer with no record shows "No
+  research record". Neither state shows a score, grade, tier or metric.
+  `FALLBACK` and `calculate("__fallback__")` are removed.
+- **Exact matching.** Issuers resolve by exact (case- and space-insensitive)
+  match on the key or the record's `aliases`. Substring matching is gone.
+- **Dated records only.** A curated record is used only when it carries
+  `as_of`, `review_by` and `source`. It then renders under a
+  `curated_research` banner showing the date and source. Past `review_by`, it
+  is flagged `stale`. A record missing a scoring field is `partial`: the score
+  is withheld and the field listed. The shipped records carry no dates, so
+  they are withdrawn ("record not dated") until research dates them. That is
+  the intended interim state.
+- **Typed results.** Each module now publishes a typed result to the RWA
+  report snapshot (#120): `status`, `issuer_id`, `value`, `as_of`, `source`,
+  `label`, `reason`.
+- **Null issuer propagates.** A `defi:rwa:issuer` event with a null issuer
+  clears the modules.
+- **Legal wording.** The legal module's headline now reads "Regulatory
+  research review" and says it is not a compliance determination and not
+  legal advice.
+- Shared gate: `assets/js/rwa-research-record.js`, loaded before the modules
+  on all eight pages that use them.
+- Test: `test/rwa-dossier-modules.mjs` (94 checks; the unknown-issuer case
+  fails on the old modules).
+
+## Unreleased — RWA Asset Risk Score needs dated evidence (#121)
+
+- An empty DeFiLlama answer used to render 720 · A- under a hard-coded issuer.
+  Unknown issuers in an unknown category were scored as tokenized treasuries.
+  Oracle points came from issuer reputation and redemption points from the
+  category. A wallet scan in which every read failed showed "Wallet scanned,
+  no RWA tokens".
+- **Evidence-only scoring.** Each of the five evidence factors (issuer, NAV,
+  redemption, custody, oracle) is now scored only from its own dated, sourced
+  record in `assets/data/rwa-evidence.json`. A factor without a record earns
+  no points. A record past its review date is `stale`: it is flagged and not
+  counted. The overall score, grade and tier are published only when all six
+  factors are observed; otherwise the score is withheld and the missing
+  evidence is listed. Model `rwa-asset-2`; rule in `docs/rwa-asset-score.md`.
+- **No default issuer.** `activeIssuer` is `null` unless a held token or an
+  evidence record names the issuer. `defi:rwa:issuer` fires with `issuer: null`.
+- **Table.** Rows without evidence say "not rated". Missing TVL says
+  "unavailable", not `$0.00`, and sorts last; the ordering basis is stated.
+- **Wallet scan.** `walletScan` now carries a status: `unavailable` (with a
+  reason), `partial`, `observed_zero` or `observed`.
+- **Report.** `assetRisk` and the holdings are published to the RWA report
+  snapshot (#120).
+- The evidence dataset ships empty: every asset is "not rated" until risk
+  research enters records.
+- Test: `test/rwa-asset-score.mjs` (42 checks; fixture A fails on the old code).
+
+## Unreleased — Portfolio RWA exposure: no invented values (#122)
+
+- A detected RWA holding with no observed value is now **unpriced**: listed,
+  counted ("unpriced: N"), and excluded from the total, weights, HHI and the
+  score. It used to be given a value of up to $100,000 by its position in the
+  list and scored under a "Live wallet" chip.
+- A connected wallet with no RWA holdings shows an empty state with no score
+  (it used to be shown the sample portfolio at 850 / A+); an empty list never
+  scores (the 650 / B default is gone); a scan that could not run is shown as
+  unavailable, distinct from empty.
+- An issuer with no curated profile is unassigned and not rated (the 540 /
+  0.45 fallback profile is gone). The score is computed only over holdings
+  that are priced and assigned, is marked partial with the basis stated, and
+  is withheld below 50% coverage by count (placeholder threshold).
+- The sample portfolio appears only with no wallet connected, is marked on
+  every card, and is published to the report snapshot as `demo`.
+
 ## Unreleased — RWA export from a typed snapshot (#120)
 
 - New `assets/js/rwa-report-snapshot.js`: modules publish results to
