@@ -151,3 +151,30 @@
 .rs-tray li { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .rs-tray #rs-tray-note { margin: 0; flex-basis: 100%; }
 .ds-page .rs-tray a.rs-tray-go, .ds-page .rs-tray a.rs-tray-go:hover { color: #0a0a0a; text-decoration: none; }
+
+/* Rating citation (#220): compact summary, full text one activation away. */
+.defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
+.defi-cite__d { display: inline; }
+.defi-cite__d > summary { display: inline; cursor: pointer; color: var(--ds-text-dim, #8b8b99); list-style: none; text-decoration: underline dotted; }
+.defi-cite__d > summary::-webkit-details-marker { display: none; }
+.defi-cite__subject { text-transform: capitalize; }
+.defi-cite__full { display: block; margin-top: 4px; padding: 6px 8px; border-left: 2px solid var(--ds-border, #2a2a3a); color: var(--ds-text, #e8e8f0); overflow-wrap: anywhere; max-width: 60ch; }
+.defi-cite__link { white-space: nowrap; }
+.ra-cite { margin-top: 8px; }
+.rr-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
+.rr-meta dt { color: var(--ds-text-dim, #8b8b99); }
+.rr-meta dd { margin: 0; overflow-wrap: anywhere; }
+.rr-copy { width: 100%; max-width: 70ch; min-height: 5em; font: inherit; font-size: 12px; background: transparent; color: inherit; border: 1px solid var(--ds-border, #2a2a3a); padding: 6px; }
+.rl-list { list-style: none; padding: 0; margin: 0; }
+.rl-list > li { border-top: 1px solid var(--ds-border, #2a2a3a); padding: 12px 0; }
+.rl-list > li:target { outline: 2px solid var(--ds-cyan, #00f5ff); outline-offset: 2px; }
+.rl-type { display: inline-block; font-size: 11px; padding: 1px 6px; border: 1px solid var(--ds-border, #2a2a3a); border-radius: 3px; margin-right: 6px; }
+.rl-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+@media (max-width: 480px) { .rr-meta { grid-template-columns: 1fr; } .rr-meta dt { margin-top: 6px; } }
+.rr-score .rs-sev { font-size: 28px; font-weight: 700; margin-right: 4px; }
+
+/* Access refusals (#223): inline, beside the refused feature. */
+.defi-access { border: 1px solid var(--ds-border, #2a2a3a); border-left: 3px solid var(--ds-amber, #f5b400); padding: 10px 12px; margin: 10px 0; max-width: 70ch; overflow-wrap: anywhere; }
+.defi-access p { margin: 4px 0; }
+.defi-access__rely { color: var(--ds-text-dim, #8b8b99); font-size: 12px; }
+.defi-access[data-access-reason="billing_unavailable"], .defi-access[data-access-reason="unknown"] { border-left-color: var(--ds-text-dim, #8b8b99); }

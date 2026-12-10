@@ -1,0 +1,407 @@
+{
+ "version": 1,
+ "status": "proposed",
+ "note": "Proposed access map for #223, pending product approval. Classes: public (signed-out, rate limit only), signed_in (free account), paid (min_tier). Quota keys marked proposed have no value yet; values follow baseline measurement and licence review (#195).",
+ "classes": [
+  "public",
+  "signed_in",
+  "paid"
+ ],
+ "refusals": [
+  "sign_in_required",
+  "tier_required",
+  "quota_exhausted",
+  "rate_limited",
+  "subscription_lapsed",
+  "billing_unavailable"
+ ],
+ "rows": [
+  {
+   "id": "page.research-index",
+   "kind": "page",
+   "route": "/research/",
+   "issue": "#217",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80)",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "page.research-asset",
+   "kind": "page",
+   "route": "/research/asset/",
+   "issue": "#218",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80)",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "page.research-compare",
+   "kind": "page",
+   "route": "/research/compare/",
+   "issue": "#219",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80)",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "page.research-rating",
+   "kind": "page",
+   "route": "/research/rating/",
+   "issue": "#220",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80)",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "page.research-changelog",
+   "kind": "page",
+   "route": "/research/changelog/",
+   "issue": "#220",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80)",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "page.methodology",
+   "kind": "page",
+   "route": "/methodology/",
+   "issue": "#220",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "static page",
+   "refusals": []
+  },
+  {
+   "id": "feature.evidence-export",
+   "kind": "feature",
+   "route": "/research/asset/#export",
+   "issue": "#222",
+   "class": "public",
+   "data": "published",
+   "quota_key": null,
+   "limit_source": "per-IP rate limit (#80); licence register (#195) applies to every class alike",
+   "refusals": [
+    "rate_limited"
+   ]
+  },
+  {
+   "id": "api.assets",
+   "kind": "api",
+   "route": "GET /api/v1/assets",
+   "issue": "#157",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "per-IP rate limit without a key; the account's bulk_api.requests.day with a key (budget only, never visibility)",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.asset",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}",
+   "issue": "#157",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.entity",
+   "kind": "api",
+   "route": "GET /api/v1/entities/{id}",
+   "issue": "#157",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.excluded",
+   "kind": "api",
+   "route": "GET /api/v1/excluded",
+   "issue": "#157",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.registry-changes",
+   "kind": "api",
+   "route": "GET /api/v1/registry/changes",
+   "issue": "#157",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.resolve",
+   "kind": "api",
+   "route": "GET /api/v1/resolve",
+   "issue": "#157",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.rankings",
+   "kind": "api",
+   "route": "GET /api/v1/rankings/{cohort}",
+   "issue": "#217",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.asset-timeline",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}/timeline",
+   "issue": "#218",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.compare",
+   "kind": "api",
+   "route": "GET /api/v1/compare",
+   "issue": "#219",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.peers",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}/peers",
+   "issue": "#219",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.rating",
+   "kind": "api",
+   "route": "GET /api/v1/ratings/{snapshot_id}",
+   "issue": "#220",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.methodology-changes",
+   "kind": "api",
+   "route": "GET /api/v1/methodology/changes",
+   "issue": "#220",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.asset-evidence",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}/evidence",
+   "issue": "#222",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.licences",
+   "kind": "api",
+   "route": "GET /api/v1/licences",
+   "issue": "#222",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "feature.asset-watchlist",
+   "kind": "feature",
+   "route": "/watchlist/ (route per #216)",
+   "issue": "#226",
+   "class": "signed_in",
+   "data": "personal",
+   "quota_key": "watchlist.size",
+   "limit_source": "worker/lib/tiers.js",
+   "refusals": [
+    "sign_in_required",
+    "quota_exhausted",
+    "subscription_lapsed"
+   ]
+  },
+  {
+   "id": "feature.threshold-alerts",
+   "kind": "feature",
+   "route": "alert rules on assets, watchlists, portfolios",
+   "issue": "#227",
+   "class": "paid",
+   "min_tier": "pro",
+   "data": "personal",
+   "quota_key": "alerts.rules",
+   "limit_source": "worker/lib/tiers.js",
+   "refusals": [
+    "sign_in_required",
+    "tier_required",
+    "quota_exhausted",
+    "subscription_lapsed",
+    "billing_unavailable"
+   ]
+  },
+  {
+   "id": "feature.portfolio-import",
+   "kind": "feature",
+   "route": "read-only portfolio import",
+   "issue": "#229",
+   "class": "signed_in",
+   "data": "personal",
+   "quota_key": "portfolio.imports",
+   "quota_status": "proposed",
+   "limit_source": "proposed key, value after baseline measurement",
+   "refusals": [
+    "sign_in_required",
+    "quota_exhausted",
+    "subscription_lapsed"
+   ]
+  },
+  {
+   "id": "feature.stress-lab",
+   "kind": "feature",
+   "route": "stress lab scenarios",
+   "issue": "#231",
+   "class": "paid",
+   "min_tier": "pro",
+   "data": "personal",
+   "quota_key": "simulator.runs.day",
+   "limit_source": "worker/lib/tiers.js",
+   "refusals": [
+    "sign_in_required",
+    "tier_required",
+    "quota_exhausted",
+    "subscription_lapsed",
+    "billing_unavailable"
+   ]
+  },
+  {
+   "id": "feature.saved-views",
+   "kind": "feature",
+   "route": "saved views (live or pinned)",
+   "issue": "#233",
+   "class": "signed_in",
+   "data": "personal",
+   "quota_key": "saved_views.count",
+   "quota_status": "proposed",
+   "limit_source": "proposed key, value after baseline measurement",
+   "refusals": [
+    "sign_in_required",
+    "quota_exhausted",
+    "subscription_lapsed"
+   ]
+  },
+  {
+   "id": "feature.report-history",
+   "kind": "feature",
+   "route": "export history and reproducible report",
+   "issue": "#234",
+   "class": "paid",
+   "data": "personal",
+   "quota_key": "reports.stored",
+   "limit_source": "pricing/index.html lists PDF report export from Plus; history depth follows history.days",
+   "refusals": [
+    "sign_in_required",
+    "tier_required",
+    "quota_exhausted",
+    "subscription_lapsed",
+    "billing_unavailable"
+   ],
+   "min_tier": "plus",
+   "quota_status": "proposed"
+  }
+ ]
+}
