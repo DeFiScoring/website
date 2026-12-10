@@ -42,13 +42,16 @@ const INPUT = Object.freeze({
 const rowsFor = (overrides = {}) => Object.keys(PT_FEATURES).map((k) => {
   const o = overrides[k] || {};
   const status = o.status || "observed";
-  return { feature_key: k, value_text: status === "unavailable" ? null : (o.value ?? INPUT[k]), status, computed_at: o.at || AT };
+  return { feature_key: k, value_text: status === "unavailable" ? null : (o.value ?? INPUT[k]), status, computed_at: o.at || AT,
+    observed_at: o.observed || o.at || AT, ingested_at: o.ingested || o.observed || o.at || AT };
 });
 // Members: same input, except one required observation expired or unavailable; two draft-class members.
 const MEMBERS = [
   { id: "tok_ref", cls: "protocol_token", rows: rowsFor() },
   { id: "tok_expired_treasury", cls: "protocol_token", rows: rowsFor({ "pt.treasury_own_share": { at: plus(PUB, -(MAX_AGE + 1)) } }) },
   { id: "tok_unavailable_treasury", cls: "protocol_token", rows: rowsFor({ "pt.treasury_own_share": { status: "unavailable" } }) },
+  // Observed 8 days before publication, ingested a day later, recomputed at collection time (fresh computed_at).
+  { id: "tok_recomputed_treasury", cls: "protocol_token", rows: rowsFor({ "pt.treasury_own_share": { observed: plus(PUB, -(MAX_AGE + 1)), ingested: plus(PUB, -MAX_AGE) } }) },
   { id: "stb_ref", cls: "stablecoin", rows: [] },
   { id: "nat_ref", cls: "native_crypto", rows: [] },
 ];
@@ -77,9 +80,9 @@ for (const [cls, fam] of Object.entries(FAMILY)) {
 for (const m of MEMBERS) for (const r of m.rows) {
   const valued = r.status === "observed";
   const o = await recordObservation(db, { subject_type: "asset", subject_id: m.id, metric_key: r.feature_key, unit: PT_FEATURES[r.feature_key], ...SOURCE,
-    value_text: valued ? r.value_text : null, status: r.status, observed_at: r.computed_at, ingested_at: r.computed_at });
+    value_text: valued ? r.value_text : null, status: r.status, observed_at: r.observed_at, ingested_at: r.ingested_at });
   await recordFeature(db, { subject_type: "asset", subject_id: m.id, feature_key: r.feature_key, definition_version: "1", value_text: valued ? r.value_text : null,
-    unit: PT_FEATURES[r.feature_key], status: r.status, window_start: r.computed_at, window_end: r.computed_at, sampling: {}, computed_at: r.computed_at,
+    unit: PT_FEATURES[r.feature_key], status: r.status, window_start: r.observed_at, window_end: r.observed_at, sampling: {}, computed_at: r.computed_at,
     age_seconds: 0, missingness: valued ? [] : [{ source_id: SOURCE.source_id, status: r.status }], disagreement: null }, [o.observation_id]);
 }
 const classOf = Object.fromEntries(MEMBERS.map((m) => [m.id, m.cls]));
@@ -133,6 +136,7 @@ check("the reference input is rated", item(s1, "tok_ref").state === "rated", ite
 // ── 2. a required observation expired or unavailable → withheld, both paths ──
 const cases = [
   ["tok_expired_treasury", "withheld:input_stale", "treasury:stale"],
+  ["tok_recomputed_treasury", "withheld:input_stale", "treasury:stale"],
   ["tok_unavailable_treasury", "withheld:required_dimension_insufficient", "treasury:insufficient"],
 ];
 for (const [id, want, dim] of cases) {
@@ -150,6 +154,19 @@ for (const [id, want, dim] of cases) {
     unav.exp.features.some((f) => f.feature_key === "pt.treasury_own_share" && f.status === "unavailable" && f.value_text == null));
   const absent = unav.exp.features.filter((f) => f.feature_key !== "pt.treasury_own_share");
   check("unavailable and absent inputs have different digests (unavailability is recorded, not erased)", inputDigest(absent) !== unav.expDigest);
+}
+
+{
+  // S05-013: source time, ingestion time, evidence time and computation time stay distinguishable.
+  const r = await both(p1.snapshot_id, "tok_recomputed_treasury");
+  const f = r.viaDb.chain.features.find((x) => x.feature_key === "pt.treasury_own_share");
+  const o = f.observations[0];
+  check("the chain keeps observed, ingested, evidence-window and computed times apart",
+    o.observed_at === plus(PUB, -(MAX_AGE + 1)) && o.ingested_at === plus(PUB, -MAX_AGE) && f.window.end === o.observed_at && f.computed_at === AT, { o, window: f.window, computed_at: f.computed_at });
+  check("staleness is judged by evidence time, so a fresh recomputation of an old observation is still stale",
+    item(s1, "tok_recomputed_treasury").dimensions.find((d) => d.key === "treasury").state === "stale");
+  check("the export carries the evidence time beside the computation time", r.exp.features.every((x) => "window_end" in x && "computed_at" in x) &&
+    r.exp.features.find((x) => x.feature_key === "pt.treasury_own_share").window_end !== AT);
 }
 
 // ── 3. the same input expires with time: rated → withheld, still reproducible ─
