@@ -41,10 +41,15 @@ export const PT_FEATURES = Object.freeze({
 const MINT = ['none', 'capped', 'uncapped'];
 const DAY = 86400000;
 
+/** Evidence time of a stored feature row (DB row, lineage chain or export shape). */
+export const evidenceTime = (r) => r.window_end ?? r.window?.end ?? r.computed_at;
+
 /** Build the dossier the #188 evaluator reads from stored features. Missing features stay missing. */
 export function dossierFromFeatures(rows, { subject_id, protocol_id, reference_notional }) {
   const f = {}, at = {};
-  for (const r of rows) if (r.value_text != null && r.status !== 'unavailable') { f[r.feature_key] = Number(r.value_text); at[r.feature_key] = r.computed_at; }
+  // Evidence time is the end of the observation window, not when the feature was computed:
+  // recomputing a month-old observation today must not make it look fresh (S05-013).
+  for (const r of rows) if (r.value_text != null && r.status !== 'unavailable') { f[r.feature_key] = Number(r.value_text); at[r.feature_key] = evidenceTime(r); }
   const times = Object.values(at).sort();
   const as_of = times[times.length - 1] || null;
   const src = (k) => ({ source: `feature:${k}`, as_of: at[k] });
@@ -115,7 +120,7 @@ export function cohortOutcomes(snapshot, classOf, versionClass) {
  * An unavailable input is part of the digest, so it is distinct from an absent one.
  */
 export function inputDigest(features) {
-  const rows = features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text ?? null, status: f.status, computed_at: f.computed_at }))
+  const rows = features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text ?? null, status: f.status, computed_at: f.computed_at, window_end: evidenceTime(f) }))
     .sort((a, b) => (a.feature_key < b.feature_key ? -1 : a.feature_key > b.feature_key ? 1 : a.computed_at < b.computed_at ? -1 : 1));
   return paramsHash(rows);
 }
@@ -132,7 +137,7 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
     published: { state: stored.state, reasons: stored.reasons, overall: stored.overall, dimensions: stored.dimensions },
     decision_inputs: stored.decision_inputs,
     model: { family_id: v.family_id, version: v.version, class_label: v.class_label, card_ref: v.card_ref, params: JSON.parse(v.params_json) },
-    features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, subject_id })) : [],
+    features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_id })) : [],
   };
 }
 

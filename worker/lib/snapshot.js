@@ -362,7 +362,7 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
-  const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, subject_type, subject_id }));
+  const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_type, subject_id }));
   // Overrides in force at publication are recorded on the item; re-apply them from the markers.
   const dims = applyOverrides(evaluators[v.family_id](params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
   const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || stored.decision_inputs.now })) };
