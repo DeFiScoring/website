@@ -121,7 +121,53 @@ The list loads names, labels, published deployments and inclusion decisions for 
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
+## Router registration (proposal for #200)
+
+`worker/handlers/v1/index.js` exports `handleV1(request, env, opts)` and `V1_ROUTES`, the 14 method/path/handler rows. `test/v1-dispatch.mjs` proves that:
+- every route is owned by exactly one handler, and the dispatcher reaches it;
+- reads issue no writes and set no cookies;
+- an unknown `/api/v1` path is a typed 404;
+- a non-`/api/v1` path falls through;
+- `POST /api/v1/corrections` fails closed (503) without a limiter or without `DEFI_CACHE`, and gives 429 over the limit.
+
+The only change `worker/index.js` needs, applied by Session 03:
+
+```js
+import { handleV1 } from "./handlers/v1/index.js";
+// before the existing /api/* routes:
+if (url.pathname.startsWith("/api/v1/")) {
+  const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
+  if (res) return res;
+}
+```
+
+No other file registers `/api/v1`. I scanned every open PR's `worker/index.js` patch at the time of the proposal.
+
 ## Follow-ups (not in this module)
 - **Router entries in `worker/index.js`**, plus `api.md` examples replayed by the `api-contract` suite. Both go through #200.
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
 - **The corrections marker** (#158) and its change-feed events.
+
+## Pinned example payloads (adapter contract for Session 06)
+
+`test/fixtures/v1-payloads/` holds one response per case. There are 24 cases covering all 14 routes in `V1_ROUTES`:
+- directory: list with a cursor, detail, tombstone, corrected ticker, excluded, licence-withheld fields, unknown id, storage unavailable (503);
+- registry: resolve, excluded, entity, registry changes;
+- corrections: global log, per-asset log with marker, intake receipt;
+- rankings: partial cohort with a withheld row, snapshots, capitalization history;
+- capitalization: ranked, withheld, licence-withheld price, storage unavailable (503);
+- coverage;
+- an unknown `/api/v1` route.
+
+Each file holds the request, the owning handler, the HTTP status, the content type, cache and ETag headers, the full body, and `shape`, the recursive key/type tree of the body. Arrays merge their elements' shapes.
+
+`node test/v1-payloads.mjs` builds the synthetic world twice and checks that:
+- the two builds give byte-identical payloads, because ids are seeded and hashes and cursors are pinned exactly;
+- every route has an example;
+- no payload carries the reporter's contact or note;
+- every body is the typed envelope, and every error has `data.error.code`;
+- each payload still equals its pinned file, key shape included.
+
+A handler change that alters a public field fails here until the examples are regenerated with `node test/v1-payloads.mjs --update` and the diff is reviewed.
+
+These payloads are synthetic. They are not rankings and are never published (#195).
