@@ -2,6 +2,10 @@
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
+- **NFT: a repeated failure does not extend the replay (S02-069).** In row 4
+  of `test/nft-status-matrix.mjs`, a second failure inside the 300 s window
+  replays the same `as_of` and leaves the stored entry unchanged. A mutation
+  that re-stamps the cached entry on replay fails the check.
 - A stored NFT entry is replayed only when it is labelled: an observed
   status that matches its list, a known source tier, and an `as_of` inside
   the 300 s window (`isReplayableNftEntry`). An unlabelled, hand-written or
