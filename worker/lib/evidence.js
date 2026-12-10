@@ -205,6 +205,7 @@ export const CALL_SITES = Object.freeze({
   // Pre-classified for open PRs so their merge does not trip the coverage test.
   "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above" },
   "worker/lib/fx.js#getUsdFxRate": { type: "market_feed", sub_kind: "fx_rate" },
+  "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
   "worker/lib/protocols.js#fetchDefillamaTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
   "worker/lib/score.js#pillarGovernance": { type: "chain_index", sub_kind: "offchain_governance" },
   "worker/lib/sanctions.js#refreshSanctionsList": { type: "issuer_disclosure", sub_kind: "sanctions_list" },

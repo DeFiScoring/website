@@ -1,0 +1,58 @@
+{
+  "entries": [
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xccf48a4e059867fa5fa520e95a3cbe17666ea895&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "malformed",
+          "text": "{\"status\":\"1\",\"result\":\"12"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xccf48a4e059867fa5fa520e95a3cbe17666ea895&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "malformed",
+          "text": "{\"jsonrpc\":\"2.0\",\"res"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xaafa9ff9988440a4d8f2e02503b5c6f7b6315c83&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "malformed",
+          "text": "{\"status\":\"1\",\"result\":\"12"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xaafa9ff9988440a4d8f2e02503b5c6f7b6315c83&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "malformed",
+          "text": "{\"jsonrpc\":\"2.0\",\"res"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xabb3485e90355470db795d6a30ef1f5a55846a2f&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "fault": "malformed",
+          "text": "{\"status\":\"1\",\"result\":\"12"
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xabb3485e90355470db795d6a30ef1f5a55846a2f&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "fault": "malformed",
+          "text": "{\"jsonrpc\":\"2.0\",\"res"
+        }
+      ]
+    }
+  ]
+}
