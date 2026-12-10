@@ -24,6 +24,7 @@ import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_RE
 import { classReadiness } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL } from './asset-bands.js';
 import { recordEvaluation, lineageChain } from './lineage.js';
+import { activeOverrides, applyOverrides } from './overrides.js';
 
 export class SnapshotError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
@@ -59,48 +60,88 @@ function coverageSummary(items) {
  * Evaluate one cohort and publish it. `evaluators[family_id](params, features)`
  * returns [{ key, state, severity?, top_features? }]; `contextFor(subject)`
  * returns { class, coverage, sources, history_days, excluded_by?, tombstoned?, override? }.
+ */
+/**
+ * Evaluate one subject under one parameter document without recording it.
+ * Shared by the publication job, reconstruction and shadow runs (#185).
+ */
+export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state, overrides = [] }) {
+  const applied = applyOverrides(evaluator(params, features), overrides);
+  const dims = applied.dims;
+  const model = { subject_types: [subject.subject_type], classes: [class_label], gate_passed, state };
+  const decision_inputs = {
+    now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
+    model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
+    dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
+  };
+  return { dims, decision: decide(decision_inputs, params), decision_inputs, override_markers: applied.markers };
+}
+
+/**
+ * `canary` (#185): { version_id, subject_ids } — those subjects are evaluated
+ * with the canary version and marked `model_role: 'canary'`; the rest stay on
+ * the active version. After a promotion (#185), a rated item whose label under
+ * the new version differs from the label the previous version gives on the
+ * same features carries `attribution: 'model_change'`.
  *
  * Mixed-class cohorts (#183): pass `familyFor(class_label)` instead of a single
  * family. Each subject is then evaluated only by its own class's family, and a
  * class without a ready version is withheld with `class_model_not_ready`,
  * never rated by another class's model. Without `familyFor` the behaviour is
- * unchanged: one family and one class for the whole cohort.
+ * unchanged.
  */
-export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null }) {
-  const readinessCache = new Map();
-  const readinessOf = async (cls) => {
-    if (!readinessCache.has(cls)) readinessCache.set(cls, await classReadiness(db, cls));
-    return readinessCache.get(cls);
+export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, canary = null }) {
+  // Readiness and the promoted-from version, per class (one class unless familyFor is given).
+  const perClass = new Map();
+  const classState = async (cls) => {
+    if (perClass.has(cls)) return perClass.get(cls);
+    const readiness = await classReadiness(db, cls);
+    const promotion = readiness.version_id
+      ? await db.prepare('SELECT previous_version_id FROM model_promotions WHERE version_id = ?').bind(readiness.version_id).first()
+      : null;
+    let previous = null;
+    if (promotion?.previous_version_id) {
+      const pv = await db.prepare('SELECT params_json FROM model_versions WHERE version_id = ?').bind(promotion.previous_version_id).first();
+      previous = { version_id: promotion.previous_version_id, params: JSON.parse(pv.params_json) };
+    }
+    perClass.set(cls, { readiness, previous });
+    return perClass.get(cls);
   };
+  const canaryIds = new Set(canary ? canary.subject_ids : []);
   const items = [];
   for (const s of subjects) {
     const ctx = await contextFor(s);
     const fam = familyFor ? familyFor(ctx.class) : family_id;
     const cls = familyFor ? ctx.class : class_label;
     if (!fam) throw new SnapshotError('class_has_no_family', ctx.class);
-    const readiness = await readinessOf(cls);
-    const lookup = await resolveForEvaluation(db, readiness.version_id
-      ? { version_id: readiness.version_id, class_label: ctx.class, subject_type: s.subject_type }
-      : { family_id: fam, class_label: ctx.class, subject_type: s.subject_type });
+    const { readiness, previous } = await classState(cls);
+    const onCanary = canaryIds.has(s.subject_id);
+    const lookup = await resolveForEvaluation(db, onCanary
+      ? { version_id: canary.version_id, class_label: ctx.class, subject_type: s.subject_type }
+      : readiness.version_id
+        ? { version_id: readiness.version_id, class_label: ctx.class, subject_type: s.subject_type }
+        : { family_id: fam, class_label: ctx.class, subject_type: s.subject_type });
     // No usable version: the item is withheld against the newest registered version of the family.
     if (lookup.status !== 'found') {
       const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(fam).first();
       if (!latest) throw new SnapshotError('family_has_no_versions', fam);
       const reason = LOOKUP_TO_REASON[lookup.status] || 'class_model_not_ready';
-      items.push({ ...s, version_id: latest.version_id, evaluation_id: null,
+      items.push({ ...s, version_id: latest.version_id, evaluation_id: null, model_role: 'active',
         decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
       continue;
     }
     const params = lookup.params;
     const features = await featuresAsOf(db, s, as_of);
-    const dims = evaluators[fam](params, features);
-    const model = { subject_types: [s.subject_type], classes: [cls], gate_passed: readiness.ready, state: readiness.ready ? 'active' : lookup.state };
-    const decision_inputs = {
-      now: as_of, subject: { type: s.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
-      model, override: ctx.override || null, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
-      dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
-    };
-    const decision = decide(decision_inputs, params);
+    // A canary version is evaluated as live for its subset only; it passed the gate to reach canary.
+    const live = onCanary ? lookup.state === 'canary' && readiness.ready : readiness.ready;
+    const overrides = await activeOverrides(db, s, as_of);
+    const { dims, decision, decision_inputs, override_markers } = decideFor({ params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of,
+      gate_passed: live, state: live ? 'active' : lookup.state, overrides });
+    let attribution = null;
+    if (!onCanary && previous && decision.state === 'rated') {
+      const before = decideFor({ params: previous.params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of, gate_passed: true, state: 'active', overrides });
+      if (before.decision.label !== decision.label) attribution = { kind: 'model_change', previous_version_id: previous.version_id, previous_label: before.decision.label };
+    }
     const status = decision.state === 'rated' ? 'complete' : 'abstained';
     const ev = await recordEvaluation(db, {
       subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
@@ -113,7 +154,8 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
         direction: 'higher_is_more_risk', horizon: params.horizon, top_features: d.top_features || [] })),
       overall: decision.overall,
     });
-    items.push({ ...s, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs });
+    items.push({ ...s, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
+      model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
   }
   if (revision_of) return publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items });
   return publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
@@ -127,6 +169,9 @@ function buildItem(it) {
     dimensions: it.decision.dimensions,
     label: it.decision.label,
     decision_inputs: it.decision_inputs,
+    ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
+    ...(it.attribution ? { attribution: it.attribution } : {}),
+    ...(it.overrides && it.overrides.length ? { overrides: it.overrides } : {}),
   };
 }
 
@@ -255,20 +300,29 @@ export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infi
   };
 }
 
+/** Versions withdrawn by rollback or guardrail (#185): their snapshots stay readable and are marked. */
+async function withdrawnVersions(db) {
+  const { results } = await db.prepare("SELECT version_id FROM model_versions WHERE state = 'rolled_back'").all();
+  return new Set(results.map((r) => r.version_id));
+}
+
 export async function getSnapshot(db, snapshot_id) {
   const row = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(snapshot_id).first();
   if (!row) return { status: 'unknown_id' };
   const { results } = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_type, subject_id').bind(snapshot_id).all();
-  return { status: 'ok', snapshot: publicSnapshot(row, await supersededBy(db, snapshot_id)), items: results.map((r) => publicItem(row, r)) };
+  const withdrawn = await withdrawnVersions(db);
+  return { status: 'ok', snapshot: publicSnapshot(row, await supersededBy(db, snapshot_id)), items: results.map((r) => publicItem(row, r, withdrawn)) };
 }
 
-function publicItem(snap, r) {
+function publicItem(snap, r, withdrawn = null) {
   const item = JSON.parse(r.item_json);
   return {
     snapshot_id: r.snapshot_id, as_of: r.as_of, published_at: snap.published_at, model_version: r.version_id,
     subject: { type: r.subject_type, id: r.subject_id }, state: r.state,
     overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
     evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
+    model_role: item.model_role || 'active', attribution: item.attribution || null, overrides: item.overrides || [],
+    ...(withdrawn && withdrawn.has(r.version_id) ? { model_withdrawn: true } : {}),
   };
 }
 
@@ -278,7 +332,7 @@ export async function getItem(db, snapshot_id, subject_type, subject_id) {
   const r = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
   if (!r) return { status: 'subject_not_in_cohort' };
   const sb = await supersededBy(db, snapshot_id);
-  return { status: ['withheld', 'partially_assessed', 'pending_review'].includes(r.state) ? 'item_withheld' : 'ok', superseded: sb.length > 0, superseded_by: sb, item: publicItem(snap, r) };
+  return { status: ['withheld', 'partially_assessed', 'pending_review'].includes(r.state) ? 'item_withheld' : 'ok', superseded: sb.length > 0, superseded_by: sb, item: publicItem(snap, r, await withdrawnVersions(db)) };
 }
 
 /** Recompute a published item from its stored inputs and compare. */
@@ -295,7 +349,8 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };
   const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, subject_type, subject_id }));
-  const dims = evaluators[v.family_id](params, features);
+  // Overrides in force at publication are recorded on the item; re-apply them from the markers.
+  const dims = applyOverrides(evaluators[v.family_id](params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
   const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || stored.decision_inputs.now })) };
   const recomputed = decide(inputs, params);
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };

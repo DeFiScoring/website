@@ -1,0 +1,57 @@
+# Model change control (#185)
+
+Code: `worker/lib/model-change.js`. Schema: `migrations/0025_model_change_control.sql`. Test: `test/model-change.mjs`.
+
+This page covers model **parameters** held in the registry (#176). Code that computes features still ships through the normal release path and the #83 fixtures. Roles are role names, not people; role and step-up enforcement is #117. Until the admin flow exists (M3), each step runs as a reviewed, logged script that calls these functions.
+
+## Which versions this applies to
+It applies to a **change**: a new version for a family and class that has already had an active version.
+
+The first version of a class reaches active through the class readiness gate (#186), which has its own reviewer sign-offs.
+
+For a change, the database (not just the code) refuses each transition below until its preconditions are met:
+
+| Transition | Requires |
+|---|---|
+| draft → shadow | An approved review row whose reviewer role differs from the version's author role |
+| shadow → canary | A completed shadow run **and** a canary plan written first |
+| canary → active | A promotion row (with changelog) **and** no guardrail event for the version |
+
+## Steps
+1. **Review** (`reviewChange`). Records the leaf-level parameter diff against the version being replaced, the card reference and a hash of the fixture results.
+   - A review with no parameter change, or one by the author, is refused.
+   - A rejected change is retired.
+2. **Shadow** (`runShadow`). Evaluates the candidate beside the active version on the same stored features for each listed cycle.
+   - Candidate evaluations are recorded in lineage (#175) but never enter a snapshot or any public endpoint.
+   - The impact report (`model-impact/1`) lists band changes per subject, abstention changes, coverage changes (assessed-dimension counts), the largest dimension moves and the shares.
+   - The report is stored with its SHA-256 and a replay reference. The reference reads `pending` until the archived replay set (#245/#118) exists.
+3. **Canary** (`startCanary`). The subset is `sha256(version_id|subject_id) < fraction`, so it is deterministic. Before the canary starts, the subset, entry criteria, exit criteria and three guardrail limits are written down:
+   - `max_band_change_share`
+   - `max_abstention_rate`
+   - `max_evaluation_failures`
+   
+   The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
+4. **Guardrails** (`checkGuardrails`). Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
+5. **Promotion** (`promote`). One batch does all of the following:
+   - writes the promotion row with its changelog (`what`, `why`, `expected_effect`);
+   - retires the previous active version;
+   - activates the candidate;
+   - records a class-gate event naming the new version.
+   
+   The next snapshot uses the new version. Where the label under the new version differs from the label the previous version gives **on the same features**, the item carries `attribution: { kind: "model_change", previous_version_id, previous_label }`. This lets consumers and alerts (#116) tell a model change apart from a market move.
+6. **Rollback** (`rollback`). One recorded rollback withdraws the active version (`active → rolled_back`) and restores the version it replaced (`retired → active`). It needs no deploy, and the next publication uses the restored version.
+   - The schema allows `retired → active` only for the version the latest rollback row restores.
+   - Snapshots produced by the withdrawn version stay readable, and their items show `model_withdrawn: true`. Because that marker can appear after publication, reads by id are cached for five minutes rather than as immutable.
+
+## Candidate states
+`candidateState` derives the display state from the registry state and the change-control records:
+
+`draft`, `in_review`, `rejected`, `shadow`, `canary`, `halted_by_guardrail`, `promoted`, `rolled_back`, `retired`.
+
+## Public reads
+- `listTransitionsPublic(version_id)` is the body for `GET /api/v1/models/{id}/transitions`. It returns roles, reasons and times, no people. Routing waits for #200.
+- `changelog(family_id)` returns one entry per promoted version, newest first, with the card reference and a withdrawn flag.
+
+## Not set yet
+- The number of shadow cycles, the canary fraction and the guardrail limits are arguments. The test uses fixture values only; real values follow baseline measurement (#247/#118).
+- No AI-based gate is involved (#101).

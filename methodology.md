@@ -381,6 +381,8 @@ This version documents what the code computes. Where version 1.0 described signa
 
 **How ratings are published.** The wallet score and the Protocol Safety Score are computed at request time: each response is calculated when it is asked for, and the wallet's stored history keeps what was returned. Asset risk ratings will work differently. They are published as a **published snapshot**: one immutable set of ratings for a defined group of assets as of a stated time, under a named model version. Every rating carries the snapshot it belongs to, its as-of time and its model version, and can be traced back to the observations behind it. A snapshot is never edited. A correction is published as a revision, and the original stays readable, marked as superseded. If a run fails its checks, the previous complete snapshot stays current and is shown with its age.
 
+**Overrides (specification).** A reviewer can place an override on an asset rating for a recorded reason, such as a material incident or a source dispute. An override can do only two things: withhold the rating, or hold one dimension at or above a stated severity. It can never make a rating more favourable than the model output. Every override must have a reason code, a written reason, at least one linked piece of evidence, an approval reference and an expiry date. Once the expiry passes, the override stops applying at the next publication; extending it means recording a new override. An override is never silent: each affected rating shows the override, its reason code and its expiry. The wallet score is not subject to overrides.
+
 "Onboarding" here means admitting a subject to the rated universe. It is not advice on whether anyone should hold, list or accept an asset.
 
 </div>

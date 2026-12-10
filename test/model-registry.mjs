@@ -80,8 +80,23 @@ check("gate listing a missing artifact refuses promotion with that name", await 
   try { await transition(db, v1.version_id, "canary", { ...actor, gate: async () => ["exclusions"] }); return false; }
   catch (e) { return e.code === "gate_not_passed" && e.message.includes("exclusions"); }
 })());
+// A second version of a family is a *change* (#185, migration 0025): it needs a
+// review, a shadow run, a canary plan and a promotion record before the
+// registry lets it move. These checks are about the registry, so the records are minimal.
+async function changeRecords(d, version_id, previous_version_id) {
+  const run = (sql, ...b) => d.prepare(sql).bind(...b).run();
+  await run("INSERT INTO model_change_reviews (version_id, previous_version_id, param_diff_json, card_ref, fixtures_hash, decision, reviewer_role, reason, at) VALUES (?,?,?,?,?,?,?,?,?)",
+    version_id, previous_version_id, "[]", "docs/models/cards/stablecoin.md", "0".repeat(64), "approved", "model_reviewer", "fixture", T0);
+  await run("INSERT INTO model_shadow_runs (version_id, active_version_id, cycles_json, cycles, replay_ref, impact_json, impact_hash, completed_at) VALUES (?,?,?,?,?,?,?,?)",
+    version_id, previous_version_id, "[]", 1, "pending", "{}", "0".repeat(64), T0);
+  await run("INSERT INTO model_canary_plans (version_id, selection_rule, subjects_json, entry_criteria_json, exit_criteria_json, guardrails_json, actor_role, at) VALUES (?,?,?,?,?,?,?,?)",
+    version_id, "fixture", "[]", "{}", "{}", "{}", "model_owner", T0);
+  await run("INSERT INTO model_promotions (version_id, previous_version_id, changelog_json, actor_role, at) VALUES (?,?,?,?,?)",
+    version_id, previous_version_id, "{}", "model_owner", T0);
+}
 await transition(db, v1.version_id, "canary", actor);
 await transition(db, v1.version_id, "active", actor);
+await changeRecords(db, v2.version_id, v1.version_id);
 for (const s of ["shadow", "canary"]) await transition(db, v2.version_id, s, actor);
 check("activating a second version without retiring the first is refused (library)",
   await throwsCode(() => transition(db, v2.version_id, "active", actor), "active_exists"));
@@ -100,6 +115,7 @@ await registerFamily(db2, { family_id: "stablecoin-risk", quantity: "risk_severi
 const a = await registerVersion(db2, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams(), author_role: "risk_research" }, T0);
 const b = await registerVersion(db2, { family_id: "stablecoin-risk", version: "1.1.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 3 }), author_role: "risk_research" }, T0);
 for (const s of ["shadow", "canary", "active"]) await transition(db2, a.version_id, s, actor);
+await changeRecords(db2, b.version_id, a.version_id);
 for (const s of ["shadow", "canary"]) await transition(db2, b.version_id, s, actor);
 await transition(db2, a.version_id, "retired", { ...actor, reason: "superseded by 1.1.0" });
 await transition(db2, b.version_id, "active", actor);
