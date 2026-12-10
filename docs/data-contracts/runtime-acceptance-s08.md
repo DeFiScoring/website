@@ -34,7 +34,7 @@ These figures are measured from the fixture, in checkpointer rounds. The simulat
 | Published progress during the outage | 24 → 27 | Serving STB, the follower publishes up to STB's stall (27) and no further. |
 | Observation gap at the end of the outage | 6 finalized blocks (28–33) | Finality is at 33 while the published checkpoint is 27 (`finalized_during_outage − during.checkpoint`). Those blocks are withheld, not guessed. |
 | Time to recovery after the owner returns | 3 rounds | The owner reconnects before round 7. Failback happens in round 9 (`reason: recovered`) after the configured healthy-round streak, at checkpoint 33. |
-| State after recovery | Serving OWN at 33 | Gap closed, no halt, one lineage per range. |
+| State after recovery | Serving OWN at 33 | Lineage: 1–24 from OWN, 25–33 from STB. Once unstalled, STB closed the gap before the failback streak completed. No gaps, no overlaps, no unattributed rows (32 rows). |
 
 The withheld blocks are recovered in full. No observation is dropped or applied twice; the same suite's S08-035 exactly-once checks show this.
 
