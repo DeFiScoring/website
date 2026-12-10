@@ -96,6 +96,16 @@
     loadUsers();
   }
 
+  // Critical admin actions need a reason, stored with the audit row (#236).
+  // Returns the trimmed reason, or null when the operator cancels.
+  function askReason(label) {
+    const r = window.prompt(label + " — reason (recorded in the audit log):", "");
+    if (r == null) return null;
+    const t = r.trim();
+    if (!t) { toast("A reason is required", true); return null; }
+    return t;
+  }
+
   // The one place the wire contract is interpreted: boolean true, nothing else.
   function isAdminSession(me) {
     return !!(me && me.success !== false && me.user && me.user.is_admin === true);
@@ -274,9 +284,15 @@
     async function patch(updates, label) {
       try {
         const note = (noteEl.value || "").trim();
+        const body = note ? { ...updates, note } : { ...updates };
+        if ("suspended" in updates || "is_admin" in updates) {
+          const reason = askReason(label);
+          if (!reason) return;
+          body.reason = reason;
+        }
         await api(`/api/admin/users/${encodeURIComponent(u.id)}`, {
           method: "PATCH",
-          body: JSON.stringify(note ? { ...updates, note } : updates),
+          body: JSON.stringify(body),
         });
         toast(label + " saved");
         closeModal();
@@ -355,7 +371,9 @@
     const wrap = $("#admin-modal");
     async function call(method, path, body, label) {
       try {
-        await api(path, { method, body: body ? JSON.stringify(body) : undefined });
+        const reason = askReason(label);
+        if (!reason) return;
+        await api(path, { method, body: JSON.stringify({ ...(body || {}), reason }) });
         toast(label + " applied");
         closeModal();
         loadSubs();
@@ -467,7 +485,9 @@
     try {
       if (act === "lead-delete") {
         if (!confirm(`Permanently delete lead ${email}? This is a DSAR-style erase.`)) return;
-        await api(`/api/admin/leads/${encodeURIComponent(email)}`, { method: "DELETE" });
+        const reason = askReason("Lead erase");
+        if (!reason) return;
+        await api(`/api/admin/leads/${encodeURIComponent(email)}`, { method: "DELETE", body: JSON.stringify({ reason }) });
         toast("Lead deleted");
       } else {
         const optOut = act === "lead-optout";
@@ -483,11 +503,13 @@
   // -- panel: retention ----------------------------------------------------
   async function runRetention() {
     if (!confirm("Run retention prune now? Deletes intel_events + health_scores beyond the retention window.")) return;
+    const reason = askReason("Retention prune");
+    if (!reason) return;
     const btn = $("#retention-run");
     const out = $("#retention-output");
     btn.disabled = true; btn.textContent = "Running…";
     try {
-      const r = await api("/api/admin/retention/run", { method: "POST" });
+      const r = await api("/api/admin/retention/run", { method: "POST", body: JSON.stringify({ reason }) });
       out.hidden = false;
       out.textContent = JSON.stringify(r.summary, null, 2);
       toast(r.success ? "Prune complete" : "Prune reported errors (see output)", !r.success);
@@ -505,7 +527,7 @@
     const action = $("#audit-action").value.trim();
     const target = $("#audit-target").value.trim();
     const tbody  = $("#audit-table tbody");
-    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--ds-muted)">Loading…</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-muted)">Loading…</td></tr>`;
     const qs = new URLSearchParams({ limit: "100" });
     if (action) qs.set("action", action);
     if (target) qs.set("target", target);
@@ -522,6 +544,9 @@
         <td class="mono">${escapeHtml(r.target_type || "")}<br><small>${escapeHtml(r.target_id || "")}</small></td>
         <td><pre style="margin:0;font-size:11px;max-width:280px;white-space:pre-wrap;color:var(--ds-muted)">${escapeHtml(r.before_json || "")}</pre></td>
         <td><pre style="margin:0;font-size:11px;max-width:280px;white-space:pre-wrap">${escapeHtml(r.after_json || "")}</pre></td>
+        <td>${r.recorded
+          ? `${escapeHtml(r.reason || "—")}<br><small>${escapeHtml(r.outcome || "")} · ${escapeHtml(r.criticality || "")} · ${escapeHtml(r.scope_env || "")}</small>`
+          : `<small style="color:var(--ds-muted)">not recorded</small>`}</td>
       </tr>
     `).join("");
   }
