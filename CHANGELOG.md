@@ -18,6 +18,37 @@
   answers from before are not served. `partial` and `unavailable` responses
   are `Cache-Control: no-store`.
 
+## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
+
+- **Stored copies carry their labels.** Protocol-score cache entries now
+  include `status`, `as_of`, `source` and `coverage`. An entry missing any of
+  them is never replayed as a value; the score is recomputed.
+- **Stale fallback.** Each score is also kept as the last observed copy for
+  `SCORE_STALE_MAX_SECONDS` (default 7 days). When DeFiLlama fails, that copy
+  is served as `stale` with its original `as_of`, `age_seconds` and the
+  failure reason. Beyond the budget the answer is `unavailable`.
+- **Exposure index.** `POST /api/exposure` rows carry `status`, `reason`,
+  `coverage`, `as_of` and `age_seconds`. A withheld or failed score is
+  `score: null, band: null` with its reason, never a default band.
+  `summary.by_status` is new. The cache key is bumped to `exposure:v2:`.
+- **Risk badge.** Not found, unavailable (with reason), not scored, stale
+  (with age), partial and "sources disagree" are now distinct, each with an
+  `aria-label`. A score with no band shows a neutral "Score" pill, no longer
+  "Medium".
+- **Alerts.** A tick whose input is unavailable now keeps the rule's last
+  observed snapshot. Previously the snapshot became `null`, so on recovery a
+  `price` or `health_factor` rule re-fired a breach it had already reported,
+  and `score_change` silently re-bootstrapped and missed a real change.
+- **Conflicting values.** New `reconcile(observations, { tolerance })` in
+  `worker/lib/data-status.js`. When sources disagree beyond the tolerance it
+  returns `conflicting` and abstains. The tolerance must be measured; there is
+  no default.
+- Test: `test/status-matrix.mjs` (36 checks; 21 fail before this change). It
+  covers six feed conditions (verified empty, timeout, malformed, stale,
+  partial, conflicting) and checks the cache, API, exposure, badge and alert
+  outcome for each. `test/protocol-score-status.mjs` now expects `stale`
+  within the budget and `unavailable` beyond it.
+
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 
 - `/api/portfolio?fiat=XXX`: when the USD→XXX rate is unavailable the

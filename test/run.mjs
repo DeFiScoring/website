@@ -66,6 +66,7 @@ const SUITES = [
   ["rwa-asset-score", "no issuer is assumed and no RWA score is published without dated evidence per factor (#121)"],
   ["rwa-dossier-modules", "the six RWA research modules show nothing without a dated research record; no default issuer or generic profile (#128)"],
   ["protocol-score-status", "data-status vocabulary; protocol score abstains on missing inputs, never caches unreadable upstream"],
+  ["status-matrix", "status carried through cache, API, exposure, badge and alerts; six feed conditions (#124)"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
 ];
 

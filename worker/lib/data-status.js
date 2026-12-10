@@ -79,6 +79,47 @@ export function fromWalletReason(reason) {
   return null;
 }
 
+/**
+ * The "conflicting" rule (#124). Two or more sources report the same quantity:
+ *   • none finite            → unavailable (no_source_value)
+ *   • exactly one            → observed, that value
+ *   • all within `tolerance` → observed, the median; `sources` lists them
+ *   • spread above tolerance → conflicting, value null (abstain), reason
+ *                              sources_disagree; no source "wins"
+ * Spread is (max − min) / max(|median|, 1e-12). The tolerance is a parameter
+ * on purpose: it is set per quantity after baseline measurement and is not
+ * defaulted here. Callers without a measured tolerance must not reconcile.
+ *
+ * observations: [{ value, source, as_of }]
+ */
+export function reconcile(observations, { tolerance } = {}) {
+  if (typeof tolerance !== "number" || !(tolerance >= 0)) {
+    throw new TypeError("reconcile needs a measured tolerance (a number >= 0)");
+  }
+  const obs = (observations || []).filter((o) => o && typeof o.value === "number" && Number.isFinite(o.value));
+  const sources = obs.map((o) => o.source || null);
+  const as_of = obs.map((o) => o.as_of).filter(Boolean).sort()[0] || null;
+  if (!obs.length) return { status: STATUS.UNAVAILABLE, value: null, reason: "no_source_value", sources, as_of: null, spread: null };
+  if (obs.length === 1) return { status: STATUS.OBSERVED, value: obs[0].value, reason: null, sources, as_of, spread: 0 };
+  const vals = obs.map((o) => o.value).sort((a, b) => a - b);
+  const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
+  const spread = (vals[vals.length - 1] - vals[0]) / Math.max(Math.abs(mid), 1e-12);
+  if (spread > tolerance) {
+    return { status: STATUS.CONFLICTING, value: null, reason: "sources_disagree", sources, as_of, spread };
+  }
+  return { status: STATUS.OBSERVED, value: mid, reason: null, sources, as_of, spread };
+}
+
+/**
+ * Is a stored entry labelled well enough to be read as a value (#124)?
+ * It must carry a vocabulary status, an as_of, a source and a coverage
+ * field (null is allowed for coverage). Anything else reads as unavailable.
+ */
+export function isLabelledEntry(e) {
+  return !!(e && typeof e === "object" && isStatus(e.status) && typeof e.as_of === "string" && e.as_of &&
+    (typeof e.source === "string" && e.source) && "coverage" in e);
+}
+
 /** Legacy fields mapped onto the vocabulary; published in docs/data-status.md. */
 export const LEGACY_MAPPING = Object.freeze([
   { field: "real: true",  status: STATUS.OBSERVED },
