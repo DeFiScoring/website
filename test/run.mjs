@@ -100,6 +100,20 @@ const SUITES = [
   ["research-index", "public asset index: dated demo fixtures, source adapter stands in for the rankings API, page never ranks"],
   ["research-detail", "asset detail fixtures: contributions sum to the rating, attribution, gaps, withheld shows nothing"],
   ["loadtest", "load-test driver: production refused, five workloads dry-run offline, abort rules, limits and cost never estimated (#203)"],
+  ["admin-audit", "admin audit: durable attributable rows, all-or-nothing batch with the action, admin read (#236)"],
+  ["ai-narrative", "AI narrative: unavailable on every binding failure, cache keys and staleness, display contract"],
+  ["alert-pipeline", "alert persistence: CAS ticks, unique event and delivery ids, bounded retries, replay, coverage loss (#221, #228)"],
+  ["ingest-contract", "ingest contract: credential-free dataset identities, fetchable synthetic locators"],
+  ["integration-evidence", "integration evidence: stacked-PR carrier checks run read-only, no worktree left behind (#436)"],
+  ["portfolio-adapter", "portfolio import and read-only analysis adapter: exact decimals, provenance, no look-ahead (#229-#231)"],
+  ["provider-scenarios", "provider scenarios: today's read-path gaps as strict expected failures (#119, #147)"],
+  ["release-candidates", "release gates over real candidate code: worker and assets trees evaluated offline (#246, #83, #124)"],
+  ["release-record", "release record: upload and verification as separate outcomes, one end state per run (#132)"],
+  ["reviewer-api", "reviewer persistence and API: hash-verified reads, scoped dispositions, CAS, append-only chain (#232-#235)"],
+  ["validation-benchmark-rehearsal", "frozen-cohort comparison rehearsal on the #245 archive: hashes, lineage, abstention (#253; synthetic)"],
+  ["validation-history-ledger", "validation change log, pinned permalinks and tombstones (#252; synthetic)"],
+  ["validation-ops-adapter", "validation adapter and calibration worksheet on reproducible local samples (#247, #254)"],
+  ["validation-ops-metrics", "validation operating metrics from synthetic fixtures with hand-computed values (#247)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
