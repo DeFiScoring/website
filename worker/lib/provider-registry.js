@@ -151,6 +151,7 @@ const ENDPOINT_MUTABLE = [
   "client_version", "region", "cost_class", "unit_cost_micros", "priority",
   "max_head_lag_blocks", "enrollment_state", "traffic_bps", "observed_network_id",
   "observed_genesis_hash", "last_verified_at", "last_verification",
+  "hosting",   // 0038: on_prem | private_vm | external_rpc | NULL (not recorded)
 ];
 
 export class RegistryError extends Error {

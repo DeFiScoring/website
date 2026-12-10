@@ -96,6 +96,17 @@ const locs = samples.map(([m, u]) => safeLocator(m, u));
 check("safeLocator strips keys from paths and query strings",
   locs.every((l) => !containsCredential(l) && !/FAKE|AbCdEf/.test(l)) && locs[0] === "POST eth-mainnet.g.alchemy.com/v2/<key>"
     && locs[1].includes("action=balance") && locs[1].includes("chainid=1"), locs);
+{
+  // An address segment under /v2/ or /v3/ is a subject, not a key (#405 review).
+  const A1 = "0x" + "1a".repeat(20), A2 = "0x" + "2b".repeat(20);
+  const l1 = safeLocator("GET", `https://deep-index.example.invalid/api/v2/${A1}/erc20`);
+  const l2 = safeLocator("GET", `https://deep-index.example.invalid/api/v2/${A2}/erc20`);
+  check("safeLocator keeps address path segments: two wallets, two identities", l1 !== l2 && l1.includes(A1) && l2.includes(A2), [l1, l2]);
+  check("containsCredential does not flag an address under /v2/ or /v3/",
+    !containsCredential(l1) && !containsCredential(`https://api.example.invalid/v3/${A1}`), l1);
+  check("a key-shaped path segment next to an address is still masked",
+    safeLocator("GET", `https://eth-mainnet.g.alchemy.com/v2/AbCdEfGhIjKlMnOpQrStUvWx/x?owner=${A1}`) === `GET eth-mainnet.g.alchemy.com/v2/<key>/x?owner=${A1}`);
+}
 check("safeLocator is stable: same request, same locator, regardless of parameter order",
   safeLocator("GET", "https://x.invalid/p?b=2&a=1") === safeLocator("get", "https://x.invalid/p?a=1&b=2"));
 
@@ -136,6 +147,21 @@ check("the contract doc covers all eight types with can / cannot attest",
   TYPE_NAMES.every((t) => doc.includes("`" + t + "`") && doc.includes(EVIDENCE_TYPES[t].can_attest) && doc.includes(EVIDENCE_TYPES[t].cannot_attest)));
 check(`the doc states taxonomy version ${EVIDENCE_TAXONOMY_VERSION} and has a changelog entry for it`,
   doc.includes(`Version: \`${EVIDENCE_TAXONOMY_VERSION}\``) && new RegExp(`^- \\*\\*${EVIDENCE_TAXONOMY_VERSION}\\*\\*`, "m").test(doc.split("## Changelog")[1] || ""));
+/* ---------- credential shapes without a parameter name (#194 gap) ---------- */
+// Built at run time so this file holds no token-shaped literal.
+const J = (s) => Buffer.from(JSON.stringify(s)).toString("base64url");
+const TOKENS = {
+  jwt: `${J({ alg: "HS256" })}.${J({ sub: "synthetic-test" })}.c3ludGhldGljLXNpZ25hdHVyZQ`,
+  stripe: ["sk", "live", "SYNTHETIC0000000000000000"].join("_"),
+  github: ["gh" + "p", "SYNTHETIC".padEnd(36, "0")].join("_"),
+  json_field: JSON.stringify({ apiKey: "SYNTHETIC-not-a-key" }),
+};
+for (const [k, v] of Object.entries(TOKENS)) check(`containsCredential detects a bare ${k}`, containsCredential(v), v);
+check("a secret-named JSON field holding 0x-hex or <redacted> is not a credential",
+  !containsCredential(JSON.stringify({ privateKey: "0x" + "ab".repeat(32) })) && !containsCredential(JSON.stringify({ apiKey: "<redacted>" })));
+check("ordinary field names that contain 'key' or 'token' are not flagged",
+  !containsCredential(JSON.stringify({ token: "0x" + "fe".repeat(20), token_symbol: "USDC", keyword: "lending", monkey: "abcdefgh" })));
+
 check("the doc lists every classified call site", Object.keys(CALL_SITES).every((s) => doc.includes("`" + s + "`")));
 
 const failed = results.filter((r) => !r.ok);
