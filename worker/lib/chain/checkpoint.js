@@ -108,6 +108,7 @@ export function createCheckpointer(opts) {
     round: 0, serving: 0, status: "advancing", haltReason: null,
     refused: new Map(),          // source index -> reason (permanent for this checkpointer)
     backStreak: 0, switches: [], // rounds at which a switch happened
+    identityChecked: false,      // serving source re-verified by this instance (restart with a stored checkpoint)
     finalizedFloor: 0,           // highest block this follower treated as final
     alerts: new Set(),
   };
@@ -263,6 +264,16 @@ export function createCheckpointer(opts) {
       if (!pub.ok) { if (st.status !== "halted") halt("policy_not_approved", { reason: pub.reason }); return status(); }
     }
     if (!(await anchor())) return status();
+    // A restarted follower (stored checkpoint, fresh instance) re-verifies the
+    // serving source's identity and checkpoint hash before using it.
+    if (!st.identityChecked && st.status !== "halted") {
+      const e = await eligible(st.serving);
+      if (!e.ok) {
+        if (e.refuse) { st.refused.set(st.serving, e.reason); ev("source_refused", { source: src(st.serving).id, reason: e.reason, at: { ...store.checkpoint } }); }
+        if (!(await failover(e.reason))) return status();
+      }
+      st.identityChecked = true;
+    }
     if (st.status === "halted") {                         // retry after no_eligible_endpoint
       st.status = "advancing";
       const e = await eligible(st.serving);

@@ -262,6 +262,21 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
   check("non-EVM profile: depth policy and header dataset work unchanged", s.checkpoint.number === chain.head.number - 3 && cp.store.observations.size === s.checkpoint.number, s);
 }
 
+// Restart with a stored checkpoint: the serving source is re-verified before use (S08-044).
+{
+  const w = world("restart-identity");
+  const good = w.ep("G");
+  const first = createCheckpointer({ chainId: "restart-identity", policy: policy("restart-identity"), sources: [{ id: "G", adapter: good.adapter }], expected: w.expected, dataset: w.dataset });
+  await runUntil(first, (s) => s.status === "waiting_for_finality");
+  const WRONG = { networkId: w.expected.networkId, genesisHash: "0x" + "ee".repeat(32) };
+  const badEp = createEndpoint(w.chain, { id: "B", wrongNetwork: WRONG });
+  const bad = createSimulator205Adapter(iface, badEp, { expected: WRONG });   // the adapter trusts its own claim
+  const again = createCheckpointer({ chainId: "restart-identity", policy: policy("restart-identity"), sources: [{ id: "B", adapter: bad }, { id: "G", adapter: good.adapter }], expected: w.expected, dataset: w.dataset, store: first.store });
+  const s = await again.round();
+  check("restart: a wrong-genesis source listed first is re-verified and refused (wrong_network) before it serves; the follower fails over",
+    s.serving === "G" && s.refused.B === "wrong_network" && again.store.events.some((e) => e.type === "source_refused" && e.source === "B" && e.reason === "wrong_network"), s);
+}
+
 check("worker library imports nothing from test/sim", !(await import("node:fs")).readFileSync("worker/lib/chain/checkpoint.js", "utf8").includes("test/sim")
   && !(await import("node:fs")).readFileSync("worker/lib/chain/finality.js", "utf8").includes("test/sim"));
 
