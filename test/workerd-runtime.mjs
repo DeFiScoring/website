@@ -314,7 +314,16 @@ if (only.includes("M")) {
   const r = await runtime();
   const rows = await runMeteringContract(await r.d1());
   for (const x of rows) check(`workerd — metering ${x.id} counts ${x.expect}`, x.ok, x);
-  findings.push({ group: "M", name: "metering contract on workerd D1", detail: rows.map(({ id, expect, got, threw }) => ({ id, expect, got, threw })) });
+  // Same cases on the shim: counts must be identical; whether the binding
+  // throws may differ only where the shim is known not to match workerd.
+  const shimRows = await runMeteringContract(new D1(fs.mkdtempSync(path.join(os.tmpdir(), "shim-m-"))));
+  const KNOWN_THROW_DIFF = new Set(["empty_batch_counts_zero"]); // workerd rejects batch([]); test/d1.mjs returns []
+  const cmp = rows.map((x, i) => ({ id: x.id, workerd: { got: x.got, threw: x.threw }, shim: { got: shimRows[i].got, threw: shimRows[i].threw } }));
+  check("workerd and the shim count d1_statements identically on every case", cmp.every((c) => c.workerd.got === c.shim.got), cmp);
+  const throwDiffs = cmp.filter((c) => c.workerd.threw !== c.shim.threw).map((c) => c.id);
+  check("…and throw identically, except the known empty-batch deviation", throwDiffs.every((id) => KNOWN_THROW_DIFF.has(id)), throwDiffs);
+  for (const id of throwDiffs) console.log(`NOTE  shim deviation: ${id}: workerd throws, test/d1.mjs does not (counts match)`);
+  findings.push({ group: "M", name: "metering contract: workerd vs shim", detail: cmp });
 }
 
 function finish() {

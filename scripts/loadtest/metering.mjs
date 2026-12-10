@@ -49,6 +49,8 @@ function meterStmt(stmt, counts) {
 // - batch([...]) counts each statement in it, once, at the batch call.
 // - A batch that fails still counts every statement it asked for: D1 rolls
 //   the batch back, but the request was made (attempt-based, like requests).
+// - An empty batch counts 0. workerd's D1 rejects it; the error, like any
+//   batch error, reaches the caller unchanged (the meter never rewrites it).
 // - exec(sql) counts one, whatever the number of statements in sql.
 // Checked against the node shim and workerd by scripts/loadtest/metering-contract.mjs.
 export function meterD1(db, counts) {
