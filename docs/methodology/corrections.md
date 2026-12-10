@@ -78,11 +78,20 @@ Each steward action is recorded with:
 
 Steward authorization and audit durability are defined in #117.
 
+Concurrent actions: each action is recorded only if the request's latest
+action is still the one it was decided from (compare-and-set on
+`action_id`). When two stewards, or a steward and the reporter, act on the
+same request at once, exactly one action is recorded. The other gets
+`rejected-conflict` and must re-read. An acceptance's lifecycle event key
+defaults to `corr:<request_id>`, so two racing acceptances cannot apply
+the correction twice. The loser's event is refused by the unique event key.
+Tested in `test/corrections.mjs` ("concurrent steward updates").
+
 ### Gaps
 
-There is no lifecycle operation yet for re-pointing an issuer relationship
-(#152). Such requests can be recorded and reviewed, but cannot be accepted
-until that operation exists.
+Re-pointing an issuer relationship needs the `repoint-relationship`
+operation in #419 (#152). Until that is on main, such requests can be
+recorded and reviewed, but not accepted.
 
 ## What is published
 
