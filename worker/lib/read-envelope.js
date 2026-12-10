@@ -1,0 +1,114 @@
+// worker/lib/read-envelope.js — the /api/v1 read envelope (#157, shared by #166).
+// ----------------------------------------------------------------------------
+// Contract: docs/data-contracts/read-api-v1.md; schema:
+// docs/data-contracts/schemas/read-api-v1.schema.json.
+//
+// Every v1 response is { data, meta, status, links }:
+//   meta   { as_of, known_at, generated_at, schema_version, policy_version,
+//            methodology_url, license_notice, coverage }
+//   status one of LIST_STATUS / ITEM-level words below, or 'error'
+//   links  { self, next }
+// Absent values are null with a reason (never 0). Times are ISO-8601 UTC.
+//
+// The cache key is the response minus generated_at: two reads of the same
+// as-of and known-at give the same ETag.
+// ----------------------------------------------------------------------------
+
+export const SCHEMA_VERSION = '1.0.0-beta';
+export const METHODOLOGY_URL = '/methodology/';
+export const LICENSE_NOTICE =
+  'Directory data is published for reference. Fields withheld under a source licence are null with reason "licence".';
+
+/**
+ * #119 data-status words (STATUS_VERSION "1"), pinned until #265 merges
+ * worker/lib/data-status.js; test/read-api-v1.mjs compares them with that
+ * module whenever it exists. Then this becomes an import.
+ */
+export const DATA_STATUS = Object.freeze([
+  'observed', 'observed_zero', 'stale', 'partial', 'unavailable', 'insufficient', 'unpriced', 'demo', 'conflicting',
+]);
+
+/** Response-level status. */
+export const LIST_STATUS = Object.freeze(['populated', 'empty', 'none-yet', 'partial', 'stale', 'unavailable', 'error']);
+/** Item-level status of a directory subject. `provisional` is never published. */
+export const ITEM_STATUS = Object.freeze(['active', 'unranked', 'excluded', 'pending', 'tombstoned', 'delisted', 'disputed']);
+/** Resolution outcomes. */
+export const RESOLVE_STATUS = Object.freeze(['resolved', 'resolved-historical', 'ambiguous', 'tombstoned', 'not-found']);
+/** Reasons a field is null. */
+export const NULL_REASONS = Object.freeze(['not-recorded', 'licence', 'not-applicable', 'not-available', 'unknown']);
+
+export const ERROR_CODES = Object.freeze({
+  invalid_id: 400, invalid_parameter: 400, invalid_cursor: 400, invalid_as_of: 400,
+  not_found: 404, method_not_allowed: 405, payload_too_large: 413, rate_limited: 429, registry_unavailable: 503,
+});
+
+const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
+
+/** Parse ?as_of= (ISO-8601 or unix ms). Returns { ok, ms } or { ok: false }. */
+export function parseAsOf(v, now) {
+  if (v == null || v === '') return { ok: true, ms: now, explicit: false };
+  const ms = /^\d+$/.test(v) ? Number(v) : Date.parse(v);
+  if (!Number.isSafeInteger(ms) || ms < 0) return { ok: false };
+  return { ok: true, ms: Math.min(ms, now), explicit: true };
+}
+
+// Cursors pin the known-at time of the first page so a subject recorded
+// mid-walk neither appears nor shifts the order: each page reads the
+// registry as it was known when the walk started.
+export function encodeCursor(c) {
+  return btoa(JSON.stringify(c)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export function decodeCursor(s) {
+  try {
+    const c = JSON.parse(atob(s.replace(/-/g, '+').replace(/_/g, '/')));
+    if (!c || typeof c.after !== 'string' || !Number.isSafeInteger(c.known_at) || !Number.isSafeInteger(c.as_of)) return null;
+    return c;
+  } catch { return null; }
+}
+
+/** Sorted-key JSON, the hashed form for ETags. */
+export function canonicalJson(v) {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+  return JSON.stringify(v);
+}
+
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Build the envelope object. */
+export function envelope({ data, status, asOf, knownAt, now, policyVersion = null, coverage = null, self, next = null, methodologyUrl = METHODOLOGY_URL }) {
+  return {
+    data,
+    meta: {
+      as_of: iso(asOf), known_at: iso(knownAt), generated_at: iso(now),
+      schema_version: SCHEMA_VERSION, policy_version: policyVersion,
+      methodology_url: methodologyUrl, license_notice: LICENSE_NOTICE, coverage,
+    },
+    status,
+    links: { self, next },
+  };
+}
+
+/** A JSON Response with ETag and as-of cache semantics. */
+export async function respond(body, { httpStatus = 200, explicitAsOf = false, request } = {}) {
+  const { generated_at, ...metaRest } = body.meta;
+  const etag = `"${(await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 32)}"`;
+  // A past as-of with a pinned known-at never changes: cache it long.
+  // A current read is a hot read: short, revalidated by ETag.
+  const cache = httpStatus >= 500 ? 'no-store'
+    : explicitAsOf ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
+  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
+  if (request && httpStatus === 200 && request.headers.get('if-none-match') === etag) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(JSON.stringify(body), { status: httpStatus, headers });
+}
+
+/** Error envelope. */
+export function errorBody(code, message, { now, self }) {
+  const status = ERROR_CODES[code] === 503 ? 'unavailable' : 'error';
+  return envelope({ data: { error: { code, message } }, status, asOf: null, knownAt: null, now, self });
+}

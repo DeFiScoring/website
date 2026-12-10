@@ -1,0 +1,130 @@
+name: Attest production release
+
+# Which commit is production serving? Checked on a schedule and on demand,
+# independent of any deploy run (#133), so a publish from outside this
+# repository's deploy workflow — e.g. the Cloudflare Git integration — is
+# noticed within one interval instead of never.
+#
+# Reads GET /health and GET /release.json (public) and asks GitHub how the
+# reported commits relate to main. States: match, behind,
+# ahead/unknown-commit, unknown-release, mixed, unreachable
+# (scripts/attest.mjs). Red for anything but match; unreachable is a warning,
+# not a mismatch. Uses no deploy credential and cannot change production.
+#
+# The release ledger (scripts/release-ledger.mjs) is rebuilt each run from
+# the deploy runs' `release-record` artifacts (#132): rollback target, latest
+# Actions release, and whether production's commit came from this workflow
+# at all ("unidentified" otherwise).
+#
+# Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
+# the finding, not a fault in this workflow.
+
+on:
+  schedule:
+    - cron: '23 * * * *'   # hourly, off the top of the hour
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/attest.mjs
+      - test/attest.mjs
+      - scripts/release-ledger.mjs
+      - test/release-ledger.mjs
+      - scripts/release-evidence.mjs
+      - test/release-evidence.mjs
+      - scripts/ci-baseline.mjs
+      - test/ci-baseline.mjs
+      - .github/workflows/attest.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attest-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # On PRs that change the attestation itself: the fixtures, no network.
+  fixtures:
+    if: github.event_name == 'pull_request'
+    name: Attestation fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+      - run: npm ci
+      - run: node test/attest.mjs
+      - run: node test/release-ledger.mjs
+      - run: node test/release-evidence.mjs
+      - run: node test/ci-baseline.mjs
+
+  attest:
+    if: github.event_name != 'pull_request'
+    name: Production release vs main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # list deploy runs and download their release-record artifacts
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      # Always compare with main's head, whatever ref a manual run was on.
+      - name: main's head
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Attest https://defiscoring.com
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
+          --main "${{ steps.main.outputs.sha }}" --json attestation.json
+      # The ledger: release-record artifacts (#132) of recent deploy runs on
+      # main. Each run's artifact is classified present / absent / expired /
+      # unreadable / permission-denied / rate-limited / not-found /
+      # fetch-failed (fetch-report.json), so a ledger built from unread
+      # records is reported incomplete instead of looking empty.
+      - name: Collect release records
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
+      - name: Release ledger
+        if: always()
+        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
+      # Evidence: freshness, rollback-target basis (confirmed only if every
+      # newer run was read), served static identity, scheduled-run
+      # observation and legacy GitHub Pages activity. Report-only.
+      - name: Release evidence
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
+          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+          --repo "$GITHUB_REPOSITORY" --out evidence.json
+      - name: CI baseline
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-baseline.mjs --repo "$GITHUB_REPOSITORY" --records records --logs 10 --out baseline.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: attestation
+          path: |
+            attestation.json
+            ledger.json
+            fetch-report.json
+            evidence.json
+            baseline.json
+          if-no-files-found: ignore
+          retention-days: 90

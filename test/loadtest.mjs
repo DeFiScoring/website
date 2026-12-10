@@ -10,6 +10,7 @@ import { runLoadTest, createLocalTarget, markLimits, computeCost, datasetHash, p
 import { readLimits } from "../scripts/loadtest/run.mjs";
 import { locatorOf, compareLogs, createReplayUpstream, installObserver } from "../scripts/loadtest/upstream.mjs";
 import { meterD1, zeroCounts } from "../scripts/loadtest/metering.mjs";
+import { runMeteringContract } from "../scripts/loadtest/metering-contract.mjs";
 import { main as cliMain, parseArgs } from "../scripts/loadtest/run.mjs";
 
 const results = [];
@@ -221,6 +222,16 @@ check("percentile: nearest-rank", percentile([5, 1, 3, 2, 4], 50) === 3 && perce
   await db.batch([db.prepare("SELECT 1"), db.prepare("SELECT 2")]);
   await db.prepare("SELECT ?").bind(1).first();
   check("metering: batch statements counted once each, bound statements counted", counts.d1_statements === 3, counts);
+}
+{
+  // The full d1_statements contract (scripts/loadtest/metering.mjs), on the
+  // shim, and on a shim whose batch() calls each statement's run() as the
+  // pre-#357 one did: counts must not depend on how a binding runs a batch.
+  class RunCallingD1 extends D1 { async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; } }
+  for (const [label, db, atomic] of [["shim", new D1("./migrations"), true], ["run()-calling batch", new RunCallingD1("./migrations"), false]]) {
+    const rows = await runMeteringContract(db, { atomic });
+    for (const r of rows) check(`metering contract (${label}): ${r.id} counts ${r.expect}`, r.ok, r);
+  }
 }
 check("run states: vocabulary from #203", RUN_STATES.join() === "planned,running,completed,aborted,invalid");
 

@@ -23,6 +23,14 @@ updates:
     cooldown:
       default-days: 5
       semver-major-days: 14
+    ignore:
+      # Deferred major (#480). In @noble/curves 2.x, Signature.normalizeS is
+      # gone and sign() prehashes by default, so worker/lib/auth.js would need a
+      # reviewed port with signature-recovery golden tests first. Remove this
+      # entry in the PR that ports auth.js to 2.x. Minor and patch updates to
+      # 1.x and security updates still come through.
+      - dependency-name: "@noble/curves"
+        update-types: ["version-update:semver-major"]
     groups:
       # Wrangler and Playwright are excluded, so each of their updates is its
       # own PR (majors above all): Wrangler is reviewed against the

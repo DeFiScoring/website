@@ -47,9 +47,15 @@
  * @property {(ids: string[], patch: object) => Promise<void>} finish
  *   Only rows still `sending` change. Throws if none of them is sending.
  * @property {(id: string) => object|undefined} get  synchronous read used by dispatch()
+ * @property {(ruleId: string) => Promise<{at: number, memory: object}|null>} getReplaySeed
+ *   The memory as of the oldest retained observation, written by compaction.
+ * @property {(ruleId: string, cutoffAt: number, seedMemory: object) => Promise<{ok: boolean, removed: number}>} compactObservations
+ *   Atomic: delete observations with at < cutoffAt and set the replay seed to
+ *   { at: cutoffAt, memory: seedMemory }. A cutoff not later than the current
+ *   seed changes nothing ({ ok: false }). Events are never deleted here.
  */
 
-export const STORE_CONTRACT_VERSION = "1.0.0";
+export const STORE_CONTRACT_VERSION = "1.1.0";
 
 const CLAIMABLE = new Set(["queued", "retry_scheduled"]);
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
@@ -70,6 +76,7 @@ export class MemoryAlertStore {
     this.rules = new Map();        // rule_id → { version, memory }
     this.events = new Map();       // event id → event
     this.obs = new Map();          // rule_id → Map(at → observation)
+    this.seeds = new Map();        // rule_id → { at, memory }
     this.deliveries = new Map();   // delivery id → row
     this.writes = 0;
   }
@@ -103,6 +110,19 @@ export class MemoryAlertStore {
 
   async observations(ruleId) {
     return [...(this.obs.get(ruleId)?.values() ?? [])].sort((a, b) => a.at - b.at).map(clone);
+  }
+
+  async getReplaySeed(ruleId) { return clone(this.seeds.get(ruleId) ?? null); }
+
+  async compactObservations(ruleId, cutoffAt, seedMemory) {
+    if (!Number.isFinite(cutoffAt)) throw new TypeError("cutoffAt must be epoch ms");
+    const cur = this.seeds.get(ruleId);
+    if (cur && cutoffAt <= cur.at) return { ok: false, removed: 0 };
+    const log = this.obs.get(ruleId) ?? new Map();
+    let removed = 0;
+    for (const at of [...log.keys()]) if (at < cutoffAt) { log.delete(at); removed++; }
+    this.seeds.set(ruleId, { at: cutoffAt, memory: clone(seedMemory) });
+    return { ok: true, removed };
   }
 
   async getEvents(ids) {
@@ -260,6 +280,20 @@ export async function checkRepositoryContract(makeRepo) {
     await repo.claim(["d1"], 5);
     await repo.finish(["d1"], { status: "sent", delivered_at: 5 });
     return repo.get("d1").status === "sent" || "finish did not record sent";
+  });
+
+  await check("compaction removes only older observations and sets the seed", async (repo) => {
+    for (const [v, at] of [[0, 10], [1, 20], [2, 30]]) {
+      await repo.commitTick({ rule_id: "r1", expected_version: v, memory: {}, events: [ev("e" + at)], observation: { at, status: "observed", value: at } });
+    }
+    const c = await repo.compactObservations("r1", 25, { seeded: 20 });
+    const o = await repo.observations("r1");
+    const seed = await repo.getReplaySeed("r1");
+    const evs = await repo.getEvents(["e10", "e20", "e30"]);
+    const back = await repo.compactObservations("r1", 25, { other: true });
+    return (c.ok && c.removed === 2 && o.map((x) => x.at).join() === "30" && seed.at === 25 &&
+      seed.memory.seeded === 20 && evs.length === 3 && !back.ok && (await repo.getReplaySeed("r1")).memory.seeded === 20) ||
+      JSON.stringify({ c, o, seed, evs: evs.length, back });
   });
 
   return results;

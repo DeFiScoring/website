@@ -1,35 +1,35 @@
 {
   "$comment": "Pinned candidate heads for test/release-candidates.mjs --pins. Re-pin only after reviewing a new head; the harness refuses a moved head.",
-  "pinned_at": "2026-12-10T00:48:57Z",
+  "pinned_at": "2026-12-10T21:35:13Z",
   "heads": [
     {
       "pr": 362,
-      "sha": "57ab6627261597ddf693a2a553619a66bb2ce74f",
+      "sha": "1441eef99f1b4503b75448a8ef8a980f02162641",
       "what": "#124 status propagation (slice 1)"
     },
     {
       "pr": 363,
-      "sha": "a53e83901117637a11328add770440e366bb05d5",
+      "sha": "89ff16a9783b07d798a3902f3f08c65310065ecd",
       "what": "#124 NFT status matrix (slice 2)"
     },
     {
       "pr": 390,
-      "sha": "78591b099a1492b8d7fb96db0fb9abf1b83b9230",
-      "what": "#120/#124 RWA export keeps partial/stale scan"
+      "sha": "9c5ba6e014cacdbdc45a89e40d78219af561cde6",
+      "what": "#120/#124 RWA export keeps partial/stale scan (merged into the #119 data-status branch; pinned at its merged head)"
     },
     {
       "pr": 392,
-      "sha": "1b907cc2299e73666ea308d87474a4daa738a18b",
-      "what": "#124 wallet score inputs"
+      "sha": "2aeac39012263c330cc8adeed8199eb21d8bef82",
+      "what": "#124 wallet score inputs (merged into the #119 data-status branch; pinned at its merged head)"
     },
     {
       "pr": 393,
-      "sha": "b8866168760adb120648458e33a8931a607ff2b8",
+      "sha": "b7d63bc87c4a9d1bdee90d8a159e1371b09a1c73",
       "what": "#124 causal outage fixture (owner-run only)"
     },
     {
       "pr": 387,
-      "sha": "cb16ac7fdc846e2811d35ed31b9766c50dfa66b9",
+      "sha": "d0f1e6b42add7928a53eba6a05a55458cb21a852",
       "what": "#222 signed-out evidence export"
     }
   ]
