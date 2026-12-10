@@ -203,7 +203,9 @@
     else if (composite.status === "observed" && (totalStatus === "observed" || totalStatus === "observed_zero")) status = "observed";
     else status = "partial";
 
-    return {
+    // Frozen: every format of one export renders this exact record, and no
+    // consumer can change it between the PDF, CSV, JSON and HTML.
+    return deepFreeze({
       schema_version: SCHEMA_VERSION,
       status_version: STATUS_VERSION,
       generated_at: generatedAt,
@@ -220,7 +222,14 @@
       modules,
       composite,
       methodology: METHODOLOGY,
-    };
+    });
+  }
+  function deepFreeze(o) {
+    if (o && typeof o === "object" && !Object.isFrozen(o)) {
+      Object.freeze(o);
+      Object.keys(o).forEach((k) => deepFreeze(o[k]));
+    }
+    return o;
   }
 
   // ---- display helpers (shared by every format so they cannot drift) ----------------

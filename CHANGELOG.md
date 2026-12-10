@@ -10,6 +10,9 @@
   `stale`) with its reason and `as_of`. The total is a floor marked
   `partial` (or `stale`) in JSON, CSV, PDF and HTML, and the report is not
   marked complete.
+- The snapshot is now deeply frozen, so every format of one export renders
+  the same record and no consumer can change it in between. The renderers
+  were already pure; a test now checks it.
 - **Found by** the #124 causal outage fixture. Tests:
   `test/rwa-report-snapshot.mjs`, 5 new checks; 4 of them fail before the fix.
 
