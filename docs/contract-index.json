@@ -6,7 +6,8 @@
     "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
     "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
     "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it.",
-    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one."
+    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one.",
+    "shared_files_runner": "test/run.mjs SUITES lines are applied by session 03 in batches from registrations[], once each test file is on main. Feature PRs request the line and anchor on #200 and leave test/run.mjs unchanged (owner ruling 2026-12-10)."
   },
   "migrations": [
     {
@@ -1111,13 +1112,14 @@
     },
     {
       "topic": "look-through module",
-      "status": "open",
+      "status": "resolved",
       "candidates": [
         229,
         230,
         191
       ],
-      "note": "worker/lib/lookthrough.js is created twice with different content: portfolio look-through (#229/#230, PR #310 → #426) and derivative-position look-through (#191, PR #433 → #444). Add/add conflict; one module or distinct paths is an owner decision. Neither is on main."
+      "note": "Owner ruling 2026-12-10: separate paths. worker/lib/lookthrough.js stays with the portfolio look-through (#229/#230, PR #310 → #426); the derivative-position look-through (#191, PR #433 → #444) moves to worker/lib/derivative-lookthrough.js. Neither is on main yet.",
+      "owner_issue": 229
     }
   ],
   "registrations": [
