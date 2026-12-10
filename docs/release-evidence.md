@@ -27,7 +27,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `pr-build-served` when `head_sha ≠ sha` (a pull-request merge build in production);
     - `served_by: github-pages` when `x-github-request-id` or `server: GitHub.com` is present.
   - **Rollback target basis.** The target is the newest verified ledger entry. It is `confirmed` only if every deploy run after it was read. A newer run whose record was unread or expired makes it `unconfirmed`, because that run may be a newer verified release or an upload with an uncertain outcome.
-  - **#468 states:** a later `outcome-uncertain` upload is surfaced, because the ledger keeps only `published-*` runs. `superseded` is ignored.
+  - **#468 states:** an `outcome-uncertain` upload is surfaced as `upload-outcome-uncertain` (attention). The ledger counts it as live since 58b85a0, so it is usually the current entry and the finding says the current release may or may not be served. A ledger that drops the state still gets the "after the latest recorded release" finding. It is never a rollback target. `superseded` is ignored.
   - **Scheduled attestation:** whether a `schedule` run on `main` was observed, when it last ran and with what conclusion, and how many runs in the last 24 h out of 24 expected.
   - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
   - **Verdict:**
@@ -35,7 +35,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
 
 - **`scripts/ci-baseline.mjs`**, which reports:
-  - per workflow: runs, failure and cancellation rates, and elapsed time (median, p90 and max, from `run_started_at`, so queue time is excluded);
+  - per workflow: runs, with failed, skipped and cancelled counted apart; failure, cancellation and skip rates over completed runs, plus a failure rate over runs that actually ran (skipped and cancelled excluded); elapsed time (median, p90 and max, from `run_started_at`, so queue time is excluded; skipped runs excluded);
   - deploy-publish outcomes: `skipped` with the failed gate, `ran-*`, `no-jobs` (cancelled before any job started), and `jobs-unread`;
   - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
   - verified releases from release records. With no records, the count is *unknown*, not zero.

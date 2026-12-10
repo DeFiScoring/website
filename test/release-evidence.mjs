@@ -208,6 +208,31 @@ const sup = rec(D, "superseded", 4, "2026-12-10T10:06:00Z");
 E = await evidence({ records: [...goodRecords, unc, sup], fetchReport: rr([...base2, { run_id: 3, state: "present", created_at: "2026-12-10T10:00:00Z" }, { run_id: 4, state: "present", created_at: "2026-12-10T10:01:00Z" }]) });
 check("outcome-uncertain after the latest recorded release is surfaced (production may have changed)", codes(E).includes("upload-outcome-uncertain") && E.uncertain_uploads[0].commit === C && E.verdict === "attention", codes(E));
 check("superseded runs add no finding", !E.findings.some((f) => f.message.includes(D.slice(0, 12))));
+// Since 58b85a0 the ledger counts outcome-uncertain as live: it is the current
+// entry, the finding names it as current, and the rollback target stays the
+// last verified release (S08-42: an unknown outcome is never a rollback basis).
+check("outcome-uncertain as the ledger's current entry is surfaced as the current release",
+  E.uncertain_uploads.length === 1 && E.uncertain_uploads[0].is_current === true && E.findings.some((f) => f.code === "upload-outcome-uncertain" && /current release/.test(f.message)), E.uncertain_uploads);
+check("the rollback target stays the last verified release, never the uncertain one", E.rollback.commit === M && E.rollback.basis === "confirmed", E.rollback);
+// A ledger that drops the state (before 58b85a0) still gets the 'after the latest' finding.
+{
+  const L = buildLedger(goodRecords);
+  const Eold = buildEvidence({ attestation: await att(site()), ledger: L, fetchReport: goodReport, records: [...goodRecords, unc], staticId: staticIdentity(await probeServed({ base: "https://example.test", fetchImpl: site() })),
+    schedule: observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }), legacy: legacyPages([], { now: NOW }), now: NOW });
+  check("an uncertain upload after a ledger's current entry is still surfaced as 'after the latest'",
+    Eold.uncertain_uploads.length === 1 && Eold.uncertain_uploads[0].is_current === false && Eold.findings.some((f) => /after the latest recorded release/.test(f.message)), Eold.uncertain_uploads);
+}
+
+// S08-43: a run that skipped upload and verify (not-published) leaves no ledger
+// entry, yet the static artifact identity is still probed and shown.
+{
+  const skipped = rec(C, "not-published", 3, "2026-12-10T10:05:00Z");
+  const Es = await evidence({ records: [...goodRecords, skipped] });
+  check("S08-43: a skipped upload and verify still shows the served static identity",
+    Es.static_identity && Es.static_identity.sha === M && Es.static_identity.state && /Static stamp \| /.test(summaryMarkdown(Es)), Es.static_identity);
+  check("S08-43: a not-published run moves neither the current release nor the rollback target, and is not an uncertain upload",
+    Es.rollback.commit === M && Es.uncertain_uploads.length === 0, { rollback: Es.rollback, u: Es.uncertain_uploads });
+}
 
 // Scheduled attestation observation.
 const prOnly = Array.from({ length: 9 }, (_, i) => ({ event: "pull_request", head_branch: `x${i}`, created_at: "2026-12-10T00:18:00Z", conclusion: "success" }));
