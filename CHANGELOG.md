@@ -52,6 +52,11 @@
 - It found two defects, each fixed in its own PR: a partial wallet scan was
   exported as complete or as `$0`, and a wallet score alert fired on an
   outage. Without those fixes, 5 checks fail.
+## Unreleased — Status-matrix: recovery chronology and the withhold edge (#124)
+
+- Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
+  the newer observation, aged from it (S02-N22). One second inside the 3-day budget, the last-good score is
+  still served as `stale` with its original `as_of`. One second past it, the score is withheld (S02-N27).
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 

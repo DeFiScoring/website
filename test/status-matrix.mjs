@@ -210,6 +210,11 @@ const NUM_RE = /\b\d{1,3}\b/;
     ages[0] === DAY + 7 * 3600 && ages[1] === 2 * DAY + 7 * 3600, ages);
   check("4 stale · repeated failures leave the stored last-good byte-identical (S02-069)",
     (await env.DEFI_CACHE.get("score:lastgood:v2:m-stale")) === storedBefore);
+  clock = t0 + 3 * DAY * 1000 - 1000;   // one second inside the 3-day budget (S02-N27)
+  const edge = await api("m-stale");
+  check("4 stale · one second inside the budget it is still served as stale with the original as_of (S02-N27)",
+    edge.status === 200 && edge.body.status === "stale" && edge.body.as_of === first.body.as_of &&
+    edge.body.age_seconds === 3 * DAY - 1, edge.body);
   clock = t0 + 3 * DAY * 1000 + 1000;   // one second past the 3-day budget from the ORIGINAL as_of
   const due = await api("m-stale");
   check("4 stale · withheld one second past the budget from the original as_of; failures did not extend it (S02-069)",
@@ -218,6 +223,23 @@ const NUM_RE = /\b\d{1,3}\b/;
   const gone = await api("m-stale");
   check("4 stale · beyond the stale budget: unavailable, no score", gone.status === 502 && gone.body.status === "unavailable" &&
     gone.body.score === null, gone.body);
+  down.delete("m-stale");
+  // S02-N22: a valid later observation moves stale back to fresh. It is dated now, the last-good copy
+  // advances to it, and the next outage replays this newer observation, not the original one.
+  const lgBefore = await env.DEFI_CACHE.get("score:lastgood:v2:m-stale", "json");
+  const back = await api("m-stale");
+  const lgAfter = await env.DEFI_CACHE.get("score:lastgood:v2:m-stale", "json");
+  check("4 stale → fresh · a valid later read is observed, dated now, with no stale age or failure reason (S02-N22)",
+    back.status === 200 && back.body.status === "observed" && back.body.as_of === new Date(clock).toISOString() &&
+    back.body.age_seconds == null && !/upstream_/.test(back.body.reason || ""), back.body);
+  check("4 stale → fresh · the expired last-good copy was gone (not kept past its budget); the new one is dated by the new read",
+    lgBefore === null && lgAfter && lgAfter.as_of === back.body.as_of && Date.parse(lgAfter.as_of) > Date.parse(first.body.as_of),
+    { before: lgBefore && lgBefore.as_of, after: lgAfter && lgAfter.as_of });
+  down.add("m-stale");
+  clock += 7 * 3600 * 1000;
+  const again = await api("m-stale");
+  check("4 stale → fresh · the next outage replays the newer observation, aged from it (7h), not from the first",
+    again.body.status === "stale" && again.body.as_of === back.body.as_of && again.body.age_seconds === 7 * 3600, again.body);
   down.delete("m-stale");
 }
 // ===== Row 5 · partial: some inputs missing ==================================================
