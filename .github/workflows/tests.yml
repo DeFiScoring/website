@@ -65,6 +65,18 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/toolchain.mjs
 
+      # Deploy end states and the upload/verify job split (#132).
+      - name: Release record (upload vs verify)
+        run: node test/release-record.mjs
+
+      # Build once, upload exactly that: release config and asset digests (deploy audit).
+      - name: Release assets (build-free upload config, digests)
+        run: node test/release-assets.mjs
+
+      # Release contract fixtures: stale/cancelled candidate, wrong artifact, partial upload, smoke mismatch, missing stamp, rollback record.
+      - name: Release contract (exact revision)
+        run: node test/worker-release-contract.mjs
+
   # Builds the static site exactly once, the way production does: through
   # `wrangler deploy --dry-run`, whose build.command (wrangler.jsonc) runs the
   # Jekyll build. So the PR exercises the deploy toolchain — lockfile CLI,
