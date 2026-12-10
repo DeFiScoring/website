@@ -120,11 +120,12 @@
     },
     {
       "check": "no horizontal scroll",
-      "detail": "431 > 390",
-      "issue": "#139 (methodology.md:17 four-column table, no horizontal-scroll wrapper)",
+      "detail": "> 390",
+      "issue": "#139 (methodology.md:16-19 score table, no horizontal-scroll wrapper)",
       "views": [
         "/methodology/"
-      ]
+      ],
+      "note": "431px at bc3abb1 (four columns); 543px at main 727df06 after #174 added a fifth column. Same table."
     }
   ]
 }

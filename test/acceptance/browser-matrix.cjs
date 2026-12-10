@@ -37,9 +37,10 @@ const pw = require("playwright");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const SITE = path.resolve(ROOT, process.env.SITE_DIR || "_site");
-const TABLE = JSON.parse(fs.readFileSync(path.join(__dirname, "views.json"), "utf8"));
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
+// --views selects another table, e.g. views-research.json for a research build.
+const TABLE = JSON.parse(fs.readFileSync(path.resolve(opt("--views") || path.join(__dirname, "views.json")), "utf8"));
 const ENGINES = (opt("--engines") || "chromium,firefox,webkit").split(",");
 
 const VIEWPORTS = [
@@ -111,12 +112,18 @@ async function launch(engine) {
   catch (e) { return { reason: `${engine} failed to launch: ${e.message.split("\n")[0]}` }; }
 }
 
-async function newPage(browser, base, vp, mode = "signed-out") {
-  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+// view.data_routes: path prefixes the data modes apply to (default /api/;
+// the research pages read /assets/fixtures/research/ in fixture mode).
+// view.init: window globals set before any page script (e.g. the live flag).
+async function newPage(browser, base, vp, mode = "signed-out", view = {}) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, acceptDownloads: true });
   await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 })); } catch (_) {} });
+  if (view.init) await ctx.addInitScript((g) => { Object.assign(window, g); }, view.init);
+  const dataRoutes = view.data_routes || ["/api/"];
   await ctx.route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (u.origin !== base) return route.abort();
+    if (mode !== "signed-out" && dataRoutes.some((r) => u.pathname.startsWith(r))) return API[mode](route);
     if (u.pathname.startsWith("/api/")) return API[mode](route);
     return route.continue();
   });
@@ -127,6 +134,13 @@ async function newPage(browser, base, vp, mode = "signed-out") {
 }
 
 // ── in-page probes ───────────────────────────────────────────────────────
+// Pages that render from fetched data settle after "load": poll a probe until
+// it holds (or time runs out) instead of reading once after a fixed wait.
+async function settle(probe, ok, ms = 2500) {
+  const end = Date.now() + ms; let v = await probe();
+  while (!ok(v) && Date.now() < end) { await new Promise((r) => setTimeout(r, 100)); v = await probe(); }
+  return v;
+}
 const overflow = (page) => page.evaluate(() => {
   const d = document.documentElement;
   return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, overflows: d.scrollWidth > d.clientWidth + 1 };
@@ -273,13 +287,13 @@ const STATE_SEL = "[role=status], [role=alert], [aria-live], [aria-busy=true], .
       if (!v.present) { if (engine === ENGINES[0]) report.not_tested.push({ view: v.path, reason: `view not on this build (${v.owner})` }); continue; }
       const res = { engine, view: v.path, viewports: {} };
       for (const vp of VIEWPORTS) {
-        const { ctx, page, errors } = await newPage(browser, base, vp);
+        const { ctx, page, errors } = await newPage(browser, base, vp, "signed-out", v);
         const r = {};
         try {
           const resp = await page.goto(base + v.path, { waitUntil: "load" });
           await page.waitForTimeout(300);
           r.status = resp.status();
-          r.heading = await heading(page);
+          r.heading = await settle(() => heading(page), (h) => !!h && new RegExp(v.heading, "i").test(h));
           record(engine, v.path, vp.name, "loads with its heading", r.status === 200 && !!r.heading && new RegExp(v.heading, "i").test(r.heading), `${r.status} h1=${JSON.stringify(r.heading)}`);
           r.overflow = await overflow(page);
           record(engine, v.path, vp.name, "no horizontal scroll", !r.overflow.overflows, `${r.overflow.scrollWidth} > ${r.overflow.clientWidth}`);
@@ -298,15 +312,19 @@ const STATE_SEL = "[role=status], [role=alert], [aria-live], [aria-busy=true], .
           if (vp.name === "390") {
             // Deep link: reload and back/forward restore the view.
             await page.reload({ waitUntil: "load" });
-            const afterReload = await heading(page);
+            const afterReload = await settle(() => heading(page), (h) => h === r.heading);
             record(engine, v.path, vp.name, "reload restores the view", afterReload === r.heading, `${afterReload}`);
-            await page.goto(base + (v.path === "/audits/" ? "/pricing/" : "/audits/"), { waitUntil: "load" });
+            await page.goto(base + (v.path.startsWith("/audits/") ? "/pricing/" : "/audits/"), { waitUntil: "load" });
             await page.goBack({ waitUntil: "load" });
-            const afterBack = await heading(page);
+            const afterBack = await settle(() => heading(page), (h) => h === r.heading);
             record(engine, v.path, vp.name, "back restores the view", afterBack === r.heading, `${afterBack}`);
             await page.goForward({ waitUntil: "load" }); await page.goBack({ waitUntil: "load" });
             r.focusHeading = await focusIsHeading(page);
             record(engine, v.path, vp.name, "focus lands on the heading after navigation", r.focusHeading, "focus not on h1", "focus_heading");
+          }
+          if (v.demo_label && vp.name === "390") {
+            const t = await settle(() => page.evaluate(() => document.querySelector("main, [role=main]")?.innerText || ""), (x) => new RegExp(v.demo_label, "i").test(x));
+            record(engine, v.path, vp.name, "fixture data is labelled as demo", new RegExp(v.demo_label, "i").test(t), `no /${v.demo_label}/i in main`);
           }
           record(engine, v.path, vp.name, "no uncaught page errors (signed out)", errors.length === 0, errors[0]);
         } catch (e) {
@@ -318,7 +336,7 @@ const STATE_SEL = "[role=status], [role=alert], [aria-live], [aria-busy=true], .
       if (v.data) {
         res.data = {};
         for (const mode of ["hang", "http-500", "malformed"]) {
-          const { ctx, page, errors } = await newPage(browser, base, VIEWPORTS[0], mode);
+          const { ctx, page, errors } = await newPage(browser, base, VIEWPORTS[0], mode, v);
           try {
             await page.goto(base + v.path, { waitUntil: "domcontentloaded" });
             await page.waitForTimeout(mode === "hang" ? 2500 : 1200);
@@ -332,6 +350,70 @@ const STATE_SEL = "[role=status], [role=alert], [aria-live], [aria-busy=true], .
           } catch (e) { record(engine, v.path, `390 api=${mode}`, "evaluation", false, e.message.split("\n")[0]); }
           await ctx.close();
         }
+      }
+      // Published vs fixture: with the live flag on and the API unavailable,
+      // the page must say so and must not show fixture rows as published.
+      if (v.live_unavailable) {
+        const lv = { ...v, init: { ...(v.init || {}), ...v.live_unavailable.init } };
+        const { ctx, page, errors } = await newPage(browser, base, VIEWPORTS[1], "http-500", lv);
+        try {
+          await page.goto(base + v.path, { waitUntil: "load" });
+          await page.waitForTimeout(1200);
+          const text = await page.evaluate(() => document.querySelector("main, [role=main]")?.innerText || "");
+          const leaked = (v.live_unavailable.must_not_contain || []).filter((w) => text.includes(w));
+          res.live_unavailable = { leaked, stateElements: await page.locator(STATE_SEL).count(), pageErrors: errors.length };
+          record(engine, v.path, "desktop live api=http-500", "no fixture value shown as published", leaked.length === 0, leaked.join(", "));
+          record(engine, v.path, "desktop live api=http-500", "shows a failed state", res.live_unavailable.stateElements > 0, "no state element found");
+          record(engine, v.path, "desktop live api=http-500", "no uncaught page errors", errors.length === 0, errors[0]);
+          if (v.live_unavailable.must_contain) record(engine, v.path, "desktop live api=http-500", "says the data is unavailable",
+            new RegExp(v.live_unavailable.must_contain, "i").test(text), `no /${v.live_unavailable.must_contain}/i`);
+        } catch (e) { record(engine, v.path, "desktop live api=http-500", "evaluation", false, e.message.split("\n")[0]); }
+        await ctx.close();
+      }
+      // Export content: the real download, both formats, keyboard-activated.
+      if (v.export) {
+        const { ctx, page, errors } = await newPage(browser, base, VIEWPORTS[1], "signed-out", v);
+        res.export = {};
+        try {
+          await page.goto(base + v.path, { waitUntil: "load" });
+          await page.waitForTimeout(800);
+          for (const fmt of ["json", "csv"]) {
+            const btn = page.locator(`[data-export="${fmt}"]`).first();
+            if (!(await btn.count())) { record(engine, v.path, "desktop export", `${fmt} export control present`, false, "not found"); continue; }
+            await btn.focus();
+            const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
+            const file = await dl.path();
+            const body = fs.readFileSync(file, "utf8");
+            const name = dl.suggestedFilename();
+            const e = { name, bytes: body.length };
+            record(engine, v.path, "desktop export", `${fmt} file name names the snapshot`, name.includes(v.export.snapshot_id), name);
+            record(engine, v.path, "desktop export", `${fmt} has no NaN/undefined/[object Object]`, !BAD_TEXT.test(body), (BAD_TEXT.exec(body) || [])[0]);
+            if (fmt === "json") {
+              let x = null; try { x = JSON.parse(body); } catch {}
+              e.rows = x ? undefined : null;
+              record(engine, v.path, "desktop export", "json parses", !!x, "unparseable");
+              if (x) {
+                record(engine, v.path, "desktop export", "json carries the snapshot id and model version", x.snapshot?.snapshot_id === v.export.snapshot_id && !!x.snapshot?.model_version, `${x.snapshot?.snapshot_id} / ${x.snapshot?.model_version}`);
+                if (v.export.demo !== undefined) record(engine, v.path, "desktop export", "json says whether it is demo data", x.demo === v.export.demo && (!x.demo || !!x.notice), `demo=${x.demo}`);
+                if (v.export.superseded) record(engine, v.path, "desktop export", "an older snapshot is exported marked superseded", !!x.snapshot?.superseded_by, `superseded_by=${JSON.stringify(x.snapshot?.superseded_by)}`);
+                e.snapshot_id = x.snapshot?.snapshot_id;
+              }
+            } else {
+              const lines = body.trim().split(/\r?\n/);
+              const head = lines[0].split(",").map((c) => c.replace(/^"|"$/g, ""));
+              const si = head.indexOf("snapshot_id");
+              record(engine, v.path, "desktop export", "csv has a snapshot_id column", si >= 0, lines[0].slice(0, 80));
+              const off = si >= 0 ? lines.slice(1).filter((l) => !l.includes(`"${v.export.snapshot_id}"`)).length : -1;
+              record(engine, v.path, "desktop export", "every csv row names the snapshot", off === 0, `${off} row(s) without it`);
+              e.rows = lines.length - 1;
+            }
+            res.export[fmt] = e;
+          }
+          const ann = await settle(() => page.evaluate(() => [...document.querySelectorAll("[aria-live], [role=status]")].map((n) => n.textContent.trim()).filter(Boolean).join(" | ")), (x) => /export/i.test(x), 2000);
+          record(engine, v.path, "desktop export", "the export is announced", /export/i.test(ann), ann.slice(0, 80) || "nothing announced");
+          record(engine, v.path, "desktop export", "no uncaught page errors", errors.length === 0, errors[0]);
+        } catch (e) { record(engine, v.path, "desktop export", "evaluation", false, e.message.split("\n")[0]); }
+        await ctx.close();
       }
       report.views.push(res);
       const f = report.failures.filter((x) => x.engine === engine && x.view === v.path).length;
@@ -360,7 +442,10 @@ const STATE_SEL = "[role=status], [role=alert], [aria-live], [aria-busy=true], .
     viewport: vp, input: "keyboard", engine: report.engines.filter((e) => e.status === "tested").map((e) => e.engine).join("+") || "none",
     steps: ["discover", "inspect", "compare", "export"].map((name, i) => {
       const v = research[Math.min(i, research.length - 1)];
-      return v && v.present ? { name, reached: !report.failures.some((f) => f.view === v.path) } : { name, reached: false, note: "research view not on this build" };
+      if (!v || !v.present) return { name, reached: false, note: "research view not on this build" };
+      // Reached = no unexpected failure on that view; linked known issues are listed, not hidden.
+      const known = report.known.filter((k) => k.view === v.path).map((k) => k.issue);
+      return { name, reached: !report.failures.some((f) => f.view === v.path), view: v.path, ...(known.length ? { known_issues: [...new Set(known)] } : {}) };
     }),
     states_covered: report.views.some((x) => x.data) ? ["loading", "degraded"] : [],
   })) };
