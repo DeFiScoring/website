@@ -181,8 +181,12 @@ const GUARDS = [
   { re: /step_up_grant_invalid/, code: "step_up_required", status: 403 },
   { re: /\blast_owner\b/, code: "last_owner", status: 409, recordRefusal: true },
   { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
+<<<<<<< HEAD
   { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0032) saw a lost CAS
   { re: /credential_(immutable|transition|unverified)/, code: "credential_conflict", status: 409 },   // migration 0033
+=======
+  { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0035) saw a lost CAS
+>>>>>>> claude/festive-shannon-bntnaa-enrollment
 ];
 
 async function recordRefusal(env, row, code) {

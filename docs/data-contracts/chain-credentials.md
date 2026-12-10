@@ -29,7 +29,7 @@ Database guards:
 - Only the lifecycle edges above are allowed.
 - Activation requires a recorded verification.
 - There is no delete.
-- State changes are a compare-and-swap on `version`, protected by the `batch_guards` table from migration 0032.
+- State changes are a compare-and-swap on `version`, protected by the `batch_guards` table from migration 0035.
 
 ## Operations
 

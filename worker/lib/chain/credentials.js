@@ -111,7 +111,7 @@ export async function changeCredential(env, auth, { kind, ref, endpointId, envCl
 }
 
 // Compare-and-swap on the reference's version; a lost race aborts the batch
-// (batch_guards, migration 0032 → AuditError version_conflict).
+// (batch_guards, migration 0035 → AuditError version_conflict).
 function cas(db, cur, set, now) {
   const cols = Object.keys(set);
   return [

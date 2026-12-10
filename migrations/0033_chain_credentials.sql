@@ -1,7 +1,7 @@
 -- 0033_chain_credentials.sql — credential references for chain sources (#210)
 -- ---------------------------------------------------------------------------
 -- Data contract: docs/data-contracts/chain-credentials.md. Owner: #210.
--- Slot registered on #200 (0028–0032 are #236/#239/#242/#243/#214).
+-- Slot registered on #200 (0028, 0029, 0031, 0034, 0035 are #236/#239/#243/#242/#214).
 --
 -- One row per credential *reference*. No column holds a credential value:
 -- the value lives in the platform secret store under `secret_name` and is set

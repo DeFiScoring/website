@@ -1,7 +1,7 @@
 # Endpoint enrollment (#214)
 
 Code: `worker/lib/chain/enrollment.js`, `worker/handlers/admin/nodes.js` (not yet routed).
-Schema: `migrations/0032_endpoint_enrollment.sql`. Tests: `test/endpoint-enrollment.mjs`.
+Schema: `migrations/0035_endpoint_enrollment.sql`. Tests: `test/endpoint-enrollment.mjs`.
 Builds on the registry (#204), durable audit (#236), roles (#239) and step-up (#242).
 
 A provider-chain endpoint earns traffic through recorded steps. Changing configuration is never enough.

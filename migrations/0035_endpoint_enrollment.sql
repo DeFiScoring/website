@@ -1,4 +1,4 @@
--- 0032_endpoint_enrollment.sql — source enrollment workflow (#214)
+-- 0035_endpoint_enrollment.sql — source enrollment workflow (#214)
 -- ---------------------------------------------------------------------------
 -- Design: docs/data-contracts/endpoint-enrollment.md. Owner: #214.
 --
