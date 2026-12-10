@@ -61,8 +61,14 @@ export async function handleV1Directory(request, env, opts = {}) {
 
   const asOfP = parseAsOf(url.searchParams.get('as_of'), now);
   if (!asOfP.ok) return fail('invalid_as_of', 'as_of must be ISO-8601 or unix ms');
+  // ?known_at= reads the registry as it was recorded at K (default now), so
+  // what was published before a later correction is reproducible. Only a
+  // read pinned on both axes is immutable; ?as_of= alone can still change
+  // when a retroactive correction is recorded, so it is not cached long.
+  const knownP = parseAsOf(url.searchParams.get('known_at'), now);
+  if (!knownP.ok) return fail('invalid_as_of', 'known_at must be ISO-8601 or unix ms');
   const ctx = {
-    db, url, now, self, request, asOf: asOfP.ms, explicitAsOf: asOfP.explicit, knownAt: now,
+    db, url, now, self, request, asOf: asOfP.ms, explicitAsOf: asOfP.explicit && knownP.explicit, knownAt: knownP.ms,
     withheld: opts.withheldFields instanceof Set ? opts.withheldFields : new Set(opts.withheldFields || []), fail,
   };
   try {
