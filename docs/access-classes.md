@@ -36,6 +36,7 @@ Rules:
 | `page.research-rating` | /research/rating/ | #220 | public | — | `rate_limited` |
 | `page.research-changelog` | /research/changelog/ | #220 | public | — | `rate_limited` |
 | `page.asset-watchlists` | /research/watchlists/ | #226 | signed_in | `asset_watchlist.size` (proposed) | `sign_in_required`, `quota_exhausted`, `subscription_lapsed` |
+| `page.threshold-rule` | /research/alerts/rule/ | #227 | paid (from pro) | `alerts.rules` | `sign_in_required`, `tier_required`, `quota_exhausted`, `subscription_lapsed`, `billing_unavailable` |
 | `page.methodology` | /methodology/ | #220 | public | — | — |
 | `feature.evidence-export` | /research/asset/#export | #222 | public | — | `rate_limited` |
 | `api.assets` | GET /api/v1/assets | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |

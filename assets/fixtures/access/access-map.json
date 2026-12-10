@@ -98,6 +98,24 @@
    ]
   },
   {
+   "id": "page.threshold-rule",
+   "kind": "page",
+   "route": "/research/alerts/rule/",
+   "issue": "#227",
+   "class": "paid",
+   "min_tier": "pro",
+   "data": "personal",
+   "quota_key": "alerts.rules",
+   "limit_source": "worker/lib/tiers.js",
+   "refusals": [
+    "sign_in_required",
+    "tier_required",
+    "quota_exhausted",
+    "subscription_lapsed",
+    "billing_unavailable"
+   ]
+  },
+  {
    "id": "page.methodology",
    "kind": "page",
    "route": "/methodology/",

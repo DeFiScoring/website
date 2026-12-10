@@ -197,3 +197,16 @@
 @media (max-width: 640px) {
   .aw-table tr > [data-label="Asset"] { display: block; width: auto; }
 }
+
+/* Threshold rules (#227). */
+.tr-field { margin: 12px 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 40ch; }
+.tr-field label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.tr-field select, .tr-num input, #tr-dwell { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border, #2a2a3a); max-width: 100%; }
+.tr-num { display: inline-flex; gap: 6px; align-items: center; }
+.tr-num input { width: 8em; }
+.tr-err { color: var(--ds-red, #ff6b6b); margin: 0; }
+[aria-invalid="true"] { border-color: var(--ds-red, #ff6b6b) !important; }
+#tr-errsum { border-left: 3px solid var(--ds-red, #ff6b6b); padding: 6px 10px; margin: 10px 0; }
+.tr-preview { border-left: 2px solid var(--ds-cyan, #00f5ff); padding: 6px 10px; max-width: 70ch; }
+.tr-rules { list-style: none; padding: 0; }
+.tr-rules > li { border-top: 1px solid var(--ds-border, #2a2a3a); padding: 10px 0; overflow-wrap: anywhere; }

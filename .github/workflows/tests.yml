@@ -134,3 +134,6 @@ jobs:
 
       - name: Asset watchlists and Watch action (browser, #226)
         run: node test/asset-watchlist-a11y.cjs
+
+      - name: Threshold-rule setup (browser, #227)
+        run: node test/threshold-rule-a11y.cjs
