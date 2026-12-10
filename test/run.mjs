@@ -43,6 +43,7 @@ const SUITES = [
   ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
+  ["report-record", "report records: canonical JSON, content hash, regenerate-and-verify, status, public verify"],
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],
   ["api-keys", "API key issuance, bearer auth, per-tier metering, revocation, isolation"],
   ["sanctions", "OFAC screening: seed floor, KV overlay, feed validation, platform health"],
