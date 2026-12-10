@@ -60,6 +60,23 @@
   research enters records.
 - Test: `test/rwa-asset-score.mjs` (42 checks; fixture A fails on the old code).
 
+## Unreleased — Portfolio RWA exposure: no invented values (#122)
+
+- A detected RWA holding with no observed value is now **unpriced**: listed,
+  counted ("unpriced: N"), and excluded from the total, weights, HHI and the
+  score. It used to be given a value of up to $100,000 by its position in the
+  list and scored under a "Live wallet" chip.
+- A connected wallet with no RWA holdings shows an empty state with no score
+  (it used to be shown the sample portfolio at 850 / A+); an empty list never
+  scores (the 650 / B default is gone); a scan that could not run is shown as
+  unavailable, distinct from empty.
+- An issuer with no curated profile is unassigned and not rated (the 540 /
+  0.45 fallback profile is gone). The score is computed only over holdings
+  that are priced and assigned, is marked partial with the basis stated, and
+  is withheld below 50% coverage by count (placeholder threshold).
+- The sample portfolio appears only with no wallet connected, is marked on
+  every card, and is published to the report snapshot as `demo`.
+
 ## Unreleased — RWA export from a typed snapshot (#120)
 
 - New `assets/js/rwa-report-snapshot.js`: modules publish results to

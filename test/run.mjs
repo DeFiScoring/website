@@ -40,6 +40,7 @@ const SUITES = [
   ["audit-links", "audit table: severity only beside a report-specific link, archives labelled, _audits reflected"],
   ["billing-webhook", "Stripe webhook: failed deliveries retried, in-flight duplicates not acked, canonical state"],
   ["smoke", "the production canary: passes a healthy release, names each way a release can be wrong"],
+  ["portfolio-rwa-exposure", "portfolio RWA: unpriced excluded, no invented values, no default score, demo marked"],
   ["rwa-report-snapshot", "RWA export: one typed snapshot, no scraping, no invented holdings; HTML/JSON/CSV/PDF parity"],
   ["rwa-asset-score", "no issuer is assumed and no RWA score is published without dated evidence per factor (#121)"],
   ["rwa-dossier-modules", "the six RWA research modules show nothing without a dated research record; no default issuer or generic profile (#128)"],
