@@ -1,0 +1,112 @@
+# Release evidence and CI baseline
+
+Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 08. Schemas are coordinated with Session 04 (#468, `deploy.yml`) and Session 03 (#291/#297, #86/#467 Pages). This change does not edit `deploy.yml` or `pages.yml`.
+
+## What it adds
+
+- **`scripts/release-evidence.mjs collect`** replaces `gh run download … 2>/dev/null || true` in `attest.yml`. Each deploy run on `main` is classified by what happened to its `release-record` artifact:
+
+  | State | Meaning | Ledger effect |
+  |---|---|---|
+  | `present` | downloaded, schema-1 record | in the ledger |
+  | `absent` | the run uploaded no `release-record` (it predates #132, or was cancelled before the record job) | known gap |
+  | `expired` | past retention (listing says `expired`, or the download answers 410) | known gap, permanent |
+  | `unreadable` | downloaded, but not a schema-1 record (or not a zip) | read failure |
+  | `permission-denied` | 401, or 403 with no rate-limit signal | read failure |
+  | `rate-limited` | 429, or 403 with `x-ratelimit-remaining: 0` or `retry-after` | read failure |
+  | `not-found` | 404 listing a run's artifacts (deleted run, or no access) | read failure |
+  | `fetch-failed` | network error, timeout, 5xx | read failure |
+
+  A refused listing of the runs themselves is recorded as `listing: <state>`. "No runs" and "runs could not be listed" are therefore different results, and an empty ledger built from an unread set is reported as *unread*, not *no releases*.
+
+- **`scripts/release-evidence.mjs report`** combines `attestation.json`, `ledger.json` and `fetch-report.json` with three more reads, all read-only, into `evidence.json`. The extra reads are the served static identity, the attestation workflow's runs, and GitHub's `pages-build-deployment` runs. The report gives:
+  - **Production:** the attestation state, its age and freshness (`fresh`, `stale` beyond 2 h, or `missing`), and whether the Worker (`/health`) and static stamp (`/release.json`) agree.
+  - **Static identity:**
+    - `worker-deploy` for `{"sha"}`, written by `deploy.yml`;
+    - `pages-build` for `{"sha","built_at"[,"head_sha"]}`, written by `scripts/build-site.mjs` in #86/#467;
+    - `pr-build-served` when `head_sha ≠ sha` (a pull-request merge build in production);
+    - `served_by: github-pages` when `x-github-request-id` or `server: GitHub.com` is present.
+  - **Rollback target basis.** The target is the newest verified ledger entry. It is `confirmed` only if every deploy run after it was read. A newer run whose record was unread or expired makes it `unconfirmed`, because that run may be a newer verified release or an upload with an uncertain outcome.
+  - **#468 states:** a later `outcome-uncertain` upload is surfaced, because the ledger keeps only `published-*` runs. `superseded` is ignored.
+  - **Scheduled attestation:** whether a `schedule` run on `main` was observed, when it last ran and with what conclusion, and how many runs in the last 24 h out of 24 expected.
+  - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
+  - **Verdict:**
+    - `verified` requires all of: a fresh `match`, a `github-actions` publisher, every record read, the rollback target `confirmed`, the schedule observed, and Pages quiet with no findings.
+    - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
+
+- **`scripts/ci-baseline.mjs`**, which reports:
+  - per workflow: runs, failure and cancellation rates, and elapsed time (median, p90 and max, from `run_started_at`, so queue time is excluded);
+  - deploy-publish outcomes: `skipped` with the failed gate, `ran-*`, `no-jobs` (cancelled before any job started), and `jobs-unread`;
+  - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
+  - verified releases from release records. With no records, the count is *unknown*, not zero.
+
+## Baseline at main `727df06` (read 2026-12-10, last 50 runs on `main`, 2026-08-29 → 2026-12-10)
+
+| Workflow | Completed | Failure rate | Cancelled | Median | p90 |
+|---|---|---|---|---|---|
+| Deploy to Cloudflare (`deploy.yml`) | 50/50 | 0.48 | 0.16 | 59 s | 123 s |
+| Tests (`tests.yml`) | 50/50 | 0.16 | 0.36 | 37 s | 93 s |
+
+- **Deploy publish step:**
+  - 18 ran and succeeded;
+  - 11 ran and failed (the last was run 48422877943, 2026-12-09);
+  - 13 were skipped because the `test` gate failed;
+  - 8 were cancelled before any job started.
+- **Failing suites:** all 8 readable failed `tests.yml` logs fail in `coverage-inventory` (`auth-google.js` unlisted, #328), and nothing else.
+- **Verified releases:** unknown. No `release-record` artifact exists yet, because the record job arrives with #284/#468.
+- **Scheduled attestation:** **not observed.** `attest.yml` has 9 runs, all `pull_request` fixture runs. GitHub runs `schedule` only for workflows on the default branch, so the first hourly run will follow the merge of #291.
+- **Legacy GitHub Pages: still building.**
+  - `pages-build-deployment` has 31 runs in 30 days, 12 of them successful.
+  - The last success was on `727df06` at 2026-12-10T00:40:52Z.
+
+## Proposed check names
+
+| Check | Where | Gate |
+|---|---|---|
+| `Attest production release / Attestation fixtures` | `attest.yml`, PRs touching these files (exists) | PR check |
+| `Attest production release / Production release vs main` | `attest.yml`, hourly + dispatch (exists) | not a PR check; red when production ≠ main |
+| `Release evidence: records complete` | step in the hourly job | report-only until the owner promotes it |
+| `Release evidence: rollback target confirmed` | step in the hourly job | report-only |
+| `Legacy GitHub Pages: no builds while main moves` | step in the hourly job | report-only; fails after retirement |
+| `Legacy GitHub Pages: not answering production` | step in the hourly job | report-only; fails after retirement |
+
+The last four are reported in `evidence.json` and the job summary today. Promoting them to failing steps is an owner decision, taken after the first scheduled runs show the noise level.
+
+## Legacy GitHub Pages retirement evidence
+
+"Legacy" means GitHub's own `pages-build-deployment`, which runs on every push while Pages is enabled. It is not the Cloudflare Pages workflow `pages.yml` from #86/#467. Retirement is evidenced when all of these hold:
+
+1. **Owner action:** Pages is disabled under repository Settings → Pages. `GET /repos/{owner}/{repo}/pages` then answers 404. This is owner-run; this session's proxy refuses that endpoint.
+2. **No build while main moves.** `legacy_pages.retirement_evidence` is `met`: no `pages-build-deployment` run for 14 days, with at least one push to `main` in that window. Quiet without pushes is `quiet-without-pushes`, which is not evidence.
+3. **No GitHub Pages answer.** No hourly evidence for 7 days (168 runs) has `static_identity.served_by: github-pages`.
+4. **DNS (owner):** apex and `www` have no CNAME to `*.github.io`. The repository already has no `CNAME` file (docs/DEPLOYMENT.md).
+5. **Repository:** removing `github.toml` (Pages/Netlify-style config) is an owner decision. It is inert for Cloudflare.
+
+## Schema contract (Session 04, #468)
+
+The release record fields read here, all `schema: 1`, are listed below. A change to any of them needs a schema bump.
+
+| Field | Values read |
+|---|---|
+| `commit` | — |
+| `run` | `.id`, `.attempt`, `.verify_only` |
+| `end_state` | `published-verified`, `published-unverified`, `verify-rerun-passed`, `outcome-uncertain`, `superseded`, `not-published` |
+| `upload` | `.version_id`, `.finished_at` |
+| `verify` | `.checked_at`, `.failing_checks` |
+| `generated_at` | — |
+
+The artifact must be named `release-record` and contain `release-record.json`.
+
+**Open schema question.** Two digest formats describe the static build:
+- `deploy.yml`'s `release-manifest.json` uses `scripts/release-assets.mjs dirDigest`: sha256 over path, NUL, bytes, NUL.
+- `pages.yml` uses `find | sort | sha256sum | sha256sum`.
+
+The same `_site`/`dist` gives different digests, so the two cannot be compared. One algorithm needs an owner.
+
+## Run
+
+```
+node test/release-evidence.mjs        # offline; 68 checks
+node test/ci-baseline.mjs             # offline; 18 checks
+node scripts/ci-baseline.mjs --repo <owner/name> --logs 10 --out baseline.json   # read-only, needs GH_TOKEN
+```

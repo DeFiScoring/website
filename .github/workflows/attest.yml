@@ -11,6 +11,11 @@ name: Attest production release
 # (scripts/attest.mjs). Red for anything but match; unreachable is a warning,
 # not a mismatch. Uses no deploy credential and cannot change production.
 #
+# The release ledger (scripts/release-ledger.mjs) is rebuilt each run from
+# the deploy runs' `release-record` artifacts (#132): rollback target, latest
+# Actions release, and whether production's commit came from this workflow
+# at all ("unidentified" otherwise).
+#
 # Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
 # the finding, not a fault in this workflow.
 
@@ -22,6 +27,12 @@ on:
     paths:
       - scripts/attest.mjs
       - test/attest.mjs
+      - scripts/release-ledger.mjs
+      - test/release-ledger.mjs
+      - scripts/release-evidence.mjs
+      - test/release-evidence.mjs
+      - scripts/ci-baseline.mjs
+      - test/ci-baseline.mjs
       - .github/workflows/attest.yml
 
 permissions:
@@ -46,12 +57,18 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: node test/attest.mjs
+      - run: node test/release-ledger.mjs
+      - run: node test/release-evidence.mjs
+      - run: node test/ci-baseline.mjs
 
   attest:
     if: github.event_name != 'pull_request'
     name: Production release vs main
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # list deploy runs and download their release-record artifacts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,10 +86,45 @@ jobs:
         run: >
           node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
           --main "${{ steps.main.outputs.sha }}" --json attestation.json
+      # The ledger: release-record artifacts (#132) of recent deploy runs on
+      # main. Each run's artifact is classified present / absent / expired /
+      # unreadable / permission-denied / rate-limited / not-found /
+      # fetch-failed (fetch-report.json), so a ledger built from unread
+      # records is reported incomplete instead of looking empty.
+      - name: Collect release records
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
+      - name: Release ledger
+        if: always()
+        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
+      # Evidence: freshness, rollback-target basis (confirmed only if every
+      # newer run was read), served static identity, scheduled-run
+      # observation and legacy GitHub Pages activity. Report-only.
+      - name: Release evidence
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
+          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+          --repo "$GITHUB_REPOSITORY" --out evidence.json
+      - name: CI baseline
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-baseline.mjs --repo "$GITHUB_REPOSITORY" --records records --logs 10 --out baseline.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: attestation
-          path: attestation.json
+          path: |
+            attestation.json
+            ledger.json
+            fetch-report.json
+            evidence.json
+            baseline.json
           if-no-files-found: ignore
           retention-days: 90
