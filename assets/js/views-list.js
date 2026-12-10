@@ -35,7 +35,9 @@
     if (v.pin_mode !== "pinned") return "Live";
     if (v.retained === false) {
       var near = v.nearest_retained_as_of && VS.SCHEMAS[v.kind] ? VS.href(v.kind, Object.assign({}, VS.open(v.kind, v).params, { as_of: v.nearest_retained_as_of })) + "&view=" + encodeURIComponent(v.id) : null;
-      return S.badge("unavailable", { text: "Snapshot " + v.pinned_as_of + " no longer kept" }) + (near ? ' <a href="' + esc(near) + '" data-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>" : "");
+      var latest = !near && VS.SCHEMAS[v.kind] ? (function () { var p = Object.assign({}, VS.open(v.kind, v).params); delete p.as_of; return VS.href(v.kind, p) + (VS.href(v.kind, p).indexOf("?") >= 0 ? "&" : "?") + "view=" + encodeURIComponent(v.id); })() : null;
+      return S.badge("unavailable", { text: "Snapshot " + v.pinned_as_of + " no longer kept" }) + (near ? ' <a href="' + esc(near) + '" data-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>"
+        : latest ? ' <a href="' + esc(latest) + '" data-latest>Open the same filters on the latest snapshot</a>' : "");
     }
     return "Pinned to " + esc(v.pinned_as_of);
   }

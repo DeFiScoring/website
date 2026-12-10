@@ -164,6 +164,22 @@ async function menu(browser, base, vp) {
   await page.waitForSelector('[data-banner="not-retained"]');
   ok(`${vp.name} not retained: says so, offers the nearest kept snapshot, stays on the page`, /no longer kept/.test(await page.textContent('[data-banner="not-retained"]')) &&
     (await page.getAttribute("[data-vw-nearest]", "href")) === "/research/?as_of=2026-11-24&band=high&view=vw_gone" && page.url() === before);
+  ok(`${vp.name} not retained: focus moves to the nearest-snapshot link`, await page.evaluate(() => document.activeElement.hasAttribute("data-vw-nearest")));
+  await ctx.close();
+  // S06-22: no kept snapshot named → the same filters on the latest snapshot, focused.
+  const noNear = clone(F.answer); noNear.views.find((v) => v.id === "vw_gone").nearest_retained_as_of = null;
+  ({ ctx, page } = await open(browser, base, vp, "/research/", stub({ answer: noNear })));
+  await settledIndex(page);
+  await openMenu(page);
+  await page.click('[data-vw-open="vw_gone"]');
+  await page.waitForSelector('[data-banner="not-retained"]');
+  const nnHref = await page.getAttribute('[data-banner="not-retained"] [data-vw-latest]', "href").catch(() => null);
+  const nnFocus = await page.evaluate(() => document.activeElement.outerHTML.slice(0, 160));
+  ok(`${vp.name} not retained, no nearest: offers the latest snapshot with the same filters, focused`, nnHref === "/research/?band=high&view=vw_gone" && /data-vw-latest/.test(nnFocus), [nnHref, nnFocus]);
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ answer: noNear })));
+  await settledList(page);
+  ok(`${vp.name} list, not retained, no nearest: latest-snapshot link instead of nothing`, (await page.getAttribute('[data-view-id="vw_gone"] [data-latest]', "href")) === "/research/?band=high&view=vw_gone");
   await ctx.close();
 
   // Default view on entry.

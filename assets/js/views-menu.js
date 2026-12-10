@@ -105,13 +105,17 @@
       });
     }
 
+    function latestOf(v) { var p = Object.assign({}, VS.open(kind, v).params); delete p.as_of; return p; }
+
     function openView(id) {
       var v = cache.body.views.find(function (x) { return x.id === id; }), n = box.querySelector("[data-vw-notice]");
       if (v.pin_mode === "pinned" && v.retained === false) {
         var near = Object.assign({}, VS.open(kind, v).params, { as_of: v.nearest_retained_as_of });
         n.innerHTML = '<div class="rs-historical" data-banner="not-retained" role="alert" tabindex="-1"><strong>The pinned snapshot is no longer kept.</strong> “' + esc(v.name) + "” was pinned to " + esc(v.pinned_as_of) +
-          ", which is not retained." + (v.nearest_retained_as_of ? ' <a href="' + esc(withView(VS.href(kind, near), v.id)) + '" data-vw-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>" : "") + "</div>";
-        n.querySelector("a[data-vw-nearest], [data-banner]").focus();
+          ", which is not retained." + (v.nearest_retained_as_of ? ' <a href="' + esc(withView(VS.href(kind, near), v.id)) + '" data-vw-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>"
+            // No kept snapshot named: the latest is still a usable next step, labelled as such (S06-22).
+            : ' <a href="' + esc(withView(VS.href(kind, latestOf(v)), v.id)) + '" data-vw-latest>Open the same filters on the latest snapshot</a>') + "</div>";
+        (n.querySelector("a[data-vw-nearest], a[data-vw-latest]") || n.querySelector("[data-banner]")).focus();
         return;
       }
       var o = VS.open(kind, v), target = withView(o.href, v.id);
