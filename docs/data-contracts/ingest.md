@@ -121,3 +121,13 @@ Contract: `async write(env, { source, partition, observations, runId, now, page 
 An unknown sink id refuses the source; it is never defaulted to `staging`. Refused sources are listed in the tick result as `refused: [{ source, reason: "unknown_sink:<id>" }]`. A tick where every source was refused is `skipped: "all_refused"`, not `"no_sources"`, so the misconfiguration stays visible.
 
 This is the hook #162 (#354, Session 04) needs. Its #160 writer (natural-key dedupe, restatements by `supersedes`, no zeros) registers as a sink, and #144's single scheduler drives it. No change to `worker/index.js` or `wrangler.jsonc` is needed for that.
+
+### Market sources (#162 on #144)
+
+`worker/lib/ingest-market-sink.js` carries the split agreed on #354:
+
+- `marketAdapter(src, { subjects, allowRecorded, transport?, timeoutMs })` wraps a #162 source adapter (`request` / `parse`, e.g. `json-feed`) as a #144 adapter. The partition is a #162 dataset (`price`, `supply:circulating`, …). The cursor is the `subject_id` of the last subject in the previous batch, with subjects walked in `subject_id` order. A typed #162 failure (`timeout`, `http-error`, `malformed`, `rate-limited`, `empty-success`) becomes `status: "unavailable"` with that `reason`. A 429 passes its `Retry-After` as `retryAfterSec`. A malformed or missing record makes the page `partial` (`malformed_records` / `missing_subjects`), and the rest is written. A source that `sourceGate` refuses (unlicensed, recorded outside tests, operator-disabled) sends no request and reports `source_disabled:<reason>`.
+- `marketSink({ sources, evidence? })` is the `market` sink. It stores each page's raw body once, under `market/<source>/<sha256>.json`, before any row cites it. It then calls #354's `writeRecord` for each observation. A replayed page writes 0 rows and creates no new evidence object; a create-only store (#377) reports an existing key as success. A storage failure throws.
+- `marketRegistrations(srcs, opts)` returns `{ adapters, sinks, sources }` for `runScheduledIngest(env, ctx, opts)`.
+
+Nothing is registered by default and no cron is added. #354's own `market-ingest` loop is not wired into `scheduled()` and retires in favour of this path. No live feed runs until #195. `test/ingest-market-sink.mjs` runs #354's recorded 25-subject fixture through both paths and requires identical `price_observations` and `supply_observations` rows. It also checks replay, storage failure, 429, empty-success, timeout, gating, malformed records, budget resume and refused sinks.
