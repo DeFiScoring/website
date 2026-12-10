@@ -1,0 +1,503 @@
+{
+  "$comment": "Synthetic release-evidence/1 bundle in which every gate and contract passes. Each failing fixture in failing.json changes one field of this bundle. Shapes follow the owners' PR heads as of 2026-12-09: #119/#265 statuses, #146/#283 budgets, #120/#272 snapshot.",
+  "schema": "release-evidence/1",
+  "candidate": {
+    "sha": "0000000000000000000000000000000000000000",
+    "label": "fixture"
+  },
+  "evaluated_at": "2026-12-09T12:00:00.000Z",
+  "flags": {
+    "risk_snapshots": true,
+    "top25_ranking": true,
+    "research_views": true
+  },
+  "gates": {
+    "provenance": {
+      "snapshots": [
+        {
+          "id": "snp_fixture_2026_12_09",
+          "model_version": "asset-risk/1.0.0",
+          "as_of": "2026-12-09T00:00:00.000Z",
+          "evidence_refs": [
+            "evd_cohort_manifest_1"
+          ],
+          "items": [
+            {
+              "subject": "ast_fixture_usdc",
+              "value": 82,
+              "status": "observed",
+              "evidence_refs": [
+                "evd_usdc_reserve_2026_12",
+                "evd_usdc_peg_30d"
+              ]
+            },
+            {
+              "subject": "ast_fixture_wbtc",
+              "value": 64,
+              "status": "partial",
+              "coverage": 0.75
+            },
+            {
+              "subject": "ast_fixture_new",
+              "value": null,
+              "status": "insufficient",
+              "reason": "class_gate_not_passed"
+            }
+          ]
+        }
+      ]
+    },
+    "no_fabrication": {
+      "cases": [
+        {
+          "path": "wallet",
+          "condition": "timeout",
+          "output": {
+            "status": "unavailable",
+            "value": null,
+            "score": null,
+            "reason": "provider_timeout",
+            "as_of": null,
+            "source": "etherscan"
+          }
+        },
+        {
+          "path": "protocol",
+          "condition": "malformed",
+          "output": {
+            "status": "unavailable",
+            "value": null,
+            "score": null,
+            "reason": "tvl_missing",
+            "as_of": null,
+            "source": "defillama",
+            "cached": false
+          }
+        },
+        {
+          "path": "nft",
+          "condition": "error",
+          "output": {
+            "status": "unavailable",
+            "value": null,
+            "reason": "providers_exhausted",
+            "as_of": null,
+            "source": null,
+            "rows": [],
+            "cached": false
+          }
+        },
+        {
+          "path": "nft",
+          "condition": "empty",
+          "output": {
+            "status": "observed_zero",
+            "value": 0,
+            "as_of": "2026-12-09T11:59:00.000Z",
+            "source": "reservoir",
+            "rows": []
+          }
+        },
+        {
+          "path": "asset",
+          "condition": "partial",
+          "output": {
+            "status": "partial",
+            "value": 61,
+            "coverage": 0.5,
+            "as_of": "2026-12-09T11:00:00.000Z",
+            "source": "fixture"
+          }
+        },
+        {
+          "path": "asset",
+          "condition": "conflicting",
+          "output": {
+            "status": "conflicting",
+            "value": null,
+            "reason": "price_sources_disagree",
+            "as_of": null,
+            "source": null
+          }
+        },
+        {
+          "path": "export",
+          "condition": "stale",
+          "output": {
+            "status": "stale",
+            "value": 1500,
+            "as_of": "2026-12-09T11:00:00.000Z",
+            "source": "coingecko"
+          }
+        }
+      ]
+    },
+    "top25_reconciliation": {
+      "rows": [
+        {
+          "rank": 1,
+          "asset_id": "ast_fixture_a",
+          "capitalization": {
+            "value": "1234567.89",
+            "price": {
+              "value": "1.0001",
+              "source": "src_fixture_feed",
+              "as_of": "2026-12-09T11:59:00.000Z"
+            },
+            "supply": {
+              "value": "1234444.45",
+              "source": "src_fixture_chain",
+              "as_of": "2026-12-09T06:00:00.000Z"
+            }
+          }
+        },
+        {
+          "rank": 2,
+          "asset_id": "ast_fixture_b",
+          "capitalization": {
+            "value": "500",
+            "price": {
+              "value": "2.5",
+              "source": "src_fixture_feed",
+              "as_of": "2026-12-09T11:59:00.000Z"
+            },
+            "supply": {
+              "value": "200",
+              "source": "src_fixture_chain",
+              "as_of": "2026-12-09T06:00:00.000Z"
+            }
+          }
+        },
+        {
+          "rank": 3,
+          "asset_id": "ast_fixture_c",
+          "exception": {
+            "reason": "supply_unattributable_bridge",
+            "published": true
+          }
+        }
+      ]
+    },
+    "control_plane": {
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/admin/users/:id/suspend",
+          "mutating": true,
+          "audited": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/admin/users",
+          "mutating": false,
+          "audited": false
+        }
+      ],
+      "mutations": [
+        {
+          "id": "mut_1",
+          "route": "POST /api/admin/users/:id/suspend",
+          "committed": true,
+          "audit_rows": [
+            {
+              "actor": "usr_admin",
+              "scope": "user:usr_susp",
+              "before": {
+                "suspended_at": null
+              },
+              "after": {
+                "suspended_at": 1767398400000
+              },
+              "reason": "chargeback",
+              "at": "2026-12-09T10:00:00.000Z",
+              "committed": true
+            }
+          ]
+        }
+      ]
+    },
+    "workflows": {
+      "runs": [
+        {
+          "viewport": "desktop",
+          "input": "keyboard",
+          "engine": "chromium",
+          "steps": [
+            {
+              "name": "discover",
+              "reached": true
+            },
+            {
+              "name": "inspect",
+              "reached": true
+            },
+            {
+              "name": "compare",
+              "reached": true
+            },
+            {
+              "name": "export",
+              "reached": true
+            }
+          ],
+          "states_covered": [
+            "loading",
+            "empty",
+            "degraded"
+          ]
+        },
+        {
+          "viewport": "390",
+          "input": "keyboard",
+          "engine": "chromium",
+          "steps": [
+            {
+              "name": "discover",
+              "reached": true
+            },
+            {
+              "name": "inspect",
+              "reached": true
+            },
+            {
+              "name": "compare",
+              "reached": true
+            },
+            {
+              "name": "export",
+              "reached": true
+            }
+          ],
+          "states_covered": [
+            "loading",
+            "empty",
+            "degraded"
+          ]
+        }
+      ]
+    },
+    "restore_rehearsal": {
+      "rehearsals": [
+        {
+          "model_version": "wallet-score/2.1.0",
+          "snapshot_id": "snp_fixture_2026_11_30",
+          "environment": "local-fixture",
+          "rehearsed_at": "2026-12-09T09:00:00.000Z",
+          "archived_hash": "sha256:ff8e86565b3dcb54e5bb0d5e03c6c039583577dda1ef45a9a1bf25a670bfdea1",
+          "restored_outputs": {
+            "model_version": "wallet-score/2.1.0",
+            "snapshot_id": "snp_fixture_2026_11_30",
+            "items": [
+              {
+                "subject": "wal_fixture_a",
+                "score": 712,
+                "band": "good"
+              },
+              {
+                "subject": "wal_fixture_b",
+                "score": null,
+                "status": "insufficient",
+                "reason": "no_onchain_history"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "contracts": {
+    "data_status": {
+      "values": [
+        {
+          "label": "observed price",
+          "status": "observed",
+          "value": 1.0001,
+          "as_of": "2026-12-09T11:59:00.000Z",
+          "source": "coingecko"
+        },
+        {
+          "label": "verified empty wallet",
+          "status": "observed_zero",
+          "value": 0,
+          "as_of": "2026-12-09T11:59:00.000Z",
+          "source": "etherscan"
+        },
+        {
+          "label": "unreadable tvl",
+          "status": "unavailable",
+          "value": null,
+          "as_of": null,
+          "source": "defillama",
+          "reason": "timeout"
+        },
+        {
+          "label": "partial score",
+          "status": "partial",
+          "value": 640,
+          "coverage": 0.8,
+          "as_of": "2026-12-09T11:00:00.000Z",
+          "source": "worker"
+        }
+      ]
+    },
+    "genuine_zero": {
+      "cases": [
+        {
+          "label": "governance: zero votes answered",
+          "path": "governance",
+          "upstream": "verified_empty",
+          "output": {
+            "status": "observed_zero",
+            "value": 0
+          }
+        },
+        {
+          "label": "governance: GraphQL error",
+          "path": "governance",
+          "upstream": "unreadable",
+          "output": {
+            "status": "unavailable",
+            "value": null,
+            "reason": "snapshot_graphql_error"
+          }
+        },
+        {
+          "label": "nft: no collections",
+          "path": "nft",
+          "upstream": "verified_empty",
+          "output": {
+            "status": "observed_zero",
+            "value": []
+          }
+        }
+      ]
+    },
+    "freshness": {
+      "budgets": {
+        "price_observation": {
+          "stale_after_ms": 900000,
+          "withhold_after_ms": 21600000
+        },
+        "wallet_score": {
+          "stale_after_ms": 172800000,
+          "withhold_after_ms": 1209600000
+        }
+      },
+      "cases": [
+        {
+          "label": "fresh price",
+          "dataset": "price_observation",
+          "output": {
+            "status": "observed",
+            "value": 1,
+            "as_of": "2026-12-09T11:55:00.000Z",
+            "source": "coingecko"
+          }
+        },
+        {
+          "label": "stale price",
+          "dataset": "price_observation",
+          "output": {
+            "status": "stale",
+            "value": 1,
+            "as_of": "2026-12-09T10:00:00.000Z",
+            "source": "coingecko"
+          }
+        },
+        {
+          "label": "expired score",
+          "dataset": "wallet_score",
+          "output": {
+            "status": "unavailable",
+            "value": null,
+            "as_of": "2026-11-20T00:00:00.000Z",
+            "source": "rescore",
+            "reason": "expired"
+          }
+        },
+        {
+          "label": "no as_of",
+          "dataset": "wallet_score",
+          "output": {
+            "status": "unavailable",
+            "value": null,
+            "as_of": null,
+            "source": null,
+            "reason": "unknown_age"
+          }
+        }
+      ]
+    },
+    "withheld": {
+      "cases": [
+        {
+          "label": "legacy POST /api/health-score, empty wallet",
+          "output": {
+            "score": null,
+            "status": "insufficient",
+            "reason": "no_onchain_history",
+            "band": null,
+            "stored": false
+          }
+        },
+        {
+          "label": "protocol score, name-only body",
+          "output": {
+            "score": null,
+            "status": "unavailable",
+            "reason": "tvl_missing"
+          }
+        }
+      ]
+    },
+    "export_reproducible": {
+      "exports": [
+        {
+          "label": "rwa report",
+          "snapshot": {
+            "schema_version": "rwa-report/1",
+            "status_version": "1",
+            "generated_at": "2026-12-09T12:00:00.000Z",
+            "status": "observed",
+            "subject": {
+              "kind": "wallet",
+              "wallet": "0x2222222222222222222222222222222222222222"
+            },
+            "currency": "USD",
+            "holdings": {
+              "status": "observed",
+              "total_usd": 1500,
+              "total_status": "observed",
+              "rows": [
+                {
+                  "symbol": "TBILL",
+                  "value_usd": 1500,
+                  "status": "observed",
+                  "as_of": "2026-12-09T11:55:00.000Z",
+                  "source": "fixture"
+                }
+              ]
+            },
+            "composite": {
+              "status": "observed",
+              "value": 71,
+              "model_version": "rwa-composite/1"
+            }
+          },
+          "snapshot_hash": "sha256:69da67b2464cd5547bf5c8b799b8f35f5d2f1448000fedc8b7dac3991c9a1478",
+          "renderings": {
+            "json": [
+              "{\n  \"schema_version\": \"rwa-report/1\",\n  \"status_version\": \"1\",\n  \"generated_at\": \"2026-12-09T12:00:00.000Z\",\n  \"status\": \"observed\",\n  \"subject\": {\n    \"kind\": \"wallet\",\n    \"wallet\": \"0x2222222222222222222222222222222222222222\"\n  },\n  \"currency\": \"USD\",\n  \"holdings\": {\n    \"status\": \"observed\",\n    \"total_usd\": 1500,\n    \"total_status\": \"observed\",\n    \"rows\": [\n      {\n        \"symbol\": \"TBILL\",\n        \"value_usd\": 1500,\n        \"status\": \"observed\",\n        \"as_of\": \"2026-12-09T11:55:00.000Z\",\n        \"source\": \"fixture\"\n      }\n    ]\n  },\n  \"composite\": {\n    \"status\": \"observed\",\n    \"value\": 71,\n    \"model_version\": \"rwa-composite/1\"\n  }\n}",
+              "{\n  \"schema_version\": \"rwa-report/1\",\n  \"status_version\": \"1\",\n  \"generated_at\": \"2026-12-09T12:00:00.000Z\",\n  \"status\": \"observed\",\n  \"subject\": {\n    \"kind\": \"wallet\",\n    \"wallet\": \"0x2222222222222222222222222222222222222222\"\n  },\n  \"currency\": \"USD\",\n  \"holdings\": {\n    \"status\": \"observed\",\n    \"total_usd\": 1500,\n    \"total_status\": \"observed\",\n    \"rows\": [\n      {\n        \"symbol\": \"TBILL\",\n        \"value_usd\": 1500,\n        \"status\": \"observed\",\n        \"as_of\": \"2026-12-09T11:55:00.000Z\",\n        \"source\": \"fixture\"\n      }\n    ]\n  },\n  \"composite\": {\n    \"status\": \"observed\",\n    \"value\": 71,\n    \"model_version\": \"rwa-composite/1\"\n  }\n}"
+            ],
+            "csv": [
+              "# RWA Audit Report · 2026-12-09T12:00:00.000Z · rwa-report/1\nsymbol,value_usd,status\nTBILL,1500,observed\n",
+              "# RWA Audit Report · 2026-12-09T12:00:00.000Z · rwa-report/1\nsymbol,value_usd,status\nTBILL,1500,observed\n"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "waivers": []
+}
