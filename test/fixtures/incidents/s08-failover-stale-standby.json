@@ -1,0 +1,71 @@
+{
+  "schema": "s08-incident/1",
+  "seed": "s08-incident",
+  "scenario": "owner endpoint disconnects; the only standby is stalled 4 blocks behind head; finality keeps advancing past the stall; the owner returns",
+  "standby_stalled_at": 27,
+  "finalized_during_outage": 33,
+  "expected": {
+    "networkId": "eip155:31337",
+    "genesisHash": "0x39d4cd7c4b63022862b20b5e30c30c000daef915f8fc6bf613c03441971eb78d"
+  },
+  "during": {
+    "status": "failed_over",
+    "halt_reason": null,
+    "checkpoint": {
+      "number": 27,
+      "hash": "0x0450b4fc9e32dd928bd41c352ca17b83a19e3f7ca9460adbe239e685808eceb7"
+    },
+    "serving": "STB"
+  },
+  "after": {
+    "status": "waiting_for_finality",
+    "halt_reason": null,
+    "checkpoint": {
+      "number": 33,
+      "hash": "0xfac58ca0d19965037f65990478df8b6d1ac4ffac077c2a8963afd76a462ea6ea"
+    },
+    "serving": "OWN"
+  },
+  "events": [
+    {
+      "round": 4,
+      "type": "failover",
+      "reason": "unavailable",
+      "from": "OWN",
+      "to": "STB",
+      "at": {
+        "number": 24,
+        "hash": "0xc174035e21bfce08de9e9386266e3400f3a45916e1b9361ab932f4518f9723da"
+      }
+    },
+    {
+      "round": 9,
+      "type": "failback",
+      "reason": "recovered",
+      "from": "STB",
+      "to": "OWN",
+      "at": {
+        "number": 33,
+        "hash": "0xfac58ca0d19965037f65990478df8b6d1ac4ffac077c2a8963afd76a462ea6ea"
+      }
+    }
+  ],
+  "lineage": {
+    "ranges": [
+      {
+        "endpoint_id": "OWN",
+        "from": 1,
+        "to": 24
+      },
+      {
+        "endpoint_id": "STB",
+        "from": 25,
+        "to": 33
+      }
+    ],
+    "gaps": [],
+    "overlaps": [],
+    "unattributed": 0
+  },
+  "rows": 32
+}
