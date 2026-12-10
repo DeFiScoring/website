@@ -1,0 +1,274 @@
+{
+ "demo": true,
+ "asset": {
+  "asset_id": "ast_rk22dh492g8ah6x56waah9xxmt",
+  "name": "Minnow",
+  "symbol": "MIN",
+  "classes": [
+   "defi-token"
+  ],
+  "subject_type": "asset",
+  "deployments": [
+   {
+    "deployment_id": "dep_rk22dh492g8ah6x56waah9xxmt",
+    "natural_key": "eip155:990001/erc20:0x4354ef53152b862f4d1522024922d10a7844e935",
+    "chain": "Demo chain 990001"
+   }
+  ],
+  "issuer": null,
+  "relationships": [],
+  "lifecycle": {
+   "status": "active"
+  }
+ },
+ "snapshots": {
+  "2026-12-01": {
+   "snapshot_id": "ds-demo-2026-12-01",
+   "as_of": "2026-12-01T00:00:00Z",
+   "model_version": "asset-2026.12-demo",
+   "aggregation": "weighted_mean",
+   "rank": null,
+   "rank_status": "unranked",
+   "rank_reason": "missing_circulating_supply",
+   "cap_usd": null,
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "cap_status": "unavailable",
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.30",
+    "status": "withheld",
+    "withheld_reason": "below_onboarding_threshold"
+   },
+   "dimensions": [
+    {
+     "key": "market_liquidity",
+     "label": "Market liquidity",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "market_liquidity_f1",
+       "label": "Two-percent order-book depth",
+       "value": null,
+       "unit": "USD",
+       "status": "insufficient",
+       "source": "Demo market feed A",
+       "window": "P1D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "custody_control",
+     "label": "Custody and control",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "custody_control_f1",
+       "label": "Validator or custodian concentration",
+       "value": null,
+       "unit": "%",
+       "status": "insufficient",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "holder_concentration",
+     "label": "Holder concentration",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "holder_concentration_f1",
+       "label": "Top-10 holder share",
+       "value": null,
+       "unit": "%",
+       "status": "insufficient",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "contract_upgrade",
+     "label": "Contract and upgrade risk",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "contract_upgrade_f1",
+       "label": "Upgrade delay",
+       "value": null,
+       "unit": "hours",
+       "status": "insufficient",
+       "source": "Demo research desk",
+       "window": "P90D",
+       "observed_at": "2026-12-01T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    }
+   ],
+   "evidence": []
+  },
+  "2026-11-24": {
+   "snapshot_id": "ds-demo-2026-11-24",
+   "as_of": "2026-11-24T00:00:00Z",
+   "model_version": "asset-2026.11-demo",
+   "aggregation": "weighted_mean",
+   "rank": null,
+   "rank_status": "unranked",
+   "rank_reason": "missing_circulating_supply",
+   "cap_usd": null,
+   "cap_as_of": "2026-11-24T00:00:00Z",
+   "cap_status": "unavailable",
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.11-demo",
+    "snapshot_id": "ds-demo-2026-11-24",
+    "as_of": "2026-11-24T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.30",
+    "status": "withheld",
+    "withheld_reason": "below_onboarding_threshold"
+   },
+   "dimensions": [
+    {
+     "key": "market_liquidity",
+     "label": "Market liquidity",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "market_liquidity_f1",
+       "label": "Two-percent order-book depth",
+       "value": null,
+       "unit": "USD",
+       "status": "insufficient",
+       "source": "Demo market feed A",
+       "window": "P1D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "custody_control",
+     "label": "Custody and control",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.3",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "custody_control_f1",
+       "label": "Validator or custodian concentration",
+       "value": null,
+       "unit": "%",
+       "status": "insufficient",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "holder_concentration",
+     "label": "Holder concentration",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "holder_concentration_f1",
+       "label": "Top-10 holder share",
+       "value": null,
+       "unit": "%",
+       "status": "insufficient",
+       "source": "Demo chain reader",
+       "window": "P7D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    },
+    {
+     "key": "contract_upgrade",
+     "label": "Contract and upgrade risk",
+     "required": true,
+     "status": "insufficient",
+     "severity": null,
+     "weight": "0.2",
+     "contribution": null,
+     "evidence_ids": [],
+     "features": [
+      {
+       "key": "contract_upgrade_f1",
+       "label": "Upgrade delay",
+       "value": null,
+       "unit": "hours",
+       "status": "insufficient",
+       "source": "Demo research desk",
+       "window": "P90D",
+       "observed_at": "2026-11-24T00:00:00Z"
+      }
+     ],
+     "disagreement": null
+    }
+   ],
+   "evidence": []
+  }
+ },
+ "timeline": {
+  "events": [],
+  "coverage": {
+   "from": "2026-11-24T00:00:00Z",
+   "to": "2026-12-01T00:00:00Z",
+   "gaps": []
+  }
+ }
+}

@@ -1,0 +1,59 @@
+---
+layout: default
+permalink: /research/
+title: Asset research index (demo)
+description: Assets ranked by circulating capitalization within a cohort, with a dated risk severity, confidence and coverage for each. Demo data until the first published snapshot.
+noindex: true
+sitemap: false
+---
+{%- comment -%}
+  Public asset index (#217, journey #216). Signed-out: no wallet, no account.
+  Data comes only through assets/js/research-source.js, which today serves
+  dated synthetic fixtures (assets/fixtures/research/) and labels them demo.
+  While that is true the page stays noindex, out of the sitemap and out of the
+  nav; flip those three when a real snapshot is published (#111).
+{%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+
+<div class="rs-page" data-defi-view id="research-index">
+  <header class="rs-head">
+    <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> Research</p>
+    <h1>Asset research index</h1>
+    <p class="rs-lede">Assets ranked by circulating capitalization within one cohort. Each rating is a risk severity from 0 to 100 where <strong>higher means more risk</strong>, dated, with its own confidence and coverage. Rank is size, not quality. There is no rating across cohorts and no "safest" asset.</p>
+  </header>
+
+  <div id="rs-banners"></div>
+
+  <dl class="rs-strip" id="rs-strip" hidden></dl>
+
+  <form class="rs-filters" id="rs-filters" role="search" aria-label="Filter the index">
+    <div class="rs-field"><label for="rs-cohort">Cohort</label><select id="rs-cohort" name="cohort"></select></div>
+    <div class="rs-field"><label for="rs-asof">Snapshot</label><select id="rs-asof" name="as_of"></select></div>
+    <div class="rs-field"><label for="rs-class">Class</label><select id="rs-class" name="class"><option value="">All classes</option></select></div>
+    <div class="rs-field"><label for="rs-band">Severity band</label>
+      <select id="rs-band" name="band">
+        <option value="">All bands</option>
+        <option value="low">Low risk</option><option value="moderate">Moderate risk</option>
+        <option value="elevated">Elevated risk</option><option value="high">High risk</option>
+        <option value="severe">Severe risk</option><option value="none">Not scored</option>
+      </select></div>
+    <div class="rs-field"><label for="rs-status">Rating status</label>
+      <select id="rs-status" name="status">
+        <option value="">All statuses</option><option value="rated">Rated</option>
+        <option value="partially_assessed">Partially assessed</option><option value="withheld">Withheld</option>
+        <option value="pending_review">Pending review</option>
+      </select></div>
+    <div class="rs-field rs-field--grow"><label for="rs-q">Search name, ticker or identifier</label><input id="rs-q" name="q" type="search" autocomplete="off"></div>
+    <div class="rs-field rs-field--actions"><button type="submit" class="rs-btn">Apply</button> <button type="button" class="rs-btn rs-btn--ghost" id="rs-clear">Clear filters</button></div>
+  </form>
+
+  <p class="rs-count" id="rs-count" hidden></p>
+  <div id="rs-results"></div>
+  <nav class="rs-pager" id="rs-pager" aria-label="Pages" hidden></nav>
+</div>
+
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/chart-table.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-source.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-index.js' | relative_url }}" defer></script>

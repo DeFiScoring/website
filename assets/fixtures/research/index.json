@@ -1,0 +1,20 @@
+{
+ "note": "Synthetic demo fixtures. Invented assets and figures; not market data. Shaped like GET /api/v1/rankings/{cohort} (#217).",
+ "cohorts": [
+  {
+   "id": "fungible",
+   "label": "Fungible tokens",
+   "snapshots": [
+    "2026-12-01",
+    "2026-11-24"
+   ]
+  },
+  {
+   "id": "nft",
+   "label": "NFT collections",
+   "snapshots": [
+    "2026-12-01"
+   ]
+  }
+ ]
+}

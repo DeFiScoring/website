@@ -1,0 +1,289 @@
+"""Regenerate the synthetic research fixtures in assets/fixtures/research/.
+
+Demo data for the public research pages (#217-#219): invented assets, invented
+figures, dated snapshots shaped like GET /api/v1/rankings/{cohort}. Not market
+data. Identifiers are derived from the asset name so reruns are stable.
+test/research-index.mjs checks the output.
+
+    python3 scripts/research-fixtures.py
+"""
+import json, hashlib, os
+OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","assets","fixtures","research")+os.sep
+ALPH="0123456789abcdefghjkmnpqrstvwxyz"
+def aid(prefix, seed):
+    h=hashlib.sha256(seed.encode()).digest()
+    n=int.from_bytes(h[:17],'big')
+    s=""
+    for _ in range(26): s+=ALPH[n%32]; n//=32
+    return prefix+"_"+s
+MODEL="asset-2026.12-demo"
+# name, symbol, classes, cap (string or None), severity|None, band, confidence, coverage, status, reason, extra
+BANDS=[(80,"severe"),(60,"high"),(40,"elevated"),(20,"moderate"),(0,"low")]
+def band(v):
+    for f,b in BANDS:
+        if v>=f: return b
+rows_spec=[
+ ("Aurelia","AUR",["native"],"412800000000",18,"high",0.96),
+ ("Basalt","BSL",["native"],"96400000000",24,"high",0.93),
+ ("Kestrel Dollar","KUSD",["stablecoin"],"71250000000",22,"high",0.95),
+ ("Meridian Dollar","MDUSD",["stablecoin"],"33900000000",31,"medium",0.88),
+ ("Halcyon","HLC",["native"],"21700000000",35,"medium",0.9),
+ ("Kelvin Bridged AUR","KEL",["bridged","native"],"14200000000",47,"medium",0.82),
+ ("Orrery","ORY",["native"],"9800000000",38,"medium",0.86),
+ ("Tessera Bill 2026","TBL26",["rwa","stablecoin"],"7450000000",None,"medium",0.62),
+ ("Fluxion","FLX",["defi-token"],"6100000000",None,"low",0.4),
+ ("Quillon","QLN",["native"],"5300000000",41,"medium",0.84),
+ ("Sable Staked AUR","sAUR",["liquid-staking"],"5300000000",29,"high",0.91),
+ ("Verdant Dollar","VDUSD",["stablecoin"],"4880000000",27,"high",0.9),
+ ("Lumen Exchange","LMX",["exchange-token"],"4410000000",52,"medium",0.8),
+ ("Kelvin Labs","KEL",["defi-token"],"3970000000",58,"medium",0.78),
+ ("Cobalt Lending","CBL",["defi-token"],"3520000000",44,"medium",0.83),
+ ("Pellucid","PLD",["native"],"3110000000",39,"medium",0.85),
+ ("Arbor Gold Note","AGN",["rwa"],"2760000000",33,"medium",0.79),
+ ("Nimbus","NMB",["native"],"2490000000",49,"medium",0.81),
+ ("Tidewater Credit","TWC",["rwa"],"2200000000",61,"low",0.66),
+ ("Gossamer","GSM",["native"],"1980000000",46,"medium",0.8),
+ ("Corvid Oracle","CVO",["defi-token"],"1760000000",55,"medium",0.77),
+ ("Marrow Euro","MEUR",["stablecoin"],"1530000000",30,"high",0.89),
+ ("Ferrule","FRL",["native"],"1390000000",63,"low",0.7),
+ ("Halyard Restake","hRST",["liquid-staking"],"1240000000",57,"medium",0.74),
+ ("Minnow","MIN",["defi-token"],None,None,"low",0.3),
+ ("Ostrakon","OST",["native"],"1080000000",50,"medium",0.79),
+ ("Plover DEX","PLV",["defi-token"],"960000000",59,"medium",0.76),
+ ("Rookery","RKY",["native"],"870000000",67,"low",0.69),
+ ("Saltmarsh Yield","SMY",["defi-token","rwa"],"790000000",72,"low",0.61),
+ ("Umbra Wrapped BSL","uBSL",["bridged"],"720000000",54,"medium",0.75),
+]
+AS_OF="2026-12-01T00:00:00Z"
+SNAP="ds-demo-2026-12-01"
+def build(as_of, snap, spec, overrides, model=MODEL):
+    rows=[]
+    for (name,sym,cls,cap,sev,conf,cov) in spec:
+        a=aid("ast", name)
+        r={"asset_id":a,"name":name,"symbol":sym,"classes":cls,"cap_usd":cap,"cap_as_of":as_of,
+           "rank":None,"rank_status":"ranked","rank_reason":None,
+           "rating":{"value":sev,"band":band(sev) if sev is not None else None,"direction":"higher_is_more_risk",
+                     "horizon":"P30D","model_version":model,"snapshot_id":snap,"as_of":as_of,
+                     "confidence":conf,"coverage":f"{cov:.2f}","status":"rated" if sev is not None else "withheld",
+                     "withheld_reason":None}}
+        o=overrides.get(sym if sym!="KEL" else name)
+        if o:
+            for k,v in o.items():
+                if k=="rating": r["rating"].update(v)
+                else: r[k]=v
+        rows.append(r)
+    # rank by cap desc; ties share rank (competition ranking "1224"); unranked have no cap
+    ranked=[r for r in rows if r["cap_usd"] is not None and r["rank_status"]!="unranked"]
+    ranked.sort(key=lambda r:-int(r["cap_usd"]))
+    prev=None; rank=0
+    for i,r in enumerate(ranked):
+        if r["cap_usd"]!=prev: rank=i+1
+        r["rank"]=rank; prev=r["cap_usd"]
+    caps={}
+    for r in ranked: caps.setdefault(r["cap_usd"],[]).append(r)
+    for c,rs in caps.items():
+        if len(rs)>1:
+            for r in rs: r["rank_status"]="tied"
+    for r in rows:
+        if r["cap_usd"] is None:
+            r["rank"]=None; r["rank_status"]="unranked"
+    order=sorted(rows,key=lambda r:(r["rank"] is None, r["rank"] or 0, r["name"]))
+    return order
+OV={
+ "TBL26":{"rating":{"status":"partially_assessed","withheld_reason":"required_dimension_insufficient",
+          "dimensions_note":"Custody and redemption assessed; reserve attestation missing"}},
+ "FLX":{"rating":{"status":"withheld","withheld_reason":"override_withholding","band":None,"value":None}},
+ "MIN":{"rank_reason":"missing_circulating_supply","rating":{"status":"withheld","withheld_reason":"below_onboarding_threshold"}},
+ "TWC":{"cap_as_of":"2026-11-27T00:00:00Z","stale":True,"rating":{"as_of":"2026-11-27T00:00:00Z"}},
+}
+rows=build(AS_OF,SNAP,rows_spec,OV)
+for r in rows:
+    if r.get("stale"): r.pop("stale"); r["cap_status"]="stale"
+    else: r["cap_status"]="observed" if r["cap_usd"] is not None else "unavailable"
+rated=sum(1 for r in rows if r["rating"]["status"]=="rated")
+snap={"id":SNAP,"cohort":"fungible","as_of":AS_OF,"demo":True,
+      "universe_count":30,"universe_note":"Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
+      "catalogue_count":1214,
+      "tie_policy":"Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+      "tie_policy_url":"/methodology/#ranking",
+      "coverage":{"entities_rated":rated,"entities_total":30,"cap_weighted":"0.962","note":"Rated share of the universe by count and by capitalization, as published with the snapshot"},
+      "model_version":MODEL,"freshness_budget_hours":24,
+      "corrections":[{"date":"2026-12-03","asset_id":aid("ast","Kelvin Bridged AUR"),"note":"KEL bridge exposure corrected from 14% to 11% after reconciliation; rating unchanged."}]}
+json.dump({"snapshot":snap,"rows":rows},open(OUT+"rankings-fungible-2026-12-01.json","w"),indent=1)
+# historical snapshot one week earlier: fewer rows changed
+AS2="2026-11-24T00:00:00Z"; SN2="ds-demo-2026-11-24"
+spec2=[(n,s,c,(str(int(int(cap)*0.97)) if cap else None),sev,conf,cov) for (n,s,c,cap,sev,conf,cov) in rows_spec]
+MODEL_OLD="asset-2026.11-demo"
+rows2=build(AS2,SN2,spec2,{"FLX":{"rating":{"value":64,"band":"high","status":"rated"}},"MIN":OV["MIN"],"TBL26":OV["TBL26"],
+  "AUR":{"rating":{"value":21,"band":"moderate"}},"Kelvin Bridged AUR":{"rating":{"value":41,"band":"elevated"}}},MODEL_OLD)
+for r in rows2: r["cap_status"]="observed" if r["cap_usd"] else "unavailable"
+snap2=dict(snap); snap2.update({"id":SN2,"as_of":AS2,"model_version":MODEL_OLD,"coverage":{"entities_rated":sum(1 for r in rows2 if r["rating"]["status"]=="rated"),"entities_total":30,"cap_weighted":"0.981","note":snap["coverage"]["note"]},"corrections":[]})
+json.dump({"snapshot":snap2,"rows":rows2},open(OUT+"rankings-fungible-2026-11-24.json","w"),indent=1)
+# nft cohort
+nft=[("Glyph Garden","GLYPH",["nft"],"184000000",58,"medium",0.7),("Lantern Keys","LKEY",["nft"],"92000000",49,"medium",0.72),
+     ("Moth Archive","MOTH",["nft"],"41000000",66,"low",0.6),("Quartz Wardens","QWD",["nft"],"18500000",71,"low",0.55)]
+rows3=build(AS_OF,"ds-demo-2026-12-01",nft,{"GLYPH":{"cap_as_of":"2026-11-28T00:00:00Z"}})
+for r in rows3:
+    r["asset_id"]=aid("col",r["name"]); r["cap_status"]="stale" if r["symbol"]=="GLYPH" else "observed"
+    if r["symbol"]=="GLYPH": r["rating"].update({"status":"partially_assessed","withheld_reason":"input_stale","value":None,"band":None})
+snap3=dict(snap); snap3.update({"cohort":"nft","universe_count":4,"catalogue_count":4,"universe_note":"All 4 NFT collections in the demo catalogue, by floor-price capitalization",
+   "coverage":{"entities_rated":3,"entities_total":4,"cap_weighted":"0.454","note":snap["coverage"]["note"]},"corrections":[]})
+json.dump({"snapshot":snap3,"rows":rows3},open(OUT+"rankings-nft-2026-12-01.json","w"),indent=1)
+man={"note":"Synthetic demo fixtures. Invented assets and figures; not market data. Shaped like GET /api/v1/rankings/{cohort} (#217).",
+     "cohorts":[{"id":"fungible","label":"Fungible tokens","snapshots":["2026-12-01","2026-11-24"]},
+                {"id":"nft","label":"NFT collections","snapshots":["2026-12-01"]}]}
+json.dump(man,open(OUT+"index.json","w"),indent=1)
+print("wrote", OUT)
+
+# ---------------------------------------------------------------------------
+# Asset detail fixtures (#218): one file per asset under assets/, holding the
+# asset record, each published snapshot with its dimensions, features and
+# evidence, and an append-only timeline. Overall severity in every snapshot is
+# the sum of the dimension contributions (weighted mean) and equals the index
+# row for that date; test/research-detail.mjs checks both.
+DIMS=[("market_liquidity","Market liquidity"),("custody_control","Custody and control"),
+      ("holder_concentration","Holder concentration"),("contract_upgrade","Contract and upgrade risk")]
+W_NEW=[0.3,0.3,0.2,0.2]; W_OLD=[0.2,0.2,0.4,0.2]
+FEATURES={"market_liquidity":("Two-percent order-book depth","USD","market_feed","Demo market feed A","P1D"),
+          "custody_control":("Validator or custodian concentration","%","chain_read","Demo chain reader","P7D"),
+          "holder_concentration":("Top-10 holder share","%","chain_read","Demo chain reader","P7D"),
+          "contract_upgrade":("Upgrade delay","hours","reviewer_note","Demo research desk","P90D")}
+def sev_split(v):
+    a,b,c,d=v-10,v+10,v-5,v+5
+    return [max(0,min(100,x)) for x in (a,b,c,d)]
+SPECIAL_SEVS={  # (12-01 sevs, 11-24 sevs)
+ "AUR":([10,20,30,15],[10,20,30,15]),
+ "Kelvin Bridged AUR":([30,40,50,80],[30,20,50,80]),
+ "CVO":([50,40,70,70],[50,40,70,70]),
+ "TWC":([60,50,70,70],[60,50,70,70]),
+}
+def contrib(w,s): return f"{w*s:.1f}"
+def mkdim(key,label,sev,w,status,as_of,evid,feature_value,extra=None):
+    name,unit,etype,src,window=FEATURES[key]
+    d={"key":key,"label":label,"required":True,"status":status,"severity":sev if status in("assessed","stale") else None,
+       "weight":f"{w:.1f}","contribution":None,"evidence_ids":evid,
+       "features":[{"key":key+"_f1","label":name,"value":feature_value if status!="insufficient" else None,"unit":unit,
+                    "status":"observed" if status=="assessed" else ("stale" if status=="stale" else "insufficient"),
+                    "source":src,"window":window,"observed_at":as_of}],
+       "disagreement":None}
+    if extra: d.update(extra)
+    return d
+def feature_values(sevs):
+    return [str(4000000+sevs[0]*120000), f"{sevs[1]/2:.1f}", f"{sevs[2]/2+5:.1f}", str(max(0,96-sevs[3]))]
+def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
+    g=row["rating"]; day=as_of[:10]
+    ev=[]; dims=[]
+    fv=feature_values(sevs)
+    for i,(k,label) in enumerate(DIMS):
+        eid=f"ev_{hashlib.sha256((row['asset_id']+k+day).encode()).hexdigest()[:12]}"
+        name,unit,etype,src,window=FEATURES[k]
+        ev.append({"id":eid,"type":etype,"source":src,"observed_at":as_of,"ingested_at":as_of.replace("00:00:00","00:20:00"),
+                   "doc_url":"/methodology/#sources","summary":f"{name}: {fv[i]} {unit}","status":"current"})
+        dims.append(mkdim(k,label,sevs[i],weights[i],"assessed",as_of,[eid],fv[i]))
+    if g["status"]=="rated":
+        for i,d in enumerate(dims): d["contribution"]=contrib(weights[i],sevs[i])
+    snap={"snapshot_id":snap_id,"as_of":as_of,"model_version":model,"aggregation":"weighted_mean",
+          "rank":row["rank"],"rank_status":row["rank_status"],"rank_reason":row["rank_reason"],
+          "cap_usd":row["cap_usd"],"cap_as_of":row["cap_as_of"],"cap_status":row.get("cap_status","observed"),
+          "rating":g,"dimensions":dims,"evidence":ev}
+    return snap
+def tweak(key, snap, day):
+    dims={d["key"]:d for d in snap["dimensions"]}
+    if key=="CVO":
+        dims["market_liquidity"]["disagreement"]={"status":"resolved","sources":[
+            {"source":"Demo market feed A","value":"10000000","unit":"USD"},{"source":"Demo market feed B","value":"4100000","unit":"USD"}],
+            "rule":"Sources differ by more than the 25% tolerance; the more conservative value is used and the disagreement is recorded."}
+        snap["evidence"].append({"id":"ev_cvo_feedb_"+day.replace("-",""),"type":"market_feed","source":"Demo market feed B","observed_at":snap["as_of"],
+            "ingested_at":snap["as_of"],"doc_url":"/methodology/#sources","summary":"Two-percent order-book depth: 4,100,000 USD","status":"counter"})
+        dims["market_liquidity"]["evidence_ids"].append("ev_cvo_feedb_"+day.replace("-",""))
+    if key=="TWC" and day=="2026-12-01":
+        dims["custody_control"]["status"]="stale"; dims["custody_control"]["features"][0]["status"]="stale"
+        dims["custody_control"]["features"][0]["observed_at"]="2026-11-27T00:00:00Z"
+        dims["custody_control"]["stale_note"]="Issuer NAV filing is 4 days old against a 2-day budget"
+        for e in snap["evidence"]:
+            if e["id"] in dims["custody_control"]["evidence_ids"]:
+                e.update({"type":"issuer_filing","source":"Demo issuer filings","observed_at":"2026-11-27T00:00:00Z","status":"stale"})
+    if key=="TBL26":
+        r=dims["custody_control"]; r.update({"key":"reserve_attestation","label":"Reserve attestation","status":"insufficient","severity":None})
+        r["features"][0].update({"label":"Reserve attestation age","value":None,"unit":"days","status":"insufficient"})
+        r["evidence_ids"]=[]
+        snap["evidence"]=[e for e in snap["evidence"] if "Validator" not in e["summary"]]
+    if key=="FLX" and day=="2026-12-01":
+        for d in snap["dimensions"]:
+            d.update({"status":"withheld","severity":None,"contribution":None,"evidence_ids":[]})
+            d["features"][0].update({"value":None,"status":"withheld"})
+        snap["evidence"]=[]
+    if key=="MIN":
+        for d in snap["dimensions"]:
+            d.update({"status":"insufficient","severity":None,"contribution":None,"evidence_ids":[]})
+            d["features"][0].update({"value":None,"status":"insufficient"})
+        snap["evidence"]=[]
+    return snap
+def ev(tid, typ, at, summary, snap_id=None, model=None, attribution=None, status="recorded", evidence_ids=None, amends=None):
+    e={"id":tid,"type":typ,"occurred_at":at,"recorded_at":at,"snapshot_id":snap_id,"model_version":model,"summary":summary,
+       "attribution":attribution,"evidence_ids":evidence_ids or [],"status":status}
+    if amends: e["amends"]=amends
+    return e
+os.makedirs(OUT+"assets",exist_ok=True)
+hist_by_id={r["asset_id"]:r for r in rows2}
+details={}
+for r in rows:
+    key=r["symbol"] if r["symbol"]!="KEL" else r["name"]
+    v=r["rating"]["value"]
+    s_new=SPECIAL_SEVS.get(key,(None,None))[0] or (sev_split(v) if v is not None else [50,50,50,50])
+    snaps={"2026-12-01":tweak(key,detail_snapshot(r,AS_OF,SNAP,MODEL,s_new,W_NEW,key),"2026-12-01")}
+    h=hist_by_id.get(r["asset_id"])
+    hv=h["rating"]["value"] if h else None
+    if h:
+        s_old=SPECIAL_SEVS.get(key,(None,None))[1] or (sev_split(hv) if hv is not None else [50,50,50,50])
+        w_old=W_OLD if key=="AUR" else W_NEW
+        snaps["2026-11-24"]=tweak(key,detail_snapshot(h,AS2,SN2,MODEL_OLD,s_old,w_old,key),"2026-11-24")
+    p=r["asset_id"][-6:]
+    tl=[]
+    if h:
+        tl.append(ev(f"tl_{p}_01","rating_published",AS2,f"Rating published under {MODEL_OLD}",SN2,MODEL_OLD,None,
+                     evidence_ids=[x["id"] for x in snaps["2026-11-24"]["evidence"]]))
+    tl.append(ev(f"tl_{p}_02","model_version_changed","2026-11-30T12:00:00Z",f"Model {MODEL} replaced {MODEL_OLD}",None,MODEL))
+    att={"model_change":True,"input_change":False,"coverage_change":False}
+    if key=="Kelvin Bridged AUR": att={"model_change":False,"input_change":True,"coverage_change":False}
+    if key=="AUR":
+        summ="Severity 21 → 18; band Moderate → Low. Inputs identical; the new model weights holder concentration less."
+    elif key=="Kelvin Bridged AUR":
+        summ="Severity 41 → 47 after validator concentration rose; model unchanged in effect."
+        tl.append(ev(f"tl_{p}_03","evidence_added","2026-11-28T00:00:00Z","Validator set concentration reading rose from 10% to 20%",None,None,None,
+                     evidence_ids=[snaps["2026-12-01"]["dimensions"][1]["evidence_ids"][0]]))
+    else:
+        summ=f"Rating published under {MODEL}"
+    if r["rating"]["status"]=="rated":
+        tl.append(ev(f"tl_{p}_04","rating_published",AS_OF,summ,SNAP,MODEL,att if h else None,
+                     evidence_ids=[x["id"] for x in snaps["2026-12-01"]["evidence"]]))
+    else:
+        tl.append(ev(f"tl_{p}_04","rating_withheld",AS_OF,"Overall rating withheld: "+(r["rating"]["withheld_reason"] or ""),SNAP,MODEL,None))
+    if key=="AUR" and h: tl.append(ev(f"tl_{p}_05","band_changed",AS_OF,"Band Moderate → Low (model-driven)",SNAP,MODEL,att))
+    if key=="Kelvin Bridged AUR":
+        tl.append(ev(f"tl_{p}_06","correction","2026-12-03T00:00:00Z","Bridge exposure corrected from 14% to 11% after reconciliation; rating unchanged.",SNAP,MODEL,None,amends=f"tl_{p}_04"))
+    cov={"from":AS2 if h else AS_OF,"to":AS_OF,"gaps":[]}
+    if key=="TWC":
+        tl.append(ev(f"tl_{p}_07","coverage_lost","2026-11-25T06:00:00Z","Issuer filings feed stopped answering",None,None,{"model_change":False,"input_change":False,"coverage_change":True}))
+        tl.append(ev(f"tl_{p}_08","coverage_restored","2026-11-27T00:00:00Z","Issuer filings feed answered again; latest filing dated 2026-11-27",None,None,{"model_change":False,"input_change":False,"coverage_change":True}))
+        cov["gaps"]=[{"from":"2026-11-25T06:00:00Z","to":"2026-11-27T00:00:00Z","reason":"Issuer filings feed unavailable"}]
+    if key=="MIN": tl=[]
+    tl.sort(key=lambda e:(e["occurred_at"],e["id"]))
+    asset={"asset_id":r["asset_id"],"name":r["name"],"symbol":r["symbol"],"classes":r["classes"],"subject_type":"asset",
+           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":"eip155:990001/erc20:0x"+hashlib.sha256(r["name"].encode()).hexdigest()[:40],"chain":"Demo chain 990001"}],
+           "issuer":{"entity_id":aid("ent",r["name"]),"name":r["name"]+" Demo Issuer"} if "rwa" in r["classes"] or "stablecoin" in r["classes"] else None,
+           "relationships":[],"lifecycle":{"status":"active"}}
+    if key=="Kelvin Bridged AUR":
+        asset["relationships"]=[{"type":"wraps","asset_id":aid("ast","Aurelia"),"name":"Aurelia","via":"Kelvin bridge"},
+                                {"type":"migrated_from","asset_id":aid("ast","Kelvin Bridged AUR v1"),"name":"Kelvin Bridged AUR (v1)"}]
+    if key=="MIN": asset["lifecycle"]={"status":"active"}
+    details[r["asset_id"]]={"demo":True,"asset":asset,"snapshots":snaps,"timeline":{"events":tl,"coverage":cov}}
+# tombstoned predecessor
+old=aid("ast","Kelvin Bridged AUR v1")
+details[old]={"demo":True,"asset":{"asset_id":old,"name":"Kelvin Bridged AUR (v1)","symbol":"KEL","classes":["bridged"],"subject_type":"asset",
+   "deployments":[],"issuer":None,"relationships":[],
+   "lifecycle":{"status":"tombstoned","reason":"Contract migrated to v2 with a 1:1 swap","date":"2026-10-15","successor_id":aid("ast","Kelvin Bridged AUR"),"successor_name":"Kelvin Bridged AUR"}},
+   "snapshots":{},"timeline":{"events":[ev("tl_old_01","identifier_event","2026-10-15T00:00:00Z","Migrated to "+aid("ast","Kelvin Bridged AUR"))],"coverage":{"from":"2026-10-15T00:00:00Z","to":"2026-10-15T00:00:00Z","gaps":[]}}}
+for k,d in details.items():
+    json.dump(d,open(OUT+"assets/"+k+".json","w"),indent=1)
+print("wrote", len(details), "asset details")
