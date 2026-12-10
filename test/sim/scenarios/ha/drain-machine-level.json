@@ -1,0 +1,13 @@
+{
+  "name": "drain-machine-level",
+  "title": "Where the topology accepts another machine on the same site as a spare, drain proceeds; serving moves to that machine",
+  "topology": "topology-two-machines.json",
+  "steps": [
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "connect", "instance": "c1", "expect": { "ok": true } },
+    { "do": "drain", "instance": "a1", "expect": { "ok": true }, "expect_spares": { "c1": "machine" } },
+    { "expect_route": { "serving": "c1" } },
+    { "do": "read", "key": "C", "expect": { "ok": true, "instance": "c1" } },
+    { "do": "complete_drain", "instance": "a1", "expect": { "ok": true } }
+  ]
+}

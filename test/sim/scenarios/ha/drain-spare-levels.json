@@ -1,0 +1,14 @@
+{
+  "name": "drain-spare-levels",
+  "title": "Drain preview names each spare's independence; a sibling on the same machine never satisfies a site-level drain",
+  "steps": [
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "connect", "instance": "a2", "expect": { "ok": true } },
+    { "do": "drain", "instance": "a1", "expect": { "ok": false, "reason": "no_independent_spare" }, "expect_spares": { "a2": "process" } },
+    { "expect_route": { "serving": "a1" } },
+    { "do": "connect", "instance": "b1", "expect": { "ok": true } },
+    { "do": "drain", "instance": "a1", "expect": { "ok": true }, "expect_spares": { "a2": "process", "b1": "site" } },
+    { "expect_route": { "serving": "a2" } },
+    { "do": "cancel_drain", "instance": "a1", "expect": { "ok": true } }
+  ]
+}
