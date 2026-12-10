@@ -292,6 +292,84 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("cursor walk over a snapshot visits every rank once, in order", measured[25].cursor_walk_ok && measured[100].cursor_walk_ok, measured);
 }
 
+/* ---------- rank acceptance over 12 daily snapshots (S04-062..068) ---------- */
+{
+  const db = new D1(MIG);
+  const [P, Q, W] = [id(), id(), id()].sort();
+  const D0 = Date.parse("2026-10-01T00:00:00Z");
+  const day = (n) => D0 + n * DAY;
+  const ids = [];
+  const build = async (n, qSupply = "500" + E18) => {
+    const t = day(n);
+    const p = await obs(db, P, t, "2", [["circulating", "1000" + E18]]);
+    const q = await obs(db, Q, t, "1", [["circulating", qSupply]]);
+    const w = await obs(db, W, t, "5", []);
+    // Q leaves eligibility from day 7 on.
+    const qm = n >= 7 ? { ...S(Q), decision: "excluded", reason: "inclusion-policy", inputs: null } : member(Q, t, "1", qSupply, q);
+    return buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(t), max_observation_age_s: 86400, policies: POL, crawl: { complete: true },
+      members: [member(P, t, "2", "1000" + E18, p), qm, member(W, t, "5", null, w)] });
+  };
+  for (let n = 0; n < 12; n++) ids.push((await persistSnapshot(db, await build(n), { now: iso(day(n) + H) })).snapshot_id);
+  const NOWA = day(12);
+  const g = (u, o = {}) => get(db, u, { now: NOWA, ...o });
+
+  // S04-062: every ranked row is read with its snapshot date, denominator and policy.
+  const cur = await g("/api/v1/rankings/fungible?include=all");
+  const snap = cur.body.meta.coverage.snapshot;
+  check("S04-062: a published ranking cites snapshot date, universe denominator and policy versions",
+    snap.snapshot_at === iso(day(11)) && snap.universe.eligible === 2 && snap.universe.catalogued === 3 &&
+    snap.policy_versions.inclusion === "1.0.0" && cur.body.meta.policy_version && snap.tie_policy.tiebreak && /^[0-9a-f]{64}$/.test(snap.content_hash), snap);
+  // S04-064: withheld rows carry a reason, never a rank.
+  const wRow = cur.body.data.find((r) => r.subject.subject_id === W);
+  check("S04-064: a withheld row has a reason and no rank or value", wRow && wRow.rank === null && wRow.rank_status === "withheld" && wRow.reason && wRow[MEASURE_KEY].value === null, wRow);
+  check("S04-064: withheld rows are not in the default ranked list", !(await g("/api/v1/rankings/fungible")).body.data.some((r) => r.subject.subject_id === W));
+
+  // S04-067: a request pinned to a snapshot from before Q left eligibility still shows Q ranked.
+  const pinnedQ = await g(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(ids[3])}`);
+  check("S04-067: pinned to an earlier snapshot, a now-excluded subject keeps its rank there",
+    pinnedQ.body.data.some((r) => r.subject.subject_id === Q && r.rank === 2) && !cur.body.data.some((r) => r.subject.subject_id === Q && r.rank != null), pinnedQ.body.data);
+  const capQ = await g(`/api/v1/assets/${Q}/capitalization?snapshot=${encodeURIComponent(ids[3])}`);
+  check("S04-067: capitalization addressed by that snapshot shows the historical rank", capQ.status === 200 && capQ.body.data.rank === 2, capQ.body.data);
+
+  // S04-063 / S04-066: restate day 3; the archived snapshot is still served, byte for byte.
+  const before = await g(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(ids[3])}&include=all`);
+  const rs = await restateSnapshot(db, ids[3], await build(3, "900" + E18), { note: "correction crq_fixture: Q supply", now: iso(NOWA + H) });
+  check("restatement of day 3 applied as a new revision", rs.result === "applied" && rs.snapshot_id !== ids[3], rs);
+  const after = await g(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(ids[3])}&include=all`, { now: NOWA + 2 * H });
+  const strip = (b) => JSON.stringify({ ...b, meta: { ...b.meta, generated_at: null, coverage: { ...b.meta.coverage, age_seconds: null, snapshot: { ...b.meta.coverage.snapshot, status: null, superseded_by: null } } } });
+  check("S04-063: the archived snapshot keeps its rows and hash after the correction", strip(after.body) === strip(before.body) &&
+    after.body.meta.coverage.snapshot.content_hash === before.body.meta.coverage.snapshot.content_hash, { b: before.body.meta.coverage.snapshot, a: after.body.meta.coverage.snapshot });
+  check("S04-063: …and is marked restated with a link to its successor", after.body.meta.coverage.snapshot.status === "restated" && after.body.meta.coverage.snapshot.superseded_by === rs.snapshot_id);
+  check("S04-066: the addressed snapshot's rows are unchanged, so its ETag follows the frozen rows", before.headers.get("etag") && JSON.stringify(after.body.data) === JSON.stringify(before.body.data));
+
+  // S04-065: an id that left the cohort (Q) still resolves its historical points.
+  const hq = await g(`/api/v1/assets/${Q}/capitalization/history`, { now: NOWA + 2 * H });
+  check("S04-065: history of a subject excluded later still has its ranked points", hq.body.data.filter((x) => x.rank_status === "ranked").length === 7 &&
+    hq.body.data.filter((x) => x.rank_status === "excluded").length === 5, hq.body.data.map((x) => x.rank_status));
+  check("history reads the restated revision for day 3", hq.body.data.find((x) => x.snapshot_at === iso(day(3))).snapshot_id === rs.snapshot_id);
+
+  // S04-068: history pages are stable across a snapshot and a restatement published mid-walk.
+  const p1 = await g(`/api/v1/assets/${P}/capitalization/history?limit=5`, { now: NOWA + 2 * H });
+  check("S04-068: page 1 has 5 points and a next link", p1.body.data.length === 5 && p1.body.links.next, p1.body.links);
+  // Mid-walk: day 12 is published and day 8 is restated.
+  await persistSnapshot(db, await build(12), { now: iso(NOWA + 3 * H) });
+  const rs8 = await restateSnapshot(db, ids[8], await build(8, "700" + E18), { note: "correction crq_fixture: day 8", now: iso(NOWA + 3 * H) });
+  const later = NOWA + 4 * H;
+  const p2 = await g(p1.body.links.next, { now: later });
+  const p3 = await g(p2.body.links.next, { now: later });
+  const walk = [...p1.body.data, ...p2.body.data, ...p3.body.data];
+  check("S04-068: the walk visits each of the 12 snapshot times exactly once, in order", walk.length === 12 && new Set(walk.map((x) => x.snapshot_at)).size === 12 &&
+    walk.every((x, i) => i === 0 || walk[i - 1].snapshot_at < x.snapshot_at) && !p3.body.links.next, walk.map((x) => x.snapshot_at));
+  check("S04-068: the walk reads as known when it started (no day 12, day 8 not yet restated)",
+    !walk.some((x) => x.snapshot_at === iso(day(12))) && walk.find((x) => x.snapshot_at === iso(day(8))).snapshot_id === ids[8], walk.find((x) => x.snapshot_at === iso(day(8))));
+  const fresh = await g(`/api/v1/assets/${P}/capitalization/history?limit=500`, { now: later });
+  check("a fresh read sees day 12 and the day-8 restatement", fresh.body.data.length === 13 && fresh.body.data.find((x) => x.snapshot_at === iso(day(8))).snapshot_id === rs8.snapshot_id);
+  const kat = await g(`/api/v1/assets/${P}/capitalization/history?limit=500&known_at=${encodeURIComponent(iso(NOWA))}`, { now: later });
+  check("?known_at= reproduces history as it was public then", kat.body.data.length === 12 && kat.body.data.find((x) => x.snapshot_at === iso(day(3))).snapshot_id === ids[3]);
+  check("history: bad limit and bad cursor are typed 400s",
+    (await g(`/api/v1/assets/${P}/capitalization/history?limit=0`)).status === 400 && (await g(`/api/v1/assets/${P}/capitalization/history?cursor=zzz`)).status === 400);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);
