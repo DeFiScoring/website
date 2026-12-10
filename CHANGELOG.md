@@ -55,6 +55,13 @@
 
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
+- **`provider-matrix` follows the #123 NFT reader (integration with #329).**
+  The two NFT `error-envelope` entries in KNOWN_DEFECTS are removed, as the
+  suite asks once a fix lands: a 200 error body is now `unavailable` and the
+  next tier is tried. The NFT invoker compares an observed answer by its
+  collections, and `classify()` reads an outage as `status-unavailable`,
+  the result the inventory documents. 15/15; before this, 12/17 on the
+  merged tree.
 - **NFT: a genuine zero after a nonzero reading (S02-084).** Following the
   documented `observed_zero` rule, a verified-empty answer after a cached
   count of 3 is `observed_zero` with totals 0 and a new `as_of`, and it
@@ -159,6 +166,21 @@
   partial, conflicting) and checks the cache, API, exposure, badge and alert
   outcome for each. `test/protocol-score-status.mjs` now expects `stale`
   within the budget and `unavailable` beyond it.
+## Unreleased — An outage no longer fires a wallet score alert (#124)
+
+- **Bug.** During a provider outage, failed reads were scored as empty
+  ("No positions found", a neutral pillar). With the account age still
+  cached, the wallet got a number different from its real score (593
+  instead of 543 in the fixture). That row was persisted, so `score_change`
+  fired on the outage (+50) and again on recovery (−50).
+- **Fix.** `GET /api/wallet-score` now adds `status`: `observed`, or
+  `partial` together with `inputs_failed`, which lists failure classes only.
+  A `partial` score is not persisted, so history, the badge and the cron's
+  `score_change` input only compare complete observations. Existing fields
+  are unchanged. This is interim until a stored row can carry its own
+  status, which needs a migration slot via #200.
+- New `worker/lib/score-inputs.js`. Tests: `test/wallet-score-inputs.mjs`,
+  15 checks; 6 of them fail against the old handler.
 
 ## Unreleased — RWA export keeps a partial or stale wallet scan (#120, #124)
 
@@ -356,6 +378,25 @@
   are never replayed. Withheld scores are cached for 5 minutes
   (`SCORE_ABSTAIN_TTL_SECONDS`), scores for 6 hours as before.
 - The risk badge renders a withheld score as "Not scored" instead of a band.
+
+## Unreleased — Reproducible integration evidence (#200)
+
+- New `scripts/integration-evidence.mjs`. It merges given local refs onto a
+  base in a throwaway worktree, runs named suites under the network guard,
+  and prints a JSON report with SHAs. `--union <file>` keeps both sides of
+  listed files only, such as stacked CHANGELOG sections. Recorded runs and
+  commands are in `docs/architecture/integration-evidence.md`. The new
+  `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
+
+## Unreleased — Ingestion idempotency contract (#197)
+
+- New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.
+- `test/ingest-contract.mjs` runs the contract on the canonical #332 datasets (`clean-cohort-25`, `out-of-order-pages`, `reorganization`, `restatement`, `malformed-body`) through `createReplay`, with `test/lib/fake-observation-store.mjs` modelling one D1 batch.
+- Contract in `docs/data-contracts/ingestion-idempotency.md`. No migration and no job wiring.
+- Re-lands #368, which merged into a branch base and never reached `main`.
+- A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
+  `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
+  page identity plus digest. Found by session 07 with #351's scheduler.
 
 ## Unreleased — Wallet backend fixes
 

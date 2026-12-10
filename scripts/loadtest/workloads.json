@@ -1,0 +1,109 @@
+{
+  "schema": "defiscoring.loadtest.workloads/1",
+  "note": "Workload definitions for #203. Rates and cohort sizes are the full-run values; dry_run overrides them for the CI check. Pass criteria stay null until the first (baseline) run is recorded.",
+  "jobs": {
+    "alert-scan": "*/5 * * * *",
+    "rescore": "*/15 * * * *",
+    "ingest": "*/30 * * * *"
+  },
+  "read_routes": [
+    "/health",
+    "/api/protocols",
+    "/api/score/0x00000000000000000000000000000000000000a1"
+  ],
+  "workloads": [
+    {
+      "id": "public-read",
+      "kind": "http",
+      "description": "Public read mix at stepped request rates.",
+      "steps": [
+        {
+          "rps": 5,
+          "seconds": 60
+        },
+        {
+          "rps": 20,
+          "seconds": 60
+        },
+        {
+          "rps": 50,
+          "seconds": 60
+        }
+      ],
+      "dry_run": {
+        "requests_per_route": 1
+      }
+    },
+    {
+      "id": "ingestion",
+      "kind": "scheduled",
+      "description": "Scheduled ingestion and re-scoring over a seeded cohort.",
+      "jobs": [
+        "ingest",
+        "rescore"
+      ],
+      "cohorts": [
+        25,
+        100,
+        250
+      ],
+      "dry_run": {
+        "cohorts": [
+          1
+        ],
+        "ticks": 1
+      }
+    },
+    {
+      "id": "backfill",
+      "kind": "scheduled",
+      "description": "Backfill of a fixed history window (runs on the ingestion tick, #145).",
+      "jobs": [
+        "ingest"
+      ],
+      "window_days": 30,
+      "dry_run": {
+        "ticks": 1
+      }
+    },
+    {
+      "id": "failure",
+      "kind": "http",
+      "description": "Read mix, after KV is emptied, while the replay upstream times out for a share of requests.",
+      "upstream_faults": {
+        "timeoutShare": 0.3,
+        "seed": 203
+      },
+      "steps": [
+        {
+          "rps": 20,
+          "seconds": 60
+        }
+      ],
+      "dry_run": {
+        "requests_per_route": 2
+      },
+      "reset_cache": true
+    },
+    {
+      "id": "cold-start",
+      "kind": "http",
+      "description": "Read mix immediately after every KV namespace is emptied.",
+      "reset_cache": true,
+      "steps": [
+        {
+          "rps": 20,
+          "seconds": 30
+        }
+      ],
+      "dry_run": {
+        "requests_per_route": 1
+      }
+    }
+  ],
+  "abort": {
+    "error_rate": 0.5,
+    "min_requests": 20
+  },
+  "pass_criteria": null
+}
