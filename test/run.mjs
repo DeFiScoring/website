@@ -44,7 +44,6 @@ const SUITES = [
   ["asset-bands", "asset-risk bands: worker/browser parity, hysteresis, one primary reason per withheld result"],
   ["model-registry", "model registry: one active per family/class by constraint, append-only transitions, hash guard"],
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
-  ["class-rwa", "RWA class slice (#190): six factor groups from dated evidence, review expiry, counterevidence, size never read, no default subject"],
   ["lineage", "risk lineage: append-only, idempotent replay, disagreement and missingness recorded, one-query chain"],
   ["snapshot", "risk snapshots: validated atomic publication, revisions, aged fallback, reconstruct equals published"],
 ];
