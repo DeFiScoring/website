@@ -129,7 +129,8 @@ const list = await get(db, "/api/v1/assets");
   const errs = validate(def("envelope"), d.body); validate(def("directoryItem"), d.body.data, "data", errs);
   check("detail validates; issuer, facets, relationships, inclusion present", errs.length === 0 && d.body.data.issuer?.id === E &&
     d.body.data.control_facets.length === 4 && d.body.data.relationships.some((r) => r.kind === "issued_by"), { errs, data: d.body.data });
-  check("corrections marker is explicit (not available until #158)", d.body.data.corrections === null && d.body.data.null_reasons.corrections === "not-available");
+  check("detail links the corrections policy and log, marker none", d.body.data.corrections?.marker === "none" &&
+    d.body.data.corrections.policy_url === "/docs/methodology/corrections/" && d.body.data.corrections.log === `/api/v1/assets/${A1}/corrections`, d.body.data.corrections);
   const R3 = FX["03-redenomination"].ids;
   const t = await get(db, `/api/v1/assets/${R3.A}`);
   const terrs = validate(def("tombstone"), t.body.data);

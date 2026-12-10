@@ -29,7 +29,7 @@ export const DATA_STATUS = Object.freeze([
 ]);
 
 /** Response-level status. */
-export const LIST_STATUS = Object.freeze(['populated', 'empty', 'partial', 'stale', 'unavailable', 'error']);
+export const LIST_STATUS = Object.freeze(['populated', 'empty', 'none-yet', 'partial', 'stale', 'unavailable', 'error']);
 /** Item-level status of a directory subject. `provisional` is never published. */
 export const ITEM_STATUS = Object.freeze(['active', 'unranked', 'excluded', 'pending', 'tombstoned', 'delisted', 'disputed']);
 /** Resolution outcomes. */
@@ -39,7 +39,7 @@ export const NULL_REASONS = Object.freeze(['not-recorded', 'licence', 'not-appli
 
 export const ERROR_CODES = Object.freeze({
   invalid_id: 400, invalid_parameter: 400, invalid_cursor: 400, invalid_as_of: 400,
-  not_found: 404, method_not_allowed: 405, registry_unavailable: 503,
+  not_found: 404, method_not_allowed: 405, payload_too_large: 413, rate_limited: 429, registry_unavailable: 503,
 });
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
@@ -100,7 +100,7 @@ export async function respond(body, { httpStatus = 200, explicitAsOf = false, re
   // A current read is a hot read: short, revalidated by ETag.
   const cache = httpStatus >= 500 ? 'no-store'
     : explicitAsOf ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
-  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag };
+  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
   if (request && httpStatus === 200 && request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });
   }
