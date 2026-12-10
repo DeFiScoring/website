@@ -14,12 +14,23 @@
 // numeric prefix are both kept, because that is what a merge would produce.
 //
 // Options: --base <ref> (default origin/main), --json (machine-readable).
+//   --index <rev:path>   check the composition against a contract index
+//                        (#380's docs/contract-index.json): each planned slot
+//                        must be carried under exactly its allocated file name.
+//   --rename PR:old=new  simulate a renumbering the ledger owner has ruled but
+//                        the carrier has not pushed yet. Reported as simulated;
+//                        this script never edits a PR.
+// Same-name files whose bodies differ between two heads are reported: inside a
+// stack (one head contains the other) as an in-stack edit, otherwise as a
+// divergent copy that a merge would resolve by whichever lands last. Identical
+// bodies under two different names are reported as a stale copy of a renumber.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkOrdering, checkPopulatedUpgrade, loadDir } from "../test/migrations-order.mjs";
+import { checkOrdering, checkPopulatedUpgrade, loadDir, contentFindings, checkAllocation } from "../test/migrations-order.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const git = (...a) => execFileSync("git", a, { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
@@ -28,7 +39,16 @@ const argv = process.argv.slice(2);
 const json = argv.includes("--json");
 const bi = argv.indexOf("--base");
 const baseRef = bi >= 0 ? argv[bi + 1] : "origin/main";
-const specs = argv.filter((a, i) => !a.startsWith("--") && !(bi >= 0 && i === bi + 1));
+const optVal = new Set();
+const opts = (flag) => argv.flatMap((a, i) => (a === flag ? (optVal.add(i + 1), [argv[i + 1]]) : []));
+if (bi >= 0) optVal.add(bi + 1);
+const indexSpec = opts("--index")[0];
+const renames = opts("--rename").map((r) => {
+  const m = /^#?(\d+):([^=]+)=(.+)$/.exec(r || "");
+  if (!m) { console.error(`bad --rename ${r}; want PR:old=new`); process.exit(2); }
+  return { pr: Number(m[1]), from: m[2], to: m[3] };
+});
+const specs = argv.filter((a, i) => !a.startsWith("--") && !optVal.has(i));
 if (!specs.length) {
   console.error("usage: node scripts/migration-candidates.mjs PR[@sha] ... [--base ref] [--json]");
   process.exit(2);
@@ -43,6 +63,9 @@ for (const name of git("ls-tree", "--name-only", `${baseSha}:migrations`).split(
 
 const heads = [];
 const errors = [];
+const notes = [];
+const copies = new Map(); // name -> [{pr, sha, hash}]
+const sha256 = (t) => createHash("sha256").update(t).digest("hex");
 for (const spec of specs) {
   const [pr, pin] = spec.replace(/^#/, "").split("@");
   git("fetch", "-q", "origin", `pull/${pr}/head`);
@@ -56,9 +79,15 @@ for (const spec of specs) {
   const removed = git("diff", "--name-only", "--diff-filter=DR", mb, sha, "--", "migrations/")
     .split("\n").filter(Boolean);
   for (const r of removed) errors.push(`#${pr}: deletes or renames ${r} (historical migrations are immutable)`);
-  for (const name of changed) {
+  const simulated = [];
+  for (const orig of changed) {
+    const sql = git("show", `${sha}:migrations/${orig}`);
+    const rn = renames.find((r) => r.pr === Number(pr) && r.from === orig);
+    const name = rn ? rn.to : orig;
+    if (rn) simulated.push(`${orig} -> ${name}`);
+    if (!copies.has(name)) copies.set(name, []);
+    copies.get(name).push({ pr: Number(pr), sha, hash: sha256(sql) });
     const prev = files.get(name);
-    const sql = git("show", `${sha}:migrations/${name}`);
     if (prev && prev.from === "main") {
       // A stack on an older base carries main's own migrations; only a
       // different body is an edit to history.
@@ -67,7 +96,21 @@ for (const spec of specs) {
     }
     files.set(name, { sql, from: `#${pr}` });
   }
-  heads.push({ pr: Number(pr), sha, mergeBase: mb, migrations: changed.filter((n) => files.get(n)?.from === `#${pr}`) });
+  for (const r of renames.filter((r) => r.pr === Number(pr) && !changed.includes(r.from))) {
+    errors.push(`#${pr}: --rename ${r.from} given but the head does not carry it (already renamed?)`);
+  }
+  heads.push({ pr: Number(pr), sha, mergeBase: mb, simulated_renames: simulated,
+    migrations: [...files].filter(([, f]) => f.from === `#${pr}`).map(([n]) => n) });
+}
+
+// Content checks across heads, then the allocation in the contract index.
+const contains = (a, b) => { try { git("merge-base", "--is-ancestor", a, b); return true; } catch { return false; } };
+const content = contentFindings(copies, contains);
+notes.push(...content.notes); errors.push(...content.errors);
+let allocation = [];
+if (indexSpec) {
+  const al = checkAllocation(JSON.parse(git("show", indexSpec)), files, copies);
+  allocation = al.rows; errors.push(...al.errors);
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), "migcand-"));
@@ -77,15 +120,20 @@ try {
   const ord = checkOrdering(migs.map((m) => m.name));
   const up = checkPopulatedUpgrade(migs);
   const report = {
-    base: baseSha, heads,
+    base: baseSha, index: indexSpec ?? null, heads, allocation, content_notes: notes,
     order: migs.map((m) => `${m.name} (${files.get(m.name).from})`),
-    ordering_errors: ord.errors, pin_errors: errors,
+    ordering_errors: ord.errors, errors,
     upgrade: up.steps.filter((s) => Number(s.name.slice(0, 4)) > 14), upgrade_errors: up.errors, tables: up.tables,
   };
   if (json) console.log(JSON.stringify(report, null, 2));
   else {
     console.log(`base ${baseSha.slice(0, 8)}`);
-    for (const h of heads) console.log(`  #${h.pr} @ ${h.sha.slice(0, 8)} (merge-base ${h.mergeBase.slice(0, 8)}): ${h.migrations.join(", ") || "no migrations"}`);
+    for (const h of heads) console.log(`  #${h.pr} @ ${h.sha.slice(0, 8)} (merge-base ${h.mergeBase.slice(0, 8)}): ${h.migrations.join(", ") || "no migrations"}${h.simulated_renames.length ? `  [SIMULATED rename ${h.simulated_renames.join("; ")}]` : ""}`);
+    if (allocation.length) {
+      console.log(`allocation (${indexSpec}):`);
+      for (const a of allocation) console.log(`  ${a.ok ? "✓" : "✗"} ${a.slot} ${a.file} index:#${a.index_pr} carrier:${a.carrier ?? "none"}${a.squatters.length ? ` squatters:${a.squatters.join(",")}` : ""}${!a.carrier && a.other_numbers.length ? ` found-as:${a.other_numbers.join(",")}` : ""}`);
+    }
+    if (notes.length) { console.log("content:"); for (const n of notes) console.log(`  · ${n}`); }
     console.log("apply order:");
     for (const o of report.order.filter((o) => Number(o.slice(0, 4)) > 14)) console.log(`  ${o}`);
     console.log("ordering:"); for (const e of ord.errors) console.log(`  ✗ ${e}`); if (!ord.errors.length) console.log("  ✓ unique, contiguous");

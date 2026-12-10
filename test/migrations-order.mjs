@@ -62,12 +62,16 @@ export function checkOrdering(names) {
     if (files.length > 1) errors.push(`duplicate prefix ${pad(num)}: ${files.sort().join(", ")}`);
   }
   const nums = [...byNum.keys()].sort((a, b) => a - b);
+  const gaps = [];
   let expect = 1;
   for (const num of nums) {
-    if (num !== expect) errors.push(`gap: expected ${pad(expect)}, next is ${pad(num)}`);
+    if (num !== expect) gaps.push(`gap: expected ${pad(expect)}, next is ${pad(num)}`);
     expect = num + 1;
   }
-  return { errors, highest: nums.length ? nums[nums.length - 1] : 0 };
+  // A gap is an error in a composition of every pending head (nothing should
+  // be missing), but main legitimately has one while allocated slots wait for
+  // their PRs (0023 landed ahead of 0018–0022). opts.gapsAreWarnings.
+  return { errors: [...errors, ...gaps], gaps, highest: nums.length ? nums[nums.length - 1] : 0 };
 }
 
 // Queries the 0014-era Worker runs (paraphrased from worker/handlers/* at
@@ -206,6 +210,62 @@ export function loadDir(dir) {
     .map((name) => ({ name, sql: readFileSync(path.join(dir, name), "utf8") }));
 }
 
+// ── Cross-head content and allocation (used by scripts/migration-candidates) ─
+// copies: Map name -> [{pr, sha, hash}] in argument order. contains(a, b) is
+// true when commit a is an ancestor of b. Two bodies under one name are an
+// in-stack edit when the later head contains the earlier, otherwise a
+// divergent copy; one body under two names is a stale copy of a renumber.
+export function contentFindings(copies, contains) {
+  const notes = [], errors = [];
+  for (const [name, list] of copies) {
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1], b = list[i];
+      if (a.hash === b.hash) continue;
+      const kind = contains(a.sha, b.sha) ? "in-stack edit"
+        : contains(b.sha, a.sha) ? "in-stack edit (older head listed later)" : "divergent copy";
+      notes.push(`${name}: #${a.pr} sha256:${a.hash.slice(0, 12)} vs #${b.pr} sha256:${b.hash.slice(0, 12)} — ${kind}`);
+      if (kind !== "in-stack edit") errors.push(`${name}: ${kind} between #${a.pr} and #${b.pr}; the later-listed body was used`);
+    }
+  }
+  const byHash = new Map();
+  for (const [name, list] of copies) for (const c of list) {
+    if (!byHash.has(c.hash)) byHash.set(c.hash, new Map());
+    const m = byHash.get(c.hash);
+    if (!m.has(name)) m.set(name, []);
+    if (!m.get(name).includes(c.pr)) m.get(name).push(c.pr);
+  }
+  for (const [hash, m] of byHash) if (m.size > 1) {
+    errors.push(`same body sha256:${hash.slice(0, 12)} under ${[...m].map(([n, prs]) => `${n} (#${prs.join(", #")})`).join(" and ")}: a stale copy of a renumber`);
+  }
+  return { notes, errors };
+}
+
+// index: #380's contract index. files: Map name -> {from}, the composition.
+export function checkAllocation(index, files, copies = new Map()) {
+  const rows = [], errors = [];
+  for (const m of index.migrations || []) {
+    if (m.status === "main") {
+      if (!files.has(m.file)) errors.push(`index ${m.slot}: ${m.file} is recorded on main but the base lacks it`);
+      continue;
+    }
+    const present = files.get(m.file);
+    const sameSlot = [...files.keys()].filter((n) => n.slice(0, 4) === m.slot && n !== m.file);
+    const elsewhere = [...new Set([...copies.keys(), ...files.keys()])]
+      .filter((n) => n !== m.file && n.slice(5) === m.file.slice(5));
+    const where = (n) => copies.has(n) ? `#${copies.get(n).map((c) => c.pr).join(", #")}` : files.get(n)?.from;
+    const row = { slot: m.slot, file: m.file, index_pr: m.pr ?? null, carrier: present ? present.from : null,
+      squatters: sameSlot.map((n) => `${n} (${files.get(n).from})`),
+      other_numbers: elsewhere.map((n) => `${n} (${where(n)})`) };
+    row.ok = !!present && !sameSlot.length;
+    rows.push(row);
+    if (!present) errors.push(`index ${m.slot}: ${m.file} not carried by any listed head${row.other_numbers.length ? `; found as ${row.other_numbers.join(", ")}` : ""}`);
+    if (sameSlot.length) errors.push(`index ${m.slot}: also occupied by ${row.squatters.join(", ")}`);
+  }
+  const allocated = new Set((index.migrations || []).map((m) => m.file));
+  for (const [n, f] of files) if (f.from !== "main" && !allocated.has(n)) errors.push(`${n} (${f.from}) has no slot in the index`);
+  return { rows, errors };
+}
+
 // ── Self-test: each check must be able to fail ────────────────────────────
 function selfTest() {
   let fails = 0;
@@ -251,22 +311,56 @@ function selfTest() {
      "a migration that errors fails");
   ok(add("0015_unique.sql", "CREATE UNIQUE INDEX u ON watched_wallets (wallet);").errors.some((e) => /failed on the populated/.test(e)),
      "a unique index the populated rows violate fails (empty-DB runs cannot see this)");
+  console.log("cross-head content and allocation");
+  {
+    const anc = new Set(["s1>s2"]); // s2 contains s1
+    const contains = (a, b) => anc.has(`${a}>${b}`);
+    const cp = (entries) => new Map(entries);
+    ok(contentFindings(cp([["0030_a.sql", [{ pr: 1, sha: "s1", hash: "h1" }, { pr: 2, sha: "s2", hash: "h1" }]]]), contains).errors.length === 0,
+       "identical copies along a stack pass");
+    const inStack = contentFindings(cp([["0030_a.sql", [{ pr: 1, sha: "s1", hash: "h1" }, { pr: 2, sha: "s2", hash: "h2" }]]]), contains);
+    ok(inStack.errors.length === 0 && /in-stack edit/.test(inStack.notes[0]), "a changed body inside a stack is noted, not failed");
+    ok(contentFindings(cp([["0030_a.sql", [{ pr: 1, sha: "s1", hash: "h1" }, { pr: 3, sha: "s3", hash: "h3" }]]]), contains)
+       .errors.some((e) => /divergent copy between #1 and #3/.test(e)), "two unrelated heads with different bodies fail");
+    ok(contentFindings(cp([["0034_step.sql", [{ pr: 4, sha: "s4", hash: "hx" }]], ["0030_step.sql", [{ pr: 5, sha: "s5", hash: "hx" }]]]), contains)
+       .errors.some((e) => /stale copy of a renumber/.test(e)), "one body under two numbers fails as a stale renumber");
+    const idx = { migrations: [
+      { slot: "0001", file: "0001_init.sql", status: "main" },
+      { slot: "0030", file: "0030_step_up.sql", status: "planned", pr: 360 },
+      { slot: "0034", file: "0034_risk_overrides.sql", status: "planned", pr: 366 }] };
+    const fl = (names) => new Map(names.map(([n, from]) => [n, { from }]));
+    ok(checkAllocation(idx, fl([["0001_init.sql", "main"], ["0030_step_up.sql", "#360"], ["0034_risk_overrides.sql", "#364"]])).errors.length === 0,
+       "a composition matching the index passes (carrier may differ from the index PR)");
+    const stale = checkAllocation(idx, fl([["0001_init.sql", "main"], ["0034_step_up.sql", "#360"], ["0034_risk_overrides.sql", "#364"]]));
+    ok(stale.errors.some((e) => /index 0030: 0030_step_up.sql not carried.*found as 0034_step_up.sql/.test(e))
+       && stale.errors.some((e) => /index 0034: also occupied by 0034_step_up.sql/.test(e))
+       && stale.errors.some((e) => /0034_step_up.sql \(#360\) has no slot/.test(e)), "an unapplied renumber fails three ways");
+    ok(checkAllocation(idx, fl([["0030_step_up.sql", "#360"], ["0034_risk_overrides.sql", "#364"]]))
+       .errors.some((e) => /recorded on main but the base lacks it/.test(e)), "an index slot on main missing from the base fails");
+  }
   return fails;
 }
 
 // ── CLI ───────────────────────────────────────────────────────────────────
 function main(argv) {
-  if (argv.includes("--self-test")) {
-    const f = selfTest();
-    console.log(f ? `\n${f} self-test check(s) failed` : "\nself-test passed");
-    return f ? 1 : 0;
+  // With no arguments (as test/run.mjs runs it) both the self-test and the
+  // repository's own migrations are checked.
+  let selfFails = 0;
+  if (argv.includes("--self-test") || !argv.length) {
+    selfFails = selfTest();
+    console.log(selfFails ? `\n${selfFails} self-test check(s) failed` : "\nself-test passed");
+    if (argv.length) return selfFails ? 1 : 0;
   }
-  const dir = path.resolve(argv[0] ?? path.join(repoRoot, "migrations"));
+  const dir = path.resolve(argv.find((a) => !a.startsWith("--")) ?? path.join(repoRoot, "migrations"));
   const migs = loadDir(dir);
   const ord = checkOrdering(migs.map((m) => m.name));
+  // The repository's own directory may have reserved gaps; --strict refuses them.
+  const strict = argv.includes("--strict");
+  const ordErrors = strict ? ord.errors : ord.errors.filter((e) => !ord.gaps.includes(e));
   console.log(`ordering: ${migs.length} files, highest ${pad(ord.highest)}`);
-  for (const e of ord.errors) console.log(`  ✗ ${e}`);
-  if (!ord.errors.length) console.log("  ✓ unique, contiguous, well-named");
+  for (const e of ordErrors) console.log(`  ✗ ${e}`);
+  if (!strict) for (const g of ord.gaps) console.log(`  ! ${g} (allowed: slot reserved for a pending PR; --strict fails it)`);
+  if (!ordErrors.length) console.log(`  ✓ unique, well-named${ord.gaps.length ? "" : ", contiguous"}`);
   const up = checkPopulatedUpgrade(migs);
   console.log(`populated upgrade: ${up.tables} tables at the end`);
   for (const s of up.steps.filter((s) => Number(s.name.slice(0, 4)) > BASELINE)) {
@@ -275,7 +369,7 @@ function main(argv) {
   const other = up.errors.filter((e) => !up.steps.some((s) => e.startsWith(s.name + ":") && Number(s.name.slice(0, 4)) > BASELINE));
   for (const e of other) console.log(`  ✗ ${e}`);
   if (!up.errors.length) console.log("  ✓ rows, relationships and 0014-era queries preserved");
-  return ord.errors.length || up.errors.length ? 1 : 0;
+  return ordErrors.length || up.errors.length || selfFails ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
