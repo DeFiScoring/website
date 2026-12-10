@@ -43,7 +43,7 @@ It returns `{ reproduced, reasons[] }`. The possible reasons are:
 - `agrees`;
 - `value_differs`: same block hash, different value;
 - `block_hash_differs`: a different history;
-- `behind`: its finalized head is below the block, so nothing is compared;
+- `behind`: its finalized head is below the block (its latest head, on a source with no finalized tag), so nothing is compared;
 - `unavailable:<code>`;
 - `no_adapter`.
 

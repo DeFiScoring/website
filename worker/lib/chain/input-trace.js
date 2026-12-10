@@ -106,8 +106,11 @@ export async function compareAtCheckpoint(record, adapters, endpointIds) {
   for (const id of endpointIds) {
     const a = adapters[id];
     if (!a) { results.push({ endpoint_id: id, status: "no_adapter" }); continue; }
-    const fin = await a.getHead({ tag: "finalized" });
-    if (fin.ok && fin.value.number < record.block.number) { results.push({ endpoint_id: id, status: "behind", finalized: fin.value.number }); continue; }
+    // Finalized head where the source has one; otherwise (e.g. a UTXO source
+    // with no finalized tag) its latest head: below the block means behind.
+    let fin = await a.getHead({ tag: "finalized" });
+    if (!fin.ok && fin.error && fin.error.code === "unsupported") fin = await a.getHead({ tag: "latest" });
+    if (fin.ok && fin.value.number < record.block.number) { results.push({ endpoint_id: id, status: "behind", head: fin.value.number }); continue; }
     const req = { ...record.request };
     delete req.tag;
     req.block = record.block.number;
