@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — Read-only feed monitor logic (#201)
+
+- New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
+  reachability, latency, attempts, schema conformance, value and the data's
+  own timestamp, and store the #194 `safeLocator` identity, never a URL.
+  Data staleness is judged only by the injected #146 `freshness()`.
+- `aggregate()` keeps four questions apart. Source state is ok, degraded,
+  rate-limited, failing, misconfigured, schema-drift, diverging,
+  not-configured or unknown. `data_status` is observed, observed_zero, stale
+  or none. `licence` is reported, and an unknown licence is never an outage.
+  A retry that recovers is not a failure.
+- An upstream error envelope (HTTP 200 with `status: "0"`) is classified as
+  `rate_limited` or `upstream_error`, never as schema drift. A verified
+  empty answer and stale data from a healthy source open no incident.
+- `incidentUpdates()` notifies once per incident, and
+  `probeRequestsPerDay()` checks worst-case probe volume (counting retries)
+  against each budget. The suite runs on #332 replay datasets only.
+- Persistence, admin health, cron and notification wiring are separate.
+  Contract in `docs/data-contracts/source-monitor.md`.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
