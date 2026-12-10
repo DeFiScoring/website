@@ -192,6 +192,24 @@ const NUM_RE = /\b\d{1,3}\b/;
     e.row && !!e.row.source && e.row.source === a.body.source && e.row.as_of === a.body.as_of, e.row);
   check("4 stale · badge says 'Stale · 7h' and the aria-label gives as_of and the failure", /Stale · 7h/.test(b.text) &&
     b.state === "stale" && /as of 2026-12-09T12:00:00.000Z/.test(b.aria) && /upstream_http_503/.test(b.aria), b);
+  // S02-069: repeated failures never refresh the last-good observation time,
+  // so the withhold deadline stays anchored to the original as_of.
+  const t0 = Date.parse(first.body.as_of);
+  const storedBefore = await env.DEFI_CACHE.get("score:lastgood:v2:m-stale");
+  const ages = [];
+  for (const d of [1, 2]) {
+    clock = t0 + d * DAY * 1000 + 7 * 3600 * 1000;
+    const r = await api("m-stale");
+    ages.push(r.body.status === "stale" && r.body.as_of === first.body.as_of ? r.body.age_seconds : null);
+  }
+  check("4 stale · repeated failures (day 1, day 2) replay the original as_of and the age keeps growing (S02-069)",
+    ages[0] === DAY + 7 * 3600 && ages[1] === 2 * DAY + 7 * 3600, ages);
+  check("4 stale · repeated failures leave the stored last-good byte-identical (S02-069)",
+    (await env.DEFI_CACHE.get("score:lastgood:v2:m-stale")) === storedBefore);
+  clock = t0 + 3 * DAY * 1000 + 1000;   // one second past the 3-day budget from the ORIGINAL as_of
+  const due = await api("m-stale");
+  check("4 stale · withheld one second past the budget from the original as_of; failures did not extend it (S02-069)",
+    due.status === 502 && due.body.status === "unavailable" && due.body.score === null, due.body);
   clock += 8 * DAY * 1000;    // beyond the budget
   const gone = await api("m-stale");
   check("4 stale · beyond the stale budget: unavailable, no score", gone.status === 502 && gone.body.status === "unavailable" &&
