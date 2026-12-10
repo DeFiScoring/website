@@ -82,7 +82,7 @@ export const CLASS_MAPPINGS = Object.freeze({
     consensus_finality: { maps_to: 'class_specific', justification: 'finality, reorg depth and consensus failures are properties of the network itself, with no counterpart for a token on a host chain' },
     concentration: { maps_to: 'concentration', note: 'operator and client shares instead of holder balances' },
     liveness: { maps_to: 'operational_dependencies', note: 'the network is its own operational dependency: halts and degraded periods' },
-    custody: { maps_to: 'operational_dependencies', note: 'custody and wrapped representations as dependencies of holders, kept apart from network health' },
+    custody: { maps_to: 'governance', note: 'protocol-level freeze or admin capability: who can change or stop holdings, as the evaluator (COMMON_KEY_OF) and card state' },
     market_liquidity: { maps_to: 'liquidity', note: 'exit cost at the ladder, same rule as every class' },
   } },
   protocol_token: { issue: 188, draft: 'PR #400', factors: {
