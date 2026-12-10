@@ -1,0 +1,26 @@
+---
+layout: null
+permalink: /admin/nodes/
+sitemap: false
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Blockchain nodes · Admin · DeFi Scoring</title>
+  <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+</head>
+<body class="ds-admin">
+  <header class="ds-admin__topbar">
+    <div class="ds-admin__brand">
+      <span class="ds-admin__brand-mark">DS</span>
+      <span class="ds-admin__brand-text">Admin · Blockchain nodes</span>
+    </div>
+    <nav class="ds-admin__tabs"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a></nav>
+  </header>
+  <main class="ds-admin__main" id="nodes-root" aria-live="polite"><p>Loading…</p></main>
+  <script type="module" src="{{ '/assets/js/admin-nodes.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+</body>
+</html>

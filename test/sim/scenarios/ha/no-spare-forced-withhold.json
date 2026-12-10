@@ -1,0 +1,15 @@
+{
+  "name": "no-spare-forced-withhold",
+  "title": "S08-29: with no spare, a drain is blocked with a visible coverage loss; forcing it withholds reads (no serving connector) instead of serving from the drained one",
+  "steps": [
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "drain", "instance": "a1", "expect": { "ok": false, "reason": "no_independent_spare" } },
+    { "expect_event": { "type": "drain_blocked", "instance": "a1", "reason": "no_independent_spare" } },
+    { "expect_route": { "serving": "a1" } },
+    { "do": "drain", "instance": "a1", "force": true, "expect": { "ok": true } },
+    { "expect_event": { "type": "drain_started", "instance": "a1", "coverage_loss": true, "forced": true } },
+    { "expect_event": { "type": "no_eligible_instance" } },
+    { "expect_route": { "serving": null } },
+    { "do": "read", "key": "C", "expect": { "ok": false } }
+  ]
+}
