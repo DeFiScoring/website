@@ -71,6 +71,11 @@ export async function reviewChange(db, { version_id, previous_version_id, fixtur
   if (v.family_id !== prev.family_id || v.class_label !== prev.class_label) throw new ChangeControlError('different_family_or_class');
   if (reviewer_role === v.author_role) throw new ChangeControlError('self_approval', reviewer_role);
   if (!v.card_ref) throw new ChangeControlError('card_required', 'an updated model card (#186) is part of the change');
+  // "Updated" is checked, not assumed: the candidate's latest card artifact must exist and differ from the replaced version's.
+  const cardHash = async (id) => (await db.prepare("SELECT content_hash FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' ORDER BY artifact_row_id DESC LIMIT 1").bind(id).first())?.content_hash || null;
+  const [candCard, prevCard] = [await cardHash(version_id), await cardHash(previous_version_id)];
+  if (!candCard) throw new ChangeControlError('card_required', 'the candidate has no model card artifact');
+  if (candCard === prevCard) throw new ChangeControlError('card_not_updated', 'the candidate card is identical to the replaced version\'s');
   if (!fixtures || typeof fixtures !== 'object') throw new ChangeControlError('fixture_results_required');
   const diff = paramDiff(prev.params, v.params);
   if (!diff.length) throw new ChangeControlError('no_parameter_change');

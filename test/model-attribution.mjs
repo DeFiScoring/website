@@ -33,7 +33,9 @@ await registerFamily(db, { family_id: FAM, quantity: "risk_severity", descriptio
 async function newVersion(version, params, at) {
   const v = await registerVersion(db, { family_id: FAM, version, class_label: "stablecoin", subject_types: ["asset"], params,
     author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
-  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
+  // Each version records its own card (the change is described in it); review refuses an unchanged card.
+  const card = { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion ${version}: synthetic fixture change.\n` };
+  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "model_card" ? card : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
   return v.version_id;
 }
 const v1 = await newVersion("1.0.0", PARAMS, T(0));

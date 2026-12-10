@@ -20,6 +20,7 @@ For a change, the database (not just the code) refuses each transition below unt
 ## Steps
 1. **Review** (`reviewChange`). Records the leaf-level parameter diff against the version being replaced, the card reference and a hash of the fixture results.
    - A review with no parameter change, or one by the author, is refused.
+   - A review is refused when the candidate has no model-card artifact (`card_required`), or when its latest card is identical to the replaced version's (`card_not_updated`). "Updated card" is checked by content hash, not assumed from the reference.
    - A rejected change is retired.
 2. **Shadow** (`runShadow`). Evaluates the candidate beside the active version on the same stored features for each listed cycle.
    - Candidate evaluations are recorded in lineage (#175) but never enter a snapshot or any public endpoint.

@@ -37,7 +37,9 @@ await registerFamily(db, { family_id: FAM, quantity: "risk_severity", descriptio
 async function newVersion(version, params, at) {
   const v = await registerVersion(db, { family_id: FAM, version, class_label: "stablecoin", subject_types: ["asset"], params,
     author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
-  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
+  // Each version records its own card (the change is described in it); review refuses an unchanged card.
+  const card = { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion ${version}: synthetic fixture change.\n` };
+  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "model_card" ? card : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
   return v.version_id;
 }
 const v1 = await newVersion("1.0.0", PARAMS, T(0));
@@ -81,6 +83,20 @@ let rawSelf = null;
 try { db.db.prepare("INSERT INTO model_change_reviews (version_id, previous_version_id, param_diff_json, card_ref, fixtures_hash, decision, reviewer_role, reason, at) VALUES (?,?,?,?,?,?,?,?,?)")
   .run(v2, v1, "[]", "c", "a".repeat(64), "approved", "risk_research", "x", T(2)); } catch (e) { rawSelf = e.message; }
 check("self-approval is also rejected by the database", /reviewer role must differ/.test(rawSelf || ""), rawSelf);
+{
+  // An unchanged card, and no card at all, are refused before any review is recorded.
+  const same = await registerVersion(db, { family_id: FAM, version: "1.1.0-samecard", class_label: "stablecoin", subject_types: ["asset"], params: P2,
+    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(2));
+  const v1Card = JSON.parse(db.db.prepare("SELECT content_json FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' ORDER BY artifact_row_id DESC LIMIT 1").get(v1).content_json);
+  await recordArtifact(db, same.version_id, "model_card", v1Card, { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(2) });
+  check("review refuses a candidate whose model card is identical to the replaced version's",
+    (await throwsCode(() => reviewChange(db, { version_id: same.version_id, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "x", at: T(2) }))) === "card_not_updated");
+  const none = await registerVersion(db, { family_id: FAM, version: "1.1.0-nocard", class_label: "stablecoin", subject_types: ["asset"], params: P2,
+    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(2));
+  check("review refuses a candidate with a card reference but no card artifact",
+    (await throwsCode(() => reviewChange(db, { version_id: none.version_id, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "x", at: T(2) }))) === "card_required");
+  check("neither refused candidate has a review row", db.db.prepare("SELECT COUNT(*) n FROM model_change_reviews WHERE version_id IN (?, ?)").get(same.version_id, none.version_id).n === 0);
+}
 const rv = await reviewChange(db, { version_id: v2, previous_version_id: v1, fixtures: { positive: 3, negative: 6, failed: 0 }, decision: "approved", reviewer_role: "model_reviewer", reason: "diff and card reviewed", at: T(2) });
 check("an approved review records the parameter diff and card", rv.diff.length === 1 && (await candidateState(db, v2)) === "in_review");
 await transition(db, v2, "shadow", { actor_role: "model_owner", reason: "approved change enters shadow", at: T(2) });
