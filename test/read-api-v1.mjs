@@ -123,6 +123,24 @@ const list = await get(db, "/api/v1/assets");
   check("each item carries subject, status, as_of and provenance", list.body.data.every((it) => it.subject && it.status && it.as_of && it.provenance.length >= 1));
 }
 
+/* ---------- list and detail agree at one instant (S04-N22) ---------- */
+{
+  const at = NOW - DAY;
+  const asOf = new Date(at).toISOString();
+  const l = await get(db, `/api/v1/assets?as_of=${encodeURIComponent(asOf)}`);
+  const pairs = [];
+  for (const it of l.body.data) {
+    const d = await get(db, `/api/v1/assets/${it.id}?as_of=${encodeURIComponent(asOf)}`);
+    pairs.push({ id: it.id, list: { status: it.status, inc: it.inclusion?.decision ?? null, pv: it.inclusion?.policy_version ?? null, as_of: it.as_of },
+      detail: { status: d.body.data.status, inc: d.body.data.inclusion?.decision ?? null, pv: d.body.data.inclusion?.policy_version ?? null, as_of: d.body.data.as_of } });
+  }
+  check("list and detail at the same as_of agree on status, inclusion decision, policy version and as_of for every subject",
+    pairs.length >= 3 && pairs.every((p) => JSON.stringify(p.list) === JSON.stringify(p.detail)), pairs.filter((p) => JSON.stringify(p.list) !== JSON.stringify(p.detail)));
+  check("…and every decided subject names the policy version the envelope states", pairs.every((p) => p.list.pv === null || p.list.pv === l.body.meta.policy_version || p.list.pv === l.body.meta.policyVersion), { meta: l.body.meta, pvs: pairs.map((p) => p.list.pv) });
+  check("…the included status is the one the inclusion decision gives (active ⇔ included)",
+    pairs.every((p) => (p.list.inc === "included") === (p.list.status === "active")), pairs);
+}
+
 /* ---------- detail, tombstones, as_of ---------- */
 {
   const d = await get(db, `/api/v1/assets/${A1}`);

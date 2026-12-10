@@ -13,6 +13,8 @@
 
 export const POLICY_URL = '/docs/methodology/inclusion-policy/';
 
+import { CLASS_NAMES, UNCLASSIFIED } from './classification.js';
+
 export const DECISIONS = Object.freeze(['pending', 'included', 'unranked', 'excluded']);
 
 /** Reason codes. Codes are added, never renamed. */
@@ -23,6 +25,7 @@ export const REASONS = Object.freeze({
   duplicateRepresentation: 'duplicate-representation',
   // catalogued but unranked
   classUnassigned: 'class-unassigned',
+  classUnsupported: 'class-unsupported',
   insufficientIndependentSources: 'insufficient-independent-sources',
   supplyNotAttributable: 'supply-not-attributable',
   staleData: 'stale-data',
@@ -37,7 +40,7 @@ export const EXCLUSION_REASONS = Object.freeze([
   REASONS.identityUnresolved, REASONS.tickerCloneImpersonation, REASONS.duplicateRepresentation,
 ]);
 export const UNRANKED_REASONS = Object.freeze([
-  REASONS.classUnassigned, REASONS.insufficientIndependentSources, REASONS.supplyNotAttributable,
+  REASONS.classUnassigned, REASONS.classUnsupported, REASONS.insufficientIndependentSources, REASONS.supplyNotAttributable,
   REASONS.staleData, REASONS.licensingRestriction,
 ]);
 
@@ -53,6 +56,9 @@ export const POLICY_V1 = Object.freeze({
     min_independent_sources: 2,
     max_data_age_s: 2 * 86400,
     require_class: true,
+    // A class outside #151's vocabulary is not a class: unranked with
+    // class-unsupported, never ranked or rated as if it were one.
+    class_vocabulary: CLASS_NAMES,
     require_attributable_supply: true,
   },
   risk_rating: { min_independent_sources: 2 },
@@ -120,7 +126,8 @@ export function evaluate(facts, policy = POLICY_V1) {
   // Catalogued but unranked: real, but the evidence does not support a rank.
   const r = policy.rank;
   const unranked = [];
-  if (r.require_class && !f.class) unranked.push(REASONS.classUnassigned);
+  if (r.require_class && (!f.class || f.class === UNCLASSIFIED)) unranked.push(REASONS.classUnassigned);
+  else if (r.require_class && r.class_vocabulary && !r.class_vocabulary.includes(f.class)) unranked.push(REASONS.classUnsupported);
   if (sources < r.min_independent_sources) unranked.push(REASONS.insufficientIndependentSources);
   if (r.require_attributable_supply && f.supply_attributable !== true) unranked.push(REASONS.supplyNotAttributable);
   if (!Number.isFinite(f.data_age_s) || f.data_age_s > r.max_data_age_s) unranked.push(REASONS.staleData);

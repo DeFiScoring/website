@@ -74,6 +74,21 @@ const good = (o = {}) => ({
   check("policy page: states version, effective date and a changelog", page.includes(POLICY_V1.version) && page.includes("2026-12-01") && /## Changelog/.test(page));
   const codes = Object.values(REASONS);
   check("policy page: documents every reason code", codes.every((c) => page.includes("`" + c + "`")), codes.filter((c) => !page.includes("`" + c + "`")));
+  {
+    // S04-N28: a client can tell an unsupported class from an unranked subject in a supported class.
+    const { CLASS_NAMES, UNCLASSIFIED } = await import("../worker/lib/classification.js");
+    const base = { identity: "resolved", independent_sources: 3, supply_attributable: true, data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token" };
+    check("class: the policy's class vocabulary is exactly #151's", JSON.stringify(POLICY_V1.rank.class_vocabulary) === JSON.stringify(CLASS_NAMES));
+    check("class: every #151 class with good facts is included", CLASS_NAMES.every((c) => evaluate({ ...base, class: c }).decision === "included"));
+    const un = evaluate({ ...base, class: "made_up_class" });
+    check("class: a class outside the vocabulary is unranked class-unsupported, not included or rating-eligible",
+      un.decision === "unranked" && un.reasons.join() === "class-unsupported" && un.risk_rating_eligible === false, un);
+    const ex = evaluate({ ...base, class: UNCLASSIFIED });
+    check("class: the explicit unclassified outcome is class-unassigned, not class-unsupported", ex.decision === "unranked" && ex.reasons.join() === "class-unassigned", ex);
+    const stale = evaluate({ ...base, class: CLASS_NAMES[0], data_age_s: 10 * 86400 });
+    check("class: a supported class that is unranked for other reasons never carries a class code",
+      stale.decision === "unranked" && !stale.reasons.some((r) => r.startsWith("class-")), stale);
+  }
   check("policy page: documents the native-ticker list and lure markers verbatim",
     POLICY_V1.impersonation.native_tickers.every((t) => page.includes(t)) && POLICY_V1.impersonation.lure_markers.every((m) => page.includes("`" + m + "`")));
   check("policy page: numeric thresholds match the code", page.includes(`${POLICY_V1.rank.min_independent_sources} independent sources`) && page.includes("48 hours"));

@@ -72,7 +72,8 @@ The policy applies these tests in order.
    subject keeps its own decision (#164).
 4. **Ranking.** A subject that passes the tests above is `unranked` if any
    of the following is true. Every applicable reason is recorded.
-   - No class is assigned (#151): `class-unassigned`.
+   - No class is assigned (#151), or it is `unclassified`: `class-unassigned`.
+   - Its class is not in the #151 vocabulary: `class-unsupported`.
    - It has fewer than 2 independent sources: `insufficient-independent-sources`.
    - Its supply is not independently attributable: `supply-not-attributable`.
    - Its newest data is older than 48 hours, or it has no dated data: `stale-data`.
@@ -90,6 +91,7 @@ Codes are added over time and are never renamed.
 | `ticker-clone-impersonation` | excluded | The subject shows an impersonation signal and has no corroborating source. |
 | `duplicate-representation` | excluded | The subject is another representation of a listed subject. |
 | `class-unassigned` | unranked | No class has been assigned yet. |
+| `class-unsupported` | unranked | The assigned class is not one of the #151 classes, so it cannot be ranked or rated as one. |
 | `insufficient-independent-sources` | unranked | The subject has fewer independent sources than the policy requires. |
 | `supply-not-attributable` | unranked | No supply figure can be attributed to the subject itself. |
 | `stale-data` | unranked | The newest observation is older than the age limit. |
@@ -112,4 +114,6 @@ stay readable, and published rank snapshots are never rewritten.
 
 ## Changelog
 
-- 1.0.0 (2026-12-01): first published version.
+- 1.0.0 (2026-12-01): first published version. Corrected before it was first
+  served: a class outside the #151 vocabulary had been treated as assigned.
+  It is now `unranked` with the new code `class-unsupported`.
