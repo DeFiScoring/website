@@ -227,15 +227,25 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
         if (page.nextCursor == null) {
           const empty = !pagePartial && cycleRows === 0;
+          // A partial cycle is not promoted: its rows are stored, but the
+          // partition's complete as-of stays at the last complete cycle, so
+          // freshness and job-lag never treat an incomplete set as current.
+          const asOf = page.asOf ?? now;
           next = {
             cursor: null, state: pagePartial ? "partial" : empty ? "verified_empty" : "fresh",
-            error: page.status === "partial" ? page.reason : null,
-            last_complete_as_of: page.asOf ?? now, cycle_partial: false, cycle_rows: 0,
+            error: pagePartial ? (page.status === "partial" ? page.reason : st.cycle_error ?? null) : null,
+            last_complete_as_of: pagePartial ? st.last_complete_as_of ?? null : asOf,
+            last_partial_as_of: pagePartial ? asOf : null,
+            cycle_partial: false, cycle_rows: 0, cycle_error: null,
             attempts: 0, next_attempt_at: null,
             ...(empty ? { observed_empty_at: now } : {}),
           };
         } else {
-          next = { ...st, cursor: page.nextCursor, cycle_partial: !!pagePartial, cycle_rows: cycleRows, error: null, attempts: 0, next_attempt_at: null };
+          next = {
+            ...st, cursor: page.nextCursor, cycle_partial: !!pagePartial, cycle_rows: cycleRows,
+            cycle_error: page.status === "partial" ? page.reason : st.cursor ? st.cycle_error ?? null : null,
+            error: null, attempts: 0, next_attempt_at: null,
+          };
           if (st.state === "never_ingested" || st.state === "unavailable" || st.state === "exhausted") {
             next.state = st.state === "never_ingested" ? "never_ingested" : "partial";
           }
@@ -283,7 +293,7 @@ export async function ingestStatus(env, sources = parseSources(env), adapters = 
       if (cp.available === false) return { available: false };
       const st = decodeState(cp);
       out.push({
-        partition: key, state: st.state, last_complete_as_of: st.last_complete_as_of ?? null, error: st.error ?? null,
+        partition: key, state: st.state, last_complete_as_of: st.last_complete_as_of ?? null, last_partial_as_of: st.last_partial_as_of ?? null, error: st.error ?? null,
         cursor: st.cursor ?? null, attempts: st.attempts || 0, next_attempt_at: st.next_attempt_at ?? null,
         observed_empty_at: st.observed_empty_at ?? null, failing_since: st.failing_since ?? null, updated_at: cp.updatedAt ?? null,
       });
