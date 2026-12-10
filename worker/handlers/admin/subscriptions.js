@@ -1,16 +1,20 @@
 /* DeFiScoring – Admin: subscriptions
  *
  *   GET    /api/admin/subscriptions?tier=&status=&limit=&offset=
- *   POST   /api/admin/subscriptions/{userId}/cancel        { atPeriodEnd? }
- *   POST   /api/admin/subscriptions/{userId}/refund        { amountCents?, chargeId? }
- *   PATCH  /api/admin/subscriptions/{userId}               { tier }   (manual override)
+ *   POST   /api/admin/subscriptions/{userId}/cancel        { atPeriodEnd?, reason }
+ *   POST   /api/admin/subscriptions/{userId}/refund        { amountCents?, chargeId?, reason }
+ *   PATCH  /api/admin/subscriptions/{userId}               { tier, reason }   (manual override)
+ *
+ * All three are critical (#236): a reason is required, and Stripe calls are
+ * preceded by an `intent` audit row and completed by `succeeded`/`failed`.
  *
  * The Stripe webhook is still the long-term source of truth; manual tier
  * overrides set `metadata.manual_override` so we can tell them apart from
  * webhook-synced rows. Cancel + refund both call live Stripe.
  */
 
-import { requireAdmin, auditLog } from "../../lib/admin.js";
+import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { AuditError, auditErrorResponse, requireReason as requireReasonOrThrow } from "../../lib/audit.js";
 import {
   isConfigured as stripeConfigured,
   cancelSubscription, createRefund, listInvoices,
@@ -51,6 +55,12 @@ export async function handleAdminSubsList(request, env, url) {
   return json({ success: true, subscriptions: rows.results || [], limit, offset });
 }
 
+// Run fn, turning an AuditError into its response.
+async function audited(fn) {
+  try { return await fn(); }
+  catch (e) { if (e instanceof AuditError) return auditErrorResponse(e); throw e; }
+}
+
 export async function handleAdminSubCancel(request, env, userId) {
   const auth = await requireAdmin(request, env);
   if (auth instanceof Response) return auth;
@@ -64,28 +74,43 @@ export async function handleAdminSubCancel(request, env, userId) {
 
   let body; try { body = await request.json(); } catch { body = {}; }
   const atPeriodEnd = body.atPeriodEnd !== false;
+  const reason = readReason(request, body);
+  const before = { cancel_at_period_end: sub.cancel_at_period_end, tier: sub.tier };
+  const mode = atPeriodEnd ? "at_period_end" : "immediate";
 
-  let result;
-  try {
-    result = await cancelSubscription(env, sub.stripe_subscription_id, { atPeriodEnd });
-  } catch (e) {
-    return json({ success: false, error: "stripe_cancel_failed", detail: e.message }, 502);
-  }
+  return audited(async () => {
+    // Stripe is an external effect: record the intent before calling it.
+    const intent = await recordAudited(env, request, auth, {
+      action: "sub.cancel", targetId: userId, before, after: { mode }, reason, outcome: "intent",
+    });
+    const reqId = intent.request_id;
 
-  // Reflect immediately in our row (the webhook will catch up too)
-  await env.HEALTH_DB.prepare(
-    "UPDATE subscriptions SET cancel_at_period_end = ?, status = ?, updated_at = ? WHERE user_id = ?"
-  ).bind(atPeriodEnd ? 1 : 0, atPeriodEnd ? "active" : "canceled", Date.now(), userId).run();
+    let result;
+    try {
+      result = await cancelSubscription(env, sub.stripe_subscription_id, { atPeriodEnd });
+    } catch (e) {
+      await recordAudited(env, request, auth, {
+        action: "sub.cancel", targetId: userId, before, after: { mode, error: "stripe_cancel_failed" },
+        reason, outcome: "failed", completesId: intent.id, reqId,
+      }).catch(() => {});
+      return json({ success: false, error: "stripe_cancel_failed", detail: e.message }, 502);
+    }
 
-  await auditLog(env, {
-    actor: auth.user, action: "sub.cancel",
-    targetType: "subscription", targetId: userId,
-    before: { cancel_at_period_end: sub.cancel_at_period_end, tier: sub.tier },
-    after:  { cancel_at_period_end: atPeriodEnd ? 1 : 0, mode: atPeriodEnd ? "at_period_end" : "immediate" },
-    request,
+    // Reflect immediately in our row (the webhook will catch up too), in the
+    // same batch as the completion row.
+    // If that batch cannot commit, Stripe has still cancelled: answer so,
+    // with the intent row as the record; the webhook syncs the row later.
+    const db = env.HEALTH_DB;
+    const done = await recordAudited(env, request, auth, {
+      action: "sub.cancel", targetId: userId, before,
+      after: { cancel_at_period_end: atPeriodEnd ? 1 : 0, mode, stripe_status: result.status },
+      reason, outcome: "succeeded", completesId: intent.id, reqId,
+    }, [db.prepare(
+      "UPDATE subscriptions SET cancel_at_period_end = ?, status = ?, updated_at = ? WHERE user_id = ?"
+    ).bind(atPeriodEnd ? 1 : 0, atPeriodEnd ? "active" : "canceled", Date.now(), userId)]).catch(() => null);
+
+    return json({ success: true, stripe: { id: result.id, status: result.status }, ...(done ? {} : { audit: "intent_only" }) });
   });
-
-  return json({ success: true, stripe: { id: result.id, status: result.status } });
 }
 
 export async function handleAdminSubRefund(request, env, userId) {
@@ -99,19 +124,7 @@ export async function handleAdminSubRefund(request, env, userId) {
   if (!sub || !sub.stripe_customer_id) return json({ success: false, error: "no_stripe_customer" }, 400);
 
   let body; try { body = await request.json(); } catch { body = {}; }
-
-  // If no chargeId provided, find the most recent successful charge.
-  let chargeId = body.chargeId || null;
-  if (!chargeId) {
-    try {
-      const invs = await listInvoices(env, sub.stripe_customer_id, 5);
-      const paid = (invs.data || []).find((i) => i.status === "paid" && i.charge);
-      if (paid) chargeId = paid.charge;
-    } catch (e) {
-      return json({ success: false, error: "stripe_invoice_lookup_failed", detail: e.message }, 502);
-    }
-  }
-  if (!chargeId) return json({ success: false, error: "no_refundable_charge_found" }, 400);
+  const reason = readReason(request, body);
 
   let amountCents = null;
   if (body.amountCents != null) {
@@ -122,22 +135,46 @@ export async function handleAdminSubRefund(request, env, userId) {
     amountCents = n;
   }
 
-  let refund;
-  try {
-    refund = await createRefund(env, { chargeId, amountCents });
-  } catch (e) {
-    return json({ success: false, error: "stripe_refund_failed", detail: e.message }, 502);
-  }
+  return audited(async () => {
+    // Refuse before any Stripe call when the reason is missing.
+    const intentBase = { action: "sub.refund", targetId: userId, before: null, reason };
+    let chargeId = body.chargeId || null;
+    if (!chargeId) {
+      requireReasonOrThrow("sub.refund", reason);
+      try {
+        const invs = await listInvoices(env, sub.stripe_customer_id, 5);
+        const paid = (invs.data || []).find((i) => i.status === "paid" && i.charge);
+        if (paid) chargeId = paid.charge;
+      } catch (e) {
+        return json({ success: false, error: "stripe_invoice_lookup_failed", detail: e.message }, 502);
+      }
+    }
+    if (!chargeId) return json({ success: false, error: "no_refundable_charge_found" }, 400);
 
-  await auditLog(env, {
-    actor: auth.user, action: "sub.refund",
-    targetType: "subscription", targetId: userId,
-    before: null,
-    after:  { chargeId, amountCents: amountCents || refund.amount, refund_id: refund.id },
-    request,
+    const intent = await recordAudited(env, request, auth, {
+      ...intentBase, after: { charge_id: chargeId, amount_cents: amountCents }, outcome: "intent",
+    });
+    const reqId = intent.request_id;
+
+    let refund;
+    try {
+      refund = await createRefund(env, { chargeId, amountCents });
+    } catch (e) {
+      await recordAudited(env, request, auth, {
+        ...intentBase, after: { charge_id: chargeId, amount_cents: amountCents, error: "stripe_refund_failed" },
+        outcome: "failed", completesId: intent.id, reqId,
+      }).catch(() => {});
+      return json({ success: false, error: "stripe_refund_failed", detail: e.message }, 502);
+    }
+
+    const done = await recordAudited(env, request, auth, {
+      ...intentBase,
+      after: { charge_id: chargeId, amount_cents: amountCents || refund.amount, refund_id: refund.id, refund_status: refund.status },
+      outcome: "succeeded", completesId: intent.id, reqId,
+    }).catch(() => null);   // the refund happened; its intent row already records the attempt
+
+    return json({ success: true, refund: { id: refund.id, amount: refund.amount, status: refund.status }, ...(done ? {} : { audit: "intent_only" }) });
   });
-
-  return json({ success: true, refund: { id: refund.id, amount: refund.amount, status: refund.status } });
 }
 
 export async function handleAdminSubPatch(request, env, userId) {
@@ -157,17 +194,14 @@ export async function handleAdminSubPatch(request, env, userId) {
   })();
   meta.manual_override = { by: auth.user.id, at: Date.now(), prev_tier: before.tier };
 
-  await env.HEALTH_DB.prepare(
-    "UPDATE subscriptions SET tier = ?, metadata = ?, updated_at = ? WHERE user_id = ?"
-  ).bind(body.tier, JSON.stringify(meta), Date.now(), userId).run();
-
-  await auditLog(env, {
-    actor: auth.user, action: "sub.tier_override",
-    targetType: "subscription", targetId: userId,
-    before: { tier: before.tier },
-    after:  { tier: body.tier, manual_override: true },
-    request,
+  return audited(async () => {
+    await recordAudited(env, request, auth, {
+      action: "sub.tier_override", targetId: userId,
+      before: { tier: before.tier }, after: { tier: body.tier, manual_override: true },
+      reason: readReason(request, body),
+    }, [env.HEALTH_DB.prepare(
+      "UPDATE subscriptions SET tier = ?, metadata = ?, updated_at = ? WHERE user_id = ?"
+    ).bind(body.tier, JSON.stringify(meta), Date.now(), userId)]);
+    return json({ success: true, tier: body.tier });
   });
-
-  return json({ success: true, tier: body.tier });
 }
