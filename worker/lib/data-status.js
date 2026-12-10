@@ -62,9 +62,19 @@ export function isUsable(s) {
  * Build a value object. Throws on a word outside the vocabulary so a typo is
  * a test failure, not a new public status.
  */
-export function statusValue(status, value = null, { as_of = null, source = null, reason = null } = {}) {
+export function statusValue(status, value = null, { as_of = null, source = null, reason = null, coverage } = {}) {
   if (!isStatus(status)) throw new TypeError("unknown data status: " + JSON.stringify(status));
   const out = { status, value: isUsable(status) ? value : null, as_of, source };
+  // `partial` states its coverage (docs/data-status.md): the share of the
+  // value backed by usable inputs, in [0, 1). A value without it is a bug.
+  if (status === STATUS.PARTIAL) {
+    if (!(typeof coverage === "number" && coverage >= 0 && coverage < 1)) {
+      throw new TypeError("status partial needs a coverage in [0, 1), got " + JSON.stringify(coverage));
+    }
+    out.coverage = coverage;
+  } else if (typeof coverage === "number" && coverage >= 0 && coverage <= 1) {
+    out.coverage = coverage;
+  }
   if (reason != null) out.reason = reason;
   else if (status !== STATUS.OBSERVED && status !== STATUS.OBSERVED_ZERO) {
     throw new TypeError("status " + status + " needs a reason");
@@ -99,15 +109,18 @@ export function reconcile(observations, { tolerance } = {}) {
   const obs = (observations || []).filter((o) => o && typeof o.value === "number" && Number.isFinite(o.value));
   const sources = obs.map((o) => o.source || null);
   const as_of = obs.map((o) => o.as_of).filter(Boolean).sort()[0] || null;
-  if (!obs.length) return { status: STATUS.UNAVAILABLE, value: null, reason: "no_source_value", sources, as_of: null, spread: null };
-  if (obs.length === 1) return { status: STATUS.OBSERVED, value: obs[0].value, reason: null, sources, as_of, spread: 0 };
+  // Each source's own reading, labelled, so a disagreement stays inspectable
+  // (docs/data-status.md, `conflicting`). These are not published values.
+  const readings = obs.map((o) => ({ value: o.value, source: o.source || null, as_of: o.as_of || null }));
+  if (!obs.length) return { status: STATUS.UNAVAILABLE, value: null, reason: "no_source_value", sources, as_of: null, spread: null, observations: readings };
+  if (obs.length === 1) return { status: STATUS.OBSERVED, value: obs[0].value, reason: null, sources, as_of, spread: 0, observations: readings };
   const vals = obs.map((o) => o.value).sort((a, b) => a - b);
   const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
   const spread = (vals[vals.length - 1] - vals[0]) / Math.max(Math.abs(mid), 1e-12);
   if (spread > tolerance) {
-    return { status: STATUS.CONFLICTING, value: null, reason: "sources_disagree", sources, as_of, spread };
+    return { status: STATUS.CONFLICTING, value: null, reason: "sources_disagree", sources, as_of, spread, observations: readings };
   }
-  return { status: STATUS.OBSERVED, value: mid, reason: null, sources, as_of, spread };
+  return { status: STATUS.OBSERVED, value: mid, reason: null, sources, as_of, spread, observations: readings };
 }
 
 /**
