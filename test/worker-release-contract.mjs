@@ -311,6 +311,9 @@ try {
     (r.stdout.match(/::warning::Playwright install attempt/g) || []).length === 2, r);
   r = run(3);
   check("retry: three failures → the step fails (exit 1): the candidate never reaches upload", r.status === 1 && r.calls.length === 3, r);
+  const runsOn = [...wf.matchAll(/^\s+runs-on:\s*(\S+)/gm)].map((m) => m[1]);
+  check("runner: every deploy.yml job runs on one pinned image, never a moving -latest label (run #111: 26.04 broke --with-deps)",
+    runsOn.length >= 5 && runsOn.every((r) => r === "ubuntu-24.04"), runsOn);
   check("retry: every attempt installs the same thing (chromium with deps; version from the lockfile, no @version)",
     r.calls.every((c) => c === "playwright install --with-deps chromium"), r.calls);
   const lock = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package-lock.json"), "utf8"));

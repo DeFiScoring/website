@@ -88,7 +88,13 @@ jobs:
   # The test gate. Blocking: build and upload need it.
   test:
     if: ${{ !inputs.verify_only }}
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest. On 2026-12-10, run #111's build job got the
+    # Ubuntu 26.04 image while the test job got 24.04. Playwright's
+    # `install --with-deps` asks for font packages that 26.04 does not have
+    # (fonts-unifont, xfonts-cyrillic, ...) and failed every time with apt
+    # exit 100, so main was never uploaded. Move every job together, on
+    # purpose, once the pinned Playwright supports the new image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -111,7 +117,7 @@ jobs:
   build:
     needs: test
     if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Recorded by Actions with the run; no later job can change them. upload
     # checks the artifact against these, not only against its own manifest.
@@ -216,7 +222,7 @@ jobs:
   candidate:
     needs: build
     if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       superseded: ${{ steps.head.outputs.superseded }}
@@ -256,7 +262,7 @@ jobs:
     # the `production` environment's branch policy enforces the same thing on
     # GitHub's side. A superseded candidate never enters the environment.
     if: ${{ !inputs.verify_only && github.ref == 'refs/heads/main' && needs.candidate.outputs.superseded == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: production
@@ -388,7 +394,7 @@ jobs:
   verify:
     needs: upload
     if: ${{ always() && ((needs.upload.result == 'success' && needs.upload.outputs.superseded == '') || inputs.verify_only) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -414,7 +420,7 @@ jobs:
   release-record:
     needs: [test, build, candidate, upload, verify]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
