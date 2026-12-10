@@ -147,3 +147,27 @@ No other file registers `/api/v1`. I scanned every open PR's `worker/index.js` p
 - **Router entries in `worker/index.js`**, plus `api.md` examples replayed by the `api-contract` suite. Both go through #200.
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
 - **The corrections marker** (#158) and its change-feed events.
+
+## Pinned example payloads (adapter contract for Session 06)
+
+`test/fixtures/v1-payloads/` holds one response per case. There are 24 cases covering all 14 routes in `V1_ROUTES`:
+- directory: list with a cursor, detail, tombstone, corrected ticker, excluded, licence-withheld fields, unknown id, storage unavailable (503);
+- registry: resolve, excluded, entity, registry changes;
+- corrections: global log, per-asset log with marker, intake receipt;
+- rankings: partial cohort with a withheld row, snapshots, capitalization history;
+- capitalization: ranked, withheld, licence-withheld price, storage unavailable (503);
+- coverage;
+- an unknown `/api/v1` route.
+
+Each file holds the request, the owning handler, the HTTP status, the content type, cache and ETag headers, the full body, and `shape`, the recursive key/type tree of the body. Arrays merge their elements' shapes.
+
+`node test/v1-payloads.mjs` builds the synthetic world twice and checks that:
+- the two builds give byte-identical payloads, because ids are seeded and hashes and cursors are pinned exactly;
+- every route has an example;
+- no payload carries the reporter's contact or note;
+- every body is the typed envelope, and every error has `data.error.code`;
+- each payload still equals its pinned file, key shape included.
+
+A handler change that alters a public field fails here until the examples are regenerated with `node test/v1-payloads.mjs --update` and the diff is reviewed.
+
+These payloads are synthetic. They are not rankings and are never published (#195).
