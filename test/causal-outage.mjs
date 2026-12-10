@@ -299,10 +299,11 @@ for (const kind of ["timeout", "http", "malformed"]) {
 }
 
 // =============================================================================================
-// T2 · beyond the stale budget
+// T2 · beyond the stale budget: the freshness registry withholds protocol_catalog
+// after 3 days (#146), so day 4 is unavailable though inside the old 7-day draft budget
 // =============================================================================================
 {
-  clock = T0 + 8 * DAY;
+  clock = T0 + 4 * DAY;
   fail.llama = "http";
   const p = await protocol();
   const e = await exposure();
