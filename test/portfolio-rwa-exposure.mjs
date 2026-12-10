@@ -84,6 +84,19 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("mixed: JSON export keeps status partial and the report is not complete",
     json.modules.portfolioAggregate.status === "partial" && json.status !== "observed", { m: json.modules.portfolioAggregate, s: json.status });
 }
+// S02-43: noncanonical tickers. The consumer scores by issuer, never by ticker (pricing by ticker is #260, Session 04).
+{
+  const canon = (await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "BlackRock / Securitize", value: 1000 }, { symbol: "USDC", issuer: "Circle", value: 1000 }] })).r;
+  const lower = (await run({ wallet: WALLET, walletAssets: [{ symbol: " buidl ", issuer: "BlackRock / Securitize", value: 1000 }, { symbol: "usdc", issuer: "Circle", value: 1000 }] })).r;
+  check("ticker case/space variants score the same as canonical (S02-43)", lower.score === canon.score && lower.status === canon.status &&
+    lower.basisCount === 2, { canon, lower });
+  const bare = (await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", value: 1000 }, { symbol: "USDC", value: 1000 }] })).r;
+  check("a canonical ticker with no issuer assigns none: insufficient, no score", bare.score === null && bare.status === "insufficient" &&
+    bare.reason === "no_assigned_issuer" && bare.unassignedCount === 2, bare);
+  const look = (await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "Fixture Lookalike", value: 1000 }, { symbol: "USDC", issuer: "Circle", value: 1000 }] })).r;
+  check("a canonical ticker under an unknown issuer is excluded, partial (not scored as the known issuer)",
+    look.status === "partial" && look.unassignedCount === 1 && look.basisCount === 1 && look.reason === "unassigned_issuers_excluded", look);
+}
 // all unpriced
 {
   const { r } = await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "BlackRock / Securitize" }, { symbol: "USDC", issuer: "Circle" }] });
