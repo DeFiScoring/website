@@ -1,0 +1,99 @@
+# Load test and capacity/cost baseline (#203)
+
+Status: **driver and dry run only.** The methodology follows #371 (Session 12): operation counts rather than laptop timings, limits keyed by their #193 id, and per-unit prices with a read date. No full run has been made, because no isolated environment exists yet (#80). The first full run will be the baseline, and its results set the pass criteria.
+
+## Command
+
+```bash
+node scripts/loadtest/run.mjs --dry-run
+```
+
+The dry run executes every workload once, at minimal volume. It runs sequentially against the in-process Worker, using shimmed D1 and KV. `npm test` runs it as the `loadtest` suite, so the driver keeps working.
+
+```bash
+node scripts/loadtest/run.mjs --target https://<isolated-host> --bindings bindings.json --dataset <dir> --limits docs/architecture/data-plane.json --out docs/architecture/load-results/<date>.json
+```
+
+A full run is manual. Make one before each coverage expansion, never on a pull request. `bindings.json` declares the isolated environment's binding ids, for example `{"HEALTH_DB": "<isolated d1 id>", "DEFI_CACHE": "<isolated kv id>"}`.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | completed |
+| 1 | usage error |
+| 2 | invalid: isolation refused |
+| 3 | aborted: safety stop |
+
+## Safety
+
+`scripts/loadtest/guard.mjs` decides isolation before any request is made. It reads the production identity from `wrangler.jsonc`, so new routes and bindings are covered without editing the guard. A run becomes **invalid** when any of these is true:
+
+- the target host is a route host (`defiscoring.com`, `www.defiscoring.com` or a subdomain);
+- the target host is the Worker's own `defiscoring.<account>.workers.dev`;
+- a declared binding id equals a production KV or D1 id;
+- the target reports `ENVIRONMENT=production`;
+- a remote target declares no bindings, because isolation that cannot be shown is treated as absent.
+
+During a run, every outbound request from an in-process target goes to the replay upstream in `scripts/loadtest/upstream.mjs`. The replay never forwards a request. It answers with an explicit `replay_no_data` error, or with a seeded, simulated timeout during the failure workload.
+
+Two separate logs record the outbound requests:
+
+- the observer on `globalThis.fetch` records every request the target attempted;
+- the replay records every request it answered.
+
+The run is clean only when the two logs are equal. A difference stops the run as **aborted** (`third_party_request`). The run is also aborted when a workload other than `failure` exceeds the error-rate threshold in `workloads.json`.
+
+## Workloads (`scripts/loadtest/workloads.json`)
+
+| id | kind | full run | dry run |
+|---|---|---|---|
+| public-read | http | 5 → 20 → 50 rps, 60 s steps | 1 request per route |
+| ingestion | scheduled (`ingest`, `rescore`) | cohorts 25, 100, 250 | cohort 1, one tick |
+| backfill | scheduled (`ingest`, #145) | 30-day window | one tick |
+| failure | http, cache-cold, 30 % upstream timeouts | 20 rps, 60 s | 2 requests per route |
+| cold-start | http, after KV is emptied | 20 rps, 30 s | 1 request per route |
+
+Scheduled jobs resolve to cron expressions through `jobs`. A job whose cron is not in this build's `wrangler.jsonc` is reported as `not_available`, never simulated. On `main` today, `ingest` is not yet wired (#144 adds `*/30`), so the backfill workload reports `not_available` and ingestion ticks only `rescore`.
+
+## Results file
+
+The schema is `defiscoring.loadtest.results/1`. Each file records:
+
+- `run_id`, `state` (`planned`, `running`, `completed`, `aborted`, `invalid`) and `mode`;
+- `commit`, `config_hash` and `dataset_hash`;
+- `target`, with its host only;
+- the isolation verdict;
+- for each workload: requests, errors, status counts, latency p50/p95/p99/max (full runs only), and subrequests per invocation;
+- `network`: the two log counts, whether they are equal, and the third-party count;
+- `usage`;
+- `limits`: one row per #193 limit, marked `modelled_offline`, `not_exercised`, `measured` (with headroom) or `limit_reached`, plus the run id that established it;
+- `cost`.
+
+Locators never contain a query string or userinfo.
+
+Quantities the local runtime cannot measure are `null`, never estimated: CPU time, D1 rows read and written, R2 operations, queue depth and log volume. A full run reads them from Cloudflare analytics for the isolated account.
+
+## Limits
+
+Each row in `LIMITS` names its `data_plane_id`, the limit's id in `docs/architecture/data-plane.json` (#193, #341). The same ids are used by #371. A limit's value is used only when that cell is `confirmed`. Each row gets one of these statuses:
+- `modelled_offline`: a dry run counted the operation in the local runtime (subrequests per invocation, D1 statements, KV writes). This is not a measurement on Cloudflare.
+- `not_exercised`: the run says nothing about it (CPU ms, D1 size, R2, queues, log volume).
+- `measured` / `limit_reached`: only a full run against an isolated environment can produce these.
+
+## Cost
+
+`docs/architecture/load-prices.json` is shared with #371 and has the same content. Every unit (`worker_requests`, `subrequests`, `d1_rows_written`, `d1_rows_read`, `kv_reads`) has its official pricing URL. `usd_per_million` and `read_on` are deliberately `null`. `computeCost` uses a price only when both are filled. Until then, or while any used quantity is unmeasured, it reports `status: "unpriced"` with the reasons, and every figure stays `null`. Once every unit is priced, it reports:
+- the cost per 1,000 scored assets;
+- the cost per 1,000 public reads;
+- a monthly projection against the approved ceiling (`ceiling_not_set` until the owner sets it).
+
+Latency is recorded only in a full run. A dry run reports `latency_ms` as `null` (`not_recorded_offline`).
+
+## Not yet covered (acceptance in #203)
+
+- **Isolated environment (#80).** A full run is blocked until it exists. A remote target's own replay endpoint must also expose its request log; until it does, `network.verifiable` is `false` for remote runs.
+- **Cohort seeding.** It needs the public asset tables (#110, #111). Until then, cohorts report `seeded: false` and the cost per scored asset is not computed.
+- **Last complete cohort under failure (#198).** The dry run checks that failure never raises the success rate above the fault-free cold run. The as-of read path itself is not on `main`.
+- **Limit metrics.** Limits are marked from `docs/architecture/data-plane.json` (#341) when it is present. Rows without a `metric` stay `not_exercised`.
+- **Pricing** must be confirmed and dated, and the **approved ceiling** set by the designated owner.
