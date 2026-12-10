@@ -5,7 +5,7 @@ import { D1 } from "./d1.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mintId } from "../worker/lib/ids.js";
-import { createAsset, addDeployment } from "../worker/lib/registry.js";
+import { createAsset, addDeployment, addMapping, closeRow } from "../worker/lib/registry.js";
 import { reconcile } from "../worker/lib/reconcile.js";
 import { applyAcceptedProposals, proposalKey, mappingAt, attributeObservation, listingEvidence } from "../worker/lib/crosswalk-apply.js";
 
@@ -97,6 +97,28 @@ check("acceptance needs a steward actor, never a job", threw);
   const hist = await attributeObservation(db, { provider: "provider-b", provider_id: "pb-1", subject_id: A, observed_at: at, ingested_at: at });
   check("an observation ingested before the dispute keeps its attribution (bitemporal)", hist.verdict === "attributed", hist);
 }
+/* --- S04-019: a corrected mapping keeps the listing's provenance on the closed row --- */
+{
+  const old = await db.prepare("SELECT * FROM registry_identifier_mappings WHERE provider = 'provider-b' AND provider_id = 'pb-9' AND valid_to IS NULL").first();
+  const tFix = T0 + 10 * DAY;
+  const sp = { sourceRef: "steward", observedAt: tFix, recordedAt: tFix + 1000, recordedBy: "steward:bob", evidenceLocator: "fixture:crosswalk#pb-9-correction", evidenceHash: null };
+  const closed = await closeRow(db, "registry_identifier_mappings", old.id, { validTo: tFix }, sp, { reason: "pb-9 is B per issuer filing", eventKey: "xwfix:pb-9:close" });
+  const added = await addMapping(db, { provider: "provider-b", providerId: "pb-9", subjectId: B, method: "steward", validFrom: tFix }, sp, { reason: "pb-9 is B per issuer filing", eventKey: "xwfix:pb-9:add" });
+  check("S04-019: the mapping is corrected by closing the old row and adding a steward row", closed.status !== "rejected-conflict" && closed.status !== "not-found" && added, { closed, added });
+  const after = await db.prepare("SELECT * FROM registry_identifier_mappings WHERE id = ?").bind(old.id).first();
+  const keep = ["provider", "provider_id", "subject_id", "method", "source_ref", "observed_at", "recorded_at", "recorded_by", "evidence_locator", "evidence_hash", "valid_from"];
+  check("S04-019: the closed row keeps every provenance field of the original listing", keep.every((k) => after[k] === old[k]) && after.valid_to === tFix,
+    keep.filter((k) => after[k] !== old[k]));
+  const was = await mappingAt(db, { provider: "provider-b", providerId: "pb-9", at: T0 + 5 * DAY, knownAt: tFix + 5 * DAY });
+  const is = await mappingAt(db, { provider: "provider-b", providerId: "pb-9", at: tFix + DAY, knownAt: tFix + 5 * DAY });
+  check("S04-019: before the correction the id maps to C with the listing's evidence hash", was.status === "mapped" && was.subject_id === C && was.provenance.evidence_hash === old.evidence_hash && was.provenance.source_ref === "src:provider-b", was);
+  check("S04-019: after it, to B with the steward's provenance", is.status === "mapped" && is.subject_id === B && is.provenance.method === "steward" && is.provenance.recorded_by === "steward:bob", is);
+  const hist = await attributeObservation(db, { provider: "provider-b", provider_id: "pb-9", subject_id: C, observed_at: T0 + 5 * DAY, ingested_at: T0 + 5 * DAY + 1000 });
+  const nowObs = await attributeObservation(db, { provider: "provider-b", provider_id: "pb-9", subject_id: B, observed_at: tFix + DAY, ingested_at: tFix + DAY + 1000 });
+  check("S04-019: an observation from before the correction stays attributed to C, with the original provenance", hist.verdict === "attributed" && hist.mapping.subject_id === C && hist.mapping.provenance.evidence_hash === old.evidence_hash && hist.mapping.provenance.mapping_id === old.id, hist);
+  check("S04-019: a later observation is attributed to B", nowObs.verdict === "attributed" && nowObs.mapping.subject_id === B, nowObs);
+}
+
 check("no network calls", net === 0);
 
 const failed = results.filter((r) => !r.ok);
