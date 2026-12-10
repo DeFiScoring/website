@@ -1,0 +1,14 @@
+
+ ⛅️ wrangler 4.172.1
+────────────────────
+
+✘ [ERROR] Build failed with 1 error:
+
+  ✘ [ERROR] Could not resolve "./does-not-exist.js"
+  
+      bad.js:1:14:
+        1 │ import x from "./does-not-exist.js"; export default {fetch(){return...
+          ╵               ~~~~~~~~~~~~~~~~~~~~~
+  
+  
+

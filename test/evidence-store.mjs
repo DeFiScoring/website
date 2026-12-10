@@ -1,0 +1,138 @@
+/* Immutable evidence store (#196): content addressing, create-only writes,
+ * redaction before write, verify-on-read, tombstoned expiry and the
+ * "no evidence, no publication" rule. Fake R2 and fake D1 manifest; offline.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as store from "../worker/lib/evidence-store.js";
+import {
+  OBJECT_CLASSES, OBJECT_STATE, READ_STATE, REFERENCE_AVAILABILITY,
+  putObject, readObject, publicReference, expire, publishWithEvidence, objectKey,
+} from "../worker/lib/evidence-store.js";
+import { createFakeR2 } from "./lib/fake-r2.mjs";
+import { createFakeEvidenceManifest } from "./lib/fake-evidence-manifest.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const NOW = "2026-11-30T12:00:00Z";
+const mk = () => ({ bucket: createFakeR2(), manifest: createFakeEvidenceManifest() });
+const ENV = {
+  taxonomy_version: "1", evidence_type: "market_feed", sub_kind: "spot_price", source_id: "synthetic_feed",
+  licence_id: "synthetic-v1", licence_class: "synthetic", observed_at: "2026-11-30T11:59:00Z", ingested_at: NOW,
+  unit: "USD", value: "1.0002", status: "observed", raw_ref: null,
+  locator: { method: "GET", host: "feed.synthetic.invalid", path: "/v1/price", query: [["asset", "synthetic-usd"]] },
+};
+const BODY = '{"asset":"synthetic-usd","price_usd":"1.0002","observed_at":"2026-11-30T11:59:00Z"}';
+const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd", method: "GET" };
+
+/* ---------- identical bytes twice; one character different ---------- */
+{
+  const s = mk();
+  const a = await putObject(s, { body: BODY, request: REQ, response_status: 200, envelope: ENV }, { now: NOW });
+  const b = await putObject(s, { body: BODY, request: REQ, response_status: 200, envelope: ENV }, { now: NOW });
+  check("first write is stored, content-addressed", a.state === OBJECT_STATE.STORED && a.key === objectKey("evidence", a.ref.slice(7)) && a.key.includes(a.ref.slice(7)), a);
+  check("identical bytes written twice: one object, one manifest row", b.state === OBJECT_STATE.DUPLICATE && s.bucket.keys().length === 1 && s.manifest.all().length === 1, b);
+  check("the duplicate write never calls put again", s.bucket.putCount.get(a.key) === 1);
+  const c = await putObject(s, { body: BODY.replace("1.0002", "1.0003"), request: REQ, envelope: ENV }, { now: NOW });
+  check("bytes differing by one character: two objects, two rows", c.state === OBJECT_STATE.STORED && c.ref !== a.ref && s.bucket.keys().length === 2 && s.manifest.all().length === 2);
+  const row = s.manifest.all().find((r) => r.ref === a.ref);
+  check("manifest row carries envelope fields, request identity and status", row.evidence_type === "market_feed" && row.source_id === "synthetic_feed" && row.request_identity === "GET feed.synthetic.invalid/v1/price?asset=synthetic-usd" && row.response_status === 200 && row.size === BODY.length, row);
+}
+
+/* ---------- no overwrite or mutation path ---------- */
+{
+  const exported = Object.keys(store).filter((k) => typeof store[k] === "function").sort();
+  check("the module exports no update/overwrite function",
+    JSON.stringify(exported) === JSON.stringify(["expire", "objectKey", "publicReference", "publishWithEvidence", "putObject", "readObject"]), exported);
+  check("no exported name suggests mutation", !exported.some((n) => /update|overwrite|replace|set|patch|mutate/i.test(n)));
+}
+
+/* ---------- a fake key in URL and headers ---------- */
+{
+  const FAKE = "FAKEKEY-0123456789abcdef";
+  const s = mk();
+  const r = await putObject(s, {
+    body: BODY, request: { url: `https://feed.synthetic.invalid/v1/price?asset=synthetic-usd&apikey=${FAKE}`, method: "GET", headers: { "x-api-key": FAKE } },
+    envelope: ENV, secrets: [FAKE],
+  }, { now: NOW });
+  const everything = JSON.stringify(s.manifest.all()) + s.bucket.keys().join() + s.bucket.keys().map((k) => s.bucket.rawText(k)).join();
+  check("a request carrying a fake key is stored with the key redacted", r.state === OBJECT_STATE.STORED, r);
+  check("the fake key is in neither the object, its key, nor the manifest row", !everything.includes(FAKE), everything.slice(0, 200));
+  const echo = await putObject(s, { body: BODY.replace("}", `,"echo":"${FAKE}"}`), request: REQ, envelope: ENV, secrets: [FAKE] }, { now: NOW });
+  check("a response that echoes the key is rejected, not stored", echo.state === OBJECT_STATE.REJECTED && echo.reason === "credential_in_body", echo);
+  const pattern = await putObject(s, { body: '{"token":"Bearer abcdefghijklmnop"}', envelope: ENV }, { now: NOW });
+  check("a body matching a credential pattern is rejected", pattern.state === OBJECT_STATE.REJECTED, pattern);
+  const wallet = await putObject(s, { body: BODY, envelope: ENV, wallet_scoped: true }, { now: NOW });
+  check("wallet-scoped responses are not stored in M1", wallet.state === OBJECT_STATE.REJECTED && wallet.reason === "wallet_scoped_not_stored", wallet);
+}
+
+/* ---------- write failure: observation unavailable, nothing published ---------- */
+{
+  const s = mk();
+  s.bucket.failPuts(1);
+  const p = await publishWithEvidence(s, ENV, { body: BODY, request: REQ }, { now: NOW });
+  check("a bucket write failure publishes the observation as unavailable, value null",
+    p.evidence.state === OBJECT_STATE.WRITE_FAILED && p.envelope.status === "unavailable" && p.envelope.value === null && p.envelope.raw_ref === null && p.envelope.reason.startsWith("evidence_write_failed"), p.envelope);
+  check("no manifest row after a failed bucket write", s.manifest.all().length === 0);
+  s.manifest.failInserts(1);
+  const q = await publishWithEvidence(s, ENV, { body: BODY, request: REQ }, { now: NOW });
+  check("a manifest write failure also withholds publication", q.envelope.status === "unavailable" && q.evidence.reason === "manifest_write_failed", q.evidence);
+  const ok = await publishWithEvidence(s, ENV, { body: BODY, request: REQ }, { now: NOW });
+  check("the retry completes the row without a second put", ok.envelope.raw_ref === ok.evidence.ref && ok.envelope.status === "observed" && s.manifest.all().length === 1 && s.bucket.putCount.get(ok.evidence.key) === 1, ok.evidence);
+}
+
+/* ---------- tampered object ---------- */
+{
+  const s = mk();
+  const a = await putObject(s, { body: BODY, envelope: ENV }, { now: NOW });
+  const good = await readObject(s, a.ref);
+  check("an intact object reads back verified", good.state === READ_STATE.OK && new TextDecoder().decode(good.bytes) === BODY);
+  s.bucket.tamper(a.key, (b) => { b[5] ^= 1; return b; });
+  const bad = await readObject(s, a.ref);
+  check("a tampered object fails hash verification and is not served", bad.state === READ_STATE.TAMPERED && bad.bytes === undefined, bad.state);
+  check("an unknown ref is missing", (await readObject(s, "sha256:" + "0".repeat(64))).state === READ_STATE.MISSING);
+}
+
+/* ---------- lifecycle deletion leaves a tombstone ---------- */
+{
+  const s = mk();
+  const a = await putObject(s, { body: BODY, envelope: ENV }, { now: NOW });
+  const e = await expire(s, a.ref, { rule: "evidence_raw:retention", reason: "past retention (#193)", now: "2027-12-01T00:00:00Z" });
+  const row = s.manifest.all()[0];
+  check("after lifecycle deletion the manifest row remains, expired, with rule and reason",
+    e.ok && row.state === OBJECT_STATE.EXPIRED && row.tombstone_reason === "past retention (#193)" && row.tombstone_rule === "evidence_raw:retention", row);
+  check("the bytes are gone", s.bucket.keys().length === 0);
+  check("reading an expired ref reports expired", (await readObject(s, a.ref)).state === READ_STATE.EXPIRED);
+  check("the public reference reports expired", (await publicReference(s, a.ref)).availability === REFERENCE_AVAILABILITY.EXPIRED);
+  check("an expired hash is not silently re-created", (await putObject(s, { body: BODY, envelope: ENV }, { now: NOW })).reason === "expired_hash_not_rewritten");
+  check("expiring twice reports already_expired", (await expire(s, a.ref, { rule: "x", reason: "y", now: NOW })).reason === "already_expired");
+  let needs = false; try { await expire(s, a.ref, { now: NOW }); } catch { needs = true; }
+  check("expire requires a rule and a reason", needs);
+}
+
+/* ---------- public reference never exposes restricted bytes ---------- */
+{
+  const s = mk();
+  const open = await putObject(s, { body: BODY, envelope: ENV }, { now: NOW });
+  const lic = await putObject(s, { body: BODY + " ", envelope: { ...ENV, licence_class: "vendor_terms_restricted", licence_id: "vendor-x" } }, { now: NOW });
+  const r1 = await publicReference(s, open.ref), r2 = await publicReference(s, lic.ref);
+  check("public reference: hash, source and times only", Object.keys(r1).sort().join() === "evidence_type,ingested_at,observed_at,ref,source_id,availability".split(",").sort().join(), Object.keys(r1));
+  check("synthetic/open licence: available; vendor-restricted: restricted_by_licence", r1.availability === REFERENCE_AVAILABILITY.AVAILABLE && r2.availability === REFERENCE_AVAILABILITY.RESTRICTED, [r1.availability, r2.availability]);
+}
+
+/* ---------- prefixes and retention classes ---------- */
+const doc = fs.readFileSync(path.join(root, "docs/data-contracts/evidence-store.md"), "utf8");
+for (const [cls, c] of Object.entries(OBJECT_CLASSES)) {
+  check(`prefix ${c.prefix} has a documented retention class`, doc.includes("`" + c.prefix + "`") && doc.includes("`" + c.retention_class + "`"), cls);
+  check(`objectKey(${cls}) lands under ${c.prefix}`, objectKey(cls, "a".repeat(64)).startsWith(c.prefix + "sha256/aa/"));
+}
+check("no wrangler binding is added by this slice", !/"r2_buckets"/.test(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8")));
+
+const nfail = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - nfail}/${results.length} passed`);
+process.exit(nfail ? 1 : 0);
