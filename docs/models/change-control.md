@@ -29,7 +29,7 @@ For a change, the database (not just the code) refuses each transition below unt
    - `max_band_change_share`
    - `max_abstention_rate`
    - `max_evaluation_failures`
-   
+
    The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
 4. **Guardrails** (`checkGuardrails`). Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
 5. **Promotion** (`promote`). One batch does all of the following:
@@ -37,7 +37,7 @@ For a change, the database (not just the code) refuses each transition below unt
    - retires the previous active version;
    - activates the candidate;
    - records a class-gate event naming the new version.
-   
+
    The next snapshot uses the new version. Where the label under the new version differs from the label the previous version gives **on the same features**, the item carries `attribution: { kind: "model_change", previous_version_id, previous_label }`. This lets consumers and alerts (#116) tell a model change apart from a market move.
 6. **Rollback** (`rollback`). One recorded rollback withdraws the active version (`active → rolled_back`) and restores the version it replaced (`retired → active`). It needs no deploy, and the next publication uses the restored version.
    - The schema allows `retired → active` only for the version the latest rollback row restores.
