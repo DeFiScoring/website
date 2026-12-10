@@ -32,6 +32,16 @@
   coverage times the priced share of listed holdings. It appears in JSON and
   CSV, so unpriced rows are counted, never valued. **Changed assertion (this
   PR's own):** "unstated coverage stays null" is now "lower bound 0, marked".
+- **Holding identity and native quantity (S02-042, S02-048).** Export rows
+  now carry `chain`, `contract` and `quantity_raw`. `quantity_raw` is an exact
+  integer in base units, read from the scan's `eth_call` balance; decimals are
+  not in the registry, so none are assumed. Two tokens that share a symbol
+  stay distinct rows, and an unpriced holding keeps its amount with no USD
+  value. An unreadable quantity or contract is `null`, never 0. CSV gains
+  three trailing columns, and PDF and HTML gain Contract and Quantity columns.
+  **Changed assertions:** the parity tests now also compare `contract` and
+  `quantity_raw` across JSON, CSV, PDF and HTML (stricter). The toolkit PDF
+  text pattern includes the two new columns.
 
 ## Unreleased — A missing FX rate no longer relabels USD (#73)
 
