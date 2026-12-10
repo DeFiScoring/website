@@ -48,6 +48,12 @@ function listField(j, field) {
   if (!Array.isArray(j[field])) throw new TierError('malformed');
   return j[field].filter(isObj);
 }
+// A held-token count: a non-negative integer, or null when the provider gave
+// none or something unreadable. Never an assumed 0 (S02-066).
+function countOf(v) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+}
 function floorOf(v) {
   const n = typeof v === 'string' ? Number(v) : v;
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
@@ -91,12 +97,12 @@ async function alchemyNftCollections(chain, env, wallet) {
     name:         c.name || c.openSeaMetadata?.collectionName || 'Unknown collection',
     symbol:       c.symbol || null,
     standard:     c.tokenType || 'ERC721',
-    count:        Number(c.totalBalance || c.numDistinctTokensOwned || 0),
+    count:        countOf(c.totalBalance ?? c.numDistinctTokensOwned),
     image:        c.openSeaMetadata?.imageUrl || c.media?.[0]?.thumbnail || null,
     floorEth:     floorOf(c.openSeaMetadata?.floorPrice),
     verified:     c.openSeaMetadata?.safelistRequestStatus === 'verified',
     source:       'alchemy',
-  })).filter((c) => c.contract && Number.isFinite(c.count) && c.count > 0);
+  })).filter((c) => c.contract && (c.count == null || c.count > 0));
 }
 
 // ----- Tier 2: Moralis --------------------------------------------------------
@@ -116,12 +122,12 @@ async function moralisNftCollections(chain, env, wallet) {
     name:         c.name || 'Unknown collection',
     symbol:       c.symbol || null,
     standard:     c.contract_type || 'ERC721',
-    count:        Number(c.count || 0),
+    count:        countOf(c.count),
     image:        null, // Moralis collections endpoint doesn't return imagery
     floorEth:     null, // Not returned by this endpoint: unknown, not zero
     verified:     Boolean(c.verified_collection),
     source:       'moralis',
-  })).filter((c) => c.contract && Number.isFinite(c.count) && c.count > 0);
+  })).filter((c) => c.contract && (c.count == null || c.count > 0));
 }
 
 // ----- Tier 3: Reservoir (keyless) -------------------------------------------
@@ -143,13 +149,13 @@ async function reservoirNftCollections(chain, env, wallet) {
       name:      c.name || 'Unknown collection',
       symbol:    c.symbol || null,
       standard:  'ERC721',
-      count:     Number(row.ownership?.tokenCount || 0),
+      count:     countOf(row.ownership?.tokenCount),
       image:     c.image || null,
       floorEth:  floorOf(c.floorAskPrice?.amount?.decimal),
       verified:  c.openseaVerificationStatus === 'verified',
       source:    'reservoir',
     };
-  }).filter((c) => c.contract && Number.isFinite(c.count) && c.count > 0);
+  }).filter((c) => c.contract && (c.count == null || c.count > 0));
 }
 
 // =============================================================================
@@ -185,8 +191,8 @@ export async function getNftCollections(chain, env, wallet) {
       continue;
     }
     // Sort by floor-implied value desc (unknown floor last), then count desc.
-    const v = (x) => (x.floorEth == null ? -1 : x.floorEth * x.count);
-    list.sort((a, b) => v(b) - v(a) || b.count - a.count);
+    const v = (x) => (x.floorEth == null || x.count == null ? -1 : x.floorEth * x.count);
+    list.sort((a, b) => v(b) - v(a) || (b.count ?? -1) - (a.count ?? -1));
     const collections = list.slice(0, MAX_COLLECTIONS_PER_CHAIN);
     const result = {
       status: collections.length ? STATUS.OBSERVED : STATUS.OBSERVED_ZERO,
@@ -212,13 +218,16 @@ export async function getNftCollections(chain, env, wallet) {
 // only over collections whose floor is known, with the excluded count.
 function chainTotals(r) {
   if (r.status !== STATUS.OBSERVED && r.status !== STATUS.OBSERVED_ZERO) {
-    return { totalCount: null, totalFloorEth: null, floorExcluded: null };
+    return { totalCount: null, totalFloorEth: null, floorExcluded: null, countExcluded: null };
   }
-  const withFloor = r.collections.filter((x) => x.floorEth != null);
+  // A collection with no readable count is listed but counted in no total.
+  const counted = r.collections.filter((x) => x.count != null);
+  const withFloor = counted.filter((x) => x.floorEth != null);
   return {
-    totalCount: r.collections.reduce((s, x) => s + (x.count || 0), 0),
+    totalCount: counted.reduce((s, x) => s + x.count, 0),
     totalFloorEth: withFloor.reduce((s, x) => s + x.floorEth * x.count, 0),
     floorExcluded: r.collections.length - withFloor.length,
+    countExcluded: r.collections.length - counted.length,
   };
 }
 
@@ -245,6 +254,7 @@ export async function getAllNftCollections(env, wallet, chains) {
         totalCount: t.totalCount,
         totalFloorEth: t.totalFloorEth,
         floor_excluded: t.floorExcluded,
+        count_excluded: t.countExcluded,
       };
     })
   ));

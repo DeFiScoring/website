@@ -2,6 +2,15 @@
 
 ## Unreleased — NFT reader: an outage is not an empty wallet (#123)
 
+- **Unreadable counts (S02-066).** A provider count was parsed as
+  `Number(x || 0)` and collections with a non-finite or zero count were then
+  dropped. So a collection whose count was missing or unreadable silently
+  vanished, and a wallet whose only collection had such a count read as
+  `observed_zero`, "no NFTs". Such a collection is now listed with
+  `count: null` and kept out of every total. `count_excluded` states how many
+  were left out, and the response is `partial` with
+  `reason: some_counts_unreadable` and a reduced `coverage`. An explicit
+  count of 0 is still dropped.
 - **Response-level labels.** The `/api/nfts` response also carries
   `coverage` (answering chains / requested), `as_of` (oldest answering
   chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
