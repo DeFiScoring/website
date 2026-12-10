@@ -28,6 +28,7 @@ const SUITES = [
   ["auth-email", "email sign-in, explicit linking and walletless account lifecycle"],
   ["auth-google", "Google authorization code flow, identity verification and callback binding"],
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
+  ["observations", "price/supply/FX/cap observations: append-only, exact strings, zero vs unavailable, FDV/TVL kept out of caps (#160)"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
   ["currency", "the score is computed in USD whatever ?fiat= asks for; display currency unaffected"],
