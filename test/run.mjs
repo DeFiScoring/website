@@ -55,6 +55,7 @@ const SUITES = [
   ["report-record", "report records: canonical JSON, content hash, regenerate-and-verify, status, public verify"],
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],
   ["release-contract", "release gate evaluator: #246 gates and #83 contracts over pass and one-change failing bundles"],
+  ["release-boundary", "release boundary: record end state, ledger current and rollback, attestation and publisher per scenario (#126, #133)"],
   ["api-keys", "API key issuance, bearer auth, per-tier metering, revocation, isolation"],
   ["subject", "subject references: every score names its subject type; mismatched models yield no number (#156)"],
   ["sanctions", "OFAC screening: seed floor, KV overlay, feed validation, platform health"],
