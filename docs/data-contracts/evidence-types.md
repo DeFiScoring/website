@@ -1,0 +1,90 @@
+# Data contract: evidence types and the observation envelope
+
+Owner: #194 (parent #114). Module: `worker/lib/evidence.js`. Tests: `test/evidence-types.mjs`.
+Version: `1`. Changing a type, sub-kind or mandatory field is a contract change: bump `EVIDENCE_TAXONOMY_VERSION` and add a changelog entry below. The test enforces both.
+
+## Types
+
+| Type | Can attest | Cannot attest | Sub-kinds | Type-specific mandatory fields |
+|---|---|---|---|---|
+| `chain_state` | contract or account state at a specific block | market value; any legal claim | `account_balance`, `contract_call`, `tx_count`, `block_tip`, `gas_price` | `chain_id`, `block_number`, `block_hash`, `finality` |
+| `chain_index` | a third party's derived view of history (transfers, token discovery, ownership, off-chain signed votes) | completeness; finality | `token_discovery`, `transfer_history`, `nft_ownership`, `event_logs`, `offchain_governance` | — |
+| `market_feed` | a vendor's aggregated price, supply or rate | executable liquidity; independence from other figures of the same vendor | `spot_price`, `fx_rate`, `supply`, `identifier_lookup` | — |
+| `protocol_aggregate` | a vendor's computed aggregate (e.g. TVL) | the holdings of any party | `tvl`, `protocol_metadata` | — |
+| `marketplace` | listed asks, executed sales and bids — each a separate sub-kind | the value of a specific token; freedom from wash trading | `listed_ask`, `executed_sale`, `bid` | `sub_kind`, `venue` |
+| `issuer_disclosure` | what an issuer or attestor stated on a date | that the statement is true; current state | `filing`, `attestation`, `sanctions_list` | `document_date`, `document_hash`, `publisher`, `reviewer`; never labelled live |
+| `curated_research` | a reviewed human entry with reviewer and date | live state | `dossier`, `catalog_entry` | `reviewer`, `reviewed_at`; never labelled live |
+| `derived` | a computation over cited inputs | anything its inputs cannot | `score`, `capitalization`, `aggregate` | `inputs` |
+
+## Envelope (every observation)
+
+Mandatory keys: `evidence_type`, `source_id`, `licence_id`, `observed_at`, `ingested_at`, `unit`, `locator`, `raw_ref`, `status`. Optional: `sub_kind` (mandatory for `marketplace`), `effective_at` (when it differs from `observed_at`), `lineage` (upstream source ids), `subject_id`, `definition`, `value`, `live`.
+
+- Times are ISO-8601.
+- `status` is a #119 data-status word (`STATUS_VERSION` 1).
+- `locator` is the request identity **without credentials**, built by `safeLocator(method, url)`. It masks path keys, drops secret query parameters and sorts the rest.
+- `raw_ref` points to the immutable raw object (#196). It is `null` until that store exists, which gives a warning.
+- `licence_id` comes from the source register (#195). The value `"unregistered"` is allowed until the register exists, with a warning.
+- `chain_state` adds `chain_id`, `block_number`, `block_hash` (0x + 64 hex) and `finality` (`latest` | `safe` | `finalized` | `unknown`; the per-chain depth comes from #115).
+
+Validator results (`validateEnvelope`):
+- `valid`;
+- `rejected`, with stable reason strings such as `chain_state_missing_block_hash`, `marketplace_missing_sub_kind`, `issuer_disclosure_missing_document_date`, `credential_in_locator`, `curated_research_labelled_live`;
+- `accepted-with-warning`, for unknown optional fields and a pending `raw_ref` or `licence_id`.
+
+## Rules
+
+1. A factor declares which types satisfy it (#112).
+2. Two observations corroborate each other only if their lineages share no upstream source (`independent(a, b)`). Each observation's own `source_id` counts as part of its lineage, so two figures from one vendor never corroborate.
+3. `curated_research` and `issuer_disclosure` are never labelled live.
+4. A marketplace figure states its sub-kind. A listed ask is never an executed sale.
+
+## Classification of today's outbound call sites
+
+Every `fetch()` call site in `worker/`, as `file#function`. The test fails when a new site has no entry. `non_evidence` marks deliveries, billing and ops calls.
+
+| Call site | Type | Sub-kind / rule | Note |
+|---|---|---|---|
+| `worker/lib/providers.js#alchemyRpc` | chain_state | method: alchemy_* → chain_index (token_discovery); eth_* → chain_state |  |
+| `worker/lib/providers.js#alchemyRpcBatch` | chain_state | method: alchemy_* → chain_index (token_discovery); eth_* → chain_state |  |
+| `worker/lib/providers.js#moralisGet` | chain_index | `token_discovery` |  |
+| `worker/lib/providers.js#etherscanCall` | chain_state | module=proxy or action=balance → chain_state; tokentx/txlist/getLogs → chain_index (transfer_history, event_logs) |  |
+| `worker/lib/providers.js#ethCall` | chain_state | `contract_call` |  |
+| `worker/lib/prices.js#priceTokens` | market_feed | `spot_price` |  |
+| `worker/lib/prices.js#priceNative` | market_feed | `spot_price` |  |
+| `worker/lib/prices.js#cgIdForSymbol` | market_feed | `identifier_lookup` |  |
+| `worker/lib/prices.js#priceBySymbols` | market_feed | `spot_price` |  |
+| `worker/lib/prices.js#usdToFiatRate` | market_feed | `fx_rate` |  |
+| `worker/lib/prices.js#priceByLlama` | market_feed | `spot_price` |  |
+| `worker/lib/prices.js#nativesByLlama` | market_feed | `spot_price` |  |
+| `worker/lib/prices.js#priceMultipleNatives` | market_feed | `spot_price` |  |
+| `worker/lib/nft.js#alchemyNftCollections` | chain_index | `nft_ownership` | **mixed:** floorEth is a marketplace listed_ask riding in an ownership row |
+| `worker/lib/nft.js#moralisNftCollections` | chain_index | `nft_ownership` |  |
+| `worker/lib/nft.js#reservoirNftCollections` | marketplace | `listed_ask` | **mixed:** ownership counts ride in a marketplace row |
+| `worker/lib/nft.js#tierFetch` | chain_index | `nft_ownership` |  |
+| `worker/lib/fx.js#getUsdFxRate` | market_feed | `fx_rate` |  |
+| `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
+| `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
+| `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
+| `worker/index.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |
+| `worker/index.js#getTokenPricesByContract` | market_feed | `spot_price` |  |
+| `worker/index.js#handleProtocolScore` | protocol_aggregate | `protocol_metadata` |  |
+| `worker/index.js#loadProtocolCatalog` | curated_research | `catalog_entry` |  |
+| `worker/index.js#ethCall` | chain_state | `contract_call` |  |
+| `worker/index.js#fetchSnapshotVotes` | chain_index | `offchain_governance` |  |
+| `worker/index.js#fetchGasPriceGwei` | chain_state | `gas_price` |  |
+| `worker/index.js#handleReportIssue` | non_evidence | — | GitHub issue creation |
+| `worker/handlers/auth-google.js#googleSubject` | non_evidence | — | Google OAuth signing keys |
+| `worker/handlers/auth-google.js#handleGoogleCallback` | non_evidence | — | Google OAuth token exchange |
+| `worker/lib/email.js#getAccessToken` | non_evidence | — | email provider auth |
+| `worker/lib/email.js#send` | non_evidence | — | alert delivery |
+| `worker/lib/stripe.js#stripeRequest` | non_evidence | — | billing |
+| `worker/lib/telegram.js#getMe` | non_evidence | — | delivery channel check |
+| `worker/lib/telegram.js#send` | non_evidence | — | alert delivery |
+| `worker/lib/webhook.js#send` | non_evidence | — | alert delivery |
+
+Today no call site produces an envelope. Read paths still record only a provider name (`source: "alchemy"`), and no state read records its block, because every call uses `latest`. The rows marked **mixed** are the cases the issue calls out, where an NFT asking price rides in an ownership row. Adding `evidence_type` beside public `source` fields, additively, is a follow-up per read path.
+
+## Changelog
+
+- **1** (2026-12-09): initial taxonomy — eight types, envelope, corroboration rule, call-site classification (#194).
