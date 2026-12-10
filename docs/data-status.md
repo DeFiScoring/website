@@ -73,8 +73,14 @@ The wallet score keeps its existing `scored` / `reason` fields;
   `demo` only without a wallet, watermarked.
 - **Exposure / RWA (#121, #122, #128):** unknown issuer → `insufficient`, no
   grade; no invented holding values.
-- **NFT (#123):** provider exhaustion → `unavailable`, never `observed_zero`,
-  never cached as holdings.
+- **NFT (#123, #124):** provider exhaustion → `unavailable`, never `observed_zero`,
+  never cached as holdings. A stored entry is replayed only when it is labelled
+  (`isReplayableNftEntry`: observed status, matching list, known source tier,
+  `as_of` inside the 300 s window); otherwise the providers are asked again.
+  There is no stale fallback: past the window an outage is `unavailable`.
+  Conflicting: NFT tiers are fallbacks read in order, so the first answering
+  tier is the observation and no reconcile step applies. No alert rule or
+  export reads NFT data yet (`test/nft-status-matrix.mjs` asserts this).
 - **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
   stay in USD and say so; never relabelled 1:1.
 - **Cache, badge, alerts, storage (#124):** carry `status` through; a cached

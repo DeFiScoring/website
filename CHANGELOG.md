@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
+
+- **NFT: a genuine zero after a nonzero reading (S02-084).** Following the
+  documented `observed_zero` rule, a verified-empty answer after a cached
+  count of 3 is `observed_zero` with totals 0 and a new `as_of`, and it
+  replaces the stored entry, even in a store that ignores TTL. An outage at
+  the same point is `unavailable`, never zero.
+- **NFT: a repeated failure does not extend the replay (S02-069).** In row 4
+  of `test/nft-status-matrix.mjs`, a second failure inside the 300 s window
+  replays the same `as_of` and leaves the stored entry unchanged. A mutation
+  that re-stamps the cached entry on replay fails the check.
+- A stored NFT entry is replayed only when it is labelled: an observed
+  status that matches its list, a known source tier, and an `as_of` inside
+  the 300 s window (`isReplayableNftEntry`). An unlabelled, hand-written or
+  expired entry used to be replayed as a confirmed "no NFTs" whenever the
+  store ignored the TTL. Now the providers are asked again, and an outage
+  reads `unavailable`.
+- `as_of` follows the worker clock (`Date.now()`).
+- New `test/nft-status-matrix.mjs`. It covers the six #124 conditions for
+  the NFT surface (verified empty, timeout, malformed, stale, partial,
+  conflicting) and seven unlabelled-entry fixtures. It also records that no
+  alert rule or export reads NFT data yet.
+
 ## Unreleased — NFT reader: an outage is not an empty wallet (#123)
 
 - **Unreadable counts (S02-066).** A provider count was parsed as

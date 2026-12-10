@@ -59,6 +59,7 @@
     { "module": "worker/lib/nft.js", "fn": "getNftCollections", "outbound": true, "per_chain": true,
       "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "status-unavailable",
       "note": "an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s" },
+    { "module": "worker/lib/nft.js", "fn": "isReplayableNftEntry", "outbound": false },
     { "module": "worker/lib/nft.js", "fn": "getAllNftCollections", "outbound": true, "per_chain": true,
       "tiers": ["alchemy", "moralis", "reservoir"], "override": "no", "on_total_failure": "null",
       "note": "per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)" }
