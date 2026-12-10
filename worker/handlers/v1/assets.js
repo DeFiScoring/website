@@ -22,7 +22,7 @@ import { parseId, isCanonicalId, canonicalPath, PARSE_STATUS } from '../../lib/i
 import { registryAvailable, relationshipsAsOf, _internals as R } from '../../lib/registry.js';
 import { resolveAsset, resolveContract, resolveTicker, publishedDeployments } from '../../lib/registry-lifecycle.js';
 import { labelsAsOf, facetsAsOf, classify } from '../../lib/classification.js';
-import { decisionAt, inclusionQueue, POLICY_V1, POLICY_URL } from '../../lib/inclusion.js';
+import { decisionAt, decisionsAt, inclusionQueue, POLICY_V1, POLICY_URL } from '../../lib/inclusion.js';
 import { subjectMarker, POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 import {
   envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES,
@@ -126,12 +126,40 @@ function withhold(ctx, item) {
   return item;
 }
 
-async function summarize(ctx, asset, { detail = false } = {}) {
-  const subject = { subject_type: SUBJECT_TYPE[asset.asset_kind], subject_id: asset.id };
-  const [names, labels, deps, decision] = await Promise.all([
-    namesAt(ctx, asset.id), labelsAsOf(ctx.db, asset.id, T(ctx)), publishedDeployments(ctx.db, asset.id, T(ctx)),
-    decisionAt(ctx.db, subject, ctx.asOf),
+// List reads (#157): load the per-subject tables once for the whole as-of
+// set instead of once per subject. Same predicates and orderings as
+// namesAt / labelsAsOf / publishedDeployments / decisionAt, so the
+// projected items are identical; the statement count no longer grows with
+// the catalogue (see docs/data-contracts/read-api-v1.md, measured cost).
+async function prefetch(ctx) {
+  const b = R.asOfBinds(ctx.asOf, ctx.knownAt);
+  const [names, labels, deps, decisions] = await Promise.all([
+    all(ctx.db, `SELECT * FROM registry_names WHERE state <> 'disputed' AND ${R.AS_OF_SQL} ORDER BY subject_id, recorded_at DESC, id DESC`, ...b),
+    all(ctx.db, `SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`, ...b),
+    all(ctx.db, `SELECT * FROM registry_deployments WHERE provisional = 0 AND status <> 'withdrawn' AND ${R.AS_OF_SQL}
+      ORDER BY asset_id, valid_from, id`, ...b),
+    decisionsAt(ctx.db, ctx.asOf),
   ]);
+  const group = (rows, key) => { const m = new Map(); for (const r of rows) { const k = r[key]; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+  return { names: group(names, 'subject_id'), labels: group(labels, 'subject_id'), deps: group(deps, 'asset_id'), decisions };
+}
+
+async function summarize(ctx, asset, { detail = false, pre = null } = {}) {
+  const subject = { subject_type: SUBJECT_TYPE[asset.asset_kind], subject_id: asset.id };
+  let names, labels, deps, decision;
+  if (pre) {
+    const nrows = pre.names.get(asset.id) || [];
+    const pick = (k) => nrows.find((r) => r.name_kind === k) || null;
+    names = { ticker: pick('ticker'), display_name: pick('display_name'), legal_name: pick('legal_name') };
+    labels = { classification: classify(pre.labels.get(asset.id) || []) };
+    deps = pre.deps.get(asset.id) || [];
+    decision = pre.decisions.get(`${subject.subject_type}|${subject.subject_id}`) || null;
+  } else {
+    [names, labels, deps, decision] = await Promise.all([
+      namesAt(ctx, asset.id), labelsAsOf(ctx.db, asset.id, T(ctx)), publishedDeployments(ctx.db, asset.id, T(ctx)),
+      decisionAt(ctx.db, subject, ctx.asOf),
+    ]);
+  }
   const cls = labels.classification || classify([]);
   const lifecycle = asset.status;
   const status = lifecycle === 'delisted' ? 'delisted' : decision ? DECISION_STATUS[decision.decision] : 'pending';
@@ -217,9 +245,10 @@ async function listAssets(ctx) {
       filters.issuer, ...R.asOfBinds(ctx.asOf, ctx.knownAt))).map((r) => r.from_id))
     : null;
   const matched = [];
+  const pre = await prefetch(ctx);
   for (const a of rows) {
     if (issuedBy && !issuedBy.has(a.id)) continue;
-    const it = await summarize(ctx, a);
+    const it = await summarize(ctx, a, { pre });
     if (filters.class && it.class !== filters.class) continue;
     if (filters.chain && !it.chains.includes(filters.chain)) continue;
     const decision = it.inclusion ? it.inclusion.decision : 'pending';
