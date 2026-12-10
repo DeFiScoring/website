@@ -152,7 +152,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     for (const p of s.partitions || [""]) work.push({ source: s.source_id, partition: p, adapter, sink, key: `${s.source_id}:${p}` });
   }
   if (refused.length) console.warn("[ingest] sources refused:", JSON.stringify(refused));
-  if (!work.length) return { ok: true, skipped: "no_sources", outcome: "skipped" };
+  if (!work.length) return { ok: true, skipped: refused.length ? "all_refused" : "no_sources", outcome: "skipped", refused };
 
   // Least recently advanced first; never-ingested partitions lead.
   const cps = await Promise.all(work.map((w) => readCheckpoint(env, INGEST_JOB, w.key)));

@@ -210,7 +210,7 @@ const rows = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n F
     r.outcome === "ok" && r.written === 3 && seen.length === 3 && await rows(env) === 0, { r, seen });
   const r2 = await quiet(() => runScheduledIngest(env, null, { sources: [{ ...sources[0], sink: "nope" }], now: T0 }));
   check("an unknown sink refuses the source rather than defaulting to staging",
-    r2.skipped === "no_sources" && await rows(env) === 0, r2);
+    r2.skipped === "all_refused" && r2.refused?.[0]?.reason === "unknown_sink:nope" && await rows(env) === 0, r2);
 
   const env2 = envOf();
   let fail = true;
