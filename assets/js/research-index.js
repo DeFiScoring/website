@@ -19,7 +19,8 @@
   if (!view || !S || !SRC) return;
   var $ = function (id) { return document.getElementById(id); };
 
-  var FIELDS = ["cohort", "as_of", "class", "band", "status", "q", "sort", "page", "compare"];
+  // `view` marks an applied saved view (#233); it is kept while filters change.
+  var FIELDS = ["cohort", "as_of", "class", "band", "status", "q", "sort", "page", "compare", "view"];
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   // Symbol per band, so a band never depends on colour alone.
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
@@ -75,6 +76,7 @@
     });
     var url = location.pathname + (p.toString() ? "?" + p.toString() : "");
     history[push ? "pushState" : "replaceState"](null, "", url);
+    view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
   }
 
   // ---- Rendering ------------------------------------------------------------
@@ -303,6 +305,7 @@
       return;
     }
     fillControls(ans, q);
+    view.dataset.asOf = day(ans.snapshot.as_of); // snapshot on screen, for pinned views (#233)
     strip(ans);
     banners(ans);
     if (!ans.unfiltered) {
@@ -380,5 +383,6 @@
   });
   window.addEventListener("popstate", function () { load(); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
+  if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "index", slot: document.getElementById("vw-slot") });
   load();
 })();

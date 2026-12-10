@@ -164,3 +164,9 @@ jobs:
 
       - name: Threshold-rule setup (browser, #227)
         run: node test/threshold-rule-a11y.cjs
+
+      - name: Saved views menu and list (browser, #233)
+        run: node test/saved-views-a11y.cjs
+
+      - name: Registry record panel on the asset page (browser, read API v1)
+        run: node test/registry-record-a11y.cjs
