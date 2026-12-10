@@ -1,0 +1,313 @@
+{
+  "entries": [
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_blockNumber&chainid=1&module=proxy",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x149b41e"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getBlockByNumber&boolean=false&chainid=1&module=proxy&tag=0x149b41e",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": {
+              "hash": "0x90122d77129ae2ed6daa302cac3a581c5fc85085b0bcbf3289c32070842ec172",
+              "number": "0x149b41e",
+              "parentHash": "0x974709b4807cd376d93ca9510018557fe5d6824259071531e901c29684d597e5",
+              "timestamp": "0x6955b8f4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xd77b073501af1a79ccd1660b03fcf4ef3a1ac6d9&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "message": "OK",
+            "result": "14053000000000000000",
+            "status": "1"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xd77b073501af1a79ccd1660b03fcf4ef3a1ac6d9&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x34b"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x7a21c22b655b3aa5699824e1ee0bcc2efc52f5cf&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x7a21c22b655b3aa5699824e1ee0bcc2efc52f5cf&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x614e7694795295a33213b69f3a745567384cf945&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "message": "OK",
+            "result": "11221000000000000000",
+            "status": "1"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x614e7694795295a33213b69f3a745567384cf945&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x243"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0xdab1b1109f37d6506c9a5818159fe95ecee77c24&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0xdab1b1109f37d6506c9a5818159fe95ecee77c24&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x3a5592e4c5e9d3b82b9e4998b065cc196cbe5687&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "message": "OK",
+            "result": "11892000000000000000",
+            "status": "1"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x3a5592e4c5e9d3b82b9e4998b065cc196cbe5687&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0xbb"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x15aaf4f4709cc00fb3489383355a0b7d1a917707&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x15aaf4f4709cc00fb3489383355a0b7d1a917707&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x9ab11c9a2b36b0c5adb0b65708bb1cb930afddc2&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "message": "OK",
+            "result": "15664000000000000000",
+            "status": "1"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x9ab11c9a2b36b0c5adb0b65708bb1cb930afddc2&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x291"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x9fdc05b4866fde1bf93cdb7e6d2f3d5bf11f3d86&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x9fdc05b4866fde1bf93cdb7e6d2f3d5bf11f3d86&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x6ad3ed6afdc318a98c304f9f0af11322bf2516cb&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "message": "OK",
+            "result": "17022000000000000000",
+            "status": "1"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x6ad3ed6afdc318a98c304f9f0af11322bf2516cb&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "result": "0x20c"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=balance&address=0x6dd20c6394482c060a668e29a4a1f0bbb042672e&chainid=1&module=account&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    },
+    {
+      "request": "GET api.etherscan.io/v2/api?action=eth_getTransactionCount&address=0x6dd20c6394482c060a668e29a4a1f0bbb042672e&chainid=1&module=proxy&tag=latest",
+      "responses": [
+        {
+          "headers": {
+            "retry-after": "30"
+          },
+          "json": {
+            "message": "NOTOK",
+            "result": "Max rate limit reached",
+            "status": "0"
+          },
+          "status": 429
+        }
+      ]
+    }
+  ]
+}
