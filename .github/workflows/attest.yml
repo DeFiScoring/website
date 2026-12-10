@@ -29,6 +29,10 @@ on:
       - test/attest.mjs
       - scripts/release-ledger.mjs
       - test/release-ledger.mjs
+      - scripts/release-evidence.mjs
+      - test/release-evidence.mjs
+      - scripts/ci-baseline.mjs
+      - test/ci-baseline.mjs
       - .github/workflows/attest.yml
 
 permissions:
@@ -54,6 +58,8 @@ jobs:
       - run: npm ci
       - run: node test/attest.mjs
       - run: node test/release-ledger.mjs
+      - run: node test/release-evidence.mjs
+      - run: node test/ci-baseline.mjs
 
   attest:
     if: github.event_name != 'pull_request'
@@ -81,18 +87,35 @@ jobs:
           node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
           --main "${{ steps.main.outputs.sha }}" --json attestation.json
       # The ledger: release-record artifacts (#132) of recent deploy runs on
-      # main. Which Actions run published what production serves, the
-      # rollback target, or "unidentified" for any other publisher.
-      - name: Release ledger
+      # main. Each run's artifact is classified present / absent / expired /
+      # unreadable / permission-denied / rate-limited / not-found /
+      # fetch-failed (fetch-report.json), so a ledger built from unread
+      # records is reported incomplete instead of looking empty.
+      - name: Collect release records
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p records
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&per_page=50" --jq '.workflow_runs[].id'); do
-            gh run download "$id" -R "$GITHUB_REPOSITORY" -n release-record -D "records/$id" 2>/dev/null || true
-          done
-          node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
+        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
+      - name: Release ledger
+        if: always()
+        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
+      # Evidence: freshness, rollback-target basis (confirmed only if every
+      # newer run was read), served static identity, scheduled-run
+      # observation and legacy GitHub Pages activity. Report-only.
+      - name: Release evidence
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
+          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+          --repo "$GITHUB_REPOSITORY" --out evidence.json
+      - name: CI baseline
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-baseline.mjs --repo "$GITHUB_REPOSITORY" --records records --logs 10 --out baseline.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -100,5 +123,8 @@ jobs:
           path: |
             attestation.json
             ledger.json
+            fetch-report.json
+            evidence.json
+            baseline.json
           if-no-files-found: ignore
           retention-days: 90
