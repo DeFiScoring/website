@@ -47,14 +47,16 @@ Each factor group is one dimension, mapped to the #177 common keys. The factor s
 | `stale` | Data older than its maximum age. |
 | `conflicting` | Sources disagree beyond the limit. |
 
-**consensus_finality** (class-specific: settlement assurance). Finality type (probabilistic or deterministic) and typical time to finality, plus deep reorganizations (at or beyond the depth limit) and finality failures within the window. Each is a dated, sourced observation. Events outside the window do not count.
+**consensus_finality** (class-specific: settlement assurance). The factor names the network identifier and its mechanism (PoS or PoW; any other is excluded). Finality type (probabilistic or deterministic) and typical time to finality, plus deep reorganizations (at or beyond the depth limit) and finality failures within the window. Each is a dated, sourced observation. Events outside the window do not count.
 
 **concentration** (#177 `concentration`). The combined share of the top n operators, pools or validators (by stake or hash, as stated), and the largest client implementation's share against its limit.
 - At least two sources are expected. If they disagree beyond the limit, the dimension is `conflicting`; a single source lowers confidence.
 - The most concentrated agreeing reading is used, never the favourable one.
+- Each operator measurement is published with its source, date, basis, operator count and top share, and the client measurement with its own source and date. The factor date is the oldest of these.
 - First-party data is planned (`concentration` is in `first_party_planned`). Until it exists, external data gives `later_first_party`.
 
 **liveness** (#177 `operational_dependencies`). Halt hours, and weighted degraded hours, within the window, clipped to it. With none recorded, the output is the dated statement "No halt or degraded period recorded in the N-day window to <date>." First-party data is planned (`liveness`), so external data lowers confidence. A review older than its maximum age is `stale`.
+- Halts and degraded periods are facts about the network (`network_halt`, `network_degraded`). A gap in our own observation (`observation_gaps`) is `observation_dropout`: it adds no severity, lowers confidence, and is stated in the no-halt sentence ("in the H observed hours (G hours unobserved)"). Overlapping gaps count once. A window with no observation at all is `insufficient` (`liveness_unobserved`), never "no halt recorded".
 
 **custody** (#177 `governance`). A protocol-level freeze or admin capability. "None" is recorded as observed, with a source and date, never assumed. A capability that has not been observed is `insufficient`.
 
@@ -89,6 +91,7 @@ Comparing base-layer assets on dated, sourced network and market evidence, with 
 - `security_derived_from_other_network`: L2 gas tokens, handled as a dependency.
 - `not_a_native_asset`: a subject whose form is not native.
 - `insufficient_public_data`: networks without enough public data for the five factor groups.
+- `consensus_mechanism_outside_model`: a consensus mechanism other than PoS or PoW, or none stated. It is never scored as one of them.
 
 ## Known limitations and failure modes
 - Top-n share does not merge operators under common control. Entity clustering is a later source improvement.
@@ -106,7 +109,7 @@ The fixtures are synthetic network dossiers in `test/fixtures/class-native/netwo
 | missing_required_input | 2 | 2 | 0 |
 | stale_input | 1 | 1 | 0 |
 | conflicting_sources | 1 | 1 | 0 |
-| excluded_structure | 2 | 2 | 0 |
+| excluded_structure | 3 | 3 | 0 |
 | mislabelled_class | 1 | 1 | 0 |
 | adversarial_lookalike | 1 | 1 | 0 |
 | behaviour | 5 | 5 | 0 |

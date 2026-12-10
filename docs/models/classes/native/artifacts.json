@@ -31,6 +31,11 @@
         "id": "insufficient_public_data",
         "description": "Networks without enough public data for the five factor groups.",
         "reason_code": "subject_excluded"
+      },
+      {
+        "id": "consensus_mechanism_outside_model",
+        "description": "Networks whose consensus mechanism is not one this model has a finality rule for (PoS, PoW), or is unstated.",
+        "reason_code": "subject_excluded"
       }
     ]
   },

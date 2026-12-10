@@ -12,7 +12,7 @@ import {
   cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
-import { FACTOR_GROUPS, COMMON_KEY_OF, FIRST_PARTY_PLANNED, evaluateNative, toDecideInput, unsetThresholds, topShare, outageHours, cohortStatus } from "../worker/lib/class-native.js";
+import { FACTOR_GROUPS, COMMON_KEY_OF, FIRST_PARTY_PLANNED, evaluateNative, toDecideInput, unsetThresholds, topShare, outageHours, unobservedHours, MECHANISMS, LIVENESS_REASONS, cohortStatus } from "../worker/lib/class-native.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, REQUIRED, pos, daysFrom } from "./fixtures/class-native/networks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,6 +25,7 @@ function check(name, cond, detail) {
 const ART = JSON.parse(read("docs/models/classes/native/artifacts.json"));
 const DRAFT = JSON.parse(read("docs/models/classes/native/params.draft.json"));
 const CARD = read("docs/models/cards/native-crypto.md");
+const LEVELS_ORDER = (c) => ["Low confidence", "Medium confidence", "High confidence"].indexOf(c);
 const decideOf = (ev) => { const inp = toDecideInput(ev, { as_of: AS_OF, gate_passed: true, model_state: "active", coverage: 1, sources: 3, history_days: 60 }); return inp && decide(inp, DECIDE_PARAMS); };
 
 function run(dossier, params = FIXTURE_PARAMS) {
@@ -149,6 +150,56 @@ check("no M1 source in the hierarchy requires an owner-operated node", ART.sourc
   let err = null;
   try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
   check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
+}
+const ev1 = (d) => run(d).ev;
+// ── S05-041: chain identity and confirmation policy are explicit ──
+{
+  const ev = ev1(pos());
+  const c = ev.factors.consensus_finality;
+  check("S05-041: the consensus factor names the network, its mechanism and its confirmation policy",
+    c.network_id === "net_ast_native_pos" && c.mechanism === "pos" && c.finality === "deterministic" && c.time_to_finality_seconds === 900, c);
+  check("S05-041: no network id excludes with identity_unresolved", ev1(pos("x", { network: { mechanism: "pos", public_data: true } })).reason === "identity_unresolved");
+  const missing = ev1(pos("x", { network: { id: "net_x", public_data: true } }));
+  check("S05-041: an unstated or unknown mechanism is excluded, never scored as PoS or PoW", missing.reason === "consensus_mechanism_outside_model" && !missing.dimensions.length && MECHANISMS.join() === "pos,pow", missing);
+  const noPolicy = ev1(pos("x", { consensus: { ...pos().consensus, time_to_finality_seconds: undefined } }));
+  check("S05-041: a missing confirmation time makes consensus insufficient", noPolicy.factors.consensus_finality.state === "insufficient" && noPolicy.factors.consensus_finality.reason === "consensus_profile_unknown", noPolicy.factors.consensus_finality);
+}
+// ── S05-042: liveness versus observation dropout ──
+{
+  const T = Date.parse(AS_OF), H = 3600000;
+  const at = (h) => new Date(T - h * H).toISOString();
+  const L = (over) => ({ ...pos().liveness, ...over });
+  const gap = ev1(pos("x", { liveness: L({ observation_gaps: [{ start: at(30), end: at(20) }, { start: at(25), end: at(18) }] }) }));
+  const lv = gap.factors.liveness;
+  check("S05-042: a gap in our own observation is not a halt: no halt hours, reason observation_dropout, overlap counted once",
+    lv.state === "observed_none" && lv.reason_codes.join() === "observation_dropout" && lv.unobserved_hours === 12 && !lv.halt_hours, lv);
+  check("S05-042: the no-halt statement says which hours were observed", /in the 2148 observed hours \(12 hours unobserved\)/.test(lv.statement), lv.statement);
+  // All first-party, so the only possible confidence step is the dropout.
+  const fpK = { observations: pos().concentration.observations.map((o) => ({ ...o, first_party: true })), clients: { ...pos().concentration.clients, first_party: true } };
+  const clean = ev1(pos("x", { concentration: fpK, liveness: L({ first_party: true }) }));
+  const gapFp = ev1(pos("x", { concentration: fpK, liveness: L({ first_party: true, observation_gaps: [{ start: at(30), end: at(20) }] }) }));
+  check("S05-042: a dropout lowers confidence and is noted; a clean first-party review does not",
+    gapFp.notes.includes("liveness_observation_dropout") && !clean.notes.includes("liveness_observation_dropout") && LEVELS_ORDER(gapFp.confidence_level) < LEVELS_ORDER(clean.confidence_level), { gapFp: gapFp.confidence_level, clean: clean.confidence_level });
+  const halt = ev1(pos("x", { liveness: L({ incidents: [{ kind: "halt", start: at(10), end: at(6) }], observation_gaps: [{ start: at(40), end: at(38) }] }) }));
+  check("S05-042: a halt and a dropout carry separate reason codes and the dropout adds no severity",
+    halt.factors.liveness.reason_codes.join() === "network_halt,observation_dropout" && halt.factors.liveness.halt_hours === 4 && halt.factors.liveness.unobserved_hours === 2 &&
+    halt.dimensions.find((d) => d.key === "liveness").severity === ev1(pos("x", { liveness: L({ incidents: [{ kind: "halt", start: at(10), end: at(6) }] }) })).dimensions.find((d) => d.key === "liveness").severity, halt.factors.liveness);
+  const dark = ev1(pos("x", { liveness: L({ observation_gaps: [{ start: at(24 * 100), end: AS_OF }] }) }));
+  check("S05-042: a window with no observation at all is insufficient (liveness_unobserved), never \"no halt recorded\"",
+    dark.factors.liveness.state === "insufficient" && dark.factors.liveness.reason === "liveness_unobserved" && !dark.factors.liveness.statement, dark.factors.liveness);
+  check("S05-042: unobserved hours are clipped to the window and merged", unobservedHours([{ start: at(5), end: at(1) }, { start: at(3), end: at(0) }, { start: at(9999), end: at(9990) }], { from: T - 90 * 24 * H, to: T }) === 5);
+  check("S05-042: liveness reason codes are a closed list", LIVENESS_REASONS.join() === "network_halt,network_degraded,observation_dropout");
+}
+// ── S05-043: concentration measurements with their sources and dates ──
+{
+  const P1 = pos("x");
+  P1.concentration = { ...P1.concentration, observations: [{ ...P1.concentration.observations[0], as_of: daysFrom(-3) }, P1.concentration.observations[1]], clients: { ...P1.concentration.clients, as_of: daysFrom(-6) } };
+  const k = ev1(P1).factors.concentration;
+  check("S05-043: each operator measurement is published with its source, date, basis, operator count and top share",
+    k.measurements?.length === 2 && k.measurements.every((m) => m.source && m.as_of && m.basis === "stake" && m.operators === 82 && typeof m.top_share === "number") &&
+    k.measurements[0].source === "synthetic_explorer_a" && k.measurements[0].as_of === daysFrom(-3), k.measurements);
+  check("S05-043: the client measurement carries its own source and date", k.clients?.source && k.clients.as_of === daysFrom(-6) && k.clients.implementations === 3 && k.clients.max_share === 0.4, k.clients);
+  check("S05-043: the factor date is the oldest of its inputs, not the first listed", k.as_of === daysFrom(-6), k.as_of);
 }
 check("card claims no probability, price view or safety", !/probability of (loss|failure|halt) is|price target|\bis safe\b/i.test(CARD));
 
