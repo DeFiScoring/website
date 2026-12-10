@@ -49,8 +49,20 @@ const PARAM_DEFAULTS = {
 export function evaluateRule(rule, state) {
   const params = { ...(PARAM_DEFAULTS[rule.kind] || {}), ...(rule.params || {}) };
   const previous = safeParseJson(rule.last_value) || {};
+  const res = evaluateKind(rule.kind, params, state, previous);
+  // #124: a tick whose input is unavailable, stale or withheld is not a
+  // reading. Keep the last observed snapshot so the next real reading is
+  // compared against it — not against null/zero, which would re-fire an
+  // alert on recovery from an outage (or miss a real change).
+  if (res && !res.fire && res.snapshot == null && /^not_ready:/.test(res.reason || "") &&
+      previous && typeof previous === "object" && Object.keys(previous).length) {
+    return { ...res, snapshot: previous, held: true };
+  }
+  return res;
+}
 
-  switch (rule.kind) {
+function evaluateKind(kind, params, state, previous) {
+  switch (kind) {
     case "health_factor":     return evalHealthFactor(params, state, previous);
     case "price":             return evalPrice(params, state, previous);
     case "score_change":      return evalScoreChange(params, state, previous);

@@ -88,3 +88,55 @@ The wallet score keeps its existing `scored` / `reason` fields;
 
 Nothing in a status, label or this document states or implies a guarantee of
 accuracy: a status describes what was read, not whether it is right.
+
+## Propagation (#124)
+
+**Stored copies.** Cache entries and any persisted copy of a protocol score
+carry `status`, `as_of`, `source` and `coverage`. Use `isLabelledEntry()` in
+`worker/lib/data-status.js` to check. A reader that finds an entry without
+these labels treats it as `unavailable`: it skips the entry and recomputes,
+and never reads it as a number.
+
+**Stale.** A failed read may serve the last observed value as `stale` within
+a stated budget. A stale response carries its original `as_of`, `age_seconds`
+and the failure `reason`. Beyond the budget the value is `unavailable`. The
+protocol score's budget is `SCORE_STALE_MAX_SECONDS`, default 7 days.
+
+**Exposure index.** The wallet exposure scanner (`handleExposure` in
+`worker/index.js`) gives each row the protocol's `status`, `reason`,
+`coverage`, `as_of` and `age_seconds` next to `score` and `band`. A withheld
+or unavailable score is `score: null, band: null` with its reason, never a
+default band. `summary.by_status` counts rows per status.
+
+**Conflicting.** When two or more sources report the same quantity, call
+`reconcile(observations, { tolerance })`:
+
+- If the relative spread is at or below the tolerance, the result is
+  `observed` with the median value.
+- If the spread is above the tolerance, the result is `conflicting` with
+  `value: null` and reason `sources_disagree`. The system abstains: no source
+  wins.
+
+The tolerance has no default. It is set per quantity after baseline
+measurement, and `reconcile` throws without one. No surface has a second
+source for the same quantity today, so nothing emits `conflicting` yet. The
+badge already renders the state as "Sources disagree", with no number.
+
+**Alerts.** A rule whose input is `unavailable`, `stale` or withheld is "not
+ready", which is not a threshold breach. The rule keeps its last observed
+snapshot, so the next real reading is compared against that value, never
+against null or zero. Recovering from an outage therefore neither re-fires a
+known breach nor misses a real change. This covers `health_factor`, `price`,
+`score_change` and `liquidation_risk`; `test/status-matrix.mjs` proves each.
+
+**Badge states.** Each state has its own text and an `aria-label`:
+
+- not found
+- `unavailable` (with reason)
+- `insufficient` ("Not scored", with reason and coverage)
+- `stale` ("Stale · 7h", with as-of date and failure)
+- `partial` (in the tooltip)
+- `conflicting` ("Sources disagree")
+
+A score with no band renders as a neutral "Score". It is never "Medium".
+

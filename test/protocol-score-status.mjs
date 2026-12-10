@@ -237,8 +237,10 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
 // --- 4. cache: key version, TTLs, replay ------------------------------------------------------
 {
   const puts = env.DEFI_CACHE.puts;
+  // #124 adds the last-observed copy (score:lastgood:v2:) used for `stale`; still never v1.
   check("cache key is score:v2: (v1 payloads are never replayed)",
-    puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:")), puts.map((p) => p.k));
+    puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:") || p.k.startsWith("score:lastgood:v2:")) &&
+    puts.some((p) => p.k.startsWith("score:v2:")) && !puts.some((p) => /^score:(lastgood:)?v1:/.test(p.k)), puts.map((p) => p.k));
   const scoreTtl = puts.find((p) => p.k === "score:v2:healthy").ttl;
   const abstainTtl = puts.find((p) => p.k === "score:v2:name-only").ttl;
   check("a score is cached 6h; an abstention only briefly", scoreTtl === 21600 && abstainTtl === 300, { scoreTtl, abstainTtl });
@@ -254,6 +256,8 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
     again.body.cached === true && again.body.status === "insufficient" && again.body.score === null, again.body);
 }
 {
+  const realNow = Date.now;
+  Date.now = () => clock;   // the worker's as_of and age follow the test clock
   await get("flaky");
   flakyDown = true;
   const hit = await get("flaky");
@@ -261,9 +265,17 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
     hit.status === 200 && hit.body.cached === true && hit.body.status === "observed" && typeof hit.body.score === "number", hit.body);
   clock += 21601 * 1000;
   const miss = await get("flaky");
-  check("after 6h the score expires; the failure is 502 unavailable, not a replay",
-    miss.status === 502 && miss.body.status === "unavailable" && miss.body.score === null, miss.body);
+  // #124: past the 6h cache, a failing feed serves the last observed score as
+  // `stale` with its age and the failure reason — never as `observed`.
+  check("after 6h a failing feed serves the last score as stale, with age and reason, not as observed",
+    miss.status === 200 && miss.body.status === "stale" && miss.body.observed_status === "observed" &&
+    miss.body.reason === "upstream_http_503" && miss.body.age_seconds === 21601 && typeof miss.body.score === "number", miss.body);
+  clock += 7 * 86400 * 1000;
+  const gone = await get("flaky");
+  check("beyond the stale budget the failure is 502 unavailable, not a replay",
+    gone.status === 502 && gone.body.status === "unavailable" && gone.body.score === null, gone.body);
   flakyDown = false;
+  Date.now = realNow;
 }
 check("request errors unchanged: invalid slug 400", (await get("bad_slug")).status === 400);
 check("request errors unchanged: unknown protocol 404", (await get("not-a-fixture")).status === 404);
