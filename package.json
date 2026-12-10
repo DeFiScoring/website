@@ -16,7 +16,7 @@
     "@noble/hashes": "^1.5.0"
   },
   "devDependencies": {
-    "playwright": "1.63.0",
+    "playwright": "1.65.2",
     "wrangler": "^4.172.1"
   }
 }
