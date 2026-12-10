@@ -133,8 +133,12 @@ export function evaluateProtocolToken(d, P, { as_of }) {
       push('exploit_history', 'observed_none', P.incidents.none_recorded_severity, { statement: `No incident recorded as of ${inc.reviewed_as_of.slice(0, 10)}.`, as_of, source: inc.source });
     } else {
       const unrem = recent.some((i) => !i.remediated);
+      // S05-048: only an item marked confirmed is a confirmed incident. Unlabelled items still count
+      // toward severity (conservatively) but are published as unconfirmed and lower confidence.
+      const confirmed = recent.filter((i) => i.confirmed === true).length;
+      if (confirmed < recent.length) { lower++; notes.push('incident_unconfirmed'); }
       push('exploit_history', 'assessed', unrem ? P.incidents.unremediated_severity : P.incidents.remediated_severity,
-        { incidents_in_lookback: recent.length, unremediated: unrem, as_of, source: inc.source });
+        { incidents_in_lookback: recent.length, confirmed_incidents: confirmed, unconfirmed_incidents: recent.length - confirmed, unremediated: unrem, as_of, source: inc.source });
     }
   }
 
