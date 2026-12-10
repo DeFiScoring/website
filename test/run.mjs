@@ -47,6 +47,7 @@ const SUITES = [
   ["rescore", "scheduled re-scoring: stalest-first selection, freshness gate, score_change loop"],
   ["rescore-queue", "re-score queue: a failing wallet cannot starve others; back-off, parking, fairness, leases, budget"],
   ["jobs", "job-state migration 0016: runs, CAS checkpoints, leased fair work items, backoff, parking, old-schema tolerance"],
+  ["ingest-market", "market ingestion (#162): typed source failures, no zeros, idempotent replay, restatement, budgets and resume, licence gate"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
   ["provider-matrix", "every read x chain x failure kind: documented failure result, tier fallback, no outage read as data"],
