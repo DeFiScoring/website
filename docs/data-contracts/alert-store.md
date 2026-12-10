@@ -12,7 +12,7 @@ Builds on:
 
 This branch carries both until they land.
 
-## Repository contract (`AlertRepository`, v1.0.0)
+## Repository contract (`AlertRepository`, v1.1.0)
 
 | Method | Rule |
 |---|---|
@@ -26,8 +26,10 @@ This branch carries both until they land.
 | `claim(ids, now)` | All-or-nothing: each row is `queued`, or `retry_scheduled` with `next_at <= now`, and becomes `sending` with `claimed_at = now`. |
 | `finish(ids, patch)` | Changes only rows still `sending`; throws if none was. |
 | `get(id)` | Synchronous read used by `dispatch()`. |
+| `getReplaySeed(rule_id)` | `{ at, memory }` written by compaction, or `null`. |
+| `compactObservations(rule_id, cutoff_at, seed_memory)` | Atomic: delete observations older than `cutoff_at` and set the seed. A cutoff not later than the current seed changes nothing. Events and deliveries are never deleted here. |
 
-`checkRepositoryContract(makeRepo)` runs 11 conformance checks. A D1 adapter
+`checkRepositoryContract(makeRepo)` runs 12 conformance checks. A D1 adapter
 must pass the same checks unchanged before it is wired.
 
 ## Tick (`runTick`)
@@ -99,5 +101,14 @@ CREATE TABLE alert_observations (
 `status` CHECK, that is a table rebuild like 0011. It is listed here for session
 03 to slot. It is not written.
 
-Retention of `alert_observations` is open. The replay guarantee holds only
-over the retained window.
+## Retention (decided 2026-12-10)
+
+Raw observations are kept for **30 days** (`OBSERVATION_RETENTION_DAYS`).
+`pruneObservations(repo, rule, { now })` first replays the observations past
+the cutoff onto the previous seed, then compacts them. `verifyReplay` starts
+from that seed, so replay still verifies the retained window, and it reports
+`window_start`. Events and delivery rows are not pruned by this; their
+retention follows the existing retention prune.
+
+A D1 adapter needs one more small table, or two columns on `alert_rule_state`:
+`replay_seed_at` and `replay_seed_json`. The second form needs no extra slot.
