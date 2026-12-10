@@ -1,4 +1,4 @@
--- 0030 · Risk overrides (#184, overrides slice). Slot requested on #200.
+-- 0034 · Risk overrides (#184, overrides slice). Slot requested on #200.
 --
 -- An override can only make a published rating less favourable or absent:
 --   withhold      → the item is withheld with reason override_withholding

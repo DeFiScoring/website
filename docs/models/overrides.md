@@ -1,6 +1,6 @@
 # Risk overrides (#184, overrides slice)
 
-Code: `worker/lib/overrides.js`. Schema: `migrations/0030_risk_overrides.sql`. Test: `test/overrides.mjs`.
+Code: `worker/lib/overrides.js`. Schema: `migrations/0034_risk_overrides.sql`. Test: `test/overrides.mjs`.
 
 ## What an override can do
 | Kind | Effect at publication |
