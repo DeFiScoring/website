@@ -23,6 +23,7 @@ import { registryAvailable, relationshipsAsOf, _internals as R } from '../../lib
 import { resolveAsset, resolveContract, resolveTicker, publishedDeployments } from '../../lib/registry-lifecycle.js';
 import { labelsAsOf, facetsAsOf, classify } from '../../lib/classification.js';
 import { decisionAt, decisionsAt, inclusionQueue, POLICY_V1, POLICY_URL } from '../../lib/inclusion.js';
+import { subjectMarker, POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 import {
   envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES,
 } from '../../lib/read-envelope.js';
@@ -204,9 +205,14 @@ async function summarize(ctx, asset, { detail = false, pre = null } = {}) {
     item.relationships = rels.relationships.map((r) => ({
       kind: r.kind, from: r.from_id, to: r.to_id, ratio: r.ratio ?? null, valid_from: iso(r.valid_from), valid_to: iso(r.valid_to),
     }));
-    // Corrections (#158) are not built yet: the marker says so explicitly.
-    item.corrections = null;
-    item.null_reasons.corrections = 'not-available';
+    // Corrections (#158): none | correction-open | disputed, and the policy link.
+    try {
+      item.corrections = { marker: await subjectMarker(ctx.db, asset.id), policy_url: CORRECTIONS_POLICY_URL,
+        log: `${canonicalPath(asset.id, { api: true })}/corrections` };
+    } catch {
+      item.corrections = null; // tables absent on an older schema
+      item.null_reasons.corrections = 'not-available';
+    }
     for (const d of deps) item.provenance.push(provenanceOf(d, `deployment:${d.id}`));
   }
   return withhold(ctx, item);

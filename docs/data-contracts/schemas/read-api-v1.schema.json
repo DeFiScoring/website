@@ -41,7 +41,7 @@
       "properties": {
         "data": { "type": ["array", "object"] },
         "meta": { "$ref": "#/$defs/meta" },
-        "status": { "type": "string", "enum": ["populated", "empty", "partial", "stale", "unavailable", "error"] },
+        "status": { "type": "string", "enum": ["populated", "empty", "none-yet", "partial", "stale", "unavailable", "error"] },
         "links": {
           "type": "object", "required": ["self", "next"],
           "properties": { "self": { "type": "string" }, "next": { "type": ["string", "null"] } }
