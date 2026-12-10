@@ -1,0 +1,68 @@
+# Model card: protocol_token · protocol-token-risk@0.1.0-draft
+
+Owner: Session 05 lane (models, evidence and validation), issue #188. Curated facts (incidents, treasury disclosures) come from risk research. Consumers owned elsewhere: ranking (Session 04), the public evidence view (#222, Session 06), schedules and collectors (#182, with Session 07's sink), outcome validation (#118, Session 10).
+
+## Coverage
+Fungible governance or utility tokens issued by a protocol, with registry class label `protocol_token`. Registry version `protocol-token-risk@0.1.0-draft`. It is a draft: every threshold is null in `docs/models/classes/protocol-token/params.draft.json`, so the version abstains with `class_model_not_ready` until the thresholds are measured and the #186 gate passes. Token and protocol are different subjects with different ids. The legacy protocol number (`GET /api/score/{slug}`, frozen by #180) is not an input.
+
+## Question and quantity
+How severe is the evidence that a holder's position in this token may be diluted, changed by its controllers, left without treasury support, impaired by an incident, or not saleable at size, over the horizon? Quantity: `risk_severity`, 0 to 100.
+
+## Direction, horizon and bands
+`higher_is_more_risk`. Horizon `P180D`. Bands are the #178 `REFERENCE_BANDS` (severe ≥ 80, high ≥ 60, elevated ≥ 40, moderate ≥ 20, low ≥ 0), aggregated worst-of over the five factor groups. Cut-offs and hysteresis have no effective date until measured.
+
+## Dimensions and features
+Each factor group is one dimension, mapped to the #177 common keys. Factor states: `assessed`, `observed_none`, `insufficient`, `stale`, `conflicting`.
+- **supply_unlocks** (class-specific: dilution). Measures the share of circulating supply that unlocks within the horizon, and mint authority (none, capped, uncapped). Circulating supply is read from at least two sources; if they disagree beyond the limit, the factor is `conflicting` and routed to #111. "No unlocks scheduled, verified" together with "no mint authority" is `observed_none`.
+- **governance_controls** (#177 `governance`). Reads the control facets from #110, using the `governanceFacets` output: an EOA-held upgrade facet, the minimum change delay against the timelock minimum, and verified-immutable contracts (`observed_none`). Every control fact shown carries its source and as-of.
+- **treasury** (class-specific: issuer resilience). Measures the share of the treasury held in the token itself. An undisclosed treasury is `insufficient`, never zero.
+- **exploit_history** (#177 `operational_dependencies`). A reviewed, dated incident list within the lookback window, with remediation status. With no incident in the window, the output is the dated statement "No incident recorded as of <date>." It is never "safe". A review older than its maximum age is `stale`.
+- **realizable_liquidity** (#177 `liquidity`). Exit cost at the reference ladder size, using the `liquidityAtLadder` output. A size beyond depth is maximum severity. A protocol-owned liquidity share above the limit adds its own severity. Capitalization is shown and never read for severity.
+
+## Required and optional inputs
+All five factor groups are required. Unknown unlock, control, treasury or incident data is `insufficient` and withholds the overall rating (`required_dimension_insufficient`); it is never a neutral or favourable default. Stale inputs withhold with `input_stale`. A supply conflict withholds with `sources_in_conflict`. Optional inputs: none in this version.
+
+## Intended use
+Comparing the dated, sourced evidence behind protocol tokens: dilution ahead, who can change the contracts and how fast, treasury dependence on its own token, incident record, and the cost to exit at size. Confidence and abstention reasons are shown alongside.
+
+## Uses it must not be put to
+- Not a probability of loss or of an exploit.
+- Not a price view and not advice to hold, buy, sell or list a token.
+- Not a rating of the protocol itself: protocol and token are separate subjects.
+- "No incident recorded" is not a statement that the protocol is free of risk.
+
+## Exclusions
+- `identity_not_verified`: contract identity not verified in the registry, including ticker lookalikes (`subject_excluded`).
+- `routed_to_derivative_model`: wrapped or bridged representations, which go to #191 (`subject_model_mismatch`).
+- `routed_to_stablecoin_model`: stablecoins, which go to #189 (`subject_model_mismatch`).
+- `design_outside_model`: rebasing or reflexive designs (`subject_excluded`).
+- `issuer_protocol_unresolved`: no resolvable issuer protocol (`subject_excluded`).
+- `subject_ids_not_distinct`: token and protocol share an id (`subject_excluded`).
+- `supply_unverifiable`: supply cannot be verified (`subject_excluded`).
+
+## Known limitations and failure modes
+- Unlock schedules come from published vesting documents. An undisclosed or changed schedule is invisible until reviewed.
+- Control facets read through proxies can miss delegate paths (see #177 `control_facets`).
+- Treasury composition is a point-in-time share. It does not model how a treasury would be sold.
+- Incident records depend on the review cadence.
+- Exit cost reflects only the venues we read. Coverage is stated, and fewer venues lowers confidence.
+- Severity mappings are fixture values until baseline measurement (#118/#247).
+
+## Fixture summary
+Synthetic dossiers in `test/fixtures/class-protocol-token/dossiers.mjs`; none describes a real token, protocol or incident. Results from `test/class-protocol-token.mjs`:
+
+| Kind | Count | Passed | Failed |
+|---|---|---|---|
+| positive | 8 | 8 | 0 |
+| missing_required_input | 3 | 3 | 0 |
+| stale_input | 2 | 2 | 0 |
+| conflicting_sources | 1 | 1 | 0 |
+| excluded_structure | 2 | 2 | 0 |
+| mislabelled_class | 1 | 1 | 0 |
+| adversarial_lookalike | 1 | 1 | 0 |
+
+## Validation status
+Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results.
+
+## Change history
+- 0.1.0-draft (2026-12-10): first draft for #188. Thresholds null, gate not passed, no reviewer sign-off.

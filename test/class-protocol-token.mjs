@@ -1,0 +1,151 @@
+/* Protocol-token class slice (#188): five factor groups, insufficient never defaults, dated
+ * "none recorded", capitalization never read, token ≠ protocol ids, gate artifacts. Synthetic only.
+ * Standalone: `node test/class-protocol-token.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
+import {
+  NEGATIVE_FIXTURE_KINDS, recordArtifact, gateMissing, gateFor,
+  cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems,
+} from "../worker/lib/class-gate.js";
+import { decide } from "../worker/lib/asset-bands.js";
+import { FACTOR_GROUPS, COMMON_KEY_OF, evaluateProtocolToken, toDecideInput, unsetThresholds } from "../worker/lib/class-protocol-token.js";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, healthy, REQUIRED } from "./fixtures/class-protocol-token/dossiers.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const ART = JSON.parse(read("docs/models/classes/protocol-token/artifacts.json"));
+const DRAFT = JSON.parse(read("docs/models/classes/protocol-token/params.draft.json"));
+const CARD = read("docs/models/cards/protocol-token.md");
+
+function run(dossier, params = FIXTURE_PARAMS) {
+  const ev = evaluateProtocolToken(dossier, params, { as_of: AS_OF });
+  const inp = toDecideInput(ev, { as_of: AS_OF, gate_passed: true, model_state: "active", coverage: 1, sources: 3, history_days: 60 });
+  return { ev, dec: inp && decide(inp, DECIDE_PARAMS) };
+}
+function meets(e, { ev, dec }) {
+  const bad = [];
+  if (e.subject_state && ev.subject_state !== e.subject_state) bad.push(["subject_state", ev.subject_state]);
+  if (e.reason && !e.decision && ev.reason !== e.reason) bad.push(["reason", ev.reason]);
+  if (e.decision === "rated" && dec?.state !== "rated") bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.decision === "not_rated" && (!dec || dec.state === "rated" || !dec.reasons.includes(e.reason))) bad.push(["decision", dec?.state, dec?.reasons]);
+  if (e.confidence && ev.confidence_level !== e.confidence) bad.push(["confidence", ev.confidence_level]);
+  if (e.band && dec?.overall?.band !== e.band) bad.push(["band", dec?.overall?.band]);
+  if (e.dimension && ev.dimensions.find((d) => d.key === e.dimension.key)?.severity !== e.dimension.severity) bad.push(["dimension", ev.dimensions.find((d) => d.key === e.dimension.key)]);
+  if (e.factor && ev.factors[e.factor.key]?.state !== e.factor.state) bad.push(["factor", ev.factors[e.factor.key]]);
+  if (e.route && ev.factors.supply_unlocks?.route !== e.route) bad.push(["route", ev.factors.supply_unlocks]);
+  if ("unlock_share" in e && ev.factors.supply_unlocks?.unlock_share_in_horizon !== e.unlock_share) bad.push(["unlock_share", ev.factors.supply_unlocks]);
+  return bad;
+}
+
+// ── 1. fixtures ─────────────────────────────────────────────────────────────
+const outcome = new Map();
+for (const f of FIXTURES) {
+  const r = run(f.dossier);
+  const bad = meets(f.expect, r);
+  outcome.set(f.id, { ...r, ok: !bad.length });
+  check(`fixture ${f.id} (${f.kind}): ${f.note}`, !bad.length, bad);
+}
+
+// ── 2. unknown never defaults ───────────────────────────────────────────────
+for (const [factor, over] of [
+  ["supply_unlocks", { supply: { ...healthy("x").supply, mint: undefined } }],
+  ["supply_unlocks", { supply: { ...healthy("x").supply, observations: [] } }],
+  ["governance_controls", { controls: undefined }],
+  ["treasury", { treasury: undefined }],
+  ["exploit_history", { incidents: undefined }],
+  ["realizable_liquidity", { liquidity: undefined }],
+  ["realizable_liquidity", { liquidity: { tvl: 9e9, source: "s", as_of: AS_OF } }],
+]) {
+  const { ev, dec } = run(healthy(`miss_${factor}`, over));
+  const d = ev.dimensions.find((x) => x.key === factor);
+  check(`${factor} unknown (${Object.keys(over)[0]}${over.supply ? ":" + Object.keys(over.supply).find((k) => !over.supply[k] || !over.supply[k].length) : ""}) → insufficient, no severity, withheld`,
+    d.state === "insufficient" && d.severity === undefined && dec.state !== "rated", { d, dec: dec.state });
+}
+
+// ── 3. separation of market size, dating and ids ────────────────────────────
+{
+  let same = true;
+  for (const f of FIXTURES.filter((x) => outcome.get(x.id).ev.subject_state === "assessable")) {
+    const ref = JSON.stringify(outcome.get(f.id).ev.dimensions);
+    for (const cap of [0, 1, 1e6, 1e12, null]) if (JSON.stringify(run({ ...f.dossier, market_cap_usd: cap }).ev.dimensions) !== ref) same = false;
+  }
+  check("market capitalization never changes any dimension (every assessable fixture × 5 values)", same);
+  check("draft declares market_cap_usd as never read", DRAFT.fields_never_read_for_severity.includes("market_cap_usd"));
+  const thin = outcome.get("thin_depth_high_cap");
+  check("thin depth with a 5e10 cap: liquidity severe, cap shown in display only", thin.dec.dimensions.find((d) => d.key === "realizable_liquidity").band === "severe" && thin.ev.display.market_cap_usd === 5e10);
+  const none = outcome.get("healthy").ev.factors.exploit_history;
+  check("no incident recorded is a dated statement, never 'safe'", none.state === "observed_none" && /^No incident recorded as of \d{4}-\d{2}-\d{2}\.$/.test(none.statement) && !/safe/i.test(JSON.stringify(outcome.get("healthy").ev)));
+  const rated = FIXTURES.map((f) => outcome.get(f.id)).filter((o) => o.dec?.state === "rated");
+  check("every assessed control fact shown carries source and as-of", rated.every((o) => o.ev.factors.governance_controls.source && o.ev.factors.governance_controls.as_of));
+  check("token and protocol resolve to different subject ids in every output",
+    FIXTURES.map((f) => outcome.get(f.id).ev).filter((e) => e.protocol_subject_id).every((e) => e.subject_id !== e.protocol_subject_id));
+  const same_id = run(healthy("same", { protocol_id: "tok_same" }));
+  check("same id for token and protocol → excluded, not rated", same_id.ev.reason === "subject_ids_not_distinct" && same_id.dec === null);
+  const one = run(healthy("one", { supply: { ...healthy("x").supply, observations: [healthy("x").supply.observations[0]] } }));
+  check("single supply source → rated with confidence lowered", one.dec.state === "rated" && one.ev.confidence_level === "Medium confidence");
+  const pol = run(healthy("pol", { liquidity: { ...healthy("x").liquidity, protocol_owned_share: 0.8 } }));
+  check("protocol-owned liquidity above the limit raises liquidity severity", pol.ev.dimensions.find((d) => d.key === "realizable_liquidity").severity === 60);
+  const late = run(healthy("late", { supply: { ...healthy("x").supply, unlocks: { ...healthy("x").supply.unlocks, state: "scheduled", schedule: [{ t: "2027-12-01T00:00:00.000Z", amount: 900000 }] } } }));
+  check("an unlock beyond the horizon does not count", late.ev.factors.supply_unlocks.unlock_share_in_horizon === 0);
+}
+
+// ── 4. draft abstains; mapping ──────────────────────────────────────────────
+{
+  const leaves = [];
+  (function walk(o) { for (const v of Object.values(o)) { if (v && typeof v === "object") walk(v); else leaves.push(v); } })(DRAFT.params);
+  check("published draft parameters: every threshold is null", leaves.length >= 20 && leaves.every((v) => v === null));
+  const d = run(healthy("draft"), DRAFT.params);
+  check("draft parameters → withheld, class_model_not_ready", d.ev.subject_state === "withheld" && d.ev.reason === "class_model_not_ready" && d.ev.unset.length >= 20 && d.dec === null);
+  check("fixture parameters leave nothing unset", unsetThresholds(FIXTURE_PARAMS).length === 0);
+  check("required groups agree across module, fixtures and draft", JSON.stringify(FACTOR_GROUPS) === JSON.stringify(REQUIRED) && JSON.stringify(DRAFT.required) === JSON.stringify(REQUIRED));
+  check("every factor group maps to a #177 key or class_specific", FACTOR_GROUPS.every((g) => ["liquidity", "volatility_drawdown", "concentration", "governance", "operational_dependencies", "data_oracle_quality", "class_specific"].includes(COMMON_KEY_OF[g])));
+  const g = decide({ ...toDecideInput(outcome.get("healthy").ev, { as_of: AS_OF, gate_passed: false, model_state: "shadow", coverage: 1, sources: 3, history_days: 60 }) }, DECIDE_PARAMS);
+  check("gate not passed → decide() withholds with class_model_not_ready", g.state !== "rated" && g.reasons.includes("class_model_not_ready"));
+}
+
+// ── 5. gate artifacts ───────────────────────────────────────────────────────
+const tally = (k) => { const xs = FIXTURES.filter((f) => f.kind === k); const passed = xs.filter((f) => outcome.get(f.id).ok).length; return { count: xs.length, passed, failed: xs.length - passed }; };
+const fixturesArtifact = { positive: tally("positive"), negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, tally(k)])) };
+check("card passes the #186 card check", cardProblems({ markdown: CARD }).length === 0, cardProblems({ markdown: CARD }));
+check("exclusions, source hierarchy and confidence rules pass",
+  !exclusionsProblems(ART.exclusions).length && !hierarchyProblems(ART.source_hierarchy).length && !confidenceProblems(ART.confidence_rules).length,
+  [exclusionsProblems(ART.exclusions), hierarchyProblems(ART.source_hierarchy), confidenceProblems(ART.confidence_rules)]);
+check("fixtures artifact derived from results passes", fixturesProblems(fixturesArtifact).length === 0, fixturesProblems(fixturesArtifact));
+{
+  const table = Object.fromEntries([...CARD.matchAll(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/gm)].map((m) => [m[1], { count: +m[2], passed: +m[3], failed: +m[4] }]));
+  const expected = { positive: fixturesArtifact.positive, ...fixturesArtifact.negative };
+  check("card fixture table matches the fixtures artifact", Object.keys(table).length === 7 && Object.entries(table).every(([k, v]) => JSON.stringify(v) === JSON.stringify(expected[k])), { table, expected });
+}
+check("every exclusion id is named in the card", ART.exclusions.items.every((e) => CARD.includes("`" + e.id + "`")));
+check("every exclusion reason the module gives is in the artifact",
+  FIXTURES.map((f) => outcome.get(f.id).ev).filter((e) => e.subject_state === "excluded").every((e) => ART.exclusions.items.some((x) => x.id === e.reason)));
+check("source hierarchy covers all five factor groups", FACTOR_GROUPS.every((k) => ART.source_hierarchy.features.some((f) => f.feature === k)));
+{
+  const T0 = "2026-12-10T00:00:00.000Z";
+  const db = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(db, T0);
+  await registerFamily(db, { family_id: "protocol-token-risk", quantity: "risk_severity", description: "#188 draft", outside_gate: 0 }, T0);
+  const v = await registerVersion(db, { family_id: "protocol-token-risk", version: "0.1.0-draft", class_label: "protocol_token", subject_types: ["asset"], params: DECIDE_PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/protocol-token.md" }, T0);
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "draft", at: T0 });
+  const content = { model_card: { markdown: CARD }, exclusions: ART.exclusions, source_hierarchy: ART.source_hierarchy, fixtures: fixturesArtifact, confidence_rules: ART.confidence_rules };
+  for (const [k, c] of Object.entries(content)) await recordArtifact(db, v.version_id, k, c, { author_role: "risk_research", at: T0 });
+  const missing = await gateMissing(db, v.version_id);
+  check("all five artifacts pass structurally; only reviewer sign-off is missing", missing.length === 5 && missing.every((m) => m.endsWith("(no reviewer sign-off)")), missing);
+  let err = null;
+  try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
+  check("promotion refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
+}
+check("card claims no probability, price view or safety", !/probability of (loss|exploit) is|price target|\bis safe\b/i.test(CARD));
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);
