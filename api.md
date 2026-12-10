@@ -2,7 +2,7 @@
 layout: default
 title: API Documentation
 permalink: /api/
-description: "Programmatic access to DeFi Scoring protocol risk scores and multi-chain wallet credit scores."
+description: "Programmatic access to the DeFi Scoring Protocol Safety Score and the multi-chain wallet credit score."
 ---
 
 
@@ -12,7 +12,7 @@ description: "Programmatic access to DeFi Scoring protocol risk scores and multi
 
 <div class="legal-meta">Cloudflare Workers backend · Updated December 8, 2026</div>
 
-The DeFi Scoring API provides programmatic access to two scores: a 0–100 risk score for a DeFi protocol, and a 300–850 credit score for a wallet. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
+The DeFi Scoring API provides programmatic access to two scores: a 0–100 Protocol Safety Score for a DeFi protocol, where higher means safer, and a 300–850 credit score for a wallet, where higher means more creditworthy. The two are different quantities on different scales and are not comparable with each other. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
 
 Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative.
 
@@ -80,11 +80,11 @@ Authorization: Bearer dfs_live_1111111111111111111111111111111111111111
 
 ## 3. Endpoints
 
-### A. Protocol risk score
+### A. Protocol Safety Score
 
 <span class="method-get">GET</span><span class="endpoint">/api/score/{slug}</span>
 
-Returns a 0–100 risk score for one protocol, with the three pillars it is
+Returns a 0–100 Protocol Safety Score for one protocol (higher means safer), with the three pillars it is
 built from. `{slug}` is the protocol's [DeFiLlama](https://defillama.com)
 slug (`aave-v3`, `uniswap-v3`, `lido`, …): letters, digits and hyphens only.
 
