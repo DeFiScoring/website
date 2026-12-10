@@ -1,0 +1,177 @@
+/* Class-specific acceptance not covered by the per-class suites (#185 reserve).
+ * Peg boundaries (#189), unlock horizon (#188), legal claim and document date (#190),
+ * raw versus filtered NFT sales (#192), derivative path conservation (#191).
+ * Pure functions on synthetic inputs; fixture parameters only (published drafts stay null).
+ * Standalone: `node test/class-acceptance.mjs`.
+ */
+import { pegFeatures } from "../worker/lib/class-stablecoin.js";
+import { evaluateProtocolToken } from "../worker/lib/class-protocol-token.js";
+import { evaluateRwa } from "../worker/lib/class-rwa.js";
+import { washFilter, salesSummary } from "../worker/lib/class-nft.js";
+import { lookthroughIndex, resolve, attributeExposure, parseDecimal, ratString } from "../worker/lib/lookthrough.js";
+import { FIXTURE_PARAMS as STB } from "./fixtures/class-stablecoin/dossiers.mjs";
+import { FIXTURE_PARAMS as PT, healthy as ptHealthy, AS_OF as PT_AS_OF, daysFrom as ptDays } from "./fixtures/class-protocol-token/dossiers.mjs";
+import { FIXTURE_PARAMS as RWA, complete, AS_OF as RWA_AS_OF, daysBefore } from "./fixtures/class-rwa/dossiers.mjs";
+import { FIXTURE_PARAMS as NFT } from "./fixtures/class-nft/collections.mjs";
+import { FIXTURE_PARAMS as DRV, EDGES, AS_OF as DRV_AS_OF } from "./fixtures/class-derivative/positions.mjs";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
+}
+const H = 3600000, DAY = 86400000;
+
+// ── 1. peg (#189) ───────────────────────────────────────────────────────────
+{
+  const P = STB.groups.fiat_backed.peg;
+  const AS = "2026-11-30T00:00:00.000Z";
+  const win = { start: new Date(Date.parse(AS) - P.window_seconds * 1000).toISOString(), end: AS };
+  const at = (h) => new Date(Date.parse(AS) - h * H).toISOString();
+  /** Hourly points for 48 h on two venues; `price(h, venue)`. */
+  const pts = (price, { quote = "USD", venues = ["va", "vb"], hours = 48 } = {}) =>
+    Array.from({ length: hours + 1 }, (_, i) => hours - i).flatMap((h) => venues.map((v) => ({ t: at(h), venue: v, price: price(h, v), quote })));
+  const peg = (points, over = {}) => pegFeatures(points, { reference_currency: "USD", reference_value: 1, tolerance: P.tolerance, window: win,
+    min_venues: P.min_venues, max_venue_spread: P.max_venue_spread, max_age_seconds: P.max_age_seconds, as_of: AS, ...over });
+
+  const below = peg(pts(() => 0.995)), above = peg(pts(() => 1.005));
+  check("peg: a price exactly at tolerance below the peg is within tolerance", below.state === "within_tolerance" && below.seconds_beyond_tolerance === 0, below);
+  check("peg: a price exactly at tolerance above the peg is within tolerance", above.state === "within_tolerance" && above.seconds_beyond_tolerance === 0, above);
+  const bJust = peg(pts(() => 0.9949)), aJust = peg(pts(() => 1.0051));
+  check("peg: just past tolerance is depegged on either side, with equal time beyond",
+    bJust.state === "depegged_in_window" && aJust.state === "depegged_in_window" && bJust.seconds_beyond_tolerance === aJust.seconds_beyond_tolerance, { bJust, aJust });
+  check("peg: deviation is symmetric (0.99 and 1.01 give the same max deviation)", peg(pts(() => 0.99)).max_deviation === peg(pts(() => 1.01)).max_deviation);
+  const ep = peg(pts((h) => (h <= 30 && h > 20 ? 0.98 : 1)));
+  check("peg: a 10-hour excursion counts exactly 10 hours beyond and recovers in 10 hours",
+    ep.state === "deviating" && ep.seconds_beyond_tolerance === 10 * 3600 && ep.recovery_seconds === 10 * 3600 && ep.episodes.length === 1, ep);
+  const outlier = peg(pts((h, v) => (v === "vc" ? 0.9 : 1), { venues: ["va", "vb", "vc"] }), { max_venue_spread: 0.2 });
+  check("peg: one venue far from the others does not move the median off the peg", outlier.state === "within_tolerance" && outlier.max_deviation === 0, outlier);
+  const spread = peg(pts((h, v) => (v === "vb" ? 0.95 : 1)));
+  check("peg: venues disagreeing beyond the allowed spread are conflicting, not rated", spread.state === "conflicting" && spread.max_deviation === null, spread);
+  check("peg: prices quoted in another currency are a reference mismatch", peg(pts(() => 1, { quote: "EUR" })).state === "reference_mismatch");
+  const oneVenue = peg(pts(() => 1, { venues: ["va"] }));
+  check("peg: fewer venues than the minimum is insufficient, never within tolerance", oneVenue.state === "insufficient_venues", oneVenue);
+  const old = pegFeatures(pts(() => 1).filter((p) => Date.parse(p.t) <= Date.parse(at(7))), { reference_currency: "USD", reference_value: 1, tolerance: P.tolerance, window: win,
+    min_venues: P.min_venues, max_venue_spread: P.max_venue_spread, max_age_seconds: P.max_age_seconds, as_of: AS });
+  check("peg: no usable point within max_age is stale, with no deviation published", old.state === "stale" && old.max_deviation === null, old);
+  const outside = peg([...pts(() => 1), { t: new Date(Date.parse(win.start) - H).toISOString(), venue: "va", price: 0.5, quote: "USD" },
+    { t: new Date(Date.parse(win.start) - H).toISOString(), venue: "vb", price: 0.5, quote: "USD" }]);
+  check("peg: a depeg before the window start does not enter the window", outside.state === "within_tolerance", outside);
+  const unset = pegFeatures(pts(() => 1), { reference_currency: "USD", tolerance: null, window: win, min_venues: 2, max_venue_spread: 0.02, max_age_seconds: 3600, as_of: AS });
+  check("peg: unset tolerance computes nothing", unset.state === "parameters_unset" && unset.missing === "tolerance", unset);
+}
+
+// ── 2. unlock horizon (#188) ────────────────────────────────────────────────
+{
+  const share = (schedule) => {
+    const d = ptHealthy("hz", { supply: { ...ptHealthy("hz").supply, unlocks: { source: "synthetic_source", as_of: ptDays(-2), state: "scheduled", schedule } } });
+    const ev = evaluateProtocolToken(d, PT, { as_of: PT_AS_OF });
+    return ev.factors.supply_unlocks.unlock_share_in_horizon;
+  };
+  const end = ptDays(PT.horizon.days);
+  check("horizon: an unlock exactly at the horizon end is counted", share([{ t: end, amount: 10000 }]) === 0.01);
+  check("horizon: an unlock one second past the horizon is not counted", share([{ t: new Date(Date.parse(end) + 1000).toISOString(), amount: 10000 }]) === 0);
+  check("horizon: an unlock at the evaluation time (already released) is not counted", share([{ t: PT_AS_OF, amount: 10000 }]) === 0);
+  check("horizon: a past unlock is not counted", share([{ t: ptDays(-1), amount: 10000 }]) === 0);
+  check("horizon: in-horizon unlocks add exactly", share([{ t: ptDays(1), amount: 10000 }, { t: ptDays(90), amount: 20000 }, { t: ptDays(400), amount: 999999 }]) === 0.03);
+  const later = evaluateProtocolToken(ptHealthy("hz2", { supply: { ...ptHealthy("hz2").supply, unlocks: { source: "s", as_of: ptDays(-2), state: "scheduled", schedule: [{ t: ptDays(200), amount: 250000 }] } } }),
+    PT, { as_of: ptDays(30) }).factors.supply_unlocks.unlock_share_in_horizon;
+  check("horizon: the window moves with the evaluation time (a day-200 unlock enters at day 30)", later === 0.25, later);
+}
+
+// ── 3. legal claim and document date (#190) ─────────────────────────────────
+{
+  const legal = (dossier, P = RWA) => {
+    const ev = evaluateRwa(dossier, P, { as_of: RWA_AS_OF });
+    return { ev, dim: ev.dimensions.find((d) => d.key === "legal_claim") };
+  };
+  const swapLegal = (fn) => (l) => l.map((e) => (e.factor === "legal_claim" ? fn(e) : e));
+  const base = legal(complete("rwa_l0"));
+  check("legal: the legal-claim dimension shows its document date and evidence id", base.dim.state === "assessed" && base.dim.evidence_date === daysBefore(20) && base.dim.evidence_ids.includes("e_legal"), base.dim);
+  const future = legal(complete("rwa_l1", {}, swapLegal((e) => ({ ...e, document_date: daysBefore(-1) }))));
+  check("legal: a document dated after the evaluation time is not used (insufficient, not assessed)", future.dim.state === "insufficient" && future.ev.factors.legal_claim.state === "undocumented", future.dim);
+  const undated = legal(complete("rwa_l2", {}, swapLegal((e) => ({ ...e, document_date: null }))));
+  check("legal: an undated document is not used", undated.dim.state === "insufficient", undated.dim);
+  const badDate = legal(complete("rwa_l3", {}, swapLegal((e) => ({ ...e, document_date: "not-a-date" }))));
+  check("legal: an unparseable document date is not used", badDate.dim.state === "insufficient", badDate.dim);
+  const noRef = legal(complete("rwa_l4", {}, swapLegal((e) => ({ ...e, document_ref: null }))));
+  check("legal: a finding with no document reference is not used", noRef.dim.state === "insufficient", noRef.dim);
+  const other = legal(complete("rwa_l5", {}, swapLegal((e) => ({ ...e, subject_id: "rwa_someone_else" }))));
+  check("legal: evidence filed for another subject is not used", other.dim.state === "insufficient", other.dim);
+  const unknownPos = legal(complete("rwa_l6", {}, swapLegal((e) => ({ ...e, finding: { ...e.finding, position: "unclear" } }))));
+  check("legal: an unrecognised claim position takes the maximum severity, never a favourable one", unknownPos.dim.severity === 100, unknownPos.dim);
+  const sev = Object.fromEntries(Object.keys(RWA.legal_claim.position_severity).map((p) => [p, legal(complete(`rwa_${p}`, {}, swapLegal((e) => ({ ...e, finding: { ...e.finding, position: p } })))).dim.severity]));
+  check("legal: seniority orders severity (senior secured < senior unsecured < subordinated < equity-like)",
+    sev.senior_secured < sev.senior_unsecured && sev.senior_unsecured < sev.subordinated && sev.subordinated < sev.equity_like, sev);
+  const two = legal(complete("rwa_l7", {}, (l) => [...l.filter((e) => e.factor !== "legal_claim"),
+    { ...l.find((e) => e.factor === "legal_claim"), id: "e_old", document_date: daysBefore(200), finding: { position: "senior_secured" } },
+    { ...l.find((e) => e.factor === "legal_claim"), id: "e_new", document_date: daysBefore(3), finding: { position: "subordinated" } }]));
+  check("legal: the latest dated document sets the claim position, and both remain cited", two.dim.severity === RWA.legal_claim.position_severity.subordinated
+    && two.dim.evidence_date === daysBefore(3) && two.dim.evidence_ids.includes("e_old") && two.dim.evidence_ids.includes("e_new"), two.dim);
+  check("legal: output carries no legal-advice wording", !/legal advice|you (should|must)|eligible|suitab/i.test(JSON.stringify(base.ev)));
+}
+
+// ── 4. raw versus filtered NFT sales (#192) ─────────────────────────────────
+{
+  const T = Date.parse("2026-12-01T00:00:00.000Z");
+  const tr = (i, o = {}) => ({ t: new Date(T - (i + 1) * H).toISOString(), token_id: 1000 + i, price: 1 + (i % 7), buyer: `0xb${i}`, seller: `0xs${i}`, venue: "venue_a", fee: 0.05, ...o });
+  const trades = [
+    ...Array.from({ length: 40 }, (_, i) => tr(i)),
+    tr(40, { buyer: "0xq", seller: "0xq" }),                                   // self trade
+    tr(41, { venue: "venue_rewards" }),                                         // reward venue
+    tr(42, { fee: 0, price: 9 }),                                               // zero fee
+    tr(43, { buyer: "0xq", seller: "0xq", venue: "venue_rewards", fee: 0 }),    // three filters at once
+    tr(47, { token_id: 88, buyer: "0xB", seller: "0xA", price: 4 }), tr(46, { token_id: 88, buyer: "0xC", seller: "0xB", price: 4 }), // onward resale, not circular
+    tr(44, { token_id: 77, buyer: "0xA", seller: "0xB", price: 30 }), tr(45, { token_id: 77, buyer: "0xB", seller: "0xA", price: 30 }), // circular pair
+  ];
+  const opts = { reward_venues: NFT.wash.reward_venues, zero_fee_min_price: NFT.wash.zero_fee_min_price };
+  const w = washFilter(trades, opts);
+  const raw = salesSummary(trades, 1000), filt = salesSummary(w.kept, 1000);
+  const excluded = trades.filter((_, i) => w.flags.has(i));
+  check("nft: raw trades = filtered trades + excluded trades", raw.trades === filt.trades + excluded.length && excluded.length === 6, { raw: raw.trades, filt: filt.trades, ex: excluded.length });
+  check("nft: raw volume = filtered volume + excluded volume, exactly", raw.volume === filt.volume + excluded.reduce((s, t) => s + t.price, 0), { raw: raw.volume, filt: filt.volume });
+  check("nft: a trade caught by several filters is excluded once but counted under each filter",
+    w.flags.get(43).length === 3 && w.flagged.self_trade === 2 && w.flagged.reward_venue === 2 && w.flagged.zero_fee === 2 && w.flagged.circular_flow === 2, w.flagged);
+  check("nft: an onward resale of one token (A→B→C) is not flagged", !w.flags.has(trades.findIndex((t) => t.token_id === 88)) && !w.flags.has(trades.findLastIndex((t) => t.token_id === 88)));
+  check("nft: the filter is idempotent (filtering the kept trades removes nothing)", washFilter(w.kept, opts).kept.length === w.kept.length);
+  const shuffled = [...trades].reverse();
+  const ws = washFilter(shuffled, opts);
+  check("nft: the result does not depend on input order", JSON.stringify(ws.flagged) === JSON.stringify(w.flagged) && ws.kept.length === w.kept.length);
+  check("nft: filtered figures never exceed raw figures", filt.volume <= raw.volume && filt.trades <= raw.trades && filt.tokens_traded <= raw.tokens_traded);
+  const clean = washFilter(Array.from({ length: 40 }, (_, i) => tr(i)), opts);
+  check("nft: with no wash trades raw and filtered are identical", clean.kept.length === 40 && Object.values(clean.flagged).every((n) => n === 0));
+  const cheap = washFilter([tr(0, { fee: 0, price: NFT.wash.zero_fee_min_price - 0.5 })], opts);
+  check("nft: a zero-fee sale below the minimum price is not flagged as zero_fee", cheap.flagged.zero_fee === 0);
+}
+
+// ── 5. derivative path conservation (#191) ──────────────────────────────────
+{
+  const LIMITS = { max_depth: DRV.traversal.max_depth, max_steps: DRV.traversal.max_steps };
+  const IDX = lookthroughIndex(EDGES, DRV_AS_OF);
+  const exp = (holdings) => attributeExposure(holdings, IDX, LIMITS);
+  const via = exp([{ observation_key: "k1", subject_id: "ast_wsteth", amount: "10" }]).exposure;
+  const direct = exp([{ observation_key: "k1", subject_id: "ast_steth", amount: "11.5" }]).exposure;
+  const base = exp([{ observation_key: "k1", subject_id: "ast_eth", amount: "11.5" }]).exposure;
+  check("path: 10 wstETH, 11.5 stETH and 11.5 ETH attribute the same base exposure", via.ast_eth === "11.5" && direct.ast_eth === "11.5" && base.ast_eth === "11.5", { via, direct, base });
+  const split = exp([{ observation_key: "a", subject_id: "ast_wsteth", amount: "3.3" }, { observation_key: "b", subject_id: "ast_wsteth", amount: "6.7" }]).exposure;
+  check("path: splitting a holding into two observations conserves the total exactly", split.ast_eth === via.ast_eth, split);
+  const dup = exp([{ observation_key: "a", subject_id: "ast_wsteth", amount: "10" }, { observation_key: "a", subject_id: "ast_wsteth", amount: "10" }]);
+  check("path: the same observation seen twice is counted once", dup.exposure.ast_eth === "11.5" && dup.deduplicated.length === 1, dup);
+  const e = (id, from, to, ratio) => ({ id, kind: "wraps", from_id: from, to_id: to, ratio, state: "current", valid_from: 0, source_ref: "synthetic", observed_at: Date.parse(DRV_AS_OF) - DAY });
+  const thirds = lookthroughIndex([e("t1", "ast_x3", "ast_x2", "0.333333333333333333"), e("t2", "ast_x2", "ast_x1", "3"), e("t3", "ast_x1", "ast_base", "1.5")], DRV_AS_OF);
+  const r3 = resolve("ast_x3", thirds, LIMITS);
+  check("path: multi-hop ratios multiply exactly (no float drift)", r3.state === "resolved" && r3.weights[0].units_per_unit === "1.4999999999999999985", r3.weights);
+  const fork = lookthroughIndex([e("f1", "ast_basket", "ast_p", "0.25"), e("f2", "ast_basket", "ast_q", "0.75"), e("f3", "ast_p", "ast_base", "2"), e("f4", "ast_q", "ast_base", "2")], DRV_AS_OF);
+  const rf = resolve("ast_basket", fork, LIMITS);
+  check("path: two paths to one base sum exactly to the combined weight", rf.state === "resolved" && rf.weights.length === 1 && rf.weights[0].units_per_unit === "2" && rf.weights[0].paths.length === 2, rf.weights);
+  const r = attributeExposure([{ observation_key: "z", subject_id: "ast_basket", amount: "4" }], fork, LIMITS);
+  check("path: attributed units equal amount × combined weight, every path cited", r.exposure.ast_base === "8" && r.state === "complete", r);
+  const broken = attributeExposure([{ observation_key: "z", subject_id: "ast_basket", amount: "4" }],
+    lookthroughIndex([e("f1", "ast_basket", "ast_p", "0.25"), e("f2", "ast_basket", "ast_q", "0.75"), e("f3", "ast_p", "ast_base", "2"), { ...e("f4", "ast_q", "ast_base", "2"), state: "disputed" }], DRV_AS_OF), LIMITS);
+  check("path: one unusable path leaves the whole holding unresolved, not partially attributed", broken.state === "partial" && !("ast_base" in broken.exposure), broken);
+  check("path: exact decimal round-trip", ratString(parseDecimal("123.456000")) === "123.456" && parseDecimal("1e3") === null);
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);
