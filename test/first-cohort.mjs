@@ -6,7 +6,9 @@
  * No feed, no network: synthetic candidates only. Standalone:
  * `node test/first-cohort.mjs`.
  */
+import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
@@ -48,7 +50,9 @@ async function world() {
   const db = new D1(MIG);
   const cands = [];
   for (let i = 0; i < 40; i++) {
-    const id = await mintRegistryId(db, "asset");
+    // Seeded per candidate, so the cohort's ids are the same on every run and
+    // can be frozen for other sessions (S04-N40). Production mints randomly.
+    const id = await mintRegistryId(db, "asset", { random: () => new Uint8Array(createHash("sha256").update(`first-cohort:candidate:${i}`).digest().subarray(0, 16)) });
     const r = await applyEvent(db, { eventKey: `fc:create:${i}`, op: "create-asset", reason: "first-cohort candidate", args: { id, effectiveAt: T - 30 * DAY }, prov: prov(T - 30 * DAY, `c${i}`) });
     if (r.status !== "applied") throw new Error(JSON.stringify(r));
     // Candidate i has price 40-i (so 0 is the largest), supply 1,000,000 tokens.
@@ -210,6 +214,31 @@ check("source without a licence class: withheld licence-restricted, not publishe
   [a.rank, b.rank] = [2, 1];
   const dm = explainShadowDiff({ rows: built.rows }, { rows: mutant });
   check("mutant: a rank swap without input changes is unexplained", dm.unexplained.length === 2, dm);
+}
+
+// Frozen subject manifest (S04-N40): the exact ids, ranks and queue of the
+// first-25 cohort, for sessions that replay it (S05). Regenerate only on an
+// intended change: `node test/first-cohort.mjs --write-manifest`.
+{
+  const MANIFEST = path.join(root, "test/fixtures/cohort/first-25-manifest.json");
+  const manifest = {
+    note: "Frozen first-25 cohort from test/first-cohort.mjs (synthetic, offline). Ids are seeded: sha256('first-cohort:candidate:<i>')[0..16).",
+    selection_version: SELECTION_VERSION, cohort_id: "fungible", snapshot_at: iso(T), policies: POL,
+    // content_hash is left out: it covers observation ids, which are minted
+    // per run. Replay against one archive is checked above.
+    snapshot_id: pub.snapshot_id,
+    counts: { catalogued: header.n_catalogued, eligible: header.n_eligible, ranked: header.n_ranked, withheld: header.n_withheld },
+    ranked: rows.filter((r) => r.row_status === "ranked").sort((a, b) => a.rank - b.rank)
+      .map((r) => ({ rank: r.rank, subject_id: r.subject_id, candidate: cands.find((c) => c.id === r.subject_id).i })),
+    not_ranked: sel.queue.map((q) => ({ subject_id: q.subject_id, candidate: cands.find((c) => c.id === q.subject_id)?.i ?? null, row_status: q.row_status, reason: q.reason })),
+  };
+  const text = JSON.stringify(manifest, null, 2) + "\n";
+  if (process.argv.includes("--write-manifest")) { fs.mkdirSync(path.dirname(MANIFEST), { recursive: true }); fs.writeFileSync(MANIFEST, text); }
+  const frozen = fs.existsSync(MANIFEST) ? fs.readFileSync(MANIFEST, "utf8") : null;
+  check("frozen manifest: this run reproduces test/fixtures/cohort/first-25-manifest.json byte for byte", frozen === text,
+    frozen ? "differs: an intended change needs --write-manifest and a note on #200" : "missing");
+  check("frozen manifest: 25 ranked rows, ranks 1..25, distinct canonical ids", manifest.ranked.length === 25 &&
+    manifest.ranked.every((r, k) => r.rank === k + 1) && new Set(manifest.ranked.map((r) => r.subject_id)).size === 25);
 }
 
 const failed = results.filter((r) => !r.ok);
