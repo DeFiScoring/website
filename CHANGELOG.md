@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Status-matrix: recovery chronology and the withhold edge (#124)
+
+- Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
+  the newer observation, aged from it (S02-N22). One second inside the 3-day budget, the last-good score is
+  still served as `stale` with its original `as_of`. One second past it, the score is withheld (S02-N27).
+
 ## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
 
 - **A late valid answer after an outage keeps its own time (S02-21).** In
