@@ -283,6 +283,13 @@ const PRODUCERS = [
             if (!MEASURE_FIELDS.has(r.field) || r.section === "evidence") continue;
             if (/^withheld_under_licence/.test(r.reason)) { if (r.value !== "") extra.push({ route, snapshot_id: snapId, expected: "a licence-withheld cell has no value", actual: `${r.section}/${r.item}/${r.field} = ${r.value}` }); continue; }
             if (!r.status) { extra.push({ route, snapshot_id: snapId, expected: "every exported measurement carries a #119 status", actual: `${r.section}/${r.item}/${r.field} has none` }); continue; }
+            // #119 rule 2 (RULING): under conflicting the headline is null, and each
+            // source's figure is kept as a labelled evidence row. #387 writes those
+            // as section "disagreement"; they may carry a value only when labelled.
+            if (r.section === "disagreement" && r.status === "conflicting") {
+              if (!r.source || !r.observed_at) extra.push({ route, snapshot_id: snapId, expected: "a per-source disagreement row names its source and as_of (#119 rule 2)", actual: `${r.section}/${r.item}/${r.field}: source=${r.source || "none"} as_of=${r.observed_at || "none"}` });
+              continue;
+            }
             const v = { status: r.status, value: r.value === "" ? null : r.value, as_of: r.observed_at || null, source: r.source || null, reason: r.reason || null };
             for (const p of valueObjectProblems(v, `${r.section}/${r.item}/${r.field}`)) {
               // A partial cell states its coverage on the rating, not per cell.
@@ -389,16 +396,18 @@ export async function runCandidates({ roots, owner393 } = {}) {
 function quotes(msg, o = {}) {
   return ["status", "value", "score", "coverage"].some((k) => o[k] !== undefined && msg.includes(String(o[k])));
 }
-// What kind of finding this is, so an owner is not handed a gate/contract
-// disagreement as a code defect.
+// What kind of finding this is. The owner ruled on the three #119 questions
+// on 2026-12-10 (RULING below), so they are defects for the named PR owner;
+// the kind names which ruling, so the owner sees why.
+export const RULING = "https://github.com/DeFiScoring/website/issues/119#issuecomment-7601215476";
 export function classify(msg = "") {
   if (/status conflicting carries value/.test(msg)) {
-    return { kind: "contract-ambiguity", note: "#119 docs keep both values for conflicting; statusValue() and the gate null them. #119 owner to rule." };
+    return { kind: "defect", ruling: "conflicting-headline-null", note: `conflicting: headline value null; per-source figures go in labelled evidence rows (${RULING}, rule 2)` };
   }
   if (/withheld with status (?!unavailable|insufficient|unpriced|demo|conflicting)\w+/.test(msg)) {
-    return { kind: "vocabulary-mapping", note: "a rating lifecycle word, not a #119 data status; the export does not map it" };
+    return { kind: "defect", ruling: "rating-status-mapping", note: `map withheld → unavailable + licence reason, partially_assessed → partial + coverage; vocabulary stays v1 (${RULING}, rule 3)` };
   }
-  if (/partial without coverage/.test(msg)) return { kind: "coverage-unstated", note: "#119: partial states its coverage" };
+  if (/partial without coverage/.test(msg)) return { kind: "defect", ruling: "partial-requires-coverage", note: `partial carries coverage in [0,1) (${RULING}, rule 1)` };
   return { kind: "defect" };
 }
 
@@ -432,8 +441,9 @@ async function selfTest() {
     ok(msgs.some((m) => /^defect\|362\|.*extra \["pending"\]/.test(m)), "a word outside the v1 vocabulary is reported");
     ok(msgs.some((m) => /^defect\|392\|wallet\/timeout: an unreadable source produced score 650/.test(m)), "a scored full outage is a #392 defect with its route");
     ok(bad.findings.some((f) => f.pr === 392 && /GET \/api\/wallet-score\//.test(f.route) && f.expected), "findings carry route and expected state");
-    ok(classify("x: status conflicting carries value \"1\" (must be null)").kind === "contract-ambiguity", "conflicting-with-value is classed as a contract ambiguity");
-    ok(classify("x: withheld with status partially_assessed").kind === "vocabulary-mapping", "a non-#119 rating word is a vocabulary mapping");
+    ok(classify("x: status conflicting carries value \"1\" (must be null)").ruling === "conflicting-headline-null", "conflicting-with-value is a defect under ruling 2");
+    ok(classify("x: withheld with status partially_assessed").ruling === "rating-status-mapping", "an unmapped rating word is a defect under ruling 3");
+    ok(classify("x: partial without coverage").ruling === "partial-requires-coverage", "partial without coverage is a defect under ruling 1");
     ok(classify("wallet/timeout: an unreadable source produced score 650").kind === "defect", "anything else is a defect");
   } finally { rmSync(dir, { recursive: true, force: true }); }
   return fails;
@@ -468,7 +478,7 @@ async function main(argv) {
     const roots = (pr) => (specs.length ? heads.get(pr) ?? null : repo);
     const owner393 = heads.has(393) ? { head: heads.get(393).sha?.slice(0, 8), ...(await runOwnerTest(heads.get(393), "test/causal-outage.mjs")) } : null;
     const out = await runCandidates({ roots, owner393 });
-    if (asJson) { console.log(JSON.stringify(out, null, 2)); return out.findings.length ? 1 : 0; }
+    if (asJson) { console.log(JSON.stringify(out, null, 2)); return !out.producers.some((p) => p.status !== "not tested") ? 2 : out.findings.length ? 1 : 0; }
     console.log(`candidate integration at ${iso(NOW)} (${specs.length ? "pinned heads" : "in-repo modules"})`);
     for (const p of out.producers) {
       console.log(`  ${p.status === "ran" ? "▸" : p.status === "pass" ? "✓" : p.status === "fail" || p.status === "error" ? "✗" : "○"} ${p.key} #${p.pr}${p.head ? " @ " + String(p.head).slice(0, 8) : ""}: ${p.status}${p.cases != null ? ` (${p.cases} cases)` : ""}${p.reason ? ` — ${p.reason}` : ""}${p.tail ? ` — ${p.tail}` : ""}${p.coverage ? ` ${JSON.stringify(p.coverage)}` : ""}`);
@@ -476,10 +486,12 @@ async function main(argv) {
     console.log("gate report (report-only; flags off for the gates this harness does not feed):");
     for (const [k, v] of Object.entries(out.report.contracts)) console.log(`  contract ${k}: ${v.status}`);
     console.log(`  gate no_fabrication: ${out.report.gates.no_fabrication.status}`);
-    console.log(out.findings.length ? `findings (${out.findings.length}):` : "findings: none");
+    const tested = out.producers.filter((p) => p.status !== "not tested").length;
+    console.log(out.findings.length ? `findings (${out.findings.length}):` : tested ? "findings: none" : "findings: none — NOTHING WAS TESTED (every producer is 'not tested'); this is not a pass");
     for (const f of out.findings) {
       console.log(`  ✗ [${f.kind}] #${f.pr ?? "?"}${f.head ? " @ " + f.head : ""} ${f.owner_issue ?? ""} ${f.gate ?? f.producer ?? ""}${f.note ? `\n      note: ${f.note}` : ""}\n      route: ${f.route}${f.snapshot_id ? `\n      snapshot: ${f.snapshot_id}` : ""}\n      expected: ${f.expected ?? "-"}\n      actual: ${f.actual}`);
     }
+    if (!tested) return 2;
     return out.findings.length || out.producers.some((p) => p.status === "error" || p.status === "fail") ? 1 : 0;
   } finally {
     for (const d of keep) rmSync(d, { recursive: true, force: true });
