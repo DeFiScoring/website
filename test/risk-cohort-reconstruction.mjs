@@ -16,7 +16,7 @@ import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels, canonicalJson, paramsHash } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, NEGATIVE_FIXTURE_KINDS } from "../worker/lib/class-gate.js";
 import { recordObservation, recordFeature, lineageChain } from "../worker/lib/lineage.js";
-import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
+import { runPublicationJob, getSnapshot, getItem, reconstruct } from "../worker/lib/snapshot.js";
 import { PT_FEATURES, protocolTokenFeatureEvaluator, evidenceExport, recomputeFromExport, inputDigest } from "../worker/lib/risk-cohort.js";
 import { FIXTURE_PARAMS, DECIDE_PARAMS } from "./fixtures/class-protocol-token/dossiers.mjs";
 
@@ -260,6 +260,33 @@ check("no snapshot output reads as a forecast or guarantee", !/guarantee|forecas
     contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
   const ra = await both(after.snapshot_id, "tok_ref");
   check("S05-065: an evaluation after the observation was learned does read it (the cutoff, not the value, decides)", ra.dbDigest !== DIGEST && ra.viaDb.chain.features.some((f) => f.value_text === "900"), { digest: ra.dbDigest });
+}
+
+// ── 6. evidence-view fixtures for #222 (S05-069): one published, one withheld ──
+// Regenerated here on every run and compared with the committed files, so the consumer's
+// fixtures cannot drift from what the publisher emits. Refresh with UPDATE_FIXTURES=1.
+{
+  const dir = path.join(root, "test/fixtures/evidence-view");
+  const pick = async (id) => {
+    const it = await getItem(db, p1.snapshot_id, "asset", id);
+    const exp = JSON.parse(JSON.stringify(await evidenceExport(db, p1.snapshot_id, "asset", id)));
+    return { note: "Synthetic fixture for the #222 evidence view. Every value is invented; not a rating of any real asset.",
+      status: it.status, item: it.item, export: exp, input_digest: exp.features.length ? inputDigest(exp.features) : null };
+  };
+  const want = { "published.json": await pick("tok_ref"), "withheld.json": await pick("tok_unavailable_treasury") };
+  if (process.env.UPDATE_FIXTURES === "1") { fs.mkdirSync(dir, { recursive: true }); for (const [f, v] of Object.entries(want)) fs.writeFileSync(path.join(dir, f), JSON.stringify(v, null, 2) + "\n"); }
+  for (const [f, v] of Object.entries(want)) {
+    const p = path.join(dir, f);
+    const have = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
+    check(`S05-069: test/fixtures/evidence-view/${f} equals what the publisher emits now`, have === JSON.stringify(v, null, 2) + "\n", have ? "differs: rerun with UPDATE_FIXTURES=1 and review the diff" : "missing");
+  }
+  const pub = want["published.json"], wh = want["withheld.json"];
+  check("S05-069: the published fixture is rated with an overall value, dimensions, evidence links and an input digest",
+    pub.status === "ok" && pub.item.state === "rated" && pub.item.overall != null && pub.item.dimensions.length === 5 && pub.item.evidence.length >= 1 && pub.input_digest === DIGEST, pub.item);
+  check("S05-069: the withheld fixture has no overall value, names its reason and the unavailable input, and still links evidence",
+    wh.status === "item_withheld" && wh.item.overall == null && wh.item.reasons[0] === "required_dimension_insufficient" && wh.item.evidence.length >= 1 &&
+    wh.export.features.some((f) => f.feature_key === "pt.treasury_own_share" && f.status === "unavailable" && f.value_text == null), wh.item);
+  check("S05-069: both fixtures carry class, model version and coverage for display", [pub, wh].every((x) => x.item.class_label === "protocol_token" && x.item.model_version && x.item.coverage));
 }
 
 const failed = results.filter((r) => !r.ok);
