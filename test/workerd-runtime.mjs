@@ -35,7 +35,7 @@ import * as H from "../scripts/workerd-harness.mjs";
 import { D1, KV } from "./d1.mjs";
 
 const args = process.argv.slice(2);
-const only = (args.includes("--only") ? args[args.indexOf("--only") + 1] : "A,B,C,D,N").split(",");
+const only = (args.includes("--only") ? args[args.indexOf("--only") + 1] : "A,B,C,D,M,N").split(",");
 const SELF_TEST = args.includes("--self-test");
 const jsonOut = args.includes("--json") ? args[args.indexOf("--json") + 1] : null;
 const FIX = path.join(H.ROOT, "test/fixtures/workerd");
@@ -305,6 +305,16 @@ if (only.includes("D")) {
   check("every literal KV TTL below 60 s is on a binding that does not exist (dead code), so it cannot fail in production",
     lowTtl.length === 0 || (ttl15 && !boundKv.has(ttl15[1])), { lowTtl, binding: ttl15 && ttl15[1], bound: [...boundKv] });
   if (ttl15 && !boundKv.has(ttl15[1])) findings.push({ group: "D", name: `env.${ttl15[1]}.put(..., { expirationTtl: 15 }) targets an unbound KV (gas cache never stored); would throw if bound`, ref: "worker/index.js handleGas" });
+}
+
+/* ================= M. d1_statements metering contract on workerd D1 ================= */
+if (only.includes("M")) {
+  console.log("\nM. load-test metering (scripts/loadtest/metering.mjs) around D1 in workerd, same cases as the shim");
+  const { runMeteringContract } = await import("../scripts/loadtest/metering-contract.mjs");
+  const r = await runtime();
+  const rows = await runMeteringContract(await r.d1());
+  for (const x of rows) check(`workerd — metering ${x.id} counts ${x.expect}`, x.ok, x);
+  findings.push({ group: "M", name: "metering contract on workerd D1", detail: rows.map(({ id, expect, got, threw }) => ({ id, expect, got, threw })) });
 }
 
 function finish() {

@@ -19,6 +19,7 @@ node test/workerd-runtime.mjs                     # A+B+C+D+N, ~30 s
 ```
 ```bash
 node test/workerd-runtime.mjs --only N            # negative fixtures only
+node test/workerd-runtime.mjs --only M            # d1_statements metering contract on workerd D1
 ```
 ```bash
 node test/workerd-runtime.mjs --self-test         # the detectors can fail; no runtime
@@ -41,6 +42,7 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 | B | Static response vs API fallback | `/`, `/assets/*`, an unknown page, real API routes, an unknown `/api/*` (GET and POST) and an `OPTIONS` preflight, all through the real assets binding (`run_worker_first`, SPA not-found). |
 | C | Cron and replay with missing provider data | Every cron in `wrangler.jsonc`, then the same tick again. No secrets, and every outbound request fails. Checked: no job throws; no score or alert is written from missing data; only known provider hosts are called; the replay changes nothing; an unknown cron does nothing. |
 | D | Binding semantics | Probes run on workerd and on the shim, reported as a parity table. A real-KV rate limit trips at its limit. KV TTLs under 60 s are checked statically. |
+| M | Load-test metering (`d1_statements`) | `scripts/loadtest/metering-contract.mjs` wraps D1 in workerd with `scripts/loadtest/metering.mjs`. The same cases also run on the shim in `test/loadtest.mjs`: a two-statement batch counts 2; `prepare`/`bind` count 0; a bound statement counts on each execution; mixed bind and batch are not double-counted; a failed, rolled-back batch counts every statement it requested; `exec` counts 1. |
 | flow | discover → inspect → compare → export | Keyboard only, on `_site` served by the real Worker, at 1280×800 and 390×844. The unchanged `test/account-login-ui.cjs` also runs against the workerd-served site. |
 
 ## Findings (main @ `727df06`)
