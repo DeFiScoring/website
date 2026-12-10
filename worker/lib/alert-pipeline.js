@@ -1,0 +1,209 @@
+/**
+ * worker/lib/alert-pipeline.js — one alert tick end to end, against an
+ * AlertRepository (worker/lib/alert-store.js): evaluate (alert-state.js),
+ * commit with compare-and-set, plan deliveries (alert-delivery.js), persist
+ * them, and dispatch through an injected sender.
+ *
+ * No D1, fetch or clock reads: the caller passes `now`, the observation and
+ * the sender. The tests use the in-memory store and a fake sender; nothing
+ * here sends a real notification.
+ *
+ * Contract: docs/data-contracts/alert-store.md.
+ *
+ * Guarantees, each pinned by test/alert-pipeline.mjs:
+ *   - A tick is committed at most once: a concurrent tick for the same rule
+ *     loses the version check, reloads, and finds its observation a duplicate.
+ *   - CAS retries are bounded (`max_commit_attempts`); exhausting them writes
+ *     nothing and reports `conflict_exhausted`.
+ *   - An event id is inserted once; only newly inserted events are planned,
+ *     so a replayed or re-run tick never plans a second delivery.
+ *   - A message is dispatched only when every one of its rows was persisted
+ *     by this call; a row another worker changed first is left to that worker.
+ *   - Missing data pauses the condition: a gap observation is committed (it
+ *     moves coverage timing) but cannot raise or clear a breach.
+ *   - An inactive rule is not evaluated and nothing is written.
+ */
+
+import { step, memoryFromLegacy, initialMemory, replay, ruleConfig, EVENT } from "./alert-state.js";
+import { plan, dispatch, retryMessages, reconcile, DEFAULT_POLICY, SEVERITY, STATUS } from "./alert-delivery.js";
+
+export const PIPELINE_VERSION = "1.0.0";
+export const DEFAULT_MAX_COMMIT_ATTEMPTS = 3;
+
+// Window of delivery rows read back for the rate ceiling and digests.
+const LOOKBACK_MS = 3600_000;
+
+const DEFAULT_BREACH_SEVERITY = Object.freeze({
+  liquidation_risk: "critical",
+  health_factor: "warning",
+  price: "warning",
+  score_change: "warning",
+});
+
+/** Rule row (D1 shape, params_json) or object with params → the shape alert-state expects. */
+export function normalizeRule(rule) {
+  if (!rule || typeof rule.id !== "string" || !rule.id) throw new TypeError("rule.id required");
+  let params = rule.params;
+  if (params == null && typeof rule.params_json === "string") {
+    try { params = JSON.parse(rule.params_json); } catch { throw new TypeError("rule.params_json is not JSON"); }
+  }
+  return { ...rule, params: params || {} };
+}
+
+/** alert-state event → the event shape alert-delivery plans. */
+export function deliveryEvent(rule, ev) {
+  const p = rule.params || {};
+  let severity;
+  if (ev.type === EVENT.BREACHED || ev.type === EVENT.CHANGED) {
+    severity = SEVERITY[p.severity] ? p.severity : DEFAULT_BREACH_SEVERITY[rule.kind] ?? "warning";
+  } else {
+    severity = "info";   // cleared, coverage lost / restored never page
+  }
+  const { id, rule_id, at, type, kind, ...detail } = ev;
+  return {
+    id, rule_id, user_id: rule.user_id ?? null,
+    subject: rule.wallet_address ?? rule_id,
+    severity, occurred_at: at, type,
+    payload: { type, kind, at, ...detail },
+  };
+}
+
+/**
+ * One tick for one rule.
+ *
+ * opts: { rule, observation: { at, status, value, reason? }, now,
+ *         channels: [{ id, kind, verified }], prefs, sender, policy,
+ *         max_commit_attempts, legacy_seed_at }
+ *
+ * prefs.notify_coverage === false records coverage events but plans no
+ * delivery for them.
+ */
+export async function runTick(repo, opts) {
+  const rule = normalizeRule(opts.rule);
+  const { observation, now, channels = [], prefs = {}, sender, policy = DEFAULT_POLICY } = opts;
+  if (!Number.isFinite(now)) throw new TypeError("now (epoch ms) required");
+  const maxAttempts = opts.max_commit_attempts ?? DEFAULT_MAX_COMMIT_ATTEMPTS;
+  if (rule.is_active === 0 || rule.is_active === false) {
+    return { rule_id: rule.id, outcome: "paused", reason: "rule_inactive", committed: false, attempts: 0 };
+  }
+  const cfg = ruleConfig(rule);
+
+  let commit = null, result = null, attempts = 0;
+  while (attempts < maxAttempts) {
+    attempts++;
+    const loaded = await repo.loadRule(rule.id);
+    const memory = loaded ? loaded.memory : memoryFromLegacy(rule, opts.legacy_seed_at ?? null);
+    result = step(cfg, memory, observation);
+    if (result.outcome === "duplicate" || result.outcome === "out_of_order") {
+      return { rule_id: rule.id, outcome: result.outcome, committed: false, attempts, version: loaded?.version ?? 0 };
+    }
+    commit = await repo.commitTick({
+      rule_id: rule.id, expected_version: loaded?.version ?? 0,
+      memory: result.memory, events: result.events, observation,
+    });
+    if (commit.ok) break;
+    commit = null;
+  }
+  if (!commit) return { rule_id: rule.id, outcome: "conflict_exhausted", committed: false, attempts };
+
+  const insertedIds = new Set(commit.inserted_event_ids);
+  const fresh = result.events.filter((e) => insertedIds.has(e.id));
+  const toPlan = fresh
+    .filter((e) => prefs.notify_coverage !== false ||
+      (e.type !== EVENT.COVERAGE_LOST && e.type !== EVENT.COVERAGE_RESTORED))
+    .map((e) => deliveryEvent(rule, e));
+
+  const out = {
+    rule_id: rule.id, outcome: result.outcome, committed: true, attempts, version: commit.version,
+    state: result.memory.state, coverage: result.memory.coverage,
+    events: fresh.map((e) => e.id), duplicate_event_ids: commit.duplicate_event_ids,
+    deliveries: { inserted: [], updated: [], lost_race: [] }, dispatch: [],
+  };
+  if (!toPlan.length) return out;
+
+  const existing = await repo.listDeliveries({ user_id: rule.user_id, since: now - LOOKBACK_MS });
+  const planned = plan({ events: toPlan, channels, prefs, rows: existing, now, policy });
+  const persisted = await persistPlan(repo, planned, existing, out.deliveries);
+  if (sender) out.dispatch = await dispatch(persisted.messages, { ledger: repo, sender, now, policy });
+  return out;
+}
+
+/**
+ * Housekeeping for one user, run on the same cron: stale `sending` claims
+ * become failed: outcome_unknown (never resent), deferred rows whose quiet
+ * period has ended go out as a digest, and retries that are due are sent.
+ */
+export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sender, policy = DEFAULT_POLICY }) {
+  if (!Number.isFinite(now)) throw new TypeError("now (epoch ms) required");
+  const report = { reconciled: [], digest: [], retried: [], lost_race: [] };
+  const open = await repo.listDeliveries({ user_id, statuses: [STATUS.SENDING, STATUS.DEFERRED, STATUS.RETRY_SCHEDULED] });
+
+  for (const r of reconcile(open, now, policy)) {
+    if (await repo.updateDelivery(r.id, STATUS.SENDING, { status: r.status, reason: r.reason })) report.reconciled.push(r.id);
+    else report.lost_race.push(r.id);
+  }
+
+  const recent = await repo.listDeliveries({ user_id, since: now - LOOKBACK_MS });
+  const deferred = await repo.listDeliveries({ user_id, statuses: [STATUS.DEFERRED] });
+  const rows = mergeById(recent, deferred);
+  const planned = plan({ events: [], channels, prefs, rows, now, policy });
+  const bucket = { inserted: [], updated: [], lost_race: report.lost_race };
+  const persisted = await persistPlan(repo, planned, rows, bucket);
+  if (sender && persisted.messages.length) {
+    report.digest = await dispatch(persisted.messages, { ledger: repo, sender, now, policy });
+  }
+
+  const due = await repo.listDeliveries({ user_id, statuses: [STATUS.RETRY_SCHEDULED] });
+  const retries = retryMessages(due, now);
+  if (sender && retries.length) report.retried = await dispatch(retries, { ledger: repo, sender, now, policy });
+  return report;
+}
+
+/**
+ * Rebuild a rule's memory and events from its stored observation log and
+ * compare with what is stored. `seed` is the memory the rule started from
+ * (initialMemory() unless it was seeded from a legacy row).
+ */
+export async function verifyReplay(repo, ruleRow, seed = initialMemory()) {
+  const rule = normalizeRule(ruleRow);
+  const stored = await repo.loadRule(rule.id);
+  const log = await repo.observations(rule.id);
+  const r = replay(rule, log, seed);
+  const ids = r.events.map((e) => e.id);
+  const found = new Set((await repo.getEvents(ids)).map((e) => e.id));
+  const missing = ids.filter((id) => !found.has(id));
+  const memoryMatches = JSON.stringify(sortKeys(r.memory)) === JSON.stringify(sortKeys(stored?.memory ?? initialMemory()));
+  return { consistent: memoryMatches && missing.length === 0, memory_matches: memoryMatches, missing_events: missing, replayed_events: ids.length };
+}
+
+/* ---------- internals ---------- */
+
+async function persistPlan(repo, planned, previous, bucket) {
+  const prevById = new Map(previous.map((r) => [r.id, r]));
+  const ok = new Set();
+  for (const r of planned.rows) {
+    const prev = prevById.get(r.id);
+    if (!prev) {
+      const { inserted } = await repo.insertDeliveries([r]);
+      if (inserted.length) { ok.add(r.id); bucket.inserted.push(r.id); } else bucket.lost_race.push(r.id);
+    } else if (await repo.updateDelivery(r.id, prev.status, r)) {
+      ok.add(r.id); bucket.updated.push(r.id);
+    } else {
+      bucket.lost_race.push(r.id);
+    }
+  }
+  const messages = planned.messages.filter((m) => m.delivery_ids.every((id) => ok.has(id)));
+  return { messages };
+}
+
+function mergeById(...lists) {
+  const m = new Map();
+  for (const l of lists) for (const r of l) m.set(r.id, r);
+  return [...m.values()];
+}
+
+function sortKeys(v) {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])]));
+  return v;
+}
