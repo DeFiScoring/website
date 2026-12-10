@@ -1,0 +1,29 @@
+{
+  "clock": "2026-01-01T00:00:00.000Z",
+  "consumers": [
+    "#115",
+    "#197"
+  ],
+  "description": "Block N is first reported with one hash, then replaced by a block with a different hash and parent. The tip also moves back by one.",
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "expect": {
+    "by": "0x7884c787fcc6f9609216e6ffdd19923316595658a2e443ca48cae7673aaf9fcc",
+    "reorg_at": 21594586,
+    "replaced": "0xdd689e27c5d7e060ce7e6236b79919f7a151d5982b59552a57624f13b99a9f17",
+    "tip_regressed_to": 21594585
+  },
+  "files": {
+    "responses.json": "sha256:181b44af2c7b742b9897c824140de0f437ab805be866f6a8b9e1309d0dae9a54"
+  },
+  "format": 1,
+  "generator": {
+    "script": "scripts/gen-dataset.mjs",
+    "seed": 7109
+  },
+  "id": "reorganization",
+  "licence_class": "synthetic",
+  "provenance": "synthetic",
+  "status": "frozen",
+  "subjects": [],
+  "version": 1
+}
