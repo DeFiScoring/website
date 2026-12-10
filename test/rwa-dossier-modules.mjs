@@ -120,7 +120,7 @@ for (const m of MODULES) {
     check(`${m.file}: dated record → rendered with curated_research label, date and source`,
       /data-label="curated_research"/.test(h) && /2026-10-01/.test(h) && /fixture:\/\/research\/record/.test(h) && SCORE_RE.test(h), h.slice(0, 300));
     check(`${m.file}: dated record exports observed with value, issuer_id, as_of, source`, p.status === "observed" &&
-      typeof p.value === "number" && lastResult().issuer_id === "Fixture Dated Issuer" && p.as_of === "2026-10-01" &&
+      typeof p.value === "number" && lastResult().issuer_id === "Fixture Dated Issuer" && p.as_of === "2026-10-01T00:00:00.000Z" /* record date as the ISO start of that UTC day (#119) */ &&
       p.source === "fixture://research/record" && lastResult().label === "curated_research", p);
   }
   {
