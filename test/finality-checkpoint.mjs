@@ -323,6 +323,21 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
 check("worker library imports nothing from test/sim", !(await import("node:fs")).readFileSync("worker/lib/chain/checkpoint.js", "utf8").includes("test/sim")
   && !(await import("node:fs")).readFileSync("worker/lib/chain/finality.js", "utf8").includes("test/sim"));
 
+// Per-chain finality (S08-14): a checkpointer only accepts its own chain's
+// policy; each chain's checkpoint follows that chain's own rule.
+{
+  const w = world("per-chain-finality");
+  let code = null;
+  try { createCheckpointer({ chainId: "fx-a", policy: policy("fx-b", { method: "confirmation_depth", depth: 6 }), sources: [w.ep("p")], expected: w.expected, dataset: w.dataset }); }
+  catch (e) { code = e.code; }
+  check("per-chain: another chain's approved policy is refused (policy_chain_mismatch)", code === "policy_chain_mismatch", code);
+  const a = createCheckpointer({ chainId: "fx-a", policy: policy("fx-a", { method: "confirmation_depth", depth: 6 }), sources: [w.ep("pa")], expected: w.expected, dataset: w.dataset });
+  const b = createCheckpointer({ chainId: "fx-b", policy: policy("fx-b", { method: "confirmation_depth", depth: 2 }), sources: [w.ep("pb")], expected: w.expected, dataset: w.dataset });
+  const sa = await runUntil(a, (s) => s.status !== "advancing"), sb = await runUntil(b, (s) => s.status !== "advancing");
+  check("per-chain: on one head, each chain's checkpoint follows its own depth (6 vs 2)",
+    sa.checkpoint.number === w.chain.head.number - 6 && sb.checkpoint.number === w.chain.head.number - 2, { a: sa.checkpoint, b: sb.checkpoint, head: w.chain.head.number });
+}
+
 const failed = results.filter((x) => !x.ok);
 console.log(`\nfinality-checkpoint: ${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);
