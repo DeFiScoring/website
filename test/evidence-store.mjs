@@ -100,6 +100,21 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   check("an unknown ref is missing", (await readObject(s, "sha256:" + "0".repeat(64))).state === READ_STATE.MISSING);
 }
 
+/* ---------- mismatched bytes already at the content key (session 07, #490) ---------- */
+{
+  const s = mk();
+  s.manifest.failInserts(1);
+  const first = await putObject(s, { body: BODY, envelope: ENV }, { now: NOW });
+  check("setup: bytes written, manifest insert failed, no row", first.reason === "manifest_write_failed" && s.manifest.all().length === 0 && s.bucket.keys().length === 1, first);
+  const key = s.bucket.keys()[0];
+  s.bucket.tamper(key, (b) => { b[3] ^= 1; return b; });
+  const again = await putObject(s, { body: BODY, envelope: ENV }, { now: NOW });
+  check("a write over mismatched bytes at its content key fails as object_mismatch, with no row and no overwrite",
+    again.state === OBJECT_STATE.WRITE_FAILED && again.reason === "object_mismatch" && s.manifest.all().length === 0 && s.bucket.putCount.get(key) === 1, again);
+  const pub = await publishWithEvidence(s, ENV, { body: BODY, request: REQ }, { now: NOW });
+  check("publication over mismatched bytes is withheld (unavailable, value null)", pub.envelope.status === "unavailable" && pub.envelope.value === null && pub.evidence.reason === "object_mismatch", pub.evidence);
+}
+
 /* ---------- lifecycle deletion leaves a tombstone ---------- */
 {
   const s = mk();

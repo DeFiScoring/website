@@ -44,7 +44,7 @@ Object key: `<prefix>sha256/<first 2 hex>/<64 hex>`, the SHA-256 of the stored b
 
 ## States
 
-- **Object:** `stored`, `duplicate` (no-op), `rejected`, `write_failed`, `expired` (tombstone).
+- **Object:** `stored`, `duplicate` (no-op), `rejected`, `write_failed`, `expired` (tombstone). `write_failed` carries a reason: `bucket_write_failed`, `manifest_write_failed` or `object_mismatch`. `object_mismatch` means bytes already sat at the content key but did not hash to it. Create-only storage cannot replace them, so no row is recorded and publication is withheld.
 - **Read:** `ok`, `tampered`, `missing`, `expired`.
 - **Public reference:** `available`, `restricted_by_licence`, `expired`.
 

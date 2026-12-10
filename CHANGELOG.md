@@ -8,6 +8,8 @@
   - Expiry leaves a tombstone, and `publishWithEvidence` publishes nothing without its evidence.
 - New `worker/lib/licence-class.js`: the five provisional licence classes (pending #195) that the #245 archive maps to `storage_class`.
 - Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
+- `putObject` verifies bytes already present at a content key. Mismatched
+  bytes fail as `object_mismatch` with no row (session 07, #490).
 
 ## Unreleased — Reproducible integration evidence (#200)
 

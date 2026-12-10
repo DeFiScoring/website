@@ -109,6 +109,15 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   try {
     const head = await bucket.head(key);
     if (!head) await bucket.put(key, bytes, { sha256: hex });
+    else {
+      // Bytes already at the content key (a write whose manifest insert
+      // failed, or something else). Create-only storage cannot replace them,
+      // so record a row only if they really are these bytes: otherwise the
+      // write would report success for evidence readObject would refuse.
+      const obj = await bucket.get(key);
+      const have = obj ? await sha256Hex(toBytes(await obj.arrayBuffer())) : null;
+      if (have !== hex) return { state: OBJECT_STATE.WRITE_FAILED, ref, reason: "object_mismatch" };
+    }
   } catch (e) {
     return { state: OBJECT_STATE.WRITE_FAILED, ref, reason: "bucket_write_failed", error: String(e && e.message || e) };
   }
