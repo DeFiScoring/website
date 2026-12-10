@@ -119,3 +119,52 @@ Pass criteria:
 - **A second D1 database now**: Splits joins and migrations before any size limit is shown to bind; revisit when d1.size is confirmed and measured in #203.
 - **KV as evidence store**: Eventually consistent and expiring by design; evidence must be immutable and complete.
 - **A dedicated node in M1**: Hardware or cloud compute is a purchase and an operation; #115 keeps it a later attachment.
+
+## Open decisions
+
+These are not settled by this record. Each names its owner and the issues it blocks; the facts test fails if one loses its owner or options.
+
+### `r2-interim-path` (open, owner: repository owner; blocks #193, #196)
+
+Until the R2 evidence bucket is approved, may a source publish observations with raw_ref null (body hash and safeLocator() recorded in the D1 manifest), or must it publish as unavailable?
+
+1. Publish with raw_ref null, a warning and the D1 hash/locator (the M1 interim path in this record)
+2. Refuse to publish: no stored evidence means unavailable (publishWithEvidence in #369)
+
+The two texts disagree today. Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0034; evidenceStoreFromEnv returns null without the binding, so either rule can be enforced at the caller.
+
+### `limits-confirmation` (open, owner: repository owner; blocks #193, #203)
+
+Confirm each service limit against the current Cloudflare documentation for the account's plan.
+
+1. Confirm per limit with a dated source
+2. Leave unconfirmed and keep the load test in modelled_offline mode
+
+The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells.
+
+### `cost-ceiling` (open, owner: repository owner; blocks #203, #80)
+
+Set the monthly cost ceiling once the baseline load test has run in an isolated environment.
+
+1. Approve a ceiling from the #203 baseline
+2. Keep the ceiling unset and block paid-platform features
+
+### `retention-durations` (open, owner: repository owner; blocks #118, #193)
+
+Approve the retention durations per data class, including how long tombstoned evidence rows are kept.
+
+1. Accept the rules in this record
+2. Set different durations
+
+### `gated-bindings` (open, owner: repository owner; blocks #80, #202)
+
+Approve the R2 bucket and the isolated non-production environment before any of their bindings appear in wrangler.jsonc.
+
+1. Approve; the release footprint check (scripts/footprint.mjs, #353) then allows them
+2. Defer; the footprint check keeps failing any gated binding
+
+### `source-licensing` (open, owner: repository owner; blocks #195)
+
+Licence terms per source that decide whether raw bodies may be stored or only hashed.
+
+1. Owner decision per source

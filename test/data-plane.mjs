@@ -103,6 +103,13 @@ check("M0-M2 depend on no owner-operated node, and the later attachment point is
 check("rejected alternatives include Durable Objects, Analytics Engine and a second D1 database",
   ["Durable Objects", "Analytics Engine", "second D1"].every((o) => rec.rejected_alternatives?.some((r) => r.option.includes(o) && r.reason)));
 
+const od = rec.open_decisions || [];
+check("every open decision has an id, a question, an owner, a status, options and the issues it blocks",
+  od.length > 0 && od.every((o) => o.id && o.question && o.owner && ["open", "decided"].includes(o.status) && o.options?.length && o.blocking?.every((b) => /^#\d+$/.test(b))), od.filter((o) => !o.owner || !o.options?.length).map((o) => o.id));
+check("the R2 interim-path conflict (#341 vs #369) and #195 licensing stay open decisions until the owner decides",
+  ["r2-interim-path", "source-licensing"].every((id) => od.some((o) => o.id === id && (o.status === "open" || o.decided_by))));
+check("the prose lists every open decision", od.every((o) => md.includes("`" + o.id + "`")));
+
 // --- prose agrees with the tables ------------------------------------------
 check("the prose states the same status", md.includes(`Status: **${rec.status}**`));
 check("the prose names every component and every limit id", COMPONENTS.every((c) => md.includes(`\`${c}\``)) && limits.every((l) => md.includes(`\`${l.id}\``)));
