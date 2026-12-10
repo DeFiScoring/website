@@ -124,8 +124,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
+      # The same revision the build job built, not whatever the ref points at now.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.build.outputs.revision }}
           persist-credentials: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
@@ -138,6 +140,13 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Same revision on both sides
+        env:
+          REVISION: ${{ needs.build.outputs.revision }}
+        run: |
+          [ "$(git rev-parse HEAD)" = "$REVISION" ] || { echo "::error::parity checkout $(git rev-parse HEAD) is not the build revision $REVISION"; exit 1; }
+          stamped=$(jq -r .sha dist/release.json)
+          [ "$stamped" = "$REVISION" ] || { echo "::error::downloaded dist/ is stamped $stamped, not the build revision $REVISION"; exit 1; }
       - run: bundle exec jekyll build
       - name: Compare every file
         run: node scripts/parity.mjs

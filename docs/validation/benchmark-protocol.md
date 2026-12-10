@@ -72,6 +72,32 @@ There are three invented products:
 
 Their hand-computed values are in `expected.json`. The test checks that the scorer reproduces every value for all six criteria, along with the states, rater agreement (9/10), the publication rule and the lint.
 
+## 7. Frozen-cohort rehearsal: lineage, disclosure, freshness, abstention (synthetic)
+
+`validation/lib/benchmark-rehearsal.js` runs the protocol end to end on the #245 fixture archive. `test/validation-benchmark-rehearsal.mjs` checks it.
+
+1. **Freeze:** `cohortManifest` at day 15 freezes 30 subjects, including the one delisted on day 20. On the plain archive, its hash equals the §6 fixture cohort.
+2. **Own-product evidence:** derived from the archive as of the freeze cutoff (`ownProductEvidence`). Coverage, freshness and replay are measured by the same rules as the peers. Two provider gaps on the freeze day **abstain**: they stay in the denominator (entity share 28/30), are listed as undated in freshness and are never counted as fresh.
+3. **Scoring:** all products are scored by the §3 scorer, with the invented products A, B and C from §6.
+4. **Lineage:** the bundle records:
+   - protocol and scorer version;
+   - `archive_replay_hash`, the #245 replay export at the cutoff;
+   - cohort manifest hash and the share of manifest inputs resolved;
+   - `rules_hash`, `cap_weights_hash`, per-product `evidence_hashes`, `terms_reviews_hash`;
+   - collection time and `table_hash`.
+
+   `verifyLineage` recomputes every field from the inputs and names each one that differs: a changed rule, edited evidence or another archive.
+5. **Reproducibility:** a rerun, a different delivery order and a restatement ingested after the freeze all leave every hash unchanged.
+6. **Disclosure:** the bundle states:
+   - cohort date, manifest hash and ended count;
+   - collection time;
+   - `synthetic: true`;
+   - limitations;
+   - every non-assessed cell, with its reason.
+
+   The statement passes the comparative-claim lint and makes no forecast and no ranking. The table carries no rank field.
+7. **Publication:** the result stays `internal_only`: there is no owner approval, product C has no terms review, and the rehearsal retains no evidence.
+
 ## Remaining #253 acceptance (not in this slice)
 
 - Peer selection and recorded terms reviews: owner and legal.

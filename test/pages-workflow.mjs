@@ -77,6 +77,9 @@ for (const j of ["build", ...CRED])
   check(`${j}: the toolchain preflight runs after install and before any upload or test`,
     idx(j, "Toolchain preflight") > steps(j).findIndex((s) => /^npm ci/.test(s.run || "")) &&
       idx(j, "Toolchain preflight") < Math.max(idx(j, "Worker + site"), steps(j).findIndex((s) => s.id === "upload")));
+check("parity checks out the build revision and asserts the downloaded dist/ carries it",
+  steps("parity")[0].with?.ref === "${{ needs.build.outputs.revision }}" &&
+    idx("parity", "Same revision on both sides") > -1 && idx("parity", "Same revision on both sides") < steps("parity").findIndex((s) => /jekyll build/.test(s.run || "")));
 check("parity keeps the Jekyll gate on the downloaded artifact", step("parity", "Compare every file") && steps("parity").some((s) => /download-artifact@/.test(s.uses || "")));
 check("build exports revision, head_sha and digest", ["revision", "head_sha", "digest"].every((k) => jobs.build.outputs[k]));
 check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
