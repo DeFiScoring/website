@@ -34,7 +34,10 @@ export async function handleAdminNodesList(request, env) {
   const auth = await requirePermission(request, env, "registry.read");
   if (auth instanceof Response) return auth;
   const rows = (await env.HEALTH_DB.prepare(
-    "SELECT id, provider_id, chain_id, enrollment_state, last_verification, traffic_bps, version, last_verified_at FROM provider_endpoints ORDER BY chain_id, priority, id"
+    // owner_class (from the provider) and hosting (0038) let the console tell owner
+    // nodes from managed sources; without them it must not claim either (S08-N29).
+    "SELECT e.id, e.provider_id, e.chain_id, e.enrollment_state, e.last_verification, e.traffic_bps, e.version, e.last_verified_at, e.hosting, p.owner_class " +
+    "FROM provider_endpoints e LEFT JOIN providers p ON p.id = e.provider_id ORDER BY e.chain_id, e.priority, e.id"
   ).all()).results || [];
   return json({ success: true, endpoints: rows.map((r) => ({ ...r, state: workflowState(r) })) });
 }

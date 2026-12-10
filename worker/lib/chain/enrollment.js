@@ -469,11 +469,12 @@ export async function retire(env, auth, endpointId, { reason, request, now = Dat
 
 /** For the console (#244): state, allocation, last verified block and hash. */
 export async function endpointSummary(db, endpointId) {
-  const { ep, capabilities } = await load(db, endpointId);
+  const { ep, provider, capabilities } = await load(db, endpointId);
   const v = await db.prepare("SELECT head_number, head_hash, passed, created_at FROM endpoint_verifications WHERE endpoint_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(endpointId).first();
   const s = await db.prepare("SELECT id, passed, samples, mismatches, errors, max_lag_blocks, created_at FROM endpoint_shadow_reports WHERE endpoint_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(endpointId).first();
   return {
-    id: ep.id, chain_id: ep.chain_id, provider_id: ep.provider_id, state: workflowState(ep), traffic_bps: ep.traffic_bps, version: ep.version,
+    id: ep.id, chain_id: ep.chain_id, provider_id: ep.provider_id, owner_class: provider ? provider.owner_class : null, hosting: ep.hosting ?? null,
+    state: workflowState(ep), traffic_bps: ep.traffic_bps, version: ep.version,
     last_verified_block: v ? { number: v.head_number, hash: v.head_hash, passed: !!v.passed, at: v.created_at } : null,
     last_shadow: s || null, capabilities: capabilities.map((c) => ({ capability: c.capability, state: c.state })),
   };

@@ -20,6 +20,7 @@ import { verifyAuditChain } from "../worker/lib/audit.js";
 import { issueChallenge, verifyChallenge, checkStepUp } from "../worker/lib/step-up.js";
 import { addCredential, verifyCredential, activateCredential, retireCredential } from "../worker/lib/chain/credentials.js";
 import { handleAdminRoleGrant } from "../worker/handlers/admin/roles.js";
+import { handleAdminNodesList } from "../worker/handlers/admin/nodes.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -88,8 +89,17 @@ for (const role of ["owner", "infra_operator", "auditor"]) {
   check(`S08-013: a signed-in customer cannot grant themselves ${role} (${r.status}, not 2xx)`, r.status >= 400 && r.status !== 401);
 }
 check("S08-013: the customer holds no role after the attempts", (await rolesOf(CUSTOMER.id)).length === 0, await rolesOf(CUSTOMER.id));
-const custOps = await call("/api/admin/nodes", { cookie: CUSTOMER.cookie });
-check("S08-013: a customer session reads Not found on an operations route, not data", custOps.status === 404 || custOps.status === 403, custOps.status);
+// The node handlers are not wired into worker/index.js yet (router wiring is
+// S03's, #200), so a request through the worker would 404 for want of a route
+// and prove nothing. The handler is called directly, as for role grants above.
+const direct = async (p) => { const r = await handleAdminNodesList(req("/api/admin/nodes", { cookie: p.cookie }), env); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, json: j }; };
+const custOps = await direct(CUSTOMER);
+check("S08-013: a customer session reads Not found on an operations route, not data", (custOps.status === 404 || custOps.status === 403) && !(custOps.json && custOps.json.endpoints), custOps.status);
+// S08-N29: the console needs owner class and hosting to word the fleet honestly.
+const opsList = await direct(OPERATOR);
+const row = opsList.json && opsList.json.endpoints && opsList.json.endpoints.find((x) => x.provider_id === "p-s08");
+check("S08-N29: the nodes list carries the provider's owner_class and the endpoint's hosting (null = not recorded)",
+  opsList.status === 200 && row && row.owner_class === "designated_owner" && "hosting" in row && row.hosting === null && !("locator_ref" in row), { status: opsList.status, row });
 
 // ===== S08-015 / S08-016 ====================================================================
 const authOp = await authOf(OPERATOR, envSU);
