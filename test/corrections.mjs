@@ -1,0 +1,175 @@
+/* Corrections intake, steward actions and public log (#158).
+ *
+ * Synthetic requests only, over the #152 lifecycle fixtures. Drives
+ * worker/lib/corrections.js and worker/handlers/v1/corrections.js directly
+ * (router registration goes through #200).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import {
+  validateRequest, submitRequest, stewardAction, withdraw, currentState, subjectMarker, publicLog,
+  requestTrace, metrics, stewardQueue, CorrectionsUnavailable,
+} from "../worker/lib/corrections.js";
+import { handleV1Corrections } from "../worker/handlers/v1/corrections.js";
+import { handleV1Directory } from "../worker/handlers/v1/assets.js";
+import { applyEvent, nameAt } from "../worker/lib/registry-lifecycle.js";
+import { createEntity, addRelationship } from "../worker/lib/registry.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 500)));
+}
+const FX = Object.fromEntries(["01-ticker-collision", "03-redenomination"].map((n) =>
+  [n, JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/registry-lifecycle", `${n}.json`), "utf8"))]));
+const DAY = 86400000, T0 = 1700000000000, NOW = T0 + 30 * DAY;
+const CONTACT = "reporter-private@example.invalid";
+
+const db = new D1(path.join(root, "migrations"));
+for (const n of Object.keys(FX)) for (const e of FX[n].events) await applyEvent(db, e);
+const A1 = FX["01-ticker-collision"].ids.A, B1 = FX["01-ticker-collision"].ids.B;
+const TOMB = FX["03-redenomination"].ids.A;
+const E = "ent_" + "4".repeat(26);
+const prov = (t, tag) => ({ sourceRef: "steward", observedAt: t, recordedAt: t + 1000, recordedBy: "steward:fixture", evidenceLocator: `fixture:corrections#${tag}` });
+await createEntity(db, { id: E, kind: "issuer", validFrom: T0 }, prov(T0, "e"), { reason: "issuer", eventKey: "corr:e" });
+await addRelationship(db, { kind: "issued_by", fromId: A1, toId: E, validFrom: T0 }, prov(T0, "r"), { reason: "issuer link", eventKey: "corr:r" });
+
+const limiter = (blocked = false) => async () => (blocked ? new Response("slow down", { status: 429 }) : null);
+async function call(method, url, { body, rateLimit = limiter(), env = { HEALTH_DB: db }, now = NOW } = {}) {
+  const req = new Request("https://defiscoring.test" + url, { method, body: body == null ? undefined : typeof body === "string" ? body : JSON.stringify(body), headers: body ? { "content-type": "application/json" } : {} });
+  const res = await handleV1Corrections(req, env, { now: () => now, rateLimit });
+  if (!res) return null;
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, text, body: text ? JSON.parse(text) : null };
+}
+const publicTexts = [];
+const track = (r) => { if (r?.text) publicTexts.push(r.text); return r; };
+
+/* ---------- validation ---------- */
+check("a payload with an unknown field is invalid", !validateRequest({ subject_id: A1, field: "issuer", extra: 1 }).ok);
+check("a non-canonical subject id is invalid", !validateRequest({ subject_id: "ABC", field: "ticker" }).ok);
+check("a javascript: evidence link is invalid", !validateRequest({ subject_id: A1, field: "issuer", evidence_links: ["javascript:alert(1)"] }).ok);
+check("a request for an id not in the registry is invalid, not stored",
+  (await submitRequest(db, { subject_id: "ast_" + "7".repeat(26), field: "ticker" }, { now: NOW })).status === "invalid" &&
+  db.db.prepare("SELECT COUNT(*) n FROM correction_requests").get().n === 0);
+
+/* ---------- wrong issuer: stored, queued, marker ---------- */
+const issuerReq = track(await call("POST", "/api/v1/corrections", { body: {
+  subject_id: A1, field: "issuer", claimed_value: "The issuer is a different entity", reporter_kind: "self-declared-issuer",
+  reporter_contact: CONTACT, evidence_links: ["https://issuer.example.invalid/filing.pdf"], note: "We are the real issuer.",
+} }));
+check("valid request → 202, recorded, state received", issuerReq.status === 202 && issuerReq.body.data.recorded === true && issuerReq.body.data.state === "received", issuerReq.body);
+const RQ1 = issuerReq.body.data.request_id;
+check("the request appears in the steward queue", (await stewardQueue(db)).some((q) => q.request_id === RQ1 && q.reporter_kind === "self-declared-issuer"));
+check("the subject shows correction-open", (await subjectMarker(db, A1)) === "correction-open");
+const detail = await handleV1Directory(new Request(`https://x.test/api/v1/assets/${A1}`), { HEALTH_DB: db }, { now: () => NOW });
+const dbody = await detail.json(); publicTexts.push(JSON.stringify(dbody));
+check("asset detail shows the marker and links the policy", dbody.data.corrections.marker === "correction-open" && dbody.data.corrections.policy_url === "/docs/methodology/corrections/", dbody.data.corrections);
+check("a self-declared issuer is recorded as evidence, not authority: same state as anyone", issuerReq.body.data.state === "received");
+
+/* ---------- duplicates ---------- */
+const dup = track(await call("POST", "/api/v1/corrections", { body: {
+  subject_id: A1, field: "issuer", claimed_value: "  the issuer is a different ENTITY ", evidence_links: ["https://x.example.invalid/a"],
+} }));
+check("a duplicate of an open request is linked, not double-counted", dup.body.data.state === "duplicate" && dup.body.data.duplicate_of === RQ1, dup.body.data);
+const m1 = await metrics(db);
+check("…counts treat it as a duplicate, not a second open request", m1.counts.open === 1 && m1.counts.duplicate === 1, m1);
+check("…and the steward queue lists the original once", (await stewardQueue(db)).filter((q) => q.subject_id === A1).length === 1);
+
+/* ---------- tombstoned id ---------- */
+const tomb = track(await call("POST", "/api/v1/corrections", { body: { subject_id: TOMB, field: "relationship", claimed_value: "wrong ratio", evidence_links: ["https://x.example.invalid/r"] } }));
+check("a request against a tombstoned id is accepted and attached to it", tomb.status === 202 && (await subjectMarker(db, TOMB)) === "correction-open");
+
+/* ---------- script content stored inert ---------- */
+const evil = '<script>alert("x")</script><img src=x onerror=alert(1)>';
+const xs = track(await call("POST", "/api/v1/corrections", { body: { subject_id: B1, field: "display_name", claimed_value: evil, note: evil } }));
+const stored = db.db.prepare("SELECT claimed_value, note FROM correction_requests WHERE request_id = ?").get(xs.body.data.request_id);
+check("script content is stored exactly, inert", stored.claimed_value === evil && stored.note === evil);
+check("without evidence the request waits for it", xs.body.data.state === "needs-evidence");
+check("responses are JSON with nosniff (never rendered as HTML)", xs.headers.get("content-type").startsWith("application/json") && xs.headers.get("x-content-type-options") === "nosniff");
+
+/* ---------- intake failure modes ---------- */
+{
+  const before = db.db.prepare("SELECT COUNT(*) n FROM correction_requests").get().n;
+  const broken = { prepare() { throw new Error("D1_ERROR: storage down"); }, batch() { throw new Error("D1_ERROR"); } };
+  const r = await call("POST", "/api/v1/corrections", { body: { subject_id: A1, field: "ticker" }, env: { HEALTH_DB: broken } });
+  check("storage failure → 503 and recorded:false, nothing reported as received", r.status === 503 && r.body.data.error.recorded === false && /NOT recorded/.test(r.body.data.error.message), r.body);
+  let threw = false;
+  try { await submitRequest(broken, { subject_id: A1, field: "ticker" }); } catch (e) { threw = e instanceof CorrectionsUnavailable; }
+  check("the library raises CorrectionsUnavailable, never a silent success", threw);
+  const rl = await call("POST", "/api/v1/corrections", { body: { subject_id: A1, field: "ticker" }, rateLimit: limiter(true) });
+  check("rate-limited intake → 429, not recorded", rl.status === 429 && rl.body.data.error.recorded === false);
+  const nolim = await call("POST", "/api/v1/corrections", { body: { subject_id: A1, field: "ticker" }, rateLimit: null });
+  check("intake without a rate limiter is refused (fail closed)", nolim.status === 503 && nolim.body.data.error.recorded === false);
+  const bad = await call("POST", "/api/v1/corrections", { body: "{not json" });
+  check("invalid JSON → 400, not recorded", bad.status === 400 && bad.body.data.error.recorded === false);
+  const big = await call("POST", "/api/v1/corrections", { body: JSON.stringify({ subject_id: A1, field: "other", note: "x".repeat(20000) }) });
+  check("oversized payload → 413", big.status === 413);
+  check("no failed intake wrote a row", db.db.prepare("SELECT COUNT(*) n FROM correction_requests").get().n === before);
+  check("intake needs no cookie or account", !/cookie|session|authorization/i.test(fs.readFileSync(path.join(root, "worker/handlers/v1/corrections.js"), "utf8").replace(/\/\/.*$/gm, "")));
+}
+
+/* ---------- steward actions: accept through #152 only ---------- */
+const tickerReq = await submitRequest(db, { subject_id: B1, field: "ticker", claimed_value: "ABD", evidence_links: ["https://x.example.invalid/listing"], reporter_contact: CONTACT }, { now: NOW });
+const RQ2 = tickerReq.request_id;
+check("a non-steward actor is refused", (await stewardAction(db, RQ2, { state: "under-review", actor: "user:42" })).status === "rejected");
+check("rejecting without a reason category is refused", (await stewardAction(db, RQ2, { state: "rejected", actor: "steward:s1" })).status === "rejected");
+check("accepting without a lifecycle event is refused", (await stewardAction(db, RQ2, { state: "accepted", actor: "steward:s1" })).status === "rejected");
+check("steward moves it to under-review", (await stewardAction(db, RQ2, { state: "under-review", actor: "steward:s1" }, { now: NOW + 1000 })).status === "recorded");
+const eventsBefore = db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n;
+const CORR_AT = NOW + 2 * DAY;
+const acc = await stewardAction(db, RQ2, {
+  state: "accepted", actor: "steward:s1", reason: "applied-as-requested", restatement_ref: "rsn_fixture_restated_after_ticker_fix",
+  apply: { eventKey: "corr:ticker-fix", op: "correct", reason: "corrections #158", args: { subjectId: B1, nameKind: "ticker", value: "ABD" },
+    prov: { sourceRef: "steward", observedAt: CORR_AT, recordedAt: CORR_AT, recordedBy: "steward:s1", evidenceLocator: "https://x.example.invalid/listing" } },
+}, { now: CORR_AT });
+check("acceptance applies the correction through a #152 operation", acc.status === "recorded" && acc.lifecycle_event_key === "corr:ticker-fix", acc);
+const evAdded = db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n - eventsBefore;
+check("…writing lifecycle events (one operation, close + insert) and no in-place edit", evAdded === 2 &&
+  db.db.prepare("SELECT COUNT(*) n FROM registry_events WHERE event_key LIKE 'corr:ticker-fix%'").get().n === 2);
+check("the corrected ticker is current", (await nameAt(db, B1, "ticker", { asOf: CORR_AT + 1 })) === "ABD");
+check("as known before the correction, the old value is unchanged", (await nameAt(db, B1, "ticker", { asOf: CORR_AT + 1, knownAt: CORR_AT - 1 })) === "abc");
+let editBlocked = false;
+try { db.db.prepare("UPDATE registry_events SET reason = 'x' WHERE event_key = 'corr:ticker-fix'").run(); } catch { editBlocked = true; }
+check("registry history cannot be edited in place (the #152 trigger)", editBlocked);
+let actEdit = false;
+try { db.db.prepare("UPDATE correction_actions SET state = 'rejected'").run(); } catch { actEdit = true; }
+check("the correction action log is append-only too", actEdit);
+check("an accepted request is closed to further actions", (await stewardAction(db, RQ2, { state: "rejected", actor: "steward:s1", reason: "out-of-scope" })).status === "rejected");
+
+/* ---------- end-to-end trace by id ---------- */
+const trace = await requestTrace(db, RQ2);
+check("trace: request → decision → lifecycle event → public log entry → restatement link",
+  trace.request.request_id === RQ2 && trace.decision.state === "accepted" && trace.event?.event_key === "corr:ticker-fix" &&
+  trace.log?.request_id === RQ2 && trace.log.old_value?.value === "abc" && trace.log.new_value?.value === "ABD" &&
+  trace.restatement_ref === "rsn_fixture_restated_after_ticker_fix", trace);
+
+/* ---------- rejection with reason, dispute marker, withdraw ---------- */
+check("steward marks the issuer request under review as disputed", (await stewardAction(db, RQ1, { state: "under-review", actor: "steward:s2", disputed: true }, { now: NOW + DAY })).status === "recorded");
+check("…and the subject marker is disputed while it is open", (await subjectMarker(db, A1)) === "disputed");
+check("rejection records the reason category", (await stewardAction(db, RQ1, { state: "rejected", actor: "steward:s2", reason: "evidence-insufficient" }, { now: NOW + 3 * DAY })).status === "recorded");
+check("…and the marker clears", (await subjectMarker(db, A1)) === "none");
+const w = await withdraw(db, tomb.body.data.request_id, { now: NOW + DAY });
+check("the reporter can withdraw an open request", w.status === "recorded" && (await currentState(db, tomb.body.data.request_id)) === "withdrawn");
+
+/* ---------- public reads ---------- */
+const subjLog = track(await call("GET", `/api/v1/assets/${B1}/corrections`));
+check("per-subject log lists the accepted correction with old and new value", subjLog.body.data.entries.some((e) => e.request_id === RQ2 && e.state === "accepted" &&
+  e.new_value.value === "ABD" && e.evidence_locator === "https://x.example.invalid/listing" && e.effective_at), subjLog.body.data);
+const global = track(await call("GET", "/api/v1/corrections"));
+check("global feed lists accepted and rejected decisions with reason categories", global.body.data.some((e) => e.request_id === RQ1 && e.state === "rejected" && e.reason_category === "evidence-insufficient") &&
+  global.body.data.some((e) => e.request_id === RQ2));
+const c = global.body.meta.coverage;
+check("counts of open, accepted and rejected and a median handling time are published", c.accepted === 1 && c.rejected === 1 && Number.isInteger(c.median_handling_ms) && c.median_handling_ms > 0, c);
+check("reporter contact appears in no public response", publicTexts.length >= 6 && publicTexts.every((t) => !t.includes(CONTACT)));
+check("reporter notes and claimed values appear in no public response", publicTexts.every((t) => !t.includes("We are the real issuer") && !t.includes("<script>")));
+const delGet = await call("DELETE", "/api/v1/corrections");
+check("other methods → 405", delGet.status === 405);
+check("other paths fall through (null)", (await call("GET", "/api/v1/assets")) === null);
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} corrections checks passed`);
+process.exit(failed.length ? 1 : 0);
