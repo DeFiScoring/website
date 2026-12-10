@@ -1,0 +1,30 @@
+{
+  "id": "cap-scenarios",
+  "version": "1.0.0",
+  "provenance": "synthetic",
+  "licence": "repository (synthetic, no third-party data)",
+  "seed": 168,
+  "generator": "test/fixtures/cap/universe.mjs (baseUniverse(seed) + scenarios)",
+  "statement": "Synthetic data only. It describes no real asset, issuer, bridge or marketplace, no customer wallet, and no verified production incident.",
+  "scenarios": [
+    "1-depeg",
+    "2-duplicate-ticker",
+    "3-missing-supply",
+    "4-stale-floor",
+    "5-spam-collection",
+    "6-delisting",
+    "7-cross-chain-stablecoin",
+    "8-rank-replay"
+  ],
+  "format_note": "Minimal manifest pending the shared #199 dataset format; fields will be renamed to match it when it lands.",
+  "files": [
+    {
+      "path": "universe.mjs",
+      "sha256": "8c9e7ea137cc2c78af72dcde5de016ee8d486c57bacec602591952986bf92de4"
+    },
+    {
+      "path": "netting-universe.mjs",
+      "sha256": "584c254cb48876c0fe9219873ba513571835f4ef7e96f9caaec00eff4bdfcc2e"
+    }
+  ]
+}
