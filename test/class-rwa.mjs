@@ -13,7 +13,7 @@ import {
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
 import { FACTOR_GROUPS, SIZE_FIELDS, evaluateRwa, toDecideInput, selectSubjects, unsetThresholds } from "../worker/lib/class-rwa.js";
-import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, complete } from "./fixtures/class-rwa/dossiers.mjs";
+import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, AS_OF, complete, daysBefore } from "./fixtures/class-rwa/dossiers.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -183,6 +183,28 @@ check("every reason the module can give for exclusion is in the exclusions artif
     check(`${name}: any legal/eligibility wording appears only in a negation`, affirm.length === 0, affirm);
   }
   check("card and procedure name the owner and the deferred dependencies", /Owner:/.test(CARD) && /#184/.test(PROC) && /#116/.test(PROC) && /#117/.test(PROC));
+}
+
+// ── S05-035: attestation age runs from its period end; scope is read ───────
+{
+  const swapAtt = (fn) => (l) => l.map((e) => (e.factor === "reserve_attestation" ? fn(e) : e));
+  const ev = (d) => evaluateRwa(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const att = (e) => e.dimensions.find((d) => d.key === "reserve_attestation");
+  const base = ev(complete("rwa_att_base"));
+  check("attestation: a full-holdings attestation published 20 days ago leaves confidence high", base.confidence_level === "High confidence" && att(base).attestation.scope === "holdings", base.confidence_level);
+  const oldPeriod = ev(complete("rwa_att_period", {}, swapAtt((e) => ({ ...e, document_date: daysBefore(5), finding: { ...e.finding, period_end: daysBefore(150) } }))));
+  check("attestation: published 5 days ago about a period that ended 150 days ago is stale (age from period end)",
+    att(oldPeriod).state === "stale" && att(oldPeriod).attestation.period_end === daysBefore(150) && att(oldPeriod).attestation.age_days === 150, att(oldPeriod));
+  const midPeriod = ev(complete("rwa_att_mid", {}, swapAtt((e) => ({ ...e, document_date: daysBefore(2), finding: { ...e.finding, period_end: daysBefore(60) } }))));
+  check("attestation: a recent publication about a 60-day-old period lowers confidence (past the confidence limit)",
+    midPeriod.confidence_level === "Medium confidence" && midPeriod.notes.includes("attestation_past_confidence_limit"), midPeriod.notes);
+  const partial = ev(complete("rwa_att_partial", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, scope: "cash_only" } }))));
+  check("attestation: a partial scope lowers confidence and leaves severity unchanged",
+    partial.confidence_level === "Medium confidence" && partial.notes.includes("attestation_scope_partial") && att(partial).severity === att(base).severity, partial.notes);
+  const noScope = ev(complete("rwa_att_noscope", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, scope: undefined } }))));
+  check("attestation: an unstated scope lowers confidence", noScope.notes.includes("attestation_scope_unstated") && noScope.confidence_level === "Medium confidence");
+  const badPeriod = ev(complete("rwa_att_bad", {}, swapAtt((e) => ({ ...e, finding: { ...e.finding, period_end: "not-a-date" } }))));
+  check("attestation: an unparseable period end falls back to the publication date, recorded as no period", att(badPeriod).attestation.period_end === null && att(badPeriod).state === "assessed");
 }
 
 const failed = results.filter((r) => !r.ok);
