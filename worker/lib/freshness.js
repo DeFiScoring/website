@@ -100,6 +100,13 @@ export function budgetFor(dataset) {
   return b;
 }
 
+// How long a value of this dataset may still be served (as `stale`), in
+// seconds: the withhold budget. For KV TTLs and the `stale_budget_seconds`
+// label, so callers never read the budget fields themselves.
+export function withholdSeconds(dataset) {
+  return Math.floor(budgetFor(dataset).withhold_after_ms / 1000);
+}
+
 function toMs(asOf) {
   if (asOf == null || asOf === "") return null;
   if (typeof asOf === "number") return Number.isFinite(asOf) ? asOf : null;

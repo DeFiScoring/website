@@ -70,6 +70,7 @@ import {
 // and would have drifted silently. The call is behaviour-identical.
 import { bandForScore } from "./lib/score.js";
 import { STATUS, STATUS_VERSION, isLabelledEntry, isUsable } from "./lib/data-status.js";
+import { freshness, withholdSeconds } from "./lib/freshness.js";
 import { readLlamaInputs, contractInputs, composeProtocolScore, PROTOCOL_SCORE_MODEL } from "./lib/protocol-score.js";
 import { handleScoreBadge } from "./handlers/badge.js";
 import { handleShareCard, handleSharePage } from "./handlers/share-card.js";
@@ -721,7 +722,8 @@ function pickPrimaryContract(llamaProtocol) {
 // worker/lib/data-status.js (#119); a missing input earns no points.
 const PROTOCOL_SCORE_KEY = "score:v2:"; // v1 payloads had no status: never replay them
 // Last observed score per protocol (#124). Served as `stale` — with its age —
-// when the feed fails, for at most SCORE_STALE_MAX_SECONDS (default 7 days).
+// when the feed fails, within the protocol_catalog withhold budget of the
+// freshness registry (worker/lib/freshness.js, #146: 3 days), never longer.
 const PROTOCOL_LASTGOOD_KEY = "score:lastgood:v2:";
 
 function protocolUnavailable(reason, error) {
@@ -739,10 +741,12 @@ function protocolUnavailable(reason, error) {
 async function protocolUnavailableOrStale(env, slug, reason, error) {
   if (env.DEFI_CACHE) {
     const lg = await env.DEFI_CACHE.get(PROTOCOL_LASTGOOD_KEY + slug.toLowerCase(), "json").catch(() => null);
-    const budget = Number(env.SCORE_STALE_MAX_SECONDS || "604800");
-    const asOf = lg && Date.parse(lg.as_of);
-    const age = Number.isFinite(asOf) ? Math.max(0, Math.floor((Date.now() - asOf) / 1000)) : null;
-    if (isLabelledEntry(lg) && typeof lg.score === "number" && age != null && age <= budget) {
+    // The registry decides how old a last-good score may be (#146): past its
+    // withhold budget, or with an unreadable or future as_of, it is withheld.
+    const f = freshness("protocol_catalog", lg && lg.as_of, Date.now());
+    const budget = withholdSeconds("protocol_catalog");
+    const age = f.age_ms == null ? null : Math.floor(f.age_ms / 1000);
+    if (isLabelledEntry(lg) && typeof lg.score === "number" && f.usable) {
       return json({
         ...lg,
         status: STATUS.STALE,
@@ -864,7 +868,7 @@ async function handleProtocolScore(slug, env) {
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
     if (typeof result.score === "number") {
       await env.DEFI_CACHE.put(PROTOCOL_LASTGOOD_KEY + slug.toLowerCase(), JSON.stringify(payload),
-        { expirationTtl: Number(env.SCORE_STALE_MAX_SECONDS || "604800") });
+        { expirationTtl: withholdSeconds("protocol_catalog") });
     }
   }
   return json(payload);

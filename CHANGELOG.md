@@ -57,9 +57,13 @@
   include `status`, `as_of`, `source` and `coverage`. An entry missing any of
   them is never replayed as a value; the score is recomputed.
 - **Stale fallback.** Each score is also kept as the last observed copy for
-  `SCORE_STALE_MAX_SECONDS` (default 7 days). When DeFiLlama fails, that copy
-  is served as `stale` with its original `as_of`, `age_seconds` and the
-  failure reason. Beyond the budget the answer is `unavailable`.
+  the `protocol_catalog` withhold budget of the freshness registry
+  (`worker/lib/freshness.js`, #146; currently 3 days, read through the new
+  `withholdSeconds()`). When DeFiLlama fails, that copy is served as `stale`
+  with its original `as_of`, `age_seconds` and the failure reason. Beyond the
+  budget, or with a future `as_of`, the answer is `unavailable`. An earlier
+  draft used its own 7-day `SCORE_STALE_MAX_SECONDS`, which would have served
+  scores the registry withholds.
 - **Exposure index.** `POST /api/exposure` rows carry `status`, `reason`,
   `coverage`, `as_of` and `age_seconds`. A withheld or failed score is
   `score: null, band: null` with its reason, never a default band.
