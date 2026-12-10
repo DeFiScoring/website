@@ -78,14 +78,16 @@ An empty registry is `200` with `data: []` and `status: empty`, never 503.
 
 ## Measured cost, for #114
 
-On the synthetic fixture, per request (`test/read-api-v1.mjs` prints `MEASURE`):
+Reproduce with `node test/read-api-v1.mjs`; it prints a `MEASURE` line. Synthetic fixture on the node:sqlite D1 shim:
 
-| Catalogue | List bytes | List D1 statements | Detail bytes |
-|---|---|---|---|
-| 25 assets | ~22.6 KB | 127 | ~2.0 KB |
-| 100 assets | ~88.8 KB | 502 | ~2.0 KB |
+| Catalogue | List bytes | List D1 statements | List time (shim) | Detail bytes |
+|---|---|---|---|---|
+| 25 assets | ~22.6 KB | 6 (was 127) | ~2 ms | ~2.0 KB |
+| 100 assets | ~88.8 KB | 6 (was 502) | ~4–8 ms | ~2.0 KB |
 
-The list is about 5 statements per catalogued subject, because each one is projected from bitemporal tables. That is acceptable for 25 or 100 subjects, but it is why the public list must be served as a replaceable hot read from KV or cache, with D1 as the source (#114). Limits wait for a baseline on real data.
+The list loads names, labels, published deployments and inclusion decisions for the whole as-of set in one statement each (`prefetch` in `assets.js`, `decisionsAt` in `inclusion.js`). It uses the same predicates and order as the per-subject readers. So the statement count no longer grows with the catalogue, and the test checks that every list item equals the per-subject detail projection field for field.
+
+The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
 ## Follow-ups (not in this module)
 - **Router entries in `worker/index.js`**, plus `api.md` examples replayed by the `api-contract` suite. Both go through #200.

@@ -259,12 +259,25 @@ for (const n of [25, 100]) {
   const { d } = await bulk(n);
   let statements = 0;
   const counter = (inner) => ({ prepare(sql) { statements++; return inner.prepare(sql); }, batch: (s) => inner.batch(s) });
+  const t0 = performance.now();
   const r = await get(d, `/api/v1/assets?limit=${n}`, { counter });
+  const ms = Math.round((performance.now() - t0) * 10) / 10;
   const one = await get(d, `/api/v1/assets/${r.body.data[0].id}`, { counter: (x) => x });
-  measured[n] = { list_bytes: Buffer.byteLength(r.text), list_statements: statements, detail_bytes: Buffer.byteLength(one.text) };
+  measured[n] = { list_bytes: Buffer.byteLength(r.text), list_statements: statements, list_ms_node_sqlite: ms, detail_bytes: Buffer.byteLength(one.text) };
+  // The batched list path must project exactly what the per-subject detail path does.
+  let diffs = 0;
+  for (const it of r.body.data) {
+    const det = (await get(d, `/api/v1/assets/${it.id}`)).body.data;
+    for (const k of Object.keys(it)) {
+      if (k === "null_reasons") { for (const [f, why] of Object.entries(it[k])) if (det[k][f] !== why) diffs++; continue; }
+      if (JSON.stringify(it[k]) !== JSON.stringify(det[k])) diffs++;
+    }
+  }
+  measured[n].list_vs_detail_field_diffs = diffs;
 }
 console.log("MEASURE (#114)", JSON.stringify(measured));
-check("response size and statements per request measured for 25 and 100 assets", measured[25].list_bytes > 0 && measured[100].list_statements > measured[25].list_statements, measured);
+check("list statements are constant in catalogue size (batched, #157)", measured[25].list_statements === measured[100].list_statements && measured[100].list_statements <= 8, measured);
+check("batched list items equal the per-subject detail projection, field for field", measured[25].list_vs_detail_field_diffs === 0 && measured[100].list_vs_detail_field_diffs === 0, measured);
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} read-api-v1 checks passed`);
