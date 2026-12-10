@@ -80,9 +80,14 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
 /**
  * `canary` (#185): { version_id, subject_ids } — those subjects are evaluated
  * with the canary version and marked `model_role: 'canary'`; the rest stay on
- * the active version. After a promotion (#185), a rated item whose label under
- * the new version differs from the label the previous version gives on the
- * same features carries `attribution: 'model_change'`.
+ * the active version. After a promotion or a rollback (#185), an item whose
+ * label under the active version differs from the label the replaced version
+ * gives on the same features carries `attribution: { kind: 'model_change',
+ * cause, previous_version_id, previous_label, comparable }`. `cause` is
+ * `promotion` or `rollback` (then previous_version_id is the withdrawn version);
+ * `comparable` is false when either side is not rated (no band to compare),
+ * so a model-caused withholding or first rating is attributed but never read
+ * as a band move.
  *
  * Mixed-class cohorts (#183): pass `familyFor(class_label)` instead of a single
  * family. Each subject is then evaluated only by its own class's family, and a
@@ -96,13 +101,19 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
   const classState = async (cls) => {
     if (perClass.has(cls)) return perClass.get(cls);
     const readiness = await classReadiness(db, cls);
-    const promotion = readiness.version_id
+    // The change that made this version active: its latest restoring rollback, else its promotion.
+    const rolledBack = readiness.version_id
+      ? await db.prepare('SELECT withdrawn_version_id FROM model_rollbacks WHERE restored_version_id = ? ORDER BY rollback_id DESC LIMIT 1').bind(readiness.version_id).first()
+      : null;
+    const promotion = readiness.version_id && !rolledBack
       ? await db.prepare('SELECT previous_version_id FROM model_promotions WHERE version_id = ?').bind(readiness.version_id).first()
       : null;
+    const replaced = rolledBack ? { id: rolledBack.withdrawn_version_id, cause: 'rollback' }
+      : promotion?.previous_version_id ? { id: promotion.previous_version_id, cause: 'promotion' } : null;
     let previous = null;
-    if (promotion?.previous_version_id) {
-      const pv = await db.prepare('SELECT params_json FROM model_versions WHERE version_id = ?').bind(promotion.previous_version_id).first();
-      previous = { version_id: promotion.previous_version_id, params: JSON.parse(pv.params_json) };
+    if (replaced) {
+      const pv = await db.prepare('SELECT params_json FROM model_versions WHERE version_id = ?').bind(replaced.id).first();
+      previous = { version_id: replaced.id, cause: replaced.cause, params: JSON.parse(pv.params_json) };
     }
     perClass.set(cls, { readiness, previous });
     return perClass.get(cls);
@@ -138,9 +149,12 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     const { dims, decision, decision_inputs, override_markers } = decideFor({ params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of,
       gate_passed: live, state: live ? 'active' : lookup.state, overrides });
     let attribution = null;
-    if (!onCanary && previous && decision.state === 'rated') {
+    if (!onCanary && previous) {
       const before = decideFor({ params: previous.params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of, gate_passed: true, state: 'active', overrides });
-      if (before.decision.label !== decision.label) attribution = { kind: 'model_change', previous_version_id: previous.version_id, previous_label: before.decision.label };
+      if (before.decision.label !== decision.label) {
+        attribution = { kind: 'model_change', cause: previous.cause, previous_version_id: previous.version_id, previous_label: before.decision.label,
+          comparable: before.decision.state === 'rated' && decision.state === 'rated' };
+      }
     }
     const status = decision.state === 'rated' ? 'complete' : 'abstained';
     const ev = await recordEvaluation(db, {

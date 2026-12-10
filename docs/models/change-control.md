@@ -38,9 +38,12 @@ For a change, the database (not just the code) refuses each transition below unt
    - activates the candidate;
    - records a class-gate event naming the new version.
 
-   The next snapshot uses the new version. Where the label under the new version differs from the label the previous version gives **on the same features**, the item carries `attribution: { kind: "model_change", previous_version_id, previous_label }`. This lets consumers and alerts (#116) tell a model change apart from a market move.
+   The next snapshot uses the new version. Where the label under the new version differs from the label the previous version gives **on the same features**, the item carries `attribution: { kind: "model_change", cause: "promotion", previous_version_id, previous_label, comparable }`. This lets consumers and alerts (#116) tell a model change apart from a market move.
+   - `comparable` is true only when both versions rate the item, so the two labels are bands. A change that withholds an item, or rates one the previous version withheld, is attributed with `comparable: false` and must not be read as a band move.
+   - Items whose label is the same under both versions, including items withheld by both, carry no attribution.
 6. **Rollback** (`rollback`). One recorded rollback withdraws the active version (`active → rolled_back`) and restores the version it replaced (`retired → active`). It needs no deploy, and the next publication uses the restored version.
    - The schema allows `retired → active` only for the version the latest rollback row restores.
+   - The next publication attributes items exactly as after a promotion, with `cause: "rollback"` and `previous_version_id` naming the **withdrawn** version, so a band reverting after a rollback is not read as a market move.
    - Snapshots produced by the withdrawn version stay readable, and their items show `model_withdrawn: true`. Because that marker can appear after publication, reads by id are cached for five minutes rather than as immutable.
 
 ## Candidate states

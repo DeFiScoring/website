@@ -167,7 +167,13 @@ const asOf3b = (await job(asOf3)).snapshot_id;
 const rs = await getSnapshot(db, asOf3b);
 const v1Expect = ps.items.map((i) => ({ id: i.subject.id, label: i.attribution ? i.attribution.previous_label : i.label }));
 check("the next snapshot equals what the previous version produces, with no deploy",
-  rs.items.every((i) => i.model_version === v1) && JSON.stringify(rs.items.map((i) => ({ id: i.subject.id, label: i.label }))) === JSON.stringify(v1Expect) && rs.items.every((i) => !i.attribution));
+  rs.items.every((i) => i.model_version === v1) && JSON.stringify(rs.items.map((i) => ({ id: i.subject.id, label: i.label }))) === JSON.stringify(v1Expect));
+const rbAttr = rs.items.filter((i) => i.attribution);
+check("after rollback, exactly the items the promotion moved carry rollback attribution naming the withdrawn version and its label",
+  JSON.stringify(rbAttr.map((i) => i.subject.id)) === JSON.stringify(attributed.map((i) => i.subject.id)) &&
+  rbAttr.every((i) => i.attribution.kind === "model_change" && i.attribution.cause === "rollback" && i.attribution.previous_version_id === v2 &&
+    i.attribution.previous_label === BAND_LABELS.high && i.attribution.comparable === true), rbAttr.map((i) => i.attribution));
+check("promotion attribution names its cause and is comparable", attributed.every((i) => i.attribution.cause === "promotion" && i.attribution.comparable === true));
 const old = await getSnapshot(db, ps.snapshot.snapshot_id);
 check("snapshots produced by the withdrawn version stay readable and are marked", old.status === "ok" && old.items.every((i) => i.model_withdrawn === true) &&
   rs.items.every((i) => !i.model_withdrawn));
