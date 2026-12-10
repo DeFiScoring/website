@@ -217,8 +217,9 @@ answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
 afresh.
 
 **Last observed score when the feed fails (#124).** Every scored response is
-also kept as the protocol's last observed score for `SCORE_STALE_MAX_SECONDS`
-(default 7 days). If DeFiLlama then fails within that budget, the route answers
+also kept as the protocol's last observed score for the `protocol_catalog`
+withhold budget of the freshness registry (`worker/lib/freshness.js`,
+currently 3 days). If DeFiLlama then fails within that budget, the route answers
 `200` with that last score labelled `"status": "stale"`. The response keeps
 the original `as_of`, adds `age_seconds` and `stale_budget_seconds`, carries
 the failure in `reason` (for example `upstream_http_503`), and puts the status
