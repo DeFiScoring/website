@@ -112,6 +112,8 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     /^<div class="language-x highlighter-rouge">/.test(fenced) && !fenced.includes("onmouseover"), fenced.slice(0, 80));
   check("an ordinary fence keeps its Rouge language class",
     renderMarkdown("```js\nx\n```\n").startsWith('<div class="language-js highlighter-rouge">'), null);
+  check("kramdown {#id} becomes the heading id and is not visible text",
+    renderMarkdown("## 7. Asset risk ratings (demo model) {#asset-risk}\n").includes('<h2 id="asset-risk">7. Asset risk ratings (demo model)</h2>'));
 
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");

@@ -40,6 +40,10 @@
       </a>
       <nav class="ds-nav__links" aria-label="Primary">
         <a href="/#features">Features</a>
+        {%- if site.research_entry %}
+        {%- assign url_head = page.url | slice: 0, 10 %}
+        <a href="/research/"{% if url_head == '/research/' %} aria-current="page"{% endif %}>Research</a>
+        {%- endif %}
         <a href="/methodology/">Methodology</a>
         <a href="/pricing/">Pricing</a>
         <a href="/account/">Account / Sign in</a>

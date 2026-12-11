@@ -101,6 +101,7 @@ const SUITES = [
   ["walk-forward", "walk-forward harness: look-ahead and survivorship guards, insufficient cells, byte-identical reruns"],
   ["baseline-comparison", "paired model-vs-baseline comparison: concordance, subject bootstrap interval, insufficient cells, no unbacked outperformance copy"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["research-entry", "research entry points: every /research/ link behind research_entry, wallet path kept, methodology anchors"],
   ["asset-bands", "asset-risk bands: worker/browser parity, hysteresis, one primary reason per withheld result"],
   ["model-registry", "model registry: one active per family/class by constraint, append-only transitions, hash guard"],
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],

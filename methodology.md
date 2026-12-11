@@ -19,7 +19,7 @@ DeFi Scoring publishes **two separate scores**. They answer different questions,
 | **Wallet Score** | 300 – 850 | Higher = more creditworthy | A single wallet address | `GET /api/wallet-score` |
 | **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
-Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100).
+Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100). Asset risk ratings, which run on a demo model and are not published, are described in [section 7](#asset-risk).
 
 ---
 
@@ -339,7 +339,7 @@ Contract-level pattern analysis is available separately through the AI contract 
 | **Snapshot** | Wallet governance voting records |
 | **Cloudflare Workers AI** | Narrative summaries and the separate contract auditor — never score inputs |
 
-Scores are computed at request time from these sources. No score is ever set, adjusted, or overridden by hand.
+The wallet score is computed at request time from these sources. It is never set, adjusted, or overridden by hand. These sources do not feed the demo asset risk ratings in [section 7](#asset-risk).
 
 ---
 
@@ -384,6 +384,28 @@ This version documents what the code computes. Where version 1.0 described signa
 **Overrides (specification).** A reviewer can place an override on an asset rating for a recorded reason, such as a material incident or a source dispute. An override can do only two things: withhold the rating, or hold one dimension at or above a stated severity. It can never make a rating more favourable than the model output. Every override must have a reason code, a written reason, at least one linked piece of evidence, an approval reference and an expiry date. Once the expiry passes, the override stops applying at the next publication; extending it means recording a new override. An override is never silent: each affected rating shows the override, its reason code and its expiry. The wallet score is not subject to overrides.
 
 "Onboarding" here means admitting a subject to the rated universe. It is not advice on whether anyone should hold, list or accept an asset.
+
+## 7. Asset risk ratings (demo model) {#asset-risk}
+
+Asset risk ratings for individual assets are being built on a **demo model with synthetic data**. Where they appear, on the asset research pages, every asset, figure and source behind them is invented, and none of them is a live or published rating.
+
+An asset risk rating is a **risk severity from 0 to 100** for one asset, as of a stated date, over a stated horizon (30 days in the demo data). **Higher means more risk.** That is the opposite direction to the Protocol Safety Score in [section 3](#protocol-safety-score-0100), where higher means safer, and it is a different subject and scale from the 300–850 wallet score. A severity is never compared with, or combined into, either of them.
+
+Each rating also states its own **model confidence** (low, medium or high) and its own **coverage**, the share of the model's inputs that were observed for that asset. Those are separate quantities with their own labels; neither is part of the severity number.
+
+### 7.1 Ranking and ties {#ranking}
+
+Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
+
+Equal capitalization shares a rank, and the next rank is skipped: 1, 2, 2, 4. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
+
+### 7.2 Peer groups {#peer-groups}
+
+A peer group is a set of assets that meet one written definition, for example "native coin of its own chain, not bridged or wrapped". Comparisons are meant within a peer group. The peer groups in the demo data are synthetic and are not final definitions.
+
+### 7.3 Sources {#sources}
+
+Each rating lists the evidence behind it: the kind of source (a market feed, a chain read, an issuer filing or a reviewer note), when it was observed and when it was ingested. In the demo data every source is synthetic and is named "Demo …"; none is a real provider. The data sources in [section 4](#data-sources) feed the wallet score and the Protocol Safety Score, not these demo ratings.
 
 </div>
 
