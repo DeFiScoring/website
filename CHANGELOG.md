@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Load-test guard refuses trailing-dot production hosts (#203)
+
+- `scripts/loadtest/guard.mjs` strips a trailing dot before comparing hosts,
+  so `https://defiscoring.com./`, which resolves to production, is refused.
 ## Unreleased — Evidence store interface (#196)
 
 - New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
