@@ -132,7 +132,7 @@ export function markLimits(limits, observed, runId, mode = "dry_run") {
 // A unit is priced only with both a price and the date it was read. usage:
 // { unit: count|null } for this run. Nothing is estimated: an unpriced unit
 // or an unmeasured quantity leaves every figure null, with the reasons.
-export const PRICED_UNITS = ["worker_requests", "subrequests", "d1_rows_written", "d1_rows_read", "kv_reads"];
+export const PRICED_UNITS = ["worker_requests", "subrequests", "d1_rows_written", "d1_rows_read", "kv_reads", "kv_writes"];
 
 export function computeCost(usage, prices, denominators, ceiling = null, monthly = null) {
   const missing = [];
@@ -155,13 +155,52 @@ export function computeCost(usage, prices, denominators, ceiling = null, monthly
     };
   }
   const per = (n) => (n ? (total / n) * 1000 : null);
-  const projection = monthly && denominators.public_reads ? (total / denominators.public_reads) * monthly.public_reads : null;
+  if (!prices?.plan) {
+    // No plan in the price file: linear projection at the per-unit rate.
+    const projection = monthly && denominators.public_reads ? (total / denominators.public_reads) * monthly.public_reads : null;
+    return {
+      status: "priced", reasons: [], sources,
+      run_usd: total,
+      per_1000_scored_assets_usd: per(denominators.scored_assets),
+      per_1000_public_reads_usd: per(denominators.public_reads),
+      monthly_projection_usd: projection,
+      ceiling: {
+        approved_monthly_usd: ceiling,
+        comparison: ceiling === null ? "ceiling_not_set" : projection === null ? "not_computed" : projection <= ceiling ? "within" : "exceeds",
+      },
+    };
+  }
+  // A plan is named: per-run figures stay at the overage rate (the marginal
+  // cost of this traffic once allowances are used). The monthly projection
+  // scales each unit to the month, subtracts its included allowance, and adds
+  // the plan's base fee. Any input not read is reported, never assumed.
+  const projectionReasons = [];
+  let usage_usd = null;
+  if (!monthly || !denominators.public_reads) projectionReasons.push("monthly_volume_not_set");
+  else {
+    usage_usd = 0;
+    for (const [unit, count] of Object.entries(usage)) {
+      if (!count) continue;
+      const p = prices.units[unit];
+      if (typeof p.included_per_month !== "number") { projectionReasons.push("allowance_unread:" + unit); continue; }
+      const monthlyCount = (count / denominators.public_reads) * monthly.public_reads;
+      usage_usd += (Math.max(0, monthlyCount - p.included_per_month) / 1e6) * p.usd_per_million;
+    }
+    if (projectionReasons.length) usage_usd = null;
+  }
+  const fee = prices.plan.base_fee_usd_per_month;
+  const feeKnown = typeof fee === "number" && !!prices.plan.read_on;
+  if (!feeKnown) projectionReasons.push("plan_base_fee_unread");
+  const projection = usage_usd !== null && feeKnown ? usage_usd + fee : null;
   return {
     status: "priced", reasons: [], sources,
-    run_usd: total,
+    plan: prices.plan.id ?? null,
+    run_usd: total, run_basis: "overage_rate",
     per_1000_scored_assets_usd: per(denominators.scored_assets),
     per_1000_public_reads_usd: per(denominators.public_reads),
+    monthly_usage_above_included_usd: usage_usd,
     monthly_projection_usd: projection,
+    projection_reasons: projectionReasons.sort(),
     ceiling: {
       approved_monthly_usd: ceiling,
       comparison: ceiling === null ? "ceiling_not_set" : projection === null ? "not_computed" : projection <= ceiling ? "within" : "exceeds",
@@ -294,7 +333,7 @@ export async function runLoadTest({
   // Units as in load-prices.json. Subrequests are the observer's count; D1 rows
   // are not measurable locally (the shim counts statements, not rows).
   results.cost = computeCost(
-    { worker_requests: u.requests, subrequests: u.subrequests, kv_reads: u.kv_reads, d1_rows_read: u.d1_rows_read, d1_rows_written: u.d1_rows_written },
+    { worker_requests: u.requests, subrequests: u.subrequests, kv_reads: u.kv_reads, kv_writes: u.kv_writes, d1_rows_read: u.d1_rows_read, d1_rows_written: u.d1_rows_written },
     pricing,
     { scored_assets: scoredAssets(results.workloads), public_reads: u.public_reads },
     ceiling, monthly,

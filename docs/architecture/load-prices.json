@@ -1,10 +1,18 @@
 {
-  "$comment": "Unit prices for the #203 cost model. Deliberately unfilled: a price is used only once someone has read it from the official pricing page and recorded the date. Until then the driver reports cost as 'unpriced' with the missing units. Confirm every value against the current Cloudflare pricing pages; do not copy from memory or third-party sites.",
+  "$comment": "Unit prices for the #203 cost model. A price is used only once someone has read it from the official pricing page and recorded the date. Values below were read by the project owner on 2026-12-11 (Workers Paid). The plan's base monthly fee was not part of that read, so it stays null and the ceiling comparison is not computed. R2 is not metered by the driver yet; its prices are recorded on #193. Re-read and re-date before relying on a projection.",
+  "plan": {
+    "id": "workers_paid",
+    "decided_on": "2026-12-11",
+    "base_fee_usd_per_month": null,
+    "source_url": "https://developers.cloudflare.com/workers/platform/pricing/",
+    "read_on": null
+  },
   "units": {
-    "worker_requests": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/workers/platform/pricing/", "read_on": null },
-    "subrequests": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/workers/platform/pricing/", "read_on": null, "note": "may be included in request pricing; record 0 with the date if so" },
-    "d1_rows_written": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": null },
-    "d1_rows_read": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": null },
-    "kv_reads": { "usd_per_million": null, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": null }
+    "worker_requests": { "usd_per_million": 0.30, "included_per_month": 10000000, "source_url": "https://developers.cloudflare.com/workers/platform/pricing/", "read_on": "2026-12-11" },
+    "subrequests": { "usd_per_million": 0, "included_per_month": 0, "source_url": "https://developers.cloudflare.com/workers/platform/pricing/", "read_on": "2026-12-11", "note": "no separate request fee; D1, KV and R2 still meter their own operations" },
+    "d1_rows_written": { "usd_per_million": 1.00, "included_per_month": 50000000, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": "2026-12-11" },
+    "d1_rows_read": { "usd_per_million": 0.001, "included_per_month": 25000000000, "source_url": "https://developers.cloudflare.com/d1/platform/pricing/", "read_on": "2026-12-11" },
+    "kv_reads": { "usd_per_million": 0.50, "included_per_month": 10000000, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": "2026-12-11" },
+    "kv_writes": { "usd_per_million": 5.00, "included_per_month": 1000000, "source_url": "https://developers.cloudflare.com/kv/platform/pricing/", "read_on": "2026-12-11" }
   }
 }
