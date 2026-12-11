@@ -68,7 +68,9 @@ module.exports = async function accountLoginCases(browser, base) {
         googleOpened = true;
         method = "google";
         signedIn = true;
-        return route.fulfill({ status: 303, headers: { location: "/account/?signin=google" } });
+        return route.fulfill({ status: 303, headers: {
+          location: url.searchParams.get("intent") === "link" ? "/account/?signin=google_link" : "/account/?signin=google",
+        } });
       default:
         return url.pathname.startsWith("/api/") ? reply(404, { success: false }) : route.continue();
     }
@@ -93,6 +95,15 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.getByRole("button", { name: "Continue with Google" }).click();
     await page.waitForURL(base + "/dashboard/settings/");
     assert.ok(googleOpened);
+    signedIn = false;
+    await page.goto(base + "/account/");
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    await page.waitForURL(base + "/dashboard/");
+    method = "wallet";
+    await page.goto(base + "/account/");
+    await page.getByRole("button", { name: "Link a Google account" }).click();
+    await page.getByText("Linked sign-in methods: Google.").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/account/");
     signedIn = false;
     enabled = false;
     await page.goto(base + "/account/");
