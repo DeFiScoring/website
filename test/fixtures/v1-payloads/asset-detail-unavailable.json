@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb",
+    "storage": "unavailable"
+  },
+  "handler": "handleV1Directory",
+  "status": 503,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "etag": "\"0f8eaecef57faf57b06fdf929e9f5b18\""
+  },
+  "body": {
+    "data": {
+      "error": {
+        "code": "registry_unavailable",
+        "message": "the registry cannot be read; retry later"
+      }
+    },
+    "meta": {
+      "as_of": null,
+      "known_at": null,
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": null,
+      "methodology_url": "/methodology/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "unavailable",
+    "links": {
+      "self": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": {
+      "error": {
+        "code": "string",
+        "message": "string"
+      }
+    },
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "null",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "null",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "null",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}

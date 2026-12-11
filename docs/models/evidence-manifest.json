@@ -1,0 +1,939 @@
+{
+  "schema": "evidence-manifest/1",
+  "issue": 182,
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032). Stablecoin reserve, peg-series and redemption entries name the fields class-stablecoin.js reads (S05-031).",
+  "classes": {
+    "protocol_token": {
+      "issue": 188,
+      "card": "docs/models/cards/protocol-token.md",
+      "card_status": "draft (#400)"
+    },
+    "native_crypto": {
+      "issue": 187,
+      "card": "docs/models/cards/native-crypto.md",
+      "card_status": "draft (#440)"
+    },
+    "rwa": {
+      "issue": 190,
+      "card": "docs/models/cards/rwa.md",
+      "card_status": "draft (#383)"
+    },
+    "stablecoin": {
+      "issue": 189,
+      "card": [
+        "docs/models/cards/stablecoin-fiat.md",
+        "docs/models/cards/stablecoin-crypto.md",
+        "docs/models/cards/stablecoin-algorithmic.md"
+      ],
+      "card_status": "draft (#379)"
+    }
+  },
+  "entries": [
+    {
+      "id": "pt.circulating_supply",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "supply_unlocks",
+      "dossier_path": "supply.observations[].circulating",
+      "observation_type": "supply_observation",
+      "feature": "class-protocol-token supply_unlocks (agreement check, #111 routing)",
+      "unit": "token units",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy",
+      "freshness_param": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.unlock_schedule",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "supply_unlocks",
+      "dossier_path": "supply.unlocks",
+      "observation_type": "vesting_schedule",
+      "feature": "class-protocol-token supply_unlocks (share unlocking within horizon.days)",
+      "unit": "token units per date",
+      "window_param": "horizon.days",
+      "source_classes": [
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#large_unlock",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ],
+      "freshness_param": null,
+      "availability": "issuer_published",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.mint_authority",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "supply_unlocks",
+      "dossier_path": "supply.mint",
+      "observation_type": "control_fact",
+      "feature": "class-protocol-token supply_unlocks (mint_severity)",
+      "unit": "enum none|capped|uncapped",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy",
+      "freshness_param": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.control_facets",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "governance_controls",
+      "dossier_path": "controls",
+      "observation_type": "control_facets",
+      "feature": "#177 governanceFacets → class-protocol-token governance_controls",
+      "unit": "typed list; seconds",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#single_key_admin",
+      "freshness_param": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.treasury",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "treasury",
+      "dossier_path": "treasury",
+      "observation_type": "treasury_disclosure",
+      "feature": "class-protocol-token treasury (own_token_share × own_token_scale)",
+      "unit": "fraction; USD",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "indexer",
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#treasury_own_token",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ],
+      "freshness_param": null,
+      "availability": "issuer_published",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.incidents",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "exploit_history",
+      "dossier_path": "incidents",
+      "observation_type": "incident_record",
+      "feature": "class-protocol-token exploit_history (lookback_days, review_max_age_days)",
+      "unit": "dated list",
+      "window_param": "incidents.lookback_days",
+      "source_classes": [
+        "curated_research",
+        "issuer_filing"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#exploit_unremediated",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ],
+      "freshness_param": null,
+      "availability": "issuer_published",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.ladder_depth",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "realizable_liquidity",
+      "dossier_path": "liquidity.steps",
+      "observation_type": "order_book_or_pool_state",
+      "feature": "#177 exitCostOrderBook / exitCostConstantProduct → liquidityAtLadder",
+      "unit": "basis points per ladder size",
+      "window_param": "point_in_time (ladder is a version parameter)",
+      "source_classes": [
+        "market_feed",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#thin_depth_high_cap",
+      "freshness_param": null,
+      "availability": "licence_required for venue feeds (#195)",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "pt.protocol_owned_liquidity",
+      "class_label": "protocol_token",
+      "card": "docs/models/cards/protocol-token.md",
+      "factor": "realizable_liquidity",
+      "dossier_path": "liquidity.protocol_owned_share",
+      "observation_type": "lp_ownership",
+      "feature": "class-protocol-token realizable_liquidity (pol_share_limit)",
+      "unit": "fraction",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "licence_record_ref": null,
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-protocol-token/dossiers.mjs#healthy",
+      "freshness_param": null,
+      "availability": "licence_required for venue feeds (#195)",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold (class-protocol-token)"
+    },
+    {
+      "id": "rwa.legal_claim",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "legal_claim",
+      "dossier_path": "evidence[factor=legal_claim]",
+      "observation_type": "claim_priority_finding",
+      "feature": "class-rwa legal_claim (dated evidence item, counterevidence and second review)",
+      "unit": "finding.position (claim priority, a key of legal_claim.position_severity) + document reference + document_date",
+      "window_param": "review cadence (review.next_review_at)",
+      "source_classes": [
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "review.expiry_grace_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published; licence or access terms per document (#195)",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#complete_recent",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.issuer_custodian",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "issuer_custodian",
+      "dossier_path": "evidence[factor=issuer_custodian]",
+      "observation_type": "document_evidence",
+      "feature": "class-rwa issuer_custodian (dated evidence item, counterevidence and second review)",
+      "unit": "document reference + document_date",
+      "window_param": "review cadence (review.next_review_at)",
+      "source_classes": [
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "review.expiry_grace_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published; licence or access terms per document (#195)",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#same_entity",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.nav_valuation",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "nav_valuation",
+      "dossier_path": "evidence[factor=nav_valuation]",
+      "observation_type": "nav_report",
+      "feature": "class-rwa nav_valuation (dated evidence item, counterevidence and second review)",
+      "unit": "finding.valuation_at, finding.nav_source, finding.frequency_days and optional publication_lag_days (disclosed) + document reference + document_date; age = as_of - valuation_at",
+      "window_param": "review cadence (review.next_review_at)",
+      "source_classes": [
+        "issuer_filing",
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "nav.abstain_age_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published; licence or access terms per document (#195)",
+      "confidence_effect": "undocumented → insufficient (withhold); older than the disclosed frequency (+ lag) or nav.abstain_age_days → stale (withhold, nav_total hidden); past nav.confidence_age_days or frequency unstated → one step lower",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#nav_ageing",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.reserve_attestation",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "reserve_attestation",
+      "dossier_path": "evidence[factor=reserve_attestation]",
+      "observation_type": "document_evidence",
+      "feature": "class-rwa reserve_attestation (dated evidence item, counterevidence and second review)",
+      "unit": "document reference + document_date",
+      "window_param": "review cadence (review.next_review_at)",
+      "source_classes": [
+        "attestation",
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "attestation.lapse_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published; licence or access terms per document (#195)",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#attestation_lapsed",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.settlement",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "settlement",
+      "dossier_path": "evidence[factor=settlement]",
+      "observation_type": "settlement_terms",
+      "feature": "class-rwa settlement (dated evidence item, counterevidence and second review)",
+      "unit": "finding.settlement_days (days, required), finding.restricted (boolean, required), optional effective_from / effective_until + document reference + document_date",
+      "window_param": "review cadence (review.next_review_at)",
+      "source_classes": [
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "review.expiry_grace_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published; licence or access terms per document (#195)",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower; terms not in force at as_of or from a non-documentary source → not read (ignored_evidence); an unstated required indicator → insufficient (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#undocumented_settlement",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.gates_recourse",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "gates_recourse",
+      "dossier_path": "evidence[factor=gates_recourse]",
+      "observation_type": "redemption_terms",
+      "feature": "class-rwa gates_recourse (dated evidence item, counterevidence and second review)",
+      "unit": "finding.gate_right (boolean, required), finding.recourse (one of RECOURSE_KINDS), optional effective_from / effective_until + document reference + document_date",
+      "window_param": "review cadence (review.next_review_at)",
+      "source_classes": [
+        "issuer_filing",
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "review.expiry_grace_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published; licence or access terms per document (#195)",
+      "confidence_effect": "undocumented → insufficient (withhold); counterevidence unresolved → withhold; resolved → one step lower; terms not in force at as_of or from a non-documentary source → not read (ignored_evidence); an unstated required indicator → insufficient (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#gate_used",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.review_cadence",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "review",
+      "dossier_path": "review",
+      "observation_type": "review_record",
+      "feature": "class-rwa review state (pending, expired_grace lowers confidence, expired_withhold)",
+      "unit": "dates",
+      "window_param": "review.expiry_grace_days",
+      "source_classes": [
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "review.expiry_grace_days",
+      "licence_record_ref": null,
+      "availability": "internal record",
+      "confidence_effect": "expired within grace → one step lower; beyond grace → withhold",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#review_expired",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "rwa.gate_events",
+      "class_label": "rwa",
+      "card": "docs/models/cards/rwa.md",
+      "factor": "gates_recourse",
+      "dossier_path": "gate_events",
+      "observation_type": "gate_event",
+      "feature": "class-rwa gates_recourse (gate used in window)",
+      "unit": "dated events",
+      "window_param": "window.days",
+      "source_classes": [
+        "issuer_filing",
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "window.days",
+      "licence_record_ref": null,
+      "availability": "public_onchain or issuer_published",
+      "confidence_effect": "none recorded is dated; unknown is not 'none'",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-rwa/dossiers.mjs#gate_used"
+    },
+    {
+      "id": "stb.prices",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-fiat.md",
+      "factor": "peg_stress",
+      "dossier_path": "prices[]",
+      "observation_type": "venue_price_series",
+      "feature": "class-stablecoin pegFeatures (deviation, time outside tolerance, venue spread)",
+      "unit": "per point: t, price (reference-currency units per token), quote (ISO currency), venue, source",
+      "window_param": "peer_groups.<group>.peg.window_seconds",
+      "source_classes": [
+        "market_feed",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "peer_groups.<group>.peg.max_age_seconds",
+      "licence_record_ref": null,
+      "availability": "licence_required for venue feeds (#195)",
+      "confidence_effect": "fewer venues than high_min_venues → one step lower; venues disagree → conflicting (withhold); stale → withhold",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#venues_disagree"
+    },
+    {
+      "id": "stb.reference",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-fiat.md",
+      "factor": "peg_stress",
+      "dossier_path": "labels.reference_currency",
+      "observation_type": "registry_label",
+      "feature": "class-stablecoin reference currency (no face-value assumption)",
+      "unit": "ISO currency",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "curated_research",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "registry record (#110)",
+      "confidence_effect": "quoted in another currency → reference_mismatch (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#eur_reference_quoted_in_usd",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "stb.attestations",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-fiat.md",
+      "factor": "reserve_evidence",
+      "dossier_path": "attestations[]",
+      "observation_type": "reserve_attestation",
+      "feature": "class-stablecoin reserveEvidence (type, age, coverage)",
+      "unit": "per attestation: date, type (key of reserve.type_severity), source + document reference and reserve composition",
+      "window_param": "peer_groups.fiat_backed.reserve.abstain_age_days",
+      "source_classes": [
+        "attestation",
+        "issuer_filing"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "peer_groups.fiat_backed.reserve.abstain_age_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published",
+      "confidence_effect": "older than confidence_age → one step lower; older than abstain_age → stale (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#fiat_attestation_aged",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "stb.collateral",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-crypto.md",
+      "factor": "collateral",
+      "dossier_path": "collateral",
+      "observation_type": "collateral_position",
+      "feature": "class-stablecoin collateralFeature (ratio, composition, liquidation)",
+      "unit": "ratio; USD by asset",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "onboarding.max_input_age_days",
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown composition → insufficient (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#crypto_ratio_breach"
+    },
+    {
+      "id": "stb.redemption",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-fiat.md",
+      "factor": "redemption",
+      "dossier_path": "redemption",
+      "observation_type": "redemption_terms",
+      "feature": "class-stablecoin redemption (access, suspension)",
+      "unit": "record: access (key of redemption.access_severity), suspensions[] {start, end}, source, as_of",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "issuer_filing",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "onboarding.max_input_age_days",
+      "licence_record_ref": null,
+      "availability": "issuer_published",
+      "confidence_effect": "unknown → insufficient (withhold); suspended → severity",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#fiat_redemption_suspended",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "stb.freeze",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-fiat.md",
+      "factor": "freeze_controls",
+      "dossier_path": "freeze",
+      "observation_type": "control_facets",
+      "feature": "class-stablecoin freeze_controls (capability, used in window)",
+      "unit": "typed list; dated events",
+      "window_param": "peer_groups.<group>.peg.window_seconds",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "onboarding.max_input_age_days",
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "optional: unknown is not 'none' and is reported",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#frozen_address_event"
+    },
+    {
+      "id": "stb.oracle",
+      "class_label": "stablecoin",
+      "card": "docs/models/cards/stablecoin-crypto.md",
+      "factor": "oracle_dependence",
+      "dossier_path": "oracle",
+      "observation_type": "oracle_dependencies",
+      "feature": "class-stablecoin oracle_dependence",
+      "unit": "typed list",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "onboarding.max_input_age_days",
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "optional: reported with its as-of",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-stablecoin/dossiers.mjs#hybrid_with_rule"
+    },
+    {
+      "id": "nat.consensus",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "consensus_finality",
+      "dossier_path": "consensus",
+      "observation_type": "consensus_profile",
+      "feature": "class-native consensus_finality (finality time, deep reorgs, finality failures in window)",
+      "unit": "seconds; dated events",
+      "window_param": "window.days",
+      "source_classes": [
+        "curated_research",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "consensus.max_age_days",
+      "licence_record_ref": null,
+      "availability": "public",
+      "confidence_effect": "unknown → insufficient (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#deep_reorg",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "nat.operator_shares",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "concentration",
+      "dossier_path": "concentration.observations[]",
+      "observation_type": "operator_distribution",
+      "feature": "class-native concentration (top-n share, two sources)",
+      "unit": "share of stake or hash",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "indexer",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "concentration.max_age_days",
+      "licence_record_ref": null,
+      "availability": "public; later-first-party",
+      "confidence_effect": "external data → later_first_party (one step lower); single source → one step lower; disagreement → conflicting (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#validator_share_disagree"
+    },
+    {
+      "id": "nat.client_shares",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "concentration",
+      "dossier_path": "concentration.clients",
+      "observation_type": "client_distribution",
+      "feature": "class-native concentration (largest client share)",
+      "unit": "share",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "indexer",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "concentration.max_age_days",
+      "licence_record_ref": null,
+      "availability": "public; later-first-party",
+      "confidence_effect": "as operator shares",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#client_dominant"
+    },
+    {
+      "id": "nat.liveness",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "liveness",
+      "dossier_path": "liveness",
+      "observation_type": "liveness_review",
+      "feature": "class-native liveness (halt and degraded hours in window)",
+      "unit": "hours",
+      "window_param": "window.days",
+      "source_classes": [
+        "curated_research",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "liveness.review_max_age_days",
+      "licence_record_ref": null,
+      "availability": "public; later-first-party",
+      "confidence_effect": "none recorded is dated; external → one step lower; review stale → withhold",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#multi_hour_halt",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "nat.custody",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "custody",
+      "dossier_path": "custody",
+      "observation_type": "custody_capabilities",
+      "feature": "class-native custody (freeze/admin observed, never assumed)",
+      "unit": "booleans",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "custody.max_age_days",
+      "licence_record_ref": null,
+      "availability": "public",
+      "confidence_effect": "not observed → insufficient (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#admin_freeze",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "nat.ladder_depth",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "market_liquidity",
+      "dossier_path": "liquidity.steps",
+      "observation_type": "ladder_depth",
+      "feature": "#177 liquidityAtLadder → class-native market_liquidity (every ladder size)",
+      "unit": "bps at notional",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "market_feed"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "liquidity.max_age_days",
+      "licence_record_ref": null,
+      "availability": "licence_required for venue feeds (#195)",
+      "confidence_effect": "missing reference size → insufficient (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#deep_cap_thin_book"
+    },
+    {
+      "id": "nat.drawdown",
+      "class_label": "native_crypto",
+      "card": "docs/models/cards/native-crypto.md",
+      "factor": "market_liquidity",
+      "dossier_path": "liquidity.max_drawdown",
+      "observation_type": "price_series",
+      "feature": "class-native market_liquidity (drawdown, venue concentration)",
+      "unit": "fraction",
+      "window_param": "window.days",
+      "source_classes": [
+        "market_feed"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "liquidity.max_age_days",
+      "licence_record_ref": null,
+      "availability": "licence_required for venue feeds (#195)",
+      "confidence_effect": "unknown → insufficient (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-native/networks.mjs#pos_distributed"
+    }
+  ]
+}

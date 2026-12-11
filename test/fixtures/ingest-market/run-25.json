@@ -1,0 +1,260 @@
+{
+ "note": "Synthetic recorded responses for #162. No vendor, no real asset. Regenerate with test/fixtures/ingest-market/generate.mjs only if the json-feed-v1 shape changes.",
+ "observed_base_unix_s": 1764590400,
+ "sources": [
+  {
+   "source_id": "src:feed-a",
+   "base_url": "https://feed-a.example/v1",
+   "batch_size": 25
+  },
+  {
+   "source_id": "src:feed-b",
+   "base_url": "https://feed-b.example/v1",
+   "batch_size": 10
+  }
+ ],
+ "subjects": [
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000001",
+   "provider_ids": {
+    "src:feed-a": "a-01",
+    "src:feed-b": "b-01"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000002",
+   "provider_ids": {
+    "src:feed-a": "a-02",
+    "src:feed-b": "b-02"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000003",
+   "provider_ids": {
+    "src:feed-a": "a-03",
+    "src:feed-b": "b-03"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000004",
+   "provider_ids": {
+    "src:feed-a": "a-04",
+    "src:feed-b": "b-04"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000005",
+   "provider_ids": {
+    "src:feed-a": "a-05",
+    "src:feed-b": "b-05"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000006",
+   "provider_ids": {
+    "src:feed-a": "a-06",
+    "src:feed-b": "b-06"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000007",
+   "provider_ids": {
+    "src:feed-a": "a-07",
+    "src:feed-b": "b-07"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000008",
+   "provider_ids": {
+    "src:feed-a": "a-08",
+    "src:feed-b": "b-08"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_00000000000000000000000009",
+   "provider_ids": {
+    "src:feed-a": "a-09",
+    "src:feed-b": "b-09"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000A",
+   "provider_ids": {
+    "src:feed-a": "a-10",
+    "src:feed-b": "b-10"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000B",
+   "provider_ids": {
+    "src:feed-a": "a-11",
+    "src:feed-b": "b-11"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000C",
+   "provider_ids": {
+    "src:feed-a": "a-12",
+    "src:feed-b": "b-12"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000D",
+   "provider_ids": {
+    "src:feed-a": "a-13",
+    "src:feed-b": "b-13"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000E",
+   "provider_ids": {
+    "src:feed-a": "a-14",
+    "src:feed-b": "b-14"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000F",
+   "provider_ids": {
+    "src:feed-a": "a-15",
+    "src:feed-b": "b-15"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000G",
+   "provider_ids": {
+    "src:feed-a": "a-16",
+    "src:feed-b": "b-16"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000H",
+   "provider_ids": {
+    "src:feed-a": "a-17",
+    "src:feed-b": "b-17"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000J",
+   "provider_ids": {
+    "src:feed-a": "a-18",
+    "src:feed-b": "b-18"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000K",
+   "provider_ids": {
+    "src:feed-a": "a-19",
+    "src:feed-b": "b-19"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000M",
+   "provider_ids": {
+    "src:feed-a": "a-20",
+    "src:feed-b": "b-20"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000N",
+   "provider_ids": {
+    "src:feed-a": "a-21",
+    "src:feed-b": "b-21"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000P",
+   "provider_ids": {
+    "src:feed-a": "a-22",
+    "src:feed-b": "b-22"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000Q",
+   "provider_ids": {
+    "src:feed-a": "a-23",
+    "src:feed-b": "b-23"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000R",
+   "provider_ids": {
+    "src:feed-a": "a-24",
+    "src:feed-b": "b-24"
+   }
+  },
+  {
+   "subject_type": "asset",
+   "subject_id": "ast_0000000000000000000000000S",
+   "provider_ids": {
+    "src:feed-a": "a-25",
+    "src:feed-b": "b-25"
+   }
+  }
+ ],
+ "recorded": [
+  {
+   "url": "https://feed-a.example/v1/price?ids=a-01%2Ca-02%2Ca-03%2Ca-04%2Ca-05%2Ca-06%2Ca-07%2Ca-08%2Ca-09%2Ca-10%2Ca-11%2Ca-12%2Ca-13%2Ca-14%2Ca-15%2Ca-16%2Ca-17%2Ca-18%2Ca-19%2Ca-20%2Ca-21%2Ca-22%2Ca-23%2Ca-24%2Ca-25",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"a-01\",\"price\":1.12345678901,\"currency\":\"usd\",\"ts\":1764590340},{\"id\":\"a-02\",\"price\":2.123456789012,\"currency\":\"usd\",\"ts\":1764590280},{\"id\":\"a-03\",\"price\":3.1234567890123,\"currency\":\"usd\",\"ts\":1764590220},{\"id\":\"a-04\",\"price\":4.12345678901234,\"currency\":\"usd\",\"ts\":1764590160},{\"id\":\"a-05\",\"price\":5.123456789012345,\"currency\":\"usd\",\"ts\":1764590100},{\"id\":\"a-06\",\"price\":6.1234567890123456,\"currency\":\"usd\",\"ts\":1764590040},{\"id\":\"a-07\",\"price\":7.12345678901234567,\"currency\":\"usd\",\"ts\":1764589980},{\"id\":\"a-08\",\"price\":8.123456789012345678,\"currency\":\"usd\",\"ts\":1764589920},{\"id\":\"a-09\",\"price\":9.1234567890,\"currency\":\"usd\",\"ts\":1764589860},{\"id\":\"a-10\",\"price\":10.12345678901,\"currency\":\"usd\",\"ts\":1764589800},{\"id\":\"a-11\",\"price\":11.123456789012,\"currency\":\"usd\",\"ts\":1764589740},{\"id\":\"a-12\",\"price\":12.1234567890123,\"currency\":\"usd\",\"ts\":1764589680},{\"id\":\"a-13\",\"price\":13.12345678901234,\"currency\":\"usd\",\"ts\":1764589620},{\"id\":\"a-14\",\"price\":14.123456789012345,\"currency\":\"usd\",\"ts\":1764589560},{\"id\":\"a-15\",\"price\":15.1234567890123456,\"currency\":\"usd\",\"ts\":1764589500},{\"id\":\"a-16\",\"price\":16.12345678901234567,\"currency\":\"usd\",\"ts\":1764589440},{\"id\":\"a-17\",\"price\":17.123456789012345678,\"currency\":\"usd\",\"ts\":1764589380},{\"id\":\"a-18\",\"price\":18.1234567890,\"currency\":\"usd\",\"ts\":1764589320},{\"id\":\"a-19\",\"price\":19.12345678901,\"currency\":\"usd\",\"ts\":1764589260},{\"id\":\"a-20\",\"price\":20.123456789012,\"currency\":\"usd\",\"ts\":1764589200},{\"id\":\"a-21\",\"price\":21.1234567890123,\"currency\":\"usd\",\"ts\":1764589140},{\"id\":\"a-22\",\"price\":22.12345678901234,\"currency\":\"usd\",\"ts\":1764589080},{\"id\":\"a-23\",\"price\":23.123456789012345,\"currency\":\"usd\",\"ts\":1764589020},{\"id\":\"a-24\",\"price\":24.1234567890123456,\"currency\":\"usd\",\"ts\":1764588960},{\"id\":\"a-25\",\"price\":25.12345678901234567,\"currency\":\"usd\",\"ts\":1764588900}]}"
+  },
+  {
+   "url": "https://feed-a.example/v1/supply?ids=a-01%2Ca-02%2Ca-03%2Ca-04%2Ca-05%2Ca-06%2Ca-07%2Ca-08%2Ca-09%2Ca-10%2Ca-11%2Ca-12%2Ca-13%2Ca-14%2Ca-15%2Ca-16%2Ca-17%2Ca-18%2Ca-19%2Ca-20%2Ca-21%2Ca-22%2Ca-23%2Ca-24%2Ca-25&definition=circulating",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"a-01\",\"amount\":\"1000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-02\",\"amount\":\"2000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-03\",\"amount\":\"3000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-04\",\"amount\":\"4000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-05\",\"amount\":\"5000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-06\",\"amount\":\"6000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-07\",\"amount\":\"7000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-08\",\"amount\":\"8000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-09\",\"amount\":\"9000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-10\",\"amount\":\"10000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-11\",\"amount\":\"11000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-12\",\"amount\":\"12000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-13\",\"amount\":\"13000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-14\",\"amount\":\"14000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-15\",\"amount\":\"15000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-16\",\"amount\":\"16000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-17\",\"amount\":\"17000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-18\",\"amount\":\"18000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-19\",\"amount\":\"19000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-20\",\"amount\":\"20000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-21\",\"amount\":\"21000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-22\",\"amount\":\"22000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-23\",\"amount\":\"23000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-24\",\"amount\":\"24000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"a-25\",\"amount\":\"25000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800}]}"
+  },
+  {
+   "url": "https://feed-b.example/v1/price?ids=b-01%2Cb-02%2Cb-03%2Cb-04%2Cb-05%2Cb-06%2Cb-07%2Cb-08%2Cb-09%2Cb-10",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"b-01\",\"price\":1.12345678901,\"currency\":\"usd\",\"ts\":1764590340},{\"id\":\"b-02\",\"price\":2.123456789012,\"currency\":\"usd\",\"ts\":1764590280},{\"id\":\"b-03\",\"price\":3.1234567890123,\"currency\":\"usd\",\"ts\":1764590220},{\"id\":\"b-04\",\"price\":4.12345678901234,\"currency\":\"usd\",\"ts\":1764590160},{\"id\":\"b-05\",\"price\":5.123456789012345,\"currency\":\"usd\",\"ts\":1764590100},{\"id\":\"b-06\",\"price\":6.1234567890123456,\"currency\":\"usd\",\"ts\":1764590040},{\"id\":\"b-07\",\"price\":7.12345678901234567,\"currency\":\"usd\",\"ts\":1764589980},{\"id\":\"b-08\",\"price\":8.123456789012345678,\"currency\":\"usd\",\"ts\":1764589920},{\"id\":\"b-09\",\"price\":9.1234567890,\"currency\":\"usd\",\"ts\":1764589860},{\"id\":\"b-10\",\"price\":10.12345678901,\"currency\":\"usd\",\"ts\":1764589800}]}"
+  },
+  {
+   "url": "https://feed-b.example/v1/price?ids=b-11%2Cb-12%2Cb-13%2Cb-14%2Cb-15%2Cb-16%2Cb-17%2Cb-18%2Cb-19%2Cb-20",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"b-11\",\"price\":11.123456789012,\"currency\":\"usd\",\"ts\":1764589740},{\"id\":\"b-12\",\"price\":12.1234567890123,\"currency\":\"usd\",\"ts\":1764589680},{\"id\":\"b-13\",\"price\":13.12345678901234,\"currency\":\"usd\",\"ts\":1764589620},{\"id\":\"b-14\",\"price\":14.123456789012345,\"currency\":\"usd\",\"ts\":1764589560},{\"id\":\"b-15\",\"price\":15.1234567890123456,\"currency\":\"usd\",\"ts\":1764589500},{\"id\":\"b-16\",\"price\":16.12345678901234567,\"currency\":\"usd\",\"ts\":1764589440},{\"id\":\"b-17\",\"price\":17.123456789012345678,\"currency\":\"usd\",\"ts\":1764589380},{\"id\":\"b-18\",\"price\":18.1234567890,\"currency\":\"usd\",\"ts\":1764589320},{\"id\":\"b-19\",\"price\":19.12345678901,\"currency\":\"usd\",\"ts\":1764589260},{\"id\":\"b-20\",\"price\":20.123456789012,\"currency\":\"usd\",\"ts\":1764589200}]}"
+  },
+  {
+   "url": "https://feed-b.example/v1/price?ids=b-21%2Cb-22%2Cb-23%2Cb-24%2Cb-25",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"b-21\",\"price\":21.1234567890123,\"currency\":\"usd\",\"ts\":1764589140},{\"id\":\"b-22\",\"price\":22.12345678901234,\"currency\":\"usd\",\"ts\":1764589080},{\"id\":\"b-23\",\"price\":23.123456789012345,\"currency\":\"usd\",\"ts\":1764589020},{\"id\":\"b-24\",\"price\":24.1234567890123456,\"currency\":\"usd\",\"ts\":1764588960},{\"id\":\"b-25\",\"price\":25.12345678901234567,\"currency\":\"usd\",\"ts\":1764588900}]}"
+  },
+  {
+   "url": "https://feed-b.example/v1/supply?ids=b-01%2Cb-02%2Cb-03%2Cb-04%2Cb-05%2Cb-06%2Cb-07%2Cb-08%2Cb-09%2Cb-10&definition=circulating",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"b-01\",\"amount\":\"1000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-02\",\"amount\":\"2000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-03\",\"amount\":\"3000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-04\",\"amount\":\"4000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-05\",\"amount\":\"5000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-06\",\"amount\":\"6000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-07\",\"amount\":\"7000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-08\",\"amount\":\"8000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-09\",\"amount\":\"9000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-10\",\"amount\":\"10000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800}]}"
+  },
+  {
+   "url": "https://feed-b.example/v1/supply?ids=b-11%2Cb-12%2Cb-13%2Cb-14%2Cb-15%2Cb-16%2Cb-17%2Cb-18%2Cb-19%2Cb-20&definition=circulating",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"b-11\",\"amount\":\"11000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-12\",\"amount\":\"12000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-13\",\"amount\":\"13000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-14\",\"amount\":\"14000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-15\",\"amount\":\"15000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-16\",\"amount\":\"16000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-17\",\"amount\":\"17000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-18\",\"amount\":\"18000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-19\",\"amount\":\"19000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-20\",\"amount\":\"20000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800}]}"
+  },
+  {
+   "url": "https://feed-b.example/v1/supply?ids=b-21%2Cb-22%2Cb-23%2Cb-24%2Cb-25&definition=circulating",
+   "status": 200,
+   "text": "{\"data\":[{\"id\":\"b-21\",\"amount\":\"21000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-22\",\"amount\":\"22000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-23\",\"amount\":\"23000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-24\",\"amount\":\"24000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800},{\"id\":\"b-25\",\"amount\":\"25000000000000000000000007\",\"decimals\":18,\"definition\":\"circulating\",\"ts\":1764586800}]}"
+  }
+ ]
+}

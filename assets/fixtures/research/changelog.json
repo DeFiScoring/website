@@ -1,0 +1,76 @@
+{
+ "note": "Synthetic demo changelog; not #112 transition records.",
+ "entries": [
+  {
+   "id": "cl-2026-11-20-model-asset-2026-11",
+   "date": "2026-11-20",
+   "type": "model",
+   "title": "Demo asset model asset-2026.11-demo",
+   "summary": "First demo asset model: four dimensions (market liquidity, custody and control, holder concentration, contract and upgrade risk), weighted mean, severity 0-100 where higher means more risk.",
+   "effect": "First demo ratings, published from the 2026-11-24 snapshot.",
+   "model_versions": [
+    "asset-2026.11-demo"
+   ],
+   "cohorts": [
+    "fungible"
+   ],
+   "transition_id": null,
+   "asset_ids": [],
+   "url": "/research/changelog/#cl-2026-11-20-model-asset-2026-11"
+  },
+  {
+   "id": "cl-2026-11-27-data-tidewater-nav",
+   "date": "2026-11-27",
+   "type": "data-source",
+   "title": "Issuer NAV filings read weekly",
+   "summary": "Issuer NAV filings are now read weekly. The freshness budget for NAV stays at two days, so a filing older than that is shown as stale.",
+   "effect": "Tidewater Credit's custody input is stale in the 2026-12-01 snapshot.",
+   "model_versions": [],
+   "cohorts": [
+    "fungible"
+   ],
+   "transition_id": null,
+   "asset_ids": [
+    "ast_a1yh55k12dnxyswj5d35xx6wkr"
+   ],
+   "url": "/research/changelog/#cl-2026-11-27-data-tidewater-nav"
+  },
+  {
+   "id": "cl-2026-11-28-model-asset-2026-12",
+   "date": "2026-11-28",
+   "type": "model",
+   "title": "Demo asset model asset-2026.12-demo",
+   "summary": "Weights move from 0.2/0.2/0.4/0.2 to 0.3/0.3/0.2/0.2: market liquidity and custody count more, holder concentration less.",
+   "effect": "Bands can move without any input changing. Aurelia moved from Moderate to Low on identical inputs.",
+   "model_versions": [
+    "asset-2026.12-demo"
+   ],
+   "cohorts": [
+    "fungible"
+   ],
+   "transition_id": "tr-demo-2026-12",
+   "asset_ids": [],
+   "url": "/research/changelog/#cl-2026-11-28-model-asset-2026-12"
+  },
+  {
+   "id": "cl-2026-12-03-correction-kelvin-bridged",
+   "date": "2026-12-03",
+   "type": "correction",
+   "title": "Kelvin Bridged AUR: bridge exposure corrected",
+   "summary": "Bridge exposure in the 2026-12-01 snapshot was corrected from 14% to 11% after reconciliation. The published rating is unchanged and kept as published.",
+   "effect": "No rating change.",
+   "model_versions": [
+    "asset-2026.12-demo"
+   ],
+   "cohorts": [
+    "fungible"
+   ],
+   "transition_id": null,
+   "asset_ids": [
+    "ast_jn60j9fsdsy974xa0emy4ey22m"
+   ],
+   "snapshot_id": "ds-demo-2026-12-01",
+   "url": "/research/changelog/#cl-2026-12-03-correction-kelvin-bridged"
+  }
+ ]
+}

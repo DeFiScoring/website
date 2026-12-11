@@ -89,7 +89,9 @@
     destroyExisting(canvas);
     const labels = Object.keys(target);
     const t = labels.map((k) => Math.round((target[k] || 0) * 100));
-    const a = labels.map((k) => Math.round((actual[k] || 0) * 100));
+    // A class with no actual value (no priced positions) is a gap in the
+    // series, not a bar at 0% (#137): "could not measure" is never zero.
+    const a = labels.map((k) => (actual[k] == null || !isFinite(actual[k]) ? null : Math.round(actual[k] * 100)));
     const chart = new Chart(canvas, {
       type: "bar",
       data: { labels, datasets: [

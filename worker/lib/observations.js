@@ -1,0 +1,293 @@
+// worker/lib/observations.js
+// ----------------------------------------------------------------------------
+// Typed append/read helpers for price, supply, FX, TVL and capitalization
+// observations (#160). Schema: migrations/0027_cap_observations.sql. Contract:
+// docs/data-contracts/capitalization.md, "Observations".
+//
+// Rules the helpers enforce before the schema does:
+//   - Money and quantities are exact strings. A JavaScript number is a
+//     TypeError (numbers lose integer precision above 2^53 - 1).
+//   - Times are unix ms UTC integers. An observation time later than the
+//     ingestion time is stored as given and flagged (clock_skew), never swapped.
+//   - Rows are appended, never updated; a restatement names what it replaces.
+//   - A capitalization is computed only from stored observation IDs and only
+//     from a circulating supply. FDV and protocol TVL have their own tables
+//     and cannot enter the circulating-cap path.
+//   - Absence of a row reads as status 'none', never as zero.
+// ----------------------------------------------------------------------------
+
+import { CAP_MATH_VERSION, CAP_STATUS, circulatingCapUsd, parseDecimal } from './cap-math.js';
+
+/**
+ * The #119 data-status vocabulary as persisted for observations. These are
+ * the spellings frozen in worker/lib/data-status.js by #265 (STATUS_VERSION
+ * "1"), minus `unpriced` and `demo`, which never describe a stored source
+ * observation. Pinned here until #265 merges; test/observations.mjs checks
+ * them against that module whenever it is present. Then this becomes an
+ * import.
+ */
+export const OBSERVATION_STATUSES = Object.freeze([
+  'observed', 'observed_zero', 'stale', 'partial', 'unavailable', 'insufficient', 'conflicting',
+]);
+/** Documented extensions: derived (superseded, restated) or cap-only states. */
+export const STATUS_EXTENSIONS = Object.freeze(['superseded', 'computed', 'withheld', 'restated']);
+
+export const SUPPLY_DEFINITIONS = Object.freeze(['circulating', 'total', 'max', 'distributed', 'represented', 'nft_eligible']);
+export const SOURCE_KINDS = Object.freeze(['aggregator', 'venue', 'issuer_nav', 'oracle']);
+export const ATTRIBUTIONS = Object.freeze(['issuer_reported', 'third_party_computed', 'chain_derived']);
+export const CAP_EXCLUSION_REASONS = Object.freeze([
+  'no-price', 'no-supply', 'no-fx', 'price-unusable', 'supply-unusable', 'fx-unusable', 'stale-input',
+  'rejected-input', 'unit-mismatch', 'missing-fx', 'not-circulating', 'not-total-or-max',
+]);
+export const MEASURE_CIRCULATING = 'circulating_market_cap';
+export const MEASURE_FDV = 'fully_diluted_valuation';
+
+const NO_VALUE = new Set(['unavailable', 'insufficient']);
+const REASON_OPTIONAL = new Set(['observed', 'observed_zero']);
+
+// ---- validation ------------------------------------------------------------------
+
+function fail(msg) { throw new TypeError(msg); }
+
+function exactString(name, v, { integer = false } = {}) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number' || typeof v === 'bigint') fail(`${name} must be an exact string, not a ${typeof v}`);
+  if (typeof v !== 'string') fail(`${name} must be a string`);
+  const d = parseDecimal(v);
+  if (!d || (integer && d.scale !== 0)) fail(`${name} is not a ${integer ? 'base-unit integer' : 'decimal'} string: ${v}`);
+  // Canonical form: no trailing fractional zeros, no trailing dot.
+  if (!v.includes('.')) return v;
+  const t = v.replace(/0+$/, '').replace(/\.$/, '');
+  return t === '' ? '0' : t;
+}
+
+function ms(name, v) {
+  if (!Number.isSafeInteger(v) || v < 0) fail(`${name} must be unix ms (integer)`);
+  return v;
+}
+
+function subjectOf(o) {
+  const s = o?.subject;
+  if (!s || typeof s.subject_type !== 'string' || typeof s.subject_id !== 'string' || !s.subject_type || !s.subject_id) {
+    fail('subject {subject_type, subject_id} is required (#156)');
+  }
+  return s;
+}
+
+function common(o, valueName, value) {
+  if (!OBSERVATION_STATUSES.includes(o.status)) fail(`status ${JSON.stringify(o.status)} is outside the #119 vocabulary`);
+  if (!REASON_OPTIONAL.has(o.status) && !o.reason) fail(`status ${o.status} needs a reason`);
+  if (NO_VALUE.has(o.status) && value !== null) fail(`${valueName} must be null when status is ${o.status}`);
+  if (!NO_VALUE.has(o.status) && value === null) fail(`${valueName} is required when status is ${o.status}`);
+  const zero = value !== null && parseDecimal(value).int === 0n;
+  if (o.status === 'observed_zero' && !zero) fail('observed_zero needs a zero value');
+  if (o.status !== 'observed_zero' && zero) fail(`a zero ${valueName} must carry status observed_zero`);
+  if (typeof o.source_id !== 'string' || !o.source_id) fail('source_id is required');
+  if (typeof o.evidence_locator !== 'string' || !o.evidence_locator) fail('evidence_locator is required');
+  const observed_at = ms('observed_at', o.observed_at);
+  const ingested_at = ms('ingested_at', o.ingested_at);
+  return {
+    observed_at, ingested_at, clock_skew: observed_at > ingested_at ? 1 : 0,
+    source_id: o.source_id, evidence_locator: o.evidence_locator, evidence_hash: o.evidence_hash ?? null,
+    status: o.status, reason: o.reason ?? null, supersedes: o.supersedes ?? null,
+  };
+}
+
+function newId(prefix) { return prefix + crypto.randomUUID().replace(/-/g, ''); }
+
+async function insert(db, table, row) {
+  const cols = Object.keys(row);
+  await db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+    .bind(...cols.map((c) => row[c])).run();
+  return row;
+}
+
+// ---- append ----------------------------------------------------------------------
+
+/** Append a price observation. Returns { obs_id, clock_skew }. */
+export async function appendPrice(db, o) {
+  const s = subjectOf(o);
+  const price = exactString('price', o.price);
+  if (!/^[A-Z]{3}$/.test(o.quote_currency || '')) fail('quote_currency must be ISO-4217');
+  if (!SOURCE_KINDS.includes(o.source_kind)) fail(`source_kind must be one of ${SOURCE_KINDS.join(', ')}`);
+  const row = {
+    obs_id: newId('pob_'), subject_type: s.subject_type, subject_id: s.subject_id, ...common(o, 'price', price),
+    quote_currency: o.quote_currency, price, source_kind: o.source_kind, aggregation_method: o.aggregation_method ?? null,
+  };
+  await insert(db, 'price_observations', row);
+  return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
+}
+
+/** Append a supply observation (base-unit integer string + decimals). */
+export async function appendSupply(db, o) {
+  const s = subjectOf(o);
+  const amount = exactString('amount_base', o.amount_base, { integer: true });
+  if (!SUPPLY_DEFINITIONS.includes(o.definition)) fail(`definition must be one of ${SUPPLY_DEFINITIONS.join(', ')}`);
+  if (!ATTRIBUTIONS.includes(o.attribution)) fail(`attribution must be one of ${ATTRIBUTIONS.join(', ')}`);
+  if (!Number.isInteger(o.decimals) || o.decimals < 0 || o.decimals > 36) fail('decimals must be an integer 0-36');
+  if (o.units !== 'token' && o.units !== 'nft') fail("units must be 'token' or 'nft'");
+  if (!o.methodology_ref) fail('methodology_ref is required');
+  if (o.attribution === 'chain_derived' && (!o.chain_ref || !o.block_ref)) fail('chain-derived supply needs chain_ref and block_ref');
+  const row = {
+    obs_id: newId('sob_'), subject_type: s.subject_type, subject_id: s.subject_id, ...common(o, 'amount_base', amount),
+    definition: o.definition, amount_base: amount, decimals: o.decimals, units: o.units, attribution: o.attribution,
+    methodology_ref: o.methodology_ref, chain_ref: o.chain_ref ?? null, block_ref: o.block_ref ?? null,
+  };
+  await insert(db, 'supply_observations', row);
+  return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
+}
+
+/** Append a fiat FX observation: 1 base = rate quote, for fx_date. */
+export async function appendFx(db, o) {
+  const rate = exactString('rate', o.rate);
+  if (!/^[A-Z]{3}$/.test(o.base || '') || !/^[A-Z]{3}$/.test(o.quote || '') || o.base === o.quote) fail('base/quote must be two different ISO-4217 codes');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(o.fx_date || '')) fail('fx_date (YYYY-MM-DD) is required');
+  const row = {
+    obs_id: newId('fob_'), subject_type: 'fx_pair', subject_id: `${o.base}/${o.quote}`, ...common(o, 'rate', rate),
+    base: o.base, quote: o.quote, rate, fx_date: o.fx_date,
+  };
+  await insert(db, 'fx_observations', row);
+  return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
+}
+
+/** Append a protocol TVL observation. TVL is never a market cap. */
+export async function appendTvl(db, o) {
+  const s = subjectOf(o);
+  if (s.subject_type !== 'protocol') fail('TVL is a protocol measure');
+  const tvl = exactString('tvl_usd', o.tvl_usd);
+  const row = { obs_id: newId('tob_'), subject_type: s.subject_type, subject_id: s.subject_id, ...common(o, 'tvl_usd', tvl), tvl_usd: tvl };
+  await insert(db, 'tvl_observations', row);
+  return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
+}
+
+// ---- derived: circulating cap and FDV -------------------------------------------------
+
+const ALLOWED_CAP_KEYS = new Set(['subject', 'effective_at', 'price_obs_id', 'supply_obs_id', 'fx_obs_id', 'max_age_ms', 'recorded_at', 'supersedes', 'source_policy_version']);
+
+async function derive(db, o, { table, idCol, prefix, measure, definitions, wrongDefinition }) {
+  for (const k of Object.keys(o)) {
+    if (!ALLOWED_CAP_KEYS.has(k)) fail(`${table} is computed from observation IDs only; unexpected field ${k}`);
+  }
+  const s = subjectOf(o);
+  const effective_at = ms('effective_at', o.effective_at);
+  const recorded_at = ms('recorded_at', o.recorded_at ?? Date.now());
+  const maxAge = o.max_age_ms ?? null;
+  const price = o.price_obs_id ? await db.prepare('SELECT * FROM price_observations WHERE obs_id = ?').bind(o.price_obs_id).first() : null;
+  const supply = o.supply_obs_id ? await db.prepare('SELECT * FROM supply_observations WHERE obs_id = ?').bind(o.supply_obs_id).first() : null;
+  const fx = o.fx_obs_id ? await db.prepare('SELECT * FROM fx_observations WHERE obs_id = ?').bind(o.fx_obs_id).first() : null;
+  if (supply && !definitions.includes(supply.definition)) {
+    fail(`${table} needs a ${definitions.join(' or ')} supply, got ${supply.definition} (${wrongDefinition})`);
+  }
+  const row = {
+    [idCol]: newId(prefix), subject_type: s.subject_type, subject_id: s.subject_id, effective_at, measure,
+    value: null, exact: null, sort_key: null,
+    price_obs_id: price?.obs_id ?? null, supply_obs_id: supply?.obs_id ?? null, fx_obs_id: fx?.obs_id ?? null,
+    price_staleness_ms: price ? effective_at - price.observed_at : null,
+    supply_staleness_ms: supply ? effective_at - supply.observed_at : null,
+    fx_staleness_ms: fx ? effective_at - fx.observed_at : null,
+    arithmetic_version: CAP_MATH_VERSION, source_policy_version: o.source_policy_version ?? null,
+    status: 'withheld', exclusion_reason: null,
+    recorded_at, supersedes: o.supersedes ?? null,
+  };
+  const withhold = async (reason) => {
+    row.exclusion_reason = reason;
+    // A negative staleness (input observed after the effective time) is not
+    // stored as a staleness; the exclusion reason says why.
+    for (const k of ['price_staleness_ms', 'supply_staleness_ms', 'fx_staleness_ms']) if (row[k] !== null && row[k] < 0) row[k] = null;
+    await insert(db, table, row);
+    return { [idCol]: row[idCol], status: 'withheld', exclusion_reason: reason };
+  };
+  if (!price) return withhold('no-price');
+  if (!supply) return withhold('no-supply');
+  if (price.status !== 'observed') return withhold('price-unusable');
+  if (supply.status !== 'observed' && supply.status !== 'observed_zero') return withhold('supply-unusable');
+  if (price.quote_currency !== 'USD' && !fx) return withhold('no-fx');
+  if (fx && fx.status !== 'observed') return withhold('fx-unusable');
+  const ages = [row.price_staleness_ms, row.supply_staleness_ms, row.fx_staleness_ms].filter((x) => x !== null);
+  if (ages.some((x) => x < 0 || (maxAge !== null && x > maxAge))) return withhold('stale-input');
+
+  const r = circulatingCapUsd(
+    { base: supply.amount_base, decimals: supply.decimals },
+    { amount: price.price, currency: price.quote_currency },
+    fx ? { base: fx.base, quote: fx.quote, rate: fx.rate, date: fx.fx_date, kind: 'fiat' } : undefined,
+  );
+  if (r.status !== CAP_STATUS.computed && r.status !== CAP_STATUS.observedZero) {
+    return withhold(CAP_EXCLUSION_REASONS.includes(r.status) ? r.status : 'rejected-input');
+  }
+  Object.assign(row, { status: 'computed', value: r.value, exact: r.exact, sort_key: r.sortKey });
+  await insert(db, table, row);
+  return { [idCol]: row[idCol], status: 'computed', value: r.value, sort_key: r.sortKey };
+}
+
+/**
+ * Compute and store a USD circulating market cap from stored observations.
+ * Takes observation IDs only: a TVL or FDV figure has no way in. A
+ * non-circulating supply observation is a TypeError (and a trigger backs it).
+ */
+export function computeCap(db, o) {
+  return derive(db, o, {
+    table: 'cap_observations', idCol: 'cap_id', prefix: 'cap_', measure: MEASURE_CIRCULATING,
+    definitions: ['circulating'], wrongDefinition: 'not-circulating',
+  });
+}
+
+/** Fully diluted valuation: max (or total) supply × price. Its own table. */
+export function computeFdv(db, o) {
+  return derive(db, o, {
+    table: 'fdv_observations', idCol: 'fdv_id', prefix: 'fdv_', measure: MEASURE_FDV,
+    definitions: ['max', 'total'], wrongDefinition: 'not-total-or-max',
+  });
+}
+
+// ---- read ------------------------------------------------------------------------
+
+const NONE = Object.freeze({ status: 'none' });
+
+// Latest row as of T: observed and ingested by T, and not replaced by a
+// restatement ingested by T.
+function latestSql(table, where) {
+  return `SELECT * FROM ${table} o
+     WHERE ${where} AND o.observed_at <= ? AND o.ingested_at <= ?
+       AND NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.supersedes = o.obs_id AND r.ingested_at <= ?)
+     ORDER BY o.observed_at DESC, o.ingested_at DESC LIMIT 1`;
+}
+
+/** Latest price for a subject (optionally one source) as of T. Absence → {status:'none'}. */
+export async function latestPrice(db, subject, { asOf = Date.now(), source_id } = {}) {
+  const where = 'o.subject_type = ? AND o.subject_id = ?' + (source_id ? ' AND o.source_id = ?' : '');
+  const binds = [subject.subject_type, subject.subject_id, ...(source_id ? [source_id] : []), asOf, asOf, asOf];
+  return (await db.prepare(latestSql('price_observations', where)).bind(...binds).first()) || NONE;
+}
+
+/** Latest supply of one definition as of T. */
+export async function latestSupply(db, subject, definition, { asOf = Date.now(), source_id } = {}) {
+  if (!SUPPLY_DEFINITIONS.includes(definition)) fail('unknown supply definition');
+  const where = 'o.subject_type = ? AND o.subject_id = ? AND o.definition = ?' + (source_id ? ' AND o.source_id = ?' : '');
+  const binds = [subject.subject_type, subject.subject_id, definition, ...(source_id ? [source_id] : []), asOf, asOf, asOf];
+  return (await db.prepare(latestSql('supply_observations', where)).bind(...binds).first()) || NONE;
+}
+
+/** All inputs of one cap observation, with its derived state. */
+export async function capInputs(db, capId) {
+  const cap = await db.prepare('SELECT * FROM cap_observations WHERE cap_id = ?').bind(capId).first();
+  if (!cap) return null;
+  const [price, supply, fx, restatement] = await Promise.all([
+    cap.price_obs_id ? db.prepare('SELECT * FROM price_observations WHERE obs_id = ?').bind(cap.price_obs_id).first() : null,
+    cap.supply_obs_id ? db.prepare('SELECT * FROM supply_observations WHERE obs_id = ?').bind(cap.supply_obs_id).first() : null,
+    cap.fx_obs_id ? db.prepare('SELECT * FROM fx_observations WHERE obs_id = ?').bind(cap.fx_obs_id).first() : null,
+    db.prepare('SELECT cap_id FROM cap_observations WHERE supersedes = ?').bind(capId).first(),
+  ]);
+  return { cap, state: restatement ? 'restated' : cap.status, restated_by: restatement?.cap_id ?? null, price, supply, fx };
+}
+
+/** The SQL of the two named queries, exported for EXPLAIN QUERY PLAN tests. */
+export const NAMED_QUERIES = Object.freeze({
+  latestPriceBySource: latestSql('price_observations', 'o.subject_type = ? AND o.subject_id = ? AND o.source_id = ?'),
+  latestSupplyBySource: latestSql('supply_observations', 'o.subject_type = ? AND o.subject_id = ? AND o.definition = ? AND o.source_id = ?'),
+  capInputs: `SELECT c.cap_id, p.price, s.amount_base, s.decimals, f.rate
+                FROM cap_observations c
+                LEFT JOIN price_observations p ON p.obs_id = c.price_obs_id
+                LEFT JOIN supply_observations s ON s.obs_id = c.supply_obs_id
+                LEFT JOIN fx_observations f ON f.obs_id = c.fx_obs_id
+               WHERE c.cap_id = ?`,
+});

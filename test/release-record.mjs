@@ -139,7 +139,7 @@ const recStale = buildRecord({ commit: SHA, test: "success", build: "success", u
 md = summaryMarkdown(recStale);
 check("summary: superseded says why the upload was skipped and that rollback is a separate path",
   recStale.end_state === "superseded" && /not the head of main/.test(md) && /rollback/.test(md) && recStale.rollback_target === null, md);
-check("record: the build job result is recorded", recUnsure.jobs.build === "success" && /test \/ build \/ upload \/ verify/.test(md));
+check("record: the build job result is recorded", recUnsure.jobs.build === "success" && /test \/ build \/ candidate \/ upload \/ verify/.test(md));
 
 // ---- migration readiness (#84) ----
 {
@@ -231,7 +231,7 @@ check("deploy.yml: one production concurrency group for every run that can publi
   /group: \$\{\{ \(github\.ref == 'refs\/heads\/main' && !inputs\.verify_only\) && 'deploy-production' \|\| format\('deploy-readonly-\{0\}', github\.run_id\) \}\}/.test(wf));
 check("deploy.yml: upload runs in the production environment", /environment:\s*\n\s+name: production/.test(upload));
 check("deploy.yml: build needs test, upload needs build (the test gate stays blocking)",
-  /needs: test\b/.test(build) && /needs: build\b/.test(upload));
+  /needs: test\b/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
 check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
   !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
   /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
@@ -264,6 +264,19 @@ check("deploy.yml: upload starts with a production ref guard (main, push or disp
   /Production ref guard\n\s+if: github\.ref != 'refs\/heads\/main'/.test(upload) && upload.indexOf("Production ref guard") < upload.indexOf("secrets.CLOUDFLARE_API_TOKEN"));
 check("deploy.yml: a dispatch's `commit` is honoured only for verify_only, so an upload always verifies its own commit",
   /RELEASE_COMMIT: \$\{\{ \(inputs\.verify_only && inputs\.commit\) \|\| github\.sha \}\}/.test(wf));
+const candidate = job("candidate");
+check("deploy.yml: the candidate job runs before production with no token and no environment",
+  !/secrets\./.test(candidate) && !/environment:/.test(candidate) && /commits\/main/.test(candidate) && /release-schema-gate\.mjs/.test(candidate));
+check("deploy.yml: a superseded candidate never enters the production environment",
+  /needs\.candidate\.outputs\.superseded == ''/.test(upload.split("\n").find((l) => /^\s+if:/.test(l)) || ""));
+check("deploy.yml: the schema gate reads the owner's attestation variable, never a database credential",
+  /READY_THROUGH: \$\{\{ vars\.D1_SCHEMA_READY_THROUGH \}\}/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
+check("deploy.yml: upload downloads the candidate by immutable artifact id, failing on a digest mismatch",
+  /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/.test(upload) && /digest-mismatch: error/.test(upload) && /artifact_id: \$\{\{ steps\.candidate-artifact\.outputs\.artifact-id \}\}/.test(build));
+check("deploy.yml: only the browser INSTALL is retried, never the browser check",
+  /for i in 1 2 3; do\n\s+npx playwright install/.test(build) && /- name: Onboarding and drawer accessibility \(browser\)\n\s+run: node test\/onboarding-a11y\.cjs\n/.test(build));
+check("deploy.yml: the record carries candidate, schema and artifact evidence",
+  /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
 check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
 check("deploy.yml: the record job fetches the last verified run's record for the rollback version id",
   /--last-verified-record/.test(record) && /artifacts\/\$id\/zip/.test(record));

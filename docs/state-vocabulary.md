@@ -1,0 +1,118 @@
+# Data-state vocabulary
+
+Issue #138 · parent #108 · wire contract #119 (state names are provisional until it lands)
+
+A risk figure that is missing has to say *why* it is missing. A provider
+outage read as a confirmed zero, or as a risk event, is the failure this
+vocabulary exists to prevent. Every card, table cell and chart that can fail to
+show a number explains itself with one of the states below, through one helper:
+`assets/js/state.js` (`window.DefiStatus`), styled by `assets/css/states.css`.
+
+All states are visible on the gallery page `/dashboard/states-gallery/`
+(noindex, not in the sidebar or the sitemap).
+
+## Rules
+
+1. **Never invent a figure.** A state marked "no" under *Figures* replaces the
+   number entirely. Use `DefiStatus.figure(value, state, fmt)` wherever a number
+   is written: for those states it returns the label, never `0`, `$0` or a score.
+2. **Say what, since when, and what still holds.** A degraded block names what
+   is missing (`missing`), the time it went missing or the data dates from
+   (`since`), and what the reader can still rely on (`rely`). Add a next step
+   (`action`) when one exists.
+3. **Never colour alone.** Each state has a text label and a symbol. Colour
+   only reinforces them.
+4. **One live region per view.** Status changes are spoken through a single
+   polite `role="status"` region per view (`DefiStatus.announce`), created on
+   first use. Loading regions carry `aria-busy="true"` until they resolve
+   (`DefiStatus.render` sets and clears it).
+5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
+   the `empty` meaning; every other meaning moves to a state-block as pages
+   adopt it.
+6. **Times are UTC.** `since` renders as `YYYY-MM-DD HH:MM UTC` with a
+   machine-readable `<time datetime>`.
+
+## States
+
+The table is checked against `STATES` in `assets/js/state.js` by
+`test/states.mjs`: a state added in one place and not the other fails the build.
+
+| State | Label | Symbol | Tone | Figures | Usable | Announce | Meaning |
+|---|---|---|---|---|---|---|---|
+| `loading` | Loading | ◌ | neutral | no | no | none | A request is in flight. The region is `aria-busy`; no stale rows stay visible. |
+| `empty` | Nothing to show | ∅ | neutral | no | no | none | Nothing exists here by definition (no alerts yet, no saved views). |
+| `observed_zero` | Observed zero | 0 | neutral | yes | yes | polite | Every source answered and the answer was zero. The only state that may print 0. |
+| `no-holdings` | No holdings | ∅ | neutral | yes | yes | polite | A wallet scan completed on every chain and found no balances. |
+| `unpriced` | Unpriced | ? | warn | no | no | polite | The quantity is known, no price source answered. Listed by quantity, excluded from totals, never counted as $0. |
+| `stale` | Stale | ⏱ | warn | yes | yes | polite | The figure is older than its freshness budget (budgets: #109). Shown with its as-of. |
+| `partial` | Partial | ◐ | warn | yes | yes | polite | Some sources or chains did not answer. Figures cover only those that did, with a count ("2 of 5 chains unavailable"). |
+| `unavailable` | Unavailable | ✕ | bad | no | no | polite | The source failed. Not a zero, not a risk event. |
+| `insufficient` | Rating withheld | ⊘ | warn | no | no | polite | Not enough evidence to rate; the score is withheld rather than guessed. |
+| `withheld` | Withheld by review | ⏸ | warn | no | no | polite | A reviewer paused this rating while evidence is checked. |
+| `demo` | Demo data | ◇ | info | yes | no | none | Fixed example figures (a dated fixture), not live data. Shown with the demo label; never added to a real total or score. |
+| `conflicting` | Sources disagree | ≠ | warn | no | no | polite | Sources disagree beyond tolerance. Both values are kept and shown with their sources; no single figure stands for them. The consuming rule treats it as `partial` or `insufficient` (#119). |
+| `error` | Something went wrong | ! | bad | no | no | polite | Our fault: a rendering or internal failure, not the source's. |
+| `signed-out` | Sign in to see this | → | neutral | no | no | none | The view belongs to an account. |
+| `tier-limited` | Plan limit | ↑ | neutral | no | no | none | The reader's plan does not include this view. |
+
+## Alignment with the data-status contract (#119)
+
+The data words come from the #119 contract (`docs/data-status.md`,
+`worker/lib/data-status.js`, `status_version: "1"`) and use its spelling,
+underscores included. Each is a state here under the same name, except
+`observed`, which needs no state: the figure is shown.
+`DefiStatus.fromStatus(status | valueObject)` maps a wire status to the state to display;
+a word outside the contract reads as `error`, never as a figure.
+
+Two flags answer two different questions:
+
+- **Figures**: may a labelled number be *displayed* in this state?
+- **Usable**: may it be *added* into a real total, share or score? This is the
+  contract's `USABLE` list (`observed`, `observed_zero`, `stale`, `partial`),
+  exposed as `DefiStatus.isUsable(state)`.
+
+So `demo` shows its example figures, watermarked, but they are never usable.
+`conflicting` is not usable on its own; the consuming rule decides whether it
+counts as `partial` or `insufficient`. The display-only states (`loading`,
+`empty`, `no-holdings`, `withheld`, `error`, `signed-out`, `tier-limited`)
+never appear on the wire. `test/states.mjs` pins `DATA_STATUSES` and `USABLE`
+to the worker module.
+
+## Mapping from today's fields
+
+Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
+`DefiStatus.fromScore(score)` derive the state from current responses:
+
+| Response | State |
+|---|---|
+| No chain summaries at all | `unavailable` |
+| Every chain has `error` or a non-empty `errors[]` | `unavailable` ("All N chains unavailable") |
+| Some chains failed | `partial` ("F of N chains unavailable") |
+| All chains answered, no positions | `no-holdings` |
+| Score answer with `scored: false` or `score: null` | `insufficient` |
+| No score answer | `unavailable` |
+
+`DefiStatus.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
+caller supplies; it holds no thresholds of its own.
+
+## API
+
+```js
+DefiStatus.render(el, "partial", {
+  title: "Portfolio value",
+  missing: "2 of 5 chains unavailable",
+  since: "2026-12-01T09:00:00Z",
+  rely: "Balances on Ethereum, Base and Polygon are current.",
+  action: { label: "Retry the scan", href: "#retry" },
+});
+cell.innerHTML = DefiStatus.badge("unpriced");
+el.textContent = DefiStatus.figure(value, state, fmtUsd);
+```
+
+## Tests
+
+- `test/states.mjs` (in `npm test`): vocabulary matches this document, figure
+  guard, the four scan fixtures, escaping.
+- `test/states-a11y.cjs` (browser job): the gallery at 390px and 1280px, no
+  horizontal scroll, each state labelled in text, one live region, `aria-busy`
+  true then false, and no `$0` or score digits in the unavailable scenario.

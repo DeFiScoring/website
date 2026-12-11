@@ -27,7 +27,7 @@
  * @property {() => Promise<{ok, broken_at?}>} verifyChain
  */
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { canonicalJson, verifyStored } from "./report-record.js";
 
 export const REVIEWER_STORE_VERSION = "1.0.0";

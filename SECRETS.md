@@ -113,6 +113,21 @@ Set at: *Repo → Settings → Secrets and variables → Actions → New reposit
 
 `CLOUDFLARE_ACCOUNT_ID` is **not** a secret — it's already public in `wrangler.jsonc` line 7.
 
+### 4a. Pages (`.github/workflows/pages.yml`) — environment secrets, not repository secrets
+
+| Name | Where | Scope |
+|---|---|---|
+| `CLOUDFLARE_PAGES_API_TOKEN` | Environment secret in **`pages-preview`** and **`pages-production`** | *Account › Cloudflare Pages › Edit* on the `defiscoring` account only. Separate from the Worker's `CLOUDFLARE_API_TOKEN`; never a repository secret. |
+
+Owner setup (Settings → Environments), done **after** the workflow's guard has merged:
+
+- `pages-production`: deployment branches **main only**; add required reviewers if production uploads should be approved too.
+- `pages-preview`: **required reviewers**. A preview runs only for a same-repository PR that has the `pages-preview` label while the repository variable `PAGES_PREVIEWS` is `true`. The upload job runs the base branch's lockfile Wrangler with `--ignore-scripts`, so the reviewer only has to read the PR's `pages.yml` diff.
+- Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
+- `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
+
+A missing token fails the job before upload, naming the environment, and never prints a value.
+
 ## 5. Local development (`.env.example` → `.env`)
 
 The only env vars local devs need are for `scripts/refresh_scores.py`:

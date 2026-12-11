@@ -189,3 +189,7 @@ sitemap: false
   <div id="data-aggregation-container"></div>
 </div>
 <script src="{{ '/assets/js/data-aggregation.js' | relative_url }}" defer></script>
+{%- comment -%} Chart text/table equivalents (#137) and data states (#138). Deferred, so they run before the layout's dashboard-home.js. {%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/chart-table.js' | relative_url }}" defer></script>

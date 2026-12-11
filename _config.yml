@@ -129,3 +129,9 @@ exclude:
   - .DS_Store
   - .cache
   - .jekyll-cache
+  # The Cloudflare Pages build (scripts/build-site.mjs) and its sources. Only
+  # needed while Jekyll's _site is kept as the parity baseline.
+  - dist
+  - functions-src
+  - test-dist-build
+  - test-dist-pages

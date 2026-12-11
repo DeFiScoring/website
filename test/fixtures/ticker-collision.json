@@ -1,0 +1,22 @@
+{
+  "_note": "Synthetic fixture for issue #155. Describes no real asset, contract or wallet.",
+  "wallet": "0x0000000000000000000000000000000000000c55",
+  "tokens": [
+    { "contract": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "symbol": "ABC", "name": "Synthetic A", "decimals": 18, "amount": 10 },
+    { "contract": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "symbol": "abc", "name": "Synthetic B", "decimals": 18, "amount": 20 }
+  ],
+  "unknownTokens": [
+    { "contract": "0xcccccccccccccccccccccccccccccccccccccccc", "symbol": "UNKNOWN", "name": "Unknown", "decimals": 18, "amount": 5 },
+    { "contract": "0xdddddddddddddddddddddddddddddddddddddddd", "symbol": "", "name": "Unknown", "decimals": 18, "amount": 7 }
+  ],
+  "contractPriced": { "contract": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "symbol": "EEE", "usd": 2 },
+  "llamaPriced":    { "contract": "0xffffffffffffffffffffffffffffffffffffffff", "symbol": "FFF", "usd": 3 },
+  "searchResult": {
+    "coins": [
+      { "id": "synthetic-abc-one", "symbol": "ABC" },
+      { "id": "synthetic-abc-two", "symbol": "ABC" },
+      { "id": "synthetic-unknown", "symbol": "UNKNOWN" }
+    ]
+  },
+  "searchHitPriceUsd": 2500
+}
