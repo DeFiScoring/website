@@ -55,6 +55,7 @@ const SUITES = [
   ["ingest-market", "market ingestion (#162): typed source failures, no zeros, idempotent replay, restatement, budgets and resume, licence gate"],
   ["watchlist", "watched wallets: CRUD, tier caps, isolation, re-score queue membership"],
   ["coverage-inventory", "provider tier order, RPC override and total-failure result per read and chain, pinned to docs/"],
+  ["data-plane", "architecture decision record: components by phase, wrangler bindings listed, limit cells sourced, retention per class"],
   ["provider-matrix", "every read x chain x failure kind: documented failure result, tier fallback, no outage read as data"],
   ["job-matrix", "scheduled jobs × provider faults: outcome, nothing fabricated, others processed, retry state, budget (#147)"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
