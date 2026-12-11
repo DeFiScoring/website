@@ -150,6 +150,7 @@ export async function handleGoogleCallback(request, env) {
   const opaque = /^[A-Za-z0-9_-]{43}$/;
   if (!opaque.test(state) || !opaque.test(binding)) return redirect(failure);
   let cookies = [];
+  let stage = "consume_state";
   try {
     const attempt = await env.HEALTH_DB.prepare(
       "DELETE FROM auth_google_states WHERE id = ? AND expires_at > ? RETURNING verifier, nonce, link_session_id"
@@ -158,6 +159,7 @@ export async function handleGoogleCallback(request, env) {
     cookies = [browserCookie("", 0)];
     const code = url.searchParams.get("code");
     if (url.searchParams.has("error") || !code || code.length > 4096) return redirect(failure, cookies);
+    stage = "exchange_code";
     const response = await fetch(TOKEN, {
       method: "POST", redirect: "error",
       body: new URLSearchParams({
@@ -166,9 +168,14 @@ export async function handleGoogleCallback(request, env) {
         redirect_uri: origins.api + CALLBACK,
       }),
     });
-    if (!response.ok) return redirect(failure, cookies);
+    if (!response.ok) {
+      console.warn("Google sign-in token exchange rejected", response.status);
+      return redirect(failure, cookies);
+    }
     const { id_token } = await response.json();
+    stage = "validate_identity";
     const subject = await googleSubject(id_token, env.GOOGLE_CLIENT_ID, attempt.nonce);
+    stage = "create_session";
     try {
       cookies.push(await createIdentityCookie(env, request, "google", subject, attempt.link_session_id));
     } catch (error) {
@@ -183,6 +190,8 @@ export async function handleGoogleCallback(request, env) {
     const result = attempt.link_session_id ? "google_link" : "google";
     return redirect(origins.app + "/account/?signin=" + result, cookies);
   } catch {
+    // Do not log provider responses, OAuth codes, tokens, or identity data.
+    console.warn("Google sign-in callback failed", stage);
     return redirect(failure, cookies);
   }
 }
