@@ -1,0 +1,131 @@
+{
+  "$comment": "Deep-link and state table for test/acceptance/browser-matrix.cjs (#139). A view with present:false is listed so the report says it was not tested and why. It is never counted as a pass. `heading` is a regex for the first h1. `data` marks a view that calls /api/* and so gets the unloaded and failed-data cases. `focus_heading` is the #139 deep-link focus rule; legacy views are expected to fail it until #136 adds the URL helper, and each such view lists it under `known_deviations` with its issue. An unlisted failure fails the run. `known_failures` lists confirmed defects found by this suite. Each is reported on every run with its issue and does not fail the run; a new failure does.",
+  "views": [
+    {
+      "path": "/",
+      "heading": ".",
+      "present": true
+    },
+    {
+      "path": "/methodology/",
+      "heading": "Methodology",
+      "present": true
+    },
+    {
+      "path": "/pricing/",
+      "heading": "protection",
+      "present": true
+    },
+    {
+      "path": "/audits/",
+      "heading": "Audit Directory",
+      "present": true
+    },
+    {
+      "path": "/audits/aave-v3-openzeppelin/",
+      "heading": ".",
+      "present": true
+    },
+    {
+      "path": "/dashboard/",
+      "heading": "Overview",
+      "present": true,
+      "data": true
+    },
+    {
+      "path": "/dashboard/score/",
+      "heading": "My Score",
+      "present": true,
+      "data": true
+    },
+    {
+      "path": "/dashboard/portfolio/",
+      "heading": "Portfolio",
+      "present": true,
+      "data": true
+    },
+    {
+      "path": "/dashboard/market-intel/",
+      "heading": "Market Intelligence",
+      "present": true,
+      "data": true
+    },
+    {
+      "path": "/research/",
+      "heading": ".",
+      "present": false,
+      "owner": "#217 / PR #290 (session 06)"
+    },
+    {
+      "path": "/research/asset/?id=ast_fixture_usdc",
+      "heading": ".",
+      "present": false,
+      "owner": "#218 (session 06)",
+      "state": {
+        "id": "ast_fixture_usdc"
+      }
+    },
+    {
+      "path": "/research/compare/?ids=ast_fixture_usdc,ast_fixture_wbtc&sort=risk",
+      "heading": ".",
+      "present": false,
+      "owner": "#219 (session 06)",
+      "state": {
+        "ids": "ast_fixture_usdc,ast_fixture_wbtc",
+        "sort": "risk"
+      }
+    }
+  ],
+  "unknown": [
+    {
+      "path": "/research/asset/?id=ast_does_not_exist",
+      "expect_status": 404,
+      "known_deviation": "#80"
+    },
+    {
+      "path": "/no-such-page/",
+      "expect_status": 404,
+      "known_deviation": "#80"
+    }
+  ],
+  "known_deviations": {
+    "focus_heading": {
+      "issue": "#136",
+      "views": [
+        "/",
+        "/methodology/",
+        "/pricing/",
+        "/audits/",
+        "/audits/aave-v3-openzeppelin/",
+        "/dashboard/",
+        "/dashboard/score/",
+        "/dashboard/portfolio/",
+        "/dashboard/market-intel/"
+      ]
+    }
+  },
+  "known_failures": [
+    {
+      "check": "focused control visible with indicator",
+      "detail": "select#defi-fiat-pref-select",
+      "issue": "#139 (assets/js/fiat-pref.js:44-49 inline outline:none, no focus replacement)",
+      "views": [
+        "/audits/",
+        "/audits/aave-v3-openzeppelin/",
+        "/dashboard/",
+        "/dashboard/score/",
+        "/dashboard/portfolio/",
+        "/dashboard/market-intel/"
+      ]
+    },
+    {
+      "check": "no horizontal scroll",
+      "detail": "> 390",
+      "issue": "#139 (methodology.md:16-19 score table, no horizontal-scroll wrapper)",
+      "views": [
+        "/methodology/"
+      ],
+      "note": "431px at bc3abb1 (four columns); 543px at main 727df06 after #174 added a fifth column. Same table."
+    }
+  ]
+}

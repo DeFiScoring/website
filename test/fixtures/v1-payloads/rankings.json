@@ -1,0 +1,314 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/rankings/fungible"
+  },
+  "handler": "handleV1Rankings",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"757380e459e458bbdedcc3e06d1b5ae2\""
+  },
+  "body": {
+    "data": [
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+        },
+        "canonical_path": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb",
+        "rank": 1,
+        "rank_status": "ranked",
+        "tie": false,
+        "previous_rank": null,
+        "reason": null,
+        "circulating_market_cap": {
+          "value": "10500000.000000",
+          "unit": "USD",
+          "reason": null,
+          "cap_status": "computed"
+        },
+        "inputs": {
+          "price_obs_id": "pob_8df436caa49da031ebf9dab206730564",
+          "supply_obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e",
+          "fx_obs_id": null
+        }
+      },
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_3cy62fav4addjp93b11y6vt57v"
+        },
+        "canonical_path": "/api/v1/assets/ast_3cy62fav4addjp93b11y6vt57v",
+        "rank": 2,
+        "rank_status": "ranked",
+        "tie": false,
+        "previous_rank": null,
+        "reason": null,
+        "circulating_market_cap": {
+          "value": "8500000.000000",
+          "unit": "USD",
+          "reason": null,
+          "cap_status": "computed"
+        },
+        "inputs": {
+          "price_obs_id": "pob_94095ab306b4bb93692b051a9beda0f6",
+          "supply_obs_id": "sob_3e19b66be9b24e95fe4726f8f9d2e599",
+          "fx_obs_id": null
+        }
+      },
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_5ybmkambz1ehmjathtse1p0cs2"
+        },
+        "canonical_path": "/api/v1/assets/ast_5ybmkambz1ehmjathtse1p0cs2",
+        "rank": 3,
+        "rank_status": "ranked",
+        "tie": false,
+        "previous_rank": null,
+        "reason": null,
+        "circulating_market_cap": {
+          "value": "7500000.000000",
+          "unit": "USD",
+          "reason": null,
+          "cap_status": "computed"
+        },
+        "inputs": {
+          "price_obs_id": "pob_e20e4a5cfec012432303ac921ecb45bc",
+          "supply_obs_id": "sob_cfb2997686fb1c19c7b69a093fd5fa73",
+          "fx_obs_id": null
+        }
+      },
+      {
+        "subject": {
+          "subject_type": "asset",
+          "subject_id": "ast_43v2ambmjx7rxzhj7qbg7c5yht"
+        },
+        "canonical_path": "/api/v1/assets/ast_43v2ambmjx7rxzhj7qbg7c5yht",
+        "rank": 4,
+        "rank_status": "ranked",
+        "tie": false,
+        "previous_rank": null,
+        "reason": null,
+        "circulating_market_cap": {
+          "value": "6500000.000000",
+          "unit": "USD",
+          "reason": null,
+          "cap_status": "computed"
+        },
+        "inputs": {
+          "price_obs_id": "pob_b01444e05921cc2647aaa090c3b32152",
+          "supply_obs_id": "sob_38aec850ba3b609ab9c470b3a1d38fe6",
+          "fx_obs_id": null
+        }
+      }
+    ],
+    "meta": {
+      "as_of": "2026-11-02T00:00:00.000Z",
+      "known_at": "2026-11-02T02:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1.0.0",
+      "methodology_url": "/docs/data-contracts/capitalization/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": {
+        "scope": "catalogue",
+        "catalogued": 6,
+        "eligible": 5,
+        "ranked": 4,
+        "withheld": 1,
+        "excluded": 1,
+        "pending": 0,
+        "wording": "counts are of catalogued subjects in this cohort, not of every asset that exists",
+        "snapshot": {
+          "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+          "cohort": "fungible",
+          "snapshot_at": "2026-11-02T00:00:00.000Z",
+          "revision": 1,
+          "status": "published",
+          "published_at": "2026-11-02T02:00:00.000Z",
+          "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
+          "measure": "circulating_market_cap",
+          "unit": "USD",
+          "tie_policy": {
+            "compare": "published value at 6 decimal places (half-even)",
+            "equal_values": "distinct-ranks",
+            "tiebreak": "subject_id ascending (byte order)",
+            "version": "1.0.0"
+          },
+          "universe": {
+            "catalogued": 6,
+            "eligible": 5,
+            "ranked": 4,
+            "withheld": 1,
+            "excluded": 1,
+            "pending": 0,
+            "wording": "counts are of catalogued subjects in this cohort, not of every asset that exists"
+          },
+          "policy_versions": {
+            "inclusion": "1.0.0",
+            "source": "1.0.0",
+            "netting": "1.0.0",
+            "arithmetic": "1.0.0",
+            "builder": "1.0.0"
+          },
+          "coverage": null,
+          "supersedes": null,
+          "superseded_by": null,
+          "restatement_note": null,
+          "previous_snapshot_id": null,
+          "corrections_policy_url": "/docs/methodology/corrections/",
+          "current_alias": "latest",
+          "coverage_metrics": [
+            {
+              "metric": "cap_weighted",
+              "status": "not-available",
+              "numerator": "33000000.000000",
+              "denominator": null,
+              "ratio": null,
+              "reason": "no-reference-total",
+              "reference_source": null,
+              "reference_as_of": null,
+              "reference_licence": null
+            },
+            {
+              "metric": "entity",
+              "status": "computed",
+              "numerator": "4",
+              "denominator": "5",
+              "ratio": "0.800000",
+              "reason": null,
+              "reference_source": null,
+              "reference_as_of": null,
+              "reference_licence": null
+            },
+            {
+              "metric": "entity_catalogued",
+              "status": "computed",
+              "numerator": "4",
+              "denominator": "6",
+              "ratio": "0.666666",
+              "reason": null,
+              "reference_source": null,
+              "reference_as_of": null,
+              "reference_licence": null
+            }
+          ]
+        },
+        "age_seconds": 172800
+      }
+    },
+    "status": "partial",
+    "links": {
+      "self": "/api/v1/rankings/fungible",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": [
+      {
+        "canonical_path": "string",
+        "circulating_market_cap": {
+          "cap_status": "string",
+          "reason": "null",
+          "unit": "string",
+          "value": "string"
+        },
+        "inputs": {
+          "fx_obs_id": "null",
+          "price_obs_id": "string",
+          "supply_obs_id": "string"
+        },
+        "previous_rank": "null",
+        "rank": "number",
+        "rank_status": "string",
+        "reason": "null",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
+        "tie": "boolean"
+      }
+    ],
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": {
+        "age_seconds": "number",
+        "catalogued": "number",
+        "eligible": "number",
+        "excluded": "number",
+        "pending": "number",
+        "ranked": "number",
+        "scope": "string",
+        "snapshot": {
+          "cohort": "string",
+          "content_hash": "string",
+          "corrections_policy_url": "string",
+          "coverage": "null",
+          "coverage_metrics": [
+            {
+              "denominator": "\"null\"|\"string\"",
+              "metric": "string",
+              "numerator": "string",
+              "ratio": "\"null\"|\"string\"",
+              "reason": "\"null\"|\"string\"",
+              "reference_as_of": "null",
+              "reference_licence": "null",
+              "reference_source": "null",
+              "status": "string"
+            }
+          ],
+          "current_alias": "string",
+          "measure": "string",
+          "policy_versions": {
+            "arithmetic": "string",
+            "builder": "string",
+            "inclusion": "string",
+            "netting": "string",
+            "source": "string"
+          },
+          "previous_snapshot_id": "null",
+          "published_at": "string",
+          "restatement_note": "null",
+          "revision": "number",
+          "snapshot_at": "string",
+          "snapshot_id": "string",
+          "status": "string",
+          "superseded_by": "null",
+          "supersedes": "null",
+          "tie_policy": {
+            "compare": "string",
+            "equal_values": "string",
+            "tiebreak": "string",
+            "version": "string"
+          },
+          "unit": "string",
+          "universe": {
+            "catalogued": "number",
+            "eligible": "number",
+            "excluded": "number",
+            "pending": "number",
+            "ranked": "number",
+            "withheld": "number",
+            "wording": "string"
+          }
+        },
+        "withheld": "number",
+        "wording": "string"
+      },
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}
