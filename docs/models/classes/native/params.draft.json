@@ -1,0 +1,62 @@
+{
+  "status": "draft",
+  "issue": "#187",
+  "class_label": "native_crypto",
+  "family_id": "native-crypto-risk",
+  "version": "0.1.0-draft",
+  "note": "Every threshold is null: evaluateNative() returns class_model_not_ready until a reviewed version sets them. Fixture values live in test/fixtures/class-native/networks.mjs and are synthetic.",
+  "required": [
+    "consensus_finality",
+    "concentration",
+    "liveness",
+    "custody",
+    "market_liquidity"
+  ],
+  "first_party_planned": [
+    "concentration",
+    "liveness"
+  ],
+  "fields_never_read_for_severity": [
+    "market_cap_usd"
+  ],
+  "params": {
+    "window": {
+      "days": null
+    },
+    "consensus": {
+      "full_severity_finality_seconds": null,
+      "deep_reorg_blocks": null,
+      "reorg_severity": null,
+      "finality_failure_severity": null,
+      "max_age_days": null
+    },
+    "concentration": {
+      "top_n": null,
+      "full_severity_top_share": null,
+      "client_share_limit": null,
+      "client_severity": null,
+      "max_source_disagreement": null,
+      "max_age_days": null
+    },
+    "liveness": {
+      "full_severity_halt_hours": null,
+      "degraded_weight": null,
+      "none_recorded_severity": null,
+      "review_max_age_days": null
+    },
+    "custody": {
+      "freeze_severity": null,
+      "admin_severity": null,
+      "none_observed_severity": null,
+      "max_age_days": null
+    },
+    "liquidity": {
+      "reference_notional": null,
+      "full_severity_bps": null,
+      "venue_share_limit": null,
+      "venue_severity": null,
+      "full_severity_drawdown": null,
+      "max_age_days": null
+    }
+  }
+}

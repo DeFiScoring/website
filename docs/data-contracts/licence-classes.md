@@ -13,6 +13,7 @@ The licence register (#195) is awaiting an owner decision. Until it is approved,
 - Any unrecognised value is treated as `unknown` (`licenceClassOf`).
 - Replay datasets (#199) refuse to load a non-committable class. The evidence store (#196) refuses to publish one.
 - The evidence envelope (`worker/lib/evidence.js`, `docs/data-contracts/evidence-types.md`) carries `licence_id`. Once #195 lands, its register resolves `licence_id` to a class. This file then becomes that register's class list, or is replaced by it.
-- `test/evidence.mjs` checks that the archive mapping in `validation/lib/pit-archive.js` covers exactly these classes.
+- `test/evidence-store.mjs` checks that the archive mapping in `validation/lib/pit-archive.js` covers exactly these classes.
+- The replay harness (#332, `test/lib/replay.mjs`) labels **datasets** with its own classes: `synthetic`, `redistributable`, `owner-cleared` and `restricted`. Reconciling the two lists is part of the #195 register decision. Until then, neither list is translated into the other.
 
 Adding, removing or renaming a class is a contract change. Update this table, the pit-archive mapping and `CHANGELOG.md` together.

@@ -5,15 +5,28 @@
 - The replay harness on main is the one this branch keeps: `test/lib/replay.mjs`
   (`createReplay`, `loadDataset`), datasets under `test/datasets/<id>/`,
   generator `scripts/gen-dataset.mjs` and recorder `scripts/record-dataset.mjs`.
-  The contract note is `docs/data-contracts/replay-datasets.md`.
+  Layout notes are in `test/datasets/README.md`.
 - Requests are matched by the credential-free identity from #194
   (`safeLocator` plus a body digest). An unmatched request throws
   `ReplayUnmatchedError` and still fails the suite if the caller catches it.
 
-## Unreleased — Credential-free request identity (#194)
+## Unreleased — API: legacy score endpoints are frozen (#180)
 
-The evidence taxonomy itself is already on main (`worker/lib/evidence.js`,
-`test/evidence-types.mjs`). This adds the locator half that branch was missing:
+- The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
+- Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
+
+## Unreleased — Evidence store interface (#196)
+
+- New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
+  - It redacts before writing. The request is stored as #305's `safeLocator`; a body or envelope that `containsCredential` matches is refused; wallet-scoped responses are refused in M1.
+  - Reads are verified, and a mismatch is reported as `tampered`.
+  - Expiry leaves a tombstone, and `publishWithEvidence` publishes nothing without its evidence.
+- New `worker/lib/licence-class.js`: the five provisional licence classes (pending #195) that the #245 archive maps to `storage_class`.
+- Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
+- `putObject` verifies bytes already present at a content key. Mismatched
+  bytes fail as `object_mismatch` with no row (session 07, #490).
+
+## Unreleased — Credential-free request identity (#194)
 
 - New `worker/lib/request-identity.js`: a credential-free, normalized request
   identity for evidence locators and the #199 replay datasets. It redacts
