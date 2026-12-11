@@ -3,7 +3,7 @@
   "top_level": [
     "404.html", "_worker.js", "account", "admin", "api", "assets", "audits", "badge", "dashboard",
     "disclaimer", "feed.xml", "index.html", "methodology", "pricing", "privacy", "release.json",
-    "robots.txt", "sitemap.xml", "terms"
+    "research", "robots.txt", "sitemap.xml", "terms"
   ],
   "forbidden_extensions": [
     "md", "markdown", "mjs", "cjs", "ts", "py", "rb", "sh", "sql", "ya?ml", "toml", "jsonc", "lock",

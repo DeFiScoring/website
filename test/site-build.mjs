@@ -23,9 +23,12 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "watchlist", "yield-risk-adjusted"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "yield-risk-adjusted"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "api", "audits", "badge", "disclaimer",
-  "methodology", "pricing", "privacy", "terms"];
+  "methodology", "pricing", "privacy", "terms",
+  "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
+  "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
+  "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
 const AUDITS = ["aave-v3-openzeppelin", "aave-v3-trail-of-bits", "compound-v3-chainsecurity",
   "compound-v3-openzeppelin", "uniswap-v3-abdk", "uniswap-v3-trail-of-bits"];
 const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.json", "_worker.js",
@@ -37,7 +40,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("23 dashboard pages are built", DASHBOARD.length === 23 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("24 dashboard pages are built", DASHBOARD.length === 24 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -61,9 +64,11 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("every dashboard page is noindex", noRobots.length === 0, noRobots);
   check("public pages are indexable", !/name="robots" content="noindex/.test(read("pricing/index.html")));
   const sitemap = read("sitemap.xml");
-  check("the sitemap lists public pages and audits, never the dashboard or admin",
+  check("the sitemap lists public pages and audits, never the dashboard, admin or internal docs",
     sitemap.includes("<loc>https://defiscoring.com/pricing/</loc>") && sitemap.includes("/audits/aave-v3-openzeppelin/") &&
-      !sitemap.includes("/dashboard/") && !sitemap.includes("/admin/"), sitemap.slice(0, 300));
+      !sitemap.includes("/dashboard/") && !sitemap.includes("/admin/") && !sitemap.includes("/docs/"), sitemap.slice(0, 300));
+  check("the sitemap template skips /docs/, which the Pages build does not publish",
+    fs.readFileSync(new URL("../sitemap.xml", import.meta.url), "utf8").includes('contains "/docs/"'));
   check("robots.txt points at the sitemap", read("robots.txt").includes("Sitemap: https://defiscoring.com/sitemap.xml"));
   check("canonical/titles render (home page has a <title>)", /<title>[^<]+<\/title>/.test(read("index.html")));
   check("release.json carries the commit", JSON.parse(read("release.json")).sha === process.env.GITHUB_SHA);

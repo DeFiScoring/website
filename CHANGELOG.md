@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Evidence store interface (#196)
+
+- New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
+  - It redacts before writing. The request is stored as #305's `safeLocator`; a body or envelope that `containsCredential` matches is refused; wallet-scoped responses are refused in M1.
+  - Reads are verified, and a mismatch is reported as `tampered`.
+  - Expiry leaves a tombstone, and `publishWithEvidence` publishes nothing without its evidence.
+- New `worker/lib/licence-class.js`: the five provisional licence classes (pending #195) that the #245 archive maps to `storage_class`.
+- Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
+- `putObject` verifies bytes already present at a content key. Mismatched
+  bytes fail as `object_mismatch` with no row (session 07, #490).
+
 ## Unreleased — Read-only feed monitor logic (#201)
 
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record

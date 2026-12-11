@@ -132,7 +132,7 @@ async function answer(res, method) {
   for (const d of Object.keys(DEVIATIONS)) {
     check(`documented deviation actually occurs: ${d}`, seenDeviations.has(d), [...seenDeviations]);
   }
-  check("all 23 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 23,
+  check("all 24 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 24,
     staticPages.filter((p) => p.startsWith("/dashboard/")).length);
 
   // ---- each deviation, in its documented direction
