@@ -77,7 +77,8 @@ function assertFailed(response) {
 
 async function signedInUser(flow) {
   const response = await finish(flow);
-  assert.equal(response.headers.get("location"), origin + "/account/?signin=google");
+  const result = flow.params.get("prompt") === "select_account" ? "google_link" : "google";
+  assert.equal(response.headers.get("location"), origin + "/account/?signin=" + result);
   const cookies = response.headers.getSetCookie();
   assert.ok(cookies.some(c => c.startsWith("__Host-ds_google_flow=;") && c.includes("Max-Age=0")));
   const session = cookies.find(c => c.startsWith("ds_session="));

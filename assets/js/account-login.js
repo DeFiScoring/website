@@ -14,6 +14,7 @@
   var status = byId("account-status");
   var error = byId("account-error");
   var query = new URLSearchParams(location.search);
+  var googleResult = query.get("signin");
   var returnKey = "defi.account.googleReturn";
   var challengeId = null;
   var emailAvailable = false;
@@ -35,9 +36,10 @@
   var destination = appDestination(query.get("next"));
   if (query.has("signin") || query.has("auth_error")) {
     try {
-      destination = appDestination(sessionStorage.getItem(returnKey));
+      destination = appDestination(sessionStorage.getItem(returnKey)) || destination;
       sessionStorage.removeItem(returnKey);
-    } catch (_) { /* Return to this page if storage is unavailable. */ }
+    } catch (_) { /* Use the default Google sign-in destination if storage is unavailable. */ }
+    if (!destination && googleResult === "google") destination = "/dashboard/";
     history.replaceState(null, "", location.pathname);
   }
 
@@ -239,7 +241,7 @@
       else if (reason === "reauth") error.textContent = "Sign out and sign in again with your existing method before linking Google.";
       else error.textContent = "Google sign-in did not finish. Try again or use another method.";
     }
-    if (query.get("signin") === "google" && !session.isSignedIn) {
+    if ((googleResult === "google" || googleResult === "google_link") && !session.isSignedIn) {
       error.textContent = "The returned session could not be confirmed. Allow cookies for this site and try again.";
     }
   }

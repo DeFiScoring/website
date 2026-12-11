@@ -180,7 +180,8 @@ export async function handleGoogleCallback(request, env) {
       }
       throw error;
     }
-    return redirect(origins.app + "/account/?signin=google", cookies);
+    const result = attempt.link_session_id ? "google_link" : "google";
+    return redirect(origins.app + "/account/?signin=" + result, cookies);
   } catch {
     return redirect(failure, cookies);
   }
