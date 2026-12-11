@@ -94,6 +94,9 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { runScheduledIngest } from "./handlers/ingest.js";
+import { runScheduledJob } from "./lib/scheduled-run.js";
+import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
@@ -106,6 +109,8 @@ import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/a
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching } from "./lib/edge-headers.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -153,113 +158,6 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   ...BASE_CORS,
 };
-
-// ---------------------------------------------------------------------------
-// Security headers applied to every response (HTML and API).
-//
-// CSP allows the specific external origins the dashboard actually uses
-// (jsdelivr + unpkg for chart.js / jspdf / lucide, Google Fonts) and the
-// upstream APIs called from the browser. `'unsafe-inline'` is still required
-// for the inline JSON-LD blocks and small inline bootstrap scripts; a
-// nonce-based hardening pass is queued as a follow-up to Phase 1.
-// ---------------------------------------------------------------------------
-// connect-src must list every origin the dashboard JS can fetch directly:
-//   - the worker itself (API)
-//   - Etherscan v2 + DeFiLlama + Snapshot (some calls go direct from browser)
-//   - CoinGecko (assets/js/defi-onchain.js, assets/js/market-strip.js)
-//   - Public RPC endpoints used as fallbacks (assets/js/defi-onchain.js)
-//   - LiveReload websocket (dev only) — covered by 'self' on localhost
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https:",
-  "connect-src 'self' " +
-    "https://api.etherscan.io " +
-    "https://api.llama.fi " +
-    "https://hub.snapshot.org " +
-    "https://api.coingecko.com " +
-    "https://ethereum-rpc.publicnode.com " +
-    "https://eth.llamarpc.com " +
-    "https://arb1.arbitrum.io " +
-    "https://polygon-rpc.com " +
-    "wss:",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'",
-  "upgrade-insecure-requests",
-].join("; ");
-
-const SECURITY_HEADERS = {
-  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
-  "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
-  "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy":
-    "geolocation=(), microphone=(), camera=(), payment=(), usb=(), interest-cohort=()",
-  "Cross-Origin-Opener-Policy": "same-origin",
-  "Cross-Origin-Resource-Policy": "same-site",
-  "Content-Security-Policy": CSP,
-};
-
-function applySecurityHeaders(response) {
-  // Workers Response headers are immutable on the original; clone if needed.
-  const h = new Headers(response.headers);
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-    if (!h.has(k)) h.set(k, v);
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: h,
-  });
-}
-
-/* Cache-Control for the static site.
- *
- * The ASSETS binding sets no Cache-Control of its own, so every asset was
- * revalidated (or refetched) on each navigation -- which is what put the LCP
- * P90 at ~9.9s for repeat visitors on a slow connection.
- *
- * Two classes, and the distinction is load-bearing:
- *
- *   - A URL carrying ?v=<build-stamp> is content-addressed by that stamp:
- *     `site.time` changes on every Jekyll build, so a new deploy produces a
- *     NEW url. The old one can therefore never go stale, and is safe to pin
- *     for a year as immutable.
- *   - An unversioned /assets/ URL is the same URL across deploys, so it gets
- *     a short TTL plus stale-while-revalidate: fast on repeat views, and at
- *     most 10 minutes behind a deploy.
- *
- * HTML is deliberately excluded from both. It carries the asset URLs, so
- * caching the document is what would actually pin a user to an old build.
- */
-function withAssetCaching(response, url) {
-  if (response.status !== 200) return response;
-  const h = new Headers(response.headers);
-  if (h.has("Cache-Control")) return response;
-
-  const type = h.get("Content-Type") || "";
-  if (type.includes("text/html")) {
-    h.set("Cache-Control", "public, max-age=0, must-revalidate");
-  } else if (url.pathname.startsWith("/assets/")) {
-    h.set(
-      "Cache-Control",
-      url.searchParams.has("v")
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=600, stale-while-revalidate=86400"
-    );
-  } else {
-    return response;
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: h,
-  });
-}
 
 // Final outgoing response middleware. Applied to *every* response by the
 // fetch() entrypoint so we don't have to plumb (request, env) into every
@@ -2411,6 +2309,7 @@ export default {
   //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
+  //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -2423,32 +2322,42 @@ export default {
     //
     // Naming the job keeps the attribution the bare form throws away. This does
     // not swallow anything: it logs at error level with the original message.
-    const track = (job, p) =>
+    //
+    // Every job also writes exactly one job_runs row (outcome, counts,
+    // subrequests; a throw is recorded as `failed`) and one structured
+    // `job_run` log line via runScheduledJob (#142, #148).
+    const track = (job, fn) =>
       ctx.waitUntil(
-        Promise.resolve(p).catch((e) =>
+        runScheduledJob(env, job, fn, { scheduledTime: event.scheduledTime ?? null }).catch((e) =>
           console.error(`[scheduled:${job}] threw:`, (e && e.stack) || (e && e.message) || String(e))
         )
       );
 
     if (event.cron === "17 3 * * *") {
-      track("retention-prune", runRetentionPrune(env));
+      track("retention-prune", () => runRetentionPrune(env));
       // Same daily tick refreshes the sanctions overlay. Independent of the
       // prune: a failure in either must not skip the other, and the refresh
       // reports rather than throws.
-      track(
-        "sanctions-refresh",
+      track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));
+          return r;
         })
       );
       return;
     }
     if (event.cron === "*/5 * * * *") {
-      track("alert-scan", scanAlertRules(env, ctx));
+      track("alert-scan", () => scanAlertRules(env, ctx));
       return;
     }
     if (event.cron === "*/15 * * * *") {
-      track("rescore", runScheduledRescore(env, ctx));
+      track("rescore", () => runScheduledRescore(env, ctx));
+      return;
+    }
+    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
+    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    if (event.cron === "*/30 * * * *") {
+      track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -2668,6 +2577,14 @@ async function runRetentionPrune(env) {
   } catch (e) {
     summary.ok = false;
     summary.health_scores_error = e && e.message ? e.message : String(e);
+  }
+  // job_runs (#142): keeps each job's latest success whatever its age.
+  try {
+    const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
+    if (r.available) summary.deleted.job_runs = r.deleted || 0;
+  } catch (e) {
+    summary.ok = false;
+    summary.job_runs_error = e && e.message ? e.message : String(e);
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row
@@ -3284,6 +3201,9 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (url.pathname === "/api/admin/audit" && request.method === "GET") {
       return handleAdminAuditList(request, env, url);
+    }
+    if (url.pathname === "/api/admin/backfill" || url.pathname.startsWith("/api/admin/backfill/")) {
+      return handleAdminBackfill(request, env, url);
     }
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Pass runRetentionPrune as a fn since it lives in this same file.

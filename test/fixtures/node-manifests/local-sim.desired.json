@@ -1,0 +1,72 @@
+{
+  "schema": "node-control-plane-manifest/1",
+  "_fixture": "synthetic, sanitized: references only; no account, resource id, hostname or credential value",
+  "environment": "local-sim",
+  "activation": "isolated",
+  "service_identity": "svc:local-sim/defiscoring-control",
+  "bindings": [
+    {
+      "name": "HEALTH_DB",
+      "type": "d1",
+      "ref": "d1:local-sim/health",
+      "scope": [
+        "read:registry",
+        "write:registry",
+        "write:observations",
+        "write:audit"
+      ]
+    },
+    {
+      "name": "NODE_CACHE",
+      "type": "kv",
+      "ref": "kv:local-sim/node-cache",
+      "scope": [
+        "read:cache",
+        "write:cache"
+      ]
+    },
+    {
+      "name": "NODE_TELEMETRY",
+      "type": "analytics",
+      "ref": "ae:local-sim/node-telemetry",
+      "scope": [
+        "write:telemetry"
+      ]
+    }
+  ],
+  "required_bindings": [
+    "HEALTH_DB",
+    "NODE_CACHE"
+  ],
+  "consumers": [],
+  "triggers": [
+    {
+      "cron": "*/5 * * * *",
+      "job": "node-probe"
+    }
+  ],
+  "migrations": {
+    "latest": "0017"
+  },
+  "credential_refs": [
+    {
+      "ref": "cred:SIM_FIXTURE",
+      "state": "active"
+    }
+  ],
+  "network_targets": [
+    {
+      "endpoint": "ep:local-sim/fixture-chain",
+      "via": "simulator"
+    }
+  ],
+  "allowed": {
+    "consumers": [],
+    "triggers": [
+      {
+        "cron": "*/5 * * * *",
+        "job": "node-probe"
+      }
+    ]
+  }
+}

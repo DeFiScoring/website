@@ -107,9 +107,13 @@ export function uploadStage(u) {
 
 // The end state. `upload` is the upload job's result (success | failure |
 // cancelled | skipped); `uploadRecord` is what that job wrote, if anything.
-export function endState({ test, upload, verify, verifyOnly = false, verifyAttempt = 1, uploadRecord = null, smoke = null }) {
+export function endState({ test, upload, verify, verifyOnly = false, verifyAttempt = 1, uploadRecord = null, smoke = null,
+                           candidateSuperseded = null }) {
   const verified = verify === "success" && (!smoke || smoke.ok === true);
   if (verifyOnly) return verified ? "verify-rerun-passed" : "published-unverified";
+  // Superseded before the production lane (deploy.yml `candidate` job): the
+  // upload job never started, so there is no upload record to read.
+  if (candidateSuperseded && !uploadRecord?.version_id) return "superseded";
   // Something reached production if the upload job succeeded, or if wrangler
   // reported a version id before a later step failed or the job was cancelled.
   if (uploadRecord?.superseded_by && !uploadRecord?.version_id) return "superseded";
@@ -154,18 +158,27 @@ export function rollbackPlan({ state, lastVerified, prior = null, priorRunId = n
   };
 }
 
-export function buildRecord({ commit, runId, runAttempt, event, test, build = null, upload, verify, verifyOnly = false,
+export function buildRecord({ commit, runId, runAttempt, event, test, build = null, candidate = null, candidateSuperseded = null,
+                              schema = null, artifactId = null, artifactDigest = null, upload, verify, verifyOnly = false,
                               uploadRecord = null, smoke = null, verifyAttempt = 1, lastVerified = null,
                               lastVerifiedRecord = null, lastVerifiedRun = null,
                               migrations = null, at = new Date().toISOString() }) {
-  const state = endState({ test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke });
+  const state = endState({ test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke, candidateSuperseded });
   const failing = smoke ? smoke.results.filter((r) => !r.ok).map((r) => r.name) : [];
   return {
     schema: 1,
     commit,
     run: { id: runId ?? null, attempt: runAttempt ?? null, event: event ?? null, verify_only: verifyOnly },
     end_state: state,
-    jobs: { test, build: build ?? null, upload, verify },
+    jobs: { test, build: build ?? null, candidate: candidate ?? null, upload, verify },
+    // The build job's candidate artifact, by immutable id and zip digest,
+    // plus the pre-production-lane checks it passed or failed.
+    candidate: {
+      artifact_id: artifactId || null,
+      artifact_digest: artifactDigest || null,
+      superseded_by: candidateSuperseded || uploadRecord?.superseded_by || null,
+      schema_readiness: schema || null,
+    },
     upload: verifyOnly ? { outcome: "not-run (verify-only dispatch)" } : { outcome: upload, ...(uploadRecord || {}) },
     verify: {
       outcome: verify,
@@ -232,6 +245,8 @@ export function summaryMarkdown(rec) {
   ];
   if (s === "not-published") {
     const why = rec.jobs.test !== "success" ? `tests ${rec.jobs.test}` : rec.jobs.build && rec.jobs.build !== "success" ? `build ${rec.jobs.build}`
+      : rec.candidate?.schema_readiness === "refused" ? "D1 schema readiness refused: a migration above the owner's attestation is not confirmed applied"
+      : rec.jobs.candidate && rec.jobs.candidate !== "success" ? `pre-production checks ${rec.jobs.candidate}`
       : `upload job ${rec.jobs.upload} before the wrangler deploy step ran`;
     lines.push(`Publication never started for ${short(rec.commit)} (${why}): wrangler did not run with the deploy token, so production still serves the previous release. Fix the cause and re-run; there is nothing to roll back.`);
   } else if (s === "outcome-uncertain") {
@@ -240,7 +255,7 @@ export function summaryMarkdown(rec) {
       "", ...stateCheck, "",
       `If a version for this commit is live, treat it as published-unverified (run \`verify_only\`). Owner-run rollback target (last verified release): ${short(rec.rollback_target)}.`);
   } else if (s === "superseded") {
-    lines.push(`${short(rec.commit)} is not the head of main (head: ${short(rec.upload?.superseded_by)}), so the upload was skipped: re-running an old deploy never moves production backwards. ` +
+    lines.push(`${short(rec.commit)} is not the head of main (head: ${short(rec.candidate?.superseded_by ?? rec.upload?.superseded_by)}), so the upload was skipped: re-running an old deploy never moves production backwards. ` +
       "The newer commit's own run publishes it. To return production to an older release, use the owner-run rollback path (docs/release-publisher.md), not a re-run.");
   } else if (s === "published-unverified") {
     const why = rec.verify.failing_checks.length
@@ -257,7 +272,9 @@ export function summaryMarkdown(rec) {
   }
   lines.push("", "| | |", "|---|---|",
     `| Commit | ${short(rec.commit)} |`,
-    `| Jobs (test / build / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
+    `| Jobs (test / build / candidate / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.candidate ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
+    `| Candidate artifact | ${rec.candidate?.artifact_id ? `id \`${rec.candidate.artifact_id}\` · \`${String(rec.candidate.artifact_digest ?? "").slice(0, 23)}…\`` : "—"} |`,
+    `| D1 schema readiness | ${rec.candidate?.schema_readiness ?? "—"} |`,
     `| Worker version id | ${rec.upload?.version_id ? `\`${rec.upload.version_id}\`` : "—"} |`,
     ...(rec.rollback ? [`| Rollback (owner-only) | ${rec.rollback.target_commit ? `${short(rec.rollback.target_commit)}${rec.rollback.target_version_id ? ` · version \`${rec.rollback.target_version_id}\`` : " · version id not on record"}` : "no verified release on record"} |`] : []),
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
@@ -317,7 +334,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const a = readArtifacts(arg("--dir", "."));
     const rec = buildRecord({
       commit: arg("--commit"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
-      test: arg("--test"), build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), verifyOnly: has("--verify-only"),
+      test: arg("--test"), build: arg("--build"), upload: arg("--upload"),
+      candidate: arg("--candidate") || null, candidateSuperseded: arg("--candidate-superseded") || null,
+      schema: arg("--schema") || null, artifactId: arg("--artifact-id") || null, artifactDigest: arg("--artifact-digest") || null, verify: arg("--verify"), verifyOnly: has("--verify-only"),
       lastVerified: arg("--last-verified") || null, ...a,
       lastVerifiedRun: arg("--last-verified-run") || null,
       lastVerifiedRecord: (() => { try { return JSON.parse(readMaybe(arg("--last-verified-record"))); } catch { return null; } })(),

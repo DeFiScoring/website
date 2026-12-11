@@ -1,0 +1,275 @@
+{
+  "$comment": "One change to base.json per case; expect is the problem code the checker must report. #200's named fixtures are marked issue200.",
+  "facts": {
+    "migrationFiles": [
+      "0001_init.sql",
+      "0002_jobs.sql"
+    ],
+    "tables": {
+      "0001_init.sql": [
+        "users"
+      ],
+      "0002_jobs.sql": [
+        "jobs"
+      ]
+    },
+    "routes": [
+      "/api/v1/assets"
+    ],
+    "docs": [
+      "docs/job-state.md"
+    ],
+    "suites": [
+      "flow"
+    ]
+  },
+  "cases": [
+    {
+      "name": "a table with two owners",
+      "issue200": true,
+      "expect": "table-duplicate-owner",
+      "push": {
+        "tables": {
+          "name": "jobs",
+          "owner_issue": 209,
+          "migration": "0002",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "name": "a route in the router but not in the index",
+      "issue200": true,
+      "expect": "route-unlisted",
+      "facts": {
+        "routes": [
+          "/api/v1/assets",
+          "/api/v1/history"
+        ]
+      }
+    },
+    {
+      "name": "an entry whose owning contract file is missing",
+      "issue200": true,
+      "expect": "contract-file-missing",
+      "facts": {
+        "docs": []
+      }
+    },
+    {
+      "name": "two migrations claiming the same number (index)",
+      "issue200": true,
+      "expect": "migration-duplicate-slot",
+      "push": {
+        "migrations": {
+          "slot": "0003",
+          "file": "0003_step_up.sql",
+          "status": "planned",
+          "owner_issue": 242
+        }
+      }
+    },
+    {
+      "name": "two migrations claiming the same number (on disk)",
+      "issue200": true,
+      "expect": "migration-duplicate-slot",
+      "facts": {
+        "migrationFiles": [
+          "0001_init.sql",
+          "0002_jobs.sql",
+          "0002_overrides.sql"
+        ]
+      }
+    },
+    {
+      "name": "a consumer on an earlier milestone than the contract it depends on (M1 consumer, M3 owner)",
+      "issue200": true,
+      "expect": "consumer-later-milestone",
+      "push": {
+        "contracts": {
+          "id": "history",
+          "owner_issue": 252,
+          "status": "planned",
+          "doc": null,
+          "milestone": "M3",
+          "consumers": [
+            {
+              "issue": 217,
+              "milestone": "M1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a table with no owner",
+      "expect": "table-no-owner",
+      "push": {
+        "tables": {
+          "name": "orphans",
+          "migration": "0003",
+          "status": "planned"
+        }
+      }
+    },
+    {
+      "name": "a table created on disk but not listed",
+      "expect": "table-unlisted",
+      "facts": {
+        "tables": {
+          "0001_init.sql": [
+            "users"
+          ],
+          "0002_jobs.sql": [
+            "jobs",
+            "job_runs"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an implemented table no migration creates",
+      "expect": "table-missing",
+      "push": {
+        "tables": {
+          "name": "ghost",
+          "owner_issue": 142,
+          "migration": "0002",
+          "status": "implemented"
+        }
+      }
+    },
+    {
+      "name": "a migration file not in the index",
+      "expect": "migration-unlisted",
+      "facts": {
+        "migrationFiles": [
+          "0001_init.sql",
+          "0002_jobs.sql",
+          "0004_new.sql"
+        ]
+      }
+    },
+    {
+      "name": "a slot on main renumbered (applied migrations are preserved)",
+      "expect": "migration-missing",
+      "facts": {
+        "migrationFiles": [
+          "0001_init.sql"
+        ],
+        "tables": {
+          "0001_init.sql": [
+            "users"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an implemented route the router does not expose",
+      "expect": "route-missing",
+      "facts": {
+        "routes": []
+      }
+    },
+    {
+      "name": "a shared file with two integrators",
+      "expect": "shared-duplicate-integrator",
+      "push": {
+        "shared_files": {
+          "path": "test/run.mjs",
+          "integrator": "session 08",
+          "issue": 200
+        }
+      }
+    },
+    {
+      "name": "a resolved overlap without an owner",
+      "expect": "overlap-no-owner",
+      "push": {
+        "overlaps": {
+          "topic": "observation identity",
+          "status": "resolved"
+        }
+      }
+    },
+    {
+      "name": "a migration in a planned slot with a different file than allocated",
+      "expect": "migration-slot-mismatch",
+      "facts": {
+        "migrationFiles": [
+          "0001_init.sql",
+          "0002_jobs.sql",
+          "0003_overrides.sql"
+        ],
+        "tables": {
+          "0001_init.sql": [
+            "users"
+          ],
+          "0002_jobs.sql": [
+            "jobs"
+          ],
+          "0003_overrides.sql": []
+        }
+      }
+    },
+    {
+      "name": "a shared-file entry registered twice",
+      "expect": "registration-duplicate",
+      "push": {
+        "registrations": {
+          "file": "test/run.mjs",
+          "entry": "jobs",
+          "test": "test/jobs.mjs",
+          "pr": 11,
+          "status": "requested"
+        }
+      }
+    },
+    {
+      "name": "a registration for a file with no integrator",
+      "expect": "registration-file-not-shared",
+      "push": {
+        "registrations": {
+          "file": "_layouts/default.html",
+          "entry": "banner",
+          "pr": 12,
+          "status": "requested"
+        }
+      }
+    },
+    {
+      "name": "a registration with no PR",
+      "expect": "registration-no-pr",
+      "push": {
+        "registrations": {
+          "file": "test/run.mjs",
+          "entry": "users",
+          "status": "requested"
+        }
+      }
+    },
+    {
+      "name": "a runner line listed as on main that test/run.mjs lacks",
+      "expect": "registration-missing",
+      "push": {
+        "registrations": {
+          "file": "test/run.mjs",
+          "entry": "users",
+          "test": "test/users.mjs",
+          "pr": 13,
+          "status": "main"
+        }
+      }
+    },
+    {
+      "name": "a runner line whose test file is not in the tree",
+      "expect": "registration-test-missing",
+      "facts": {
+        "suites": [
+          "flow",
+          "jobs"
+        ]
+      }
+    }
+  ]
+}
