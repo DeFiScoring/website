@@ -42,8 +42,11 @@ function finish(flow, query = { code: "fixture-code" }) {
 }
 
 let nonce, challenge, tokenRequests = 0, overrides = {}, unknownKey = false, badSignature = false;
+let redirectFrom = null;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
+  assert.equal(options.redirect, "manual");
+  if (url === redirectFrom) return Response.redirect("https://unexpected.example/", 307);
   if (url === "https://www.googleapis.com/oauth2/v3/certs") return Response.json({ keys: [key] });
   assert.equal(url, "https://oauth2.googleapis.com/token");
   assert.equal(options.body.get("redirect_uri"), callback);
@@ -145,6 +148,12 @@ try {
   badSignature = true;
   assertFailed(await finish(await next()));
   badSignature = false;
+
+  for (const endpoint of ["https://oauth2.googleapis.com/token", "https://www.googleapis.com/oauth2/v3/certs"]) {
+    redirectFrom = endpoint;
+    assertFailed(await finish(await next()));
+  }
+  redirectFrom = null;
 
   const denied = await next();
   const before = tokenRequests;
