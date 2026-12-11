@@ -1,0 +1,115 @@
+// Edge response headers shared by the API Worker (worker/index.js) and the
+// Cloudflare Pages router (functions-src/pages-router.js). One definition, so
+// the security headers and the asset-caching policy cannot drift between the
+// two while both serve parts of defiscoring.com.
+
+// ---------------------------------------------------------------------------
+// Security headers applied to every response (HTML and API).
+//
+// CSP allows the specific external origins the dashboard actually uses
+// (jsdelivr + unpkg for chart.js / jspdf / lucide, Google Fonts) and the
+// upstream APIs called from the browser. `'unsafe-inline'` is still required
+// for the inline JSON-LD blocks and small inline bootstrap scripts; a
+// nonce-based hardening pass is queued as a follow-up to Phase 1.
+// ---------------------------------------------------------------------------
+// connect-src must list every origin the dashboard JS can fetch directly:
+//   - the worker itself (API)
+//   - Etherscan v2 + DeFiLlama + Snapshot (some calls go direct from browser)
+//   - CoinGecko (assets/js/defi-onchain.js, assets/js/market-strip.js)
+//   - Public RPC endpoints used as fallbacks (assets/js/defi-onchain.js)
+//   - LiveReload websocket (dev only) — covered by 'self' on localhost
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' " +
+    "https://api.etherscan.io " +
+    "https://api.llama.fi " +
+    "https://hub.snapshot.org " +
+    "https://api.coingecko.com " +
+    "https://ethereum-rpc.publicnode.com " +
+    "https://eth.llamarpc.com " +
+    "https://arb1.arbitrum.io " +
+    "https://polygon-rpc.com " +
+    "wss:",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+  "upgrade-insecure-requests",
+].join("; ");
+
+export const SECURITY_HEADERS = {
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy":
+    "geolocation=(), microphone=(), camera=(), payment=(), usb=(), interest-cohort=()",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-site",
+  "Content-Security-Policy": CSP,
+};
+
+export function applySecurityHeaders(response) {
+  // Workers Response headers are immutable on the original; clone if needed.
+  const h = new Headers(response.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!h.has(k)) h.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: h,
+  });
+}
+
+/* Cache-Control for the static site.
+ *
+ * The ASSETS binding sets no Cache-Control of its own, so every asset was
+ * revalidated (or refetched) on each navigation -- which is what put the LCP
+ * P90 at ~9.9s for repeat visitors on a slow connection.
+ *
+ * Two classes, and the distinction is load-bearing:
+ *
+ *   - A URL carrying ?v=<build-stamp> is content-addressed by that stamp:
+ *     `site.time` changes on every Jekyll build, so a new deploy produces a
+ *     NEW url. The old one can therefore never go stale, and is safe to pin
+ *     for a year as immutable.
+ *   - An unversioned /assets/ URL is the same URL across deploys, so it gets
+ *     a short TTL plus stale-while-revalidate: fast on repeat views, and at
+ *     most 10 minutes behind a deploy.
+ *
+ * HTML is deliberately excluded from both. It carries the asset URLs, so
+ * caching the document is what would actually pin a user to an old build.
+ */
+// `override`: replace a Cache-Control the asset server already set. The
+// Worker's ASSETS binding sets none, so it never needs this; Cloudflare Pages
+// sets its own on every static response, which would otherwise make this
+// policy silently never apply on the Pages origin.
+export function withAssetCaching(response, url, { override = false } = {}) {
+  if (response.status !== 200) return response;
+  const h = new Headers(response.headers);
+  if (h.has("Cache-Control") && !override) return response;
+
+  const type = h.get("Content-Type") || "";
+  if (type.includes("text/html")) {
+    h.set("Cache-Control", "public, max-age=0, must-revalidate");
+  } else if (url.pathname.startsWith("/assets/")) {
+    h.set(
+      "Cache-Control",
+      url.searchParams.has("v")
+        ? "public, max-age=31536000, immutable"
+        : "public, max-age=600, stale-while-revalidate=86400"
+    );
+  } else {
+    return response;
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: h,
+  });
+}

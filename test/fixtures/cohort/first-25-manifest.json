@@ -1,0 +1,177 @@
+{
+  "note": "Frozen first-25 cohort from test/first-cohort.mjs (synthetic, offline). Ids are seeded: sha256('first-cohort:candidate:<i>')[0..16).",
+  "selection_version": "1.0.0",
+  "cohort_id": "fungible",
+  "snapshot_at": "2026-11-02T00:00:00.000Z",
+  "policies": {
+    "inclusion": "1.0.0",
+    "source": "1.0.0",
+    "netting": "1.0.0"
+  },
+  "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r2",
+  "counts": {
+    "catalogued": 40,
+    "eligible": 27,
+    "ranked": 25,
+    "withheld": 2
+  },
+  "ranked": [
+    {
+      "rank": 1,
+      "subject_id": "ast_3gz8gnk3xz002k4pzy32kvt4dy",
+      "candidate": 5
+    },
+    {
+      "rank": 2,
+      "subject_id": "ast_42d79dybv24qe60m06ce9w4s5z",
+      "candidate": 6
+    },
+    {
+      "rank": 3,
+      "subject_id": "ast_6qm7pmhb2hhqwemct8kpps7hba",
+      "candidate": 7
+    },
+    {
+      "rank": 4,
+      "subject_id": "ast_7w9334jn6dvwqtyddv1b90gbe4",
+      "candidate": 8
+    },
+    {
+      "rank": 5,
+      "subject_id": "ast_2wrmdrqsz1fbzngm9z51ynwt2r",
+      "candidate": 9
+    },
+    {
+      "rank": 6,
+      "subject_id": "ast_1ax3g1p9xaea9qwmpy8pxmq7nc",
+      "candidate": 10
+    },
+    {
+      "rank": 7,
+      "subject_id": "ast_0mx9t2474ndgwvkyj3cyrqkhkb",
+      "candidate": 11
+    },
+    {
+      "rank": 8,
+      "subject_id": "ast_1s7vvey456jc7pmaznb8101c0a",
+      "candidate": 12
+    },
+    {
+      "rank": 9,
+      "subject_id": "ast_496hr5gda4e0388zatwdskjqdf",
+      "candidate": 13
+    },
+    {
+      "rank": 10,
+      "subject_id": "ast_4t8fxqf2ea6xxj6n0zkh1fx4gn",
+      "candidate": 14
+    },
+    {
+      "rank": 11,
+      "subject_id": "ast_0gk384q35bwch5gk0ma5xx63rk",
+      "candidate": 15
+    },
+    {
+      "rank": 12,
+      "subject_id": "ast_0b202df194g9mk83kr13h22svr",
+      "candidate": 16
+    },
+    {
+      "rank": 13,
+      "subject_id": "ast_10nw2g93sjf2t9ts5dpyg5av18",
+      "candidate": 17
+    },
+    {
+      "rank": 14,
+      "subject_id": "ast_4qyatkr6f6z900vacn0ha450zf",
+      "candidate": 18
+    },
+    {
+      "rank": 15,
+      "subject_id": "ast_3t27pajvv5d1rap8pnx87gq309",
+      "candidate": 19
+    },
+    {
+      "rank": 16,
+      "subject_id": "ast_60fq7vqz8cewjfzqc3dmf753ze",
+      "candidate": 20
+    },
+    {
+      "rank": 17,
+      "subject_id": "ast_1jnvkta2fa8yww2ay6wtwrw78x",
+      "candidate": 21
+    },
+    {
+      "rank": 18,
+      "subject_id": "ast_6rwntpt0hxn4nxtvdajewsjgjs",
+      "candidate": 22
+    },
+    {
+      "rank": 19,
+      "subject_id": "ast_0s702a6g0avj3bjxejch1fwgwg",
+      "candidate": 23
+    },
+    {
+      "rank": 20,
+      "subject_id": "ast_3gc3358vvkrnv9r7517tt66qzw",
+      "candidate": 24
+    },
+    {
+      "rank": 21,
+      "subject_id": "ast_64tnd2bjk9terj4xq1w1ydeg5d",
+      "candidate": 25
+    },
+    {
+      "rank": 22,
+      "subject_id": "ast_4yy1qqw194smpfn9cvh3trtdad",
+      "candidate": 26
+    },
+    {
+      "rank": 23,
+      "subject_id": "ast_1jy3yw4eqfgzhbfea0mnv0fake",
+      "candidate": 27
+    },
+    {
+      "rank": 24,
+      "subject_id": "ast_1hpzcf5s80yxabynsfcschafss",
+      "candidate": 28
+    },
+    {
+      "rank": 25,
+      "subject_id": "ast_0nhcy0sgcj2g3m5g7v7wf46em5",
+      "candidate": 29
+    }
+  ],
+  "not_ranked": [
+    {
+      "subject_id": "ast_0vg8j9n11nstqgdkxgswqq8473",
+      "candidate": 3,
+      "row_status": "excluded",
+      "reason": "duplicate-representation"
+    },
+    {
+      "subject_id": "ast_26a6h2mf3hc8xp4aswg5eg0mpn",
+      "candidate": 2,
+      "row_status": "withheld",
+      "reason": "conflicting-sources"
+    },
+    {
+      "subject_id": "ast_29r21jdcxr8k5c9xxkp3bstjmv",
+      "candidate": 0,
+      "row_status": "excluded",
+      "reason": "identity-unresolved"
+    },
+    {
+      "subject_id": "ast_6476xdgftnbq3yam74jbxd6s9f",
+      "candidate": 4,
+      "row_status": "withheld",
+      "reason": "licence-restricted"
+    },
+    {
+      "subject_id": "ast_7c1x7q5fn18h85r74m4a0gyjkc",
+      "candidate": 1,
+      "row_status": "excluded",
+      "reason": "unranked:supply-not-attributable"
+    }
+  ]
+}

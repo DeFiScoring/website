@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
   <title>{{ page.title }} — DeFi Scoring</title>
   <meta name="description" content="{{ page.description | default: 'On-chain credit scoring and portfolio risk for DeFi.' }}">
+  {%- comment -%}
+    _config.yml sets noindex: true for everything under dashboard/, but only
+    _includes/head.html rendered it and this layout does not include that file
+    — so no dashboard page ever carried the tag. robots.txt's Disallow stops
+    crawling, not indexing of a URL found through a link.
+  {%- endcomment %}
+  {% if page.noindex %}<meta name="robots" content="noindex, nofollow">{% endif %}
   <link rel="icon" type="image/png" sizes="96x96" href="{{ '/assets/favicon/favicon-96x96.png' | relative_url }}">
   <link rel="icon" type="image/x-icon" href="{{ '/assets/favicon/favicon.ico' | relative_url }}">
   <link rel="apple-touch-icon" sizes="180x180" href="{{ '/assets/favicon/apple-touch-icon.png' | relative_url }}">

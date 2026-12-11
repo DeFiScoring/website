@@ -81,6 +81,7 @@ Out of scope for the table above (input to the #115 capability registry); listed
 - `worker/handlers/auth-google.js`
 - `worker/index.js`
 - `worker/lib/email.js`
+- `worker/lib/ingest-adapters.js`
 - `worker/lib/protocols.js`
 - `worker/lib/sanctions.js`
 - `worker/lib/score.js`

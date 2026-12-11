@@ -163,20 +163,79 @@
       recs.appendChild(li);
     });
 
+    const actual = {};
+    Object.keys(target.weights || {}).forEach((k) => { actual[k] = 0; });
+    positions.forEach((p) => {
+      const cls = (window.DEFI_PROTOCOL_CLASSES || {})[p.name] || "long_tail";
+      actual[cls] = (actual[cls] || 0) + (p.value_usd || 0) / total;
+    });
+    allocationTables(target, actual, !!positions.length);
+
     if (window.DefiCharts) {
       try {
         window.DefiCharts.allocationDoughnut($("risk-target-chart"), target.weights);
-        const actual = {};
-        Object.keys(target.weights || {}).forEach((k) => { actual[k] = 0; });
-        positions.forEach((p) => {
-          const cls = (window.DEFI_PROTOCOL_CLASSES || {})[p.name] || "long_tail";
-          actual[cls] = (actual[cls] || 0) + (p.value_usd || 0) / total;
-        });
-        window.DefiCharts.targetVsActualBars($("risk-bars-chart"), target.weights, actual);
+        window.DefiCharts.targetVsActualBars($("risk-bars-chart"), target.weights, positions.length ? actual : {});
         window.DefiCharts.heatmap($("risk-heatmap"), positions);
       } catch (e) {
         console.warn("[risk-profiler] chart render failed:", e);
       }
+    }
+  }
+
+  // Text and table equivalents of the two allocation charts (#137). Values
+  // use the same rounding the charts plot (charts.js: Math.round(w * 100)).
+  // Written before Chart.js is touched; when it did not load, the canvases are
+  // hidden and the tables open, so the comparison is still readable.
+  function allocationTables(target, actual, hasPositions) {
+    const T = window.DefiChartTable;
+    if (!T) return;
+    const hasChart = typeof window.Chart !== "undefined";
+    const pct = (w) => (typeof w === "number" && isFinite(w) ? Math.round(w * 100) : null);
+    const name = (k) => String(k).replace(/_/g, " ");
+    const weights = target.weights || {};
+    const keys = Object.keys(weights);
+    const asOf = new Date();
+    const profile = target.name || target.label || target.id || "selected";
+
+    const tRows = keys.map((k) => ({ cls: name(k), target: pct(weights[k]) }));
+    const top = tRows.slice().sort((a, b) => (b.target || 0) - (a.target || 0))[0];
+    const tCanvas = $("risk-target-chart");
+    if (tCanvas) {
+      tCanvas.style.display = hasChart ? "" : "none";
+      T.attach(tCanvas, {
+        title: "Target allocation", unit: "% of portfolio, " + profile + " profile", asOf: asOf, expanded: !hasChart,
+        summary: keys.length
+          ? "The " + profile + " profile targets " + keys.length + " asset classes; the largest is " + top.cls + " at " + top.target + "%."
+          : "The selected profile has no target weights.",
+        columns: [{ key: "cls", label: "Asset class", rowHeader: true }, { key: "target", label: "Target", unit: "%", numeric: true }],
+        rows: tRows, empty: "No target weights.",
+      });
+    }
+
+    const bRows = keys.map((k) => {
+      const t = pct(weights[k]);
+      const a = hasPositions ? pct(actual[k] || 0) : null;
+      return { cls: name(k), target: t, actual: a, gap: a == null || t == null ? null : a - t };
+    });
+    const worst = bRows.filter((r) => r.gap != null).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap))[0];
+    const bCanvas = $("risk-bars-chart");
+    if (bCanvas) {
+      bCanvas.style.display = hasChart ? "" : "none";
+      T.attach(bCanvas, {
+        title: "Target vs actual by class", unit: "% of portfolio value", asOf: asOf, expanded: !hasChart,
+        summary: !hasPositions
+          ? "No priced positions were found, so actual allocation is not available."
+          : worst
+            ? "Largest gap: " + worst.cls + " is " + worst.actual + "% against a " + worst.target + "% target (" + (worst.gap > 0 ? "+" : "") + worst.gap + " points)."
+            : "Actual allocation matches the target in every class.",
+        columns: [
+          { key: "cls", label: "Asset class", rowHeader: true },
+          { key: "target", label: "Target", unit: "%", numeric: true },
+          { key: "actual", label: "Actual", unit: "%", numeric: true },
+          { key: "gap", label: "Gap (points)", numeric: true, format: (v) => (v > 0 ? "+" : "") + v },
+        ],
+        rows: bRows, empty: "No target weights.",
+      });
     }
   }
 

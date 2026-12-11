@@ -1,0 +1,191 @@
+// .github/workflows/pages.yml: the credential boundary, the release identity
+// and the artifact checks, asserted on the parsed workflow — and the shell
+// the workflow runs, executed here against fixtures.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import * as yaml from "js-yaml";
+import { validateRecord } from "../scripts/pages-deploy-meta.mjs";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const text = fs.readFileSync(".github/workflows/pages.yml", "utf8");
+const wf = yaml.load(text);
+const jobs = wf.jobs;
+const steps = (j) => jobs[j].steps || [];
+const step = (j, name) => steps(j).find((s) => (s.name || "").startsWith(name));
+const idx = (j, name) => steps(j).findIndex((s) => (s.name || "").startsWith(name));
+const secretUsers = Object.keys(jobs).filter((j) => JSON.stringify(jobs[j]).includes("secrets."));
+const CRED = ["preview", "production"];
+
+// ---- shape
+check("jobs: build, parity, intent, preview, verify-preview, production, verify-production",
+  ["build", "parity", "intent", "preview", "verify-preview", "production", "verify-production"].every((j) => jobs[j]), Object.keys(jobs));
+check("workflow token is read-only", wf.permissions?.contents === "read" && Object.keys(wf.permissions).length === 1, wf.permissions);
+check("pull_request reruns on `labeled`, so adding pages-preview requests a preview",
+  wf.on.pull_request.types.includes("labeled") && !("pull_request_target" in wf.on), wf.on);
+
+// ---- credential boundary
+check("only the two upload jobs reference secrets", JSON.stringify(secretUsers) === JSON.stringify(CRED), secretUsers);
+check("the upload jobs use protected environments pages-preview / pages-production",
+  jobs.preview.environment === "pages-preview" && jobs.production.environment === "pages-production");
+check("no secretless job names an environment", Object.keys(jobs).filter((j) => !CRED.includes(j)).every((j) => !jobs[j].environment));
+check("only the Pages token is referenced, never the Worker deploy token",
+  [...text.matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_PAGES_API_TOKEN") && !/CLOUDFLARE_API_TOKEN\s*\}\}/.test(text));
+check("the preview upload runs only when intent is `requested`", /needs\.intent\.outputs\.mode == 'requested'/.test(jobs.preview.if), jobs.preview.if);
+check("production upload runs only for a push to main",
+  /github\.event_name == 'push'/.test(jobs.production.if) && /github\.ref == 'refs\/heads\/main'/.test(jobs.production.if), jobs.production.if);
+check("the preview job runs base-branch tooling, not the PR's",
+  step("preview", "Pre-upload") && steps("preview")[0].with?.ref === "${{ github.event.pull_request.base.sha }}", steps("preview")[0]);
+check("credentialed installs skip install scripts",
+  CRED.every((j) => steps(j).filter((s) => /npm (ci|install)/.test(s.run || "")).every((s) => /--ignore-scripts/.test(s.run))));
+for (const j of CRED) {
+  const secretSteps = steps(j).map((s, i) => [i, s]).filter(([, s]) => JSON.stringify(s).includes("secrets."));
+  check(`${j}: the token is in env of the preflight and upload steps only`,
+    secretSteps.map(([, s]) => s.id).join() === "credential,upload", secretSteps.map(([, s]) => s.id));
+  check(`${j}: artifact check, then credential preflight, then upload`,
+    idx(j, "Pre-upload — the downloaded tree") < idx(j, "Pre-upload — credential") && idx(j, "Pre-upload — credential") < steps(j).findIndex((s) => s.id === "upload"));
+  check(`${j}: the preflight names its environment and never prints the token`,
+    step(j, "Pre-upload — credential").run.includes(`'${jobs[j].environment}' environment`) && !/echo[^\n]*\$CLOUDFLARE_API_TOKEN/.test(step(j, "Pre-upload — credential").run));
+  const up = steps(j).find((s) => s.id === "upload");
+  check(`${j}: upload sends the build revision, no bundling, and writes a structured record`,
+    /--commit-hash "\$REVISION"/.test(up.run) && /--no-bundle/.test(up.run) && up.env.WRANGLER_OUTPUT_FILE_PATH && up.env.REVISION === "${{ needs.build.outputs.revision }}");
+  check(`${j}: upload runs outside the checkout (no wrangler.jsonc bindings)`, up["working-directory"] === "${{ runner.temp }}");
+}
+check("preview upload refuses a branch that is not pr-<n> or equals production",
+  /\^pr-\[0-9\]\+\$/.test(steps("preview").find((s) => s.id === "upload").run) && /"\$BRANCH" = "\$PAGES_PRODUCTION_BRANCH"/.test(steps("preview").find((s) => s.id === "upload").run));
+check("production checks it is still the current main before uploading",
+  idx("production", "Pre-upload — still the current main") > -1 && idx("production", "Pre-upload — still the current main") < steps("production").findIndex((s) => s.id === "upload"));
+
+// ---- hygiene
+const runs = Object.entries(jobs).flatMap(([j, x]) => (x.steps || []).filter((s) => s.run).map((s) => [j, s]));
+check("no run: script interpolates ${{ }} (values go through quoted env vars)", runs.every(([, s]) => !s.run.includes("${{")),
+  runs.filter(([, s]) => s.run.includes("${{")).map(([j, s]) => `${j}: ${s.name || s.run.slice(0, 30)}`));
+const uses = Object.values(jobs).flatMap((x) => (x.steps || []).filter((s) => s.uses).map((s) => s.uses));
+check("every action is pinned to a commit SHA", uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses.filter((u) => !/@[0-9a-f]{40}$/.test(u)));
+check("every checkout drops its credentials", Object.values(jobs).flatMap((x) => x.steps || []).filter((s) => /actions\/checkout@/.test(s.uses || ""))
+  .every((s) => s.with?.["persist-credentials"] === false));
+check("every job pins its runner image", Object.values(jobs).every((x) => /^ubuntu-\d\d\.\d\d$/.test(x["runs-on"])), Object.values(jobs).map((x) => x["runs-on"]));
+check("Node comes from .node-version everywhere", Object.values(jobs).flatMap((x) => x.steps || []).filter((s) => /setup-node@/.test(s.uses || ""))
+  .every((s) => s.with?.["node-version-file"] === ".node-version" && !s.with?.["node-version"]));
+for (const j of ["build", ...CRED])
+  check(`${j}: the toolchain preflight runs after install and before any upload or test`,
+    idx(j, "Toolchain preflight") > steps(j).findIndex((s) => /^npm ci/.test(s.run || "")) &&
+      idx(j, "Toolchain preflight") < Math.max(idx(j, "Worker + site"), steps(j).findIndex((s) => s.id === "upload")));
+check("parity keeps the Jekyll gate on the downloaded artifact", step("parity", "Compare every file") && steps("parity").some((s) => /download-artifact@/.test(s.uses || "")));
+check("build exports revision, head_sha and digest", ["revision", "head_sha", "digest"].every((k) => jobs.build.outputs[k]));
+check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
+for (const j of ["verify-preview", "verify-production"]) {
+  check(`${j}: checks out the build revision and runs no install`, steps(j)[0].with?.ref === "${{ needs.build.outputs.revision }}" && !steps(j).some((s) => /npm/.test(s.run || "")));
+  const v = steps(j).filter((s) => /verify-pages\.mjs/.test(s.run || ""));
+  check(`${j}: every verification passes the revision and the project host check`,
+    v.length >= 1 && v.every((s) => /--sha "\$REVISION"/.test(s.run) && /--project "\$PAGES_PROJECT"/.test(s.run)));
+  check(`${j}: the deployment record is validated before any smoke test`,
+    idx(j, "Post-upload — deployment record") > -1 && idx(j, "Post-upload — deployment record") < steps(j).findIndex((s) => /verify-pages/.test(s.run || "")));
+}
+check("production verifies the release URL, then the alias", /immutable/.test(steps("verify-production")[3].name) && /alias/.test(steps("verify-production")[4].name));
+
+// ---- the workflow's own shell, executed
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pages-wf-"));
+function bash(script, env, cwd = tmp) {
+  const out = path.join(tmp, "out"), sum = path.join(tmp, "summary");
+  fs.writeFileSync(out, ""); fs.writeFileSync(sum, "");
+  const r = spawnSync("bash", ["-e", "-c", script], { cwd, env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum, PAGES_PRODUCTION_BRANCH: "main", RUNNER_TEMP: tmp, ...env }, encoding: "utf8" });
+  const outputs = Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  return { code: r.status, outputs, log: r.stdout + r.stderr, summary: fs.readFileSync(sum, "utf8") };
+}
+const intent = step("intent", "Decide").run;
+const mode = (env) => bash(intent, { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "86", ...env });
+let r = mode({});
+check("intent: same repo + label + variable → requested, branch pr-86", r.code === 0 && r.outputs.mode === "requested" && r.outputs.branch === "pr-86", r);
+r = mode({ SAME_REPO: "false" });
+check("intent: a fork is `fork`, even with the label and variable", r.outputs.mode === "fork", r.outputs);
+r = mode({ ENABLED: "" });
+check("intent: no PAGES_PREVIEWS variable → disabled, with the reason", r.outputs.mode === "disabled" && /PAGES_PREVIEWS/.test(r.summary), r);
+r = mode({ LABELLED: "false" });
+check("intent: no label → disabled, with the reason", r.outputs.mode === "disabled" && /label/.test(r.summary), r);
+r = mode({ NUMBER: "86; echo pwned" });
+check("intent: a non-numeric PR number is refused with no outputs", r.code !== 0 && !r.outputs.mode && !r.outputs.branch, r);
+
+// Build revision: the checkout must be the event commit.
+const repo = path.join(tmp, "repo");
+fs.mkdirSync(repo);
+const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+git("init", "-q"); fs.writeFileSync(path.join(repo, "a"), "1"); git("add", "a"); git("commit", "-qm", "head");
+const head = git("rev-parse", "HEAD");
+fs.writeFileSync(path.join(repo, "a"), "2"); git("commit", "-qam", "merge");
+const merge = git("rev-parse", "HEAD");
+const rev = step("build", "Build revision").run;
+r = bash(rev, { EVENT_SHA: merge, PR_HEAD_SHA: head }, repo);
+check("revision: a PR build's revision is the merge checkout; the head is kept apart",
+  r.code === 0 && r.outputs.revision === merge && r.outputs.head_sha === head && merge !== head, r);
+r = bash(rev, { EVENT_SHA: head, PR_HEAD_SHA: head }, repo);
+check("revision: a checkout that is not the event commit stops the build", r.code !== 0 && /is not the event commit/.test(r.log), r.log);
+
+// Digest: build's command and the upload jobs' re-check agree, and catch a change.
+fs.mkdirSync(path.join(tmp, "dist/sub"), { recursive: true });
+fs.writeFileSync(path.join(tmp, "dist/index.html"), "<html>");
+fs.writeFileSync(path.join(tmp, "dist/sub/a.css"), "a{}");
+fs.writeFileSync(path.join(tmp, "dist/release.json"), JSON.stringify({ sha: merge }));
+const digest = bash(step("build", "Record artifact digest").run, {}).outputs.digest;
+fs.cpSync(path.join(tmp, "dist"), path.join(tmp, "site"), { recursive: true });
+const recheck = step("preview", "Pre-upload — the downloaded tree").run;
+check("production's re-check is the same script as preview's", step("production", "Pre-upload — the downloaded tree").run === recheck);
+r = bash(recheck, { DIGEST: digest, REVISION: merge });
+check("artifact: the downloaded tree with the build's digest and revision passes", /^[0-9a-f]{64}$/.test(digest) && r.code === 0, r);
+r = bash(recheck, { DIGEST: digest, REVISION: head });
+check("artifact: a release.json naming another revision is refused before upload", r.code !== 0 && /pre-upload/.test(r.log), r.log);
+r = bash(recheck, { DIGEST: "", REVISION: merge });
+check("artifact: a missing digest output is refused", r.code !== 0, r.log);
+fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
+r = bash(recheck, { DIGEST: digest, REVISION: merge });
+check("artifact: one added file changes the digest and is refused", r.code !== 0 && /artifact digest/.test(r.log), r.log);
+
+// Missing secret: named, non-printing.
+r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "" });
+check("preflight: a missing token fails and names the pages-preview environment", r.code !== 0 && /'pages-preview' environment/.test(r.log), r.log);
+r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "tok-sentinel-value" });
+check("preflight: a present token passes and is never echoed", r.code === 0 && !r.log.includes("tok-sentinel-value"), r.log);
+fs.rmSync(tmp, { recursive: true, force: true });
+
+// ---- deployment record (scripts/pages-deploy-meta.mjs)
+const REV = "6c2e24ecf3b82cd2a3cf7a70086ef6ab56523730";
+const rec = (o = {}) => JSON.stringify({ type: "pages-deploy-detailed", version: 1, pages_project: "defiscoring-web", deployment_id: "d1",
+  url: "https://3f2a9c1b.defiscoring-web.pages.dev", alias: "https://pr-86.defiscoring-web.pages.dev", environment: "preview",
+  production_branch: "main", deployment_trigger: { metadata: { commit_hash: REV } }, ...o });
+const P = { project: "defiscoring-web", environment: "preview", branch: "pr-86", revision: REV };
+let v = validateRecord(rec(), P);
+check("record: a matching preview record yields the immutable URL and the alias",
+  !v.problems.length && v.url === "https://3f2a9c1b.defiscoring-web.pages.dev" && v.alias === "https://pr-86.defiscoring-web.pages.dev", v);
+const bad = [
+  ["another project", { pages_project: "other" }],
+  ["a production deployment from a preview job", { environment: "production" }],
+  ["another commit", { deployment_trigger: { metadata: { commit_hash: "b".repeat(40) } } }],
+  ["a non-pages.dev URL", { url: "https://3f2a9c1b.defiscoring-web.pages.dev.evil.example" }],
+  ["a branch alias where the immutable URL belongs", { url: "https://pr-86.defiscoring-web.pages.dev" }],
+  ["an http URL", { url: "http://3f2a9c1b.defiscoring-web.pages.dev" }],
+  ["an alias for another branch", { alias: "https://pr-87.defiscoring-web.pages.dev" }],
+];
+for (const [what, o] of bad) check(`record: ${what} is rejected`, validateRecord(rec(o), P).problems.length > 0, o);
+check("record: a preview branch equal to the production branch is rejected",
+  validateRecord(rec({ production_branch: "pr-86" }), P).problems.some((p) => /production branch/.test(p)));
+check("record: a truncated record is rejected", validateRecord("{\"type\":\"pages-deploy", P).problems.length === 1);
+v = validateRecord(rec({ environment: "production", alias: null }), { ...P, environment: "production", branch: "main" });
+check("record: a production record for main passes", !v.problems.length && v.url, v);
+check("record: production to a branch other than the project's production branch is rejected",
+  validateRecord(rec({ environment: "production" }), { ...P, environment: "production", branch: "release" }).problems.length > 0);
+const cli = spawnSync(process.execPath, ["scripts/pages-deploy-meta.mjs", "--project", "defiscoring-web", "--environment", "preview", "--branch", "pr-86", "--revision", REV],
+  { env: { ...process.env, DEPLOY_RECORD: rec() }, encoding: "utf8" });
+check("record CLI prints GITHUB_OUTPUT lines", cli.status === 0 && /^url=https:\/\/3f2a9c1b\./m.test(cli.stdout) && /^alias=/m.test(cli.stdout), cli);
+const cliBad = spawnSync(process.execPath, ["scripts/pages-deploy-meta.mjs", "--project", "defiscoring-web", "--environment", "preview", "--branch", "pr-86", "--revision", REV],
+  { env: { ...process.env, DEPLOY_RECORD: rec({ pages_project: "x" }) }, encoding: "utf8" });
+check("record CLI: a bad record is a post-upload error, exit 1, with no url output", cliBad.status === 1 && /post-upload/.test(cliBad.stderr) && !cliBad.stdout.includes("url="), cliBad);
+
+const failed = results.filter((x) => !x.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
