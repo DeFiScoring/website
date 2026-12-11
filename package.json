@@ -9,13 +9,19 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "migrate:local": "wrangler d1 migrations apply defi_health --local",
-    "migrate:remote": "wrangler d1 migrations apply defi_health --remote"
+    "migrate:remote": "wrangler d1 migrations apply defi_health --remote",
+    "build": "node scripts/build-site.mjs",
+    "parity": "node scripts/parity.mjs"
   },
   "dependencies": {
     "@noble/curves": "^1.6.0",
     "@noble/hashes": "^1.5.0"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "js-yaml": "^5.5.1",
+    "liquidjs": "^10.31.0",
+    "markdown-it": "^15.0.3",
     "playwright": "1.65.2",
     "wrangler": "^4.172.1"
   }

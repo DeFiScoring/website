@@ -19,6 +19,9 @@ node test/workerd-runtime.mjs                     # A+B+C+D+N, ~30 s
 ```
 ```bash
 node test/workerd-runtime.mjs --only N            # negative fixtures only
+node test/workerd-evidence.mjs                    # evidence store (#196) on workerd D1 + R2, with a cold restart
+node test/workerd-runtime.mjs --only M            # d1_statements metering contract on workerd D1
+node test/workerd-runtime.mjs --only R            # binding contract and refusal when a binding is missing (no workerd start)
 ```
 ```bash
 node test/workerd-runtime.mjs --self-test         # the detectors can fail; no runtime
@@ -41,6 +44,9 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 | B | Static response vs API fallback | `/`, `/assets/*`, an unknown page, real API routes, an unknown `/api/*` (GET and POST) and an `OPTIONS` preflight, all through the real assets binding (`run_worker_first`, SPA not-found). |
 | C | Cron and replay with missing provider data | Every cron in `wrangler.jsonc`, then the same tick again. No secrets, and every outbound request fails. Checked: no job throws; no score or alert is written from missing data; only known provider hosts are called; the replay changes nothing; an unknown cron does nothing. |
 | D | Binding semantics | Probes run on workerd and on the shim, reported as a parity table. A real-KV rate limit trips at its limit. KV TTLs under 60 s are checked statically. |
+| evidence | #196 store on real bindings (`test/workerd-evidence.mjs`) | Runs the production `worker/lib/evidence-store.js` + `evidence-runtime.js` against workerd's D1 and R2, persisted with `resourcePersistencePath`. Covers: an R2 create followed by a failed manifest write (unavailable, then a retry with no second object write); different bytes at a content key are never replaced (the real R2 conditional put is refused) and the read reports tampered; a cold restart keeps class, state, tombstone and bytes; an in-order replay of an out-of-order first pass writes nothing. |
+| R | Binding contract | `bindingContract()` in `scripts/workerd-harness.mjs` compares the local config with `wrangler.jsonc`. Every production binding (assets, KV, D1, vars) must exist locally under the same name, except `AI`, which is remote-only and listed with its reason. No account id, route, `workers_dev`, or production KV/D1 id may appear locally. `start()` refuses with `HarnessBlocked` (`status: "blocked"`, naming the binding) before workerd starts, instead of failing later inside a handler. |
+| M | Load-test metering (`d1_statements`) | `scripts/loadtest/metering-contract.mjs` wraps D1 in workerd with `scripts/loadtest/metering.mjs`. The same cases also run on the shim in `test/loadtest.mjs`: a two-statement batch counts 2; `prepare`/`bind` count 0; a bound statement counts on each execution; mixed bind and batch are not double-counted; direct `run`/`all`/`first` count once per call; a bound batch counts one per statement; a failed, rolled-back batch counts every statement it requested and surfaces the binding's own constraint error; an empty batch counts 0 (workerd throws `No SQL statements detected`, the shim returns `[]`: the one known throw difference); `exec` counts 1. Counts are compared case by case with the shim. |
 | flow | discover → inspect → compare → export | Keyboard only, on `_site` served by the real Worker, at 1280×800 and 390×844. The unchanged `test/account-login-ui.cjs` also runs against the workerd-served site. |
 
 ## Findings (main @ `727df06`)

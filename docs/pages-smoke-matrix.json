@@ -1,0 +1,31 @@
+{
+  "_comment": "Read-only public smoke matrix for the Pages cutover (docs/pages-migration.md). GET/HEAD only. `owner` is derived from functions-src/pages-router.js routeFor(): static → Pages, api → the API Worker via the service binding. Stages: worker_today = the apex as main 727df06 serves it (Worker + Jekyll _site, SPA fallback), documentation only, not asserted offline; pages_unbound = a Pages deployment with no API binding (previews; production before the binding); pages_bound = Pages with the `API` service binding (the cutover target). Expectation forms: {status, type} | {status, error} | {not_status} | {api: true} (answered by the Worker, not api_not_bound).",
+  "hosts": { "apex": "defiscoring.com", "www": "www.defiscoring.com" },
+  "rows": [
+    { "id": "home",           "method": "GET",  "path": "/",                          "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 200, "type": "text/html" }, "pages_bound": { "status": 200, "type": "text/html" } },
+    { "id": "pricing",        "method": "GET",  "path": "/pricing/",                  "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 200, "type": "text/html" }, "pages_bound": { "status": 200, "type": "text/html" } },
+    { "id": "dashboard",      "method": "GET",  "path": "/dashboard/score/",          "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 200, "type": "text/html" }, "pages_bound": { "status": 200, "type": "text/html" } },
+    { "id": "api-docs",       "method": "GET",  "path": "/api/",                      "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 200, "type": "text/html" }, "pages_bound": { "status": 200, "type": "text/html" } },
+    { "id": "badge-page",     "method": "GET",  "path": "/badge/",                    "owner": "pages",  "worker_today": { "status": 400, "type": "image/svg+xml" }, "pages_unbound": { "status": 200, "type": "text/html" }, "pages_bound": { "status": 200, "type": "text/html" } },
+    { "id": "unknown-page",   "method": "GET",  "path": "/this-page-does-not-exist/", "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 404, "type": "text/html" }, "pages_bound": { "status": 404, "type": "text/html" } },
+    { "id": "release-marker", "method": "GET",  "path": "/release.json",              "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 200, "type": "application/json" }, "pages_bound": { "status": 200, "type": "application/json" } },
+    { "id": "robots",         "method": "GET",  "path": "/robots.txt",                "owner": "pages",  "worker_today": { "status": 200, "type": "text/plain" }, "pages_unbound": { "status": 200, "type": "text/plain" }, "pages_bound": { "status": 200, "type": "text/plain" } },
+    { "id": "sitemap",        "method": "GET",  "path": "/sitemap.xml",               "owner": "pages",  "worker_today": { "status": 200 }, "pages_unbound": { "status": 200 }, "pages_bound": { "status": 200 } },
+    { "id": "secrets-doc",    "method": "GET",  "path": "/SECRETS.md",                "owner": "pages",  "worker_today": { "status": 200 }, "pages_unbound": { "status": 404 }, "pages_bound": { "status": 404 } },
+    { "id": "package-json",   "method": "GET",  "path": "/package.json",              "owner": "pages",  "worker_today": { "status": 200 }, "pages_unbound": { "status": 404 }, "pages_bound": { "status": 404 } },
+    { "id": "runbook",        "method": "GET",  "path": "/docs/DEPLOYMENT.md",        "owner": "pages",  "worker_today": { "status": 200 }, "pages_unbound": { "status": 404 }, "pages_bound": { "status": 404 } },
+    { "id": "worker-source",  "method": "GET",  "path": "/_worker.js",                "owner": "pages",  "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "not_status": 200 }, "pages_bound": { "not_status": 200 } },
+    { "id": "health",         "method": "GET",  "path": "/health",                    "owner": "worker", "worker_today": { "status": 200, "type": "application/json" }, "pages_unbound": { "status": 503, "error": "api_not_bound" }, "pages_bound": { "api": true } },
+    { "id": "api-v1",         "method": "GET",  "path": "/api/v1/status",             "owner": "worker", "worker_today": { "api": true }, "pages_unbound": { "status": 503, "error": "api_not_bound" }, "pages_bound": { "api": true } },
+    { "id": "onchain",        "method": "GET",  "path": "/onchain/smoke",             "owner": "worker", "worker_today": { "api": true }, "pages_unbound": { "status": 503, "error": "api_not_bound" }, "pages_bound": { "api": true } },
+    { "id": "badge-svg",      "method": "GET",  "path": "/badge/0x0000000000000000000000000000000000000000.svg", "owner": "worker", "worker_today": { "api": true }, "pages_unbound": { "status": 503, "error": "api_not_bound" }, "pages_bound": { "api": true } },
+    { "id": "badge-svg-head", "method": "HEAD", "path": "/badge/0x0000000000000000000000000000000000000000.svg", "owner": "worker", "worker_today": { "status": 200, "type": "text/html" }, "pages_unbound": { "status": 503 }, "pages_bound": { "api": true } },
+    { "id": "card",           "method": "GET",  "path": "/card/smoke",                "owner": "worker", "worker_today": { "api": true }, "pages_unbound": { "status": 503, "error": "api_not_bound" }, "pages_bound": { "api": true } },
+    { "id": "share",          "method": "GET",  "path": "/share/smoke",               "owner": "worker", "worker_today": { "api": true }, "pages_unbound": { "status": 503, "error": "api_not_bound" }, "pages_bound": { "api": true } }
+  ],
+  "not_in_matrix": {
+    "POST /api/webhooks/stripe": "mutating; cutover step 6 is an owner-sent Stripe test event",
+    "POST / and POST /profile": "mutating legacy routes; covered offline by test/pages-router.mjs",
+    "OPTIONS (CORS preflight)": "routed to the API Worker on every path; covered offline by test/pages-router.mjs"
+  }
+}
