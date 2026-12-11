@@ -228,76 +228,13 @@
           console.warn("wallet-score HTTP " + res.status);
         }
       } catch (e) {
-        console.warn("wallet-score call failed, trying legacy health-score:", e.message);
+        console.warn("wallet-score call failed:", e.message);
       }
-      // Fallback #2: legacy Ethereum-only health-score endpoint.
-      try {
-        const res = await fetch(API_BASE + "/api/health-score", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Accept": "application/json" },
-          body: JSON.stringify({ wallet }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.success) {
-            const p = data.pillars || {};
-            const clampPillar = (pl) => pl && pl.value != null ? Math.max(0, Math.min(100, Math.round(pl.value))) : null;
-            const factors = [
-              {
-                name: "Loan reliability (Aave V3 health factor)",
-                value: clampPillar(p.loan_reliability),
-                weight: 40,
-                real: p.loan_reliability ? p.loan_reliability.real !== false : false,
-                detail: p.loan_reliability && p.loan_reliability.finding,
-              },
-              {
-                name: "Liquidity provision (Uniswap V3 LP)",
-                value: clampPillar(p.liquidity_provision),
-                weight: 30,
-                real: p.liquidity_provision ? p.liquidity_provision.real !== false : false,
-                detail: p.liquidity_provision && p.liquidity_provision.finding,
-              },
-              {
-                name: "Governance participation (Snapshot votes)",
-                value: clampPillar(p.governance),
-                weight: 20,
-                real: p.governance ? p.governance.real !== false : false,
-                detail: p.governance && p.governance.finding,
-              },
-              {
-                name: "Account age (Ethereum mainnet)",
-                value: clampPillar(p.account_age),
-                weight: 10,
-                real: p.account_age ? p.account_age.real !== false : false,
-                detail: p.account_age && p.account_age.finding,
-              },
-            ];
-            const history = (data.history || []).map((h) => ({
-              month: new Date(h.computed_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-              score: h.score,
-            }));
-            const notes = [];
-            if (Array.isArray(data.adjustments) && data.adjustments.length) {
-              notes.push("Adjustments: " + data.adjustments.join("; "));
-            }
-            if (data.persisted === false) notes.push("Score history isn't being persisted yet.");
-            return {
-              wallet,
-              score: data.score,
-              band: bandFor(data.score),
-              preliminary: false,
-              updated_at: data.timestamp || new Date().toISOString(),
-              factors,
-              history,
-              notice: notes.join(" • "),
-            };
-          }
-        } else {
-          console.warn("health-score HTTP " + res.status);
-        }
-      } catch (e) {
-        console.warn("health-score call failed, falling back to on-chain preliminary:", e.message);
-      }
+      // #173: there is no second server fallback any more. POST
+      // /api/health-score used to answer here with a different, gate-less
+      // model under the same label; it now runs the same engine as
+      // /api/wallet-score, so calling it after that failed would only repeat
+      // the failure. What follows is explicitly labelled preliminary.
       // Fallback: client-side preliminary from public RPCs only.
       const snap = await getSnapshot(wallet);
       const s = window.DefiOnchain.preliminaryScore(snap);

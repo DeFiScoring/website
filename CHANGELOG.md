@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — Legacy health-score route uses the abstaining engine (#173)
+
+- `POST /api/health-score` ran its own four-pillar model with no abstention
+  gate: an address with no activity got 520 · Poor, a scan with every source
+  down got 575 · Poor from neutral placeholders, a Snapshot GraphQL error read
+  as zero votes, and each result was persisted with no model id — which the
+  public badge then displayed. The route now calls the same engine as
+  `GET /api/wallet-score` (`scoreAndPersistWallet`), so the same input gets the
+  same `scored` / `reason`, abstentions write no row, and every row carries
+  `model` and `source: "health-score"` in `source_json`. Legacy response fields
+  (`wallet`, `score_band`, `pillars`, `adjustments`, `persisted`, `history`,
+  `cached`) are kept.
+- Cache key bumped `health:v1:` → `health:v2:` so numbers cached before the fix
+  are never replayed. Abstentions cache for `HEALTH_ABSTAIN_TTL_SECONDS`
+  (default 120), scores for 30 minutes.
+- `dashboard.js` no longer falls back to the legacy route; `health-score.js`
+  and `onboarding.js` show a "not scored" notice instead of a number when
+  `scored` is false. `health-score.js` share link no longer references an
+  undefined `band`.
+- Test: `test/legacy-health-score.mjs` (28 checks; 5 pass on main).
+- Test: an unscored legacy answer keeps the legacy fields, reads `score_band: "unscored"`, and has the
+  same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
+- Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
+  pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
 ## Unreleased — API: legacy score endpoints are frozen (#180)
 
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.

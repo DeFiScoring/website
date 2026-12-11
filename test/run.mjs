@@ -128,6 +128,7 @@ const SUITES = [
   ["validation-history-ledger", "validation change log, pinned permalinks and tombstones (#252; synthetic)"],
   ["validation-ops-adapter", "validation adapter and calibration worksheet on reproducible local samples (#247, #254)"],
   ["validation-ops-metrics", "validation operating metrics from synthetic fixtures with hand-computed values (#247)"],
+  ["legacy-health-score", "legacy POST /api/health-score uses the abstaining engine and writes no unversioned row (#173)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
