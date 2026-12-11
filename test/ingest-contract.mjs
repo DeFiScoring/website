@@ -291,7 +291,13 @@ function walk(dir) {
 }
 const WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?observations\b/i;
 check("lint pattern catches a raw observation write", WRITE_RE.test("INSERT INTO observations (key) VALUES (?)") && WRITE_RE.test("update `observations` set") && !WRITE_RE.test("INSERT INTO observation_sources"));
-const offenders = walk("worker").filter((f) => f !== path.join("worker", "lib", "ingest-contract.js") && WRITE_RE.test(fs.readFileSync(path.join(root, f), "utf8")));
+// The contract stays free of SQL. Persistence lives in the D1 adapter, which
+// nothing calls except applyBatch and reconcileReorg.
+const ALLOWED_WRITERS = new Set([
+  path.join("worker", "lib", "ingest-contract.js"),
+  path.join("worker", "lib", "observation-store-d1.js"),
+]);
+const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && WRITE_RE.test(fs.readFileSync(path.join(root, f), "utf8")));
 check("no worker file writes the observations table except through worker/lib/ingest-contract.js", offenders.length === 0, offenders);
 
 /* ---------- contract document names each rule's fixture ---------- */

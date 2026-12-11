@@ -1,0 +1,53 @@
+# API migration notes: legacy score endpoints and `/api/v1` (#180)
+
+The unversioned score endpoints are **frozen**. Their paths, field names, JSON types, scales, band keys and HTTP status codes will not change. New fields may be added, so a client must ignore keys it does not know.
+
+`test/api-legacy-shapes.mjs` enforces the freeze. It replays every legacy endpoint and compares the keys and types of each response with a golden record (`test/fixtures/legacy-api-shapes.json`). It also pins the bytes of the badge and share card for a fixed stored row.
+
+## Legacy fields
+
+### Wallet credit score (`GET /api/wallet-score`)
+| Field | Meaning | Direction and scale | Not comparable with |
+|---|---|---|---|
+| `score` | Wallet credit score, or `null` when unscored | 300–850 integer; higher is more creditworthy | The Protocol Safety Score and any asset risk severity |
+| `score_band` | Band of `score`: `excellent`, `good`, `fair`, `poor`, or `unscored` | Fixed keys | Asset risk bands, which use different keys and labels |
+| `model` | Wallet model version (`YYYY.MM`). A change within the 300–850 scale bumps it, and stored history marks the boundary. | — | — |
+| `coverage` | Share of the score's inputs that were observed live | 0–1; it is coverage, not confidence | Model confidence |
+| `scored` | Whether a score was produced | boolean | — |
+| `reason` | Why there is no score, when `scored` is false | string code | — |
+
+### Protocol Safety Score (`GET /api/score/{slug}`)
+| Field | Meaning | Direction and scale | Not comparable with |
+|---|---|---|---|
+| `score` | Protocol Safety Score | 0–100; higher is safer | The wallet credit score, and any asset risk severity (where higher means more risk) |
+| `band` | `green`, `yellow` or `red` | Fixed keys | Wallet bands and asset risk bands |
+
+### Other legacy surfaces
+- **Badge (`/badge/{wallet}.svg`) and share card (`/card/{wallet}.svg`).** Both render the latest stored 300–850 wallet row. Their output for a given stored row is pinned byte for byte.
+- **Webhook `alert.fired` (`score_change`).** Scores and deltas are in wallet points and stay in wallet points. New asset alerts (#116) will say which quantity they carry.
+- **`POST /api/health-score` and `GET /api/health-score/{wallet}/history`.** Legacy, and undocumented in `api.md`. The history endpoint's response shape is frozen here. Whether the older POST arithmetic is documented as legacy or retired is decided after #173. Its browser callers will be listed here once that decision is made.
+
+## Asset risk lives only under `/api/v1`
+Asset risk severity, model confidence, coverage and published snapshots (#179) are served only under `/api/v1`. They never appear on an unversioned path, and never in a field called `score` without a `quantity`. The test enumerates the router's imports to check that no unversioned route can reach asset-risk code.
+
+Asset risk severity is a different quantity for a different kind of subject. It is not comparable with the wallet credit score or the Protocol Safety Score. **There is no conversion formula between them, and none will be published or implemented.** If a successor protocol model is ever registered, the legacy protocol endpoint will keep serving the registered legacy model's output and add a `superseded_by` link.
+
+## Versioning rules for `/api/v1`
+- **Additive, allowed within v1:** new optional response fields, new endpoints, new enum values in fields documented as open-ended, and new query parameters with defaults that keep current behaviour.
+- **Breaking, requires `/api/v2`:** removing, renaming or retyping a field; changing a scale, a direction or a band key; changing what a status code means; changing a default.
+- **Retirement:** product sets a minimum notice period before any retirement. Once a retirement is announced, responses carry `Deprecation` and `Sunset` headers. A retired path answers `410` with a pointer to its replacement. No retirement date is set today.
+
+## Planned additive fields on the legacy payloads
+Clients must ignore unknown keys until `api.md` marks these stable:
+- `subject` (#110);
+- `quantity` and `scale: { min, max, direction, bands_ref }` (#174) on both score payloads;
+- `model` on the protocol payload.
+
+They are not served yet: adding them changes the shared router, which waits for coordination on #200. The values are already fixed by `worker/lib/legacy-additive.js`. That module takes the quantity and the scale `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model (`protocol-safety@legacy-2026`, with `superseded_by: null`). It refuses to overwrite any existing key.
+
+`test/api-legacy-additive.mjs` applies it to live legacy responses and checks three things:
+- every legacy key keeps its value;
+- the golden shapes still pass;
+- no asset-severity value appears.
+
+When the router change ships, the golden-shape test passes unchanged, since additions are allowed.
