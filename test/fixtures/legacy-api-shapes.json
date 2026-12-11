@@ -1,0 +1,346 @@
+{
+  "captured_from": "main before /api/v1",
+  "note": "Keys and types only. Re-capturing is a contract change (#180): review the diff.",
+  "cases": {
+    "wallet_scored": {
+      "status": 200,
+      "shape": {
+        "adjustments": [
+          {
+            "delta": "number",
+            "name": "string",
+            "reason": "string"
+          }
+        ],
+        "coverage": "number",
+        "methodology": "string",
+        "model": "string",
+        "pillars": {
+          "account_age": {
+            "ageDays": "number",
+            "cached": "boolean",
+            "chainsAnswered": "number",
+            "chainsQueried": "number",
+            "firstTxAt": "string",
+            "firstTxChain": "string",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "governance": {
+            "rationale": "string",
+            "real": "boolean",
+            "truncated": "boolean",
+            "uniqueDaos": "number",
+            "value": "number",
+            "voteCount": "number",
+            "weight": "number"
+          },
+          "liquidity_provision": {
+            "activeLpCount": "null",
+            "chainsWithLp": "number",
+            "heldNftCount": "number",
+            "lpCount": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "loan_reliability": {
+            "lowestHealthFactor": "null",
+            "protocols": [],
+            "rationale": "string",
+            "real": "boolean",
+            "totalCollateralUsd": "number",
+            "totalDebtUsd": "number",
+            "value": "number",
+            "weight": "number"
+          },
+          "portfolio_health": {
+            "activeChains": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "top3Share": "number",
+            "topPositionShare": "number",
+            "totalUsd": "number",
+            "value": "number",
+            "weight": "number"
+          }
+        },
+        "raw_h_s": "number",
+        "score": "number",
+        "score_band": "string",
+        "scored": "boolean",
+        "scoring_currency": "string",
+        "success": "boolean",
+        "timestamp": "string",
+        "wallet": "string"
+      }
+    },
+    "wallet_scored_alias": {
+      "status": 200,
+      "shape": {
+        "adjustments": [
+          {
+            "delta": "number",
+            "name": "string",
+            "reason": "string"
+          }
+        ],
+        "coverage": "number",
+        "methodology": "string",
+        "model": "string",
+        "pillars": {
+          "account_age": {
+            "ageDays": "number",
+            "cached": "boolean",
+            "chainsAnswered": "number",
+            "chainsQueried": "number",
+            "firstTxAt": "string",
+            "firstTxChain": "string",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "governance": {
+            "rationale": "string",
+            "real": "boolean",
+            "truncated": "boolean",
+            "uniqueDaos": "number",
+            "value": "number",
+            "voteCount": "number",
+            "weight": "number"
+          },
+          "liquidity_provision": {
+            "activeLpCount": "null",
+            "chainsWithLp": "number",
+            "heldNftCount": "number",
+            "lpCount": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "loan_reliability": {
+            "lowestHealthFactor": "null",
+            "protocols": [],
+            "rationale": "string",
+            "real": "boolean",
+            "totalCollateralUsd": "number",
+            "totalDebtUsd": "number",
+            "value": "number",
+            "weight": "number"
+          },
+          "portfolio_health": {
+            "activeChains": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "top3Share": "number",
+            "topPositionShare": "number",
+            "totalUsd": "number",
+            "value": "number",
+            "weight": "number"
+          }
+        },
+        "raw_h_s": "number",
+        "score": "number",
+        "score_band": "string",
+        "scored": "boolean",
+        "scoring_currency": "string",
+        "success": "boolean",
+        "timestamp": "string",
+        "wallet": "string"
+      }
+    },
+    "wallet_unscored": {
+      "status": 200,
+      "shape": {
+        "adjustments": [],
+        "explanation": "string",
+        "model": "string",
+        "pillars": {
+          "account_age": {
+            "ageDays": "number",
+            "chainsAnswered": "number",
+            "chainsQueried": "number",
+            "firstTxAt": "null",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "governance": {
+            "rationale": "string",
+            "real": "boolean",
+            "truncated": "boolean",
+            "uniqueDaos": "number",
+            "value": "number",
+            "voteCount": "number",
+            "weight": "number"
+          },
+          "liquidity_provision": {
+            "activeLpCount": "null",
+            "chainsWithLp": "number",
+            "heldNftCount": "number",
+            "lpCount": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "loan_reliability": {
+            "lowestHealthFactor": "null",
+            "protocols": [],
+            "rationale": "string",
+            "real": "boolean",
+            "totalCollateralUsd": "number",
+            "totalDebtUsd": "number",
+            "value": "number",
+            "weight": "number"
+          },
+          "portfolio_health": {
+            "activeChains": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "totalUsd": "number",
+            "value": "number",
+            "weight": "number"
+          }
+        },
+        "reason": "string",
+        "score": "null",
+        "score_band": "string",
+        "scored": "boolean",
+        "scoring_currency": "string",
+        "success": "boolean",
+        "timestamp": "string",
+        "wallet": "string"
+      }
+    },
+    "wallet_invalid": {
+      "status": 400,
+      "shape": {
+        "error": "string",
+        "success": "boolean"
+      }
+    },
+    "protocol_scored": {
+      "status": 200,
+      "shape": {
+        "band": "string",
+        "cached": "boolean",
+        "disclaimer": "string",
+        "methodology": "string",
+        "pillars": {
+          "liveness": {
+            "mcap_usd": "number",
+            "ratio_component": "number",
+            "stability_component": "number",
+            "tvl_change_7d_pct": "number",
+            "tvl_mcap_ratio": "number",
+            "tvl_usd": "number",
+            "value": "number",
+            "weight": "number"
+          },
+          "security": {
+            "is_proxy": "boolean",
+            "non_proxy": "number",
+            "real": "boolean",
+            "source_verified": "boolean",
+            "value": "number",
+            "verified": "number",
+            "weight": "number"
+          },
+          "trust": {
+            "age_component": "number",
+            "age_days": "number",
+            "audit_component": "number",
+            "audit_count": "number",
+            "value": "number",
+            "weight": "number"
+          }
+        },
+        "protocol": {
+          "category": "string",
+          "contract": {
+            "address": "string",
+            "chainId": "number"
+          },
+          "logo": "string",
+          "name": "string",
+          "slug": "string",
+          "url": "string"
+        },
+        "score": "number",
+        "sources": [
+          "string"
+        ],
+        "success": "boolean",
+        "timestamp": "string"
+      }
+    },
+    "protocol_unknown": {
+      "status": 404,
+      "shape": {
+        "error": "string",
+        "success": "boolean"
+      }
+    },
+    "protocol_invalid_slug": {
+      "status": 400,
+      "shape": {
+        "error": "string",
+        "success": "boolean"
+      }
+    },
+    "health_history": {
+      "status": 200,
+      "shape": {
+        "count": "number",
+        "days_applied": "number",
+        "disclaimer": "string",
+        "history": [],
+        "success": "boolean",
+        "tier": "string",
+        "tier_cap_days": "number",
+        "wallet": "string"
+      }
+    },
+    "badge_stored": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "3229a901ae9ada49390d1efbb8526bf9c120b2cbe0bb60020a216f311b68ee39"
+    },
+    "badge_unknown": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "e517554f0b8f750bfd53d26adb24955fea689bb74b7dd3c294a647d18aab4b50"
+    },
+    "card_stored": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "a95409a9c477a49264fc3576009d800c700954d724b9c6941d6403c9d44a2ddf"
+    },
+    "webhook_score_change": {
+      "status": null,
+      "shape": {
+        "dashboard_url": "string",
+        "event": "string",
+        "fired_at": "number",
+        "reason": "string",
+        "rule": {
+          "id": "string",
+          "kind": "string",
+          "wallet_address": "string"
+        },
+        "snapshot": {
+          "delta": "number",
+          "previous": "number",
+          "score": "number"
+        }
+      }
+    }
+  }
+}

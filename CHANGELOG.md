@@ -24,6 +24,22 @@
   same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
 - Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
   pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
+## Unreleased — API: legacy score endpoints are frozen (#180)
+
+- The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
+- Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
+
+## Unreleased — Evidence store interface (#196)
+
+- New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
+  - It redacts before writing. The request is stored as #305's `safeLocator`; a body or envelope that `containsCredential` matches is refused; wallet-scoped responses are refused in M1.
+  - Reads are verified, and a mismatch is reported as `tampered`.
+  - Expiry leaves a tombstone, and `publishWithEvidence` publishes nothing without its evidence.
+- New `worker/lib/licence-class.js`: the five provisional licence classes (pending #195) that the #245 archive maps to `storage_class`.
+- Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
+- `putObject` verifies bytes already present at a content key. Mismatched
+  bytes fail as `object_mismatch` with no row (session 07, #490).
+
 ## Unreleased — Read-only feed monitor logic (#201)
 
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
