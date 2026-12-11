@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Replay datasets (#199)
+
+- The replay harness on main is the one this branch keeps: `test/lib/replay.mjs`
+  (`createReplay`, `loadDataset`), datasets under `test/datasets/<id>/`,
+  generator `scripts/gen-dataset.mjs` and recorder `scripts/record-dataset.mjs`.
+  Layout notes are in `test/datasets/README.md`.
+- Requests are matched by the credential-free identity from #194
+  (`safeLocator` plus a body digest). An unmatched request throws
+  `ReplayUnmatchedError` and still fails the suite if the caller catches it.
+
 ## Unreleased — API: legacy score endpoints are frozen (#180)
 
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
@@ -15,6 +25,18 @@
 - Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
 - `putObject` verifies bytes already present at a content key. Mismatched
   bytes fail as `object_mismatch` with no row (session 07, #490).
+
+## Unreleased — Credential-free request identity (#194)
+
+- New `worker/lib/request-identity.js`: a credential-free, normalized request
+  identity for evidence locators and the #199 replay datasets. It redacts
+  secret query parameters, Alchemy path keys and userinfo, and drops JSON-RPC
+  ids. `test/evidence.mjs` pins redaction, stability, and the identity hash.
+- New `worker/lib/licence-class.js` and `docs/data-contracts/licence-classes.md`:
+  the five provisional licence classes (pending #195) that replay datasets
+  (#199) and the evidence store (#196) enforce, and that the #245 archive maps
+  to `storage_class`. `test/evidence.mjs` checks the archive mapping covers
+  exactly these classes and never stores values for restricted ones.
 
 ## Unreleased — Read-only feed monitor logic (#201)
 
