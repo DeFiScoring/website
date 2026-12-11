@@ -112,7 +112,7 @@ async function googleSubject(idToken, clientId, expectedNonce) {
 
   // Always fetch from Google's fixed JWKS origin. Let Cloudflare cache the
   // public key set according to Google's rotation/cache headers.
-  const keys = await fetch(KEYS, { redirect: "error", cf: { cacheEverything: true } });
+  const keys = await fetch(KEYS, { redirect: "manual", cf: { cacheEverything: true } });
   if (!keys.ok) throw new Error("keys_unavailable");
   const { keys: jwks } = await keys.json();
   const jwk = jwks.find(k => k.kid === header.kid && k.kty === "RSA" &&
@@ -160,8 +160,10 @@ export async function handleGoogleCallback(request, env) {
     const code = url.searchParams.get("code");
     if (url.searchParams.has("error") || !code || code.length > 4096) return redirect(failure, cookies);
     stage = "exchange_code";
+    // Reject 3xx below without forwarding the code or client secret. Manual
+    // mode works on Workers without the fetch_redirect_error compatibility flag.
     const response = await fetch(TOKEN, {
-      method: "POST", redirect: "error",
+      method: "POST", redirect: "manual",
       body: new URLSearchParams({
         grant_type: "authorization_code", code, code_verifier: attempt.verifier,
         client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
