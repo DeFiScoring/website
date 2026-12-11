@@ -1,0 +1,127 @@
+{
+  "family_id": "stablecoin-risk",
+  "version": "0.1.0-draft",
+  "class_label": "stablecoin",
+  "note": "Draft parameter document. Every threshold is null until baseline measurement (#118/#247); a version with these parameters abstains with class_model_not_ready.",
+  "quantity": "risk_severity",
+  "direction": "higher_is_more_risk",
+  "horizon": "P30D",
+  "peer_groups": {
+    "fiat_backed": {
+      "required": [
+        "peg_stress",
+        "reserve_evidence",
+        "redemption"
+      ],
+      "optional": [
+        "freeze_controls"
+      ],
+      "peg": {
+        "window_seconds": null,
+        "tolerance": null,
+        "min_venues": null,
+        "max_venue_spread": null,
+        "max_age_seconds": null,
+        "full_severity_deviation": null,
+        "full_severity_seconds": null
+      },
+      "reserve": {
+        "confidence_age_days": null,
+        "abstain_age_days": null,
+        "type_severity": null
+      },
+      "redemption": {
+        "access_severity": null
+      },
+      "freeze": {
+        "capability_severity": null,
+        "used_severity": null
+      },
+      "confidence": {
+        "high_min_venues": null
+      }
+    },
+    "crypto_collateralized": {
+      "required": [
+        "peg_stress",
+        "collateral",
+        "redemption"
+      ],
+      "optional": [
+        "freeze_controls",
+        "oracle_dependence"
+      ],
+      "peg": {
+        "window_seconds": null,
+        "tolerance": null,
+        "min_venues": null,
+        "max_venue_spread": null,
+        "max_age_seconds": null,
+        "full_severity_deviation": null,
+        "full_severity_seconds": null
+      },
+      "collateral": {
+        "threshold": null,
+        "at_threshold_severity": null,
+        "breach_severity": null
+      },
+      "redemption": {
+        "access_severity": null
+      },
+      "freeze": {
+        "capability_severity": null,
+        "used_severity": null
+      },
+      "oracle": {
+        "severity_per_dependency": null
+      },
+      "confidence": {
+        "high_min_venues": null
+      }
+    },
+    "algorithmic": {
+      "required": [
+        "peg_stress",
+        "redemption"
+      ],
+      "optional": [
+        "oracle_dependence",
+        "freeze_controls"
+      ],
+      "peg": {
+        "window_seconds": null,
+        "tolerance": null,
+        "min_venues": null,
+        "max_venue_spread": null,
+        "max_age_seconds": null,
+        "full_severity_deviation": null,
+        "full_severity_seconds": null
+      },
+      "redemption": {
+        "access_severity": null
+      },
+      "freeze": {
+        "capability_severity": null,
+        "used_severity": null
+      },
+      "oracle": {
+        "severity_per_dependency": null
+      },
+      "confidence": {
+        "high_min_venues": null
+      }
+    }
+  },
+  "aggregation": {
+    "method": "worst_of"
+  },
+  "bands": "REFERENCE_BANDS (#178), effective_from null",
+  "onboarding": {
+    "min_required_assessed": null,
+    "min_coverage": null,
+    "min_sources": null,
+    "max_input_age_days": null,
+    "min_history_days": null,
+    "effective_from": null
+  }
+}

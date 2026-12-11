@@ -1,0 +1,77 @@
+{
+  "family_id": "rwa-risk",
+  "version": "0.1.0-draft",
+  "class_label": "rwa",
+  "note": "Draft parameter document. Every limit and severity is null until baseline measurement (#118/#247) and review; a version with these parameters abstains with class_model_not_ready.",
+  "quantity": "risk_severity",
+  "direction": "higher_is_more_risk",
+  "horizon": "P30D",
+  "required": [
+    "legal_claim",
+    "issuer_custodian",
+    "nav_valuation",
+    "reserve_attestation",
+    "settlement",
+    "gates_recourse"
+  ],
+  "optional": [],
+  "params": {
+    "window": {
+      "days": null
+    },
+    "nav": {
+      "confidence_age_days": null,
+      "abstain_age_days": null
+    },
+    "attestation": {
+      "confidence_age_days": null,
+      "lapse_days": null,
+      "type_severity": {
+        "audit": null,
+        "attestation": null,
+        "self_reported": null
+      }
+    },
+    "review": {
+      "expiry_grace_days": null
+    },
+    "legal_claim": {
+      "position_severity": {
+        "senior_secured": null,
+        "senior_unsecured": null,
+        "subordinated": null,
+        "equity_like": null
+      }
+    },
+    "issuer_custodian": {
+      "independent_severity": null,
+      "same_entity_severity": null
+    },
+    "nav_valuation": {
+      "published_report_severity": null,
+      "onchain_feed_severity": null
+    },
+    "settlement": {
+      "severity_per_day": null,
+      "restricted_severity": null
+    },
+    "gates": {
+      "right_severity": null,
+      "used_severity": null,
+      "no_recourse_severity": null
+    }
+  },
+  "size_fields_read_for_severity": [],
+  "aggregation": {
+    "method": "worst_of"
+  },
+  "bands": "REFERENCE_BANDS (#178), effective_from null",
+  "onboarding": {
+    "min_required_assessed": null,
+    "min_coverage": null,
+    "min_sources": null,
+    "max_input_age_days": null,
+    "min_history_days": null,
+    "effective_from": null
+  }
+}

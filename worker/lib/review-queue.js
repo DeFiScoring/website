@@ -17,7 +17,7 @@
 //   publicResearchStatus(items, subjectId)       → { research_pending } and nothing else
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export const REVIEW_QUEUE_CONTRACT_VERSION = "1.0.0";
 
