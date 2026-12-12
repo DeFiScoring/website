@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased — Cohorts and as-of cache envelope (#198)
+
+- New `worker/lib/cohorts.js` (pure). A crawl writes a staging cohort, and
+  only a complete cohort (every expected subject observed or carrying an
+  explicit #119 exception) is promoted, by compare-and-swap on the dataset's
+  pointer. `selectServed()` keeps serving the last complete cohort, byte for
+  byte and with its original `as_of`, after a failed crawl. Past the
+  freshness budget (#146, injected) it is labelled stale; past the withhold
+  budget it is shown but not usable. Every answer carries a reason code.
+- New `worker/lib/asof-cache.js`, an envelope variant of the cache. Reads
+  return hit, soft_expired, miss or error. It refuses to store `[]`, `{}` or
+  `0` unless the source affirmatively answered `observed_zero`, and caps
+  explicit failure markers at 300 s. `worker/lib/cache.js` is unchanged.
+- Contract in `docs/data-contracts/cohorts.md`. No migration and no endpoint
+  change yet.
+- A crawl in which nothing was observed (for example, every read timed out)
+  is abandoned as `no_observations` whatever the policy, so a total outage
+  can never replace the last complete cohort. `observed_zero` still counts.
+- `test/cohorts.mjs` also runs the selector over #332 replay datasets
+  (clean-cohort-25, provider-timeout, partial, verified-empty, stale, and an
+  interrupted crawl). This is fixture-only: no network and no worker boot.
 ## Unreleased — API: legacy score endpoints are frozen (#180)
 
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
