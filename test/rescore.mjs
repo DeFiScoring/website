@@ -209,13 +209,10 @@ function siwe({ address, nonce }) {
   // the whole invocation as outcome:"exception" — surfacing a second, useless
   // log line whose entire message was the cron expression "*/15 * * * *".
   // Every other failure in this function returns {ok:false}; this one must too.
-  const brokenDb = {
-    HEALTH_DB: {
-      prepare() {
-        return { first() { throw new Error("D1_ERROR: no such table: watched_wallets: SQLITE_ERROR"); } };
-      },
-    },
-  };
+  // Every statement shape fails the same way, whichever selector runs.
+  const boom = () => { throw new Error("D1_ERROR: no such table: watched_wallets: SQLITE_ERROR"); };
+  const brokenStmt = { bind() { return brokenStmt; }, first: boom, all: boom, run: boom };
+  const brokenDb = { HEALTH_DB: { prepare() { return brokenStmt; } } };
   let threw = false;
   let broken;
   try {

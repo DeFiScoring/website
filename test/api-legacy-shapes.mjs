@@ -1,0 +1,223 @@
+/* Frozen legacy API surface (#180).
+ *
+ * The unversioned score endpoints are a legacy contract: paths, field names,
+ * JSON types, scales, band keys and HTTP statuses do not change. New fields
+ * may be added. This suite replays each legacy endpoint against the real
+ * router (third-party HTTP stubbed as in test/api-contract.mjs) and compares
+ * the response *shape* (keys and types, not values) with a golden record
+ * captured once:
+ *
+ *   node test/api-legacy-shapes.mjs --capture   # writes test/fixtures/legacy-api-shapes.json
+ *
+ * Re-capturing is a contract change and needs review: a removed, renamed or
+ * retyped key, a changed status, scale bound or band key fails here.
+ * Badge and share-card bytes for a fixed stored row are pinned by hash.
+ *
+ * It also checks that no unversioned route can reach asset-risk code, and
+ * that the migration notes exist, are linked from api.md, and contain no
+ * conversion formula or accuracy claim.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { formatAlertWebhook } from "../worker/lib/alerts.js";
+import { SCORE_MIN, SCORE_MAX, BAND_META } from "../worker/lib/bands.js";
+import { installStubs, EMPTY_WALLET, unexpected } from "./fixtures/legacy-api-stubs.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const GOLDEN = path.join(root, "test/fixtures/legacy-api-shapes.json");
+const CAPTURE = process.argv.includes("--capture");
+const ORIGIN = "https://defiscoring.com";
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
+}
+
+const WALLET = "0x71c7656ec7ab88b098defb751b7401b5f6d8976f";
+const STORED = "0x00000000000000000000000000000000000000c3";
+const jsonType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+/** Shape: objects → { key: shape }, arrays → [shape of first element] or [], primitives → type name. */
+function shape(v) {
+  const t = jsonType(v);
+  if (t === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, shape(v[k])]));
+  if (t === "array") return v.length ? [shape(v[0])] : [];
+  return t;
+}
+/** Every golden key must exist with the same type. Extra keys are additive and allowed. A golden "null" matches any type. */
+function regressions(gold, real, at = "") {
+  const out = [];
+  if (typeof gold === "string") {
+    if (gold !== "null" && real !== "null" && gold !== real) out.push(`${at || "(root)"}: was ${gold}, now ${typeof real === "string" ? real : jsonType(real)}`);
+    return out;
+  }
+  if (Array.isArray(gold)) {
+    if (!Array.isArray(real)) { if (real !== "null") out.push(`${at}: was array`); return out; }
+    if (gold.length && real.length) out.push(...regressions(gold[0], real[0], `${at}[0]`));
+    return out;
+  }
+  if (typeof real !== "object" || Array.isArray(real)) { if (real !== "null") out.push(`${at}: was object`); return out; }
+  for (const k of Object.keys(gold)) {
+    const p = at ? `${at}.${k}` : k;
+    if (!(k in real)) out.push(`missing ${p}`);
+    else out.push(...regressions(gold[k], real[k], p));
+  }
+  return out;
+}
+function additions(gold, real, at = "") {
+  if (!gold || typeof gold !== "object" || Array.isArray(gold) || !real || typeof real !== "object" || Array.isArray(real)) return [];
+  return Object.keys(real).flatMap((k) => (k in gold ? additions(gold[k], real[k], at ? `${at}.${k}` : k) : [at ? `${at}.${k}` : k]));
+}
+
+// ── run the legacy surface ─────────────────────────────────────────────────
+installStubs();
+const env = { HEALTH_DB: new D1(path.join(root, "migrations")), DEFI_CACHE: new KV(), ETHERSCAN_API_KEY: "stub", ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k" };
+await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+  .bind(STORED, 742, JSON.stringify({ coverage: 0.8, model: "2026.11" }), Date.UTC(2026, 7, 20)).run();
+
+const CASES = [
+  { id: "wallet_scored", method: "GET", target: `/api/wallet-score?address=${WALLET}` },
+  { id: "wallet_scored_alias", method: "GET", target: `/api/wallet-score?wallet=${WALLET}` },
+  { id: "wallet_unscored", method: "GET", target: `/api/wallet-score?wallet=${EMPTY_WALLET}` },
+  { id: "wallet_invalid", method: "GET", target: "/api/wallet-score?wallet=0x1234" },
+  { id: "protocol_scored", method: "GET", target: "/api/score/aave-v3" },
+  { id: "protocol_unknown", method: "GET", target: "/api/score/not-a-protocol" },
+  { id: "protocol_invalid_slug", method: "GET", target: "/api/score/aave_v3" },
+  { id: "health_history", method: "GET", target: `/api/health-score/${STORED}/history?limit=5` },
+  { id: "badge_stored", method: "GET", target: `/badge/${STORED}.svg`, bytes: true },
+  { id: "badge_unknown", method: "GET", target: "/badge/0x00000000000000000000000000000000000000d4.svg", bytes: true },
+  { id: "card_stored", method: "GET", target: `/card/${STORED}.svg`, bytes: true },
+];
+const observed = {};
+for (const c of CASES) {
+  const res = await worker.fetch(new Request(ORIGIN + c.target, { method: c.method, headers: { "CF-Connecting-IP": `203.0.113.${CASES.indexOf(c) + 1}` } }), env, { waitUntil() {} });
+  const text = await res.text();
+  if (c.bytes) {
+    observed[c.id] = { status: res.status, content_type: res.headers.get("content-type"), sha256: crypto.createHash("sha256").update(text).digest("hex") };
+  } else {
+    let body; try { body = JSON.parse(text); } catch { body = { __non_json: text.slice(0, 60) }; }
+    observed[c.id] = { status: res.status, shape: shape(body), body };
+  }
+}
+// Webhook body, from the alert formatter the delivery uses.
+const hook = formatAlertWebhook({ id: "r_1", kind: "score_change", wallet_address: WALLET },
+  { fire: true, reason: "score moved 52 points", snapshot: { score: 702, previous: 650, delta: 52 } });
+observed.webhook_score_change = { status: null, shape: shape(hook), body: hook };
+
+if (CAPTURE) {
+  const golden = { captured_from: "main before /api/v1", note: "Keys and types only. Re-capturing is a contract change (#180): review the diff.",
+    cases: Object.fromEntries(Object.entries(observed).map(([k, v]) => [k, v.sha256 ? v : { status: v.status, shape: v.shape }])) };
+  fs.writeFileSync(GOLDEN, JSON.stringify(golden, null, 2) + "\n");
+  console.log(`captured ${Object.keys(observed).length} cases → ${path.relative(root, GOLDEN)}`);
+  process.exit(0);
+}
+
+const golden = JSON.parse(fs.readFileSync(GOLDEN, "utf8")).cases;
+check("the golden record covers every legacy case", Object.keys(golden).sort().join() === Object.keys(observed).sort().join(), Object.keys(golden));
+const added = [];
+for (const [id, g] of Object.entries(golden)) {
+  const o = observed[id];
+  if (!o) continue;
+  if (g.sha256) {
+    check(`${id}: status, content type and bytes are identical`, o.status === g.status && o.content_type === g.content_type && o.sha256 === g.sha256, { was: g, now: o });
+    continue;
+  }
+  check(`${id}: status unchanged (${g.status})`, o.status === g.status, { was: g.status, now: o.status });
+  const r = regressions(g.shape, o.shape);
+  check(`${id}: no legacy key removed, renamed or retyped`, r.length === 0, r);
+  added.push(...additions(g.shape, o.shape).map((k) => `${id}:${k}`));
+}
+if (added.length) console.log(`note  additive keys present (allowed): ${added.join(", ")}`);
+
+// ── scales and band keys ──────────────────────────────────────────────────
+const WALLET_BANDS = new Set([...BAND_META.map((b) => b.key), "unscored"]);
+for (const id of ["wallet_scored", "wallet_scored_alias", "wallet_unscored"]) {
+  const b = observed[id].body;
+  const okScore = b.score === null || (Number.isInteger(b.score) && b.score >= 300 && b.score <= 850);
+  check(`${id}: score is null or an integer within 300–850, band key from the frozen set`, okScore && WALLET_BANDS.has(b.score_band), { score: b.score, band: b.score_band });
+}
+check("the wallet scale bounds are still 300 and 850", SCORE_MIN === 300 && SCORE_MAX === 850);
+check("the wallet band keys are still excellent/good/fair/poor (+unscored)", [...WALLET_BANDS].sort().join() === "excellent,fair,good,poor,unscored", [...WALLET_BANDS]);
+const p = observed.protocol_scored.body;
+check("protocol score is 0–100 with a green/yellow/red band", Number.isFinite(p.score) && p.score >= 0 && p.score <= 100 && ["green", "yellow", "red"].includes(p.band), { score: p.score, band: p.band });
+check("webhook score_change keeps wallet-point units", observed.webhook_score_change.body.snapshot.score === 702 && observed.webhook_score_change.body.snapshot.delta === 52);
+
+// ── no asset severity on an unversioned path ───────────────────────────────
+const SEVERITY_KEYS = /^(risk_severity|severity|model_confidence|severity_band)$/;
+const leaks = [];
+const walk = (v, at, id) => {
+  if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) {
+    if (SEVERITY_KEYS.test(k)) leaks.push(`${id}:${at}${k}`);
+    if (k === "quantity" && x === "risk_severity") leaks.push(`${id}:${at}quantity=risk_severity`);
+    walk(x, `${at}${k}.`, id);
+  }
+};
+for (const [id, o] of Object.entries(observed)) if (o.body) walk(o.body, "", id);
+check("no legacy response carries an asset-severity field", leaks.length === 0, leaks);
+
+// Static: the modules that compute or serve asset risk are reachable from the router only under /api/v1/.
+const ASSET_MODULES = ["lib/asset-bands.js", "lib/snapshot.js", "handlers/snapshots.js", "lib/model-change.js", "lib/overrides.js", "lib/class-gate.js", "lib/lineage.js"];
+const graph = new Map();
+const importsOf = (file) => {
+  if (graph.has(file)) return graph.get(file);
+  const src = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const deps = [...src.matchAll(/^\s*import\s[^'"]*['"](\.[^'"]+)['"]/gm)].map((m) => path.resolve(path.dirname(file), m[1]));
+  graph.set(file, deps);
+  return deps;
+};
+const indexFile = path.join(root, "worker/index.js");
+const indexSrc = fs.readFileSync(indexFile, "utf8");
+const assetAbs = new Set(ASSET_MODULES.map((m) => path.join(root, "worker", m)));
+const viaLegacy = [];
+for (const dep of importsOf(indexFile)) {
+  if (assetAbs.has(dep)) continue; // a direct import is checked by its dispatch below
+  const seen = new Set(), stack = [dep];
+  while (stack.length) {
+    const f = stack.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    if (assetAbs.has(f)) { viaLegacy.push(`${path.relative(root, dep)} → ${path.relative(root, f)}`); continue; }
+    stack.push(...importsOf(f));
+  }
+}
+check("no legacy handler imports asset-risk code", viaLegacy.length === 0, viaLegacy);
+const direct = [...indexSrc.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)]
+  .filter((m) => assetAbs.has(path.resolve(path.dirname(indexFile), m[2])))
+  .flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean));
+const lines = indexSrc.split("\n");
+const badDispatch = direct.flatMap((name) => lines.map((l, i) => [l, i]).filter(([l]) => new RegExp(`\\b${name}\\(`).test(l) && !/^\s*import/.test(l))
+  .filter(([, i]) => !lines.slice(Math.max(0, i - 4), i + 1).some((x) => x.includes("/api/v1/"))).map(([, i]) => `${name} at worker/index.js:${i + 1}`));
+check("any asset-risk handler the router imports is dispatched only under /api/v1/", badDispatch.length === 0, badDispatch);
+
+// Asset bands, where present, never reuse a wallet band key or label.
+const abPath = path.join(root, "worker/lib/asset-bands.js");
+if (fs.existsSync(abPath)) {
+  const ab = await import(abPath);
+  const walletLabels = new Set(BAND_META.map((b) => b.label));
+  check("no asset-severity band reuses a wallet band key or label",
+    ab.BAND_KEYS.every((k) => !WALLET_BANDS.has(k)) && Object.values(ab.BAND_LABELS).every((l) => !walletLabels.has(l)), { keys: ab.BAND_KEYS, labels: ab.BAND_LABELS });
+} else {
+  check("asset bands are not on this branch yet (#178): nothing to collide", true);
+}
+
+// ── migration notes ────────────────────────────────────────────────────────
+const notes = fs.readFileSync(path.join(root, "docs/api-migration.md"), "utf8");
+const apiMd = fs.readFileSync(path.join(root, "api.md"), "utf8");
+check("api.md links the migration notes", /\]\(\/docs\/api-migration(\.md)?\)/.test(apiMd));
+check("the changelog records the freeze", /legacy score endpoints are frozen/i.test(fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8")));
+for (const field of ["score", "score_band", "model", "coverage", "scored", "reason", "band"]) {
+  check(`migration notes describe legacy field \`${field}\``, new RegExp("`" + field + "`").test(notes));
+}
+check("migration notes state direction and non-comparability for both scales",
+  /higher (is|means) (more creditworthy|better)/i.test(notes) && /higher (is|means) safer/i.test(notes) && /not comparable/i.test(notes));
+const prose = notes.replace(/`[^`]*`/g, "");
+check("migration notes contain no conversion formula", !/[=×*÷]\s*\d|\bconvert(ed|s)? (it|them|the score)? ?(to|into)\b(?![^.]*\bno\b)/i.test(prose.replace(/\bno conversion\b[^.]*\./gi, "")));
+check("migration notes make no accuracy claim", !/\b(accurate|accuracy|predicts?|guarantee[sd]?)\b/i.test(prose.replace(/\bno (accuracy|guarantee)[^.]*\./gi, "")));
+check("no live third-party call escaped the stubs", unexpected.length === 0, unexpected);
+
+const fails = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - fails}/${results.length} checks passed`);
+process.exit(fails ? 1 : 0);

@@ -1,0 +1,110 @@
+{
+  "class_label": "nft_collection",
+  "exclusions": {
+    "items": [
+      {
+        "id": "identity_unresolved",
+        "description": "No canonical registry collection id (#110); a marketplace verification flag alone is not identity.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "spam_or_lookalike",
+        "description": "Spam or a look-alike sharing a name or image with another collection; identity is by canonical id.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "routed_to_derivative_model",
+        "description": "Position NFTs that are financial receipts, such as concentrated-liquidity positions; assessed under #191.",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "not_a_collection",
+        "description": "Subjects whose standard is not a non-fungible or semi-fungible collection standard.",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "non_transferable",
+        "description": "Soulbound or otherwise non-transferable tokens: no sale or bid market to assess.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "inactive_below_minimum",
+        "description": "Collections below the published lifetime activity minimum of executed trades.",
+        "reason_code": "subject_excluded"
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "sales_activity",
+        "sources": [
+          "node_rpc",
+          "indexer",
+          "marketplace"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "on-chain settlement events outrank a marketplace feed; the wash filters run on whichever source is used and both raw and filtered figures are kept",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "ownership_concentration",
+        "sources": [
+          "node_rpc",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "an on-chain ownership read outranks an indexer; escrow, staking and bridge contracts are classified from the registry",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "bid_depth",
+        "sources": [
+          "marketplace"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "only bids executable now count; trait bids are separate from collection bids; an ask is never a bid",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "metadata_mutability",
+        "sources": [
+          "node_rpc",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain tokenURI and role reads outrank documentation",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "ask_floor",
+        "sources": [
+          "marketplace",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "display only and never read for severity; a provider floor of 0 beside executed sales is unavailable from that source",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_median"
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "source_agreement",
+      "coverage",
+      "input_age"
+    ],
+    "derivation": "Start at High. One step lower when the raw-versus-filtered sales gap exceeds the lower-confidence limit. A gap above the withhold limit makes sales wash-sensitive and withholds; sales sources disagreeing beyond the limit is conflicting and withholds.",
+    "min_for_overall": "Medium confidence"
+  }
+}

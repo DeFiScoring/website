@@ -112,7 +112,7 @@ async function googleSubject(idToken, clientId, expectedNonce) {
 
   // Always fetch from Google's fixed JWKS origin. Let Cloudflare cache the
   // public key set according to Google's rotation/cache headers.
-  const keys = await fetch(KEYS, { redirect: "error", cf: { cacheEverything: true } });
+  const keys = await fetch(KEYS, { redirect: "manual", cf: { cacheEverything: true } });
   if (!keys.ok) throw new Error("keys_unavailable");
   const { keys: jwks } = await keys.json();
   const jwk = jwks.find(k => k.kid === header.kid && k.kty === "RSA" &&
@@ -150,6 +150,7 @@ export async function handleGoogleCallback(request, env) {
   const opaque = /^[A-Za-z0-9_-]{43}$/;
   if (!opaque.test(state) || !opaque.test(binding)) return redirect(failure);
   let cookies = [];
+  let stage = "consume_state";
   try {
     const attempt = await env.HEALTH_DB.prepare(
       "DELETE FROM auth_google_states WHERE id = ? AND expires_at > ? RETURNING verifier, nonce, link_session_id"
@@ -158,17 +159,25 @@ export async function handleGoogleCallback(request, env) {
     cookies = [browserCookie("", 0)];
     const code = url.searchParams.get("code");
     if (url.searchParams.has("error") || !code || code.length > 4096) return redirect(failure, cookies);
+    stage = "exchange_code";
+    // Reject 3xx below without forwarding the code or client secret. Manual
+    // mode works on Workers without the fetch_redirect_error compatibility flag.
     const response = await fetch(TOKEN, {
-      method: "POST", redirect: "error",
+      method: "POST", redirect: "manual",
       body: new URLSearchParams({
         grant_type: "authorization_code", code, code_verifier: attempt.verifier,
         client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET,
         redirect_uri: origins.api + CALLBACK,
       }),
     });
-    if (!response.ok) return redirect(failure, cookies);
+    if (!response.ok) {
+      console.warn("Google sign-in token exchange rejected", response.status);
+      return redirect(failure, cookies);
+    }
     const { id_token } = await response.json();
+    stage = "validate_identity";
     const subject = await googleSubject(id_token, env.GOOGLE_CLIENT_ID, attempt.nonce);
+    stage = "create_session";
     try {
       cookies.push(await createIdentityCookie(env, request, "google", subject, attempt.link_session_id));
     } catch (error) {
@@ -180,8 +189,11 @@ export async function handleGoogleCallback(request, env) {
       }
       throw error;
     }
-    return redirect(origins.app + "/account/?signin=google", cookies);
+    const result = attempt.link_session_id ? "google_link" : "google";
+    return redirect(origins.app + "/account/?signin=" + result, cookies);
   } catch {
+    // Do not log provider responses, OAuth codes, tokens, or identity data.
+    console.warn("Google sign-in callback failed", stage);
     return redirect(failure, cookies);
   }
 }

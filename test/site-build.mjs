@@ -1,0 +1,340 @@
+// The Pages build (scripts/build-site.mjs): what it must produce, what it
+// must never publish, and proof that the parity check (scripts/parity.mjs)
+// is strict enough to notice a real difference.
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
+import { build, renderMarkdown, releaseIdentity, checkPublishManifest } from "../scripts/build-site.mjs";
+import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
+
+const OUT = "test-dist-build";
+const DIST = path.resolve(OUT);
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const exists = (p) => fs.existsSync(path.join(DIST, p));
+const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
+
+// Every route the site serves. Adding a page means adding it here, which is
+// the point: a page that silently stops being built fails this list.
+const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
+  "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
+  "portfolio-rwa-exposure", "report-issue", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
+  "scanner", "score", "settings", "states-gallery", "watchlist", "yield-risk-adjusted"];
+const PUBLIC = ["", "account", "account/privacy", "admin", "api", "audits", "badge", "disclaimer",
+  "methodology", "pricing", "privacy", "terms",
+  "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
+  "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
+  "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
+const AUDITS = ["aave-v3-openzeppelin", "aave-v3-trail-of-bits", "compound-v3-chainsecurity",
+  "compound-v3-openzeppelin", "uniswap-v3-abdk", "uniswap-v3-trail-of-bits"];
+const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.json", "_worker.js",
+  "assets/favicon/site.webmanifest"];
+
+(async () => {
+  delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
+  process.env.GITHUB_SHA = "0123456789abcdef0123456789abcdef01234567";
+  await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
+
+  // ---- route manifest
+  check("24 dashboard pages are built", DASHBOARD.length === 24 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+    DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
+  check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
+    PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
+  check("every audit report page is built", AUDITS.every((a) => exists(`audits/${a}/index.html`)),
+    AUDITS.filter((a) => !exists(`audits/${a}/index.html`)));
+  check("feed, sitemap, robots, 404, manifest, release stamp and router are built", FILES.every(exists), FILES.filter((f) => !exists(f)));
+  const built = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith("index.html")).length;
+  check("no page exists that the manifest does not list", built === DASHBOARD.length + PUBLIC.length + AUDITS.length,
+    { built, listed: DASHBOARD.length + PUBLIC.length + AUDITS.length });
+
+  // ---- never published
+  const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
+    "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "_config.yml",
+    "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts"];
+  check("no internal file or directory reaches the output", NEVER.every((p) => !exists(p)), NEVER.filter(exists));
+  const stray = fs.readdirSync(DIST, { recursive: true }).filter((f) => /\.(md|py|sh|ya?ml|toml|lock|mjs)$/.test(f));
+  check("no source-type file anywhere in the output", stray.length === 0, stray.slice(0, 10));
+
+  // ---- page metadata
+  const noRobots = DASHBOARD.filter((d) => !/<meta name="robots" content="noindex, nofollow">/.test(read(`dashboard/${d ? d + "/" : ""}index.html`)));
+  check("every dashboard page is noindex", noRobots.length === 0, noRobots);
+  check("public pages are indexable", !/name="robots" content="noindex/.test(read("pricing/index.html")));
+  const sitemap = read("sitemap.xml");
+  check("the sitemap lists public pages and audits, never the dashboard, admin or internal docs",
+    sitemap.includes("<loc>https://defiscoring.com/pricing/</loc>") && sitemap.includes("/audits/aave-v3-openzeppelin/") &&
+      !sitemap.includes("/dashboard/") && !sitemap.includes("/admin/") && !sitemap.includes("/docs/"), sitemap.slice(0, 300));
+  check("the sitemap template skips /docs/, which the Pages build does not publish",
+    fs.readFileSync(new URL("../sitemap.xml", import.meta.url), "utf8").includes('contains "/docs/"'));
+  check("robots.txt points at the sitemap", read("robots.txt").includes("Sitemap: https://defiscoring.com/sitemap.xml"));
+  check("canonical/titles render (home page has a <title>)", /<title>[^<]+<\/title>/.test(read("index.html")));
+  check("release.json carries the commit", JSON.parse(read("release.json")).sha === process.env.GITHUB_SHA);
+
+  // ---- release identity: one revision, the exact checkout (pull_request runs
+  // build GitHub's merge commit, whose SHA differs from the PR head)
+  const MERGE = "abd0927" + "0".repeat(33), HEAD = "b6a874a" + "f".repeat(33);
+  const pr = releaseIdentity({ GITHUB_SHA: MERGE, RELEASE_SHA: MERGE, RELEASE_HEAD_SHA: HEAD });
+  check("head ≠ merge: release sha is the built merge commit, the PR head is recorded separately",
+    pr.sha === MERGE && pr.head_sha === HEAD, pr);
+  const stale = releaseIdentity({ GITHUB_SHA: HEAD, RELEASE_SHA: MERGE });
+  check("RELEASE_SHA (the verified checkout) wins over GITHUB_SHA", stale.sha === MERGE && !("head_sha" in stale), stale);
+  check("on main (head = merge) no separate head_sha is written",
+    !("head_sha" in releaseIdentity({ RELEASE_SHA: MERGE, RELEASE_HEAD_SHA: MERGE })));
+  check("no revision at all is recorded as null (local builds)", releaseIdentity({}).sha === null);
+  let threw = null;
+  try { releaseIdentity({ RELEASE_SHA: "abd0927" }); } catch (e) { threw = e.message; }
+  check("an abbreviated revision is refused", /full 40-hex/.test(threw || ""), threw);
+  process.env.RELEASE_SHA = MERGE; process.env.RELEASE_HEAD_SHA = HEAD; process.env.GITHUB_SHA = HEAD;
+  const r2 = await build({ out: OUT + "-pr", time: "2026-12-08T00:00:00Z" });
+  const rel2 = JSON.parse(fs.readFileSync(path.join(path.resolve(OUT + "-pr"), "release.json"), "utf8"));
+  check("a PR build stamps the merge commit it built, not GITHUB_SHA or the head", rel2.sha === MERGE && rel2.head_sha === HEAD, rel2);
+  fs.rmSync(path.resolve(OUT + "-pr"), { recursive: true, force: true });
+  delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
+
+  // ---- publish manifest: the allowlist behind the denylist
+  const published = fs.readdirSync(DIST, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => path.relative(DIST, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/"));
+  check("every published file is inside the publish manifest", checkPublishManifest(published).length === 0,
+    checkPublishManifest(published).slice(0, 5));
+  check("the build reports the file count it checked", r2.files > 1000, r2.files);
+  const additions = ["NOTES.md", "ops-runbook/index.html", "internal/plan.txt", "assets/js/build.mjs", "assets/dump.sql",
+    "assets/.env", "dashboard/.git/config", "wrangler.jsonc", "assets/app.js.map", "migrations/0001_init.sql"];
+  const caught = checkPublishManifest([...published, ...additions]);
+  check("representative internal additions are refused by the manifest", additions.every((a) => caught.includes(a)),
+    additions.filter((a) => !caught.includes(a)));
+
+  // ---- markdown: a fence's language cannot break out of its class attribute
+  const fenced = renderMarkdown('```x" onmouseover="alert(1)\ncode\n```\n');
+  check("a quote in a code fence's language stays inside the class attribute",
+    /^<div class="language-x highlighter-rouge">/.test(fenced) && !fenced.includes("onmouseover"), fenced.slice(0, 80));
+  check("an ordinary fence keeps its Rouge language class",
+    renderMarkdown("```js\nx\n```\n").startsWith('<div class="language-js highlighter-rouge">'), null);
+  check("kramdown {#id} becomes the heading id and is not visible text",
+    renderMarkdown("## 7. Asset risk ratings (demo model) {#asset-risk}\n").includes('<h2 id="asset-risk">7. Asset risk ratings (demo model)</h2>'));
+
+  // ---- markdown: kramdown-compatible anchors that in-page links rely on
+  const apiPage = read("api/index.html");
+  for (const id of ["api-documentation", "general-information", "authentication", "a-protocol-safety-score", "b-wallet-credit-score", "webhooks-plus-and-enterprise"])
+    check(`api page has heading id #${id} (as kramdown produced it)`, apiPage.includes(`id="${id}"`));
+  check("the markdown=\"1\" attribute is consumed, as kramdown did", !/markdown="1"/.test(apiPage));
+  const meth = read("methodology/index.html");
+  check("markdown directly under a markdown=\"1\" div is still rendered",
+    /<strong>A wallet we cannot score returns/.test(meth) && !/\*\*A wallet we cannot score/.test(meth));
+
+  // ---- the parity check is not loose enough to hide a real difference
+  // Both trees start as the routes the check requires, taken from two real
+  // builds made at different times: A is the build above, B a later one. They
+  // differ only where a build writes its own time.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "parity-"));
+  const A = path.join(tmp, "a"), B = path.join(tmp, "b");
+  const page = read("pricing/index.html");
+  const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { if (c === null) continue; fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } };
+  await build({ out: OUT + "-later", time: "2026-12-13T17:11:14Z" });
+  const baseA = Object.fromEntries(REQUIRED_ROUTES.map((f) => [f, read(f)]));
+  const baseB = Object.fromEntries(REQUIRED_ROUTES.map((f) => [f, fs.readFileSync(path.join(path.resolve(OUT + "-later"), f), "utf8")]));
+  fs.rmSync(path.resolve(OUT + "-later"), { recursive: true, force: true });
+  // A value of null leaves that file out of the tree.
+  const trees = (a = {}, b = a) => {
+    fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
+    mk(A, { ...baseA, ...a }); mk(B, { ...baseB, ...b });
+    return compare(A, B);
+  };
+  const clean = (r) => r.ok && !r.problems.length && !r.differing.length;
+  const only = (r, file) => !r.ok && !r.problems.length && r.differing.length === 1 && r.differing[0].file === file;
+  const brief = (r) => ({ ok: r.ok, problems: r.problems, differing: r.differing, compared: r.compared });
+
+  // The list itself: every check below iterates it, so a route dropped from
+  // it would otherwise go unnoticed.
+  const MUST = ["index.html", "dashboard/index.html", "methodology/index.html", "pricing/index.html", "404.html",
+    "robots.txt", "sitemap.xml", "feed.xml", "assets/favicon/site.webmanifest", "assets/data/protocols.json"];
+  check("parity requires the home, dashboard, methodology, pricing and 404 pages, robots.txt, the sitemap, the feed, the web manifest and protocols.json",
+    MUST.every((f) => REQUIRED_ROUTES.includes(f)), MUST.filter((f) => !REQUIRED_ROUTES.includes(f)));
+
+  let r = trees();
+  check("parity: two builds made at different times are equal, and the report counts the files compared",
+    clean(r) && r.compared === REQUIRED_ROUTES.length && r.identical + r.normalisedIdentical === r.compared && r.normalisedIdentical >= 7, brief(r));
+
+  // -- populated trees and required routes
+  fs.rmSync(tmp, { recursive: true, force: true });
+  r = compare(A, B);
+  check("parity fails when both trees are missing", !r.ok && r.problems.length === 2 && r.problems.every((p) => /does not exist/.test(p)), brief(r));
+  fs.mkdirSync(A, { recursive: true }); fs.mkdirSync(B, { recursive: true });
+  r = compare(A, B);
+  check("parity fails when both trees are empty", !r.ok && r.problems.length === 2 && r.problems.every((p) => /is empty/.test(p)), brief(r));
+  mk(A, baseA);
+  r = compare(A, B);
+  check("parity fails when only the new tree is empty", !r.ok && r.problems.some((p) => /the new tree .* is empty/.test(p)), brief(r));
+  fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
+  mk(A, { "docs/notes.md": "x" }); mk(B, { "release.json": "{}" });   // each side's only file is on an explained list
+  r = compare(A, B);
+  check("parity fails when the trees have no file in common", !r.ok && r.compared === 0 && r.problems.includes("the two trees have no file in common"), brief(r));
+  const notNamed = [];
+  for (const f of REQUIRED_ROUTES) {
+    for (const [label, a, b] of [["both", { [f]: null }, { [f]: null }], ["old", { [f]: null }, {}], ["new", {}, { [f]: null }]]) {
+      r = trees(a, b);
+      const want = (label === "both" ? ["old", "new"] : [label]).map((side) => `required route ${f} is missing from the ${side} tree`);
+      if (r.ok || !want.every((w) => r.problems.includes(w)) || r.problems.length !== want.length) notNamed.push({ f, label, problems: r.problems });
+    }
+  }
+  check("parity fails, naming the route, when a required route is missing from either tree or from both", notNamed.length === 0, notNamed.slice(0, 3));
+  r = trees({ "index.html": "" });
+  check("parity fails when a required route is empty on both sides", !r.ok && r.problems.length === 2 && r.problems.every((p) => /required route index\.html is empty/.test(p)), brief(r));
+
+  // The command the workflow runs, not only the function behind it.
+  const cli = (...args) => spawnSync(process.execPath, ["scripts/parity.mjs", ...args], { encoding: "utf8" });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  let run = cli("--old", A, "--new", B);
+  check("the parity command exits non-zero with a message for two missing trees",
+    run.status === 1 && /^PROBLEM the old tree .* does not exist$/m.test(run.stdout) && /^PROBLEM the new tree .* does not exist$/m.test(run.stdout),
+    { status: run.status, out: run.stdout.slice(0, 300) });
+  trees();
+  run = cli("--old", A, "--new", B);
+  check("the parity command exits 0 on two equal trees and states the count of files compared",
+    run.status === 0 && new RegExp(`^files compared: +${REQUIRED_ROUTES.length}$`, "m").test(run.stdout) && !/PROBLEM/.test(run.stdout),
+    { status: run.status, out: run.stdout.slice(0, 300) });
+
+  // -- pages
+  const mutations = {
+    "a changed word": page.replace("Pricing", "Pricxng"),
+    "a removed attribute": page.replace(/ rel="noopener"/, ""),
+    "a changed script src": page.replace(/src="\/assets\/js\/([a-z-]+)\.js/, 'src="/assets/js/$1-x.js'),
+    "a dropped element": page.replace(/<h1[\s\S]*?<\/h1>/, ""),
+    "a space removed between inline elements": page.replace(/<\/strong> /, "</strong>"),
+  };
+  for (const [label, mutated] of Object.entries(mutations)) {
+    r = trees({ "p/index.html": page }, { "p/index.html": mutated });
+    check(`parity flags ${label}`, mutated !== page && only(r, "p/index.html"), { applied: mutated !== page, r: brief(r) });
+  }
+  r = trees({ "p/index.html": page, "x.png": "\x89PNG1" }, { "p/index.html": page.replace(/v=\d+/g, "v=9999999999"), "x.png": "\x89PNG2" });
+  check("parity ignores a cache-buster change but flags a changed binary", only(r, "x.png"), brief(r));
+  check("the normaliser leaves <pre> whitespace alone",
+    normalise("<pre>a\n\n  b</pre>") === "<pre>a\n\n  b</pre>" && normalise("<p>a</p>\n\n  <p>b</p>") === "<p>a</p>\n<p>b</p>");
+
+  // A page that states evidence and release times, as a research page does.
+  const stamped = (datetime, text, release) => page.replace("</body>",
+    `<p>Evidence as of <time datetime="${datetime}">${text}</time>. Release ${release}.</p></body>`);
+  const evidence = stamped("2026-12-01T00:00:00Z", "2026-12-01 00:00 UTC", "2026-12-01T09:30:00Z");
+  const footer = /Page rendered \d{4}-\d\d-\d\d \d\d:\d\d UTC/;
+  const rebuilt = evidence.replace(footer, "Page rendered 2026-12-13 17:11 UTC").replace(/([?&]v=)\d+/g, "$11797181874");
+  r = trees({ "p/index.html": evidence }, { "p/index.html": rebuilt });
+  check("parity ignores a difference only in the rendered-at footer and the cache-buster",
+    footer.test(evidence) && /[?&]v=\d{9,}/.test(evidence) && rebuilt !== evidence && clean(r) && r.normalisedIdentical >= 8, brief(r));
+  const pageTimes = {
+    "an evidence time in a datetime attribute": stamped("2026-12-08T00:00:00Z", "2026-12-01 00:00 UTC", "2026-12-01T09:30:00Z"),
+    "an evidence time in text": stamped("2026-12-01T00:00:00Z", "2026-12-08 00:00 UTC", "2026-12-01T09:30:00Z"),
+    "a release time in text": stamped("2026-12-01T00:00:00Z", "2026-12-01 00:00 UTC", "2026-12-08T09:30:00Z"),
+  };
+  for (const [label, mutated] of Object.entries(pageTimes)) {
+    r = trees({ "p/index.html": evidence }, { "p/index.html": mutated.replace(footer, "Page rendered 2026-12-13 17:11 UTC") });
+    check(`parity flags a page whose only real difference is ${label}`, only(r, "p/index.html"), brief(r));
+  }
+
+  // -- the feed and the sitemap: a build's own time, and nothing else
+  const urlset = (built, audit) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+    `<url>\n<loc>https://defiscoring.com/pricing/</loc>\n<lastmod>${built}</lastmod>\n</url>` +
+    `<url>\n<loc>https://defiscoring.com/audits/x/</loc>\n<lastmod>${audit}</lastmod>\n</url></urlset>`;
+  const T1 = "2026-12-08T00:00:00+00:00", T2 = "2026-12-13T17:11:14+00:00";
+  check("the two builds' feeds carry the build times these cases assume",
+    baseA["feed.xml"].includes(`<updated>${T1}</updated>`) && baseB["feed.xml"].includes(`<updated>${T2}</updated>`) &&
+      baseA["sitemap.xml"].includes(`<lastmod>${T1}</lastmod>`) && baseB["sitemap.xml"].includes(`<lastmod>${T2}</lastmod>`));
+  r = trees({ "sitemap.xml": urlset(T1, "2021-03-16T00:00:00+00:00") }, { "sitemap.xml": urlset(T2, "2021-03-16T00:00:00+00:00") });
+  check("parity ignores a sitemap <lastmod> that is each tree's own build time", clean(r), brief(r));
+  r = trees({ "sitemap.xml": urlset(T1, "2021-03-16T00:00:00+00:00") }, { "sitemap.xml": urlset(T2, "2021-03-23T00:00:00+00:00") });
+  check("parity flags a changed audit date in the sitemap", only(r, "sitemap.xml"), brief(r));
+  r = trees({ "sitemap.xml": urlset(T1, "2021-03-16T00:00:00+00:00") }, { "sitemap.xml": urlset("2026-12-12T00:00:00+00:00", "2021-03-16T00:00:00+00:00") });
+  check("parity flags a sitemap <lastmod> that is not that tree's build time", only(r, "sitemap.xml"), brief(r));
+  const entry = (t) => `<entry><title>Note</title><updated>${t}</updated></entry></feed>`;
+  r = trees({ "feed.xml": baseA["feed.xml"].replace("</feed>", entry("2026-12-01T00:00:00+00:00")) },
+    { "feed.xml": baseB["feed.xml"].replace("</feed>", entry("2026-12-08T00:00:00+00:00")) });
+  check("parity flags a changed entry date in the feed, not the feed's own <updated>", only(r, "feed.xml"), brief(r));
+
+  // -- copied JSON is compared byte for byte
+  const FX_DIR = "assets/fixtures/research/assets";
+  const fxName = fs.readdirSync(path.join(DIST, FX_DIR)).sort().find((f) => /"as_of": "2026-12-01T00:00:00Z"/.test(read(`${FX_DIR}/${f}`)));
+  const fx = `${FX_DIR}/${fxName}`, fixture = read(fx);
+  const shifted = fixture.replace('"as_of": "2026-12-01T00:00:00Z"', '"as_of": "2026-12-08T00:00:00Z"');
+  r = trees({ [fx]: fixture });
+  check("parity passes a research fixture copied unchanged", clean(r) && r.compared === REQUIRED_ROUTES.length + 1, brief(r));
+  r = trees({ [fx]: fixture }, { [fx]: shifted });
+  check("parity flags a one-week shift of one as_of in a research fixture",
+    shifted !== fixture && shifted.length === fixture.length && only(r, fx) && /as_of/.test(r.differing[0].old), brief(r));
+  const snap = { as_of: "2026-12-01T00:00:00Z", cap_as_of: "2026-12-01T00:00:00Z", observed_at: "2026-12-01T00:00:00Z",
+    ingested_at: "2026-12-01T00:00:05Z", recorded_at: "2026-12-01T00:00:06Z", released_at: "2026-12-01T09:30:00Z",
+    generated_at: "2026-12-01T09:30:00Z", evidence: [{ retrieved_at: "2026-11-30T23:59:00Z" }] };
+  const missed = [];
+  for (const k of [...Object.keys(snap).filter((key) => key !== "evidence"), "evidence.retrieved_at"]) {
+    const later = JSON.parse(JSON.stringify(snap));
+    if (k === "evidence.retrieved_at") later.evidence[0].retrieved_at = "2026-12-07T23:59:00Z";
+    else later[k] = snap[k].replace("2026-12-01", "2026-12-08");
+    r = trees({ "assets/data/snap.json": JSON.stringify(snap, null, 1) }, { "assets/data/snap.json": JSON.stringify(later, null, 1) });
+    if (!only(r, "assets/data/snap.json")) missed.push({ k, r: brief(r) });
+  }
+  check("parity flags a change to any single timestamp in a copied JSON file (as_of, cap_as_of, observed_at, release, evidence, generated_at)",
+    missed.length === 0, missed.slice(0, 3));
+  const MF = "assets/favicon/site.webmanifest";
+  const dated = (t) => baseA[MF].replace(/\}\s*$/, `,"updated":"${t}"}`);
+  r = trees({ [MF]: dated("2026-12-01T00:00:00Z") }, { [MF]: dated("2026-12-08T00:00:00Z") });
+  check("parity flags a changed timestamp in the web manifest", dated("x") !== baseA[MF] && only(r, MF), brief(r));
+
+  // -- JSON rendered from a template: one named field, nothing else
+  const PJ = "assets/data/protocols.json", protocols = baseA[PJ];
+  const genAt = JSON.parse(protocols).generated_at;
+  const regen = protocols.replace(`"generated_at": "${genAt}"`, '"generated_at": "2027-01-05T03:04:05+00:00"');
+  r = trees({}, { [PJ]: regen });
+  check("parity ignores a change to generated_at alone in protocols.json",
+    genAt === T1 && regen !== protocols && clean(r) && r.normalisedIdentical >= 1, brief(r));
+  const slug = JSON.parse(protocols).protocols[0].slug;
+  const protocolChanges = {
+    "another field changed as well": regen.replace(`"slug": "${slug}"`, `"slug": "${slug}-x"`),
+    "the version changed as well": regen.replace('"version": 1', '"version": 2'),
+    "a nested generated_at changed as well": regen.replace('"protocols": [', '"meta": { "generated_at": "2026-12-08T00:00:00+00:00" },\n  "protocols": ['),
+    "generated_at is not a timestamp": protocols.replace(`"generated_at": "${genAt}"`, '"generated_at": ""'),
+    "the file is no longer JSON": regen.replace(/\}\s*$/, ""),
+  };
+  const nestedOld = protocols.replace('"protocols": [', '"meta": { "generated_at": "2026-12-01T00:00:00+00:00" },\n  "protocols": [');
+  for (const [label, mutated] of Object.entries(protocolChanges)) {
+    r = trees(label.startsWith("a nested") ? { [PJ]: nestedOld } : {}, { [PJ]: mutated });
+    check(`parity flags protocols.json when ${label}`, mutated !== regen && mutated !== protocols && only(r, PJ), brief(r));
+  }
+
+  // -- bytes that are not UTF-8: every one decodes to U+FFFD, so a file and
+  // its copy re-encoded through a string (or holding another such byte) read
+  // the same once decoded. They are different files.
+  const bytes = (...parts) => Buffer.concat(parts.map((p) => (typeof p === "number" ? Buffer.from([p]) : Buffer.from(p))));
+  const reencoded = (buf) => Buffer.from(buf.toString("utf8"));
+  const [slugHead, slugTail] = protocols.split(`"slug": "${slug}`);
+  const slugLine = slugHead.split("\n").length;
+  const latin1 = bytes('{\n "issuer": "Soci', 0xe9, 't\u00e9",\n "as_of": "2026-12-01T00:00:00Z"\n}\n');
+  const protocolsRaw = bytes(slugHead, `"slug": "${slug}`, 0xe9, slugTail);
+  const pageRaw = bytes(page.replace("</body>", "<p>Soci"), 0xe9, "t\u00e9</p></body>");
+  const notUtf8 = [
+    ["a copied JSON file re-encoded through a string", "assets/data/snap.json", latin1, reencoded(latin1), 2],
+    ["a copied JSON file holding another byte that is not UTF-8", "assets/data/snap.json", bytes('{"k":"', 0xff, '"}'), bytes('{"k":"', 0xfe, '"}'), 1],
+    ["the web manifest re-encoded through a string", MF, bytes('{"name":"', 0xe9, '"}'), reencoded(bytes('{"name":"', 0xe9, '"}')), 1],
+    ["protocols.json re-encoded through a string", PJ, protocolsRaw, reencoded(protocolsRaw), slugLine],
+    ["a rendered page re-encoded through a string", "p/index.html", pageRaw, reencoded(pageRaw), pageRaw.toString("latin1").split("</body>")[0].split("\n").length],
+  ];
+  for (const [label, file, a, b, line] of notUtf8) {
+    r = trees({ [file]: a }, { [file]: b });
+    const d = r.differing[0] || {};
+    check(`parity flags ${label}, naming the line and the byte`,
+      !a.equals(b) && a.toString("utf8") === b.toString("utf8") && only(r, file) && d.line === line && d.old !== d.new && /\(byte \d+: 0x[0-9a-f]{2}\)$/.test(d.old),
+      brief(r));
+  }
+  // With generated_at changed as well: the bytes are still not text, so the
+  // one field a build may change is not masked either.
+  r = trees({ [PJ]: protocolsRaw }, { [PJ]: Buffer.from(reencoded(protocolsRaw).toString("utf8").replace(`"generated_at": "${genAt}"`, '"generated_at": "2027-01-05T03:04:05+00:00"')) });
+  check("parity does not normalise protocols.json when it is not valid UTF-8, and says so", only(r, PJ) && /not valid UTF-8/.test(r.differing[0].note), brief(r));
+  r = trees({ "assets/data/snap.json": reencoded(latin1) });
+  check("parity passes a copied JSON file holding U+FFFD on both sides (valid UTF-8, unchanged)", clean(r) && r.compared === REQUIRED_ROUTES.length + 1, brief(r));
+  fs.rmSync(tmp, { recursive: true, force: true });
+
+  fs.rmSync(DIST, { recursive: true, force: true });
+  const failed = results.filter((x) => !x.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  if (failed.length) process.exitCode = 1;
+})().catch((e) => { console.error("HARNESS ERROR", e); process.exitCode = 2; });
