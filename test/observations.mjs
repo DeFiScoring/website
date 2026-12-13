@@ -175,6 +175,88 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("restated cap: the original reads as restated, linked to its replacement", after.state === "restated" && after.restated_by === ok2.cap_id && after.cap.value === "220.000000");
 }
 
+// ---- 8b. a derived row uses its own subject's inputs, ingested by the time it is recorded (#588) ------
+{
+  const D = { subject_type: "asset", subject_id: "ast_" + "6".repeat(26) };
+  const E = { subject_type: "asset", subject_id: "ast_" + "7".repeat(26) };
+  const at = { observed_at: T - H, ingested_at: T - H };
+  const whole = { decimals: 0, ...at };
+  const derivedRows = () => db.db.prepare("SELECT (SELECT COUNT(*) FROM cap_observations) + (SELECT COUNT(*) FROM fdv_observations) AS n").get().n;
+  // Refused: a TypeError with the expected message, and no row of any status stored.
+  async function refused(fn, o, re) {
+    const before = derivedRows();
+    let err = null;
+    try { await fn(db, o); } catch (e) { err = e; }
+    return err instanceof TypeError && re.test(err.message) && derivedRows() === before;
+  }
+  const OTHER = /cannot use (price|supply) observation \S+ of /;
+  const LATE = /cannot use (price|supply|fx) observation \S+ ingested at /;
+
+  const pd = await px({ subject: D, price: "2", ...at });
+  const pe = await px({ subject: E, price: "7", ...at });
+  const sd = await sup({ subject: D, amount_base: "10", ...whole });
+  const se = await sup({ subject: E, amount_base: "13", ...whole });
+  const md = await sup({ subject: D, definition: "max", amount_base: "20", ...whole });
+  const me = await sup({ subject: E, definition: "max", amount_base: "30", ...whole });
+  const te = await sup({ subject: E, definition: "total", amount_base: "25", ...whole });
+  const cap = (o) => ({ subject: D, effective_at: T, recorded_at: T, price_obs_id: pd.obs_id, supply_obs_id: sd.obs_id, ...o });
+
+  const n0 = derivedRows();
+  const own = await computeCap(db, cap());
+  check("same subject: price 2 × circulating 10 → computed 20.000000, one row stored", own.status === "computed" && own.value === "20.000000" && derivedRows() === n0 + 1, own);
+  const ownFdv = await computeFdv(db, cap({ supply_obs_id: md.obs_id }));
+  check("same subject: FDV from its own max supply still computes", ownFdv.status === "computed" && ownFdv.value === "40.000000", ownFdv);
+
+  check("cap for D from E's price is refused, nothing stored", await refused(computeCap, cap({ price_obs_id: pe.obs_id }), OTHER));
+  check("cap for D from E's circulating supply is refused, nothing stored", await refused(computeCap, cap({ supply_obs_id: se.obs_id }), OTHER));
+  check("cap for D from E's price and E's supply is refused, nothing stored", await refused(computeCap, cap({ price_obs_id: pe.obs_id, supply_obs_id: se.obs_id }), OTHER));
+  check("FDV for D from E's max supply is refused, nothing stored", await refused(computeFdv, cap({ supply_obs_id: me.obs_id }), OTHER));
+  check("FDV for D from E's total supply is refused, nothing stored", await refused(computeFdv, cap({ supply_obs_id: te.obs_id }), OTHER));
+  check("FDV for D from E's price is refused, nothing stored", await refused(computeFdv, cap({ price_obs_id: pe.obs_id, supply_obs_id: md.obs_id }), OTHER));
+
+  // The same id string under another subject type is another subject.
+  const pOtherType = await px({ subject: { subject_type: "protocol", subject_id: D.subject_id }, price: "5", ...at });
+  const sOtherType = await sup({ subject: { subject_type: "deployment", subject_id: D.subject_id }, amount_base: "10", ...whole });
+  check("a price of another subject_type with the same id string is refused", await refused(computeCap, cap({ price_obs_id: pOtherType.obs_id }), OTHER));
+  check("a supply of another subject_type with the same id string is refused", await refused(computeCap, cap({ supply_obs_id: sOtherType.obs_id }), OTHER));
+  check("no computed row for D names an input of another subject",
+    db.db.prepare(`SELECT COUNT(*) AS n FROM cap_observations c
+        LEFT JOIN price_observations p ON p.obs_id = c.price_obs_id LEFT JOIN supply_observations s ON s.obs_id = c.supply_obs_id
+       WHERE c.subject_id = ? AND (p.subject_id <> c.subject_id OR p.subject_type <> c.subject_type OR s.subject_id <> c.subject_id OR s.subject_type <> c.subject_type)`).get(D.subject_id).n === 0);
+
+  // Availability: recorded_at, not effective_at, is what the ingestion time is compared with.
+  const lateP = await px({ subject: D, price: "9", observed_at: T - H, ingested_at: T + H });
+  check("reader: a price ingested an hour after T is not visible as of T", (await latestPrice(db, D, { asOf: T })).obs_id === pd.obs_id);
+  check("a row recorded at T cannot use a price ingested at T + 1 h", await refused(computeCap, cap({ price_obs_id: lateP.obs_id }), LATE));
+  check("…nor one ingested 1 ms after recorded_at", await refused(computeCap, cap({ price_obs_id: lateP.obs_id, recorded_at: T + H - 1 }), LATE));
+  const onTime = await computeCap(db, cap({ price_obs_id: lateP.obs_id, recorded_at: T + H }));
+  check("the same inputs recorded at the price's ingestion time compute (effective time still T)", onTime.status === "computed" && onTime.value === "90.000000", onTime);
+  const lateS = await sup({ subject: D, amount_base: "400", decimals: 0, observed_at: T - H, ingested_at: T + 2 * H });
+  check("a row recorded at T cannot use a supply ingested at T + 2 h", await refused(computeCap, cap({ supply_obs_id: lateS.obs_id }), LATE));
+  const afterS = await computeCap(db, cap({ supply_obs_id: lateS.obs_id, recorded_at: T + 3 * H }));
+  check("…and recorded after that ingestion it computes", afterS.status === "computed" && afterS.value === "800.000000", afterS);
+  const lateM = await sup({ subject: D, definition: "max", amount_base: "50", decimals: 0, observed_at: T - H, ingested_at: T + H });
+  check("FDV recorded at T cannot use a max supply ingested at T + 1 h", await refused(computeFdv, cap({ supply_obs_id: lateM.obs_id }), LATE));
+  const eur = await px({ subject: D, price: "2", quote_currency: "EUR", ...at });
+  const lateFx = await appendFx(db, { base: "EUR", quote: "USD", rate: "1.5", fx_date: "2026-12-01", source_id: "src:ecb", observed_at: T - H, ingested_at: T + H, status: "observed", ...ev });
+  check("a row recorded at T cannot use an FX rate ingested at T + 1 h", await refused(computeCap, cap({ price_obs_id: eur.obs_id, fx_obs_id: lateFx.obs_id }), LATE));
+  const fxOk = await computeCap(db, cap({ price_obs_id: eur.obs_id, fx_obs_id: lateFx.obs_id, recorded_at: T + H }));
+  check("…and recorded at the FX ingestion time it computes", fxOk.status === "computed" && fxOk.value === "30.000000", fxOk);
+  const byDefault = await computeCap(db, { subject: D, effective_at: T, price_obs_id: lateP.obs_id, supply_obs_id: lateS.obs_id });
+  check("recorded_at defaults to now: late-arriving inputs for a past effective time compute", byDefault.status === "computed" && byDefault.value === "3600.000000", byDefault);
+
+  // Open decision (#588): an input already restated when the row is recorded is
+  // still accepted when passed by id. This pins the present behaviour so that
+  // deciding otherwise is a visible change here and in the contract.
+  const F = { subject_type: "asset", subject_id: "ast_" + "8".repeat(26) };
+  const p0 = await px({ subject: F, price: "3", observed_at: T - H, ingested_at: T - H });
+  const p1 = await px({ subject: F, price: "4", observed_at: T - H, ingested_at: T - H / 2, supersedes: p0.obs_id });
+  const sf = await sup({ subject: F, amount_base: "100", ...whole });
+  check("reader: the restatement, not the superseded price, is latest as of T", (await latestPrice(db, F, { asOf: T })).obs_id === p1.obs_id);
+  const fromOld = await computeCap(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p0.obs_id, supply_obs_id: sf.obs_id });
+  check("undecided (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
+}
+
 // ---- 9. indexed access -------------------------------------------------------------------------------
 {
   const plan = (sql, n) => db.db.prepare("EXPLAIN QUERY PLAN " + sql).all(...Array(n).fill("x")).map((r) => r.detail);
@@ -201,6 +283,11 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("contract names every table, column and index", missing.length === 0, missing);
   check("contract: 'what exists today' lists KV spot prices, provider TVL and the mcap pass-through", /What exists today/.test(doc) && doc.includes("llama.mcap") && doc.includes("prices.js") && doc.includes("protocols.js"));
   check("contract: retention class per table", TABLES.every((t) => new RegExp("\\| `" + t + "` \\| (hot|archive)", "i").test(doc)));
+  const rule = (title) => (doc.match(new RegExp("^- \\*\\*" + title + "\\*\\* (.*)$", "m")) || [])[1] || "";
+  check("contract: same-subject rule names both subject columns (#588)", ["`subject_type`", "`subject_id`", "`computeCap`", "`computeFdv`"].every((w) => rule("Same subject\\.").includes(w)));
+  check("contract: availability rule compares ingested_at with recorded_at, not effective_at (#588)", /`ingested_at` no later than the derived row's `recorded_at`/.test(rule("Inputs known when recorded\\.")) && /not `effective_at`/.test(rule("Inputs known when recorded\\.")));
+  check("contract: refusal form is a TypeError with nothing stored (#588)", /`TypeError` and stores nothing/.test(rule("Refusal form\\.")) && /No `withheld` row/.test(rule("Refusal form\\.")));
+  check("contract: superseded inputs are recorded as an open decision (#588)", /open decision \(#588\)/.test(rule("Superseded inputs: undecided\\.")));
 }
 
 const failed = results.filter((r) => !r.ok);

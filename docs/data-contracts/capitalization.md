@@ -26,6 +26,11 @@ Nothing about a price or a supply is stored today. This section is new.
   - `unavailable` and `insufficient` carry no value and must give a reason.
   - A missing row reads as status `none`, never as zero.
 - **Separate measures.** Fully diluted valuation (`fdv_observations`, from a `max` or `total` supply) and protocol TVL (`tvl_observations`) have their own tables. `cap_observations` has no column for either. A trigger refuses a cap whose supply observation is not `circulating`. The helper accepts observation IDs only, so no TVL or FDV figure can be passed in.
+- **Same subject.** `computeCap` and `computeFdv` take a subject and observation IDs. The price observation and the supply observation must carry that subject's `subject_type` and `subject_id`. An equal id string under another subject type is another subject. An FX row is keyed by its currency pair, not by the subject; the arithmetic matches the pair against the price currency.
+- **Inputs known when recorded.** Every input (price, supply, FX) must have `ingested_at` no later than the derived row's `recorded_at`. This is the rule the as-of readers apply (`ingested_at <= T`). The comparison is with `recorded_at`, not `effective_at`: a row recorded now for a past effective time may use an observation that arrived late, and a row stamped with an earlier `recorded_at` (a backfill or a replay) may not use one ingested after that time.
+- **`recorded_at` is the writer's stamp.** The helpers take `recorded_at` from the caller and default it to the write time; nothing records separately when a derived row was written. A read that asks what was known at a time compares that stamp. The snapshot-addressed capitalization read does so for FDV (`recorded_at <= published_at`, `read-api-v1.md`). A derived row written after a snapshot's publication but stamped before it therefore changes that snapshot's pinned read. Whether such a row is refused, or the read is bounded by a write time the caller cannot set, is an open decision (#587).
+- **Refusal form.** A derivation that breaks either rule throws a `TypeError` and stores nothing, as a wrong supply definition does. No `withheld` row is written: these tables are append-only, and such a row would itself tie the subject to another subject's observation, or to an input that was not yet ingested. A caller that wants a trace of refused derivations records the error itself. Neither rule is backed by a trigger yet; that needs a later migration (#588).
+- **Superseded inputs: undecided.** An observation that had already been restated when the derived row is recorded is still accepted when passed by ID, although `latestPrice` and `latestSupply` would no longer return it. Whether the helper should refuse it is an open decision (#588). `test/observations.mjs` pins the present behaviour, so deciding otherwise is a visible change there and here.
 
 ### Tables
 
@@ -256,7 +261,8 @@ Recomputing a result from the same inputs with the same `libVersion` reproduces 
 ## Rank snapshots (#165)
 
 Code: `worker/lib/rank-snapshot.js`; storage: `migrations/0023_rank_snapshots.sql`;
-replay: `scripts/replay-rank-snapshot.mjs`; tests: `test/rank-snapshot.mjs`.
+replay: `scripts/replay-rank-snapshot.mjs`; tests: `test/rank-snapshot.mjs`
+(reconciliation: `test/first-cohort.mjs`).
 
 A snapshot ranks one cohort at one declared `snapshot_at`. It has one header
 and **one row per catalogued subject**, ranked or not. Subjects are #156
@@ -269,7 +275,7 @@ These fields are required. The schema rejects a header without them.
 | Field | Meaning |
 |---|---|
 | `snapshot_at` | The declared as-of time (ISO-8601 UTC). |
-| `max_observation_age_s` | The observation-age cut-off. An input older than this, or later than `snapshot_at`, is withheld as `stale-input`. |
+| `max_observation_age_s` | The observation-age cut-off. An input older than this, or later than `snapshot_at`, is withheld as `stale-input`. So is an input with no observation time (see Rows). |
 | `tie_policy` | See below. It is stored in the header as JSON. |
 | `inclusion_policy_version`, `source_policy_version`, `netting_policy_version` | Versions of the upstream decisions (#153, #161, #164). |
 | `arithmetic_version`, `builder_version` | The `cap-math` and builder versions. |
@@ -301,6 +307,13 @@ Tombstoned rows are kept in later snapshots and counted with `n_excluded`.
 
 A rank exists only on a row whose cap status is `computed`. This is a schema CHECK. A withheld subject is never placed by estimate and never omitted.
 
+**Undated inputs (#589).** A member ranks only when every input it is given carries an `observed_at` inside the budget: its supply, its price and, when one is given, its FX input.
+- A missing or `null` `observed_at` on any one of them withholds the row as `stale-input`, whatever the other inputs say. An input with no time cannot be shown to meet the cut-off.
+- An FX input's day-level `date` is not an observation time.
+- The row stays in the snapshot and in `n_withheld`; the ranks of the other rows stay dense.
+- An `observed_at` that is present but is not an ISO-8601 string still fails the whole build, as before.
+- `builder_version` stays `1.0.0`. No snapshot was published under the earlier behaviour. An archive whose input has an undated price, supply or FX on a ranked member no longer replays to its archived hash.
+
 ### Lifecycle and freezing
 
 Snapshots move through these states:
@@ -318,8 +331,9 @@ Triggers enforce what can change:
 - An incomplete crawl is stored as `incomplete`, with its reason, and is never public.
 - Rebuilding the same content is a `no-op`.
 - Rebuilding different content over a frozen snapshot is `rejected-conflict`.
+- A build that no longer matches its own hash is `rejected-integrity` (#589). Before any statement is built, the header and rows are checked against the invariants (`check: "invariants"`) and re-hashed (`check: "content-hash"`, with the `expected` and `actual` hashes). A changed value, rank, cited input, count or hash writes no header and no rows. The check runs first, so a changed build is refused even when the hash it carries equals a stored snapshot's.
 
-`restateSnapshot` writes a correction as a new revision. The revision sets `supersedes` and requires a restatement note (#158). The original keeps its rows and hash and is marked `restated`.
+`restateSnapshot` writes a correction as a new revision. The revision sets `supersedes` and requires a restatement note (#158). The original keeps its rows and hash and is marked `restated`. The restating build is checked the same way and refused as `rejected-integrity`; the original is then left as it was.
 
 `currentSnapshot` returns the latest published snapshot time and its age:
 - `fresh`, or `stale` when older than the caller's budget. The budget is set after the baseline measurement.
@@ -333,11 +347,36 @@ node scripts/replay-rank-snapshot.mjs test/fixtures/rank-snapshot/archive-01.jso
 
 The script rebuilds the snapshot from its archived input and policy versions. It exits 0 when the hash matches. On a mismatch it prints each differing row by subject and exits 1.
 
+`replaySnapshot` makes two comparisons (#589):
+- **Rebuild** (`rebuild_match`). The snapshot rebuilt from `archive.input` has the archived `content_hash`.
+- **Stored rows** (`rows_consistent`). When the archive carries `rows`, the archived header and rows must themselves hash to the archived `content_hash` (`stored_hash`). Unchanged inputs do not vouch for a changed stored row.
+  - Rows may be in builder shape or as `rank_snapshot_rows` holds them, with `inputs` as JSON text. The text is parsed before hashing. Text that does not parse is a changed row.
+  - A header field the archive leaves out is taken from the rebuild, so an archive whose header holds only the hash can still be checked. `header_missing` lists those fields.
+  - That borrowing is sound only when the rebuild matched. When the rebuild did not match and the archived header is partial, the stored rows are not judged: `rows_consistent` and `stored_hash` are `null`, and the script says so instead of blaming the rows.
+
+`match` is true only when the rebuild matches and the stored rows have not failed. An archive without `rows` is compared on the rebuild alone, and `rows_consistent` is `null`. When the stored rows fail, the diff names the changed row and fields, and the script prints the hash the archived rows give and exits 1.
+
+### Reconciliation before publication (#589)
+
+`reconcileSnapshot` in `worker/lib/cohort-selection.js` checks a built snapshot against the observation rows its ranked rows cite in `inputs`. It is the worksheet's recomputation (`buildWorksheet`) plus the same-subject rule of the Observations section. It returns `ok`, the counts, and one entry per unreconciled ranked row with the first reason that applies:
+
+| Reason | Meaning |
+|---|---|
+| `observation-not-found` | The cited price or supply observation is not among the observations supplied. A ranked row that cites nothing is one of these. |
+| `foreign-subject` | A cited price or supply observation belongs to another subject: another `subject_id`, or the same id under another `subject_type`. An FX row has no subject. |
+| `value-mismatch` | The cap recomputed from the cited price, supply and FX observations is not the published `cap_value`. Both values are reported. |
+
+Rules:
+- **Netted rows.** The cited supply observation is the supply the cap is expected to come from. The `netted` list in `inputs` is carried into the report and adjusts nothing: its entries have no contracted amounts until #164 defines them. A netted row reconciles only when its cited supply observation already is the supply after netting. Otherwise it is a `value-mismatch`.
+- **Not compared.** The observation times of the cited rows are not compared with the times the member declared. The worksheet reports each cited observation's age.
+- **Not a gate yet.** Nothing calls the helper. The publishing job is to refuse publication unless `ok` is true (see Not yet wired).
+
 ### Not yet wired
 
 These parts belong to other issues and are not connected yet:
 - Input selection (#161), netting (#164), ingestion (#160/#162) and the inclusion evaluator (#153). The builder takes their outputs as declared member inputs.
 - The scheduled job in `worker/index.js` (#109).
+- Reconciliation as a condition of publication (#589). `reconcileSnapshot` exists and is tested, but `persistSnapshot` does not call it: it needs the observation rows, which the publishing job (#165, #169) will load.
 - The content-addressed immutable copy (#114).
 
 ## Coverage (#167)

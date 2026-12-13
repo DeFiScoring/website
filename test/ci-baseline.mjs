@@ -79,14 +79,21 @@ check("deploy: a run whose jobs could not be read is unread, not skipped", row(1
 
 const R0 = releaseCounts([]);
 check("releases: no records → verified is unknown, not zero", R0.verified === 0 && /unknown, not zero/.test(R0.basis));
+// `generated_at` is when the record was written. Record "a" was written again
+// after every other one, which does not make it the newest release (#553).
+const relRec = (commit, end_state, id, published, generated = published) => ({ commit, end_state, generated_at: generated, run: { id: String(id), attempt: 1, verify_only: false }, upload: { finished_at: published } });
 const R = releaseCounts([
-  { commit: "a", end_state: "published-verified", generated_at: "2026-12-01" },
-  { commit: "b", end_state: "published-unverified", generated_at: "2026-12-02" },
-  { commit: "c", end_state: "verify-rerun-passed", generated_at: "2026-12-03" },
-  { commit: "d", end_state: "outcome-uncertain", generated_at: "2026-12-04" },
-  { commit: "e", end_state: "superseded", generated_at: "2026-12-05" },
+  relRec("a", "published-verified", 1, "2026-12-01T10:00:00Z", "2026-12-09T10:00:00Z"),
+  relRec("b", "published-unverified", 2, "2026-12-02T10:00:00Z"),
+  relRec("c", "verify-rerun-passed", 3, "2026-12-03T10:00:00Z"),
+  relRec("d", "outcome-uncertain", 4, "2026-12-04T10:00:00Z"),
+  relRec("e", "superseded", 5, "2026-12-05T10:00:00Z"),
 ]);
-check("releases: verified = published-verified + verify-rerun-passed; last verified is the newest", R.verified === 2 && R.last_verified.commit === "c" && R.end_states["outcome-uncertain"] === 1, R);
+check("releases: verified = published-verified + verify-rerun-passed; last verified is the newest by publication, not by record time",
+  R.verified === 2 && R.last_verified.commit === "c" && R.last_verified.at === "2026-12-03T10:00:00Z" && R.end_states["outcome-uncertain"] === 1, R);
+const Rvo = releaseCounts([relRec("a", "published-verified", 1, "2026-12-01T10:00:00Z"),
+  { commit: "b", end_state: "verify-rerun-passed", generated_at: "2026-12-02T09:00:00Z", run: { id: "2", attempt: 1, verify_only: true }, upload: { outcome: "not-run (verify-only dispatch)" }, verify: { checked_at: "2026-12-02T08:59:00Z" } }]);
+check("releases: a verify-only dispatch counts at the time of its check", Rvo.last_verified.commit === "b" && Rvo.last_verified.at === "2026-12-02T08:59:00Z", Rvo);
 
 const B = buildBaseline({ repo: "o/n", branch: "main", workflows: { "deploy.yml": S }, deploy: D, suites: { logs_read: 2, frequency: freq }, records: R, at: "2026-12-10T12:00:00Z" });
 const md = summaryMarkdown(B);
