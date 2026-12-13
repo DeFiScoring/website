@@ -71,9 +71,10 @@ const db = env.HEALTH_DB;
 const ctx = { waitUntil() {} };
 globalThis.fetch = async (input) => {
   const url = typeof input === "string" ? input : input.url;
-  if (url.includes("api.stripe.com") && url.includes("/subscriptions/")) return Response.json({ id: "sub_fixture", status: "active" });
-  if (url.includes("api.stripe.com") && url.includes("/refunds")) return Response.json({ id: "re_fixture", amount: 100, status: "succeeded" });
-  if (url.includes("api.telegram.org")) return Response.json({ ok: true, result: {} });
+  const { hostname, pathname } = new URL(url);
+  if (hostname === "api.stripe.com" && pathname.includes("/subscriptions/")) return Response.json({ id: "sub_fixture", status: "active" });
+  if (hostname === "api.stripe.com" && pathname.includes("/refunds")) return Response.json({ id: "re_fixture", amount: 100, status: "succeeded" });
+  if (hostname === "api.telegram.org") return Response.json({ ok: true, result: {} });
   return new Response("unexpected host " + url, { status: 599 });
 };
 const keyFor = (n) => new Uint8Array(32).fill(n);

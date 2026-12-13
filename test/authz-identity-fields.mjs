@@ -141,7 +141,7 @@ const ROUTES = [
   }
   const emails = (await db.prepare(`SELECT id, email FROM users WHERE id IN (${Object.values(P).map(() => "?").join(",")})`).bind(...Object.values(P).map((p) => p.id)).all()).results;
   check("the alert-channel path wrote users.email for every fixture principal", channelWrites === Object.keys(P).length && emails.every((u) => u.email), { channelWrites, emails: emails.map((u) => !!u.email) });
-  check("the no-role principal now shares the owner's email, and support shares the legacy admin's", 
+  check("the no-role principal now shares the owner's email, and support shares the legacy admin's",
     emails.find((u) => u.id === P.none.id).email.toLowerCase() === emails.find((u) => u.id === P.owner.id).email.toLowerCase()
     && emails.find((u) => u.id === P.support.id).email === emails.find((u) => u.id === P.legacy.id).email);
   const afterChannel = await matrix();
