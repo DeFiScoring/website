@@ -483,7 +483,11 @@ Redirects are not followed. A non-2xx response, a redirect, or no response
 within 10 seconds is recorded as a failed delivery; deliveries are not retried
 automatically.
 
-## 7. Status
+## 7. Versioning and legacy scales
+
+The score endpoints on this page are a frozen legacy surface. Their paths, field names, types, scales (300–850 for the wallet, where higher means more creditworthy; 0–100 for protocols, where higher means safer), band keys and status codes will not change. New fields may be added, so ignore keys you do not recognise. Asset risk ratings are a different quantity, served only under the versioned `/api/v1` namespace. They are not comparable with either score here, and there is no conversion between them. See the [API migration notes](/docs/api-migration.md) for each field's meaning and for the versioning rules.
+
+## 8. Status
 
 There is no separate status page yet. If you suspect a degradation, email `admin@defiscoring.com`.
 
