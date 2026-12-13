@@ -1,0 +1,425 @@
+{
+  "$comment": "Release-boundary scenarios (#126, #133; record #132/#284, attestation #291, ledger #297). Synthetic: commits are fixture ids, hosts are example.test. Each scenario gives the deploy runs in order and what production answers afterwards. It states the end state per run, the ledger's current and rollback target, the attestation state and the serving publisher. Commits a1…a5 are on main in that order (a5 = head); b9 exists only on a branch; z0 is unknown to the repository.",
+  "main_history": [
+    "a1a1a1a1a1a1",
+    "a2a2a2a2a2a2",
+    "a3a3a3a3a3a3",
+    "a4a4a4a4a4a4",
+    "a5a5a5a5a5a5"
+  ],
+  "branch_only": [
+    "b9b9b9b9b9b9"
+  ],
+  "scenarios": [
+    {
+      "name": "clean release: upload and verify pass, production matches main",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": "a5a5a5a5a5a5",
+        "release_json": "a5a5a5a5a5a5"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "published-verified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "match",
+        "publisher": "github-actions"
+      }
+    },
+    {
+      "name": "partial upload: wrangler reported a version id, then the job failed. It is live, not 'not-published'",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "failure",
+          "version_id": "33333333-3333-4333-8333-333333333333",
+          "verify": "skipped"
+        }
+      ],
+      "production": {
+        "health": "a5a5a5a5a5a5",
+        "release_json": "a4a4a4a4a4a4"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "published-unverified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a4a4a4a4a4a4",
+        "record_rollback": [
+          null,
+          "a4a4a4a4a4a4"
+        ],
+        "attest": "mixed",
+        "publisher": "github-actions"
+      }
+    },
+    {
+      "name": "cancelled upload with no version id: outcome uncertain, so treated as live and unverified",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "cancelled",
+          "version_id": null,
+          "verify": "skipped"
+        }
+      ],
+      "production": {
+        "health": "a4a4a4a4a4a4",
+        "release_json": "a4a4a4a4a4a4"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "outcome-uncertain"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a4a4a4a4a4a4",
+        "attest": "behind",
+        "publisher": "github-actions",
+        "publisher_is_older": true
+      }
+    },
+    {
+      "name": "upload job failed before wrangler ran (preflight): not published, ledger unchanged",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "failure",
+          "version_id": null,
+          "verify": "skipped",
+          "deploy_step": "skipped"
+        }
+      ],
+      "production": {
+        "health": "a4a4a4a4a4a4",
+        "release_json": "a4a4a4a4a4a4"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "not-published"
+        ],
+        "current": "a4a4a4a4a4a4",
+        "rollback": "a4a4a4a4a4a4",
+        "attest": "behind",
+        "publisher": "github-actions"
+      }
+    },
+    {
+      "name": "wrangler ran and failed with no version id: outcome uncertain, so treated as live and unverified",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "failure",
+          "version_id": null,
+          "verify": "skipped"
+        }
+      ],
+      "production": {
+        "health": "a4a4a4a4a4a4",
+        "release_json": "a4a4a4a4a4a4"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "outcome-uncertain"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a4a4a4a4a4a4",
+        "attest": "behind",
+        "publisher": "github-actions",
+        "publisher_is_older": true
+      }
+    },
+    {
+      "name": "uploaded, verification failed on the static stamp, then a verify-only re-run passes",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "failure",
+          "smoke_ok": false,
+          "failing": [
+            "site-release"
+          ]
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "verify_only": true,
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": "a5a5a5a5a5a5",
+        "release_json": "a5a5a5a5a5a5"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "published-unverified",
+          "verify-rerun-passed"
+        ],
+        "failing_checks": [
+          [],
+          [
+            "site-release"
+          ],
+          []
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "match",
+        "publisher": "github-actions"
+      }
+    },
+    {
+      "name": "verify job green but a smoke check failed: the record must not say verified",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "success",
+          "smoke_ok": true
+        },
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": false,
+          "failing": [
+            "worker-release"
+          ]
+        }
+      ],
+      "production": {
+        "health": "a4a4a4a4a4a4",
+        "release_json": "a5a5a5a5a5a5"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified",
+          "published-unverified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a4a4a4a4a4a4",
+        "attest": "mixed",
+        "publisher": "github-actions",
+        "publisher_is_older": true
+      }
+    },
+    {
+      "name": "deployed revision mismatch: production serves a branch build no run published",
+      "runs": [
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": "b9b9b9b9b9b9",
+        "release_json": "b9b9b9b9b9b9"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "ahead/unknown-commit",
+        "publisher": "unidentified"
+      }
+    },
+    {
+      "name": "deployed revision mismatch: an out-of-band publish of an old main commit",
+      "runs": [
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": "a2a2a2a2a2a2",
+        "release_json": "a2a2a2a2a2a2"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "behind",
+        "publisher": "unidentified"
+      }
+    },
+    {
+      "name": "deployed revision mismatch: Worker deployed without RELEASE_SHA",
+      "runs": [
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": null,
+        "release_json": "a5a5a5a5a5a5"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "unknown-release",
+        "publisher": "unidentified",
+        "basis": "#133: a build that reports a null or unreadable commit is a failure, so the publisher of that component is not identified by the other component's stamp"
+      }
+    },
+    {
+      "name": "deployed revision mismatch: static stamp missing (HTML fallback answers /release.json)",
+      "runs": [
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": "a5a5a5a5a5a5",
+        "release_json": "html-fallback"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "unknown-release",
+        "publisher": "unidentified",
+        "basis": "#133: a build that reports a null or unreadable commit is a failure, so the publisher of that component is not identified by the other component's stamp"
+      }
+    },
+    {
+      "name": "production unreachable: never reported as a mismatch or a publisher finding",
+      "runs": [
+        {
+          "commit": "a5a5a5a5a5a5",
+          "upload": "success",
+          "version_id": "22222222-2222-4222-8222-222222222222",
+          "verify": "success",
+          "smoke_ok": true
+        }
+      ],
+      "production": {
+        "health": "unreachable",
+        "release_json": "unreachable"
+      },
+      "expect": {
+        "end_states": [
+          "published-verified"
+        ],
+        "current": "a5a5a5a5a5a5",
+        "rollback": "a5a5a5a5a5a5",
+        "attest": "unreachable",
+        "publisher": "unknown"
+      }
+    },
+    {
+      "name": "nothing ever verified: no rollback target is invented",
+      "runs": [
+        {
+          "commit": "a4a4a4a4a4a4",
+          "upload": "success",
+          "version_id": "11111111-1111-4111-8111-111111111111",
+          "verify": "failure",
+          "smoke_ok": false,
+          "failing": [
+            "home-page"
+          ]
+        }
+      ],
+      "production": {
+        "health": "a4a4a4a4a4a4",
+        "release_json": "a4a4a4a4a4a4"
+      },
+      "expect": {
+        "end_states": [
+          "published-unverified"
+        ],
+        "current": "a4a4a4a4a4a4",
+        "rollback": null,
+        "attest": "behind",
+        "publisher": "github-actions"
+      }
+    }
+  ]
+}

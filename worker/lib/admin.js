@@ -6,14 +6,14 @@
  * `users.is_admin` column. The legacy `Authorization: Bearer <ADMIN_TOKEN>`
  * gate (used by /api/intel/*) stays in place — this module is purely additive.
  *
- * `auditLog(env, …)` writes one row to `admin_audit_log` per admin mutation.
- * It is intentionally swallow-on-error: a failure to log MUST NOT prevent
- * the underlying admin action from completing, because the action has
- * already happened by the time we log. We log to console.warn instead so
- * the operator can spot persistent log-write failures via tail.
+ * `recordAudited(env, …)` commits an admin mutation together with its audit
+ * row (lib/audit.js, #236): if the record cannot be written, the change does
+ * not happen and the caller answers 503. `auditLog` is the old best-effort
+ * writer, kept only for non-critical callers.
  */
 
-import { requireSession, newId } from "./auth.js";
+import { requireSession } from "./auth.js";
+import { ACTIONS, buildAuditRow, commitAudited, requireReason } from "./audit.js";
 import { hmac } from "@noble/hashes/hmac";
 import { sha256 } from "@noble/hashes/sha256";
 
@@ -55,40 +55,42 @@ function hashIp(env, request) {
 }
 
 /**
- * Append one row to `admin_audit_log`. Never throws.
+ * Record one audited admin mutation (#236). `mutations` are prepared D1
+ * statements committed in the same batch as the audit row, so the change and
+ * its record land together or not at all. Throws AuditError (400 reason
+ * required, 503 audit unavailable) and the caller returns it.
  *
- *   await auditLog(env, {
- *     actor:       auth.user,
- *     action:      "user.suspend",
- *     targetType:  "user",
- *     targetId:    targetUserId,
- *     before:      { suspended_at: null },
- *     after:       { suspended_at: now },
- *     request,
- *   });
+ *   const row = await recordAudited(env, request, auth, {
+ *     action: "user.patch", targetId, before, after, reason,
+ *   }, [stmt1, stmt2]);
  */
-export async function auditLog(env, { actor, action, targetType, targetId, before, after, request } = {}) {
-  if (!env.HEALTH_DB || !actor || !action) return;
+export async function recordAudited(env, request, auth, { action, targetId, before, after, reason, outcome, completesId, reqId }, mutations = []) {
+  const row = buildAuditRow(env, {
+    actor: auth.user, action, targetId, before, after,
+    reason: requireReason(action, reason), outcome, completesId, request, reqId,
+    ipHash: request ? hashIp(env, request) : null,
+  });
+  return commitAudited(env, row, mutations);
+}
+
+/** The audit reason a client sent: JSON body `reason`, else `x-audit-reason`. */
+export function readReason(request, body) {
+  if (body && typeof body.reason === "string") return body.reason;
+  return request.headers.get("x-audit-reason") || "";
+}
+
+/**
+ * Legacy best-effort writer, kept for callers outside the admin handlers.
+ * Now writes a chained row through lib/audit.js; still never throws, so it
+ * must not be used for critical mutations (use recordAudited).
+ */
+export async function auditLog(env, { actor, action, targetId, before, after, request } = {}) {
+  if (!env.HEALTH_DB || !actor || !action || !ACTIONS[action]) return;
   try {
-    const id = newId();
-    const ipHash = request ? hashIp(env, request) : null;
-    await env.HEALTH_DB.prepare(
-      `INSERT INTO admin_audit_log
-         (id, actor_id, actor_wallet, action, target_type, target_id,
-          before_json, after_json, ip_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      id,
-      actor.id,
-      actor.primary_wallet || "",
-      action,
-      targetType || null,
-      targetId || null,
-      before == null ? null : JSON.stringify(before),
-      after  == null ? null : JSON.stringify(after),
-      ipHash,
-      Date.now(),
-    ).run();
+    await commitAudited(env, buildAuditRow(env, {
+      actor, action, targetId, before, after, request,
+      ipHash: request ? hashIp(env, request) : null,
+    }));
   } catch (e) {
     console.warn("[auditLog] failed:", e && e.message ? e.message : String(e));
   }

@@ -95,7 +95,7 @@
     const c = data.contract || {};
     const score = typeof a.safetyScore === "number" ? a.safetyScore : null;
     const band = bandFor(score);
-    const bandLabel = band === "green" ? "Low risk" : band === "yellow" ? "Medium risk" : band === "red" ? "High risk" : "Unscored";
+    const bandLabel = band === "green" ? "Low risk" : band === "yellow" ? "Medium risk" : band === "red" ? "High risk" : "Not scored";
     const pillarsHtml = ["adminPrivileges", "upgradeability", "oracleReliance"].map((k) => {
       const p = a[k] || {};
       const ps = typeof p.score === "number" ? p.score : null;

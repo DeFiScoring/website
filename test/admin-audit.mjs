@@ -1,0 +1,307 @@
+// Durable, attributable admin audit (#236).
+//
+// Boots the real worker on the D1 shim (whose batch() is all-or-nothing, as
+// D1's is) and drives every mutating /api/admin/* route as a synthetic
+// administrator signed in over SIWE. Checks, per route: the audit row(s)
+// carry actor, scope, action, criticality, before/after, reason, request id,
+// outcome and a hash-chain position; a critical action without a reason is
+// refused with 400 and changes nothing; with the audit store failing, every
+// mutation is refused (503) with its target unchanged and no external call
+// made; a fake credential never reaches storage or a response; the chain
+// verifier detects an edited and a deleted row; the table is append-only and
+// the retention prune leaves it alone.
+//
+// Keys, addresses, emails and the "credential" are synthetic. Third-party
+// HTTP (Stripe, Telegram) is answered by an in-test stub that counts calls.
+import fs from "node:fs";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3";
+import { D1, KV } from "./d1.mjs";
+import { eip191Digest } from "../worker/lib/auth.js";
+import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash } from "../worker/lib/audit.js";
+import worker from "../worker/index.js";
+
+const ORIGIN = "https://defiscoring.com";
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const keyFor = (n) => new Uint8Array(32).fill(n);
+function addrFor(n) {
+  const pub = secp256k1.getPublicKey(keyFor(n), false);
+  return "0x" + Buffer.from(keccak_256(pub.slice(1))).toString("hex").slice(-40);
+}
+function personalSign(msg, n) {
+  const sig = secp256k1.sign(eip191Digest(msg), keyFor(n));
+  return "0x" + Buffer.from(sig.toCompactRawBytes()).toString("hex") + (27 + sig.recovery).toString(16).padStart(2, "0");
+}
+const iso = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
+const siwe = ({ address, nonce }) => [
+  "defiscoring.com wants you to sign in with your Ethereum account:", address, "", "Sign in to DeFi Scoring.", "",
+  "URI: https://defiscoring.com/", "Version: 1", "Chain ID: 1", "Nonce: " + nonce, "Issued At: " + iso(Date.now()),
+].join("\n");
+
+// The synthetic "credential". It must never be stored or returned. Built at
+// runtime so the source holds no string shaped like a live key.
+const FAKE_CRED = ["sk", "live", "FIXTUREnotARealKey0123456789"].join("_");
+
+const env = {
+  HEALTH_DB: new D1("./migrations"),
+  DEFI_CACHE: new KV(),
+  SESSION_HMAC_KEY: "test-session-key",
+  ALLOWED_ORIGINS: ORIGIN,
+  STRIPE_SECRET_KEY: "sk_test_fixture_stub_only",
+  TELEGRAM_BOT_TOKEN: "000000:fixture",
+  AUDIT_ENV: "test",
+};
+const ctx = { waitUntil() {} };
+const db = env.HEALTH_DB;
+const q = (sql, ...b) => db.prepare(sql).bind(...b);
+const first = (sql, ...b) => q(sql, ...b).first();
+const rows = async (sql, ...b) => (await q(sql, ...b).all()).results;
+
+// ---- third-party stub ---------------------------------------------------------
+const external = [];
+let stripeFails = false;
+globalThis.fetch = async (input, init = {}) => {
+  const url = typeof input === "string" ? input : input.url;
+  external.push(url);
+  if (url.startsWith("https://api.stripe.com/")) {
+    if (stripeFails) return new Response(JSON.stringify({ error: { message: "stub failure" } }), { status: 500 });
+    if (url.includes("/subscriptions/")) return Response.json({ id: "sub_fixture", status: "canceled" });
+    if (url.includes("/refunds")) return Response.json({ id: "re_fixture", amount: 1500, status: "succeeded" });
+    if (url.includes("/invoices")) return Response.json({ data: [{ status: "paid", charge: "ch_fixture" }] });
+  }
+  if (url.startsWith("https://api.telegram.org/")) return Response.json({ ok: true, result: {} });
+  return new Response("unexpected host in test: " + url, { status: 599 });
+};
+
+async function call(path, { cookie, method = "GET", body } = {}) {
+  const headers = { origin: ORIGIN, "cf-ray": "ray-" + Math.random().toString(36).slice(2) };
+  if (cookie) headers.cookie = cookie;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await worker.fetch(new Request(ORIGIN + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  }), env, ctx);
+  const text = await res.text();
+  let json = null; try { json = JSON.parse(text); } catch {}
+  return { status: res.status, text, json };
+}
+async function signIn(n) {
+  const address = addrFor(n);
+  const nonce = (await call("/api/auth/nonce?address=" + address)).json;
+  const msg = siwe({ address: nonce.address_checksum, nonce: nonce.nonce });
+  const res = await worker.fetch(new Request(ORIGIN + "/api/auth/verify", {
+    method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" },
+    body: JSON.stringify({ message: msg, signature: personalSign(msg, n) }),
+  }), env, ctx);
+  const cookie = (res.headers.get("set-cookie") || "").split(";")[0];
+  const user = await first("SELECT id FROM users WHERE primary_wallet = ?", address);
+  return { address, cookie, id: user.id };
+}
+
+const auditCount = async () => (await first("SELECT COUNT(*) AS n FROM admin_audit_log")).n;
+const newRows = async (since) => rows("SELECT * FROM admin_audit_log WHERE chain_seq > ? ORDER BY chain_seq", since);
+const head = async () => (await first("SELECT COALESCE(MAX(chain_seq), 0) AS s FROM admin_audit_log")).s;
+
+// Fail the audit store the way an outage would: every insert aborts.
+const breakAudit = () => db.exec(`CREATE TRIGGER fx_audit_down BEFORE INSERT ON admin_audit_log BEGIN SELECT RAISE(ABORT, 'fixture: audit store down'); END;`);
+const healAudit = () => db.exec("DROP TRIGGER fx_audit_down");
+
+function wellFormed(r, action, outcome) {
+  return r && r.action === action && r.actor_id && r.actor_wallet && r.scope_env === "test" &&
+    r.target_type === ACTIONS[action].resource && r.criticality === ACTIONS[action].criticality &&
+    r.created_at > 0 && r.request_id && r.outcome === outcome && r.chain_seq > 0 && r.row_hash;
+}
+
+(async () => {
+  const admin = await signIn(0xa1);
+  await q("UPDATE users SET is_admin = 1 WHERE id = ?", admin.id).run();
+  const target = await signIn(0xa2);
+  const now = Date.now();
+  await q("UPDATE subscriptions SET tier = 'pro', stripe_customer_id = 'cus_fixture', stripe_subscription_id = 'sub_fixture', status = 'active' WHERE user_id = ?", target.id).run();
+  await q("INSERT INTO chatbot_leads (email, consented_at, last_seen_at) VALUES ('lead@example.test', ?, ?)", now, now).run();
+  await q("INSERT INTO chatbot_leads (email, consented_at, last_seen_at) VALUES ('keep@example.test', ?, ?)", now, now).run();
+  await q("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_fx', ?, ?, 'health_factor', '{}', 1, ?, ?)", target.id, target.address, now, now).run();
+  await q("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c_fx', ?, 'telegram', '12345', 1, ?)", target.id, now).run();
+  await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx', 'r_fx', 'c_fx', ?, ?, 'failed', '{\"text\":\"hi\"}')", target.id, now).run();
+  // A legacy row written before migration 0028.
+  await q("INSERT INTO admin_audit_log (id, actor_id, actor_wallet, action, target_type, target_id, created_at) VALUES ('legacy1', ?, ?, 'user.suspend', 'user', ?, 1)", admin.id, admin.address, target.id).run();
+
+  const A = { cookie: admin.cookie };
+  const userPath = `/api/admin/users/${target.id}`;
+  const subPath = `/api/admin/subscriptions/${target.id}`;
+
+  // ---- critical without a reason: 400, nothing changes, nothing recorded ----
+  const noReason = [
+    ["PATCH user suspend", userPath, "PATCH", { suspended: true }],
+    ["PATCH sub tier", subPath, "PATCH", { tier: "plus" }],
+    ["POST sub cancel", subPath + "/cancel", "POST", { atPeriodEnd: true }],
+    ["POST sub refund", subPath + "/refund", "POST", {}],
+    ["DELETE lead", "/api/admin/leads/lead%40example.test", "DELETE", {}],
+    ["POST retention", "/api/admin/retention/run", "POST", {}],
+  ];
+  const c0 = await auditCount(); const x0 = external.length;
+  for (const [label, path, method, body] of noReason) {
+    const r = await call(path, { ...A, method, body });
+    check(`no reason: ${label} → 400 reason_required`, r.status === 400 && r.json?.error === "reason_required", [r.status, r.json]);
+  }
+  const blank = await call(userPath, { ...A, method: "PATCH", body: { suspended: true, reason: "   " } });
+  check("no reason: whitespace-only reason is refused", blank.status === 400, blank.status);
+  check("no reason: nothing was recorded and no external call was made",
+    (await auditCount()) === c0 && external.length === x0, [await auditCount(), c0, external.slice(x0)]);
+  const untouched = await first("SELECT u.suspended_at, s.tier, s.status FROM users u JOIN subscriptions s ON s.user_id = u.id WHERE u.id = ?", target.id);
+  check("no reason: targets unchanged", untouched.suspended_at === null && untouched.tier === "pro" && untouched.status === "active", untouched);
+  check("no reason: the lead still exists", !!(await first("SELECT 1 AS x FROM chatbot_leads WHERE email='lead@example.test'")), null);
+
+  // ---- audit store down: every mutation refused, target unchanged ------------
+  breakAudit();
+  const down = [
+    ["user suspend", userPath, "PATCH", { suspended: true, reason: "fixture" }],
+    ["user note", userPath, "PATCH", { note: "fixture" }],
+    ["sub tier", subPath, "PATCH", { tier: "plus", reason: "fixture" }],
+    ["sub cancel", subPath + "/cancel", "POST", { reason: "fixture" }],
+    ["sub refund", subPath + "/refund", "POST", { chargeId: "ch_fixture", reason: "fixture" }],
+    ["alert replay", "/api/admin/alerts/deliveries/d_fx/replay", "POST", {}],
+    ["lead opt-out", "/api/admin/leads/lead%40example.test", "PATCH", { optOut: true }],
+    ["lead delete", "/api/admin/leads/lead%40example.test", "DELETE", { reason: "fixture" }],
+    ["retention", "/api/admin/retention/run", "POST", { reason: "fixture" }],
+  ];
+  const x1 = external.length;
+  for (const [label, path, method, body] of down) {
+    const r = await call(path, { ...A, method, body });
+    check(`audit store down: ${label} → 503 audit_unavailable`, r.status === 503 && r.json?.error === "audit_unavailable", [r.status, r.json]);
+  }
+  healAudit();
+  const after = await first("SELECT u.suspended_at, s.tier, s.status FROM users u JOIN subscriptions s ON s.user_id = u.id WHERE u.id = ?", target.id);
+  check("audit store down: user and subscription unchanged", after.suspended_at === null && after.tier === "pro" && after.status === "active", after);
+  const lead = await first("SELECT marketing_opt_out FROM chatbot_leads WHERE email='lead@example.test'");
+  check("audit store down: lead neither opted out nor deleted", lead && lead.marketing_opt_out === 0, lead);
+  check("audit store down: no note written, no delivery replayed",
+    (await first("SELECT COUNT(*) AS n FROM admin_notes")).n === 0 &&
+    (await first("SELECT COUNT(*) AS n FROM alert_deliveries")).n === 1, null);
+  check("audit store down: no Stripe or Telegram call was made", external.length === x1, external.slice(x1));
+  check("audit store down: the next request after recovery succeeds",
+    (await call(userPath, { ...A, method: "PATCH", body: { note: "after recovery" } })).status === 200, null);
+
+  // ---- every mutating route: exactly the expected audit rows ------------------
+  async function expectRows(label, fn, spec) {
+    const s = await head();
+    const r = await fn();
+    const got = await newRows(s);
+    check(`${label} → ${spec.status}`, r.status === spec.status, [r.status, r.json]);
+    const outcomes = got.map((g) => g.outcome).join(",");
+    check(`${label}: rows ${spec.outcomes.join(",")}`, outcomes === spec.outcomes.join(","), got.map((g) => [g.action, g.outcome]));
+    check(`${label}: each row carries actor, scope, action, before/after, time, request id, outcome, chain`,
+      got.length && got.every((g, i) => wellFormed(g, spec.action, spec.outcomes[i])), got[0]);
+    if (got.length === 2) {
+      check(`${label}: completion row points at its intent and shares the request id`,
+        got[1].completes_id === got[0].id && got[1].request_id === got[0].request_id, [got[0].id, got[1].completes_id]);
+    }
+    if (spec.reason) check(`${label}: reason stored`, got.every((g) => g.reason === spec.reason), got.map((g) => g.reason));
+    return got;
+  }
+  await expectRows("PATCH user (suspend)", () => call(userPath, { ...A, method: "PATCH", body: { suspended: true, reason: "fixture: abuse report" } }),
+    { status: 200, action: "user.patch", outcomes: ["succeeded"], reason: "fixture: abuse report" });
+  const sus = await first("SELECT suspended_at FROM users WHERE id = ?", target.id);
+  check("PATCH user (suspend): the change landed with its row", sus.suspended_at > 0, sus);
+  await expectRows("PATCH user (note only, routine, no reason needed)", () => call(userPath, { ...A, method: "PATCH", body: { note: "routine note" } }),
+    { status: 200, action: "user.note", outcomes: ["succeeded"] });
+  await expectRows("PATCH subscription tier", () => call(subPath, { ...A, method: "PATCH", body: { tier: "plus", reason: "fixture: goodwill" } }),
+    { status: 200, action: "sub.tier_override", outcomes: ["succeeded"], reason: "fixture: goodwill" });
+  await expectRows("POST cancel", () => call(subPath + "/cancel", { ...A, method: "POST", body: { atPeriodEnd: true, reason: "fixture: request" } }),
+    { status: 200, action: "sub.cancel", outcomes: ["intent", "succeeded"], reason: "fixture: request" });
+  // A fake credential arriving as input must be redacted wherever it lands.
+  const refundRows = await expectRows("POST refund", () => call(subPath + "/refund", { ...A, method: "POST", body: { chargeId: FAKE_CRED, amountCents: 1500, reason: "fixture: duplicate charge" } }),
+    { status: 200, action: "sub.refund", outcomes: ["intent", "succeeded"], reason: "fixture: duplicate charge" });
+  check("redaction: the fake credential is replaced by a reference id in the stored row",
+    refundRows.every((r) => !JSON.stringify(r).includes(FAKE_CRED)) && /redacted:[0-9a-f]{12}/.test(refundRows[0].after_json), refundRows[0].after_json);
+  stripeFails = true;
+  await expectRows("POST cancel when Stripe fails (502)", () => call(subPath + "/cancel", { ...A, method: "POST", body: { atPeriodEnd: false, reason: "fixture: retry" } }),
+    { status: 502, action: "sub.cancel", outcomes: ["intent", "failed"] });
+  stripeFails = false;
+  check("Stripe failure: subscription row not changed by the failed cancel",
+    (await first("SELECT status FROM subscriptions WHERE user_id = ?", target.id)).status === "active", null);
+  await expectRows("POST alert replay (routine, external)", () => call("/api/admin/alerts/deliveries/d_fx/replay", { ...A, method: "POST", body: {} }),
+    { status: 200, action: "alert.replay", outcomes: ["intent", "succeeded"] });
+  await expectRows("PATCH lead opt-out (routine)", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "PATCH", body: { optOut: true } }),
+    { status: 200, action: "lead.opt_out", outcomes: ["succeeded"] });
+  await expectRows("DELETE lead", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "DELETE", body: { reason: "fixture: erasure request" } }),
+    { status: 200, action: "lead.delete", outcomes: ["succeeded"], reason: "fixture: erasure request" });
+  check("DELETE lead: the lead is gone", !(await first("SELECT 1 AS x FROM chatbot_leads WHERE email='lead@example.test'")), null);
+  const auditBefore = await auditCount();
+  await expectRows("POST retention run", () => call("/api/admin/retention/run", { ...A, method: "POST", body: { reason: "fixture: monthly" } }),
+    { status: 200, action: "retention.run", outcomes: ["intent", "succeeded"], reason: "fixture: monthly" });
+  check("retention: the prune deletes no audit row (including the 1970 legacy row)",
+    (await auditCount()) === auditBefore + 2 && !!(await first("SELECT 1 AS x FROM admin_audit_log WHERE id='legacy1'")), null);
+
+  // ---- coverage: every mutating admin handler goes through recordAudited ------
+  const handlerSrc = fs.readdirSync("worker/handlers/admin").map((f) => [f, fs.readFileSync("worker/handlers/admin/" + f, "utf8")]);
+  const mutators = handlerSrc.flatMap(([f, src]) =>
+    [...src.matchAll(/export async function (handleAdmin\w*(Patch|Cancel|Refund|Replay|Delete|Run))\(/g)].map((m) => [f, m[1], src]));
+  const unaudited = mutators.filter(([, name, src]) => {
+    const body = src.slice(src.indexOf(`function ${name}(`));
+    const end = body.indexOf("\nexport ", 1);
+    return !(end < 0 ? body : body.slice(0, end)).includes("recordAudited(");
+  }).map(([f, n]) => `${f}:${n}`);
+  check(`coverage: all ${mutators.length} mutating admin handlers commit through recordAudited`, mutators.length === 8 && unaudited.length === 0, unaudited);
+  check("coverage: no admin handler uses the best-effort auditLog", handlerSrc.every(([, src]) => !/\bauditLog\(/.test(src)), null);
+
+  // ---- redaction: unit level ----------------------------------------------------
+  const red = redact("sub.refund", { charge_id: "whsec_abcdefgh123", amount_cents: 5, refund_id: "Bearer abcdefghijkl", secret: FAKE_CRED, extra: FAKE_CRED });
+  check("redaction: fields outside the allowlist are dropped", !("secret" in red) && !("extra" in red), red);
+  check("redaction: webhook secrets and bearer tokens become references", /^redacted:/.test(red.charge_id) && /^redacted:/.test(red.refund_id) && red.amount_cents === 5, red);
+  check("redaction: the same secret maps to the same reference (correlatable)",
+    redact("sub.refund", { charge_id: FAKE_CRED }).charge_id === redact("sub.refund", { charge_id: FAKE_CRED }).charge_id, null);
+
+  // ---- the read endpoint: reason shown, legacy rows not backfilled, nothing secret
+  const list = await call("/api/admin/audit?limit=500&verify=1", A);
+  check("GET /api/admin/audit → 200", list.status === 200, list.status);
+  check("GET /api/admin/audit: the fake credential appears in no response", !list.text.includes(FAKE_CRED), null);
+  const legacy = list.json.entries.find((e) => e.id === "legacy1");
+  check("legacy row: recorded:false and null reason/outcome/scope (never guessed)",
+    legacy && legacy.recorded === false && legacy.reason === null && legacy.outcome === null && legacy.scope_env === null, legacy);
+  check("GET /api/admin/audit: reasons are returned for display", list.json.entries.some((e) => e.reason === "fixture: monthly"), null);
+  check("chain: verifier passes over the untouched store", list.json.chain && list.json.chain.ok && list.json.chain.checked >= 14, list.json.chain);
+  const nonAdmin = await call("/api/admin/audit", { cookie: target.cookie });
+  check("GET /api/admin/audit: non-admin gets no rows", nonAdmin.status !== 200 && !nonAdmin.text.includes("entries"), nonAdmin.status);
+
+  // ---- append-only ----------------------------------------------------------------
+  let refused = 0;
+  try { db.db.prepare("UPDATE admin_audit_log SET reason = 'x' WHERE chain_seq = 1").run(); } catch (e) { refused += /append_only/.test(e.message); }
+  try { db.db.prepare("DELETE FROM admin_audit_log WHERE chain_seq = 1").run(); } catch (e) { refused += /append_only/.test(e.message); }
+  check("append-only: UPDATE and DELETE on admin_audit_log are refused", refused === 2, refused);
+
+  // ---- tamper evidence: someone with raw DB access edits and deletes --------------
+  const all = await rows("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq");
+  check("chain: offline verifier agrees with the endpoint", verifyAuditChain(all).ok, verifyAuditChain(all).problems);
+  const edited = all.map((r) => r.chain_seq === 3 ? { ...r, reason: "rewritten" } : r);
+  const ve = verifyAuditChain(edited);
+  check("chain: an edited row is detected", !ve.ok && ve.problems.some((p) => p.seq === 3 && p.kind === "edited"), ve.problems);
+  const deleted = all.filter((r) => r.chain_seq !== 5);
+  const vd = verifyAuditChain(deleted);
+  check("chain: a deleted row is detected", !vd.ok && vd.problems.some((p) => p.seq === 5 && p.kind === "missing"), vd.problems);
+  const rehashed = all.map((r) => r.chain_seq === 4 ? (() => { const x = { ...r, reason: "forged" }; x.row_hash = rowHash(x); return x; })() : r);
+  const vr = verifyAuditChain(rehashed);
+  check("chain: an edit that re-hashes its own row still breaks the next link", !vr.ok && vr.problems.some((p) => p.seq === 5 && p.kind === "broken_link"), vr.problems);
+  db.exec("DROP TRIGGER trg_admin_audit_no_delete");
+  db.exec("DELETE FROM admin_audit_log WHERE chain_seq = 2");
+  const viaApi = await call("/api/admin/audit?verify=1", A);
+  check("chain: the endpoint reports a row deleted directly in the database",
+    viaApi.json.chain && !viaApi.json.chain.ok && viaApi.json.chain.problems.some((p) => p.seq === 2 && p.kind === "missing"), viaApi.json.chain);
+
+  // ---- concurrent writers keep one linear chain -----------------------------------
+  const fresh = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test" };
+  const actor = { id: "fixture-admin", primary_wallet: "0x" + "00".repeat(20) };
+  const mk = (i) => buildAuditRow(fresh, { actor, action: "lead.opt_out", targetId: "t" + i, after: { marketing_opt_out: 1 } });
+  await Promise.all([0, 1, 2].map((i) => commitAudited(fresh, mk(i))));
+  const freshRows = (await fresh.HEALTH_DB.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+  check("concurrency: three simultaneous writes take seq 1,2,3 and verify",
+    freshRows.map((r) => r.chain_seq).join() === "1,2,3" && verifyAuditChain(freshRows).ok, freshRows.map((r) => r.chain_seq));
+
+  const failed = results.filter((x) => !x.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

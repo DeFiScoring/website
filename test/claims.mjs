@@ -306,6 +306,34 @@ check("_config.yml worker_url is empty for same-origin API calls",
  * falsiness of a worker-URL variable, in any assets/js file.
  */
 const JS_DIR = path.join(root, "assets/js");
+
+/** assets/js files loaded only from admin/ pages, directly or through imports. */
+function adminOnlyScripts() {
+  const SKIP = new Set(["node_modules", "_site", "test", "docs", "worker", "scripts", ".git", "vendor"]);
+  const pages = [];
+  (function walk(dir) {
+    for (const d of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = dir ? `${dir}/${d.name}` : d.name;
+      if (d.isDirectory()) { if (!SKIP.has(d.name) && !d.name.startsWith(".")) walk(rel); }
+      else if (/\.(html|md)$/.test(d.name)) pages.push(rel);
+    }
+  })("");
+  const scripts = fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`);
+  const loaders = new Map(scripts.map((s) => [s, new Set()]));
+  for (const pg of pages) for (const m of read(pg).matchAll(/assets\/js\/([\w.-]+\.js)/g)) loaders.get(`assets/js/${m[1]}`)?.add(pg);
+  for (const js of scripts) {
+    for (const m of read(js).matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']\.\/([\w.-]+\.js)["']/g)) loaders.get(`assets/js/${m[1]}`)?.add(js);
+  }
+  const admin = new Set();
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [js, by] of loaders) {
+      if (admin.has(js) || by.size === 0) continue;
+      if ([...by].every((l) => l.startsWith("admin/") || admin.has(l))) { admin.add(js); changed = true; }
+    }
+  }
+  return admin;
+}
 const WORKER_VAR = /^(base|WORKER|url|workerUrl|root|origin|ORIGIN|b)$/;
 // Scan CODE, not prose. The comment in community-votes.js that warns against
 // this very pattern quotes it verbatim ("Guards of the form `if (!base) bail`"),
@@ -467,13 +495,24 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   ];
   // The quota KEY is plumbing, not a claim; quota-widget.js maps it to a label
   // it never features. Anything else naming a simulator is copy.
-  const selling = surfaces.filter((f) => {
+  // Admin-only scripts are not customer copy: an admin renderer may name a
+  // simulator *source* (e.g. "not eligible in production") without selling a
+  // feature. A script is admin-only when something loads it and every loader
+  // is an admin page or another admin-only script; a script loaded by any
+  // other page or layout, or by nothing at all, stays in scope.
+  const adminOnly = adminOnlyScripts();
+  const selling = surfaces.filter((f) => !adminOnly.has(f)).filter((f) => {
     let s = read(f);
     if (f.endsWith(".js")) s = stripCode(s);
     return /simulat|what-if/i.test(s.replace(/simulator\.runs\.day/g, ""));
   });
   check("no page sells a simulator while no dashboard route for one exists",
     simShipped || selling.length === 0, { selling, simPath: simPath || null });
+  const layoutScripts = ["_layouts/default.html", "_layouts/dashboard.html"].filter((f) => fs.existsSync(path.join(root, f)))
+    .flatMap((f) => [...read(f).matchAll(/assets\/js\/([\w.-]+\.js)/g)].map((m) => `assets/js/${m[1]}`));
+  check("the admin-only exemption covers admin/ scripts only: nothing a layout or customer page loads is exempt",
+    layoutScripts.length > 0 && layoutScripts.every((f) => !adminOnly.has(f)) && [...adminOnly].every((f) => !read("index.html").includes(f) && !read("pricing/index.html").includes(f)),
+    { adminOnly: [...adminOnly], layoutScripts });
 }
 
 /* ---------------------------------------------------------------------------

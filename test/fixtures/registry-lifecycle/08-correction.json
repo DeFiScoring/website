@@ -1,0 +1,69 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "08-correction",
+  "description": "A ticker recorded wrongly, corrected later; the published state on the earlier date keeps the old value.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_5c46rvvwbknnntqqr5m6nn0n04"
+  },
+  "events": [
+    {
+      "eventKey": "08-correction#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_5c46rvvwbknnntqqr5m6nn0n04",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:08-correction#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "08-correction#2",
+      "op": "rename",
+      "reason": "ticker as first reported",
+      "args": {
+        "subjectId": "ast_5c46rvvwbknnntqqr5m6nn0n04",
+        "nameKind": "ticker",
+        "value": "WRNG",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:08-correction#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "08-correction#3",
+      "op": "correct",
+      "reason": "source corrected the ticker",
+      "args": {
+        "subjectId": "ast_5c46rvvwbknnntqqr5m6nn0n04",
+        "nameKind": "ticker",
+        "value": "RIGHT",
+        "effectiveAt": 1700432000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700432000000,
+        "recordedAt": 1700432060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:08-correction#3",
+        "evidenceHash": null
+      }
+    }
+  ]
+}

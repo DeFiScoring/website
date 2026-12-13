@@ -1,0 +1,195 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj"
+  },
+  "handler": "handleV1Directory",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"f7f2b28640a55ab7ebbe04afbfec0c23\""
+  },
+  "body": {
+    "data": {
+      "subject": {
+        "subject_type": "asset",
+        "subject_id": "ast_7mvm03n55bqa28jw889c5502rj"
+      },
+      "id": "ast_7mvm03n55bqa28jw889c5502rj",
+      "canonical_path": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj",
+      "status": "pending",
+      "lifecycle": "active",
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "ticker": "ABD",
+      "display_name": null,
+      "class": null,
+      "classification_status": "unclassified",
+      "labels": [],
+      "chains": [],
+      "inclusion": null,
+      "null_reasons": {
+        "display_name": "not-recorded",
+        "class": "not-recorded",
+        "inclusion": "not-recorded",
+        "legal_name": "not-recorded",
+        "issuer": "not-recorded"
+      },
+      "provenance": [
+        {
+          "field": "subject",
+          "source_ref": "steward",
+          "observed_at": "2023-11-14T22:13:20.000Z",
+          "recorded_at": "2023-11-14T22:15:20.000Z",
+          "evidence_locator": "fixture:01-ticker-collision#2",
+          "evidence_hash": null
+        },
+        {
+          "field": "ticker",
+          "source_ref": "steward",
+          "observed_at": "2026-11-02T02:00:00.000Z",
+          "recorded_at": "2026-11-02T02:00:01.000Z",
+          "evidence_locator": "fixture:v1-payloads#corr",
+          "evidence_hash": null
+        }
+      ],
+      "legal_name": null,
+      "deployments": [],
+      "issuer": null,
+      "control_facets": [
+        {
+          "facet": "issuer_control",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        },
+        {
+          "facet": "freeze",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        },
+        {
+          "facet": "upgrade",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        },
+        {
+          "facet": "custody",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        }
+      ],
+      "relationships": [],
+      "corrections": {
+        "marker": "none",
+        "policy_url": "/docs/methodology/corrections/",
+        "log": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj/corrections"
+      }
+    },
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1.0.0",
+      "methodology_url": "/methodology/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": {
+      "as_of": "string",
+      "canonical_path": "string",
+      "chains": [
+        "empty"
+      ],
+      "class": "null",
+      "classification_status": "string",
+      "control_facets": [
+        {
+          "as_of": "null",
+          "facet": "string",
+          "reason": "string",
+          "source_ref": "null",
+          "value": "null",
+          "value_state": "string"
+        }
+      ],
+      "corrections": {
+        "log": "string",
+        "marker": "string",
+        "policy_url": "string"
+      },
+      "deployments": [
+        "empty"
+      ],
+      "display_name": "null",
+      "id": "string",
+      "inclusion": "null",
+      "issuer": "null",
+      "labels": [
+        "empty"
+      ],
+      "legal_name": "null",
+      "lifecycle": "string",
+      "null_reasons": {
+        "class": "string",
+        "display_name": "string",
+        "inclusion": "string",
+        "issuer": "string",
+        "legal_name": "string"
+      },
+      "provenance": [
+        {
+          "evidence_hash": "null",
+          "evidence_locator": "string",
+          "field": "string",
+          "observed_at": "string",
+          "recorded_at": "string",
+          "source_ref": "string"
+        }
+      ],
+      "relationships": [
+        "empty"
+      ],
+      "status": "string",
+      "subject": {
+        "subject_id": "string",
+        "subject_type": "string"
+      },
+      "ticker": "string"
+    },
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}

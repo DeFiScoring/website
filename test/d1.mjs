@@ -39,7 +39,25 @@ export class D1 {
     }
   }
   prepare(sql) { return new Stmt(this.db, sql); }
-  async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; }
+  // D1 runs a batch as one SQL transaction: a failing statement rolls back
+  // the whole sequence. Mirror that, so tests of atomic writes mean something.
+  // Runs synchronously between BEGIN and COMMIT so concurrent batches cannot
+  // interleave inside one transaction.
+  async batch(stmts) {
+    this.db.exec("BEGIN");
+    try {
+      const out = [];
+      for (const s of stmts) {
+        const r = this.db.prepare(s.sql).run(...s.binds);
+        out.push({ success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } });
+      }
+      this.db.exec("COMMIT");
+      return out;
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
   async exec(sql) { this.db.exec(sql); return { count: 1, duration: 0 }; }
 }
 

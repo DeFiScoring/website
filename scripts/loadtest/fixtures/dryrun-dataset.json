@@ -1,0 +1,5 @@
+{
+  "disclaimer": "Synthetic data. It does not describe a customer wallet or a verified production incident.",
+  "purpose": "Dry-run dataset for the #203 load-test driver. The dry run seeds no cohort; this file exists so every results file carries a dataset hash.",
+  "subjects": ["0x00000000000000000000000000000000000000a1"]
+}

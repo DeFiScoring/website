@@ -1,0 +1,47 @@
+# Model card: <class> · <family>@<version>
+
+<!--
+Template for a class model card (#186). Copy to docs/models/cards/<class>.md.
+Every "##" heading below is required, in this order, and none may be left empty
+or as TODO. test/class-gate.mjs checks a card against this list.
+
+Describe what the model does and does not do. Do not state or imply accuracy,
+eligibility, regulatory standing or suitability. Words that do so are refused
+by the gate check (see BANNED_CARD_WORDS in worker/lib/class-gate.js).
+-->
+
+## Coverage
+Subject types and class labels covered, and the registry version id (`<family>@<version>`).
+
+## Question and quantity
+The one question the model answers, and the quantity it produces (from docs/data-contracts/quantities.md).
+
+## Direction, horizon and bands
+Direction (`higher_is_more_risk`), horizon (ISO-8601 or `point_in_time`), and the band table with this version's cut-offs and hysteresis.
+
+## Dimensions and features
+Each dimension, its features, windows and weights, as in the parameter document.
+
+## Required and optional inputs
+Which inputs must be present for an overall rating, and which only enrich a dimension.
+
+## Intended use
+What a reader may use the output for.
+
+## Uses it must not be put to
+What the output must not be used for (for example as a probability of loss, or as advice on holding or listing an asset).
+
+## Exclusions
+Instruments, structures and situations not covered, each with the reason code it receives. Must match the `exclusions` artifact.
+
+## Known limitations and failure modes
+Where the model is known to be weak, and how that shows up.
+
+## Fixture summary
+Positive and negative fixture counts and results. Must match the `fixtures` artifact.
+
+## Validation status
+State plainly: "Not yet validated against outcomes." until #118 reports measured results, then link them.
+
+## Change history
+Versions, dates and what changed.

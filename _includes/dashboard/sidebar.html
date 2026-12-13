@@ -13,11 +13,19 @@
 
   <nav class="defi-sidebar__nav">
     {%- for group in site.data.nav.groups -%}
-      {%- comment -%} Auto-open group if any item matches the current section {%- endcomment -%}
+      {%- comment -%}
+        Auto-open group if any item matches the current section. An item with
+        `flag:` renders only when that _config.yml setting is true (see
+        _data/nav.yml); a group left with no items is not rendered at all.
+      {%- endcomment -%}
       {%- assign group_open = group.default_open | default: false -%}
+      {%- assign group_visible = 0 -%}
       {%- for item in group.items -%}
+        {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
+        {%- assign group_visible = group_visible | plus: 1 -%}
         {%- if item.match and item.match == sec -%}{%- assign group_open = true -%}{%- endif -%}
       {%- endfor -%}
+      {%- if group_visible == 0 -%}{%- continue -%}{%- endif -%}
 
       {%- if group.label -%}
       <details class="defi-sidebar__group" {% if group_open %}open{% endif %}>
@@ -39,6 +47,7 @@
           <span class="defi-sidebar__group-caption">{{ group.caption }}</span>
           {%- endif -%}
           {%- for item in group.items -%}
+          {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
           <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}">
             <i class="defi-icon-svg" data-lucide="{{ item.icon }}" aria-hidden="true"></i>
             <span>{{ item.label }}</span>
@@ -49,6 +58,7 @@
       {%- else -%}
         {%- if group.id == 'footer' -%}<div class="defi-sidebar__divider"></div>{%- endif -%}
         {%- for item in group.items -%}
+        {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
         <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}">
           <i class="defi-icon-svg" data-lucide="{{ item.icon }}" aria-hidden="true"></i>
           <span>{{ item.label }}</span>

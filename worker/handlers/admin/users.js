@@ -2,14 +2,16 @@
  *
  *   GET    /api/admin/users?q=&limit=&offset=  list/search users
  *   GET    /api/admin/users/{id}               full user detail (sub, wallets, notes)
- *   PATCH  /api/admin/users/{id}               { suspended?, is_admin?, note? }
+ *   PATCH  /api/admin/users/{id}               { suspended?, is_admin?, note?, reason? }
+ *          reason is required when suspended or is_admin change (#236)
  *
  * Suspension is a soft-ban (sets users.suspended_at). is_admin can only be
  * granted by an existing admin (you already are one to call this endpoint).
  * Notes are append-only (each PATCH with a `note` adds a new row).
  */
 
-import { requireAdmin, auditLog } from "../../lib/admin.js";
+import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 
 function json(data, status = 200) {
@@ -105,9 +107,10 @@ export async function handleAdminUserPatch(request, env, userId) {
   const updates = [];
   const binds = [];
   const after = { ...before };
+  const now = Date.now();
 
   if (typeof body.suspended === "boolean") {
-    const ts = body.suspended ? Date.now() : null;
+    const ts = body.suspended ? now : null;
     updates.push("suspended_at = ?");
     binds.push(ts);
     after.suspended_at = ts;
@@ -123,34 +126,35 @@ export async function handleAdminUserPatch(request, env, userId) {
     binds.push(v);
     after.is_admin = v;
   }
+  const noteText = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 4000) : null;
+  if (!updates.length && !noteText) return json({ success: false, error: "empty_patch" }, 400);
 
+  const db = env.HEALTH_DB;
+  const stmts = [];
   if (updates.length) {
-    binds.push(userId);
-    await env.HEALTH_DB.prepare(
-      `UPDATE users SET ${updates.join(", ")} WHERE id = ?`
-    ).bind(...binds).run();
-
+    stmts.push(db.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds, userId));
     // If suspending, also kill all active sessions for this user.
-    if (body.suspended === true) {
-      await env.HEALTH_DB.prepare("DELETE FROM sessions WHERE user_id = ?")
-        .bind(userId).run().catch(() => {});
-    }
+    if (body.suspended === true) stmts.push(db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId));
   }
-
-  // Optional note
-  if (typeof body.note === "string" && body.note.trim()) {
-    const text = body.note.trim().slice(0, 4000);
-    await env.HEALTH_DB.prepare(
+  if (noteText) {
+    stmts.push(db.prepare(
       "INSERT INTO admin_notes (id, user_id, author_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(newId(), userId, auth.user.id, text, Date.now(), Date.now()).run();
+    ).bind(newId(), userId, auth.user.id, noteText, now, now));
   }
 
-  await auditLog(env, {
-    actor: auth.user, action: "user.patch",
-    targetType: "user", targetId: userId,
-    before, after,
-    request,
-  });
+  // Flag or suspension changes are critical (reason required); a note alone
+  // is routine. Either way the change and its audit row commit together.
+  try {
+    await recordAudited(env, request, auth, {
+      action: updates.length ? "user.patch" : "user.note",
+      targetId: userId,
+      before, after: { ...after, note_added: !!noteText },
+      reason: readReason(request, body),
+    }, stmts);
+  } catch (e) {
+    if (e instanceof AuditError) return auditErrorResponse(e);
+    throw e;
+  }
 
   return json({ success: true, before, after });
 }

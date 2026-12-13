@@ -1,0 +1,119 @@
+{
+  "class_label": "derivative_position",
+  "exclusions": {
+    "items": [
+      {
+        "id": "instrument_outside_model",
+        "description": "Perpetuals, options and off-chain derivatives: no look-through to a held underlying.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "underlying_by_ticker",
+        "description": "Positions whose underlying is given as a ticker string rather than a registry subject id (#110).",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "wrapper_unverified",
+        "description": "Wrapper, receipt or bridge contracts whose identity is not verified in the registry.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "position_type_unknown",
+        "description": "Position types outside the applicability matrix (receipt, lst, lp, bridged).",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "no_lookthrough_edge",
+        "description": "Subjects with no current look-through edge: a base asset routed here belongs to its own class model.",
+        "reason_code": "subject_model_mismatch"
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "exchange_rate",
+        "sources": [
+          "node_rpc",
+          "indexer",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "an on-chain rate read (convertToAssets, pool state) outranks an indexer; a registry edge carries its source and observation time",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "counterparty",
+        "sources": [
+          "node_rpc",
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain redemption and role reads outrank documentation",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "leverage",
+        "sources": [
+          "node_rpc",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain collateral and debt reads outrank an indexer",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "slashing",
+        "sources": [
+          "node_rpc",
+          "indexer",
+          "curated_research"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "consensus-layer validator data outranks an operator list; slashing history needs a dated source",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "depeg",
+        "sources": [
+          "market_feed",
+          "node_rpc"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "executable quotes outrank last-trade prices; the exchange rate comes from the same snapshot",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_median"
+      },
+      {
+        "feature": "bridge",
+        "sources": [
+          "node_rpc",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain signer set and threshold outrank documentation; incident list is reviewed and dated",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "source_count",
+      "coverage",
+      "input_age"
+    ],
+    "derivation": "Start at the lowest confidence among the underlying ratings reached with non-zero weight (never higher). One step lower when look-through needs more than one hop. Disputed or stale exchange rates withhold rather than lower confidence.",
+    "min_for_overall": "Medium confidence"
+  }
+}

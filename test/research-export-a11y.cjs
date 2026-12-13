@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// Evidence export on the asset detail page (#222) in a real Chromium at
+// 1280px, 390px and 200% zoom: keyboard-reachable named controls, completion
+// and failure announced, and the downloaded values equal what the page shows
+// for the same snapshot.
+//
+// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
+// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-export-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const FIX = path.join(H.SITE, "assets/fixtures/research");
+const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
+
+const settled = (page) => page.waitForFunction(() => {
+  const b = document.getElementById("ra-body");
+  return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]');
+}, null, { timeout: 10000 });
+const live = (page) => page.evaluate(() => (document.querySelector("#research-asset [data-defi-live]") || {}).textContent || "");
+const fits = (page, vp) => page.evaluate((w) => document.documentElement.scrollWidth <= w, vp.width);
+
+async function open(browser, base, vp, url, route) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  if (route) await ctx.route(route.glob, route.handler);
+  await page.goto(base + url);
+  await settled(page);
+  return { ctx, page, errors };
+}
+// Press Enter on a focused control and collect the download it starts.
+async function grab(page, sel) {
+  await page.focus(sel);
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
+  const file = await dl.path();
+  return { name: dl.suggestedFilename(), text: fs.readFileSync(file, "utf8") };
+}
+
+async function rated(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, `/research/asset/?id=${id("AUR")}`);
+  const sec = '[data-section="export"]';
+  ok(`${vp.name} AUR: export section with named controls`, /Download JSON\s+for Aurelia/.test(await page.$eval(`${sec} [data-export="json"]`, (b) => b.textContent)) &&
+    /Download CSV\s+for Aurelia/.test(await page.$eval(`${sec} [data-export="csv"]`, (b) => b.textContent)));
+  const j = await grab(page, `${sec} [data-export="json"]`);
+  const x = JSON.parse(j.text);
+  ok(`${vp.name} AUR JSON: file named by symbol, identifier and snapshot`, j.name === `AUR_${id("AUR")}_ds-demo-2026-12-01.json`, j.name);
+  await page.waitForFunction(() => /Exported AUR snapshot 2026-12-01 as JSON/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} AUR JSON: completion announced with the value count`, /Exported AUR snapshot 2026-12-01 as JSON, \d+ values\./.test(await live(page)), await live(page));
+
+  // Page versus export: the same snapshot shows the same values.
+  const pageDims = await page.$$eval("tr[data-dim]", (trs) => trs.map((tr) => ({ key: tr.dataset.dim, sev: tr.children[2].innerText.trim(), contrib: tr.querySelector("[data-contribution]").innerText.trim() })));
+  const exDims = x.dimensions.map((d) => ({ key: d.key, sev: d.severity.value, contrib: d.contribution.value }));
+  ok(`${vp.name} AUR: dimension severities and contributions equal the page's`, JSON.stringify(pageDims) === JSON.stringify(exDims), { pageDims, exDims });
+  const rating = await page.$eval(".ra-rating", (e) => e.innerText);
+  ok(`${vp.name} AUR: overall severity, model and snapshot equal the page's`, rating.includes(x.rating.value.value) && rating.includes(x.snapshot.model_version) && x.snapshot.as_of.startsWith("2026-12-01"));
+  const facts = await page.$eval(".ra-facts", (e) => e.innerText);
+  const capShown = "$" + Number(x.capitalization.value.value).toLocaleString("en-US");
+  ok(`${vp.name} AUR: capitalization equals the page's`, facts.includes(capShown), capShown);
+
+  const c = await grab(page, `${sec} [data-export="csv"]`);
+  ok(`${vp.name} AUR CSV: header and one row per value`, c.text.startsWith('"section","item","field","value","unit"') && c.text.split("\r\n").length > 30);
+  ok(`${vp.name} AUR: no horizontal page scroll`, await fits(page, vp));
+  ok(`${vp.name} AUR: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function cases(browser, base, vp) {
+  let o = await open(browser, base, vp, `/research/asset/?id=${id("AUR")}&as_of=2026-11-24`);
+  ok(`${vp.name} historical: section says the snapshot is superseded`, /has been superseded/.test(await o.page.$eval('[data-section="export"]', (s) => s.innerText)));
+  let x = JSON.parse((await grab(o.page, '[data-export="json"]')).text);
+  ok(`${vp.name} historical: exports that snapshot, marked superseded`, x.snapshot.as_of.startsWith("2026-11-24") && x.snapshot.superseded_by && x.snapshot.model_version === "asset-2026.11-demo");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${id("FLX")}`);
+  x = JSON.parse((await grab(o.page, '[data-export="json"]')).text);
+  ok(`${vp.name} withheld (FLX): reason codes and missing inputs, no rating value`, !("value" in x.rating) && x.rating.reason_codes.includes("override_withholding") && x.rating.missing_inputs.length > 0);
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${id("CVO")}`);
+  const t = (await grab(o.page, '[data-export="csv"]')).text;
+  ok(`${vp.name} licence (CVO): restricted figure absent, marker present`, !/4100000/.test(t) && /withheld_under_licence/.test(t));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${id("AUR")}`, { glob: "**/assets/fixtures/research/licences.json", handler: (r) => r.fulfill({ status: 503, body: "" }) });
+  await o.page.focus('[data-export="json"]');
+  let got = false;
+  o.page.once("download", () => { got = true; });
+  await o.page.keyboard.press("Enter");
+  await o.page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} register unavailable: failure announced, nothing downloaded`, /Export failed: The licence register could not be loaded/.test(await live(o.page)) && !got, await live(o.page));
+  await o.ctx.close();
+}
+
+(async () => {
+  H.requireBuilt("research/asset/index.html");
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }, { name: "200% zoom", width: 640, height: 450 }]) {
+      console.log(`\n${vp.name}`);
+      await rated(browser, base, vp);
+      await cases(browser, base, vp);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
