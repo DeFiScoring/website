@@ -25,7 +25,7 @@ Single source of truth for every credential the project uses, where it lives, an
 ✅ Every Worker consumer reads `env.X`. No fallback string literals.
 ✅ `.gitignore` blocks `.env`, `.env.*`, `*.env`, `secrets.*`, `*.pem`, `*.key`.
 ✅ Frontend never imports secrets. `STRIPE_PUBLISHABLE_KEY` is delivered via `/api/billing/config` server-side at request time.
-✅ `dashboard/market-intel.html` accepts `ADMIN_TOKEN` as a user-typed password into `localStorage` only. No embedded value.
+✅ `dashboard/market-intel.html` (usage telemetry, operator-only) accepts `ADMIN_TOKEN` as a user-typed password and keeps it in `sessionStorage` for that tab only. No embedded value.
 
 **No rotation required.** Nothing is exposed.
 

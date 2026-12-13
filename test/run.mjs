@@ -115,6 +115,7 @@ const SUITES = [
   ["walk-forward", "walk-forward harness: look-ahead and survivorship guards, insufficient cells, byte-identical reruns"],
   ["baseline-comparison", "paired model-vs-baseline comparison: concordance, subject bootstrap interval, insufficient cells, no unbacked outperformance copy"],
   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
+  ["research-entry", "research entry points: every /research/ link behind research_entry, wallet path kept, methodology anchors"],
   ["api-legacy-shapes", "frozen legacy score API: golden shapes, scales and band keys, badge/card bytes, no asset severity off /api/v1"],
   ["api-legacy-additive", "additive fields on the legacy payloads: served subject kept as is, only quantity/scale/model added, existing keys never overwritten (#180, #562)"],
   ["asset-bands", "asset-risk bands: worker/browser parity, hysteresis, one primary reason per withheld result"],
