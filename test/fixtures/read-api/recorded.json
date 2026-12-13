@@ -1,0 +1,629 @@
+{
+ "source": "Real handler output, recorded by running test/read-api-v1.mjs and test/read-api-v1-caps.mjs from PR #397's head f7bd14a (stack #378 \u2192 #394 \u2192 #397) with get() logging each response. Synthetic registry fixtures; not production data.",
+ "schema_version": "1.0.0-beta",
+ "responses": {
+  "record_populated": {
+   "url": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6",
+   "withheld": null,
+   "status": 200,
+   "body": {
+    "data": {
+     "subject": {
+      "subject_type": "asset",
+      "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6"
+     },
+     "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+     "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6",
+     "status": "active",
+     "lifecycle": "active",
+     "as_of": "2023-12-14T22:13:20.000Z",
+     "ticker": "XYZ",
+     "display_name": null,
+     "class": null,
+     "classification_status": "unclassified",
+     "labels": [],
+     "chains": [],
+     "inclusion": {
+      "decision": "included",
+      "reasons": [],
+      "policy_version": "1.0.0",
+      "decided_at": "2023-11-15T22:13:20.000Z",
+      "policy_url": "/docs/methodology/inclusion-policy/"
+     },
+     "null_reasons": {
+      "display_name": "not-recorded",
+      "class": "not-recorded",
+      "legal_name": "not-recorded"
+     },
+     "provenance": [
+      {
+       "field": "subject",
+       "source_ref": "steward",
+       "observed_at": "2023-11-14T22:13:20.000Z",
+       "recorded_at": "2023-11-14T22:14:20.000Z",
+       "evidence_locator": "fixture:01-ticker-collision#1",
+       "evidence_hash": null
+      },
+      {
+       "field": "ticker",
+       "source_ref": "steward",
+       "observed_at": "2023-11-17T22:13:20.000Z",
+       "recorded_at": "2023-11-17T22:14:20.000Z",
+       "evidence_locator": "fixture:01-ticker-collision#5",
+       "evidence_hash": null
+      }
+     ],
+     "legal_name": null,
+     "deployments": [],
+     "issuer": {
+      "id": "ent_1shepy2k38vc43cnettey6kj1w",
+      "canonical_path": "/api/v1/entities/ent_1shepy2k38vc43cnettey6kj1w"
+     },
+     "control_facets": [
+      {
+       "facet": "issuer_control",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      },
+      {
+       "facet": "freeze",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      },
+      {
+       "facet": "upgrade",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      },
+      {
+       "facet": "custody",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      }
+     ],
+     "relationships": [
+      {
+       "kind": "issued_by",
+       "from": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+       "to": "ent_1shepy2k38vc43cnettey6kj1w",
+       "ratio": null,
+       "valid_from": "2023-11-14T22:13:20.000Z",
+       "valid_to": null
+      }
+     ],
+     "corrections": {
+      "marker": "none",
+      "policy_url": "/docs/methodology/corrections/",
+      "log": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6/corrections"
+     }
+    },
+    "meta": {
+     "as_of": "2023-12-14T22:13:20.000Z",
+     "known_at": "2023-12-14T22:13:20.000Z",
+     "generated_at": "2023-12-14T22:13:20.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": "1.0.0",
+     "methodology_url": "/methodology/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "populated",
+    "links": {
+     "self": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6",
+     "next": null
+    }
+   }
+  },
+  "record_withheld": {
+   "url": "/api/v1/assets/ast_3dxs40pqg3tgzhers8f4hf56e8",
+   "withheld": [
+    "deployments.decimals",
+    "display_name"
+   ],
+   "status": 200,
+   "body": {
+    "data": {
+     "subject": {
+      "subject_type": "asset",
+      "subject_id": "ast_3dxs40pqg3tgzhers8f4hf56e8"
+     },
+     "id": "ast_3dxs40pqg3tgzhers8f4hf56e8",
+     "canonical_path": "/api/v1/assets/ast_3dxs40pqg3tgzhers8f4hf56e8",
+     "status": "excluded",
+     "lifecycle": "active",
+     "as_of": "2023-12-14T22:13:20.000Z",
+     "ticker": null,
+     "display_name": null,
+     "class": null,
+     "classification_status": "unclassified",
+     "labels": [],
+     "chains": [
+      "eip155:990001"
+     ],
+     "inclusion": {
+      "decision": "excluded",
+      "reasons": [
+       "ticker-clone-impersonation"
+      ],
+      "policy_version": "1.0.0",
+      "decided_at": "2023-11-15T22:13:20.000Z",
+      "policy_url": "/docs/methodology/inclusion-policy/"
+     },
+     "null_reasons": {
+      "ticker": "not-recorded",
+      "display_name": "licence",
+      "class": "not-recorded",
+      "legal_name": "not-recorded",
+      "issuer": "not-recorded",
+      "deployments.decimals": "licence"
+     },
+     "provenance": [
+      {
+       "field": "subject",
+       "source_ref": "steward",
+       "observed_at": "2023-11-14T22:13:20.000Z",
+       "recorded_at": "2023-11-14T22:14:20.000Z",
+       "evidence_locator": "fixture:02-contract-migration#1",
+       "evidence_hash": null
+      },
+      {
+       "field": "deployment:dep_7p5qgngehp6nxm36wpmvmt62p2",
+       "source_ref": "steward",
+       "observed_at": "2023-11-16T22:13:20.000Z",
+       "recorded_at": "2023-11-16T22:14:20.000Z",
+       "evidence_locator": "fixture:02-contract-migration#3",
+       "evidence_hash": null
+      }
+     ],
+     "legal_name": null,
+     "deployments": [
+      {
+       "id": "dep_7p5qgngehp6nxm36wpmvmt62p2",
+       "natural_key": "eip155:990001/erc20:0x2222222222222222222222222222222222222222",
+       "chain": "eip155:990001",
+       "token_standard": "erc20",
+       "address": "0x2222222222222222222222222222222222222222",
+       "decimals": null,
+       "status": "active",
+       "valid_from": "2023-11-16T22:13:20.000Z",
+       "valid_to": null
+      }
+     ],
+     "issuer": null,
+     "control_facets": [
+      {
+       "facet": "issuer_control",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      },
+      {
+       "facet": "freeze",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      },
+      {
+       "facet": "upgrade",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      },
+      {
+       "facet": "custody",
+       "value_state": "unknown",
+       "value": null,
+       "reason": "not-assessed",
+       "as_of": null,
+       "source_ref": null
+      }
+     ],
+     "relationships": [],
+     "corrections": {
+      "marker": "none",
+      "policy_url": "/docs/methodology/corrections/",
+      "log": "/api/v1/assets/ast_3dxs40pqg3tgzhers8f4hf56e8/corrections"
+     }
+    },
+    "meta": {
+     "as_of": "2023-12-14T22:13:20.000Z",
+     "known_at": "2023-12-14T22:13:20.000Z",
+     "generated_at": "2023-12-14T22:13:20.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": "1.0.0",
+     "methodology_url": "/methodology/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "populated",
+    "links": {
+     "self": "/api/v1/assets/ast_3dxs40pqg3tgzhers8f4hf56e8",
+     "next": null
+    }
+   }
+  },
+  "record_tombstoned": {
+   "url": "/api/v1/assets/ast_7j4wvvgc52h15hg3386q54k7mh",
+   "withheld": null,
+   "status": 200,
+   "body": {
+    "data": {
+     "subject": {
+      "subject_type": "asset",
+      "subject_id": "ast_7j4wvvgc52h15hg3386q54k7mh"
+     },
+     "id": "ast_7j4wvvgc52h15hg3386q54k7mh",
+     "canonical_path": "/api/v1/assets/ast_7j4wvvgc52h15hg3386q54k7mh",
+     "status": "tombstoned",
+     "as_of": "2023-12-14T22:13:20.000Z",
+     "tombstone": {
+      "reason": "redenominated",
+      "effective_at": "2023-11-16T22:13:20.000Z",
+      "successor": "ast_4ja9gwe5fz95tyjpgq8h1wcj7t",
+      "successors": [
+       "ast_4ja9gwe5fz95tyjpgq8h1wcj7t"
+      ],
+      "successor_links": [
+       "/api/v1/assets/ast_4ja9gwe5fz95tyjpgq8h1wcj7t"
+      ],
+      "evidence": "fixture:03-redenomination#3"
+     },
+     "null_reasons": {},
+     "provenance": []
+    },
+    "meta": {
+     "as_of": "2023-12-14T22:13:20.000Z",
+     "known_at": "2023-12-14T22:13:20.000Z",
+     "generated_at": "2023-12-14T22:13:20.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": "1.0.0",
+     "methodology_url": "/methodology/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "populated",
+    "links": {
+     "self": "/api/v1/assets/ast_7j4wvvgc52h15hg3386q54k7mh",
+     "next": null
+    }
+   }
+  },
+  "record_not_found": {
+   "url": "/api/v1/assets/ast_00000000000000000000000000",
+   "withheld": null,
+   "status": 404,
+   "body": {
+    "data": {
+     "error": {
+      "code": "not_found",
+      "message": "no subject with this id at as_of"
+     }
+    },
+    "meta": {
+     "as_of": null,
+     "known_at": null,
+     "generated_at": "2023-12-14T22:13:20.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": null,
+     "methodology_url": "/methodology/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "error",
+    "links": {
+     "self": "/api/v1/assets/ast_00000000000000000000000000",
+     "next": null
+    }
+   }
+  },
+  "cap_price_withheld": {
+   "url": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+   "withheld": [
+    "price"
+   ],
+   "status": 200,
+   "body": {
+    "data": {
+     "subject": {
+      "subject_type": "asset",
+      "subject_id": "ast_0y2bbxw1djn9a81x5nrfwrb2gm"
+     },
+     "canonical_path": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm",
+     "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+     "effective_at": "2026-11-02T00:00:00.000Z",
+     "status": "divergent-definitions",
+     "rank": 2,
+     "rank_status": "ranked",
+     "reason": null,
+     "circulating_market_cap": {
+      "value": "1000.000000",
+      "unit": "USD",
+      "reason": null,
+      "cap_status": "computed"
+     },
+     "price": {
+      "obs_id": "pob_d26e05d3a33249e78031e88935901686",
+      "source_id": "src:fixture",
+      "observed_at": "2026-11-02T00:00:00.000Z",
+      "ingested_at": "2026-11-02T00:00:01.000Z",
+      "status": "observed",
+      "evidence_locator": "fixture:caps#p",
+      "value": null,
+      "quote_currency": "USD",
+      "null_reasons": {
+       "value": "licence"
+      }
+     },
+     "supply": {
+      "obs_id": "sob_e4d2cfadc9e344059593ed0aeaa2bbe5",
+      "source_id": "src:fixture",
+      "observed_at": "2026-11-02T00:00:00.000Z",
+      "ingested_at": "2026-11-02T00:00:01.000Z",
+      "status": "observed",
+      "evidence_locator": "fixture:caps#scirculating",
+      "value": "1000000000000000000000",
+      "decimals": 18,
+      "definition": "circulating",
+      "attribution": "third_party_computed"
+     },
+     "fx": null,
+     "staleness": {
+      "max_observation_age_s": 86400,
+      "price_age_s": 0,
+      "supply_age_s": 0
+     },
+     "source_verdict": "agreed",
+     "source_policy_version": "1.0.0",
+     "divergent_definitions": {
+      "alternatives": 3,
+      "entries": [
+       {
+        "definition": "circulating",
+        "source_id": "src:fixture",
+        "amount_base": "1000000000000000000000",
+        "decimals": 18,
+        "attribution": "third_party_computed",
+        "observed_at": "2026-11-01T00:00:00.000Z",
+        "obs_id": "sob_a7a03e8ddd40455a8014c059702d433b"
+       },
+       {
+        "definition": "max",
+        "source_id": "src:fixture",
+        "amount_base": "2000000000000000000000",
+        "decimals": 18,
+        "attribution": "third_party_computed",
+        "observed_at": "2026-11-01T00:00:00.000Z",
+        "obs_id": "sob_ddcf14e3c26a43faa2685883f7366039"
+       },
+       {
+        "definition": "total",
+        "source_id": "src:fixture",
+        "amount_base": "1200000000000000000000",
+        "decimals": 18,
+        "attribution": "third_party_computed",
+        "observed_at": "2026-11-01T00:00:00.000Z",
+        "obs_id": "sob_f89f3355965b4921beac18cfbf01f0bb"
+       }
+      ],
+      "spread_bps": "10000"
+     },
+     "representations_netted": [],
+     "netting_policy_version": "1.0.0",
+     "fully_diluted_valuation": null,
+     "protocol_tvl": null,
+     "null_reasons": {
+      "protocol_tvl": "not-applicable",
+      "fx": "not-applicable"
+     }
+    },
+    "meta": {
+     "as_of": "2026-11-02T00:00:00.000Z",
+     "known_at": "2026-11-02T01:00:00.000Z",
+     "generated_at": "2026-11-04T00:00:00.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": null,
+     "methodology_url": "/docs/data-contracts/capitalization/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "populated",
+    "links": {
+     "self": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+     "next": null
+    }
+   }
+  },
+  "cap_populated": {
+   "url": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+   "withheld": null,
+   "status": 200,
+   "body": {
+    "data": {
+     "subject": {
+      "subject_type": "asset",
+      "subject_id": "ast_0y2bbxw1djn9a81x5nrfwrb2gm"
+     },
+     "canonical_path": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm",
+     "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+     "effective_at": "2026-11-02T00:00:00.000Z",
+     "status": "divergent-definitions",
+     "rank": 2,
+     "rank_status": "ranked",
+     "reason": null,
+     "circulating_market_cap": {
+      "value": "1000.000000",
+      "unit": "USD",
+      "reason": null,
+      "cap_status": "computed"
+     },
+     "price": {
+      "obs_id": "pob_d26e05d3a33249e78031e88935901686",
+      "source_id": "src:fixture",
+      "observed_at": "2026-11-02T00:00:00.000Z",
+      "ingested_at": "2026-11-02T00:00:01.000Z",
+      "status": "observed",
+      "evidence_locator": "fixture:caps#p",
+      "value": "1",
+      "quote_currency": "USD"
+     },
+     "supply": {
+      "obs_id": "sob_e4d2cfadc9e344059593ed0aeaa2bbe5",
+      "source_id": "src:fixture",
+      "observed_at": "2026-11-02T00:00:00.000Z",
+      "ingested_at": "2026-11-02T00:00:01.000Z",
+      "status": "observed",
+      "evidence_locator": "fixture:caps#scirculating",
+      "value": "1000000000000000000000",
+      "decimals": 18,
+      "definition": "circulating",
+      "attribution": "third_party_computed"
+     },
+     "fx": null,
+     "staleness": {
+      "max_observation_age_s": 86400,
+      "price_age_s": 0,
+      "supply_age_s": 0
+     },
+     "source_verdict": "agreed",
+     "source_policy_version": "1.0.0",
+     "divergent_definitions": {
+      "alternatives": 3,
+      "entries": [
+       {
+        "definition": "circulating",
+        "source_id": "src:fixture",
+        "amount_base": "1000000000000000000000",
+        "decimals": 18,
+        "attribution": "third_party_computed",
+        "observed_at": "2026-11-01T00:00:00.000Z",
+        "obs_id": "sob_a7a03e8ddd40455a8014c059702d433b"
+       },
+       {
+        "definition": "max",
+        "source_id": "src:fixture",
+        "amount_base": "2000000000000000000000",
+        "decimals": 18,
+        "attribution": "third_party_computed",
+        "observed_at": "2026-11-01T00:00:00.000Z",
+        "obs_id": "sob_ddcf14e3c26a43faa2685883f7366039"
+       },
+       {
+        "definition": "total",
+        "source_id": "src:fixture",
+        "amount_base": "1200000000000000000000",
+        "decimals": 18,
+        "attribution": "third_party_computed",
+        "observed_at": "2026-11-01T00:00:00.000Z",
+        "obs_id": "sob_f89f3355965b4921beac18cfbf01f0bb"
+       }
+      ],
+      "spread_bps": "10000"
+     },
+     "representations_netted": [],
+     "netting_policy_version": "1.0.0",
+     "fully_diluted_valuation": null,
+     "protocol_tvl": null,
+     "null_reasons": {
+      "protocol_tvl": "not-applicable",
+      "fx": "not-applicable"
+     }
+    },
+    "meta": {
+     "as_of": "2026-11-02T00:00:00.000Z",
+     "known_at": "2026-11-02T01:00:00.000Z",
+     "generated_at": "2026-11-04T00:00:00.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": null,
+     "methodology_url": "/docs/data-contracts/capitalization/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "populated",
+    "links": {
+     "self": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+     "next": null
+    }
+   }
+  },
+  "cap_none_yet": {
+   "url": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+   "withheld": null,
+   "status": 200,
+   "body": {
+    "data": {
+     "subject": {
+      "subject_type": "asset",
+      "subject_id": "ast_0y2bbxw1djn9a81x5nrfwrb2gm"
+     },
+     "circulating_market_cap": {
+      "value": null,
+      "unit": "USD",
+      "reason": "not-in-a-published-snapshot",
+      "cap_status": null
+     }
+    },
+    "meta": {
+     "as_of": "2026-11-04T00:00:00.000Z",
+     "known_at": "2026-11-04T00:00:00.000Z",
+     "generated_at": "2026-11-04T00:00:00.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": null,
+     "methodology_url": "/docs/data-contracts/capitalization/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "none-yet",
+    "links": {
+     "self": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+     "next": null
+    }
+   }
+  },
+  "cap_unavailable": {
+   "url": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+   "withheld": null,
+   "status": 503,
+   "body": {
+    "data": {
+     "error": {
+      "code": "registry_unavailable",
+      "message": "snapshots cannot be read; this is not an empty ranking"
+     }
+    },
+    "meta": {
+     "as_of": null,
+     "known_at": null,
+     "generated_at": "2026-11-04T00:00:00.000Z",
+     "schema_version": "1.0.0-beta",
+     "policy_version": null,
+     "methodology_url": "/methodology/",
+     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+     "coverage": null
+    },
+    "status": "unavailable",
+    "links": {
+     "self": "/api/v1/assets/ast_0y2bbxw1djn9a81x5nrfwrb2gm/capitalization",
+     "next": null
+    }
+   }
+  }
+ }
+}

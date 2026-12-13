@@ -183,6 +183,39 @@ function child(code) {
   check("recorder: a restricted capture defaults to a directory outside the repository", !outputDir("cap", undefined, "restricted").startsWith(root));
 }
 
+// --------------------------------------- recorder: unlisted credentials (#194 gap)
+{
+  // Credentials the developer did not pass with --secret-env, echoed by an upstream.
+  const J = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const PATHKEY = "SYNTHETICpathKEY0123456789";
+  const jwt = `${J({ alg: "HS256" })}.${J({ sub: "synthetic-test" })}.c3ludGhldGljLXNpZ25hdHVyZQ`;
+  const gh = ["gh" + "p", "SYNTHETIC".padEnd(36, "0")].join("_");
+  const stripe = ["sk", "live", "SYNTHETIC0000000000000000"].join("_");
+  const upstream = async () => new Response(JSON.stringify({
+    echo: `https://eth-mainnet.g.alchemy.com/v2/${PATHKEY}`, session: jwt, note: `token ${gh} and ${stripe}`,
+    config: { apiKey: "SYNTHETIC-echoed-key", privateKey: "0x" + "ab".repeat(32) }, auth: `Bearer ${PATHKEY}`,
+  }), { headers: { "content-type": "application/json" } });
+  const rec = makeRecorder(upstream, { secrets: [] });
+  await rec.fetch("https://api.example.invalid/x");
+  const out = JSON.stringify(rec.entries());
+  for (const [k, v] of Object.entries({ path_key: PATHKEY, jwt, github: gh, stripe, json_field: "SYNTHETIC-echoed-key" })) {
+    check(`recorder: an unlisted ${k} echoed by the upstream is redacted`, !out.includes(v), out.slice(0, 400));
+  }
+  check("recorder: 0x-hex under a secret-named field is kept (it is not a credential)", out.includes("ab".repeat(32)));
+  check("recorder: the scrubbed capture passes the final check", (() => { try { scrubCapture(rec.entries()); return true; } catch { return false; } })());
+  let caught = null;
+  try { scrubCapture([{ request: "GET a.invalid/", responses: [{ json: { session: jwt } }] }]); } catch (e) { caught = e; }
+  check("recorder: the final check refuses a capture with a bare JWT in a body", /credential/.test(caught?.message || ""));
+  // An address segment under /v2/ or /v3/ is a subject, not a path key: two
+  // wallets must keep two distinct pseudonymised locators (#405 review).
+  const A1 = "0x" + "1a".repeat(20), A2 = "0x" + "2b".repeat(20);
+  const rec2 = makeRecorder(async () => new Response("{}", { headers: { "content-type": "application/json" } }), { secrets: [] });
+  for (const u of [`https://deep-index.example.invalid/api/v2/${A1}/erc20`, `https://deep-index.example.invalid/api/v2/${A2}/erc20`, `https://api.example.invalid/v3/${A1}`]) await rec2.fetch(u);
+  const reqs = rec2.entries().map((e) => e.request);
+  check("recorder: two wallets under /v2/ keep two distinct locators, pseudonymised, not <redacted>",
+    new Set(reqs).size === 3 && reqs.every((r) => !r.includes("<redacted>") && !r.includes(A1) && !r.includes(A2) && /\/v[23]\/0x[0-9a-f]{40}/.test(r)), reqs);
+}
+
 // ------------------------------------------------------------- R2 shim
 {
   const b = new R2Bucket();

@@ -1,0 +1,193 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization"
+  },
+  "handler": "handleV1Rankings",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"5af826b0e33df45c8803d9d4f91fabf2\""
+  },
+  "body": {
+    "data": {
+      "subject": {
+        "subject_type": "asset",
+        "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+      },
+      "canonical_path": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb",
+      "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+      "effective_at": "2026-11-02T00:00:00.000Z",
+      "status": "computed",
+      "rank": 1,
+      "rank_status": "ranked",
+      "reason": null,
+      "circulating_market_cap": {
+        "value": "10500000.000000",
+        "unit": "USD",
+        "reason": null,
+        "cap_status": "computed"
+      },
+      "price": {
+        "obs_id": "pob_8df436caa49da031ebf9dab206730564",
+        "source_id": "src:fixture",
+        "observed_at": "2026-11-01T23:00:00.000Z",
+        "ingested_at": "2026-11-01T23:00:01.000Z",
+        "status": "observed",
+        "evidence_locator": "fixture:v1-payloads#p0",
+        "value": "10.5",
+        "quote_currency": "USD"
+      },
+      "supply": {
+        "obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e",
+        "source_id": "src:fixture",
+        "observed_at": "2026-11-01T23:00:00.000Z",
+        "ingested_at": "2026-11-01T23:00:01.000Z",
+        "status": "observed",
+        "evidence_locator": "fixture:v1-payloads#s0",
+        "value": "1000000000000000000000000",
+        "decimals": 18,
+        "definition": "circulating",
+        "attribution": "third_party_computed"
+      },
+      "fx": null,
+      "staleness": {
+        "max_observation_age_s": 86400,
+        "price_age_s": 3600,
+        "supply_age_s": 3600
+      },
+      "source_verdict": "agreed",
+      "source_policy_version": "1.0.0",
+      "divergent_definitions": {
+        "alternatives": 1,
+        "entries": [
+          {
+            "definition": "circulating",
+            "source_id": "src:fixture",
+            "amount_base": "1000000000000000000000000",
+            "decimals": 18,
+            "attribution": "third_party_computed",
+            "observed_at": "2026-11-01T23:00:00.000Z",
+            "obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e"
+          }
+        ],
+        "spread_bps": null
+      },
+      "representations_netted": [],
+      "netting_policy_version": "1.0.0",
+      "fully_diluted_valuation": null,
+      "protocol_tvl": null,
+      "null_reasons": {
+        "protocol_tvl": "not-applicable",
+        "fx": "not-applicable"
+      }
+    },
+    "meta": {
+      "as_of": "2026-11-02T00:00:00.000Z",
+      "known_at": "2026-11-02T02:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": null,
+      "methodology_url": "/docs/data-contracts/capitalization/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": {
+      "canonical_path": "string",
+      "circulating_market_cap": {
+        "cap_status": "string",
+        "reason": "null",
+        "unit": "string",
+        "value": "string"
+      },
+      "divergent_definitions": {
+        "alternatives": "number",
+        "entries": [
+          {
+            "amount_base": "string",
+            "attribution": "string",
+            "decimals": "number",
+            "definition": "string",
+            "obs_id": "string",
+            "observed_at": "string",
+            "source_id": "string"
+          }
+        ],
+        "spread_bps": "null"
+      },
+      "effective_at": "string",
+      "fully_diluted_valuation": "null",
+      "fx": "null",
+      "netting_policy_version": "string",
+      "null_reasons": {
+        "fx": "string",
+        "protocol_tvl": "string"
+      },
+      "price": {
+        "evidence_locator": "string",
+        "ingested_at": "string",
+        "obs_id": "string",
+        "observed_at": "string",
+        "quote_currency": "string",
+        "source_id": "string",
+        "status": "string",
+        "value": "string"
+      },
+      "protocol_tvl": "null",
+      "rank": "number",
+      "rank_status": "string",
+      "reason": "null",
+      "representations_netted": [
+        "empty"
+      ],
+      "snapshot_id": "string",
+      "source_policy_version": "string",
+      "source_verdict": "string",
+      "staleness": {
+        "max_observation_age_s": "number",
+        "price_age_s": "number",
+        "supply_age_s": "number"
+      },
+      "status": "string",
+      "subject": {
+        "subject_id": "string",
+        "subject_type": "string"
+      },
+      "supply": {
+        "attribution": "string",
+        "decimals": "number",
+        "definition": "string",
+        "evidence_locator": "string",
+        "ingested_at": "string",
+        "obs_id": "string",
+        "observed_at": "string",
+        "source_id": "string",
+        "status": "string",
+        "value": "string"
+      }
+    },
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "null",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}

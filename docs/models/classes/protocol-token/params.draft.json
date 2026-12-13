@@ -1,0 +1,71 @@
+{
+  "family_id": "protocol-token-risk",
+  "version": "0.1.0-draft",
+  "class_label": "protocol_token",
+  "note": "Draft parameter document. Every threshold is null until baseline measurement (#118/#247); a version with these parameters abstains with class_model_not_ready.",
+  "quantity": "risk_severity",
+  "direction": "higher_is_more_risk",
+  "horizon": "P180D",
+  "required": [
+    "supply_unlocks",
+    "governance_controls",
+    "treasury",
+    "exploit_history",
+    "realizable_liquidity"
+  ],
+  "optional": [],
+  "params": {
+    "horizon": {
+      "days": null
+    },
+    "supply": {
+      "full_severity_unlock_share": null,
+      "observed_none_severity": null,
+      "max_source_disagreement": null,
+      "mint_severity": {
+        "none": null,
+        "capped": null,
+        "uncapped": null
+      }
+    },
+    "controls": {
+      "eoa_upgrade_severity": null,
+      "below_timelock_severity": null,
+      "timelocked_severity": null,
+      "timelock_min_seconds": null,
+      "immutable_severity": null
+    },
+    "treasury": {
+      "own_token_scale": null
+    },
+    "incidents": {
+      "unremediated_severity": null,
+      "remediated_severity": null,
+      "lookback_days": null,
+      "review_max_age_days": null,
+      "none_recorded_severity": null
+    },
+    "liquidity": {
+      "reference_notional": null,
+      "full_severity_bps": null,
+      "pol_share_limit": null,
+      "pol_severity": null,
+      "high_min_venues": null
+    }
+  },
+  "fields_never_read_for_severity": [
+    "market_cap_usd"
+  ],
+  "aggregation": {
+    "method": "worst_of"
+  },
+  "bands": "REFERENCE_BANDS (#178), effective_from null",
+  "onboarding": {
+    "min_required_assessed": null,
+    "min_coverage": null,
+    "min_sources": null,
+    "max_input_age_days": null,
+    "min_history_days": null,
+    "effective_from": null
+  }
+}

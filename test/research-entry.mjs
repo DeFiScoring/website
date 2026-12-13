@@ -1,0 +1,148 @@
+// Public research entry points (#136, #135, #220).
+//
+// The asset research pages live at /research/. Until they are on the branch,
+// every link to them sits behind the research_entry build flag, which is off
+// by default, so a build never ships a link to a page it does not have. This
+// suite reads the templates as text; it needs no Jekyll build.
+//
+// Standalone: `node test/research-entry.mjs`.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+// ── 1. the flag ─────────────────────────────────────────────────────────────
+const config = read("_config.yml");
+const flag = (config.match(/^research_entry:\s*(\S+)/m) || [])[1];
+check("_config.yml declares research_entry as a boolean", flag === "true" || flag === "false", flag);
+const researchPage = fs.existsSync(path.join(root, "research/index.html"));
+check("research_entry is true only when research/index.html exists",
+  flag !== "true" || researchPage, { flag, researchPage });
+
+// ── 2. every /research/ link is guarded ─────────────────────────────────────
+// Walk the Liquid if/unless/case/for blocks with a stack, so a nested
+// `{% if %}` (the aria-current test in the default layout) does not end the
+// guard early. A link is guarded when any enclosing block is
+// `{% if site.research_entry %}`.
+const OPEN = /^(if|unless|case|for)\b/;
+const CLOSE = /^end(if|unless|case|for)\b/;
+function unguardedResearchLinks(text) {
+  const tokens = [];
+  for (const m of text.matchAll(/\{%-?\s*([\s\S]*?)\s*-?%\}/g)) tokens.push({ at: m.index, end: m.index + m[0].length, tag: m[1] });
+  for (const m of text.matchAll(/(?:href=["']|\]\()\/research\//g)) tokens.push({ at: m.index, link: true });
+  tokens.sort((a, b) => a.at - b.at);
+  const stack = [];
+  const bad = [];
+  let inComment = false;
+  for (const t of tokens) {
+    if (t.link) {
+      if (!inComment && !stack.includes("research_entry")) bad.push(text.slice(0, t.at).split("\n").length);
+      continue;
+    }
+    if (/^comment\b/.test(t.tag)) { inComment = true; continue; }
+    if (/^endcomment\b/.test(t.tag)) { inComment = false; continue; }
+    if (inComment) continue;
+    if (OPEN.test(t.tag)) stack.push(/^if\s+site\.research_entry\s*$/.test(t.tag) ? "research_entry" : "other");
+    else if (CLOSE.test(t.tag)) stack.pop();
+  }
+  return bad;
+}
+
+// The guard detector must be able to fail.
+check("the guard check flags an unguarded link",
+  unguardedResearchLinks('<a href="/research/">x</a>').length === 1, null);
+check("the guard check accepts a link inside a nested block",
+  unguardedResearchLinks('{% if site.research_entry %}{% if a %}x{% endif %}<a href="/research/">x</a>{% endif %}').length === 0, null);
+check("the guard check flags a link after the guard closes",
+  unguardedResearchLinks('{% if site.research_entry %}{% if a %}x{% endif %}{% endif %}<a href="/research/">x</a>').length === 1, null);
+
+// Every template the site builds, outside the research pages themselves
+// (research/** links to itself and is only built when it exists).
+const SKIP_DIRS = new Set([".git", "_site", "node_modules", "vendor", "worker", "workers", "test",
+  "migrations", "scripts", "validation", "docs", "attached_assets", "research", ".jekyll-cache", "assets"]);
+const templates = [];
+(function walk(dir) {
+  for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const rel = dir ? `${dir}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(rel); continue; }
+    if (/\.(html|md)$/.test(e.name) && !/^(README|SECURITY|SECRETS|CHANGELOG|AUDIT|DEPLOYMENT)/.test(e.name)) templates.push(rel);
+  }
+})("");
+check("the template scan covers the home page, both layouts and the dashboard landing",
+  ["index.html", "_layouts/default.html", "_layouts/dashboard.html", "dashboard/index.html"].every((f) => templates.includes(f)),
+  templates.length);
+const unguarded = {};
+for (const f of templates) {
+  const bad = unguardedResearchLinks(read(f));
+  if (bad.length) unguarded[f] = bad;
+}
+check("every link to /research/ in a template sits inside {% if site.research_entry %}",
+  Object.keys(unguarded).length === 0, unguarded);
+
+const nav = read("_data/nav.yml");
+const researchItems = nav.split("\n").filter((l) => /path:\s*\/research\//.test(l));
+check("nav.yml has a research entry", researchItems.length > 0, null);
+check("every /research/ nav item carries flag: research_entry",
+  researchItems.every((l) => /\bflag:\s*research_entry\b/.test(l)), researchItems);
+const firstGroup = (nav.match(/^groups:\s*\n\s*- id:\s*(\S+)/m) || [])[1];
+check("the research group comes before Wallet Scoring in the sidebar", firstGroup === "research", firstGroup);
+
+// Each surface #136 names has its entry, and they say the same thing.
+const landing = read("index.html");
+const layout = read("_layouts/default.html");
+const dash = read("dashboard/index.html");
+check("landing nav offers Research", landing.includes('<a href="/research/">Research</a>'), null);
+check("default-layout nav offers Research, marked current on /research/ pages",
+  /<a href="\/research\/"\{% if url_head == '\/research\/' %\} aria-current="page"\{% endif %\}>Research<\/a>/.test(layout) &&
+  /assign url_head = page\.url \| slice: 0, 10/.test(layout), null);
+check("home hero offers Browse the asset index",
+  /<a class="ds-btn ds-btn--primary ds-btn--lg" href="\/research\/">Browse the asset index<\/a>/.test(landing), null);
+check("signed-out dashboard landing offers the index without a wallet",
+  /<div id="defi-home-empty"[\s\S]*?href="\/research\/"[^>]*>Browse the asset index \(no wallet needed\)<\/a>[\s\S]*?<\/div>/.test(dash), null);
+check("dashboard-home.js still hides the signed-out block once a wallet is present",
+  /getElementById\("defi-home-empty"\)[\s\S]{0,300}empty\.style\.display = "none"/.test(read("assets/js/dashboard-home.js")), null);
+
+// ── 3. the wallet path is unchanged ─────────────────────────────────────────
+check("home hero keeps Connect Wallet → /dashboard/",
+  /<a class="ds-btn ds-btn--primary ds-btn--lg" href="\/dashboard\/">[\s\S]*?Connect Wallet\s*<\/a>/.test(landing), null);
+check("home hero lists Connect Wallet before the research action",
+  landing.indexOf("Connect Wallet") < landing.indexOf("Browse the asset index"), null);
+check("dashboard landing keeps the connect prompt",
+  dash.includes("Connect a wallet to load your overview."), null);
+for (const [f, s] of [["index.html", landing], ["_layouts/default.html", layout]]) {
+  check(`${f} keeps 'Account / Sign in' and 'Open App →'`,
+    s.includes('<a href="/account/">Account / Sign in</a>') && s.includes('href="/dashboard/">Open App →</a>'), null);
+}
+check("home labels the sample score's subject as a wallet",
+  /Subject: one wallet\. This is a wallet credit score\. It is not an asset risk rating or a protocol safety score\./.test(landing), null);
+
+// ── 4. #135: the telemetry page is not in public navigation ─────────────────
+check("no nav item points at /dashboard/market-intel/", !/path:\s*\/dashboard\/market-intel\//.test(nav), null);
+
+// ── 5. #220 slice: the methodology anchors the research pages link to ───────
+const meth = read("methodology.md");
+for (const id of ["asset-risk", "ranking", "peer-groups", "sources"]) {
+  check(`methodology.md defines #${id}`, new RegExp("^#{2,3} .*\\{#" + id + "\\}\\s*$", "m").test(meth), id);
+}
+const s6 = meth.slice(meth.indexOf("{#asset-risk}"));
+check("methodology §6 says asset severity is 0 to 100 and higher means more risk",
+  /risk severity from 0 to 100/.test(s6) && /\*\*Higher means more risk\.\*\*/.test(s6), null);
+check("methodology §6 says the asset model and its data are demo",
+  /demo model with synthetic data/.test(s6) && /none of them is a live or published rating/.test(s6), null);
+check("methodology §6 states the tie policy the fixtures cite (1, 2, 2, 4)", /1, 2, 2, 4/.test(s6), null);
+check("methodology §6 lists no severity bands (owner decision pending)",
+  !/(Low|Moderate|Elevated|High|Severe) risk/.test(s6) && !/\|\s*Band\s*\|/.test(s6), null);
+check("methodology §4 scopes 'never overridden by hand' to the wallet score",
+  /The wallet score is computed at request time from these sources\. It is never set, adjusted, or overridden by hand\./.test(meth) &&
+  !/No score is ever set, adjusted, or overridden by hand/.test(meth), null);
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

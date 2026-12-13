@@ -19,6 +19,7 @@ import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
+import { walletSubject } from '../lib/subject.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -67,11 +68,25 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
     return jsonRes({ success: false, error: 'no known chains in ?chains= filter' }, 400, baseHeaders);
   }
 
+  const { result } = await scoreAndPersistWallet(env, url.origin, address, { chainFilter, allChains, chainsToScan, requestedFiat });
+  return jsonRes(result, 200, baseHeaders);
+}
+
+/**
+ * Score a wallet with the current engine and persist it (only when scored).
+ * Shared by GET /api/wallet-score and the legacy POST /api/health-score
+ * (#173), so the two routes cannot disagree on scored vs unscored or write
+ * rows without a model identifier. Returns { result, persisted }.
+ */
+export async function scoreAndPersistWallet(env, origin, address, { chainFilter = null, allChains = false, chainsToScan = null, requestedFiat = SCORING_CURRENCY, source = 'wallet-score' } = {}) {
+  if (!chainsToScan) {
+    chainsToScan = allChains ? CHAINS : CHAINS.filter((c) => c.tier === 1);
+  }
   // Run portfolio + defi scans in parallel — both are needed by the score
   // engine and each is independently rate-limited at the lower /api/portfolio
   // and /api/defi handlers (this composite endpoint pays the same cost).
   const portfolioReq = new Request(
-    `${url.origin}/api/portfolio?wallet=${address}&fiat=${SCORING_CURRENCY}` +
+    `${origin}/api/portfolio?wallet=${address}&fiat=${SCORING_CURRENCY}` +
     (chainFilter ? `&chains=${encodeURIComponent(chainFilter)}` : '') +
     (allChains ? '&tier=all' : ''),
     { method: 'GET' }
@@ -84,6 +99,8 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
 
   const result = await computeWalletScore(env, address, { portfolio, defiByChain });
   result.scoring_currency = SCORING_CURRENCY;
+  // What this number is about (#156). Additive: no existing field changes.
+  result.subject = walletSubject(address);
   // Only when it differs, so a caller who asked for JPY can see that it did
   // not apply to the number they got back. Absent on a plain USD request.
   // Echoed only in ISO-4217 shape (the same check dashboard.js applies to its
@@ -97,12 +114,11 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   // scanning a wallet through this (newer, multi-chain) endpoint left
   // /badge/{addr}.svg and /api/health-score/{addr}/history permanently empty.
   // Best-effort: a write failure must never fail the score response.
-  await persistWalletScore(env, address, result);
-
-  return jsonRes(result, 200, baseHeaders);
+  const persisted = await persistWalletScore(env, address, result, source);
+  return { result, persisted };
 }
 
-async function persistWalletScore(env, wallet, payload) {
+async function persistWalletScore(env, wallet, payload, source = 'wallet-score') {
   if (!env.HEALTH_DB || !payload || !payload.pillars) return false;
   // Unscored results (no on-chain footprint / all providers down) carry no
   // number worth charting — persisting them would pollute the trend and the
@@ -122,7 +138,9 @@ async function persistWalletScore(env, wallet, payload) {
       p.account_age?.value ?? null,
       payload.raw_h_s ?? null,
       JSON.stringify({
-        source: 'wallet-score',
+        // Which route asked: 'wallet-score' or 'health-score' (legacy POST,
+        // same engine since #173).
+        source,
         // Rows written before this field existed carry no denomination. Every
         // internal caller (dashboard, scheduled rescore, recommendations)
         // scored in USD, so those rows are USD unless a direct API call passed

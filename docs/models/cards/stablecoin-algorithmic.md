@@ -1,0 +1,57 @@
+# Model card: stablecoin (Algorithmic) · stablecoin-risk@0.1.0-draft
+
+Owner: Session 05 lane (models, evidence and validation), issue #189. Ranking (Session 04), the public evidence view (#222), schedules and outcome validation (#118) are owned elsewhere and consume this card's outputs.
+
+## Coverage
+Assets with registry class label `stablecoin` in the **algorithmic** peer group. `reserve_model: endogenous`: the design relies on its own token or mechanism rather than external reserves. Registry version `stablecoin-risk@0.1.0-draft` (draft: every threshold is null in `docs/models/classes/stablecoin/params.draft.json`, so the version abstains with `class_model_not_ready` until thresholds are measured and the #186 gate passes).
+
+## Question and quantity
+How severe is the evidence that this token may fail to hold its stated reference value, or fail to be redeemable for it, over the horizon? Quantity: `risk_severity`, from 0 to 100.
+
+## Direction, horizon and bands
+`higher_is_more_risk`. Horizon `P30D`. Bands are the #178 `REFERENCE_BANDS` (severe ≥ 80, high ≥ 60, elevated ≥ 40, moderate ≥ 20, low ≥ 0), aggregated worst-of over assessed dimensions. Cut-offs and hysteresis have no effective date until measured. A rating is comparable only within the algorithmic peer group; no cross-group ranking is produced.
+
+## Dimensions and features
+- **peg_stress**: deviation from the registry's reference currency and value, using the cross-venue median at each timestamp over a 7-day window. Features: maximum deviation, seconds beyond tolerance, recovery time of recovered episodes, and an unrecovered episode (`depegged_in_window`, maximum severity). A point needs at least the minimum venue count. Venues further apart than the spread limit make the point `conflicting`. A price quoted in another currency than the registry reference is refused (`reference_mismatch`). The latest point older than the age limit is `stale`.
+- **oracle_dependence**: the number of price oracles the stabilization mechanism depends on.
+- **redemption**: who may redeem (anyone, verified holders, institutions only) and any suspension overlapping the window (maximum severity). Carries its source and as-of.
+- **freeze_controls** (optional): whether an admin freeze capability exists and whether it was used in the window. Carries its source and as-of.
+
+## Required and optional inputs
+Required: peg_stress, redemption. Optional: oracle_dependence, freeze_controls. If a required dimension is insufficient, stale or conflicting, the overall rating is withheld with that reason, while assessed dimensions can still be shown (`partially_assessed`). Optional dimensions only enrich the view.
+
+## Intended use
+Reading the dated evidence behind a stablecoin's peg, reserves or collateral, and redemption terms, compared with other tokens of the same peer group, with the confidence label and abstention reasons shown.
+
+## Uses it must not be put to
+Not a probability of depeg or loss. Not advice to hold, buy, sell or list a token. Not a statement about an issuer's legal or regulatory standing. Not comparable across peer groups or with the legacy wallet score.
+
+## Exclusions
+- `yield_bearing_wrapper`: yield-bearing or rebasing wrappers, assessed as positions under #191 (`subject_excluded`).
+- `identity_not_verified`: contract identity not verified in the registry, including symbol lookalikes (`subject_excluded`).
+- `bridged_representation`: bridged copies on another chain (`subject_excluded`).
+- `hybrid_without_rule`: hybrid designs with no published group rule (`class_model_not_ready`).
+- `tokenized_fund_share`: tokenized fund shares, covered by RWA #190 (`subject_model_mismatch`).
+- `no_redemption_path`: no documented redemption or stabilization path (`required_dimension_insufficient`).
+
+## Known limitations and failure modes
+Peg history in calm markets says little about behaviour under reflexive stress. The model has no reserve dimension for this group by design, so the rating rests on peg and redemption evidence alone. Venue coverage decides peg confidence: with fewer venues than the high-confidence count, confidence is Medium; below the minimum, peg stress is insufficient and the rating is withheld. Market data during an outage may be thin and is withheld rather than interpolated. Severity mappings are fixture values until baseline measurement (#118/#247).
+
+## Fixture summary
+Synthetic dossiers in `test/fixtures/class-stablecoin/dossiers.mjs`; no dossier describes a real asset. Results from `test/class-stablecoin.mjs`:
+
+| Kind | Count | Passed | Failed |
+|---|---|---|---|
+| positive | 2 | 2 | 0 |
+| missing_required_input | 1 | 1 | 0 |
+| stale_input | 1 | 1 | 0 |
+| conflicting_sources | 1 | 1 | 0 |
+| excluded_structure | 1 | 1 | 0 |
+| mislabelled_class | 1 | 1 | 0 |
+| adversarial_lookalike | 1 | 1 | 0 |
+
+## Validation status
+Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results.
+
+## Change history
+- 0.1.0-draft (2026-12-10): first draft for #189; thresholds null; gate not passed; no reviewer sign-off.
