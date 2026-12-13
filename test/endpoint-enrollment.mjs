@@ -261,6 +261,22 @@ check("roll back to zero → shadow", r.state === "shadow" && (await bps("RACE")
     [two.map((x) => x.reason && x.reason.code), open]);
 }
 
+// ---- #244 failover rehearsal finding: failback after a quarantine is two-person ----------
+// An endpoint with no registrant on record (seeded before enrollment existed) is
+// quarantined; whoever restarts verification proposes the failback and cannot
+// also approve it. Before this rule the same operator could do both.
+await run(`INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES ('fx-seeded', 'fx-seeded', 'https_rpc', 'designated_owner', 0, 0)`);
+await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+           VALUES ('SEEDED', 'fx-seeded', 'fixture-evm', 5, 'quarantined', 0, ?, ?, 'pass', 0, 0)`, NET, G);
+for (const c of ["state_at_block", "latest_block", "finalized_block"]) await run(`INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state) VALUES ('SEEDED', ?, 'verified')`, c);
+await startVerification(env, P, "SEEDED", { reason: "reconnected; re-verify before failback" });
+await recordVerification(env, P, "SEEDED", sim());
+await runShadow(env, P, "SEEDED", { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
+check("#244: whoever restarted verification after a quarantine cannot approve the failback (no registrant on record)",
+  (await code(() => approveCanary(env, P, "SEEDED", { reason: "self failback" }))) === "approver_started_verification" && (await state("SEEDED")) === "shadow");
+r = await approveCanary(env, O, "SEEDED", { reason: "second person approves failback" });
+check("#244: a second operator approves the failback", r.state === "canary" && (await history(db, "SEEDED")).at(-1).actor_id === O.user.id);
+
 // ---- step-up on approvals (rule 2) ------------------------------------------------------
 env.STEP_UP_ENFORCE = "routing";
 check("with routing step-up enforced, canary approval needs a grant", (await code(() => approveCanary(env, P, "RACE", { reason: "x" }))) === "step_up_required");

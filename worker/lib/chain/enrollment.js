@@ -91,6 +91,17 @@ export async function registrantOf(db, endpointId) {
   return r ? r.actor_id : null;
 }
 
+/**
+ * Who started the verification the next approval rests on (the latest
+ * start_verification). After a quarantine the endpoint re-enters through
+ * start_verification, possibly with no registrant on record; the person who
+ * re-verified is then the proposer of the failback and cannot also approve it.
+ */
+export async function verifierOf(db, endpointId) {
+  const r = await db.prepare("SELECT actor_id FROM endpoint_transitions WHERE endpoint_id = ? AND kind = 'start_verification' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(endpointId).first();
+  return r ? r.actor_id : null;
+}
+
 export async function history(db, endpointId) {
   return (await db.prepare("SELECT * FROM endpoint_transitions WHERE endpoint_id = ? ORDER BY created_at, rowid").bind(endpointId).all()).results || [];
 }
@@ -388,6 +399,7 @@ export async function approveCanary(env, auth, endpointId, { reason, request, no
   authorizeOp(auth, "approve_canary", endpointId);
   requireFrom(ctx, "approve_canary");
   if ((await registrantOf(db, endpointId)) === String(auth.user.id)) throw new EnrollmentError("approver_is_registrant", 403);
+  if ((await verifierOf(db, endpointId)) === String(auth.user.id)) throw new EnrollmentError("approver_started_verification", 403);
   const crit = await loadCriteria(db, ctx.ep.chain_id);
   const rep = await latestPassingReport(db, endpointId, crit, now);
   if (!rep.ok) throw new EnrollmentError(rep.code, 409, { report: rep.report });
