@@ -42,7 +42,7 @@ import { createHealthRecorder, probeEndpoint, adminHealthView, freshness } from 
 import { traceInput } from "../worker/lib/chain/input-trace.js";
 import { fromEnrollmentList, fromEnrollmentDetail, withHealth, renderFleet, renderNodeDetail, renderScoreSource, renderHistory } from "../assets/js/admin-nodes-view.js";
 
-export const REHEARSAL_ID = "FO-REH-2026-12-14";
+export const REHEARSAL_ID = "FO-REH-2026-12-13";
 
 const realFetch = globalThis.fetch;
 let fetched = 0;
