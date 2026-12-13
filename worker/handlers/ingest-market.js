@@ -248,7 +248,7 @@ function canonical(v) {
 }
 const isZero = (v) => /^0+(\.0+)?$/.test(v);
 
-async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) {
+export async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) {
   const { db, now, m } = ctx;
   if (recordProblem(dataset, rec)) return "malformed";
   const [kind, definition] = dataset.split(":");

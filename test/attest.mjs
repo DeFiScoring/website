@@ -1,7 +1,9 @@
 // Continuous production attestation (#133): every state from fixtures, plus
 // the real worker's /health for the "deployed without RELEASE_SHA" case.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
@@ -69,6 +71,69 @@ a = await run(prod({ worker: MAIN.slice(0, 7), site: MAIN }));
 check("a short and a full id of the same commit agree", a.state === "match", a);
 a = await run(prod({ worker: "not-a-sha" }));
 check("unknown-release: a release value that is not a commit id", a.state === "unknown-release", a);
+
+// ---- a mismatch one endpoint states is kept when another check gets no answer (#573) ----
+// The production stand-in above answers `release: null` for { worker: null }.
+a = await run(prod({ worker: null, siteDown: true }));
+check("#573 /health reports release null and /release.json times out: the state is the mismatch, exit 1",
+  a.state === "unknown-release" && exitCodeFor(a.state) === 1 && /release null/.test(a.reason), a);
+check("#573 …and the timeout is recorded beside it: partial, what gave no answer, and the endpoint's own reading",
+  a.partial === true && /^site: no answer after 1 attempt\(s\): connect ETIMEDOUT$/.test(a.unanswered) && /connect ETIMEDOUT/.test(a.site.unreachable) && a.reason.endsWith(`; no answer from ${a.unanswered}`), a);
+check("#573 …and the summary says the state comes from the part that answered", /^## ❌ Production release: `unknown-release`/.test(summaryMarkdown(a)) && /_Part of this check got no answer \(site: /.test(summaryMarkdown(a)) && !/Unreachable is not a mismatch/.test(summaryMarkdown(a)), summaryMarkdown(a));
+a = await run(prod({ site: "html", healthDown: true }));
+check("#573 the HTML fallback at /release.json is unknown-release whether or not /health answers",
+  a.state === "unknown-release" && a.partial === true && /HTML fallback/.test(a.reason) && /^worker: /.test(a.unanswered), a);
+a = await run(prod({ worker: MAIN, site: OLD }), async () => "error");
+check("#573 Worker and static build report different commits and the compare API fails: mixed is kept, exit 1",
+  a.state === "mixed" && exitCodeFor(a.state) === 1 && a.reason.includes(MAIN.slice(0, 12)) && a.reason.includes(OLD.slice(0, 12))
+  && a.partial === true && /^GitHub compare API \(/.test(a.unanswered), a);
+a = await run(prod({ worker: MAIN, site: OLD }), async (sha) => (MAIN.startsWith(sha) ? "identical" : "error"));
+check("#573 mixed is kept when the compare API places only one of the two commits", a.state === "mixed" && a.partial === true && a.unanswered === `GitHub compare API (${OLD.slice(0, 12)})`, a);
+a = await run(prod({ worker: BRANCH, site: OLD }), async (sha) => (BRANCH.startsWith(sha) ? "not-on-main" : "error"));
+check("#573 a commit that is not on main is kept when the compare API fails for the other", a.state === "ahead/unknown-commit" && a.reason.includes(BRANCH.slice(0, 12)) && a.partial === true, a);
+a = await run(prod({ worker: BRANCH, siteDown: true }));
+check("#573 a Worker commit that is not on main is kept when the static endpoint gives no answer",
+  a.state === "ahead/unknown-commit" && exitCodeFor(a.state) === 1 && a.partial === true && /^site: /.test(a.unanswered), a);
+a = await run(prod({ worker: OLD, siteDown: true }));
+check("#573 a Worker on an older commit is behind when the static endpoint gives no answer; the reason names the one endpoint that said so",
+  a.state === "behind" && a.partial === true && /^the Worker reports 111111111111, an ancestor of main's head/.test(a.reason) && !/both report/.test(a.reason), a);
+a = await run(prod({ site: OLD, healthDown: true }), async (sha) => (OLD.startsWith(sha) ? { relation: "behind", missing: { commits: 2, files: 1, migrations: [], newest: [{ sha: "a".repeat(12), subject: "newest" }], truncated: false } } : "error"));
+check("#573 …the same for the static build alone, with its missing diff", a.state === "behind" && /^the static build reports 111111111111/.test(a.reason) && /2 commit\(s\) not deployed/.test(a.reason) && /### Not deployed: 2 commit/.test(summaryMarkdown(a)), a);
+// Nothing that answered says production differs: these stay unreachable.
+a = await run(prod({ siteDown: true }));
+check("#573 control: main's head on the Worker and no answer from the static endpoint is unreachable, not partial", a.state === "unreachable" && a.partial === undefined && a.unanswered === undefined && exitCodeFor(a.state) === 0, a);
+a = await run(prod({ healthDown: true, siteDown: true }));
+check("#573 control: no answer from either endpoint is unreachable and asks GitHub nothing", a.state === "unreachable" && /^worker: .*; site: /.test(a.reason) && Object.keys(a.relation).length === 0, a);
+a = await run(prod({ worker: OLD, siteDown: true }), async () => "error");
+check("#573 control: one endpoint answered and the compare API did not: nothing places that commit, so unreachable", a.state === "unreachable" && /site: .*; GitHub compare API did not answer/.test(a.reason) && a.partial === undefined, a);
+a = await run(prod({ worker: OLD, site: OLD }), async () => "error");
+check("#573 control: both report one commit and the compare API fails: unreachable, as before", a.state === "unreachable" && /compare API/.test(a.reason) && a.partial === undefined, a);
+a = await run(prod());
+check("#573 control: a full match carries no partial marker", a.state === "match" && !("partial" in a) && !("unanswered" in a), a);
+
+// The CLI on the first case, offline: a preloaded fetch answers /health with
+// `release: null` and lets /release.json fail.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "attest-"));
+  fs.writeFileSync(path.join(tmp, "stub.mjs"), `
+globalThis.fetch = async (url) => {
+  const u = new URL(url);
+  if (u.hostname !== "site.test") throw new Error("unexpected request to " + u.hostname);
+  if (u.pathname === "/health") return new Response(JSON.stringify({ ok: true, release: null }), { headers: { "content-type": "application/json" } });
+  throw new Error("The operation was aborted due to timeout");
+};
+// Retries wait 2 s and 4 s in the CLI; the stub does not need them to.
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, Math.min(ms, 5), ...rest);`);
+  const out = path.join(tmp, "attestation.json");
+  const cli = spawnSync(process.execPath, ["--import", path.join(tmp, "stub.mjs"), path.join(root, "scripts/attest.mjs"), "--base", "https://site.test", "--repo", "o/n", "--main", MAIN, "--json", out],
+    { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", GH_TOKEN: "", GITHUB_TOKEN: "" } });
+  const written = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
+  check("#573 CLI: release null plus a timeout exits 1 with an error for the mismatch and a warning for the timeout, and writes both to attestation.json",
+    cli.status === 1 && written?.state === "unknown-release" && written.partial === true && /^site: no answer after 3 attempt\(s\)/.test(written.unanswered)
+    && /^::error::production release is unknown-release: /m.test(cli.stdout) && /^::warning::production attestation got no answer from site: /m.test(cli.stdout)
+    && !/::warning::production attestation unreachable/.test(cli.stdout), { status: cli.status, out: cli.stdout.slice(-600), err: cli.stderr.slice(0, 300), written });
+}
 
 // Simulated out-of-band publish: a scheduled run before and after it.
 const before = await run(prod());

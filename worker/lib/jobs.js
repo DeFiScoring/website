@@ -93,10 +93,13 @@ export function runStatus(row, now = Date.now()) {
 
 // Maps the { ok, skipped, error } shape the existing jobs return onto a run
 // outcome, unless the job states one itself.
+// `skipped` wins over ok:false: jobs report "nothing to do / not configured"
+// as { ok: false, skipped: reason } (e.g. the sanctions refresh without a
+// feed URL), which is not a failure of the run.
 export function outcomeOf(result) {
   if (result && RUN_OUTCOMES.includes(result.outcome)) return result.outcome;
+  if (result && result.skipped) return "skipped";
   if (!result || result.ok === false) return "failed";
-  if (result.skipped) return "skipped";
   return "ok";
 }
 

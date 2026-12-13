@@ -9,6 +9,13 @@
 //
 // Storage (migrations/0023_rank_snapshots.sql) freezes a snapshot once it
 // leaves 'building'. Corrections are new revisions (restate), never edits.
+//
+// Two rules keep a dated snapshot reproducible (#589):
+//   - A member ranks only when every input it uses (supply, price, and FX
+//     when given) carries an observation time inside the age budget. An input
+//     with no time cannot be shown to meet the budget, so the row is withheld.
+//   - Nothing is written unless the header and rows still hash to the
+//     header's content_hash, and replay checks archived rows the same way.
 
 import {
   CAP_MATH_VERSION, CAP_STATUS, MEASURES, OUTPUT_SCALE, ROUNDING,
@@ -122,8 +129,10 @@ function evaluate(m, snapshotMs, maxAgeMs) {
   for (const [flag, reason] of FLAG_REASONS) if (m.flags?.[flag]) return withheld(reason);
   if (!m.supply) return withheld(WITHHELD_REASONS.noAttributableSupply);
   if (!m.price) return withheld(WITHHELD_REASONS.noPrice);
-  const observed = [m.supply.observed_at, m.price.observed_at, m.fx?.observed_at].filter((x) => x !== undefined);
-  if (!observed.length) return withheld(WITHHELD_REASONS.staleInput);
+  // Every input given must be dated: one undated input is enough to withhold
+  // the row, whatever the others say. Null reads as missing.
+  const observed = [m.supply.observed_at, m.price.observed_at, ...(m.fx ? [m.fx.observed_at] : [])];
+  if (observed.some((t) => t === undefined || t === null)) return withheld(WITHHELD_REASONS.staleInput);
   for (const t of observed) {
     const ms = isoMs(t, `observed_at of ${m.subject_id}`);
     if (ms > snapshotMs || snapshotMs - ms > maxAgeMs) return withheld(WITHHELD_REASONS.staleInput);
@@ -283,6 +292,24 @@ function insertStatements(db, built, { revision, supersedes, note, now }) {
   return { id, stmts };
 }
 
+/**
+ * Why a built snapshot must not be written, or null when it may: the header
+ * and rows have to satisfy the invariants and hash to header.content_hash,
+ * as they did when buildSnapshot returned them. Anything changed since then
+ * (a value, a rank, a count) is refused before a statement is built.
+ */
+async function sealBreach(built) {
+  try { assertInvariants(built.header, built.rows); } catch (e) {
+    return { result: 'rejected-integrity', check: 'invariants', reason: e.message };
+  }
+  const actual = await contentHash(built.header, built.rows);
+  if (actual === built.header.content_hash) return null;
+  return {
+    result: 'rejected-integrity', check: 'content-hash', expected: built.header.content_hash, actual,
+    reason: 'header and rows do not hash to the content_hash they carry',
+  };
+}
+
 async function latestRevision(db, cohort_id, snapshot_at) {
   return db.prepare(
     `SELECT snapshot_id, revision, status, content_hash FROM rank_snapshots
@@ -295,8 +322,12 @@ async function latestRevision(db, cohort_id, snapshot_at) {
  * it as 'incomplete' (never public). Idempotent: an identical rebuild is a
  * no-op; a different rebuild of a published snapshot is refused (use restate).
  * An incomplete earlier attempt for the same time is followed by a revision.
+ * A build whose rows or header no longer match its content_hash is refused
+ * as 'rejected-integrity' and writes nothing.
  */
 export async function persistSnapshot(db, built, { now = new Date().toISOString() } = {}) {
+  const breach = await sealBreach(built);
+  if (breach) return breach;
   const { cohort_id, snapshot_at } = built.header;
   const prev = await latestRevision(db, cohort_id, snapshot_at);
   if (prev && prev.content_hash === built.header.content_hash) {
@@ -319,9 +350,12 @@ export async function persistSnapshot(db, built, { now = new Date().toISOString(
 /**
  * Restate a published snapshot: a new revision linked to the original, with a
  * note (#158). The original keeps its rows and hash and is marked 'restated'.
+ * The restating build is checked against its content_hash like any other.
  */
 export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString() } = {}) {
   if (typeof note !== 'string' || !note.trim()) return { result: 'rejected-missing-evidence', reason: 'restatement note required' };
+  const breach = await sealBreach(built);
+  if (breach) return breach;
   const orig = await db.prepare('SELECT * FROM rank_snapshots WHERE snapshot_id = ?').bind(originalId).first();
   if (!orig) return { result: 'rejected-missing-evidence', reason: 'no such snapshot' };
   if (orig.superseded_by) {
@@ -389,12 +423,40 @@ export async function currentSnapshot(db, cohort_id, { now = new Date().toISOStr
 
 /**
  * Replay: rebuild from archived inputs and compare with the archived hash.
- * archive = { input, header: { content_hash }, rows? }
+ * archive = { input, header: { content_hash, ... }, rows? }
+ *
+ * When the archive carries rows, they are checked too: the archived header
+ * and rows must themselves hash to the archived content_hash. Unchanged
+ * inputs do not vouch for a changed stored row. Without rows only the
+ * rebuild is compared.
+ *   - Rows may be in builder shape or as stored (`inputs` as JSON text).
+ *   - A header field the archive leaves out is taken from the rebuild, so a
+ *     header holding only the hash can still be checked. That is sound only
+ *     when the rebuild matched. When it did not, the borrowed fields are not
+ *     the archived ones and the stored rows cannot be judged: rows_consistent
+ *     is null and header_missing lists the fields the archive lacks.
+ *
+ * Returns match (both checks), rebuild_match, rows_consistent (null when the
+ * archive has no rows or they could not be checked), header_missing,
+ * expected, actual, stored_hash, diff and rebuilt.
  */
 export async function replaySnapshot(archive) {
   const rebuilt = await buildSnapshot(archive.input);
   const expected = archive.header?.content_hash;
-  const match = rebuilt.header.content_hash === expected;
-  const diff = match || !archive.rows ? null : diffSnapshots({ header: archive.header, rows: archive.rows }, rebuilt);
-  return { match, expected, actual: rebuilt.header.content_hash, diff, rebuilt };
+  const rebuild_match = rebuilt.header.content_hash === expected;
+  const archived = archive.rows ? { header: { ...rebuilt.header, ...archive.header }, rows: archive.rows.map(builderRow) } : null;
+  const header_missing = archived ? HASHED_HEADER_FIELDS.filter((f) => archive.header?.[f] === undefined) : [];
+  const checkable = archived && (rebuild_match || !header_missing.length);
+  const stored_hash = checkable ? await contentHash(archived.header, archived.rows) : null;
+  const rows_consistent = checkable ? stored_hash === expected : null;
+  const match = rebuild_match && rows_consistent !== false;
+  const diff = match || !archived ? null : diffSnapshots(archived, rebuilt);
+  return { match, rebuild_match, rows_consistent, header_missing, expected, actual: rebuilt.header.content_hash, stored_hash, diff, rebuilt };
+}
+
+// A row as rank_snapshot_rows holds it carries `inputs` as JSON text. Text
+// that does not parse is left as it is, so the row is reported as changed.
+function builderRow(r) {
+  if (typeof r.inputs !== 'string') return r;
+  try { return { ...r, inputs: JSON.parse(r.inputs) }; } catch { return r; }
 }
