@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Load-test base fee and approved ceiling (#203, #193)
+
+- `load-prices.json`: the Workers Paid base fee ($5/month) and the approved
+  monthly ceiling ($50), both set by the project owner on 2026-12-13.
+  `scripts/loadtest/run.mjs` passes the ceiling to the driver, so reports
+  carry it. The comparison is computed once usage is measured and a monthly
+  volume is given.
+
 ## Unreleased — Replay datasets (#199)
 
 - The replay harness on main is the one this branch keeps: `test/lib/replay.mjs`

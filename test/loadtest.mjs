@@ -213,7 +213,9 @@ check("prices file: every unit is either unfilled, or a dated official price wit
     (u.usd_per_million === null && u.read_on === null) ||
     (typeof u.usd_per_million === "number" && u.usd_per_million >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(u.read_on) && typeof u.included_per_month === "number"))) &&
   PRICED_UNITS.every((k) => k in pricing.units), pricing.units);
-check("prices file: the plan is named, and its unread base fee is null, not guessed",
+check("prices file: the approved ceiling is the owner's $50/month, dated",
+  pricing.ceiling?.approved_monthly_usd === 50 && /^\d{4}-\d{2}-\d{2}$/.test(pricing.ceiling.decided_on), pricing.ceiling);
+check("prices file: the plan is named; its base fee is dated, or null when unread",
   pricing.plan?.id === "workers_paid" && (pricing.plan.base_fee_usd_per_month === null) === (pricing.plan.read_on === null), pricing.plan);
 {
   // Allowance-aware projection (plan named). 2 M requests and 0.5 M KV writes
