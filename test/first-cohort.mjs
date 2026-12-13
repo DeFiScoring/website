@@ -14,7 +14,7 @@ import { D1 } from "./d1.mjs";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { recordDecision, evaluate, decisionAt, inclusionQueue } from "../worker/lib/inclusion.js";
 import { appendPrice, appendSupply, latestPrice, latestSupply } from "../worker/lib/observations.js";
-import { selectCohort, buildWorksheet, explainShadowDiff, SELECTION_VERSION } from "../worker/lib/cohort-selection.js";
+import { selectCohort, buildWorksheet, reconcileSnapshot, explainShadowDiff, SELECTION_VERSION } from "../worker/lib/cohort-selection.js";
 import { buildSnapshot, persistSnapshot, replaySnapshot } from "../worker/lib/rank-snapshot.js";
 import { computeCoverage, persistCoverage, ALL_CHAINS } from "../worker/lib/coverage.js";
 import { handleV1Rankings, MEASURE_KEY } from "../worker/handlers/v1/rankings.js";
@@ -147,6 +147,53 @@ check("worksheet cites the snapshot and selection version", ws.snapshot_id === p
 check("worksheet: prices and supplies have sources, definitions and ages", ws.rows.filter((r) => r.row_status === "ranked").every((r) => r.price.source_id && r.supply.definition === "circulating" && r.price.age_s === 3600));
 const licRow = rows.find((r) => r.subject_id === byTag["licence-restricted"]);
 check("source without a licence class: withheld licence-restricted, not published", licRow.row_status === "withheld" && licRow.reason === "licence-restricted" && licRow.cap_value === null, licRow);
+
+// Publication precondition (#589): every ranked row reconciles with the
+// observations it cites. A helper for the publishing job; nothing calls it yet.
+{
+  const observations = await obsMaps(db);
+  const rec = reconcileSnapshot({ header, rows, observations });
+  check("reconcile: the published cohort reconciles, 25 of 25, nothing unreconciled", rec.ok === true && rec.ranked === 25 && rec.reconciled === 25 && rec.unreconciled.length === 0 && rec.content_hash === header.content_hash, rec);
+  check("reconcile: the builder's own rows (inputs as objects) give the same answer", reconcileSnapshot({ header: built.header, rows: built.rows, observations }).ok === true);
+
+  // Six members built from the stored observations of candidates 5..10
+  // (price 35.25 down to 30.25, supply 1,000,000 tokens each).
+  const c = (i) => candidates.find((x) => x.subject.subject_id === cands[i].id);
+  const el = (i, o = {}) => ({ ...S(cands[i].id), decision: "eligible", price: c(i).price, supply: c(i).supply, inputs: c(i).inputs, ...o });
+  const members = [
+    el(5),                                                                           // control
+    el(6, { price: { ...c(6).price, amount: "8" } }),                                // declared price is not the cited one
+    el(7, { price: c(8).price, supply: c(8).supply, inputs: c(8).inputs }),          // another subject's observations, value consistent
+    el(8, { inputs: { ...c(8).inputs, netted: [{ representation: "wrapped", note: "fixture" }] } }),                    // netted, cited supply already net
+    el(9, { supply: { ...c(9).supply, base: "600000" + E18 }, inputs: { ...c(9).inputs, netted: [{ representation: "wrapped", note: "fixture" }] } }), // netted, cited supply is gross
+    el(10, { inputs: null }),                                                        // cites nothing
+    { ...S(cands[11].id), decision: "eligible", price: c(11).price, inputs: c(11).inputs }, // withheld: not reconciled, not reported
+  ];
+  const probe = await buildSnapshot({ cohort_id: "fungible-probe", snapshot_at: iso(T), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members });
+  check("reconcile probe: six rows ranked, one withheld", probe.header.n_ranked === 6 && probe.header.n_withheld === 1, probe.header);
+  const r = reconcileSnapshot({ header: probe.header, rows: probe.rows, observations });
+  const un = (i) => r.unreconciled.find((x) => x.subject_id === cands[i].id);
+  check("reconcile: not ok; 2 of 6 ranked rows reconcile, 4 are reported", r.ok === false && r.ranked === 6 && r.reconciled === 2 && r.unreconciled.length === 4, r);
+  check("reconcile: control row is not reported", !un(5));
+  check("reconcile: declared price 8 against a cited price of 34.25 → value-mismatch, both values shown",
+    un(6)?.reason === "value-mismatch" && un(6).cap_published === "8000000.000000" && un(6).cap_recomputed === "34250000.000000" && un(6).price_obs_id === c(6).inputs.price_obs_id && un(6).subject_type === "asset", un(6));
+  check("reconcile: another subject's observations → foreign-subject even though the value agrees",
+    un(7)?.reason === "foreign-subject" && un(7).cap_published === un(7).cap_recomputed && un(7).foreign.length === 2
+      && un(7).foreign.every((f) => f.subject_id === cands[8].id && f.subject_type === "asset") && un(7).foreign.map((f) => f.input).join() === "price,supply", un(7));
+  check("reconcile: netted row whose cited supply is the supply after netting reconciles", !un(8));
+  check("reconcile: netted row whose cap is below its cited supply → value-mismatch, the netting list carried",
+    un(9)?.reason === "value-mismatch" && un(9).cap_published === "18750000.000000" && un(9).cap_recomputed === "31250000.000000" && un(9).netting.length === 1 && un(9).netting[0].representation === "wrapped", un(9));
+  check("reconcile: ranked row that cites nothing → observation-not-found", un(10)?.reason === "observation-not-found" && un(10).price_obs_id === null && un(10).cap_recomputed === null, un(10));
+  check("reconcile: a withheld row is not reported", !un(11) && r.unreconciled.every((x) => x.rank !== null));
+  // Same id string under another subject type is another subject.
+  const retyped = { ...observations, price: new Map([...observations.price].map(([k, v]) => [k, v.obs_id === c(5).inputs.price_obs_id ? { ...v, subject_type: "deployment" } : v])) };
+  const rt = reconcileSnapshot({ header: probe.header, rows: probe.rows, observations: retyped }).unreconciled.find((x) => x.subject_id === cands[5].id);
+  check("reconcile: same id under another subject type → foreign-subject (price only)", rt?.reason === "foreign-subject" && rt.foreign.length === 1 && rt.foreign[0].input === "price" && rt.foreign[0].subject_type === "deployment", rt);
+  // Rows as stored (inputs as a JSON string) behave the same.
+  const stored = probe.rows.map((x) => ({ ...x, inputs: JSON.stringify(x.inputs) }));
+  const rs = reconcileSnapshot({ header: probe.header, rows: stored, observations });
+  check("reconcile: stored rows (inputs as JSON text) give the same report", JSON.stringify(rs.unreconciled) === JSON.stringify(r.unreconciled), rs);
+}
 
 // Queue reconciles with the inclusion queue.
 {

@@ -1,6 +1,12 @@
 // Schema readiness (#82): ready / pending / drift against real SQLite
-// databases built from this repository's migrations. Standalone; not in
-// test/run.mjs while #200 holds that file's integration.
+// databases built from this repository's migrations.
+//
+// Out-of-order histories are not written out by hand (#559). Which earlier
+// files a migration needs is found by applying it without them, a history is
+// then any order that keeps each file after the ones it needs, and each
+// history is applied to an empty database before it is used. An order that
+// breaks a prerequisite is a separate, negative case: no database can have
+// it, so only the record can, and the check must name it as drift.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -17,7 +23,58 @@ function check(name, cond, detail) {
   console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : `  →  ${JSON.stringify(detail)}`}`);
 }
 
+// One check per case. A throw is that case's FAIL, so the count stays the
+// same, and the cases after it and the summary line still run.
+async function attempt(name, fn) {
+  let cond = false, detail;
+  try { [cond, detail] = await fn(); } catch (e) { detail = `threw: ${e.message}`; }
+  check(name, cond, detail);
+}
+
 const files = fs.readdirSync(path.join(root, "migrations")).filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
+const sql = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(root, "migrations", f), "utf8")]));
+const slot = (f) => f.slice(0, 4);
+const bySlot = (s) => files.find((f) => slot(f) === s);
+
+// null when the order applies to an empty database, else the first file
+// SQLite refuses and its error.
+function firstFailure(order) {
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const f of order) { try { db.exec(sql[f]); } catch (e) { return { name: f, error: e.message }; } }
+    return null;
+  } finally {
+    db.close();
+  }
+}
+// file → the earlier files it cannot be applied without, including what
+// those need. Found by leaving earlier files out one at a time, latest
+// first; a file something kept already needs is not tried.
+function prerequisites() {
+  const needs = {};
+  for (const f of files) {
+    let kept = files.slice(0, files.indexOf(f));
+    for (const e of [...kept].reverse()) {
+      if (kept.some((x) => needs[x].includes(e))) continue;
+      const without = kept.filter((x) => x !== e);
+      if (!firstFailure([...without, f])) kept = without;
+    }
+    needs[f] = kept;
+  }
+  return needs;
+}
+// An order in which every file follows what it needs. Among the files that
+// could go next, the lowest rank goes first; ties go in filename order.
+function validHistory(needs, rank) {
+  const out = [], left = new Set(files);
+  while (left.size) {
+    const next = [...left].filter((f) => needs[f].every((p) => !left.has(p))).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))[0];
+    out.push(next);
+    left.delete(next);
+  }
+  return out;
+}
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "schema-readiness-"));
 let n = 0;
 // A database the way wrangler leaves it: the applied files' SQL, and their
@@ -25,76 +82,185 @@ let n = 0;
 function makeDb({ apply = files, record = apply, after = "" } = {}) {
   const file = path.join(tmp, `db${n++}.sqlite`);
   const db = new DatabaseSync(file);
-  db.exec("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)");
-  for (const f of apply) db.exec(fs.readFileSync(path.join(root, "migrations", f), "utf8"));
-  const ins = db.prepare("INSERT INTO d1_migrations (name) VALUES (?)");
-  for (const f of record) ins.run(f);
-  if (after) db.exec(after);
-  db.close();
+  try {
+    db.exec("PRAGMA synchronous = OFF"); // throwaway files: no fsync per statement
+    db.exec("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)");
+    for (const f of apply) db.exec(sql[f]);
+    const ins = db.prepare("INSERT INTO d1_migrations (name) VALUES (?)");
+    for (const f of record) ins.run(f);
+    if (after) db.exec(after);
+  } finally {
+    db.close();
+  }
   return file;
 }
 const run = async (opts) => readiness(root, await dumpSqlite(makeDb(opts)));
 const kinds = (r) => r.drift.map((d) => d.kind);
 
+const upTo = (s) => files.filter((f) => slot(f) <= s);
+const swap = (list, from, to) => list.map((f) => (f === from ? to : f));
+const has = (r, kind, text) => r.drift.some((d) => d.kind === kind && d.detail.includes(text));
+const cli = (args) => spawnSync(process.execPath, ["--no-warnings", path.join(root, "scripts/schema-readiness.mjs"), ...args], { encoding: "utf8" });
+
 try {
-  let r = await run();
-  check("ready: every file applied and recorded", r.state === "ready" && r.pending.length === 0 && r.drift.length === 0, r);
+  await attempt("ready: every file applied and recorded", async () => {
+    const r = await run();
+    return [r.state === "ready" && r.pending.length === 0 && r.drift.length === 0, r];
+  });
 
-  const upTo = (slot) => files.filter((f) => f.slice(0, 4) <= slot);
-  r = await run({ apply: upTo("0014") });
-  check("pending: schema matches the record; the unapplied files are listed in order",
-    r.state === "pending" && r.drift.length === 0 && r.pending[0].startsWith("0015_") && r.pending.length === files.length - upTo("0014").length && Object.keys(r.collides).length === 0, r);
+  await attempt("pending: schema matches the record; the unapplied files are listed in order", async () => {
+    const r = await run({ apply: upTo("0014") });
+    return [r.state === "pending" && r.drift.length === 0 && r.pending[0].startsWith("0015_") && r.pending.length === files.length - upTo("0014").length && Object.keys(r.collides).length === 0, r];
+  });
 
-  r = await run({ apply: upTo("0014"), record: upTo("0009") });
-  check("drift (#45): tables exist that no recorded migration creates, naming the unrecorded migration",
-    r.state === "drift" && r.drift.some((d) => d.kind === "unexpected-table" && /0012_watched_wallets\.sql is not recorded/.test(d.detail)), r.drift.slice(0, 3));
+  await attempt("drift (#45): tables exist that no recorded migration creates, naming the unrecorded migration", async () => {
+    const r = await run({ apply: upTo("0014"), record: upTo("0009") });
+    return [r.state === "drift" && r.drift.some((d) => d.kind === "unexpected-table" && /0012_watched_wallets\.sql is not recorded/.test(d.detail)), r.drift.slice(0, 3)];
+  });
 
-  r = await run({ apply: upTo("0009"), record: upTo("0014") });
-  check("drift: a recorded migration whose tables are missing", r.state === "drift" && r.drift.some((d) => d.kind === "missing-table" && /^watched_wallets/.test(d.detail)), r.drift.slice(0, 3));
+  await attempt("drift: a recorded migration whose tables are missing", async () => {
+    const r = await run({ apply: upTo("0009"), record: upTo("0014") });
+    return [r.state === "drift" && r.drift.some((d) => d.kind === "missing-table" && /^watched_wallets/.test(d.detail)), r.drift.slice(0, 3)];
+  });
 
-  r = await run({ apply: upTo("0014"), record: [...upTo("0013"), "0014_stripe_events_v2.sql"] });
-  check("drift: a recorded name with no file (renamed after it was applied)",
-    r.state === "drift" && kinds(r).includes("recorded-without-file"), r.drift);
-  check("drift: the renamed file is still pending and flagged as colliding with the tables it already made (the 0034→0030 step-up rename)",
-    r.pending.includes("0014_stripe_events.sql") && (r.collides["0014_stripe_events.sql"] ?? []).length > 0 &&
-    /0014_stripe_events\.sql` — do not apply yet: it creates/.test(summaryMarkdown(r)), { pending: r.pending, collides: r.collides });
+  const renamed14 = () => run({ apply: upTo("0014"), record: [...upTo("0013"), "0014_stripe_events_v2.sql"] });
+  await attempt("drift: a recorded name with no file (renamed after it was applied)", async () => {
+    const r = await renamed14();
+    return [r.state === "drift" && kinds(r).includes("recorded-without-file"), r.drift];
+  });
+  await attempt("drift: the renamed file is still pending and flagged as colliding with the tables it already made (the 0034→0030 step-up rename)", async () => {
+    const r = await renamed14();
+    return [r.pending.includes("0014_stripe_events.sql") && (r.collides["0014_stripe_events.sql"] ?? []).length > 0 &&
+      /0014_stripe_events\.sql` — do not apply yet: it creates/.test(summaryMarkdown(r)), { pending: r.pending, collides: r.collides }];
+  });
 
-  r = await run({ after: "ALTER TABLE watched_wallets ADD COLUMN hand_added TEXT" });
-  check("drift: a column added by hand", r.state === "drift" && r.drift.some((d) => d.kind === "unexpected-column" && d.detail === "watched_wallets.hand_added"), r.drift);
+  await attempt("drift: a column added by hand", async () => {
+    const r = await run({ after: "ALTER TABLE watched_wallets ADD COLUMN hand_added TEXT" });
+    return [r.state === "drift" && r.drift.some((d) => d.kind === "unexpected-column" && d.detail === "watched_wallets.hand_added"), r.drift];
+  });
 
-  r = await run({ after: "ALTER TABLE api_keys DROP COLUMN prefix" });
-  check("drift: a column missing", r.state === "drift" && r.drift.some((d) => d.kind === "missing-column" && d.detail === "api_keys.prefix"), r.drift);
+  await attempt("drift: a column missing", async () => {
+    const r = await run({ after: "ALTER TABLE api_keys DROP COLUMN prefix" });
+    return [r.state === "drift" && r.drift.some((d) => d.kind === "missing-column" && d.detail === "api_keys.prefix"), r.drift];
+  });
 
-  // Out-of-order history as production may have it: 0023 recorded before 0018+.
-  const late = files.filter((f) => f.slice(0, 4) >= "0018" && f.slice(0, 4) < "0023");
-  const order = [...files.filter((f) => !late.includes(f) && f.slice(0, 4) !== "0023"), ...files.filter((f) => f.startsWith("0023_")), ...late];
-  r = await run({ apply: order, record: order });
-  check("ready: an out-of-order history (0023 before 0018–0022) is compared as applied", r.state === "ready", r);
+  // Out-of-order histories, as production may have them: a later slot
+  // recorded before earlier ones that landed after it.
+  const M18 = bySlot("0018"), M19 = bySlot("0019"), M20 = bySlot("0020"), M23 = bySlot("0023"), M24 = bySlot("0024"), M25 = bySlot("0025");
+  let needs = {};
+  await attempt("prerequisites: filename order applies; what each file needs is found by applying it without earlier files (0025 needs 0019)", async () => {
+    const bad = firstFailure(files);
+    needs = prerequisites();
+    return [bad === null && files.every((f) => Array.isArray(needs[f])) && needs[M25].includes(M19) && !needs[M23].includes(M18),
+      { bad, needs: Object.fromEntries(Object.entries(needs).filter(([, v]) => v.length).map(([f, v]) => [slot(f), v.map(slot).join(" ")])) }];
+  });
+  const first = ["0023", "0028", "0038"];
+  const histories = [
+    ["0018–0022 held back until nothing else can go", (f) => (slot(f) >= "0018" && slot(f) <= "0022" ? 1 : 0),
+      (o) => o.indexOf(M23) < o.indexOf(M18)],
+    ["0023, 0028 and 0038 ahead of the rest of 0018+", (f) => (slot(f) >= "0018" && !first.includes(slot(f)) ? 1 : 0),
+      (o) => first.every((s) => o.indexOf(bySlot(s)) < o.indexOf(M18))],
+    ["the latest file first wherever its prerequisites allow", (f) => -files.indexOf(f),
+      (o) => o[0] === files.findLast((f) => needs[f].length === 0)],
+  ];
+  for (const [label, rank, shaped] of histories) {
+    let order = null;
+    await attempt(`history (${label}): generated from the prerequisites, and it applies to an empty database`, async () => {
+      const o = validHistory(needs, rank);
+      const bad = firstFailure(o);
+      if (!bad) order = o;
+      return [bad === null && o.length === files.length && new Set(o).size === files.length && o.join() !== files.join() && shaped(o), { order: o.map(slot).join(" "), bad }];
+    });
+    await attempt(`ready: that history (${label}) is compared as applied`, async () => {
+      if (!order) throw new Error("no history that applies");
+      const r = await run({ apply: order, record: order });
+      return [r.state === "ready", r];
+    });
+  }
+
+  // An order that breaks a prerequisite. No database can be built this way
+  // (0025 re-creates a trigger on a table 0019 creates), so it can only be
+  // a wrong record over a database built in a valid order.
+  const impossible = files.filter((f) => f !== M25);
+  impossible.splice(impossible.indexOf(M19), 0, M25);
+  await attempt("impossible order (0025 before 0019): SQLite refuses 0025, naming the table it lacks", async () => {
+    const bad = firstFailure(impossible);
+    return [bad?.name === M25 && /no such table: main\.model_transitions/.test(bad.error), bad];
+  });
+  await attempt("drift: a record in that order is unreplayable-history, naming the migration and the missing table, and is the only entry", async () => {
+    const r = await run({ record: impossible });
+    return [r.state === "drift" && r.drift.length === 1 && r.drift[0].kind === "unreplayable-history" &&
+      r.drift[0].detail.startsWith(`${M25} cannot be applied after the migrations recorded before it: no such table: main.model_transitions`) &&
+      /\*\*unreplayable-history\*\*/.test(summaryMarkdown(r)), r.drift.slice(0, 3)];
+  });
+  await attempt("cli: that record → 1, the report on stdout, nothing on stderr (no stack trace)", async () => {
+    const out = cli(["--sqlite", makeDb({ record: impossible })]);
+    return [out.status === 1 && /schema drift/.test(out.stdout) && out.stdout.includes(`**unreplayable-history**: ${M25}`) && /model_transitions/.test(out.stdout) && out.stderr === "",
+      { status: out.status, stdout: out.stdout, stderr: out.stderr.slice(0, 300) }];
+  });
+
+  // The record faults again, in the 0018+ range (the cases above stop at 0014).
+  await attempt("drift (0018+): a migration missing from the record, later ones recorded: its table is unexpected, naming the file, and it is pending but must not be applied", async () => {
+    const r = await run({ record: files.filter((f) => f !== M24) });
+    return [r.state === "drift" && has(r, "unexpected-table", `inclusion_decisions exists but its migration ${M24} is not recorded`) &&
+      r.pending.join() === M24 && (r.collides[M24] ?? []).includes("inclusion_decisions"), { drift: r.drift, pending: r.pending, collides: r.collides }];
+  });
+  await attempt("drift (0018+): a recorded migration that was never applied: its table is missing", async () => {
+    const r = await run({ apply: files.filter((f) => f !== M24), record: files });
+    return [r.state === "drift" && r.drift.length === 1 && has(r, "missing-table", "inclusion_decisions (created by a recorded migration)") && r.pending.length === 0, r];
+  });
+  await attempt("drift (0018+): a recorded migration whose file is gone: the name has no file and its table has no migration", async () => {
+    const gone = "0022_withdrawn_example.sql";
+    const record = [...files];
+    record.splice(record.indexOf(M23), 0, gone);
+    const r = await run({ record, after: "CREATE TABLE withdrawn_example (id TEXT PRIMARY KEY)" });
+    return [r.state === "drift" && r.drift.length === 2 && has(r, "recorded-without-file", `${gone} is in d1_migrations but not in migrations/`) &&
+      has(r, "unexpected-table", "withdrawn_example is not created by any migration") && r.pending.length === 0, r];
+  });
+  await attempt("drift (0018+): a renamed migration (0020): the old name has no file, the file is pending and collides with its own tables", async () => {
+    const old = M20.replace(/\.sql$/, "_v2.sql");
+    const r = await run({ record: swap(files, M20, old) });
+    return [r.state === "drift" && has(r, "recorded-without-file", `${old} is in d1_migrations`) && !kinds(r).includes("unreplayable-history") &&
+      r.pending.join() === M20 && (r.collides[M20] ?? []).includes("observations") && summaryMarkdown(r).includes(`\`${M20}\` — do not apply yet: it creates`),
+      { drift: r.drift.slice(0, 3), pending: r.pending, collides: r.collides }];
+  });
+  await attempt("drift (0018+): a renamed migration that a later one needs (0019): the replay stops at 0025 and the report says which recorded name has no file", async () => {
+    const old = M19.replace(/\.sql$/, "_v2.sql");
+    const r = await run({ record: swap(files, M19, old) });
+    return [r.state === "drift" && r.drift.length === 2 && has(r, "recorded-without-file", `${old} is in d1_migrations`) &&
+      has(r, "unreplayable-history", `${M25} cannot be applied`) && has(r, "unreplayable-history", `recorded before it without a file: ${old}`) &&
+      r.pending.join() === M19 && (r.collides[M19] ?? []).includes("model_transitions"), { drift: r.drift, pending: r.pending, collides: r.collides }];
+  });
 
   // Read-only: the database file is byte-identical after a check.
-  const f = makeDb({ apply: upTo("0014") });
-  const sum = () => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
-  const before = sum();
-  await readiness(root, await dumpSqlite(f));
-  check("read-only: checking a database leaves its file unchanged (opened readOnly, nothing repaired)", sum() === before);
+  await attempt("read-only: checking a database leaves its file unchanged (opened readOnly, nothing repaired)", async () => {
+    const f = makeDb({ apply: upTo("0014") });
+    const sum = () => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+    const before = sum();
+    await readiness(root, await dumpSqlite(f));
+    return [sum() === before];
+  });
 
   // wrangler `d1 execute --json` output for the two DUMP_SQL queries.
-  const local = await dumpSqlite(makeDb());
-  const wr = JSON.stringify([{ results: local.migrations.map((name) => ({ name })), success: true }, { results: local.columns, success: true }]);
-  r = await readiness(root, parseDump(wr));
-  check("dump: wrangler --json output of the two DUMP_SQL queries is accepted", r.state === "ready", r);
-  check("dump: the queries are read-only (SELECT only, no PRAGMA statement)",
-    Object.values(DUMP_SQL).every((q) => /^SELECT /.test(q) && !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i.test(q)));
+  await attempt("dump: wrangler --json output of the two DUMP_SQL queries is accepted", async () => {
+    const local = await dumpSqlite(makeDb());
+    const wr = JSON.stringify([{ results: local.migrations.map((name) => ({ name })), success: true }, { results: local.columns, success: true }]);
+    const r = await readiness(root, parseDump(wr));
+    return [r.state === "ready", r];
+  });
+  await attempt("dump: the queries are read-only (SELECT only, no PRAGMA statement)", async () =>
+    [Object.values(DUMP_SQL).every((q) => /^SELECT /.test(q) && !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE)\b/i.test(q))]);
 
-  const md = summaryMarkdown(await run({ apply: upTo("0014"), record: upTo("0009") }));
-  check("summary: drift says nothing was changed and names each difference", /schema drift/.test(md) && /Nothing was changed/.test(md) && /unexpected-table/.test(md), md);
+  await attempt("summary: drift says nothing was changed and names each difference", async () => {
+    const md = summaryMarkdown(await run({ apply: upTo("0014"), record: upTo("0009") }));
+    return [/schema drift/.test(md) && /Nothing was changed/.test(md) && /unexpected-table/.test(md), md];
+  });
 
   // CLI exit codes.
-  const cli = (args) => spawnSync(process.execPath, ["--no-warnings", path.join(root, "scripts/schema-readiness.mjs"), ...args], { encoding: "utf8" });
-  check("cli: ready → 0", cli(["--sqlite", makeDb()]).status === 0);
-  check("cli: pending → 0", cli(["--sqlite", makeDb({ apply: upTo("0014") })]).status === 0);
-  check("cli: drift → 1", cli(["--sqlite", makeDb({ apply: upTo("0014"), record: upTo("0009") })]).status === 1);
-  check("cli: no input → 2", cli([]).status === 2);
+  await attempt("cli: ready → 0", async () => [cli(["--sqlite", makeDb()]).status === 0]);
+  await attempt("cli: pending → 0", async () => [cli(["--sqlite", makeDb({ apply: upTo("0014") })]).status === 0]);
+  await attempt("cli: drift → 1", async () => [cli(["--sqlite", makeDb({ apply: upTo("0014"), record: upTo("0009") })]).status === 1]);
+  await attempt("cli: no input → 2", async () => [cli([]).status === 2]);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

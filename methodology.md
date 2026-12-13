@@ -225,7 +225,7 @@ score = clamp(300, base + adjustments, 850)
 | <span class="band-dot" style="background:#00f5ff"></span>**Good** | 660 – 719 | |
 | <span class="band-dot" style="background:#facc15"></span>**Fair** | 580 – 659 | |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Poor** | 300 – 579 | |
-| <span class="band-dot" style="background:#7c8a9b"></span>**Unscored** | — | See §1.7 |
+| <span class="band-dot" style="background:#7c8a9b"></span>**Not scored** | — | See §1.7 |
 
 These four thresholds are defined once in the scoring engine and mirrored everywhere a band is displayed — dashboard, badge, and landing page — so the same wallet always reads the same band on every surface.
 
@@ -240,7 +240,7 @@ Credit bureaus settled this decades ago: a thin file is *unscorable*, not *poor*
 Two conditions produce an unscored result:
 
 - **`no_onchain_history`** — our sources responded, and the wallet has no footprint: no portfolio value, no tokens, no DeFi positions, no governance votes, and no Ethereum transaction history. A brand-new address lands here.
-- **`data_unavailable`** — no data source responded at all (RPC outage, rate limiting, missing API key). Scoring on zero real signals would grade our infrastructure rather than the wallet.
+- **`data_unavailable`** — no data source responded at all (RPC outage, rate limiting, missing API key). Scoring on zero real signals would grade our infrastructure rather than the wallet. A first-transaction date remembered from an earlier scan is not a response: when it is the only signal, the wallet is still unscored.
 
 In both cases the response still includes **all five pillars** with their coverage flags and rationale, plus a plain-language `explanation`, so the dashboard can show exactly what was checked and what was found.
 
@@ -295,7 +295,7 @@ Half from contract age, half from audit count.
 ### 3.2 Liveness — 30%
 
 - **TVL-to-market-cap ratio** — up to 50 points, capped at a ratio of 2.0. When market cap is unavailable, a non-zero TVL earns partial credit of 25.
-- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline.
+- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline. When the seven-day change cannot be computed (no history, a single point, or a zero starting value) the component earns **no points** and is reported as `unavailable` or `insufficient`; it is not treated as stable.
 
 ### 3.3 Security — 30%
 
@@ -304,9 +304,17 @@ Source-verification signals only:
 - **+60** — contract source code is verified on the block explorer.
 - **+40** — contract is not a proxy. Upgradeable proxies score 0 here, reflecting that their logic can change.
 
-If source code cannot be retrieved, this pillar returns 0 and is flagged `real: false`.
+If source code cannot be retrieved, the pillar is `unavailable`: it earns no points, its value is `null`, and it is flagged `real: false`.
 
-### 3.4 Protocol bands
+### 3.4 Missing inputs and abstention
+
+Every component (contract age, audit count, TVL ratio, TVL stability, source verification, proxy status) reports a data status (defined in `docs/data-status.md` in the repository) — `observed`, `observed_zero`, `partial`, `unavailable` or `insufficient` — and a component that was not observed earns **no points**. There are no neutral defaults.
+
+**Coverage** is the share of the composite weight backed by an observed component (contract age and audit count 20% each, TVL ratio and stability 15% each, source verification 18%, proxy status 12%). Below **50% coverage the score is withheld**: `score` and `band` are `null` and `status` is `insufficient`. At or above it, the score is the points actually earned and `status` is `partial` whenever coverage is below 100%. A missing component lowers the score rather than being guessed, so a partial score should be read together with its coverage.
+
+An upstream that cannot be read at all — timeout, HTTP error, a body that is not a protocol object — is `unavailable`, answers HTTP 502 and is never cached. A withheld score is not cached either; a computed score is cached for six hours. The 50% threshold is provisional and under review.
+
+### 3.5 Protocol bands
 
 | Band | Range |
 | :--- | :--- |
@@ -314,7 +322,7 @@ If source code cannot be retrieved, this pillar returns 0 and is flagged `real: 
 | <span class="band-dot" style="background:#facc15"></span>**Yellow** | 50 – 79 |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Red** | 0 – 49 |
 
-### 3.5 Protocol score limitations
+### 3.6 Protocol score limitations
 
 This model reads **three signals**: contract age, audit count, and source verification, plus TVL movement. It is a coarse screen, not a security review.
 
@@ -348,6 +356,42 @@ Scores are computed at request time from these sources. No score is ever set, ad
 Version 1.0 of this page described a four-pillar protocol model (Security 35% / Decentralization 30% / Market 25% / Maturity 10%) and a 0–100 protocol rating as the platform's primary score. That model was never the one in production: the wallet score has always used the five pillars documented in section 1, and the protocol score has always used the three pillars in section 3.
 
 This version documents what the code computes. Where version 1.0 described signals we do not collect — timelock detection, admin-key custody analysis, oracle reliability grading, whale-concentration analysis of protocol TVL — those claims have been removed rather than restated, and the limitations sections now say plainly what each model does not look at.
+
+---
+
+## 6. Asset Risk Ratings: Bands and Withholding (specification)
+
+<div class="callout" markdown="1">
+**No asset risk rating is published yet.** This section is the rule set a rating must pass before it can appear. Until a class has a model version that has passed its readiness review, every asset in it is shown as **Not scored**, the same label the wallet score uses when it abstains.
+</div>
+
+**What the number is.** Asset risk is a *risk severity*: higher means more risk, the opposite direction to the Protocol Safety Score and unrelated to the wallet scale. Every rating states its time horizon (for example 30 days, or point in time). Bands are ordinal descriptions, not probabilities of loss; no probability is published until outcome validation supports it.
+
+**Bands.** Five, from least to most severe: *Low risk*, *Moderate risk*, *Elevated risk*, *High risk*, *Severe risk*. The cut-offs between them are parameters of each class model version, set after baseline measurement and published with the version. Changing a cut-off creates a new model version. Near a boundary, a band changes only once the value has moved a stated number of points past it (hysteresis), so a subject sitting on a line does not flip back and forth.
+
+**When an asset enters the rated universe (onboarding).** An overall rating requires: a minimum number of required dimensions assessed, minimum coverage, a minimum number of independent sources, a maximum input age, and a minimum history length. These thresholds are not set yet. They will be published here with an effective date after baseline measurement. Until they are set, the class is treated as not ready.
+
+**Partial publication.** Individual dimensions that were assessed may be shown while the overall rating is withheld. An overall rating is never computed by filling a missing dimension with a neutral or average value.
+
+**Why a rating is withheld.** Each withheld result carries one primary reason code (and any secondary ones), from this list, in this order of precedence:
+
+| Code | Meaning |
+| :--- | :--- |
+| `subject_tombstoned` | The subject has been merged, migrated or removed. |
+| `subject_excluded` | The subject matches an exclusion listed in the class model card. |
+| `subject_model_mismatch` | The model version does not cover this subject type or class. |
+| `override_withholding` | An active override with a recorded reason and an expiry withholds the rating. |
+| `class_model_not_ready` | No model version for this class has passed its readiness review, or its thresholds are not set. |
+| `below_onboarding_threshold` | The subject does not yet meet the minimum evidence to be rated. |
+| `required_dimension_insufficient` | A required dimension could not be assessed. |
+| `sources_in_conflict` | Sources disagree beyond tolerance and the conflict is unresolved. |
+| `input_stale` | A required input is older than its maximum age. |
+
+**How ratings are published.** The wallet score and the Protocol Safety Score are computed at request time: each response is calculated when it is asked for, and the wallet's stored history keeps what was returned. Asset risk ratings will work differently. They are published as a **published snapshot**: one immutable set of ratings for a defined group of assets as of a stated time, under a named model version. Every rating carries the snapshot it belongs to, its as-of time and its model version, and can be traced back to the observations behind it. A snapshot is never edited. A correction is published as a revision, and the original stays readable, marked as superseded. If a run fails its checks, the previous complete snapshot stays current and is shown with its age.
+
+**Overrides (specification).** A reviewer can place an override on an asset rating for a recorded reason, such as a material incident or a source dispute. An override can do only two things: withhold the rating, or hold one dimension at or above a stated severity. It can never make a rating more favourable than the model output. Every override must have a reason code, a written reason, at least one linked piece of evidence, an approval reference and an expiry date. Once the expiry passes, the override stops applying at the next publication; extending it means recording a new override. An override is never silent: each affected rating shows the override, its reason code and its expiry. The wallet score is not subject to overrides.
+
+"Onboarding" here means admitting a subject to the rated universe. It is not advice on whether anyone should hold, list or accept an asset.
 
 </div>
 

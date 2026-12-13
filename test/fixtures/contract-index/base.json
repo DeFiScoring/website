@@ -44,11 +44,13 @@
   "routes": [
     {
       "route": "/api/v1/assets",
+      "method": "GET",
       "owner_issue": 217,
       "status": "implemented"
     },
     {
       "route": "/api/v1/ratings/{id}",
+      "method": "GET",
       "owner_issue": 179,
       "status": "planned"
     }
