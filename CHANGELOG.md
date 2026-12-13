@@ -257,6 +257,15 @@
   `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
   page identity plus digest. Found by session 07 with #351's scheduler.
 
+## Unreleased — Scoring boundary tests (CI audit)
+
+- New `test/score-boundaries.mjs` (#592): every ladder of the wallet score is evaluated just below, at and just above each threshold, and the composite score at the boundaries of its adjustments and of the 300 to 850 clamp. Before this, 29 of 37 one-comparison changes (for example `<` to `<=`) passed the existing suites, including one that moves the loan pillar from 20 to 0 at a health factor of exactly 1.
+- Expected values live in `test/fixtures/score-boundaries.json`, keyed by `SCORE_MODEL_VERSION` (and by the freshness-registry and alert-state versions). A version with no table fails the suite, and a moved threshold fails it until the table changes; the rule for the table is a version bump and a new table in the same reviewed change.
+- New `scripts/score-mutants.mjs`, run by hand when a threshold changes: it applies each change to a temporary copy and reports detected, survived and setup error separately. `test/score-mutants.mjs` keeps the runner working. See `docs/models/change-control.md`.
+- Also pinned: that the account age is rounded down to whole days; the freshness budgets of `price_observation`, `wallet_score` and `governance_votes`; one alert rule in each direction and the default `score_change` delta. The other freshness budgets and the default alert triggers are not pinned; `docs/models/change-control.md` lists the limits.
+- Each table records its row counts, so a boundary row removed from a ladder fails `npm test`. The mutation script exits 2, not 1, when its copy cannot be made, and its self-test no longer depends on wording in `worker/lib/score.js` other than the listed threshold line it changes.
+- No scoring behaviour changes. The 80% concentration boundary is pinned as it is today and noted for the model owner.
+
 ## Unreleased — Token prices come from the token's own contract (#155)
 
 - Some long-tail tokens now show as **unpriced** instead of an approximate
