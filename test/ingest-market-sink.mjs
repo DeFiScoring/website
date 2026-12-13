@@ -191,6 +191,39 @@ const rB = await tick(dbB, reg);
   check("recorded source outside tests: no request sent", tr2.calls.length === 0);
 }
 
+/* ---------- licence unknown, timeout and stale data stay three different answers (S07-N36) ---------- */
+{
+  const db = freshDb();
+  const url = FX.recorded[0].url;
+  // feed-a: recorded and licensed for tests, but its request times out.
+  // feed-b: a live source with no recorded licence; the gate refuses it.
+  const timedOut = jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] });
+  const unlicensed = jsonFeedAdapter({ ...FX.sources[1], datasets: ["price"] });
+  const tr = recordedTransport({ [url]: () => new Promise(() => {}) });
+  const reg = marketRegistrations([timedOut, unlicensed], { subjects: FX.subjects, allowRecorded: true, transport: tr, timeoutMs: 20 });
+  const res = await tick(db, reg);
+  const a = await partState(db, "src:feed-a:price"), b = await partState(db, "src:feed-b:price");
+  check("timeout: unavailable, attempt counted, backing off", a.state === "unavailable" && a.error === "timeout" && a.attempts === 1 && a.next_attempt_at > NOW, a);
+  check("unknown licence: disabled with its reason, not an outage (no attempt, no backoff, no failing_since)",
+    b && b.state === "disabled" && b.error === "source_disabled:unlicensed" && !b.attempts && b.next_attempt_at == null && b.failing_since == null, b);
+  check("…the tick counts only the timeout as a failure; the licence refusal is reported separately",
+    res.failed === 1 && res.attempted === 1 && res.errorClass === "timeout" &&
+    res.partitions.find((p) => p.partition === "src:feed-b:price")?.state === "disabled", res);
+  const later = await tick(db, reg, NOW + 7 * 24 * 3600e3);
+  const b2 = await partState(db, "src:feed-b:price");
+  check("a week of ticks later the unlicensed source is still disabled, never exhausted, and still sent nothing",
+    later.failed <= 1 && b2.state === "disabled" && !b2.attempts && tr.calls.every((u) => !String(u.url ?? u).includes("feed-b.example")), { b2, calls: tr.calls });
+  // Stale data is neither: a page that answers with an old as_of completes
+  // the cycle (fresh, no error); whether it is stale is #146's freshness().
+  const db2 = freshDb();
+  const old = T - 30 * 24 * 3600e3;
+  const ok = marketRegistrations([jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] })], { subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  await tick(db2, ok, old + 1000);
+  const c = await partState(db2, "src:feed-a:price");
+  check("stale data: the scheduler records a completed cycle with its as_of and no error, not unavailable or disabled",
+    c.state === "fresh" && c.error == null && !c.attempts && Number.isFinite(c.last_complete_as_of), c);
+}
+
 /* ---------- a malformed record ends the cycle partial; the rest is written ---------- */
 {
   const db = freshDb();

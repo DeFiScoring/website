@@ -60,8 +60,12 @@ export function marketAdapter(src, opts = {}) {
     async fetchObservations(_sourceId, dataset, cursor, { fetch = globalThis.fetch, now = Date.now() } = {}) {
       const clock = typeof now === "function" ? now : () => now;
       const fail = (reason, extra = {}) => ({ observations: [], nextCursor: cursor, asOf: null, status: "unavailable", reason, subrequests: 0, ...extra });
-      // A gated source never sends a request; the partition shows why.
-      if (!gate.enabled) return fail(`source_disabled:${gate.reason}`);
+      // A gated source never sends a request; the partition shows why. It is
+      // "disabled", not "unavailable": an unknown licence is a decision we
+      // have not made, not a provider outage, so it gets no retry schedule
+      // and is never counted as a failure (S07-N36; source monitor #430
+      // reports the same case as licence_unknown, never an outage).
+      if (!gate.enabled) return { ...fail(`source_disabled:${gate.reason}`), status: "disabled" };
       if (!src.datasets.includes(dataset) || !DATASETS.includes(dataset)) return fail(`unknown_dataset:${dataset}`);
 
       let i = cursor == null ? 0 : subjects.findIndex((s) => s.subject_id > cursor);
