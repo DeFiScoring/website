@@ -76,6 +76,16 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} historical: exports that snapshot, marked superseded`, x.snapshot.as_of.startsWith("2026-11-24") && x.snapshot.superseded_by && x.snapshot.model_version === "asset-2026.11-demo");
   await o.ctx.close();
 
+  // N18: the snapshot named before the click is the one in the file, also when
+  // as_of falls between snapshots and resolves to the one in force.
+  o = await open(browser, base, vp, `/research/asset/?id=${id("AUR")}&as_of=2026-11-30`);
+  const named = await o.page.$eval('[data-section="export"] .ra-lead .rs-id', (e) => e.textContent);
+  const g = await grab(o.page, '[data-export="json"]');
+  x = JSON.parse(g.text);
+  ok(`${vp.name} as_of between snapshots: snapshot named before download is the one exported`,
+    named === "ds-demo-2026-11-24" && x.snapshot.snapshot_id === named && g.name.endsWith(`_${named}.json`), { named, got: x.snapshot.snapshot_id, file: g.name });
+  await o.ctx.close();
+
   o = await open(browser, base, vp, `/research/asset/?id=${id("FLX")}`);
   x = JSON.parse((await grab(o.page, '[data-export="json"]')).text);
   ok(`${vp.name} withheld (FLX): reason codes and missing inputs, no rating value`, !("value" in x.rating) && x.rating.reason_codes.includes("override_withholding") && x.rating.missing_inputs.length > 0);

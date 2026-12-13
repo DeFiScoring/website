@@ -20,6 +20,10 @@
 
   var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days" };
+  var STATUS = { rated: "rated", partially_assessed: "partially assessed", withheld: "withheld", pending_review: "pending review" };
+  var WHY = { override_withholding: "by a reviewer while evidence is checked", subject_tombstoned: "asset merged, migrated or removed",
+    class_model_not_ready: "no approved model for this class yet", below_onboarding_threshold: "below the evidence threshold to be rated",
+    required_dimension_insufficient: "a required dimension lacks evidence" };
   var CL_TYPE = { model: "Model", "data-source": "Data source", coverage: "Coverage", policy: "Policy", correction: "Correction" };
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -64,7 +68,7 @@
       ["Rating as of", t(g.as_of)],
       ["Model version", esc(cite.model_version || "not recorded")],
       ["Horizon", esc(HORIZON[g.horizon] || g.horizon || "not recorded")],
-      ["Status", esc(g.status || "not recorded") + (g.withheld_reason ? " · " + esc(g.withheld_reason) : "")],
+      ["Status", esc(STATUS[g.status] || g.status || "not recorded") + (g.withheld_reason ? " · " + esc(WHY[g.withheld_reason] || String(g.withheld_reason).replace(/_/g, " ")) : "")],
       ["Permalink", '<a href="' + esc(C.href(cite)) + '" data-self>' + esc(C.href(cite)) + "</a>"],
     ];
     return '<section aria-labelledby="rr-rec-h" data-section="record"><h2 id="rr-rec-h">As published</h2>' + outcome +
@@ -93,8 +97,8 @@
   }
 
   function notFound(ans, p) {
-    $("rr-title").textContent = "Rating not found";
-    var h = S.block("empty", { title: "Rating record", detail: ans.message });
+    $("rr-title").textContent = ans.reason === "choose" ? "Choose a rating" : "Rating not found";
+    var h = ans.reason === "choose" ? '<p data-choose>' + esc(ans.message) + "</p>" : S.block("empty", { title: "Rating record", detail: ans.message });
     if (ans.snapshots && ans.snapshots.length) {
       h += '<section aria-labelledby="rr-nf-h"><h2 id="rr-nf-h">Ratings of ' + esc(ans.asset.name) + ' that were published</h2><ul class="rl-list">' +
         ans.snapshots.map(function (s) {
@@ -114,7 +118,7 @@
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
       $("rr-banners").innerHTML = "";
-      body.innerHTML = ans.reason === "not-found" ? notFound(ans, p)
+      body.innerHTML = ans.reason === "not-found" || ans.reason === "choose" ? notFound(ans, p)
         : S.block("unavailable", { title: "Rating record", missing: ans.message, action: { label: "Try again", href: location.href } });
       document.title = "Rating not found · DeFi Scoring";
       S.announce(view, ans.reason === "not-found" ? "Rating not found." : "Rating record unavailable.");

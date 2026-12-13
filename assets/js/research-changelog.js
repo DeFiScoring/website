@@ -30,7 +30,8 @@
 
   function entry(e) {
     var assets = (e.asset_ids || []).length
-      ? '<p class="rs-sub">Assets named: ' + e.asset_ids.map(function (id) { return '<a href="/research/asset/?id=' + esc(id) + '">' + esc(id) + "</a>"; }).join(", ") + "</p>" : "";
+      ? '<p class="rs-sub">Assets named: ' + e.asset_ids.map(function (id) { var n = (e.asset_labels || {})[id];
+        return '<a href="/research/asset/?id=' + esc(id) + '">' + esc(n || id) + "</a>" + (n ? ' <span class="rs-id">' + esc(id) + "</span>" : ""); }).join(", ") + "</p>" : "";
     return '<li id="' + esc(e.id) + '" data-entry data-type="' + esc(e.type) + '" tabindex="-1">' +
       '<h2 class="rl-h"><span class="rl-type">' + esc(LABEL[e.type] || e.type) + '</span><time datetime="' + esc(e.date) + '">' + esc(e.date) + "</time> · " + esc(e.title) + "</h2>" +
       "<p>" + esc(e.summary) + "</p>" + (e.effect ? '<p><strong>Effect:</strong> ' + esc(e.effect) + "</p>" : "") +
