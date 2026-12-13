@@ -1,10 +1,15 @@
 {
-  "$comment": "Expected values at the exact thresholds of the scoring code, per version (#592). Read by test/score-boundaries.mjs. Rows are [input, expected]: just below, at and just above each threshold. A table is never edited to make a changed threshold pass: a change that moves a row is a model revision, so it bumps the version constant and adds a new table under the new key in the same reviewed change (worker/lib/score.js SCORE_MODEL_VERSION, worker/lib/freshness.js FRESHNESS_REGISTRY_VERSION, worker/lib/alert-state.js ALERT_STATE_VERSION). Earlier versions stay here as the record. All inputs are synthetic.",
+  "$comment": "Expected values at the exact thresholds of the scoring code, per version (#592). Read by test/score-boundaries.mjs. Rows are [input, expected]: just below, at and just above each threshold. `row_counts` records how many rows each ladder has, so a row dropped from a ladder fails the suite instead of shrinking it. A table is never edited to make a changed threshold pass: a change that moves a row is a model revision, so it bumps the version constant and adds a new table under the new key in the same reviewed change (worker/lib/score.js SCORE_MODEL_VERSION, worker/lib/freshness.js FRESHNESS_REGISTRY_VERSION, worker/lib/alert-state.js ALERT_STATE_VERSION). Earlier versions stay here as the record. All inputs are synthetic.",
   "score_model": {
     "2026.11": {
       "pillar_weights": {
         "loan_reliability": 0.35, "portfolio_health": 0.25, "liquidity_provision": 0.15,
         "governance": 0.10, "account_age": 0.15
+      },
+      "row_counts": {
+        "loan_health_factor": 15, "portfolio_usd": 12, "top_position_usd_of_1000": 12, "active_chains": 4,
+        "lp_value_usd": 15, "lp_count": 9, "account_age_days": 16, "governance_votes": 9, "wallet_band": 9,
+        "composite.cases": 11
       },
       "loan_health_factor": [
         [0.999999, 0], [1, 20], [1.000001, 20],
@@ -41,10 +46,10 @@
         [19, 80], [20, 95], [21, 95]
       ],
       "account_age_days": [
-        [29, 25], [30, 50], [31, 50],
-        [179, 50], [180, 70], [181, 70],
-        [364, 70], [365, 85], [366, 85],
-        [1094, 85], [1095, 100], [1096, 100]
+        [29, 25], [29.999999, 25], [30, 50], [31, 50],
+        [179, 50], [179.999999, 50], [180, 70], [181, 70],
+        [364, 70], [364.999999, 70], [365, 85], [366, 85],
+        [1094, 85], [1094.999999, 85], [1095, 100], [1096, 100]
       ],
       "governance_votes": [
         [4, 55], [5, 75], [6, 75],
@@ -100,6 +105,7 @@
   "asset_reference_bands": {
     "$comment": "worker/lib/asset-bands.js REFERENCE_BANDS has no version of its own: it is provisional and not in effect (effective_from null). These rows were reviewed for that state; the suite fails when effective_from changes, so the rows are reviewed again when the table is put into effect.",
     "effective_from": null,
+    "row_counts": { "severity": 12 },
     "severity": [
       [19, "low"], [20, "moderate"], [21, "moderate"],
       [39, "moderate"], [40, "elevated"], [41, "elevated"],
@@ -109,22 +115,43 @@
   },
   "freshness_registry": {
     "1": {
+      "$comment": "Age in milliseconds of a value of the dataset named in the key. Three of the registry's datasets are pinned: price_observation (with the clock-skew allowance, which is the same for every dataset), wallet_score and governance_votes. The budgets of the other datasets are not pinned here.",
+      "row_counts": { "price_observation_age_ms": 9, "wallet_score_age_ms": 6, "governance_votes_age_ms": 6 },
       "price_observation_age_ms": [
         [-300001, "invalid-age"], [-300000, "fresh"], [-299999, "fresh"],
         [899999, "fresh"], [900000, "stale"], [900001, "stale"],
         [21599999, "stale"], [21600000, "expired"], [21600001, "expired"]
+      ],
+      "wallet_score_age_ms": [
+        [172799999, "fresh"], [172800000, "stale"], [172800001, "stale"],
+        [1209599999, "stale"], [1209600000, "expired"], [1209600001, "expired"]
+      ],
+      "governance_votes_age_ms": [
+        [259199999, "fresh"], [259200000, "stale"], [259200001, "stale"],
+        [1209599999, "stale"], [1209600000, "expired"], [1209600001, "expired"]
       ]
     }
   },
   "alert_state": {
     "1": {
-      "$comment": "One health_factor rule. alarm rows: a first observation at the value raises `breached`. clear rows: after a breach at 1.4, an observation at the value raises `cleared`.",
+      "$comment": "One rule per direction, and the score-change delta. `rule` alarms below its trigger: alarm rows, a first observation at the value raises `breached`; clear rows, after a breach at 1.4 an observation at the value raises `cleared`. `rule_above` alarms above its trigger: the same, after a breach at 110. score_change_default rows: a score_change rule with no parameters, a first observation of 700 and then one the given number of points higher raises `changed`. The default triggers of health_factor and liquidation_risk rules, dwell and the coverage grace period are not pinned here.",
+      "row_counts": { "alarm": 3, "clear": 3, "alarm_above": 3, "clear_above": 3, "score_change_default": 3 },
       "rule": { "id": "hf", "kind": "health_factor", "params": { "threshold": 1.5, "clear": 1.6 } },
       "alarm": [
         [1.49999, true], [1.5, false], [1.50001, false]
       ],
       "clear": [
         [1.59999, false], [1.6, true], [1.60001, true]
+      ],
+      "rule_above": { "id": "px", "kind": "price", "params": { "trigger": 100, "clear": 95, "direction": "above" } },
+      "alarm_above": [
+        [99.99, false], [100, false], [100.01, true]
+      ],
+      "clear_above": [
+        [94.99, true], [95, true], [95.01, false]
+      ],
+      "score_change_default": [
+        [49, false], [50, true], [51, true]
       ]
     }
   }

@@ -62,7 +62,8 @@ Observed on the synthetic fixtures; not measured on real data.
 
 The wallet score's thresholds are literals in `worker/lib/score.js`, not registry parameters, so the transitions above do not gate them. Two things do.
 
-- **Boundary suite.** `test/score-boundaries.mjs` runs in `npm test`. It evaluates each ladder just below, at and just above every threshold, and the composite score at the boundaries of its four adjustments and of the 300 to 850 clamp. Expected values are the table for the current version in `test/fixtures/score-boundaries.json`, keyed by `SCORE_MODEL_VERSION` (and by `FRESHNESS_REGISTRY_VERSION` and `ALERT_STATE_VERSION` for those rows). A version with no table fails the suite and the failure says so.
+- **Boundary suite.** `test/score-boundaries.mjs` runs in `npm test`. It evaluates each ladder of the wallet score just below, at and just above every threshold, and the composite score at the boundaries of its four adjustments and of the 300 to 850 clamp. The account age is also taken a fraction of a day below each threshold, which pins that it is rounded down to whole days. Expected values are the table for the current version in `test/fixtures/score-boundaries.json`, keyed by `SCORE_MODEL_VERSION` (and by `FRESHNESS_REGISTRY_VERSION` and `ALERT_STATE_VERSION` for those rows). A version with no table fails the suite and the failure says so. Each table records how many rows each ladder has (`row_counts`), so a row removed from a ladder fails the suite instead of leaving it green with fewer checks.
+- **Freshness and alert rows.** These tables pin part of their modules, not all of them. Freshness: the budgets of `price_observation`, `wallet_score` and `governance_votes`, and the clock-skew allowance. Alert state: one rule alarming below its trigger and one alarming above it, each with its clear level, and the default delta of a `score_change` rule.
 - **Rule.** A change that moves a row is a model revision: bump the version and add a table under the new key in the same reviewed change. An existing version's rows are not edited to make a changed threshold pass. The asset-risk reference bands have no version yet; their rows are tied to `REFERENCE_BANDS.effective_from` and are reviewed again when it is set. Whether a change to the table needs a second reviewer is a branch-rule setting (#549), not something the suite can enforce.
 
 When a threshold, a version constant or the table changes, run the mutation list and put its output in the pull request:
@@ -71,9 +72,14 @@ When a threshold, a version constant or the table changes, run the mutation list
 node scripts/score-mutants.mjs
 ```
 
-It copies the scoring code to a temporary directory, applies one change at a time there (a comparison flipped between strict and inclusive, a clamp bound, a composite weight, a version constant) and runs the boundary suite. The checkout is never edited. Exit 0: every change failed a check in its own area. Exit 1: a change survived, so the suite has a gap. Exit 2: setup error, nothing concluded (the list no longer matches the code, or the suite did not run). It is not part of `npm test`; `test/score-mutants.mjs` only keeps the runner working.
+It copies the scoring code to a temporary directory, applies one change at a time there (a comparison flipped between strict and inclusive, a clamp bound, a composite weight, a version constant) and runs the boundary suite. The checkout is never edited. Exit 0: every change failed a check in its own area. Exit 1: a change survived, so the suite has a gap. Exit 2: setup error, nothing concluded (the list no longer matches the code, the suite did not pass before any change, or the copy could not be made). It is not part of `npm test`; `test/score-mutants.mjs` only keeps the runner working, including its three exit codes.
 
-Limits: the list is targeted, not every possible edit. The legacy four-pillar ladder in `worker/index.js` (#551, PR #300) and the protocol-score thresholds are not pinned.
+Limits: the list is targeted, not every possible edit. Not pinned:
+
+- the legacy four-pillar ladder in `worker/index.js` (#551, PR #300) and the protocol-score thresholds;
+- the freshness budgets of the other five datasets (`supply_observation`, `protocol_catalog`, `sanctions_list`, `nft_floor`, `rwa_dossier_review`): a changed budget there passes this suite and needs no version bump to do so;
+- in the alert rules, the default triggers of `health_factor` (1.5) and `liquidation_risk` (1.1) rules, dwell and the coverage grace period;
+- the content of an existing version's table. `row_counts` catches a dropped row, not a row and its count edited together; that is what review of the table is for.
 
 **Open for the model owner.** Just above 80% the portfolio pillar and the concentration penalty disagree. The pillar bands the exact largest-holding share; the -50 `over_concentrated` adjustment compares the share after rounding to three decimals. A largest holding of 80.04% therefore takes the lower pillar value (63 instead of 73 in the fixture wallet) without the penalty, which applies only once the share rounds to 80.1%. The table pins this as it is today (80.00%: 678, 80.04%: 664, 80.10%: 614). Whether it is intended is not decided; changing it is a model revision.
 

@@ -3,8 +3,16 @@
  * One comparison changed in the scoring code (`<` to `<=`, `>=` to `>`) moves
  * a result only for an input that sits exactly on the threshold, and the other
  * suites use inputs well inside each band. This suite evaluates every ladder
- * just below, at and just above each threshold, and the composite score at the
- * boundaries of its four adjustments and of the 300..850 clamp.
+ * of the wallet score just below, at and just above each threshold, and the
+ * composite score at the boundaries of its four adjustments and of the
+ * 300..850 clamp. The account age is also taken a fraction of a day below each
+ * threshold, which pins how it is rounded to days.
+ *
+ * Beside the wallet score: the asset-risk reference bands; the freshness
+ * budgets of three datasets (price_observation, wallet_score,
+ * governance_votes) and the clock-skew allowance; one alert rule in each
+ * direction and the score-change delta. What is left out is listed under
+ * Limits in docs/models/change-control.md.
  *
  * The expected values are not in this file. They are the table for the
  * current version in test/fixtures/score-boundaries.json. A version without a
@@ -58,15 +66,23 @@ async function ladder(area, table, key, fn) {
     check(`${area}: the table has rows for ${key}`, false, { key, rows: rows ?? null });
     return;
   }
+  rowCount(area, table, key, rows.length);
   for (const [input, expected] of rows) {
     const actual = await fn(input);
     check(`${area}: ${input} → ${expected}`, actual === expected, { input, expected, actual });
   }
 }
+// A row taken out of a ladder would leave fewer checks, all of them passing.
+// The table records how many rows each ladder has.
+function rowCount(area, table, key, actual) {
+  const recorded = table.row_counts?.[key];
+  check(`${area}: the table records ${actual} rows for ${key}`, recorded === actual,
+    { key, rows: actual, row_counts: recorded ?? null, fix: "a row was added or removed without row_counts; an existing version's rows are not edited" });
+}
 // Rows nothing evaluates would look pinned without being pinned.
 function allRead(section, table, also = []) {
   if (!table) return;
-  const known = new Set([...(read.get(table) || []), ...also, "$comment"]);
+  const known = new Set([...(read.get(table) || []), ...also, "$comment", "row_counts"]);
   const extra = Object.keys(table).filter((k) => !known.has(k));
   check(`Model version: every ${section} ladder in the table is evaluated`, extra.length === 0, extra);
 }
@@ -121,6 +137,7 @@ try {
       { expected: model.pillar_weights, actual: PILLAR_WEIGHTS });
     const { base, cases } = model.composite || {};
     check("Composite: the table has cases", base && Array.isArray(cases) && cases.length > 0, model.composite ?? null);
+    rowCount("Composite", model, "composite.cases", (cases || []).length);
     for (const c of cases || []) {
       const w = { ...base, ...c.input };
       votes = w.votes;
@@ -173,17 +190,25 @@ try {
 
   /* ---------- freshness budgets ---------- */
   const budgets = tableFor("freshness_registry", "FRESHNESS_REGISTRY_VERSION", FRESHNESS_REGISTRY_VERSION);
-  await ladder("Quote age", budgets, "price_observation_age_ms",
-    (age) => freshness("price_observation", NOW - age, NOW).freshness);
+  const aged = (dataset) => (age) => freshness(dataset, NOW - age, NOW).freshness;
+  await ladder("Quote age", budgets, "price_observation_age_ms", aged("price_observation"));
+  await ladder("Score age", budgets, "wallet_score_age_ms", aged("wallet_score"));
+  await ladder("Vote age", budgets, "governance_votes_age_ms", aged("governance_votes"));
   allRead("freshness_registry", budgets);
 
   /* ---------- alert rule state ---------- */
   const alerts = tableFor("alert_state", "ALERT_STATE_VERSION", ALERT_STATE_VERSION);
-  const events = (values) => replay(alerts.rule, values.map((value, i) => ({ value, at: NOW + 60000 * i, status: "observed" })))
+  const events = (rule, values) => replay(rule, values.map((value, i) => ({ value, at: NOW + 60000 * i, status: "observed" })))
     .events.map((e) => e.type);
-  await ladder("Alarm HF", alerts, "alarm", (hf) => events([hf]).includes(EVENT.BREACHED));
-  await ladder("Clear HF", alerts, "clear", (hf) => events([1.4, hf]).includes(EVENT.CLEARED));
-  allRead("alert_state", alerts, ["rule"]);
+  await ladder("Alarm HF", alerts, "alarm", (hf) => events(alerts.rule, [hf]).includes(EVENT.BREACHED));
+  await ladder("Clear HF", alerts, "clear", (hf) => events(alerts.rule, [1.4, hf]).includes(EVENT.CLEARED));
+  // The other direction: the same two comparisons take their other branch.
+  await ladder("Alarm above", alerts, "alarm_above", (v) => events(alerts.rule_above, [v]).includes(EVENT.BREACHED));
+  await ladder("Clear above", alerts, "clear_above", (v) => events(alerts.rule_above, [110, v]).includes(EVENT.CLEARED));
+  // No parameters: the rule's default delta.
+  await ladder("Score change", alerts, "score_change_default",
+    (points) => events({ id: "sc", kind: "score_change" }, [700, 700 + points]).includes(EVENT.CHANGED));
+  allRead("alert_state", alerts, ["rule", "rule_above"]);
 } finally {
   globalThis.fetch = realFetch;
   Date.now = realNow;

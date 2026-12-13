@@ -3,8 +3,9 @@
 //
 // Applies one small change at a time to the scoring code (a comparison
 // flipped between strict and inclusive, a clamp bound, a composite weight, a
-// version constant) and runs the boundary suite against it. Each change must
-// fail at least one check in its own area.
+// version constant, how the account age is rounded, a freshness budget) and
+// runs the boundary suite against it. Each change must fail at least one
+// check in its own area.
 //
 //   node scripts/score-mutants.mjs               every change, one line each
 //   node scripts/score-mutants.mjs --json        the same, machine-readable
@@ -17,10 +18,12 @@
 // Exit 0: every change was detected.
 // Exit 1: a change survived (the suite passed, or failed only outside the
 //         change's area). The suite has a gap.
-// Exit 2: setup error: nothing is concluded for that change. The text to
-//         replace does not occur exactly once (the list below is out of date
-//         with the code), the suite does not pass on the unchanged copy, or
-//         it stopped without a FAIL line.
+// Exit 2: setup error: nothing is concluded. The text to replace does not
+//         occur exactly once (the list below is out of date with the code),
+//         the suite does not pass on the unchanged copy, it stopped without a
+//         FAIL line, or the copy could not be made or checked (a file is
+//         missing, the temporary directory is inside the checkout, the
+//         checkout changed during the run).
 //
 // Run it when a threshold in worker/lib/score.js, a version constant or the
 // table in test/fixtures/score-boundaries.json changes. It is not part of
@@ -35,7 +38,7 @@ import { fileURLToPath } from "node:url";
 const SUITE = "test/score-boundaries.mjs";
 const GUARD = "test/lib/net-guard.mjs";
 // Everything the suite reads: worker/lib imports nothing from node_modules.
-const COPIED = ["package.json", "worker", SUITE, "test/fixtures/score-boundaries.json", GUARD];
+export const COPIED = ["package.json", "worker", SUITE, "test/fixtures/score-boundaries.json", GUARD];
 
 const SCORE = "worker/lib/score.js";
 const FLIP = { "<": "<=", ">": ">=", "<=": "<", ">=": ">" };
@@ -86,6 +89,27 @@ for (const [before, after] of [
   ["(0.15 * Ag.value)", "(0.14 * Ag.value)"],
 ]) add("C", "Composite", SCORE, before, after);
 
+// R01..R13: found when the suite was reviewed. How the account age is rounded
+// to days, the "above" branch of the two alert comparisons, the score-change
+// delta, the clock-skew allowance and the budgets of the three pinned datasets.
+const FRESHNESS = "worker/lib/freshness.js", ALERTS = "worker/lib/alert-state.js";
+const AGE_DAYS = "((Date.now() - firstTxAt) / 86400000)";
+for (const [area, file, before, after] of [
+  ["Age days", SCORE, "Math.floor" + AGE_DAYS, "Math.ceil" + AGE_DAYS],
+  ["Age days", SCORE, "Math.floor" + AGE_DAYS, "Math.round" + AGE_DAYS],
+  ["Alarm above", ALERTS, "v > cfg.trigger", "v >= cfg.trigger"],
+  ["Clear above", ALERTS, "v <= cfg.clear", "v < cfg.clear"],
+  ["Score change", ALERTS, "Math.abs(delta) < cfg.delta", "Math.abs(delta) <= cfg.delta"],
+  ["Score change", ALERTS, "{ delta: 50,", "{ delta: 49,"],
+  ["Quote age", FRESHNESS, "CLOCK_SKEW_MS = 5 * 60 * 1000", "CLOCK_SKEW_MS = 6 * 60 * 1000"],
+  ["Quote age", FRESHNESS, "stale_after_ms: 15 * MIN", "stale_after_ms: 16 * MIN"],
+  ["Quote age", FRESHNESS, "withhold_after_ms: 6 * HOUR", "withhold_after_ms: 7 * HOUR"],
+  ["Score age", FRESHNESS, "cadence_ms: 20 * HOUR, stale_after_ms: 2 * DAY", "cadence_ms: 20 * HOUR, stale_after_ms: 3 * DAY"],
+  ["Score age", FRESHNESS, "stale_after_ms: 2 * DAY, withhold_after_ms: 14 * DAY", "stale_after_ms: 2 * DAY, withhold_after_ms: 15 * DAY"],
+  ["Vote age", FRESHNESS, "cadence_ms: 1 * DAY, stale_after_ms: 3 * DAY", "cadence_ms: 1 * DAY, stale_after_ms: 4 * DAY"],
+  ["Vote age", FRESHNESS, "stale_after_ms: 3 * DAY, withhold_after_ms: 14 * DAY", "stale_after_ms: 3 * DAY, withhold_after_ms: 15 * DAY"],
+]) add("R", area, file, before, after);
+
 // G01..G04: a version that has no table. The suite must say so.
 for (const [file, before, after] of [
   [SCORE, "export const SCORE_MODEL_VERSION = '", "export const SCORE_MODEL_VERSION = 'next-"],
@@ -110,7 +134,8 @@ function runSuite(cwd) {
  * Returns { tmp, setup_error, results }: `setup_error` is set when the
  * unchanged copy does not pass (no change is then tried); each result is the
  * mutant plus { line, outcome: "detected" | "survived" | "setup-error",
- * witnesses, elsewhere, reason }.
+ * witnesses, elsewhere, reason }. Throws when the copy cannot be made or
+ * checked; the command line reports that as a setup error too.
  */
 export function runMutants({ root, mutants = MUTANTS } = {}) {
   const base = fs.realpathSync(root);
@@ -173,7 +198,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(`setup error: no such change: ${unknown.join(", ")}`);
     process.exit(2);
   }
-  const report = runMutants({ root, mutants: only ? MUTANTS.filter((m) => only.has(m.id)) : MUTANTS });
+  // A run that could not be made concludes nothing: exit 2, never the 1 that
+  // says a change survived.
+  let report;
+  try {
+    report = runMutants({ root, mutants: only ? MUTANTS.filter((m) => only.has(m.id)) : MUTANTS });
+  } catch (e) {
+    report = { setup_error: e?.message || String(e), results: [] };
+  }
   const count = (o) => report.results.filter((r) => r.outcome === o).length;
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify({ node: process.version, setup_error: report.setup_error, results: report.results }, null, 2));
