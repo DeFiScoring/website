@@ -60,14 +60,14 @@ Frame names below refer to the frame index posted on #214 (Claude Design canvas,
 
 `test/fixtures/node-ops/design-role-map.json` transcribes the Readiness frame's role/action map. Each row names the #292 permission a route would check and the node actions it covers. Super Admin is #292's `owner`.
 
-**The owner decided that the design is authoritative** (answer 1a on 2026-12-10).
+**The owner decided that the design is authoritative** (answer 1a on 2026-12-10). On 2026-12-13 the owner added that **publishing a routing revision and draining are Super Admin only**. Drain stays under "change allocation" (`traffic.allocate`). Publishing has its own row (`routing.publish`), because the frame has none.
 
 What the screens offer:
 
 | Role | Node detail and maintenance |
 |---|---|
-| Super Admin (`owner`) | every node action, each behind step-up, including drain |
-| Infrastructure operator | register, verify and start shadow only, behind step-up; no canary, allocation, drain, rollback, quarantine, rotate or retire |
+| Super Admin (`owner`) | every node action, each behind step-up, including drain and publishing a routing revision |
+| Infrastructure operator | register, verify and start shadow only, behind step-up; no canary, allocation, drain, routing publish, rollback, quarantine, rotate or retire |
 | Auditor | reads everything, takes no action |
 
 These checks are **pass/fail** and need only the fixture, so they run on every base. Each offered action also carries `server_allows`, which is what #292 answers today, so a mismatch between the screen and the server is visible.
@@ -78,26 +78,24 @@ These checks are **pass/fail** and need only the fixture, so they run on every b
 - A pending pair that now agrees prints `DONE`.
 - `NODE_OPS_STRICT_ROLES=1` also fails on `PEND`. Use it once session 08 has changed #292.
 
-At #359 `c5bd82e` there are 12 pending changes for #292 (session 08):
-- `owner` gains `registry.read`, `registry.endpoint.update`, `traffic.allocate`, `endpoint.quarantine` and `credentials.rotate`, all behind step-up.
-- `infra_operator` loses `traffic.allocate`, `endpoint.quarantine` and `credentials.rotate`.
+At #359 `ab9a9ce` there are 14 pending changes for #292 (session 08):
+- `owner` gains `registry.read`, `registry.endpoint.update`, `traffic.allocate`, `routing.publish`, `endpoint.quarantine` and `credentials.rotate`, all behind step-up.
+- `infra_operator` loses `traffic.allocate`, `routing.publish`, `endpoint.quarantine` and `credentials.rotate`.
 - Retire needs its own permission. The operator may register but not retire, and both share `registry.endpoint.update` today.
-
-Publishing a routing revision and draining have no row in the frame. They are filed under "change allocation", which is an inference and not part of the decision.
 
 ## Status
 
 | Base | Result |
 |---|---|
-| This branch (#411 → #388) | 32/32. 3 checks are not applicable: #292 denial and `server_allows`, the #292 comparison, and #359 transitions. |
-| The same, with #359 (`c5bd82e`, which carries #292) merged locally | 38/38, with 12 `PEND`. Strict mode: 38/39. |
-| The same, with #292 partly narrowed locally as a rehearsal | 38/38, with 8 `DONE` and 4 `PEND`. |
+| This branch (#307's branch @ `63af343`) | 33/33. 3 checks are not applicable: #292 denial and `server_allows`, the #292 comparison, and #359 transitions. |
+| The same, with #359 (`ab9a9ce`, which carries #292) merged locally | 39/39, with 14 `PEND`. Strict mode: 39/40. |
 
 Breaks made in the real modules and the fixture, one at a time and reverted afterwards, were each caught:
 - an expired probe counted as fresh;
 - `simulator_in_production` removed;
 - the auditor given `traffic.allocate` (new drift);
 - node detail following #292 instead of the design;
+- the operator given routing publish in the design map;
 - a missing glossary entry.
 
 The wording in the glossary is a **proposal**. The codes are the modules' own. The step-up policy (#242) and the screens belong to the console owners and session 08.

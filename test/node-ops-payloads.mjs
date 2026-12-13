@@ -114,6 +114,8 @@ check("design map is authoritative: node detail offers each role exactly the des
 check("Super Admin: every node action, each behind step-up", acts("owner").length === Object.keys(nodeActions()).length && detail.owner.actions.every((a) => a.step_up), detail.owner.actions);
 check("infra_operator: register and verify only (step-up); no canary, allocation, drain, rollback, quarantine, rotate or retire",
   acts("infra_operator").length > 0 && acts("infra_operator").every((a) => /^(start_verification|verification_passed|verification_failed)$/.test(a)) && detail.infra_operator.actions.every((a) => a.step_up), acts("infra_operator"));
+check("routing publish and drain are Super Admin only, behind step-up (owner decision 2026-12-13)",
+  ["publish_routing_revision", "drain"].every((a) => detail.owner.actions.some((x) => x.action === a && x.step_up) && !acts("infra_operator").includes(a) && !acts("auditor").includes(a)), { owner: acts("owner"), infra_operator: acts("infra_operator") });
 check("auditor: node detail is readable, no action, and says it can inspect but not change", !detail.auditor.denied && acts("auditor").length === 0 && /inspect but not change/.test(detail.auditor.note), detail.auditor);
 check("roles the frame does not list take no node action (analyst, model_publisher)", acts("analyst").length === 0 && acts("model_publisher").length === 0, { analyst: acts("analyst"), model_publisher: acts("model_publisher") });
 {
@@ -131,7 +133,7 @@ if (optional.permissions) {
   payloads["design-role-map-vs-292"] = cmp;
   check("design role map compared with #292 for every (action, role) pair", cmp.ran && cmp.rows.length === designMap.actions.length * 3, cmp.rows.length);
   check("#292 has no disagreement with the design beyond the owner-decided pending changes", cmp.new_drift.length === 0, cmp.new_drift);
-  for (const d of cmp.pending) console.log(`PEND  #292 to change (owner decision 2026-12-10): ${d.role} for "${d.action}" (${d.permission}) — design ${d.design}, #292 ${d.code}`);
+  for (const d of cmp.pending) console.log(`PEND  #292 to change (owner decision): ${d.role} for "${d.action}" (${d.permission}) — design ${d.design}, #292 ${d.code}`);
   for (const k of cmp.resolved) console.log(`DONE  pending #292 change now matches the design: ${k}`);
   if (process.env.NODE_OPS_STRICT_ROLES === "1") check("strict: #292 matches the design map exactly", cmp.pending.length === 0, cmp.pending.length);
   pendingCount = cmp.pending.length;
@@ -161,5 +163,5 @@ if (process.env.NODE_OPS_PAYLOADS_OUT) {
 }
 globalThis.fetch = realFetch;
 const failed = results.filter((r) => !r.ok).length;
-console.log(`\nnode-ops-payloads: ${results.length - failed}/${results.length} passed${notApplicable.length ? `, ${notApplicable.length} not applicable yet` : ""}${pendingCount ? `, ${pendingCount} #292 changes pending (owner decision 2026-12-10)` : ""}`);
+console.log(`\nnode-ops-payloads: ${results.length - failed}/${results.length} passed${notApplicable.length ? `, ${notApplicable.length} not applicable yet` : ""}${pendingCount ? `, ${pendingCount} #292 changes pending (owner decisions 2026-12-10 and 2026-12-13)` : ""}`);
 process.exit(failed ? 1 : 0);

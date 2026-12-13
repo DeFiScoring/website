@@ -32,9 +32,21 @@
       "node_actions": [
         "approve_canary",
         "increase",
-        "drain",
-        "publish_routing_revision"
+        "drain"
       ]
+    },
+    {
+      "action": "Publish a routing revision",
+      "permission": "routing.publish",
+      "design": {
+        "owner": "step_up",
+        "infra_operator": "no",
+        "auditor": "no"
+      },
+      "node_actions": [
+        "publish_routing_revision"
+      ],
+      "_source": "Owner decision 2026-12-13: not in the frame; Super Admin only."
     },
     {
       "action": "Roll back",
@@ -110,7 +122,7 @@
     "fleet_read_only_for_every_role": "Owner decision 2026-12-09: Fleet has no action buttons; Quarantine stays a step-up action on Node detail.",
     "customer_sees_not_found": "A customer account never reaches these pages; it sees Not found.",
     "role_map_authoritative": "Owner decision 2026-12-10 (answer 1a): this design map is authoritative. Node detail and maintenance offer exactly what it allows; #292 (worker/lib/permissions.js, session 08) is to be narrowed to match. Super Admin = #292 'owner'.",
-    "publish_routing_revision_inferred": "The frame has no row for publishing a routing revision or draining; both are filed under 'change allocation' here. Inferred, not decided."
+    "routing_publish_and_drain": "Owner decision 2026-12-13: publishing a routing revision and draining are Super Admin only (step-up). Drain stays under 'change allocation' (traffic.allocate); publishing has its own row (routing.publish)."
   },
   "_note_split": "Rows grouped in the frame (e.g. 'Quarantine · rotate credential reference · revoke one connector instance · retire') are split by permission; the design values are copied unchanged.",
   "pending_292_changes": {
@@ -163,6 +175,14 @@
       [
         "owner",
         "Read evidence, revisions, receipts"
+      ],
+      [
+        "owner",
+        "Publish a routing revision"
+      ],
+      [
+        "infra_operator",
+        "Publish a routing revision"
       ]
     ]
   }
