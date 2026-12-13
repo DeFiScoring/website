@@ -9,7 +9,7 @@ _site/
 vendor/
 
 # Node / Wrangler
-node_modules/
+node_modules
 .wrangler/
 .dev.vars
 .dev.vars.*
