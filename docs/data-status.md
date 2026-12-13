@@ -106,6 +106,24 @@ Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`
   status and are never read.
 - Every history row carries the model that produced it.
 
+## A stored score that cannot be read
+
+The badge, the share card and the share page do not compute anything: they
+read the latest stored wallet row. That read has three outcomes, and they are
+kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
+
+| read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |
+|---|---|---|---|---|
+| a row | the score and its band | the score card | `public`, 300 s | absent |
+| succeeded, no row | "no scan yet" | "Not scored"; "has not been scored yet" | `public`, 60 s (badge) or 300 s | absent |
+| could not be made: no database binding, or the query failed | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
+
+The header is the machine-readable form of the third row. `scripts/smoke.mjs`
+fails its `badge-svg` check on the header or on the word in the label, so a
+release that cannot reach its score history is not reported as verified. The
+same check reads the score token whole: it must be an integer from 300
+through 850, or the unscored state.
+
 ## Open decisions
 
 Recorded here so that the code does not take them silently.
@@ -126,3 +144,16 @@ Recorded here so that the code does not take them silently.
    step is not done here: the registry still lists `protocol-safety@legacy-2026`
    and `wallet-health-legacy@legacy` as active, and the protocol payload
    carries no model identifier.
+4. **HTTP status of an unreadable badge (#591).** A badge, card or share page
+   whose score could not be read still answers HTTP 200, as those routes did
+   before; only the wording, `no-store` and the status header changed. The
+   alternative is HTTP 503: monitors see an error status without reading the
+   label, and embeds on other sites may show a broken image during an outage.
+5. **A stored score outside the scale (#591).** Both writers clamp to an
+   integer from 300 through 850, and the column does not enforce it. A row
+   holding anything else that is a finite number is still rendered as stored;
+   the smoke check fails on it. Whether the badge should show the unavailable
+   state instead is not decided.
+6. **Production canary row (#591).** The smoke check's address may have no row
+   in production, in which case the check proves "not unavailable" and cannot
+   prove "reads a real score". Seeding a known row is a production data change.

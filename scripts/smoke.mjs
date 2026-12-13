@@ -19,6 +19,8 @@
 import fs from "node:fs";
 
 const BADGE_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+// Set by the worker when a stored score could not be read (worker/handlers/badge.js).
+const STATUS_HEADER = "x-defiscoring-data-status";
 
 async function request(fetchImpl, url, { timeoutMs, retries, retryDelayMs, method = "GET" }) {
   let lastErr;
@@ -154,14 +156,28 @@ export const CHECKS = [
       if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/.test(r.body)) throw new Error(`root element is not <svg>: ${short(r.body)}`);
       const label = (r.body.match(/aria-label="([^"]*)"/) || [])[1];
       if (!label) throw new Error("svg has no aria-label, so it states nothing accessibly");
-      const scored = label.match(/\b([3-8]\d\d)\b/);
-      if (scored) {
-        const n = Number(scored[1]);
-        if (n < 300 || n > 850) throw new Error(`score ${n} is outside 300–850`);
-        return `scored: "${label}"`;
+      // A score that could not be read is not an unscored wallet (#591). The
+      // worker marks it in a header and in the label; either one fails here,
+      // so a release that cannot reach its score history is not reported green.
+      const status = (r.res.headers.get(STATUS_HEADER) || "").trim().toLowerCase();
+      if (status === "unavailable" || /unavailable/i.test(label)) {
+        throw new Error(`the score could not be read: the badge is marked unavailable ("${label}"` +
+          (status ? `, ${STATUS_HEADER}: ${status}` : "") + ")");
       }
-      if (/no scan yet/i.test(label)) return `unscored: "${label}"`;
-      throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
+      // The label is "DeFi Score <token> <rest>" and the token is read whole.
+      // Looking for a three-digit run anywhere in the label accepted the 712
+      // inside "-712" and the 850 inside "850.5".
+      const m = label.match(/^DeFi Score (\S+)(?: (.*))?$/);
+      if (!m) throw new Error(`aria-label is not "DeFi Score <score> <state>": "${label}"`);
+      const [, token, rest = ""] = m;
+      if (token === "—") {
+        if (rest === "no scan yet") return `unscored: "${label}"`;
+        throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
+      }
+      if (!/^[1-9]\d{2}$/.test(token) || Number(token) < 300 || Number(token) > 850) {
+        throw new Error(`score token "${token}" is not an integer from 300 through 850: "${label}"`);
+      }
+      return `scored: "${label}"`;
     },
   },
   {

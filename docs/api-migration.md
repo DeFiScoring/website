@@ -23,7 +23,7 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 | `band` | `green`, `yellow` or `red`; `null` when the score is withheld | Fixed keys | Wallet bands and asset risk bands |
 
 ### Other legacy surfaces
-- **Badge (`/badge/{wallet}.svg`) and share card (`/card/{wallet}.svg`).** Both render the latest stored 300–850 wallet row. Their output for a given stored row is pinned byte for byte.
+- **Badge (`/badge/{wallet}.svg`) and share card (`/card/{wallet}.svg`).** Both render the latest stored 300–850 wallet row. Their output for a given stored row is pinned byte for byte. When the stored row cannot be read (no database binding, or the query fails) they say "unavailable" rather than "no scan yet" / "Not scored", answer `cache-control: no-store` and carry `x-defiscoring-data-status: unavailable` (#591); the HTTP status is 200 as before, and whether it should be 503 is an open decision in `docs/data-status.md`.
 - **Webhook `alert.fired` (`score_change`).** Scores and deltas are in wallet points and stay in wallet points. New asset alerts (#116) will say which quantity they carry.
 - **`POST /api/health-score` and `GET /api/health-score/{wallet}/history`.** Legacy, and undocumented in `api.md`. The history endpoint's response shape is frozen here. Since #173 the POST route runs the wallet model behind `GET /api/wallet-score` and answers `scored: false` with `score: null` where that route does; the older four-pillar arithmetic is no longer served. Whether the route itself is documented as legacy or retired is still to be decided. Its browser callers will be listed here once that decision is made.
 

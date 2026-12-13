@@ -147,6 +147,20 @@
 - Not decided here, recorded in `docs/data-status.md`: whether abstentions may
   be cached briefly, the 0.5 coverage threshold, and registering the abstaining
   protocol model as a new version.
+- Badge, share card and share page (#591): a stored score that could not be
+  read (no database binding, or the query failed) used to render as "no scan
+  yet" / "Not scored" with a shared-cache lifetime, the same picture as a
+  wallet nobody had scanned. It now says "unavailable", answers
+  `cache-control: no-store` and carries `x-defiscoring-data-status:
+  unavailable`. A stored score and a successful empty read are unchanged, byte
+  for byte. The HTTP status stays 200.
+- `scripts/smoke.mjs` `badge-svg` reads the score token whole: an integer from
+  300 through 850 or the unscored state. A label showing -712 or 850.5 used to
+  pass on the three digits inside it. An unavailable badge fails the check, so
+  a release deployed without its score database is no longer verified.
+- Not decided here, recorded in `docs/data-status.md`: 503 or 200 for an
+  unreadable badge, what the badge shows for a stored value outside 300-850,
+  and a production canary row for the smoke check.
 
 ## Unreleased — Wallet backend fixes
 

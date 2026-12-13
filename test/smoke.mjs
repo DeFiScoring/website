@@ -41,6 +41,30 @@ const through = (env, mutate) => async (url, init) => {
 };
 const fast = { timeoutMs: 2000, retries: 1, retryDelayMs: 1, settle: 2, settleDelayMs: 1 };
 const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
+const badgeCheck = (o) => o.results.find((r) => r.name === "badge-svg");
+const STATUS_HEADER = "x-defiscoring-data-status";
+// What the badge route answers, read the way a monitor would read it.
+async function badgeOf(env) {
+  const res = await worker.fetch(new Request(`${BASE}/badge/${ADDR}.svg`), env, { waitUntil() {} });
+  const body = await res.text();
+  return { svg: (res.headers.get("content-type") || "").startsWith("image/svg+xml"), cache: res.headers.get("cache-control"),
+    marker: res.headers.get(STATUS_HEADER), label: (body.match(/aria-label="([^"]*)"/) || [])[1], body };
+}
+// A badge answer with a given accessible label, in place of the router's.
+const withLabel = (label, headers = {}) => (p, res) => p.startsWith("/badge/")
+  ? new Response(`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}"><title>${label}</title></svg>`,
+      { headers: { "content-type": "image/svg+xml; charset=utf-8", ...headers } })
+  : res;
+// The score history read fails; every other statement reaches the database.
+const faultyDb = (db, how) => ({
+  prepare(sql) {
+    if (!/FROM health_scores/i.test(sql)) return db.prepare(sql);
+    if (how === "throws") throw new Error("synthetic D1 read failure");
+    return { bind: () => ({ first: async () => { throw new Error("synthetic D1 rejection"); } }) };
+  },
+  batch: (stmts) => db.batch(stmts),
+  exec: (sql) => db.exec(sql),
+});
 
 (async () => {
   // ---- the defect itself, pinned: HEAD on the badge is the HTML fallback
@@ -64,6 +88,81 @@ const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
   check("it also passes once the wallet is scored", out.ok, out.results);
   check("and the badge check reads the score back", /712/.test(out.results.find((r) => r.name === "badge-svg").detail), out.results);
+  check("the seeded 712 reads back as 712 through the real router, with the five-minute cache",
+    (await badgeOf(env)).label === "DeFi Score 712 Good · 90% data" && (await badgeOf(env)).cache === "public, max-age=300, s-maxage=300",
+    await badgeOf(env));
+
+  // ---- the score token is read whole (#591). The old check looked for a
+  // three-digit run anywhere in the label, so the 712 inside "-712" and the
+  // 850 inside "850.5" satisfied it.
+  for (const [token, band] of [["-712", "Poor"], ["850.5", "Excellent"], ["712.9", "Good"], ["0.712", "Poor"],
+    ["299", "Poor"], ["851", "Excellent"], ["7120", "Excellent"], ["0712", "Good"], ["+712", "Good"], ["712.0", "Good"], ["7.12e2", "Good"]]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(`DeFi Score ${token} ${band}`)), ...fast });
+    const b = badgeCheck(out);
+    check(`a badge labelled ${token} fails badge-svg, and only that, quoting the token`,
+      failedNames(out).join() === "badge-svg" && b.detail.includes(`"${token}"`), { failed: failedNames(out), detail: b.detail });
+  }
+  for (const rest of ["300 Poor", "712 Good", "850 Excellent", "712 Good · 65% data", "— no scan yet"]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(`DeFi Score ${rest}`)), ...fast });
+    check(`a badge labelled "${rest}" passes`, out.ok, failedNames(out));
+  }
+  for (const label of ["DeFi Score — 712", "DeFi Score — no scan yet 712", "712 Good", "DeFi Score"]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label)), ...fast });
+    check(`a label that is neither a score nor the unscored state ("${label}") fails badge-svg, and only that`,
+      failedNames(out).join() === "badge-svg", { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
+
+  // The same values as stored rows, through the real router. Both writers
+  // clamp to an integer in 300-850, so these rows are synthetic; what the
+  // badge shows for one is an open decision (#591), and the check must fail
+  // whichever way it goes.
+  for (const [stored, ok] of [[-712, false], [850.5, false], [712.9, false], [0.712, false], [299, false], [851, false], [7120, false],
+    [300, true], [712, true], [850, true]]) {
+    const e = makeEnv();
+    await e.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+      .bind(ADDR, stored, "{}", Date.now()).run();
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(e), ...fast });
+    check(`a stored ${stored} ${ok ? "passes every check" : "fails badge-svg, and only that"}`,
+      ok ? out.ok : failedNames(out).join() === "badge-svg", { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
+
+  // ---- a read that could not be made is not an empty history (#591).
+  // `env` holds the 712 from above; only the read is broken.
+  const realDb = env.HEALTH_DB;
+  for (const [name, db] of [
+    ["the read throws", faultyDb(realDb, "throws")],
+    ["the read rejects", faultyDb(realDb, "rejects")],
+    ["the database is not bound", undefined],
+  ]) {
+    env.HEALTH_DB = db;
+    const b = await badgeOf(env);
+    check(`${name}: the badge does not say "no scan yet", and shows no number`,
+      b.svg && !/no scan yet/i.test(b.body) && !/\d{3}/.test(b.label), b.label);
+    check(`${name}: the answer may not be stored by any cache`, b.cache === "no-store", b.cache);
+    check(`${name}: the answer carries the machine-readable status`, b.marker === "unavailable", b.marker);
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
+    check(`${name}: the smoke run fails badge-svg, and only that, saying the score could not be read`,
+      failedNames(out).join() === "badge-svg" && /unavailable/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
+  env.HEALTH_DB = realDb;
+  let after = await badgeOf(env);
+  check("once the fault is gone the next read shows 712 with the normal cache header and no status marker",
+    after.label === "DeFi Score 712 Good · 90% data" && after.cache === "public, max-age=300, s-maxage=300" && after.marker === null, after);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
+  check("…and the smoke run passes again", out.ok, failedNames(out));
+  after = await badgeOf(makeEnv());
+  check("a successful read with no row still says \"no scan yet\" with the 60-second cache and no status marker",
+    after.label === "DeFi Score — no scan yet" && after.cache === "public, max-age=60, s-maxage=60" && after.marker === null, after);
+
+  // The check reads the marker as well as the label: either one alone fails it.
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score — no scan yet", { [STATUS_HEADER]: "unavailable" })), ...fast });
+  check("an unavailable marker on a badge that still says \"no scan yet\" fails badge-svg, and only that",
+    failedNames(out).join() === "badge-svg" && /unavailable/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score 712 Good", { [STATUS_HEADER]: "unavailable" })), ...fast });
+  check("an unavailable marker on a badge that shows a number fails badge-svg too", failedNames(out).join() === "badge-svg", failedNames(out));
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score — unavailable")), ...fast });
+  check("an unavailable label without the marker fails badge-svg, and only that",
+    failedNames(out).join() === "badge-svg" && /unavailable/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
 
   // ---- each way a release can be wrong fails the check that names it
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv({ workerSha: "f".repeat(40) })), ...fast });
