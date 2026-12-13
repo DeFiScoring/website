@@ -97,6 +97,16 @@
   reshaping it fails `test/api-legacy-shapes.mjs`. `docs/api-migration.md`
   says which additive fields are served. The adapter is still not wired
   into the router; the suite now runs in `npm test`.
+- `test/migration-d1-limits.mjs` no longer reads the old 0017 from git
+  history (#575). In a one-commit checkout it printed a SKIP line for the
+  equivalence comparison and reported `1/1 passed`. The pre-amendment bytes
+  are now `test/fixtures/migrations/0017_provider_registry.pre-amend.sql`,
+  accepted only when their sha256 is the `previous_sha256` recorded for
+  0017 in `docs/contract-index.json`. A missing or altered fixture fails
+  both equivalence checks by name. The summary prints required and skipped
+  counts, and a required check with no result fails the run. The self-test
+  shows each of these failing, plus a changed and a dropped seed row. The
+  suite now runs in `npm test`; no migration changed.
 
 ## Unreleased — Ingestion idempotency contract (#197)
 

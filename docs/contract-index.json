@@ -135,6 +135,7 @@
         "commit": "bd9726fa",
         "pr": 472,
         "previous_sha256": "5b8405fbeb5d0bdf24ebd4d69a22233de0db993299e1319144e8330b3bb40210",
+        "baseline_fixture": "test/fixtures/migrations/0017_provider_registry.pre-amend.sql",
         "reason": "D1 caps a compound SELECT at 5 terms; the original 7-term UNION ALL failed on wrangler d1 migrations apply, so no D1 database holds the old bytes. Same seeded rows (test/migration-d1-limits.mjs)."
       }
     },
@@ -1825,6 +1826,14 @@
       "also": [
         426
       ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "migration-d1-limits",
+      "test": "test/migration-d1-limits.mjs",
+      "pr": 472,
+      "status": "main",
+      "note": "runner line added with the test repair (#575)"
     },
     {
       "file": "test/run.mjs",

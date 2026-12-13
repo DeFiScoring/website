@@ -80,6 +80,7 @@ const SUITES = [
   ["nav", "sidebar integrity: links resolve, section tags agree, curated pages grouped as research"],
   ["job-lag", "queue lag per job: depth, oldest due, parked, unknown/not-firing/stalled/failing/capped/lagging, admin-only"],
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
+  ["migration-d1-limits", "no migration exceeds D1's compound SELECT cap; 0017 seeds the same rows as its pinned pre-amendment bytes (#82, #575)"],
   ["univ3", "Uniswap V3 position math and the value-based liquidity pillar"],
   ["price-identity", "a ticker never prices a contract: same-symbol tokens stay unpriced and are counted (#155)"],
   ["share-card", "social share card: coverage survives into the shared context, no invented scores"],
