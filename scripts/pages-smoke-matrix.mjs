@@ -25,7 +25,8 @@ export const STAGES = ["worker_today", "pages_unbound", "pages_bound"];
 
 // A row passes only on the answer it states. There is no "anything but
 // api_not_bound" form: an error page, a redirect or a page served in place of
-// the API all differ from a stated status and content type.
+// the API all differ from a stated status and content type. Where the stated
+// answer is itself a page, `contains` names text only that page holds.
 export function judge(expect, status, type, body, location) {
   const json = (() => { try { return JSON.parse(body); } catch { return null; } })();
   if ("not_status" in expect) return status === expect.not_status ? `got ${status}` : null;
@@ -35,6 +36,7 @@ export function judge(expect, status, type, body, location) {
   if (status !== expect.status) return `expected ${want}, got ${got}`;
   if (expect.type && type !== expect.type) return `expected ${expect.type}, got ${type || "no content-type"}`;
   if (expect.error && json?.error !== expect.error) return `expected error ${expect.error}, got ${body.slice(0, 80)}`;
+  if (expect.contains && !body.includes(expect.contains)) return `expected a body containing ${expect.contains}, got ${body.slice(0, 80)}`;
   if (expect.location && location !== expect.location) return `expected Location ${expect.location}, got ${location || "no Location"}`;
   return null;
 }

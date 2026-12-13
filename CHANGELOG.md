@@ -49,7 +49,10 @@
   a HEAD 503 only with the router's headers and a matching GET
   `api_not_bound`. `docs/pages-smoke-matrix.json`: Worker-owned rows state an
   exact status and content type; the `{ "api": true }` form is gone and the
-  `api-v1` row is now `auth-methods`. Still open for the owner: whether the
+  `api-v1` row is now `auth-methods`. The `share` row asks for the zero
+  address and a body marker (`contains`), so it still tells the route from
+  the Worker's unrouted 404 once the assets binding is retired; the unbound
+  HEAD row states the router's JSON type. Still open for the owner: whether the
   site and the Worker must be the same commit once `PAGES_API_BOUND` is set
   (`docs/pages-migration.md`, Verifying).
 

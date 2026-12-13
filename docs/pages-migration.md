@@ -200,11 +200,26 @@ target). Each row's `owner` must equal `routeFor()` (enforced by test).
 A Worker-owned row states the exact status and content type the Worker
 answers, in `worker_today` and in `pages_bound`; there is no "any answer"
 form, so a page, a redirect or an error served in its place fails the row.
-`test/pages-pipeline.mjs` runs those rows through the real `worker/index.js`,
-and fails if a row (or a verifier probe) lands on the Worker's static fallback
-instead of a route. The `onchain`, `card` and `share` rows ask for a name that
-is not an address on purpose: the handler's validation answer proves the route
-without a scan or a third-party call.
+`test/pages-pipeline.mjs` runs those rows through the real `worker/index.js`.
+Through the Pages router it fails if a row (or a verifier probe) lands on the
+Worker's static fallback instead of a route. Asked of the Worker directly
+(`worker_today`) there is one stated exception: `badge-svg-head` expects that
+fallback, the home page with a 200, because production routes only GET for
+`/badge/<addr>.svg` (see *Intentional differences*); the test requires it to be
+the only row answered there.
+
+No row's expected answer is what the Worker gives a path it does not route:
+the home page (200) while it has its `assets` binding, `404 text/plain`
+"Not found" once retirement step R2 removes it. The test asks the Worker for
+an unrouted path in both configurations and fails if a row would pass on the
+answer. The `onchain` and `card` rows ask for a name that is not an address on
+purpose: the handler's validation answer (a 400) proves the route without a
+scan or a third-party call. The `share` handler's validation answer is that
+same `404 text/plain`, so the `share` row asks for the zero address, as the
+badge rows do (one read of a stored score, no scan), and requires the page to
+name `/card/<zero address>.svg`, the image only the share page links (the
+`contains` form). The new `share` row has run offline only, not against the
+live apex.
 Mutating checks (the Stripe webhook, legacy `POST /`) are deliberately not in
 the matrix; they are owner steps.
 

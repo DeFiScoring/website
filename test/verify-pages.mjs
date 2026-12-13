@@ -37,6 +37,7 @@ const server = http.createServer((req, res) => {
     }
     if (p === "/api/auth/methods") {
       if (faults.methods === "html404") return send(404, "text/html", "<html><title>Page not found</title></html>");
+      if (faults.methods === "json404") return send(404, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), NO_STORE);
       if (faults.methods === "html200") return send(200, "text/html", "<html><title>DeFi Scoring</title></html>");
       if (faults.methods === "noKeys") return send(200, JSON_T, JSON.stringify({ ok: true }), NO_STORE);
       if (faults.methods === "wrongType") return send(200, JSON_T, JSON.stringify({ wallet: true, email: "no", google: false }), NO_STORE);
@@ -51,6 +52,7 @@ const server = http.createServer((req, res) => {
     if (faults.head && req.method === "HEAD") {
       if (faults.head === "bare503") return send(503, "text/html", "<html>edge</html>");
       if (faults.head === "cacheable503") return send(503, JSON_T, "");
+      if (faults.head === "htmlNoStore503") return send(503, "text/html", "<html>edge</html>", NO_STORE);
     }
     if (faults.head === "unpaired" && req.method === "GET" && p === "/card/verify-pages") return send(200, "image/svg+xml", "<svg/>");
     return send(503, JSON_T, JSON.stringify({ error: "api_not_bound" }), NO_STORE);
@@ -138,6 +140,10 @@ check("/pricing/ answered 200 with a non-HTML type fails the headers check", onl
 
 r = await go({ bound: true, methods: "html404" }, [], BOUND);
 check("bound: /api/auth/methods as 404 HTML fails the api check", onlyFails(r, "api", /expected \/api\/auth\/methods 200 JSON, got 404 text\/html/), r.out);
+// Everything of the Worker's answer but the status: only the 200 is missing.
+r = await go({ bound: true, methods: "json404" }, [], BOUND);
+check("bound: /api/auth/methods as 404 JSON, no-store, with the three booleans fails the api check on the status alone",
+  onlyFails(r, "api", /expected \/api\/auth\/methods 200 JSON, got 404 application\/json$/), r.out);
 r = await go({ bound: true, methods: "html200" }, [], BOUND);
 check("bound: /api/auth/methods as 200 HTML (a page in place of the API) fails the api check", onlyFails(r, "api", /expected \/api\/auth\/methods 200 JSON, got 200 text\/html/), r.out);
 r = await go({ bound: true, methods: "noKeys" }, [], BOUND);
@@ -166,6 +172,10 @@ check("unbound: a HEAD 503 that is not the router's refusal is retried to the de
   onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer .*last: HTTP 503 text\/html/) && hits["/card/verify-pages"] >= 2, { out: r.out, hits: hits["/card/verify-pages"] });
 r = await go({ head: "cacheable503" }, [], UNBOUND);
 check("unbound: a HEAD 503 JSON without no-store is not the router's refusal either", onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer/), r.out);
+// The other half of the rule: no-store, but a page rather than the router's JSON.
+r = await go({ head: "htmlNoStore503" }, [], UNBOUND);
+check("unbound: a HEAD 503 page that carries no-store is not the router's refusal either",
+  onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer .*last: HTTP 503 text\/html/) && hits["/card/verify-pages"] >= 2, { out: r.out, hits: hits["/card/verify-pages"] });
 r = await go({ head: "unpaired" }, [], UNBOUND);
 check("unbound: a HEAD 503 whose GET of the same path is not api_not_bound fails the api check",
   onlyFails(r, "api", /may be reaching an API: GET \/card\/verify-pages → 200/), r.out);

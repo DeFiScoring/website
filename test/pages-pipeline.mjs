@@ -266,13 +266,36 @@ check("…where a path the Worker does not route does land there", workerFallbac
 
 // The matrix states what the Worker answers, for the apex today as for Pages.
 const WORKER_ROWS = MATRIX.rows.filter((x) => x.owner === "worker");
-const direct = [];
+const direct = [], fellBack = [];
+const answer = async (res, row) => [res.status, (res.headers.get("content-type") || "").split(";")[0], row.method === "HEAD" ? "" : await res.text()];
 for (const row of WORKER_ROWS) {
+  const before = workerFallbacks;
   const res = await workerFetch(new Request(`https://${MATRIX.hosts.apex}${row.path}`, { method: row.method }));
-  const problem = judge(row.worker_today, res.status, (res.headers.get("content-type") || "").split(";")[0], row.method === "HEAD" ? "" : await res.text());
+  const problem = judge(row.worker_today, ...await answer(res, row));
   if (problem) direct.push(`${row.id}: ${problem}`);
+  if (workerFallbacks > before) fellBack.push(row.id);
 }
 check("smoke matrix, worker_today: each Worker-owned row is what worker/index.js answers", direct.length === 0, direct);
+// Asked of the Worker directly, with no router in front: production routes
+// only GET for /badge/*.svg, so the HEAD row is the home page from its assets.
+// The matrix states that answer; no other row may be one.
+check("smoke matrix, worker_today: the HEAD row, and only it, is answered by the Worker's static fallback (the stated production deviation)",
+  JSON.stringify(fellBack) === JSON.stringify(["badge-svg-head"]) && fellBack.length === WORKER_ROWS.filter((x) => x.method === "HEAD").length, fellBack);
+// What the Worker answers for a path it does not route: the home page while
+// it has its assets binding, 404 text/plain "Not found" once that is removed
+// (retirement step R2). No row may state either as its expected answer.
+const unrouted = [];
+for (const [binding, env] of [["with its assets binding", { RELEASE_SHA: REVISION, ASSETS: workerAssets }], ["without it", { RELEASE_SHA: REVISION }]]) {
+  for (const row of WORKER_ROWS) {
+    const res = await worker.fetch(new Request(`https://${MATRIX.hosts.apex}/no-such-route/smoke`, { method: row.method }), env, { waitUntil() {} });
+    const got = await answer(res, row);
+    for (const stage of ["worker_today", "pages_bound"]) {
+      if (stage === "worker_today" && fellBack.includes(row.id) && env.ASSETS) continue;   // the stated deviation above
+      if (judge(row[stage], ...got) === null) unrouted.push(`${row.id} ${stage} ${binding}: passes on ${got[0]} ${got[1]}`);
+    }
+  }
+}
+check("smoke matrix: no Worker-owned row passes on the Worker's answer for an unrouted path, with its assets binding or without", unrouted.length === 0, unrouted);
 
 // ---- 6b. a bound deployment that does not answer as the API Worker
 const page = (status, headers = {}) => async () => new Response(status === 301 ? null : "<html><title>DeFi Scoring</title></html>", { status, headers: { "content-type": "text/html", ...headers } });
@@ -363,10 +386,17 @@ check("smoke matrix: every API prefix and /health has a Worker-owned row",
   ["/health", "/api/", "/onchain/", "/badge/0x", "/card/", "/share/"].every((p) => MATRIX.rows.some((r) => r.owner === "worker" && r.path.startsWith(p))));
 // A Worker-owned row never passes on "some answer": where the Worker is
 // reached it states one status and one content type, and neither a redirect
-// nor a page. (A row for a Worker-rendered page would need a body marker.)
+// nor just a page. A row for a Worker-rendered page also states a body
+// marker; a HEAD answer has no body, so a marker is only for GET, and the
+// HEAD row's worker_today answer is the stated deviation (the fallback page).
 const exact = (e) => Number.isInteger(e.status) && typeof e.type === "string" && !(e.status >= 300 && e.status < 400);
-const loose = MATRIX.rows.filter((r) => r.owner === "worker" && !(exact(r.pages_bound) && r.pages_bound.type !== "text/html" && exact(r.worker_today)));
-check("smoke matrix: every Worker-owned row states an exact status and content type where the Worker answers", loose.length === 0, loose.map((r) => r.id));
+const marked = (e) => e.type !== "text/html" || (typeof e.contains === "string" && e.contains.length >= 16);
+const loose = MATRIX.rows.filter((r) => r.owner === "worker" &&
+  !(exact(r.pages_bound) && marked(r.pages_bound) && exact(r.worker_today) && (r.method === "HEAD" || marked(r.worker_today))));
+check("smoke matrix: every Worker-owned row states an exact status and content type where the Worker answers, and a body marker where that is a page", loose.length === 0, loose.map((r) => r.id));
+check("smoke matrix: a body marker or an error name is only stated for GET (a HEAD answer has no body)",
+  MATRIX.rows.every((r) => r.method === "GET" || STAGES.every((st) => !("contains" in r[st]) && !("error" in r[st]))),
+  MATRIX.rows.filter((r) => r.method !== "GET").map((r) => r.id));
 const J = { status: 200, type: "application/json" };
 const verdicts = [
   ["the stated answer", judge(J, 200, "application/json", "{}") === null],
@@ -377,11 +407,20 @@ const verdicts = [
   ["503 api_not_bound", judge(J, 503, "application/json", '{"error":"api_not_bound"}') !== null],
   ["the right status and type with another error", judge({ status: 400, type: "application/json", error: "Invalid wallet address" }, 400, "application/json", '{"error":"other"}') !== null],
   ["a HEAD answer of another type", judge({ status: 200, type: "image/svg+xml" }, 200, "text/html", "") !== null],
+  ["a page holding the stated marker", judge({ status: 200, type: "text/html", contains: "/card/x.svg" }, 200, "text/html", '<meta content="https://h/card/x.svg">') === null],
+  ["another page of the same status and type", judge({ status: 200, type: "text/html", contains: "/card/x.svg" }, 200, "text/html", "<html><title>DeFi Scoring</title></html>") !== null],
   ["the retired {api: true} form, whatever answers", judge({ api: true }, 200, "application/json", "{}") !== null && judge({ api: true }, 404, "text/html", "") !== null],
 ];
 check("smoke matrix judge: only the stated status and content type pass", verdicts.every(([, ok]) => ok), verdicts.filter(([, ok]) => !ok).map(([n]) => n));
-check("smoke matrix: every Worker-owned row is isolated (503) when unbound",
-  MATRIX.rows.filter((r) => r.owner === "worker").every((r) => r.pages_unbound.status === 503));
+// Unbound, a 503 alone is any edge error. A GET row names the router's
+// api_not_bound; a HEAD row has no body, so it states the router's JSON type.
+const isolated = (r) => r.pages_unbound.status === 503 &&
+  (r.method === "HEAD" ? r.pages_unbound.type === "application/json" : r.pages_unbound.error === "api_not_bound");
+check("smoke matrix: every Worker-owned row is isolated when unbound (503 api_not_bound; 503 application/json for HEAD)",
+  WORKER_ROWS.every(isolated), WORKER_ROWS.filter((r) => !isolated(r)).map((r) => r.id));
+const headRow = WORKER_ROWS.find((r) => r.method === "HEAD");
+check("smoke matrix, pages_unbound: the HEAD row passes on the router's 503 JSON and fails on a 503 page",
+  judge(headRow.pages_unbound, 503, "application/json", "") === null && judge(headRow.pages_unbound, 503, "text/html", "") !== null, headRow.pages_unbound);
 check("smoke matrix: --apex accepts only the apex/www over https",
   apexProblem("https://defiscoring.com") === null && apexProblem("https://www.defiscoring.com") === null &&
     apexProblem("http://defiscoring.com") && apexProblem("https://defiscoring.com.evil.example") && apexProblem("https://defiscoring.com/x"));
