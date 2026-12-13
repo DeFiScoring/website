@@ -1141,6 +1141,10 @@ check("attest.yml: the fixtures also run when a script this test builds its reco
 const evidenceStep = wf.slice(wf.indexOf("- name: Release evidence"), wf.indexOf("- name: CI baseline"));
 check("attest.yml: the report is given --repo and the job may read Actions data, which the schedule and earlier-run findings need (#573)",
   /release-evidence\.mjs report[\s\S]*--repo "\$GITHUB_REPOSITORY"/.test(evidenceStep) && /actions: read/.test(wf), evidenceStep);
+// #586: without --base the report makes no second read at all.
+const attestBase = wf.slice(wf.indexOf("- name: Attest "), wf.indexOf("- name: Collect release records")).match(/attest\.mjs --base (https:\/\/\S+)/)?.[1] ?? null;
+check("attest.yml: the report is given --base, the host the attestation read, so that it reads both stamps a second time (#586)",
+  !!attestBase && new RegExp(`release-evidence\\.mjs report[\\s\\S]*\\s--base ${attestBase.replace(/[.\/]/g, "\\$&")}(\\s|$)`).test(evidenceStep), { attestBase, evidenceStep });
 check("attest.yml: the schedule is hourly, the interval the report expects by default (#573)",
   /cron: '\d{1,2} \* \* \* \*'/.test(wf) && observeSchedule([], {}).expected_last_24h === 0
   && observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-01T00:00:00Z", conclusion: "success" }], { now: NOW }).expected_last_24h === 24, wf.slice(0, 1400));
