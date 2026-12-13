@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { publicationOrder, recordKey } from "./release-record.mjs";
 
 const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
 
@@ -103,8 +104,12 @@ export function releaseCounts(records) {
   const by = {};
   for (const r of records) by[r.end_state] = (by[r.end_state] ?? 0) + 1;
   const verified = records.filter((r) => VERIFIED.has(r.end_state));
+  // Newest by publication (#553): the upload's finish time or, for a
+  // verify-only dispatch, the time of its check. Never `generated_at`, which a
+  // re-run of the record job writes again.
+  const last = publicationOrder(verified).pop() ?? null;
   return { records: records.length, end_states: by, verified: verified.length,
-           last_verified: verified.map((r) => ({ commit: r.commit, at: r.generated_at })).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] ?? null,
+           last_verified: last ? { commit: last.commit, at: recordKey(last).at ?? null } : null,
            basis: records.length ? "release-record artifacts" : "no release-record artifacts read: verified releases are unknown, not zero" };
 }
 

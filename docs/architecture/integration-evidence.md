@@ -11,6 +11,7 @@ node scripts/integration-evidence.mjs --base origin/main \
 
 - The report gives each ref's commit, whether it merged, any conflicting files, and the resulting tree. Every suite gets its last `N/M` line and whether the network guard was preloaded.
 - `--union <file>` resolves a conflict **in that file only** by keeping both sides (`git merge-file --union`), as for stacked CHANGELOG sections. The report lists each file resolved this way (`resolved_union`). Any other conflict stops the run with exit 1.
+- The checkout's `node_modules` is symlinked into the worktree (`node_modules: true` in the report), so suites that import packages resolve them. A suite that exits non-zero without printing an `N/M` count is reported as `crashed`, with its first `Error …:` line, instead of the runtime banner. (Thanks to session 08, #436.)
 - Exit status: 0 when every merge succeeds and every suite passes; 1 otherwise; 2 on bad arguments.
 - **What it proves.** "Integrated" means merged locally and tested at the printed SHAs. It is not a claim that anything is merged on GitHub or deployed. Suites that need fixtures are fixture-only.
 

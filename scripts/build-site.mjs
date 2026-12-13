@@ -161,8 +161,27 @@ md.core.ruler.push("kramdown_ids", (state) => {
     const t = state.tokens[i];
     if (t.type !== "heading_open" || t.attrGet("id")) continue;
     const inline = state.tokens[i + 1];
-    const raw = inline.children ? inline.children.filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("") : inline.content;
-    t.attrSet("id", kramdownId(raw, used));
+    const children = inline.children || [];
+    const raw = children.length
+      ? children.filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("")
+      : inline.content;
+    // kramdown: a trailing {#id} is the heading's id and is not visible text.
+    const explicit = raw.match(/^(.*?)[ \t]*\{#([A-Za-z][\w:-]*)\}[ \t]*$/);
+    let id;
+    if (explicit) {
+      id = explicit[2];
+      const visible = explicit[1];
+      if (children.length) {
+        const text = [...children].reverse().find((c) => c.type === "text");
+        if (text) text.content = text.content.replace(/[ \t]*\{#[A-Za-z][\w:-]*\}[ \t]*$/, "");
+        inline.content = visible;
+      } else inline.content = visible;
+      if (used.has(id)) { const n = used.get(id) + 1; used.set(id, n); id = `${id}-${n}`; }
+      else used.set(id, 0);
+    } else {
+      id = kramdownId(raw, used);
+    }
+    t.attrSet("id", id);
   }
 });
 

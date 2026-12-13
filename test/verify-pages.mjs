@@ -1,6 +1,8 @@
 // scripts/verify-pages.mjs against a local stand-in for a Pages deployment:
 // what it refuses to run against, what it must fail, and the transient
-// answers it must ride out within its deadline.
+// answers it must ride out within its deadline. The fixture is healthy by
+// default, unbound or (faults.bound) bound; each negative case bends one
+// answer and must produce exactly one FAIL line, on the check named.
 import http from "node:http";
 import { spawn } from "node:child_process";
 import path from "node:path";
@@ -13,8 +15,9 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
-// A healthy unbound deployment; `faults` bends one behaviour per scenario.
+// A healthy deployment; `faults` bends one behaviour per scenario.
 let faults = {}, hits = {};
+const JSON_T = "application/json", NO_STORE = { "cache-control": "no-store" };
 const SEC = { "strict-transport-security": "max-age=1", "content-security-policy": "default-src 'self'",
   "x-frame-options": "DENY", "x-content-type-options": "nosniff" };
 const server = http.createServer((req, res) => {
@@ -26,13 +29,42 @@ const server = http.createServer((req, res) => {
     return send(200, "application/json", JSON.stringify({ sha, head_sha: OLD }));
   }
   const dynamic = p === "/health" || (/^\/(api|onchain|badge|card|share)\//.test(p) && p !== "/badge/");
+  if (dynamic && faults.bound) {
+    // The API Worker behind the service binding.
+    if (p === "/health") {
+      const release = "release" in faults ? faults.release : faults.workerStaleFor && hits[p] <= faults.workerStaleFor ? OLD : SHA;
+      return send(200, faults.healthType || JSON_T, JSON.stringify({ ok: true, release }));
+    }
+    if (p === "/api/auth/methods") {
+      if (faults.methods === "html404") return send(404, "text/html", "<html><title>Page not found</title></html>");
+      if (faults.methods === "json404") return send(404, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), NO_STORE);
+      if (faults.methods === "html200") return send(200, "text/html", "<html><title>DeFi Scoring</title></html>");
+      if (faults.methods === "noKeys") return send(200, JSON_T, JSON.stringify({ ok: true }), NO_STORE);
+      if (faults.methods === "wrongType") return send(200, JSON_T, JSON.stringify({ wallet: true, email: "no", google: false }), NO_STORE);
+      if (faults.methods === "cacheable") return send(200, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), { "cache-control": "public, max-age=60" });
+      return send(200, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), NO_STORE);
+    }
+    return send(200, JSON_T, JSON.stringify({ ok: true }));
+  }
   if (dynamic) {
-    if (faults.bound) return send(200, "application/json", JSON.stringify({ ok: true }));
+    // The Pages router with no binding: 503 api_not_bound, no-store.
     if (faults.edge503 && hits[p] <= faults.edge503) return send(503, "text/html", "<html>edge</html>");
-    return send(503, "application/json", JSON.stringify({ error: "api_not_bound" }));
+    if (faults.head && req.method === "HEAD") {
+      if (faults.head === "bare503") return send(503, "text/html", "<html>edge</html>");
+      if (faults.head === "cacheable503") return send(503, JSON_T, "");
+      if (faults.head === "htmlNoStore503") return send(503, "text/html", "<html>edge</html>", NO_STORE);
+    }
+    if (faults.head === "unpaired" && req.method === "GET" && p === "/card/verify-pages") return send(200, "image/svg+xml", "<svg/>");
+    return send(503, JSON_T, JSON.stringify({ error: "api_not_bound" }), NO_STORE);
   }
   if (p === "/") return send(200, "text/html", "<html><title>DeFi Scoring</title></html>");
-  if (p === "/pricing/" || p === "/badge/") return send(200, "text/html", "<html>page</html>");
+  if (p === "/pricing/") {
+    if (faults.pricing === "404") return send(404, "text/html", "<html><title>Page not found</title></html>");
+    if (faults.pricing === "home") return send(200, "text/html", "<html><title>DeFi Scoring</title></html>");
+    if (faults.pricing === "json") return send(200, JSON_T, JSON.stringify({ title: "<title>Pricing</title>" }));
+    return send(200, "text/html", "<html><title>Pricing — DeFi Scoring</title></html>");
+  }
+  if (p === "/badge/") return send(200, "text/html", "<html>page</html>");
   if (p === "/dashboard/score/") return send(200, "text/html", '<meta name="robots" content="noindex, nofollow">');
   if (faults.workerServed && p === "/_worker.js") return send(200, "text/javascript", "export default { fetch() {} }");
   if (faults.spaFallback && p === "/SECRETS.md") return send(200, "text/html", "<html>home</html>");
@@ -70,6 +102,7 @@ check("one transient 502 on every path is ridden out", r.code === 0, r.out);
 
 r = await go({ edge503: 1 });
 check("an edge 503 that is not api_not_bound is retried, not accepted", r.code === 0 && hits["/health"] >= 2, { code: r.code, hits: hits["/health"] });
+check("…on the HEAD row too: one HEAD retried, then its GET pair", hits["/card/verify-pages"] === 3, hits["/card/verify-pages"]);
 
 r = await go({ spaFallback: true }, [], ["--base", BASE, "--sha", SHA, "--api", "unbound", "--local", "--deadline", "3"]);
 check("an internal path answered 200 HTML (SPA fallback) fails: 404 is required", r.code === 1 && /SECRETS\.md → 200/.test(r.out), r.out);
@@ -83,10 +116,75 @@ check("--api bound against an unbound deployment fails, naming api_not_bound", r
 r = await go({ workerServed: true }, [], ["--base", BASE, "--sha", SHA, "--api", "unbound", "--local", "--deadline", "3"]);
 check("a deployment serving the _worker.js source fails", r.code === 1 && /_worker\.js → 200/.test(r.out), r.out);
 
+// ---- unsuitable answers that carry the right status or the right headers
+const UNBOUND = ["--base", BASE, "--sha", SHA, "--api", "unbound", "--local", "--deadline", "2"];
+const BOUND = ["--base", BASE, "--sha", SHA, "--api", "bound", "--local", "--deadline", "2"];
+const fails = (x) => x.out.split("\n").filter((l) => l.startsWith("FAIL"));
+// Exit 1, with the one FAIL line on the named check and matching `re`.
+const onlyFails = (x, name, re) => x.code === 1 && fails(x).length === 1 && fails(x)[0].startsWith(`FAIL  ${name}: `) && re.test(fails(x)[0]);
+
+r = await go({ bound: true }, [], BOUND);
+check("a healthy bound deployment verifies (exit 0)", r.code === 0 && fails(r).length === 0, r.out);
+check("…naming the Worker revision and both API probes", /PASS  api: API Worker 6c2e24ecf3b8 answers \/health and \/api\/auth\/methods/.test(r.out), r.out);
+check("…with one read of each probe", hits["/health"] === 1 && hits["/api/auth/methods"] === 1, hits);
+
+for (const mode of ["unbound", "bound"]) {
+  const base = mode === "bound" ? BOUND : UNBOUND, f = mode === "bound" ? { bound: true } : {};
+  r = await go({ ...f, pricing: "404" }, [], base);
+  check(`${mode}: /pricing/ answering 404 with the security headers fails the headers check`, onlyFails(r, "headers", /expected \/pricing\/ 200 HTML, got 404 text\/html/), r.out);
+}
+r = await go({ pricing: "home" }, [], UNBOUND);
+check("/pricing/ answered by another page (200 HTML, the home title) fails the headers check", onlyFails(r, "headers", /does not name Pricing/), r.out);
+r = await go({ pricing: "json" }, [], UNBOUND);
+check("/pricing/ answered 200 with a non-HTML type fails the headers check", onlyFails(r, "headers", /got 200 application\/json/), r.out);
+
+r = await go({ bound: true, methods: "html404" }, [], BOUND);
+check("bound: /api/auth/methods as 404 HTML fails the api check", onlyFails(r, "api", /expected \/api\/auth\/methods 200 JSON, got 404 text\/html/), r.out);
+// Everything of the Worker's answer but the status: only the 200 is missing.
+r = await go({ bound: true, methods: "json404" }, [], BOUND);
+check("bound: /api/auth/methods as 404 JSON, no-store, with the three booleans fails the api check on the status alone",
+  onlyFails(r, "api", /expected \/api\/auth\/methods 200 JSON, got 404 application\/json$/), r.out);
+r = await go({ bound: true, methods: "html200" }, [], BOUND);
+check("bound: /api/auth/methods as 200 HTML (a page in place of the API) fails the api check", onlyFails(r, "api", /expected \/api\/auth\/methods 200 JSON, got 200 text\/html/), r.out);
+r = await go({ bound: true, methods: "noKeys" }, [], BOUND);
+check("bound: /api/auth/methods as JSON without the expected keys fails the api check", onlyFails(r, "api", /no boolean wallet, email, google/), r.out);
+r = await go({ bound: true, methods: "wrongType" }, [], BOUND);
+check("bound: /api/auth/methods with a non-boolean key fails the api check", onlyFails(r, "api", /no boolean email:/), r.out);
+r = await go({ bound: true, methods: "cacheable" }, [], BOUND);
+check("bound: /api/auth/methods without no-store fails the api check", onlyFails(r, "api", /not no-store \(cache-control: public, max-age=60\)/), r.out);
+
+r = await go({ bound: true, release: OLD }, [], BOUND);
+check("bound: /health reporting another Worker revision fails the api check, naming both",
+  onlyFails(r, "api", new RegExp(`/health reports Worker release ${OLD}, expected ${SHA}`)) && hits["/health"] >= 2, r.out);
+r = await go({ bound: true, release: null }, [], BOUND);
+check("bound: /health reporting no release fails the api check", onlyFails(r, "api", /\/health reports Worker release null/), r.out);
+r = await go({ bound: true, release: OLD }, [], [...BOUND, "--worker-sha", OLD]);
+check("bound: --worker-sha names a Worker revision other than the site's", r.code === 0 && /PASS  api: API Worker b6a874afcfdc/.test(r.out), r.out);
+r = await go({ bound: true }, [], [...BOUND, "--worker-sha", OLD]);
+check("…and the site's own revision then fails", onlyFails(r, "api", new RegExp(`reports Worker release ${SHA}, expected ${OLD}`)), r.out);
+r = await go({ bound: true, workerStaleFor: 2 }, [], ["--base", BASE, "--sha", SHA, "--api", "bound", "--local", "--deadline", "6"]);
+check("bound: a Worker release that catches up within the deadline passes", r.code === 0 && hits["/health"] === 3, { code: r.code, hits: hits["/health"], out: r.out });
+r = await go({ bound: true, healthType: "text/html" }, [], BOUND);
+check("bound: /health ok:true served as text/html fails the api check", onlyFails(r, "api", /expected \/health 200 JSON ok:true, got 200 text\/html/), r.out);
+
+r = await go({ head: "bare503" }, [], UNBOUND);
+check("unbound: a HEAD 503 that is not the router's refusal is retried to the deadline, then fails the api check",
+  onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer .*last: HTTP 503 text\/html/) && hits["/card/verify-pages"] >= 2, { out: r.out, hits: hits["/card/verify-pages"] });
+r = await go({ head: "cacheable503" }, [], UNBOUND);
+check("unbound: a HEAD 503 JSON without no-store is not the router's refusal either", onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer/), r.out);
+// The other half of the rule: no-store, but a page rather than the router's JSON.
+r = await go({ head: "htmlNoStore503" }, [], UNBOUND);
+check("unbound: a HEAD 503 page that carries no-store is not the router's refusal either",
+  onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer .*last: HTTP 503 text\/html/) && hits["/card/verify-pages"] >= 2, { out: r.out, hits: hits["/card/verify-pages"] });
+r = await go({ head: "unpaired" }, [], UNBOUND);
+check("unbound: a HEAD 503 whose GET of the same path is not api_not_bound fails the api check",
+  onlyFails(r, "api", /may be reaching an API: GET \/card\/verify-pages → 200/), r.out);
+
 // ---- refused before any request (exit 2)
 const refused = async (name, args) => { const x = await go({}, [], args); check(name, x.code === 2 && Object.keys(hits).length === 0, x); };
 await refused("no --sha is refused", ["--base", BASE, "--api", "unbound", "--local"]);
 await refused("an abbreviated --sha is refused", ["--base", BASE, "--sha", SHA.slice(0, 7), "--api", "unbound", "--local"]);
+await refused("an abbreviated --worker-sha is refused", ["--base", BASE, "--sha", SHA, "--worker-sha", OLD.slice(0, 7), "--api", "bound", "--local"]);
 await refused("neither --project nor --local is refused", ["--base", BASE, "--sha", SHA, "--api", "unbound"]);
 await refused("a local URL with --project is refused", ["--base", BASE, "--sha", SHA, "--api", "unbound", "--project", "defiscoring-web"]);
 
