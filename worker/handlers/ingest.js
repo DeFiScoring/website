@@ -202,7 +202,14 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       pages++; r.pages++;
 
       let next;
-      if (page.status === "unavailable") {
+      if (page.status === "disabled") {
+        // Refused before any request (e.g. no recorded licence): not an
+        // attempt and not an outage. No backoff, no attempts, no
+        // failing_since; the last complete as-of and the cursor are kept.
+        pages--; r.pages--;
+        if (st.state === "disabled" && st.error === (page.reason || "disabled")) { r.state = "disabled"; r.reason = st.error; break; }
+        next = { ...st, state: "disabled", error: page.reason || "disabled", attempts: 0, next_attempt_at: null, failed_at: null, failing_since: null };
+      } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
         let n;
@@ -258,7 +265,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       cp = { ...cp, version: adv.version };
       st = next;
       r.state = next.state;
-      if (page.status === "unavailable") { r.reason = page.reason || "unavailable"; break; }
+      if (page.status === "unavailable" || page.status === "disabled") { r.reason = page.reason || page.status; break; }
       if (next.cursor == null) break;
     }
     if (aborted) break;
