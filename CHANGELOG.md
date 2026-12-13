@@ -57,6 +57,33 @@
 - Persistence, admin health, cron and notification wiring are separate.
   Contract in `docs/data-contracts/source-monitor.md`.
 
+## Unreleased — Release ledger and evidence verdict (CI audit)
+
+- **Rollback targets follow publication, not record regeneration (#553).**
+  `scripts/release-ledger.mjs` ordered releases by each record's
+  `generated_at`, so re-running an older run's `release-record` job made that
+  run the current release and the rollback target. Entries are now ordered by
+  when the upload finished (the upload receipt's `finished_at`); an entry with
+  no receipt is placed by run id and is never a rollback target.
+- A published state needs an upload receipt and a verified state needs a smoke
+  record about that upload: the same commit, checked no earlier than the
+  upload finished, from an attempt no older than the upload's. An upload job
+  that ran and left no receipt is `outcome-uncertain`, including one that
+  failed (it was `not-published`). The record says why a green verify job
+  does not count (`verify.not_counted`).
+- A later attempt that uploads nothing (a full re-run of a superseded run)
+  keeps the run's earlier upload, end state and ledger position.
+- Ledger entries carry run id, attempt, artifact id and digest, commit and
+  Worker version id, and state whether they can be a rollback target and why
+  not. A target needs a version id and an artifact digest. The upload receipt
+  now names its run and the artifact it uploaded (`deploy.yml`, step "Record
+  upload result").
+- A `verify_only` record marks the upload that had finished when it checked
+  and never reorders entries; one dated before the upload changes nothing.
+- The same order is used by `consecutiveUnverified`, the uncertain-upload
+  finding in `scripts/release-evidence.mjs` and `last_verified` in
+  `scripts/ci-baseline.mjs`.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a

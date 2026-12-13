@@ -57,11 +57,14 @@ let threw = false; try { readZipEntry(Buffer.from("<html>not a zip</html>"), "x"
 check("zip: a non-zip body throws (reported as unreadable, not as an empty ledger)", threw);
 
 // ---------------------------------------------------------------- collect
+// A record as deploy.yml writes it. A rollback target needs the artifact
+// digest and a smoke record about that upload (#553), so the fixture has both.
 const rec = (commit, end_state, id, at, extra = {}) => ({
   schema: 1, commit, end_state, generated_at: at,
   run: { id: String(id), attempt: 1, event: "push", verify_only: false },
-  upload: { outcome: "success", version_id: `${commit.slice(0, 8)}-0000-0000-0000-000000000000`, finished_at: at },
-  verify: { checked_at: at, failing_checks: [] }, ...extra,
+  candidate: { artifact_id: `70${id}`, artifact_digest: commit.slice(0, 1).repeat(64) },
+  upload: { outcome: "success", attempt: 1, version_id: `${commit.slice(0, 8)}-0000-0000-0000-000000000000`, finished_at: at },
+  verify: { attempt: 1, expected_release: commit, checked_at: at, failing_checks: [] }, ...extra,
 });
 function fakeGitHub({ runs, artifacts, downloads, listing = null }) {
   const calls = [];
@@ -221,6 +224,25 @@ check("the rollback target stays the last verified release, never the uncertain 
     schedule: observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }), legacy: legacyPages([], { now: NOW }), now: NOW });
   check("an uncertain upload after a ledger's current entry is still surfaced as 'after the latest'",
     Eold.uncertain_uploads.length === 1 && Eold.uncertain_uploads[0].is_current === false && Eold.findings.some((f) => /after the latest recorded release/.test(f.message)), Eold.uncertain_uploads);
+}
+
+// #553: "after the latest" is by publication. An older uncertain upload whose
+// record was written again later is not a newer upload.
+{
+  const stale = { ...rec(C, "outcome-uncertain", 0, "2026-11-30T10:05:00Z"), generated_at: "2026-12-10T10:05:00Z" };
+  const args = async (records) => ({ attestation: await att(site()), ledger: buildLedger(goodRecords), fetchReport: goodReport, records, staticId: staticIdentity(await probeServed({ base: "https://example.test", fetchImpl: site() })),
+    schedule: observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }), legacy: legacyPages([], { now: NOW }), now: NOW });
+  const Eregen = buildEvidence(await args([...goodRecords, stale]));
+  check("#553 an older uncertain upload with a regenerated record is not reported as after the latest release",
+    Eregen.uncertain_uploads.length === 0 && !codes(Eregen).includes("upload-outcome-uncertain"), Eregen.uncertain_uploads);
+  // No receipt, so no publication time: placed by run id.
+  const lost = (id) => ({ ...rec(C, "outcome-uncertain", id, "2026-12-10T10:05:00Z"), upload: { outcome: "failure", receipt: false } });
+  check("#553 an uncertain upload with no receipt counts as after the latest only for a newer run",
+    buildEvidence(await args([...goodRecords, lost(3)])).uncertain_uploads.length === 1 && buildEvidence(await args([...goodRecords, lost(0)])).uncertain_uploads.length === 0);
+  const Eunc = await evidence({ records: [...goodRecords, unc, { ...rec(A, "published-verified", 1, "2026-12-01T10:05:00Z"), run: { id: "1", attempt: 2, event: "push", verify_only: false }, generated_at: "2026-12-10T11:00:00Z" }],
+    fetchReport: rr([...base2, { run_id: 3, state: "present", created_at: "2026-12-10T10:00:00Z" }]) });
+  check("#553 an uncertain current release stays current when an older run's record is regenerated",
+    Eunc.uncertain_uploads.length === 1 && Eunc.uncertain_uploads[0].is_current === true && Eunc.uncertain_uploads[0].published_at === "2026-12-10T10:05:00Z" && Eunc.rollback.commit === M, { u: Eunc.uncertain_uploads, r: Eunc.rollback });
 }
 
 // S08-43: a run that skipped upload and verify (not-published) leaves no ledger

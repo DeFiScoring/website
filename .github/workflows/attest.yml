@@ -29,6 +29,9 @@ on:
       - test/attest.mjs
       - scripts/release-ledger.mjs
       - test/release-ledger.mjs
+      # The ledger, the evidence report and the baseline take publication
+      # order from the record script (#553).
+      - scripts/release-record.mjs
       - scripts/release-evidence.mjs
       - test/release-evidence.mjs
       - scripts/ci-baseline.mjs

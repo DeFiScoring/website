@@ -6,9 +6,16 @@
 // <records> holds the `release-record.json` artifacts of past deploy runs
 // (one per sub-directory or file; scripts/release-record.mjs from #132 writes
 // them). The ledger is the append-only list of every run that published —
-// commit, Worker version id, publisher, end state, verified-at — newest last.
-// The rollback target is the newest `published-verified` / `verify-rerun-passed`
-// entry; the current Actions release is the newest published one.
+// commit, Worker version id, run id and attempt, artifact digest, publisher,
+// end state, verified-at — newest last.
+//
+// "Newest" is by publication (#553): the time the upload finished, from the
+// upload receipt in the record. A record's `generated_at` is never used for
+// order, because re-running a run's record job writes a new one for the same
+// upload. The current Actions release is the last published entry. The
+// rollback target is the last entry that is verified, by a smoke check of the
+// same commit made after the upload finished, and that names the Worker
+// version id and the artifact digest to return to.
 //
 // With an attestation (scripts/attest.mjs), the ledger also answers "who
 // published what production is serving?": an Actions run in the ledger, or
@@ -16,6 +23,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bindingGap, publicationOrder, timeMs as time } from "./release-record.mjs";
 
 // outcome-uncertain (#468): wrangler ran or was cancelled without a version id,
 // so Cloudflare may have accepted it. Counted as live and unverified, never as
@@ -23,40 +31,70 @@ import { fileURLToPath } from "node:url";
 const PUBLISHED = new Set(["published-verified", "published-unverified", "outcome-uncertain", "verify-rerun-passed"]);
 const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
 
+// Why an entry is not a rollback target, or null when it can be one.
+function rollbackExcluded(e) {
+  if (!VERIFIED.has(e.end_state)) return `not verified (${e.end_state})`;
+  if (e.verification_gap) return e.verification_gap;
+  if (!e.version_id) return "no Worker version id on record";
+  if (!e.artifact_digest) return "no artifact digest on record";
+  return null;
+}
+
 export function buildLedger(records) {
-  // A run can leave several records (re-runs of verify); keep its latest attempt.
+  // A run can leave several records (re-runs of verify, or of the record job
+  // itself); its latest attempt speaks for it.
   const byRun = new Map();
   for (const r of records) {
     if (!r || r.schema !== 1 || !r.commit || !r.end_state) continue;
     const key = r.run?.id ?? `${r.commit}:${r.generated_at}`;
     const prev = byRun.get(key);
-    if (!prev || (r.run?.attempt ?? 0) > (prev.run?.attempt ?? 0) || String(r.generated_at) > String(prev.generated_at)) byRun.set(key, r);
+    const a = r.run?.attempt ?? 0, b = prev?.run?.attempt ?? 0;
+    if (!prev || a > b || (a === b && String(r.generated_at) > String(prev.generated_at))) byRun.set(key, r);
   }
-  const runs = [...byRun.values()].sort((a, b) => String(a.generated_at).localeCompare(String(b.generated_at)));
-  // A verify-only dispatch publishes nothing; it re-verifies the latest upload
-  // of that commit, so it updates that entry rather than adding one.
-  const entries = [];
-  for (const r of runs) {
+  const runs = [...byRun.values()];
+  // One entry per run that published, placed by when its upload finished. The
+  // time, version id and artifact digest come from the upload receipt, so a
+  // later record for the same upload cannot move or re-label the entry.
+  const entries = publicationOrder(runs.filter((r) => !r.run?.verify_only && PUBLISHED.has(r.end_state)).map((r) => {
     const verified = VERIFIED.has(r.end_state);
-    if (r.run?.verify_only) {
-      const target = [...entries].reverse().find((e) => e.commit === r.commit);
-      if (target && verified) { target.end_state = "verify-rerun-passed"; target.verified_at = r.verify?.checked_at ?? r.generated_at; }
-      continue;
-    }
-    if (!PUBLISHED.has(r.end_state)) continue;
-    entries.push({
+    return {
       commit: r.commit,
       version_id: r.upload?.version_id ?? null,
       publisher: "github-actions",
       run_id: r.run?.id ?? null,
+      // The attempt that uploaded, and the attempt that wrote the record.
+      run_attempt: r.upload?.attempt ?? r.run?.attempt ?? null,
+      record_attempt: r.run?.attempt ?? null,
+      artifact_id: r.upload?.artifact_id ?? r.candidate?.artifact_id ?? null,
+      artifact_digest: r.upload?.artifact_digest ?? r.candidate?.artifact_digest ?? null,
       end_state: r.end_state,
-      published_at: r.upload?.finished_at ?? r.generated_at,
-      verified_at: verified ? r.verify?.checked_at ?? r.generated_at : null,
+      published_at: r.upload?.finished_at ?? null,
+      // What placed the entry: the receipt's time, or the run id when there is no receipt.
+      order_basis: time(r.upload?.finished_at) != null ? "upload-receipt" : r.run?.id != null ? "run-id" : "none",
+      verified_at: verified ? r.verify?.checked_at ?? null : null,
+      // A record may call itself verified on evidence that is not about its
+      // upload (records written before #553 could); the ledger checks again.
+      verification_gap: verified ? bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at,
+        verifyAttempt: r.verify?.attempt ?? 1, upload: r.upload ?? {} }) : null,
       failing_checks: r.verify?.failing_checks ?? [],
-    });
+    };
+  }), (e) => ({ at: e.published_at, run: e.run_id, attempt: e.record_attempt }));
+  // A verify-only dispatch publishes nothing and never reorders anything. It
+  // re-verifies the latest upload of its commit that had finished when it
+  // checked, so it marks that entry; one dated before every upload of the
+  // commit says nothing about any of them.
+  const reverified = runs.filter((r) => r.run?.verify_only && VERIFIED.has(r.end_state) && time(r.verify?.checked_at) != null
+    && !bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at }))
+    .sort((a, b) => time(a.verify.checked_at) - time(b.verify.checked_at));
+  for (const r of reverified) {
+    const checked = time(r.verify.checked_at);
+    const target = [...entries].reverse().find((e) => e.commit === r.commit && time(e.published_at) != null && time(e.published_at) <= checked);
+    if (!target) continue;
+    Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verification_gap: null });
   }
+  for (const e of entries) { e.rollback_excluded = rollbackExcluded(e); e.rollback_eligible = !e.rollback_excluded; }
   const current = entries[entries.length - 1] ?? null;
-  const rollback = [...entries].reverse().find((e) => VERIFIED.has(e.end_state)) ?? null;
+  const rollback = [...entries].reverse().find((e) => e.rollback_eligible) ?? null;
   return { schema: 1, entries, current, rollback_target: rollback };
 }
 
@@ -120,9 +158,10 @@ export function summaryMarkdown(ledger, who) {
   if (who) lines.push(`**Serving:** ${who.commit ? short(who.commit) : "unknown commit"}, publisher **${who.publisher}**: ${who.reason}.`, "");
   lines.push(`**Rollback target** (last verified): ${short(ledger.rollback_target?.commit)}${ledger.rollback_target?.version_id ? ` · version \`${ledger.rollback_target.version_id}\`` : ""}`,
     `**Latest Actions release:** ${short(ledger.current?.commit)} (${ledger.current?.end_state ?? "none recorded"})`, "",
-    "| Commit | Version | End state | Published | Verified |", "|---|---|---|---|---|",
+    "| Commit | Version | Run / attempt | Artifact | End state | Published | Verified | Rollback target? |", "|---|---|---|---|---|---|---|---|",
     ...[...ledger.entries].reverse().slice(0, 10).map((e) =>
-      `| ${short(e.commit)} | ${e.version_id ? `\`${e.version_id.slice(0, 8)}\`` : "—"} | ${e.end_state} | ${e.published_at ?? "—"} | ${e.verified_at ?? "—"} |`),
+      `| ${short(e.commit)} | ${e.version_id ? `\`${e.version_id.slice(0, 8)}\`` : "—"} | ${e.run_id ? `${e.run_id} / ${e.run_attempt ?? "—"}` : "—"} | ${e.artifact_digest ? `\`${String(e.artifact_digest).slice(0, 19)}\`` : "—"}` +
+      ` | ${e.end_state} | ${e.published_at ?? "unknown (no receipt)"} | ${e.verified_at ?? "—"} | ${e.rollback_eligible ? "yes" : `no: ${e.rollback_excluded}`} |`),
     "");
   if (!ledger.entries.length) lines.push("_No release records yet: they start with the first deploy after #132._", "");
   return lines.join("\n");

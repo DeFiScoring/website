@@ -37,6 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { publicationOrder, recordKey } from "./release-record.mjs";
 
 export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
 export const KNOWN_GAPS = new Set(["absent", "expired"]);
@@ -295,10 +296,13 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   // can come after the current entry; since 58b85a0 the ledger counts it as
   // live, so it can also be the current entry itself. Both are surfaced, and
   // neither is ever a rollback target (the ledger keeps that to verified).
+  // "After" is the ledger's publication order (#553), not `generated_at`: a
+  // record regenerated for an older run is not a newer upload.
   const current = ledger?.current ?? null;
   const isCurrent = (r) => !!current && current.end_state === "outcome-uncertain" && current.run_id != null && current.run_id === (r.run?.id ?? null);
-  const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || isCurrent(r) || String(r.generated_at) > String(current.published_at)))
-    .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, generated_at: r.generated_at, is_current: isCurrent(r) }));
+  const afterCurrent = (r) => publicationOrder([current, r], (x) => (x === current ? { at: current.published_at, run: current.run_id } : recordKey(x)))[1] === r;
+  const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || isCurrent(r) || afterCurrent(r)))
+    .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, published_at: r.upload?.finished_at ?? null, generated_at: r.generated_at, is_current: isCurrent(r) }));
   for (const u of uncertain) add("upload-outcome-uncertain", "attention", u.is_current
     ? `the current release, run ${u.run_id} (${String(u.commit).slice(0, 12)}), is outcome-uncertain: production may or may not serve it`
     : `run ${u.run_id} (${String(u.commit).slice(0, 12)}) may have published after the latest recorded release`);

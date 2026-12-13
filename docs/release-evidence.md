@@ -26,8 +26,8 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `pages-build` for `{"sha","built_at"[,"head_sha"]}`, written by `scripts/build-site.mjs` in #86/#467;
     - `pr-build-served` when `head_sha ≠ sha` (a pull-request merge build in production);
     - `served_by: github-pages` when `x-github-request-id` or `server: GitHub.com` is present.
-  - **Rollback target basis.** The target is the newest verified ledger entry. It is `confirmed` only if every deploy run after it was read. A newer run whose record was unread or expired makes it `unconfirmed`, because that run may be a newer verified release or an upload with an uncertain outcome.
-  - **#468 states:** an `outcome-uncertain` upload is surfaced as `upload-outcome-uncertain` (attention). The ledger counts it as live since 58b85a0, so it is usually the current entry and the finding says the current release may or may not be served. A ledger that drops the state still gets the "after the latest recorded release" finding. It is never a rollback target. `superseded` is ignored.
+  - **Rollback target basis.** The target is the newest verified ledger entry, in publication order (the upload's `finished_at`, never the record's `generated_at`; #553). An entry counts only if its smoke record is about that upload and it names a Worker version id and an artifact digest. It is `confirmed` only if every deploy run after it was read. A newer run whose record was unread or expired makes it `unconfirmed`, because that run may be a newer verified release or an upload with an uncertain outcome.
+  - **#468 states:** an `outcome-uncertain` upload is surfaced as `upload-outcome-uncertain` (attention). The ledger counts it as live since 58b85a0, so it is usually the current entry and the finding says the current release may or may not be served. A ledger that drops the state still gets the "after the latest recorded release" finding, where "after" is by publication order: a regenerated record of an older run is not a newer upload. It is never a rollback target. `superseded` is ignored.
   - **Scheduled attestation:** whether a `schedule` run on `main` was observed, when it last ran and with what conclusion, and how many runs in the last 24 h out of 24 expected.
   - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
   - **Verdict:**
@@ -91,9 +91,10 @@ The release record fields read here, all `schema: 1`, are listed below. A change
 | `commit` | — |
 | `run` | `.id`, `.attempt`, `.verify_only` |
 | `end_state` | `published-verified`, `published-unverified`, `verify-rerun-passed`, `outcome-uncertain`, `superseded`, `not-published` |
-| `upload` | `.version_id`, `.finished_at` |
-| `verify` | `.checked_at`, `.failing_checks` |
-| `generated_at` | — |
+| `candidate` | `.artifact_id`, `.artifact_digest` (used when the upload receipt carries none) |
+| `upload` | `.version_id`, `.finished_at`, `.attempt`, `.artifact_id`, `.artifact_digest` |
+| `verify` | `.checked_at`, `.expected_release`, `.attempt`, `.failing_checks` |
+| `generated_at` | only to choose between two records of the same run and attempt; never for order (#553) |
 
 The artifact must be named `release-record` and contain `release-record.json`.
 
