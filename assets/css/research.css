@@ -304,3 +304,14 @@ html { scroll-padding-top: 88px; }
 .rg-list { margin: .25rem 0; padding-left: 1.1rem; }
 .rg-list li { overflow-wrap: anywhere; }
 .rg-list code, .rg-facts code { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Preview review, 2026-12-14: a money figure never breaks mid-number (the
+   compare table scrolls inside its own frame instead), the changelog filter
+   meets the 24px minimum target, and on touch screens every research control
+   gets a 44px target. */
+.rs-page .num { white-space: nowrap; }
+.rl-filter select { min-height: 24px; padding: 2px 6px; }
+@media (pointer: coarse) {
+  .rs-page .rs-btn, .rs-page .rs-btn--small, .rs-page .rs-sort, .rs-page select, .rl-filter select { min-height: 44px; }
+  .rs-page input[type="checkbox"] { width: 24px; height: 24px; }
+}

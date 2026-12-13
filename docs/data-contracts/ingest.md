@@ -29,6 +29,7 @@ Module: `worker/handlers/ingest.js`. Adapters: `worker/lib/ingest-adapters.js`. 
 ## Partition states
 
 `never_ingested`, `fresh`, `partial`, `unavailable`, `disabled` (`ingestStatus()`).
+- A `disabled` partition is one the source refused before any request: the operator turned it off, its adapter is unknown, or the source gate refused it (`source_disabled:unlicensed`, `source_disabled:redistribution-unrecorded`, ...). It is **not an outage**: it gets no attempt, no backoff and no `failing_since`, it never becomes `exhausted`, and it is not counted as attempted or failed in the run outcome. It keeps its cursor and `last_complete_as_of`. The source monitor (#430) reports an unknown licence the same way, as `licence_unknown`, never as a failing source.
 - An `unavailable` partition keeps its cursor, so the same page is retried next tick.
 - It also keeps `last_complete_as_of`. Rows already stored stay readable with their original `observed_at`.
 - A cycle that ends `partial` (any page in it was partial) is stored but **not promoted**. `last_complete_as_of` stays at the last complete cycle, or `null` if there was none, so freshness and job-lag never treat an incomplete set as current. `last_partial_as_of` records the partial cycle's as-of, and `error` gives the reason. The next complete cycle promotes and clears it.

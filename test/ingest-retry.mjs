@@ -323,6 +323,14 @@ for (const flag of [undefined, "0"]) {
   const env = envOf();
   const sources = src("lagok", "lagdead");
   behaviour.lagok = "ok"; behaviour.lagdead = "timeout";
+  {
+    // Before the first tick: nothing has run and no partition was tried.
+    // That is "unknown" with every partition never-attempted, never "parked".
+    const before = await jobLag(env, "ingest", { now: T0, queue: (e, t) => ingestLagQueue(e, t, sources) });
+    check("never started: job unknown, both partitions never_attempted, none parked or retrying (S07-N45)",
+      before.state === "unknown" && before.never_attempted === 2 && before.parked === 0 && before.retrying === 0,
+      { state: before.state, never: before.never_attempted, parked: before.parked, retrying: before.retrying });
+  }
   let now = T0;
   // Every tick is recorded as a run; the job succeeds overall because one
   // partition answers, while the other dies and becomes exhausted.
@@ -341,6 +349,8 @@ for (const flag of [undefined, "0"]) {
   check("with it: depth 1, parked 1 (exhausted), and the oldest outstanding partition's age",
     seen.depth === 1 && seen.parked === 1 && seen.queued_total === 2 && seen.oldest_due_age_ms != null && seen.queue_detail?.by_state?.exhausted === 1,
     { depth: seen.depth, parked: seen.parked, total: seen.queued_total, age: seen.oldest_due_age_ms, detail: seen.queue_detail });
+  check("…and the exhausted partition is parked, not never-attempted", seen.parked === 1 && seen.never_attempted === 0 && seen.retrying === 0,
+    { never: seen.never_attempted, parked: seen.parked, retrying: seen.retrying });
   check("a partition that has never completed while the job keeps succeeding reads as lagging, with a backlog warning",
     seen.state === "lagging" && /backlog is growing/.test(seen.warning || ""), { state: seen.state, warning: seen.warning });
   behaviour.lagdead = "ok";

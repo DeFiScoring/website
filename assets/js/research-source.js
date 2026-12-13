@@ -23,6 +23,7 @@
 
   var FIXTURES = "/assets/fixtures/research/";
   var PAGE_SIZE = 25;
+  var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var SORTS = ["rank", "-rank", "name", "-name", "severity", "-severity"];
 
   function live() { return root.DEFI_RESEARCH_LIVE === true; }
@@ -78,9 +79,14 @@
     var man = await manifest();
     var cohort = man.cohorts.filter(function (c) { return c.id === q.cohort; })[0];
     if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'." };
-    var date = q.as_of || cohort.snapshots[0];
-    if (cohort.snapshots.indexOf(date) < 0) {
-      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot dated " + date + ".", snapshots: cohort.snapshots };
+    // as_of is an observation date: the snapshot in force then is the latest
+    // published on or before it, as on the asset and compare pages.
+    if (q.as_of && !DAY_RE.test(q.as_of)) {
+      return { ok: false, reason: "not-found", message: "'" + q.as_of + "' is not a date (YYYY-MM-DD).", snapshots: cohort.snapshots };
+    }
+    var date = q.as_of ? cohort.snapshots.filter(function (d) { return d <= q.as_of; }).sort().reverse()[0] : cohort.snapshots[0];
+    if (!date) {
+      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot was published on or before " + q.as_of + ".", snapshots: cohort.snapshots };
     }
     var data;
     try {
@@ -98,6 +104,7 @@
       rows: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
       total: sorted.length, unfiltered: (data.rows || []).length, page: page, pages: pages,
       latest: date === cohort.snapshots[0], snapshots: cohort.snapshots,
+      requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
       cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
     };
@@ -154,6 +161,7 @@
       if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
       return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
     }
+    if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
     if (asOf && !r.date && r.dates.length) {
       return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
@@ -281,7 +289,8 @@
           : "Not true peers: " + ok.map(function (x) { return x.symbol + " " + (x.peer_group ? "is in " + x.peer_group.name : "has no peer group"); }).join("; ") + "." });
       var mv = uniq(ok.map(function (x) { return x.model_version; }));
       checks.push({ key: "model_version", ok: mv.length === 1, label: "Same model version",
-        detail: mv.length === 1 ? "All rated under " + mv[0] + "." : "Rated under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + "." });
+        detail: (mv.length === 1 ? "All assessed under " + mv[0] + "." : "Assessed under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + ".") +
+          (function (n) { return n.length ? " No overall rating for " + n.join(", ") + "." : ""; })(ok.filter(function (x) { return !x.rating || x.rating.value == null; }).map(function (x) { return x.symbol; })) });
       var dates = ok.map(function (x) { return Date.parse(x.rating.as_of); });
       var spreadH = (Math.max.apply(null, dates) - Math.min.apply(null, dates)) / 36e5;
       var budget = pg.freshness_budget_hours;
@@ -367,7 +376,9 @@
     }
     var dates = Object.keys(d.snapshots || {}).sort();
     var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];
-    if (!date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + (snapshotId || "(none)") + ".", asset: d.asset,
+    if (!date) return { ok: false, reason: snapshotId ? "not-found" : "choose",
+      message: snapshotId ? "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + "."
+        : "A rating record is one published snapshot. Choose one of " + d.asset.name + "'s below.", asset: d.asset,
       snapshots: dates.map(function (k) { return { snapshot_id: d.snapshots[k].snapshot_id, as_of: d.snapshots[k].as_of }; }) };
     var i = dates.indexOf(date), next = dates[i + 1] ? d.snapshots[dates[i + 1]] : null;
     var events = (d.timeline && d.timeline.events) || [];
@@ -375,7 +386,11 @@
     var snap = d.snapshots[date];
     var cl = await changelog({});
     var related = cl.ok ? cl.entries.filter(function (e) {
-      return (e.model_versions || []).indexOf(snap.model_version) >= 0 || (e.asset_ids || []).indexOf(id) >= 0; }) : [];
+      // A correction applies to the assets it names, not to every rating under
+      // its model; other entry types apply by model version or by naming the asset.
+      var named = e.asset_ids || [];
+      if (e.type === "correction" && named.length) return named.indexOf(id) >= 0;
+      return (e.model_versions || []).indexOf(snap.model_version) >= 0 || named.indexOf(id) >= 0; }) : [];
     return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: snap,
       superseded_by: next ? { snapshot_id: next.snapshot_id, as_of: next.as_of } : null,
       corrections: corrections, changelog: related, changelog_ok: cl.ok };
