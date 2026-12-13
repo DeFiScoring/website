@@ -162,9 +162,11 @@
   two different commits with a failed compare request are `mixed`; both exit
   1 and record what gave no answer (`partial`, `unanswered`).
 - The report can fail its step on the schedule findings (`--fail-on`);
-  `attest.yml` does not pass it. An alert that does not depend on this
-  workflow's own schedule is an open owner decision, in
-  `docs/release-evidence.md`; no schedule, alert channel or secret was added.
+  `--fail-on` with no code (no value, or an empty one) is a usage error
+  (exit 2), like a code it does not know. `attest.yml` does not pass it. An
+  alert that does not depend on this workflow's own schedule is an open
+  owner decision, in `docs/release-evidence.md`; no schedule, alert channel
+  or secret was added.
 
 ## Unreleased — Reproducible integration evidence (#200)
 

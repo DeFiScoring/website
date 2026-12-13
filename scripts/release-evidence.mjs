@@ -57,6 +57,7 @@
 //   node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
 //        --fetch-report fetch-report.json [--base https://…] [--repo o/n] [--out evidence.json]
 //        [--max-age-hours 2] [--max-skew-minutes 5] [--history 30] [--fail-on code,code]
+//        [--run-id <the run the report is in; default $GITHUB_RUN_ID>]
 //
 // Read-only. `collect` needs `actions: read`; `report` makes public GETs,
 // lists workflow runs and, with --repo, downloads earlier `attestation`
@@ -777,9 +778,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // --history: how many earlier scheduled runs to read at most (#573).
     // --fail-on: the schedule findings that end the step with exit 1; the
     // default is none, and the report stays advisory for every other finding.
+    // Given with no code (no value, or an empty one) it is a usage error: it
+    // would otherwise read as "fail on nothing" without a word.
     const historyLimit = Number(arg("--history", "30"));
     const failOn = String(arg("--fail-on", "") ?? "").split(",").map((c) => c.trim()).filter(Boolean);
-    if (!(Number.isInteger(historyLimit) && historyLimit >= 1) || failOn.some((c) => !FAIL_ON.includes(c))) {
+    const failOnEmpty = process.argv.includes("--fail-on") && failOn.length === 0;
+    if (!(Number.isInteger(historyLimit) && historyLimit >= 1) || failOnEmpty || failOn.some((c) => !FAIL_ON.includes(c))) {
       console.error(`usage: release-evidence.mjs report … [--history <runs, 1 or more>] [--fail-on <${FAIL_ON.join("|")}>[,…]]`);
       process.exit(2);
     }

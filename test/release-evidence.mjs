@@ -734,6 +734,17 @@ check("schedule: a scheduled run on another branch does not count", !S.observed)
   E = await evidence({ schedule: s });
   check("#573 a gap longer than three intervals needs attention even when most runs happened",
     s.runs_last_24h === 20 && s.longest_gap_hours === 5 && sev(E, "schedule-gap") === "attention" && E.verdict === "attention", { s, f: E.findings });
+  // The count alone: runs evenly spread, no gap over the allowed three intervals.
+  const every = (n, hours) => Array.from({ length: n }, (_, i) => sr(200 + i, 0.02 + i * hours));
+  s = obs(every(12, 2.5));
+  E = await evidence({ schedule: s });
+  check("#573 fewer than half the expected runs needs attention even when no gap is longer than three intervals",
+    s.runs_last_24h === 10 && s.expected_last_24h === 24 && s.longest_gap_hours === 2.5 && s.max_gap_hours === 3 && s.overdue === false
+    && codes(E).join() === "schedule-gap" && sev(E, "schedule-gap") === "attention" && /^10 of 24 expected scheduled run\(s\) in the last 24 h; longest gap 2\.5 h /.test(finding(E, "schedule-gap")) && E.verdict === "attention", { s, f: E.findings });
+  s = obs(every(14, 2));
+  E = await evidence({ schedule: s });
+  check("#573 …and exactly half of them, two hours apart, is stated as info and does not block 'verified'",
+    s.runs_last_24h === 12 && s.expected_last_24h === 24 && s.longest_gap_hours === 2 && codes(E).join() === "schedule-gap" && sev(E, "schedule-gap") === "info" && E.verdict === "verified", { s, f: E.findings });
   s = obs([sr(1, 72)]);
   E = await evidence({ schedule: s });
   check("#573 no run in the window counts the gap from the last run before it", s.runs_last_24h === 0 && s.expected_last_24h === 24 && s.longest_gap_hours === 72 && s.longest_gap_to === null && / to now, /.test(finding(E, "schedule-gap")), { s, f: E.findings });
@@ -1091,6 +1102,11 @@ check("CLI report: a Worker commit that changed and a static stamp that got no a
   r = report573("typo", sparse, "attestation-down.json", "--fail-on", "schedule-gap,schedule-overdu");
   check("#573 CLI report: a --fail-on code that is not a schedule finding is a usage error (exit 2), not a switch that never fires",
     r.status === 2 && r.ev === null && /usage: .*--fail-on/.test(r.stderr), { status: r.status, err: r.stderr });
+  for (const [name, ...empty] of [["with no value", "--fail-on"], ["with an empty value", "--fail-on", ""], ["with only separators", "--fail-on", " , "]]) {
+    r = report573("fail-empty", sparse, "attestation-down.json", ...empty);
+    check(`#573 CLI report: --fail-on ${name} is a usage error (exit 2) and writes no report, not a switch that fails on nothing`,
+      r.status === 2 && r.ev === null && /^usage: release-evidence\.mjs report .*--fail-on/.test(r.stderr) && !/Release evidence/.test(r.stdout), { status: r.status, err: r.stderr, out: r.stdout.slice(0, 200) });
+  }
   r = report573("history0", sparse, "attestation-down.json", "--history", "0");
   check("#573 CLI report: --history must be 1 or more", r.status === 2 && r.ev === null, { status: r.status, err: r.stderr });
   r = report573("history2", sparse, "attestation-down.json", "--history", "2");
@@ -1101,6 +1117,24 @@ check("CLI report: a Worker commit that changed and a static stamp that got no a
   check("#573 CLI report: with an answer in hand only the previous run's artifact is read, and it is still checked for its evidence",
     r.status === 0 && r.ev?.observations.history.runs_read === 1 && r.ev.observations.consecutive_unreachable === 0 && r.ev.observations.last_good_run_id === null && has(r, "evidence-missing") && !has(r, "attestation-unreachable-repeated"),
     { status: r.status, o: r.ev?.observations, f: r.ev?.findings });
+  // The run the report is in is left out by its id, not by its listed status:
+  // listed as completed, it is still not an earlier run. The schedule is
+  // judged on the run before it and that run's artifact is the one read.
+  const own = { ...sparse,
+    [LIST]: { status: 200, json: { workflow_runs: [sched(30, 0.01, { conclusion: "success" }), sched(21, 11.6), sched(20, 28.1), sched(19, 40)] } },
+    [artifactsOf(30)]: { status: 200, json: { artifacts: [art(930, { name: "attestation" })] } },
+    "/repos/o/n/actions/artifacts/930/zip": { status: 200, files: [["attestation.json", earlierAtt("match", 0.01)], ["evidence.json", "{}"]] } };
+  r = report573("own-run", own, "attestation.json");
+  check("#573 CLI report: the run named by GITHUB_RUN_ID is not an earlier run even when listed as completed: the last completed run and the previous run are the one before it",
+    r.status === 0 && r.ev?.schedule.last_run_at === own[LIST].json.workflow_runs[0].created_at && r.ev.schedule.last_completed_at === own[LIST].json.workflow_runs[1].created_at
+    && r.ev.schedule.overdue === true && has(r, "schedule-overdue", "evidence-missing") && r.ev.observations.previous_run.run_id === 21 && r.ev.observations.history.runs_read === 1,
+    { status: r.status, s: r.ev?.schedule, o: r.ev?.observations, err: r.stderr.slice(0, 300) });
+  // --run-id names the run instead of the environment. Run 31 is not in the
+  // list, so run 30 is an earlier run like any other.
+  r = report573("run-id", own, "attestation.json", "--run-id", "31");
+  check("#573 CLI report: --run-id takes the place of GITHUB_RUN_ID",
+    r.status === 0 && r.ev?.schedule.last_completed_at === own[LIST].json.workflow_runs[0].created_at && r.ev.schedule.overdue === false && !has(r, "schedule-overdue") && !has(r, "evidence-missing")
+    && r.ev.observations.previous_run.run_id === 30 && r.ev.observations.previous_run.evidence === true, { status: r.status, s: r.ev?.schedule, o: r.ev?.observations, err: r.stderr.slice(0, 300) });
   // One missed slot in a day of hourly runs: stated, never failing.
   const steady = Array.from({ length: 26 }, (_, i) => sched(100 + i, i + 0.01, i ? {} : { id: 30, status: "in_progress", conclusion: null })).filter((x) => x.id !== 110);
   r = report573("steady", { ...routes, [LIST]: { status: 200, json: { workflow_runs: steady } },
