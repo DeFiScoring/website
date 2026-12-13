@@ -2,7 +2,9 @@
 // Replay a rank snapshot from its archive and compare content hashes (#165).
 //   node scripts/replay-rank-snapshot.mjs <archive.json> [...]
 // Exit 0 when every archive reproduces its hash, 1 otherwise (differing rows
-// are printed by subject).
+// are printed by subject). An archive that carries rows must also hold rows
+// that hash to its content_hash: a changed stored row is a mismatch even when
+// the inputs still rebuild to the archived hash (#589).
 import { readFileSync } from 'node:fs';
 import { replaySnapshot } from '../worker/lib/rank-snapshot.js';
 
@@ -20,6 +22,7 @@ for (const f of files) {
   } else {
     failed++;
     console.log(`MISMATCH  ${f}\n  expected ${r.expected}\n  actual   ${r.actual}`);
+    if (r.rows_consistent === false) console.log(`  archived header and rows hash to ${r.stored_hash}, not the archived content_hash`);
     for (const d of r.diff?.rows || []) console.log(`  row ${d.subject}: ${d.change}${d.fields ? ' (' + d.fields.join(', ') + ')' : ''}`);
     for (const h of r.diff?.header || []) console.log(`  header ${h}`);
   }

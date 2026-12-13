@@ -37,6 +37,20 @@
   and the refusal form are in `docs/data-contracts/capitalization.md`;
   whether an already superseded input is accepted stays an open decision,
   pinned by a test (#588).
+- The rank snapshot builder withholds a member as `stale-input` when its
+  price, its supply or a given FX input has no observation time (missing or
+  `null`), instead of ranking it on the strength of the inputs that are
+  dated. `persistSnapshot` and `restateSnapshot` re-check the invariants and
+  re-hash the header and rows first, and refuse a build that no longer
+  matches its `content_hash` as `rejected-integrity`, writing nothing.
+  `replaySnapshot` and `scripts/replay-rank-snapshot.mjs` no longer report a
+  match for an archive whose stored row was changed while its inputs were
+  not; the row is named and the script exits 1. New `reconcileSnapshot`
+  helper reports ranked rows that do not reconcile with the observations
+  they cite (not found, another subject's, or a different value); it is not
+  yet a publication gate, and a netting list does not excuse a difference
+  until #164 defines its amounts. No job builds or publishes snapshots yet,
+  so no stored data changes; `builder_version` stays `1.0.0` (#589).
 
 ## Unreleased — Evidence store interface (#196)
 
