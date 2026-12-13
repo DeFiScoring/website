@@ -11,7 +11,10 @@
  * file as it was is a committed fixture, so the comparison does not depend
  * on how much git history the checkout has. Its sha256 must be the
  * `amended.previous_sha256` docs/contract-index.json records for 0017; a
- * missing or altered fixture fails both equivalence checks (#575).
+ * missing or altered fixture fails both equivalence checks (#575). The
+ * self-test does not lean on that fixture: where it needs a usable baseline
+ * it builds one, so with the fixture gone the default run still reaches the
+ * required checks, and they are what name the fixture.
  *
  *   node test/migration-d1-limits.mjs            self-test, then static limit check +
  *                                                equivalence (shim); as test/run.mjs runs it
@@ -35,7 +38,10 @@ const MIG = path.join(root, "migrations");
 const INDEX = path.join(root, "docs/contract-index.json");
 // migrations/0017_provider_registry.sql byte for byte as it first reached
 // main (#270), before #472 rewrote the capability seed.
-const BASELINE_0017 = path.join(root, "test/fixtures/migrations/0017_provider_registry.pre-amend.sql");
+const BASELINE_REL = "test/fixtures/migrations/0017_provider_registry.pre-amend.sql";
+const BASELINE_0017 = path.join(root, BASELINE_REL);
+// Set for the copy of this file the self-test starts; see selfTest().
+const NESTED = "MIGRATION_D1_LIMITS_NESTED";
 const REGISTRY_TABLES = ["chains", "providers", "provider_endpoints", "provider_endpoint_capabilities", "provider_registry_versions"];
 const D1_MAX_COMPOUND_TERMS = 5; // SQLITE_LIMIT_COMPOUND_SELECT in D1 (workerd)
 let results = [];
@@ -160,7 +166,15 @@ function selfTest() {
     check("self-test: an index with no previous_sha256 for 0017 fails both, so the fixture is never trusted unverified",
       failsBoth(unrecorded, /records no amended\.previous_sha256 for 0017/), unrecorded);
 
-    // A copy of today's migrations with one seed row changed, then one dropped.
+    // A copy of today's migrations with one seed row changed, then one
+    // dropped. The baseline here is the self-test's own (today's 0017, and
+    // an index that records its sha256), so these two cases show the row
+    // comparison works whether or not the committed fixture is usable.
+    const own = { baseline: path.join(tmp, "own-baseline.sql"), index: path.join(tmp, "own-index.json") };
+    fs.copyFileSync(path.join(MIG, "0017_provider_registry.sql"), own.baseline);
+    fs.writeFileSync(own.index, JSON.stringify({ migrations: [{ slot: "0017", amended: { previous_sha256: createHash("sha256").update(fs.readFileSync(own.baseline)).digest("hex") } }] }));
+    const same = equivalence(own);
+    check("self-test: with a baseline of its own (today's 0017) both equivalence checks pass", same.length === 2 && same.every((c) => c.ok), same);
     const edited = (name, from, to) => {
       const dir = path.join(tmp, name);
       fs.cpSync(MIG, dir, { recursive: true });
@@ -168,15 +182,47 @@ function selfTest() {
       fs.writeFileSync(f, out);
       return out === sql ? null : dir;
     };
+    const tables = (c) => (Array.isArray(c?.detail) ? c.detail : []);
     const rowDir = edited("row", "'xDAI'", "'XDAI'");
-    const row = rowDir ? equivalence({ migrations: rowDir }) : [];
+    const row = rowDir ? equivalence({ ...own, migrations: rowDir }) : [];
     check("self-test: a changed seed row in a copy of 0017 fails the row check and names the table",
-      row.length === 2 && !row[0].ok && row[0].detail.includes("chains") && !row[0].detail.includes("providers") && row[1].ok, row);
+      row.length === 2 && !row[0].ok && tables(row[0]).includes("chains") && !tables(row[0]).includes("providers") && row[1].ok, row);
 
     const capDir = edited("cap", /\('etherscan',\s*'index_first_tx'\)/, "('nobody', 'index_first_tx')");
-    const cap = capDir ? equivalence({ migrations: capDir }) : [];
+    const cap = capDir ? equivalence({ ...own, migrations: capDir }) : [];
     check("self-test: a dropped capability seed fails the count check and names the table in the row check",
-      cap.length === 2 && !cap[0].ok && cap[0].detail.join() === "provider_endpoint_capabilities" && !cap[1].ok && cap[1].detail.now < cap[1].detail.before, cap);
+      cap.length === 2 && !cap[0].ok && tables(cap[0]).join() === "provider_endpoint_capabilities" && !cap[1].ok && cap[1].detail?.now < cap[1].detail?.before, cap);
+
+    // The default run (as test/run.mjs starts it) in a copy of the tree whose
+    // fixture is missing, then altered: the self-test passes, the required
+    // checks run and name the fixture, and the 3-check summary is printed.
+    // The copy's own self-test leaves this case out, or it would never end.
+    if (!process.env[NESTED]) {
+      const tree = (name, fixture) => {
+        const dir = path.join(tmp, name);
+        for (const rel of ["test/migration-d1-limits.mjs", "test/d1.mjs", "docs/contract-index.json"]) {
+          fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+          fs.copyFileSync(path.join(root, rel), path.join(dir, rel));
+        }
+        fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ type: "module" }));
+        fs.cpSync(MIG, path.join(dir, "migrations"), { recursive: true });
+        if (fixture) {
+          fs.mkdirSync(path.join(dir, path.dirname(BASELINE_REL)), { recursive: true });
+          fs.writeFileSync(path.join(dir, BASELINE_REL), fixture);
+        }
+        const r = spawnSync(process.execPath, ["--no-warnings", path.join(dir, "test/migration-d1-limits.mjs")], { cwd: dir, encoding: "utf8", env: { ...process.env, [NESTED]: "1" }, timeout: 120_000 });
+        return { status: r.status, out: (r.stdout || "") + (r.stderr || "") };
+      };
+      const firstFail = (out) => (out.match(/^FAIL  (.*)$/m) || [])[1] || "";
+      const reaches = (r, re) => r.status === 1 && !/\n\s+at |TypeError/.test(r.out) && /^migration-d1-limits self-test: (\d+)\/\1 passed$/m.test(r.out)
+        && /^migration-d1-limits: 1\/3 passed \(3 required, 0 skipped\)$/m.test(r.out) && /^0017 rewritten: identical rows/.test(firstFail(r.out)) && re.test(firstFail(r.out));
+      const gone = tree("no-fixture", null);
+      check("self-test: the default run without the baseline fixture exits 1, passes its self-test, and its first FAIL is the row check naming the missing file, under a 1/3 summary",
+        reaches(gone, /baseline fixture test\/fixtures\/migrations\/0017_provider_registry\.pre-amend\.sql is missing/), gone.out.slice(-1500));
+      const changed = tree("changed-fixture", Buffer.concat([fs.existsSync(BASELINE_0017) ? fs.readFileSync(BASELINE_0017) : Buffer.alloc(0), Buffer.from("\n")]));
+      check("self-test: the default run with one byte added to the fixture exits 1 the same way, on the sha256 mismatch",
+        reaches(changed, new RegExp(`has sha256 [0-9a-f]{64}; docs/contract-index\\.json records previous_sha256 ${recorded}`)), changed.out.slice(-1500));
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -223,7 +269,9 @@ if (isMain) {
   const argv = process.argv.slice(2);
   let code = 0;
   if (argv.includes("--self-test") || !argv.length) {
-    selfTest();
+    // A throw in the self-test is one failed check; the required checks below
+    // still run and print their own summary.
+    try { selfTest(); } catch (e) { check("self-test: ran to the end", false, String(e?.stack ?? e).split("\n").slice(0, 3)); }
     code = finish("migration-d1-limits self-test");
   }
   if (!argv.includes("--self-test")) {

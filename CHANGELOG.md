@@ -105,8 +105,13 @@
   0017 in `docs/contract-index.json`. A missing or altered fixture fails
   both equivalence checks by name. The summary prints required and skipped
   counts, and a required check with no result fails the run. The self-test
-  shows each of these failing, plus a changed and a dropped seed row. The
-  suite now runs in `npm test`; no migration changed.
+  shows each of these failing, plus a changed and a dropped seed row. It
+  builds the baseline for those two rows itself and runs the default mode
+  in a copy of the tree with the fixture missing and altered, so the run
+  `npm test` starts reaches the required checks, names the fixture in its
+  first FAIL line and prints the 3-check summary; a throw in the self-test
+  is one failed check. The suite now runs in `npm test`; no migration
+  changed.
 - `test/workerd-runtime.mjs` runs to the end again (#557). Group D read
   the two directories under `worker/lib` as files and threw `EISDIR`, which
   lost the summary, the `--json` file and all of group M. The static TTL
