@@ -55,42 +55,66 @@ check("every protocol-token factor group has at least one manifest entry", uncov
 {
   const AS_OF = "2026-12-01T00:00:00.000Z";
   const ids = M.entries.filter((e) => e.class_label === "protocol_token").map((e) => e.id);
-  const all = Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z" }]));
+  const CHAIN = ["node_rpc", "indexer"];
+  const SRC = Object.fromEntries(M.entries.map((e) => [e.id, e.source_classes.find((c) => !CHAIN.includes(c)) || e.source_classes[0]]));
+  const EVM = { chain_family: "evm", published_reads: ["evm"] }; // chain-only inputs: a published EVM read (S05-049 is tested separately)
+  const all = Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z", source_class: SRC[id] }]));
   const budgets = Object.fromEntries(ids.map((id) => [id, 86400]));
-  const licences = Object.fromEntries(ids.map((id) => [id, true])); // fixture only: no licence record exists yet (#195)
-  const ok = coverageRecord(M, "protocol_token", "tok_ok", all, { as_of: AS_OF, budgets, licences });
+  const licences = Object.fromEntries(ids.map((id) => [id, [SRC[id]]])); // fixture only, per source: no licence record exists yet (#195)
+  const ok = coverageRecord(M, "protocol_token", "tok_ok", all, { ...EVM, as_of: AS_OF, budgets, licences });
   check("all inputs present within budget → can_rate", ok.can_rate && ok.inputs.every((i) => i.state === "present"));
-  const unset = coverageRecord(M, "protocol_token", "tok_ok", all, { as_of: AS_OF, licences });
+  const unset = coverageRecord(M, "protocol_token", "tok_ok", all, { ...EVM, as_of: AS_OF, licences });
   check("budgets unset (today) → budget_unset, never fresh; cannot rate", !unset.can_rate && unset.inputs.every((i) => i.state === "budget_unset"));
-  const today = coverageRecord(M, "protocol_token", "tok_ok", all, { as_of: AS_OF, budgets });
+  const today = coverageRecord(M, "protocol_token", "tok_ok", all, { ...EVM, as_of: AS_OF, budgets });
   check("today, with no licence record anywhere, every observed input is licence_missing and nothing can rate",
     !today.can_rate && today.inputs.every((i) => i.state === "licence_missing"));
   // S05-018: one reference source without a licence; every other input licensed and fresh.
   const ref = "pt.ladder_depth";
-  const oneMissing = coverageRecord(M, "protocol_token", "tok_lic", all, { as_of: AS_OF, budgets, licences: { ...licences, [ref]: false } });
+  const oneMissing = coverageRecord(M, "protocol_token", "tok_lic", all, { ...EVM, as_of: AS_OF, budgets, licences: { ...licences, [ref]: false } });
   check("a reference source without a licence record is licence_missing, its factor not present, and the subject cannot rate",
     !oneMissing.can_rate && oneMissing.inputs.find((i) => i.id === ref).state === "licence_missing" &&
     oneMissing.inputs.filter((i) => i.state !== "present").length === 1 && oneMissing.factors[M.entries.find((e) => e.id === ref).factor] !== "present", oneMissing.inputs);
-  const recorded = { entries: M.entries.map((e) => (e.id === ref ? { ...e, licence_record_ref: "lic_fixture_1" } : e)) };
-  check("a licence record on the entry itself is enough for that input",
-    coverageRecord(recorded, "protocol_token", "tok_lic", all, { as_of: AS_OF, budgets, licences: { ...licences, [ref]: false } }).can_rate);
+  const recorded = { entries: M.entries.map((e) => (e.id === ref ? { ...e, licence_record_ref: { [SRC[ref]]: "lic_fixture_1" } } : e)) };
+  check("a licence record on the entry itself is enough for that input from that source",
+    coverageRecord(recorded, "protocol_token", "tok_lic", all, { ...EVM, as_of: AS_OF, budgets, licences: { ...licences, [ref]: false } }).can_rate);
   check("a missing licence is reported before staleness (lawful availability first)",
-    coverageRecord(M, "protocol_token", "tok_lic", { ...all, [ref]: { value: 1, as_of: "2026-11-01T00:00:00.000Z" } }, { as_of: AS_OF, budgets, licences: { ...licences, [ref]: false } })
+    coverageRecord(M, "protocol_token", "tok_lic", { ...all, [ref]: { value: 1, as_of: "2026-11-01T00:00:00.000Z", source_class: SRC[ref] } }, { ...EVM, as_of: AS_OF, budgets, licences: { ...licences, [ref]: false } })
       .inputs.find((i) => i.id === ref).state === "licence_missing");
-  const zero = coverageRecord(M, "protocol_token", "tok_z", { ...all, "pt.protocol_owned_liquidity": { value: 0, as_of: "2026-11-30T12:00:00.000Z" } }, { as_of: AS_OF, budgets, licences });
+  const zero = coverageRecord(M, "protocol_token", "tok_z", { ...all, "pt.protocol_owned_liquidity": { value: 0, as_of: "2026-11-30T12:00:00.000Z", source_class: SRC["pt.protocol_owned_liquidity"] } }, { ...EVM, as_of: AS_OF, budgets, licences });
   check("a real zero is observed_zero, distinct from missing, and still counts", zero.can_rate && zero.inputs.find((i) => i.id === "pt.protocol_owned_liquidity").state === "observed_zero");
-  const failed = coverageRecord(M, "protocol_token", "tok_f", { ...all, "pt.treasury": { state: "unavailable" } }, { as_of: AS_OF, budgets, licences });
+  const failed = coverageRecord(M, "protocol_token", "tok_f", { ...all, "pt.treasury": { state: "unavailable" } }, { ...EVM, as_of: AS_OF, budgets, licences });
   check("collector failure → unavailable, factor missing, cannot rate", !failed.can_rate && failed.factors.treasury === "missing" && failed.inputs.find((i) => i.id === "pt.treasury").state === "unavailable");
-  const partial = coverageRecord(M, "protocol_token", "tok_p", { ...all, "pt.mint_authority": undefined }, { as_of: AS_OF, budgets, licences });
+  const partial = coverageRecord(M, "protocol_token", "tok_p", { ...all, "pt.mint_authority": undefined }, { ...EVM, as_of: AS_OF, budgets, licences });
   check("one of three supply inputs missing → factor partial, cannot rate", !partial.can_rate && partial.factors.supply_unlocks === "partial");
-  const stale = coverageRecord(M, "protocol_token", "tok_s", { ...all, "pt.ladder_depth": { value: 1, as_of: "2026-11-20T00:00:00.000Z" } }, { as_of: AS_OF, budgets, licences });
+  const stale = coverageRecord(M, "protocol_token", "tok_s", { ...all, "pt.ladder_depth": { value: 1, as_of: "2026-11-20T00:00:00.000Z", source_class: SRC["pt.ladder_depth"] } }, { ...EVM, as_of: AS_OF, budgets, licences });
   check("input older than its budget → stale, cannot rate", !stale.can_rate && stale.inputs.find((i) => i.id === "pt.ladder_depth").state === "stale");
+  // S05-N32: licensing is per source and never inferred from one source to another.
+  const multi = M.entries.find((e) => e.class_label === "protocol_token" && e.source_classes.length > 1);
+  const [lic, other] = multi.source_classes;
+  const fromOther = { ...all, [multi.id]: { ...all[multi.id], source_class: other } };
+  const st32 = (obs, lics, man = M) => coverageRecord(man, "protocol_token", "tok_n32", obs, { ...EVM, as_of: AS_OF, budgets, licences: lics }).inputs.find((i) => i.id === multi.id).state;
+  check("S05-N32: a licence for one source does not cover an observation from another source of the same input",
+    st32(fromOther, { ...licences, [multi.id]: [lic] }) === "licence_missing" && st32(fromOther, { ...licences, [multi.id]: [lic, other] }) === "present");
+  check("S05-N32: an input-wide grant (true) does not license a multi-source input",
+    st32(all, { ...licences, [multi.id]: true }) === "licence_missing");
+  const noSrc = { ...all, [multi.id]: { value: 1, as_of: "2026-11-30T12:00:00.000Z" } };
+  check("S05-N32: on a multi-source input, an observation that does not name its source is not licensed by any grant",
+    st32(noSrc, { ...licences, [multi.id]: multi.source_classes }) === "licence_missing");
+  const refOne = { entries: M.entries.map((e) => (e.id === multi.id ? { ...e, licence_record_ref: { [lic]: "lic_fixture_2" } } : e)) };
+  const refStr = { entries: M.entries.map((e) => (e.id === multi.id ? { ...e, licence_record_ref: "lic_fixture_3" } : e)) };
+  check("S05-N32: an entry's own licence record covers only the source it names; a bare reference on a multi-source entry covers none",
+    st32(all, { ...licences, [multi.id]: [] }, refOne) === (all[multi.id].source_class === lic ? "present" : "licence_missing") &&
+    st32(fromOther, { ...licences, [multi.id]: [] }, refOne) === "licence_missing" && st32(all, { ...licences, [multi.id]: [] }, refStr) === "licence_missing");
+  const single = M.entries.find((e) => e.class_label === "protocol_token" && e.source_classes.length === 1);
+  if (single) check("S05-N32: on a single-source input, true or a bare reference still licenses that one source",
+    coverageRecord(M, "protocol_token", "tok_n32", { ...all, [single.id]: { value: 1, as_of: "2026-11-30T12:00:00.000Z" } }, { ...EVM, as_of: AS_OF, budgets, licences: { ...licences, [single.id]: true } })
+      .inputs.find((i) => i.id === single.id).state === "present");
   check("every input state is in the contract vocabulary", [ok, unset, today, oneMissing, zero, failed, partial, stale].every((r) => r.inputs.every((i) => INPUT_STATES.includes(i.state))));
 
   // S05-049: chain reads for a family whose read capability is not published never count.
   // A protocol token issued on a non-EVM chain; circulating supply is a chain read (node_rpc/indexer).
   const R = "pt.circulating_supply";
-  const nb = budgets, nl = licences;
+  const nb = budgets, nl = Object.fromEntries(ids.map((id) => [id, id === R ? ["node_rpc", "indexer", "curated_research"] : ["curated_research"]]));
   const nat = (sc, extra = {}) => Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z", source_class: id === R ? sc : "curated_research", ...(id === R ? extra : {}) }]));
   const st = (r) => r.inputs.find((i) => i.id === R).state;
   const utxo = coverageRecord(M, "protocol_token", "ast_utxo", nat("node_rpc"), { as_of: AS_OF, budgets: nb, licences: nl, chain_family: "utxo", published_reads: ["evm"] });

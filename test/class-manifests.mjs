@@ -104,17 +104,20 @@ check("rwa: gate events absent are not read as 'none' (entry says so)", /unknown
 for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
   const ids = M.entries.filter((e) => e.class_label === cls).map((e) => e.id);
   const AS = "2026-12-01T00:00:00.000Z";
-  const all = Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z" }]));
+  const CHAIN = ["node_rpc", "indexer"];
+  const SRC = Object.fromEntries(M.entries.map((e) => [e.id, e.source_classes.find((c) => !CHAIN.includes(c)) || e.source_classes[0]]));
+  const EVM = { chain_family: "evm", published_reads: ["evm"] }; // chain-only inputs: a published EVM read (S05-049 is tested separately)
+  const all = Object.fromEntries(ids.map((id) => [id, { value: 1, as_of: "2026-11-30T12:00:00.000Z", source_class: SRC[id] }]));
   const budgets = Object.fromEntries(ids.map((id) => [id, 86400]));
-  const licences = Object.fromEntries(ids.map((id) => [id, true])); // fixture only (#195)
-  check(`${cls}: all inputs present, licensed and within budget → can_rate`, coverageRecord(M, cls, "s", all, { as_of: AS, budgets, licences }).can_rate);
-  check(`${cls}: budgets unset today → never fresh, cannot rate`, !coverageRecord(M, cls, "s", all, { as_of: AS, licences }).can_rate);
+  const licences = Object.fromEntries(ids.map((id) => [id, [SRC[id]]])); // fixture only, per source (#195)
+  check(`${cls}: all inputs present, licensed and within budget → can_rate`, coverageRecord(M, cls, "s", all, { ...EVM, as_of: AS, budgets, licences }).can_rate);
+  check(`${cls}: budgets unset today → never fresh, cannot rate`, !coverageRecord(M, cls, "s", all, { ...EVM, as_of: AS, licences }).can_rate);
   check(`${cls}: no licence record today → every input licence_missing, cannot rate`,
-    coverageRecord(M, cls, "s", all, { as_of: AS, budgets }).inputs.every((i) => i.state === "licence_missing"));
-  check(`${cls}: any one input without a licence → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", all, { as_of: AS, budgets, licences: { ...licences, [id]: false } }).can_rate));
-  check(`${cls}: any one input unavailable → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", { ...all, [id]: { state: "unavailable" } }, { as_of: AS, budgets, licences }).can_rate));
+    coverageRecord(M, cls, "s", all, { ...EVM, as_of: AS, budgets }).inputs.every((i) => i.state === "licence_missing"));
+  check(`${cls}: any one input without a licence → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", all, { ...EVM, as_of: AS, budgets, licences: { ...licences, [id]: false } }).can_rate));
+  check(`${cls}: any one input unavailable → cannot rate`, ids.every((id) => !coverageRecord(M, cls, "s", { ...all, [id]: { state: "unavailable" } }, { ...EVM, as_of: AS, budgets, licences }).can_rate));
   check(`${cls}: any one input expired → stale, cannot rate`, ids.every((id) => {
-    const r = coverageRecord(M, cls, "s", { ...all, [id]: { value: 1, as_of: "2026-11-01T00:00:00.000Z" } }, { as_of: AS, budgets, licences });
+    const r = coverageRecord(M, cls, "s", { ...all, [id]: { value: 1, as_of: "2026-11-01T00:00:00.000Z", source_class: SRC[id] } }, { ...EVM, as_of: AS, budgets, licences });
     return !r.can_rate && r.inputs.find((i) => i.id === id).state === "stale";
   }));
 }

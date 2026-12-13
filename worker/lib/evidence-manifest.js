@@ -69,8 +69,14 @@ export function uncoveredFactors(m, class_label, factorGroups) {
  * which never counts as fresh.
  *  observations: { [entry_id]: { state?: 'unavailable', value, as_of } | undefined }
  *  budgets: { [entry_id]: seconds | null }
- *  licences: { [entry_id]: true } — licence records confirmed for this run, in
- *            addition to an entry's own licence_record_ref
+ *  licences: { [entry_id]: [source_class, …] | true } — licence records confirmed
+ *            for this run, per source, in addition to an entry's own
+ *            licence_record_ref ({ [source_class]: ref }, or a string ref).
+ *            Licensing is never inferred from one source to another (S05-N32):
+ *            an observation counts only if its own source_class is licensed.
+ *            `true` or a string ref covers an entry only when it lists one
+ *            source class; on a multi-source entry an observation that does not
+ *            name its source_class is licence_missing.
  *  chain_family: the subject's chain family (e.g. 'evm', 'utxo', 'move'), when known
  *  published_reads: chain families whose read capability is published for this run.
  *            A chain-read observation (source_class node_rpc or indexer) for a
@@ -78,6 +84,19 @@ export function uncoveredFactors(m, class_label, factorGroups) {
  *            from it is never `observed_zero`. With no chain_family and a
  *            chain-read observation, the family is unknown and the same rule holds.
  */
+/** Is observation `o` of entry `e` licensed? Per source; never inferred across sources (S05-N32). */
+export function licensed(e, o, grant) {
+  const listed = Array.isArray(e.source_classes) ? e.source_classes : [];
+  const single = listed.length === 1 ? listed[0] : null;
+  const src = o.source_class || single;
+  if (!src) return false;
+  const ref = e.licence_record_ref;
+  if (ref && typeof ref === 'object' && ref[src]) return true;
+  if (typeof ref === 'string' && ref && src === single) return true;
+  if (grant === true) return src === single;
+  return Array.isArray(grant) && grant.includes(src);
+}
+
 export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {}, chain_family = null, published_reads = [] }) {
   const entries = m.entries.filter((e) => e.class_label === class_label);
   const inputs = entries.map((e) => {
@@ -86,7 +105,7 @@ export function coverageRecord(m, class_label, subject_id, observations, { as_of
     if (!o) state = 'missing';
     else if (o.state === 'unavailable') state = 'unavailable';
     else if (CHAIN_READ_CLASSES.includes(o.source_class) && !(chain_family && published_reads.includes(chain_family))) state = 'read_unpublished';
-    else if (!e.licence_record_ref && licences[e.id] !== true) state = 'licence_missing';
+    else if (!licensed(e, o, licences[e.id])) state = 'licence_missing';
     else if (!Number.isFinite(budgets[e.id])) state = 'budget_unset';
     else if ((Date.parse(as_of) - Date.parse(o.as_of)) / 1000 > budgets[e.id]) state = 'stale';
     else state = o.value === 0 ? 'observed_zero' : 'present';
