@@ -1,8 +1,8 @@
 // Release evidence (#133 follow-up): artifact fetch outcomes, rollback-target
 // basis, served static identity, the second read of both stamps and the
-// attestation's time (#586), records checked against their listed run and
-// the serving version's identity (#585), scheduled-run observation and legacy
-// GitHub Pages. Offline: every API, fetch and download is a stub.
+// attestation's time (#586), records checked against their listed run, the
+// serving version's identity and a publisher whose record is unread (#585),
+// scheduled-run observation and legacy GitHub Pages. Offline: every API, fetch and download is a stub.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -142,7 +142,8 @@ async function evidence({ fetchImpl = site(), rel, records = goodRecords, fetchR
                           legacy = legacyPages([], { now: NOW }), attestation, now = NOW, editLedger = null, editAttestation = null, limits = {}, history = null } = {}) {
   const a = attestation === undefined ? await att(fetchImpl, rel) : attestation;
   const L = buildLedger(records);
-  L.serving = identifyPublisher(L, a);
+  // As attest.yml's ledger step does: the publisher is identified with the fetch report in hand.
+  L.serving = identifyPublisher(L, a, fetchReport);
   if (editLedger) editLedger(L);
   // After the ledger: the fixture is a good attestation whose time alone is damaged.
   if (editAttestation) editAttestation(a);
@@ -284,6 +285,7 @@ check("mixed: Worker and static on different commits disagree and need attention
 E = await evidence({ fetchImpl: site({ health: { error: "ETIMEDOUT" }, stamp: { error: "ETIMEDOUT" }, home: { error: "ETIMEDOUT" } }) });
 check("unreachable: no answer is unknown, never a mismatch or attention", E.verdict === "unknown" && codes(E).includes("production-unreachable") && !E.findings.some((f) => f.severity === "attention" && f.code.startsWith("production")), E.findings);
 check("unreachable: the static probe also reports unreachable, legacy-Pages answering unknown", E.static_identity.state === "unreachable" && E.static_identity.legacy_pages_answering === null, E.static_identity);
+check("unreachable: the publisher is unknown without a finding of its own", E.publisher.publisher === "unknown" && !codes(E).some((c) => c.startsWith("publisher-")), { p: E.publisher, c: codes(E) });
 check("unreachable: a whole-site outage has no attention finding at all; both second reads are reported as unreachable (#586)",
   E.worker_identity.state === "unreachable" && sev(E, "static-stamp-unreachable") === "unknown" && sev(E, "worker-stamp-unreachable") === "unknown" && !E.findings.some((f) => f.severity === "attention"), E.findings);
 E = await evidence({ fetchImpl: site({ health: { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release: A }) }, stamp: { status: 200, type: "application/json", body: JSON.stringify({ sha: A }) } }), rel: { [A]: "behind" } });
@@ -429,14 +431,19 @@ async function collected(runs, byRun) {
 let G = await collected([L1, L2], { 1: goodA, 2: goodM });
 check("#585 control: records that match their listed runs are present and the release is verified",
   G.row(1).state === "present" && G.row(2).state === "present" && G.records.length === 2 && G.E.verdict === "verified" && G.E.findings.length === 0, { runs: G.report.runs, v: G.E.verdict, f: G.E.findings });
-for (const [name, listRun, record, field, detail] of [
-  ["a listed run id the record does not name (listed 20, record says 2)", { ...L2, id: 20 }, goodM, "run.id", /^run\.id: listed 20, record says 2$/],
-  ["a listed attempt later than the record's (listed 2, record says 1)", { ...L2, run_attempt: 2 }, goodM, "run.attempt", /^run\.attempt: listed 2, record says 1$/],
-  ["a push run whose record is for another commit", { ...L2, head_sha: A }, goodM, "commit", new RegExp(`^commit: listed ${A.slice(0, 12)}, record says ${M.slice(0, 12)}$`)],
-  ["a record that names no run", L2, { ...goodM, run: { ...goodM.run, id: null } }, "run.id", /^run\.id: listed 2, record says none$/],
-  ["a record that names no attempt", L2, { ...goodM, run: { ...goodM.run, attempt: null } }, "run.attempt", /^run\.attempt: listed 1, record says none$/],
-  ["a push run whose record claims to be a verify_only dispatch for another commit", { ...L2, head_sha: A }, { ...goodM, run: { ...goodM.run, verify_only: true } }, "commit", /^commit: listed a{12}, record says f{12}$/],
-  ["a dispatched run that is not verify_only and whose record is for another commit", { ...L2, event: "workflow_dispatch", head_sha: A }, goodM, "commit", /^commit: listed a{12}, record says f{12}$/],
+// The last column is the publisher of the served commit M. Its record is out
+// of the ledger in every case. Where the run is listed for M, the report says
+// the publisher is unknown because that record is unread; where the run is
+// listed for another commit, no run listed for M is unread and M stays
+// unidentified.
+for (const [name, listRun, record, field, detail, who] of [
+  ["a listed run id the record does not name (listed 20, record says 2)", { ...L2, id: 20 }, goodM, "run.id", /^run\.id: listed 20, record says 2$/, "unknown"],
+  ["a listed attempt later than the record's (listed 2, record says 1)", { ...L2, run_attempt: 2 }, goodM, "run.attempt", /^run\.attempt: listed 2, record says 1$/, "unknown"],
+  ["a push run whose record is for another commit", { ...L2, head_sha: A }, goodM, "commit", new RegExp(`^commit: listed ${A.slice(0, 12)}, record says ${M.slice(0, 12)}$`), "unidentified"],
+  ["a record that names no run", L2, { ...goodM, run: { ...goodM.run, id: null } }, "run.id", /^run\.id: listed 2, record says none$/, "unknown"],
+  ["a record that names no attempt", L2, { ...goodM, run: { ...goodM.run, attempt: null } }, "run.attempt", /^run\.attempt: listed 1, record says none$/, "unknown"],
+  ["a push run whose record claims to be a verify_only dispatch for another commit", { ...L2, head_sha: A }, { ...goodM, run: { ...goodM.run, verify_only: true } }, "commit", /^commit: listed a{12}, record says f{12}$/, "unidentified"],
+  ["a dispatched run that is not verify_only and whose record is for another commit", { ...L2, event: "workflow_dispatch", head_sha: A }, goodM, "commit", /^commit: listed a{12}, record says f{12}$/, "unidentified"],
 ]) {
   G = await collected([L1, listRun], { 1: goodA, [listRun.id]: record });
   const row = G.row(listRun.id), f = finding(G.E, "records-mismatched");
@@ -446,6 +453,36 @@ for (const [name, listRun, record, field, detail] of [
   check(`#585 …${field}: the release is not verified, and records-mismatched (unknown) names the run and the field`,
     G.E.verdict !== "verified" && sev(G.E, "records-mismatched") === "unknown" && f.includes(`run ${listRun.id} (${field}: listed `) && G.E.records.complete === false && G.E.records.read_failures === 1
     && G.E.records.counts.mismatched === 1, { v: G.E.verdict, f: G.E.findings, r: G.E.records });
+  check(`#585 …${name}: the served commit's publisher is ${who === "unknown" ? "unknown, naming the unread run, and nothing says it was never published" : "still unidentified, no run listed for it being unread"}`,
+    who === "unknown"
+      ? G.E.publisher.publisher === "unknown" && G.E.publisher.unread_runs.join() === String(listRun.id) && sev(G.E, "publisher-unknown") === "unknown" && !codes(G.E).includes("publisher-unidentified")
+        && finding(G.E, "publisher-unknown").includes(`run ${listRun.id} (mismatched)`) && !G.E.findings.some((x) => /never published/.test(x.message))
+      : G.E.publisher.publisher === "unidentified" && sev(G.E, "publisher-unidentified") === "attention" && !codes(G.E).includes("publisher-unknown"), { p: G.E.publisher, f: G.E.findings });
+}
+// A re-run of the serving run in progress: the listing is on attempt 2 and the
+// run still holds attempt 1's record. The record stays out of the ledger and
+// the rollback target falls back, unconfirmed; the report does not add that
+// the served commit "was never published by the deploy workflow".
+G = await collected([L1, { ...L2, run_attempt: 2, status: "in_progress", conclusion: null }], { 1: goodA, 2: goodM });
+check("#585 a re-run of the serving run in progress: records-mismatched, rollback-unconfirmed and publisher-unknown (unknown), and no finding says never published",
+  G.row(2).state === "mismatched" && codes(G.E).join() === "records-mismatched,rollback-unconfirmed,publisher-unknown" && sev(G.E, "publisher-unknown") === "unknown" && G.E.verdict === "attention"
+  && G.E.rollback.commit === A && G.E.rollback.basis === "unconfirmed" && G.E.publisher.publisher === "unknown" && G.E.serving_version === null
+  && finding(G.E, "publisher-unknown") === `${M.slice(0, 12)} is not in the ledger, and the release record of run 2 (mismatched) for that commit could not be read: whether the deploy workflow published it is not known`
+  && !G.E.findings.some((f) => /never published/.test(f.message)) && /\| Publisher \| unknown \|/.test(summaryMarkdown(G.E)), { v: G.E.verdict, f: G.E.findings, p: G.E.publisher });
+{
+  // The same for a serving run whose record was not fetched; a run that left
+  // no record at all is a known gap and the commit stays unidentified.
+  const servingRow = (state) => ({ ...listed(R1), runs: [...listed(R1).runs, { run_id: 2, run_attempt: 1, head_sha: M, event: "push", created_at: R2[1], state }] });
+  for (const state of ["rate-limited", "fetch-failed"]) {
+    E = await evidence({ records: [goodA], fetchReport: servingRow(state) });
+    check(`#585 a serving run whose record is ${state}: publisher-unknown, not publisher-unidentified`,
+      sev(E, "publisher-unknown") === "unknown" && !codes(E).includes("publisher-unidentified") && E.publisher.unread_runs.join() === "2" && finding(E, "publisher-unknown").includes(`run 2 (${state})`) && E.verdict !== "verified", { v: E.verdict, f: E.findings });
+  }
+  E = await evidence({ records: [goodA], fetchReport: servingRow("absent") });
+  check("#585 control: a serving commit whose only run left no record stays publisher-unidentified (attention)",
+    sev(E, "publisher-unidentified") === "attention" && !codes(E).includes("publisher-unknown") && /was never published by the deploy workflow$/.test(finding(E, "publisher-unidentified")), { v: E.verdict, f: E.findings });
+  E = await evidence({ records: [goodA], fetchReport: servingRow("rate-limited"), editLedger: (L) => { delete L.serving.unread_runs; } });
+  check("#585 control: an unknown publisher that names no unread run adds no publisher finding", E.publisher.publisher === "unknown" && !codes(E).some((c) => c.startsWith("publisher-")), E.findings);
 }
 G = await collected([L1, { ...L2, id: 20, run_attempt: 2 }], { 1: goodA, 20: goodM });
 check("#585 a record that differs in two fields names both", G.row(20).mismatch?.join() === "run.id,run.attempt" && /^run\.id: listed 20, record says 2; run\.attempt: listed 2, record says 1$/.test(G.row(20).detail ?? ""), G.row(20));
@@ -545,6 +582,27 @@ check("#585 a run created before the serving upload finished and still active af
   E.verdict === "unknown" && codes(E).join() === "served-commit-run-unrecorded", { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(3, undefined, undefined)) });
 check("#585 a run for the served commit with no record and no time on its row is not assumed older", E.verdict === "unknown" && codes(E).join() === "served-commit-run-unrecorded", { v: E.verdict, f: E.findings });
+{
+  // The serving upload itself can have no finish time: it left no receipt, and
+  // a passing verify_only check settled it afterwards. Nothing then says that
+  // a run without a record ended before it, however early that run was.
+  const lost = buildRecord({ commit: M, runId: "2", runAttempt: 1, event: "push", test: "success", build: "success", candidate: "success", artifactId: "702", artifactDigest: "f".repeat(64),
+    upload: "failure", verify: "skipped", uploadRecord: null, smoke: null, at: "2026-12-09T10:05:50Z" });
+  const settled = [goodA, lost, verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z")];
+  const plus = (...rows) => ({ ...listed(R1, R2, R3), runs: [...listed(R1, R2, R3).runs, ...rows] });
+  E = await evidence({ records: settled, fetchReport: plus() });
+  check("#585 fixture: an upload with no receipt, settled by a passing verify_only check, is the serving release with no finish time on record: verified",
+    lost.end_state === "outcome-uncertain" && E.publisher.run_id === "2" && E.publisher.end_state === "verify-rerun-passed" && E.publisher.published_at === null && E.verdict === "verified" && E.findings.length === 0,
+    { s: lost.end_state, p: E.publisher, v: E.verdict, f: E.findings });
+  for (const [when, r] of [["after it was written", noRecord(4, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z")], ["before it was written", noRecord(0, "2026-12-09T09:00:00Z", "2026-12-09T09:02:00Z")]]) {
+    E = await evidence({ records: settled, fetchReport: plus(r) });
+    check(`#585 a serving upload with no finish time on record and a run for the served commit that left no record ${when}: unknown, not assumed older`,
+      E.verdict === "unknown" && codes(E).join() === "served-commit-run-unrecorded" && sev(E, "served-commit-run-unrecorded") === "unknown" && E.serving_version?.unrecorded_runs.join() === String(r.run_id)
+      && finding(E, "served-commit-run-unrecorded").includes(`left no release record and the serving upload has no finish time on record: run ${r.run_id} (absent, workflow_dispatch, cancelled)`), { v: E.verdict, f: E.findings });
+  }
+  E = await evidence({ records: settled, fetchReport: plus(noRecord(4, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { head_sha: C })) });
+  check("#585 control: with no finish time on record, a run without a record for another commit is still a known gap, verified", E.verdict === "verified" && E.findings.length === 0 && E.records.known_gaps === 1, { v: E.verdict, f: E.findings });
+}
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(3, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { head_sha: C })) });
 check("#585 control: a newer run with no record for another commit is a known gap, verified", E.verdict === "verified" && E.findings.length === 0 && E.records.known_gaps === 1, { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(3, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { state: "expired" })) });
@@ -591,6 +649,19 @@ check("#585 two published versions, the earlier one verified and then failing it
 E = await evidence({ records: [goodA, onHost(goodM, "https://staging.example.test"), redeploy()], fetchReport: listed(R1, R2, R3) });
 check("#585 two published versions, the earlier one verified against another host: unknown",
   E.verdict === "unknown" && codes(E).join() === "served-version-unverified" && E.serving_version?.candidates[0]?.verified === false, { v: E.verdict, f: E.findings });
+{
+  // The earlier version's record says verified on a smoke check made before
+  // its upload finished: the ledger does not count that check for the upload
+  // (`verification_gap`), and neither does the report.
+  const stale = deployRun(M, 2, "2026-12-09T10:05:00Z", V2);
+  stale.verify = { ...stale.verify, checked_at: "2026-12-09T10:04:00Z" };
+  let gapOnRecord = null;
+  E = await evidence({ records: [goodA, stale, redeploy()], fetchReport: listed(R1, R2, R3), editLedger: (L) => { gapOnRecord = L.entries.find((e) => e.run_id === "2")?.verification_gap ?? null; } });
+  check("#585 two published versions, the earlier one verified only on a smoke check older than its upload: unknown",
+    stale.end_state === "published-verified" && /older than the upload/.test(gapOnRecord ?? "") && E.verdict === "unknown" && codes(E).join() === "served-version-unverified" && sev(E, "served-version-unverified") === "unknown"
+    && E.publisher.run_id === "3" && E.serving_version?.candidates.map((c) => `${c.run_id}:${c.end_state}:${c.verified}`).join() === "2:published-verified:false,3:published-verified:true"
+    && finding(E, "served-version-unverified").includes(`run 2 (version ${V2}, published-verified, which does not count here); run 3 (version ${V3}, published-verified)`), { gap: gapOnRecord, v: E.verdict, f: E.findings, s: E.serving_version });
+}
 {
   // An upload of the same commit whose outcome is unknown may be a version too.
   const lostEarlier = { ...rec(M, "outcome-uncertain", 1, "2026-12-08T10:05:00Z"), upload: { outcome: "failure", receipt: false } };
@@ -1161,6 +1232,28 @@ check("#585 CLI collect: a record from an earlier attempt than the listed one is
   run4.status === 0 && fr4?.runs.length === 1 && fr4.runs[0].state === "mismatched" && fr4.runs[0].updated_at === "2026-12-09T12:00:00Z" && fr4.counts.mismatched === 1 && fs.readdirSync(path.join(tmp, "recs4")).length === 0
   && /^release records: listing ok; mismatched 1$/m.test(run4.stdout) && /::warning::run 1: release-record mismatched \(run\.attempt: listed 2, record says 1\)/.test(run4.stdout),
   { status: run4.status, out: run4.stdout, err: run4.stderr.slice(0, 300), fr: fr4 });
+// …and on through the ledger and the report, as attest.yml chains them. That
+// run is the one for the served commit: with the fetch report the ledger step
+// prints no "never published" error, and the report says the publisher is unknown.
+{
+  const quiet = { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", GH_TOKEN: "", GITHUB_TOKEN: "" } };
+  const chain = (name, ...ledgerArgs) => {
+    const led = spawnSync(process.execPath, [path.join(root, "scripts/release-ledger.mjs"), "--dir", path.join(tmp, "recs4"), "--attestation", path.join(tmp, "attestation.json"), "--out", path.join(tmp, `ledger4-${name}.json`), ...ledgerArgs], quiet);
+    const rep = spawnSync(process.execPath, [path.join(root, "scripts/release-evidence.mjs"), "report", "--attestation", path.join(tmp, "attestation.json"), "--ledger", path.join(tmp, `ledger4-${name}.json`),
+      "--fetch-report", path.join(tmp, "fr4.json"), "--dir", path.join(tmp, "recs4"), "--out", path.join(tmp, `ev4-${name}.json`), "--max-age-hours", "100000"], quiet);
+    return { led, rep, ev: fs.existsSync(path.join(tmp, `ev4-${name}.json`)) ? JSON.parse(fs.readFileSync(path.join(tmp, `ev4-${name}.json`), "utf8")) : null };
+  };
+  let c = chain("with", "--fetch-report", path.join(tmp, "fr4.json"));
+  check("#585 CLI chain: the ledger step, given the fetch report, prints no error that the served commit was never published",
+    c.led.status === 0 && !/::error::/.test(c.led.stdout) && !/never published/.test(c.led.stdout) && /publisher \*\*unknown\*\*: .*run 1 \(mismatched\)/.test(c.led.stdout), { status: c.led.status, out: c.led.stdout.slice(0, 500), err: c.led.stderr });
+  check("#585 CLI chain: the report says publisher-unknown (unknown), not publisher-unidentified",
+    c.rep.status === 0 && c.ev?.findings.find((f) => f.code === "publisher-unknown")?.severity === "unknown" && !c.ev.findings.some((f) => f.code === "publisher-unidentified" || /never published/.test(f.message))
+    && c.ev.publisher.unread_runs.join() === "1" && c.ev.verdict !== "verified" && /^- \*\*unknown\*\* `publisher-unknown`: /m.test(c.rep.stdout), { status: c.rep.status, f: c.ev?.findings, err: c.rep.stderr.slice(0, 300) });
+  c = chain("without");
+  check("#585 CLI chain control: a ledger step that is not given the fetch report still says unidentified",
+    /^::error::production is served by an unidentified publisher: /m.test(c.led.stdout) && c.ev?.findings.some((f) => f.code === "publisher-unidentified" && f.severity === "attention") && !c.ev.findings.some((f) => f.code === "publisher-unknown"),
+    { out: c.led.stdout.slice(-300), f: c.ev?.findings });
+}
 
 // The attestation workflow runs collect + report with read-only permissions and no secret.
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
@@ -1179,6 +1272,8 @@ check("attest.yml: the report is given --repo and the job may read Actions data,
 const attestBase = wf.slice(wf.indexOf("- name: Attest "), wf.indexOf("- name: Collect release records")).match(/attest\.mjs --base (https:\/\/\S+)/)?.[1] ?? null;
 check("attest.yml: the report is given --base, the host the attestation read, so that it reads both stamps a second time (#586)",
   !!attestBase && new RegExp(`release-evidence\\.mjs report[\\s\\S]*\\s--base ${attestBase.replace(/[.\/]/g, "\\$&")}(\\s|$)`).test(evidenceStep), { attestBase, evidenceStep });
+check("attest.yml: the ledger step is given the collector's fetch report, which an unread record of the serving run is told from (#585)",
+  /release-ledger\.mjs [^\n]*--fetch-report fetch-report\.json(\s|$)/.test(wf) && /release-evidence\.mjs collect [^\n]*--report fetch-report\.json(\s|$)/.test(wf), wf.slice(wf.indexOf("- name: Collect release records"), wf.indexOf("- name: Release evidence")));
 check("attest.yml: the schedule is hourly, the interval the report expects by default (#573)",
   /cron: '\d{1,2} \* \* \* \*'/.test(wf) && observeSchedule([], {}).expected_last_24h === 0
   && observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-01T00:00:00Z", conclusion: "success" }], { now: NOW }).expected_last_24h === 24, wf.slice(0, 1400));

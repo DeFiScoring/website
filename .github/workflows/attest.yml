@@ -16,7 +16,8 @@ name: Attest production release
 # The release ledger (scripts/release-ledger.mjs) is rebuilt each run from
 # the deploy runs' `release-record` artifacts (#132): rollback target, latest
 # Actions release, and whether production's commit came from this workflow
-# at all ("unidentified" otherwise).
+# at all ("unidentified" otherwise; "unknown" when a run for that commit left
+# a record that could not be read, which the fetch report says).
 #
 # Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
 # the finding, not a fault in this workflow.
@@ -105,7 +106,7 @@ jobs:
         run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
       - name: Release ledger
         if: always()
-        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
+        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
       # Evidence: freshness, rollback-target basis (confirmed only if every
       # newer run was read), served static identity, scheduled-run
       # observation and legacy GitHub Pages activity. Report-only.

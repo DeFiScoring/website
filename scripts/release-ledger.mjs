@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Release ledger and rollback target (#133, slice 2).
 //
-//   node scripts/release-ledger.mjs --dir <records> [--attestation attestation.json] [--out ledger.json]
+//   node scripts/release-ledger.mjs --dir <records> [--attestation attestation.json]
+//        [--fetch-report fetch-report.json] [--out ledger.json]
 //
 // <records> holds the `release-record.json` artifacts of past deploy runs
 // (one per sub-directory or file; scripts/release-record.mjs from #132 writes
@@ -28,10 +29,14 @@
 // With an attestation (scripts/attest.mjs), the ledger also answers "who
 // published what production is serving?": an Actions run in the ledger, or
 // `unidentified` — a publisher outside this repository's deploy workflow.
+// With the collector's fetch report as well, a served commit the ledger does
+// not hold is `unknown` instead when a run for it left a record that could
+// not be read (#585): the ledger cannot say that commit was never published.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bindingGap, publicationOrder, timeMs as time } from "./release-record.mjs";
+import { READ_FAILURES } from "./release-evidence.mjs";
 
 // outcome-uncertain (#468): wrangler ran or was cancelled without a version id,
 // so Cloudflare may have accepted it. Counted as live and unverified, never as
@@ -139,7 +144,12 @@ export function buildLedger(records) {
 // reports no commit (`release: null`, or the HTML fallback at /release.json)
 // is a failure, never filled in from the other component's stamp, and a
 // commit the deploy workflow never published is not Actions' either.
-export function identifyPublisher(ledger, attestation) {
+// "Never published" needs the records to have been read. `fetchReport` is the
+// collector's report (scripts/release-evidence.mjs collect): a run listed for
+// the served commit whose record could not be read (mismatched, rate-limited,
+// …) is why that commit is missing from the ledger, so the publisher is
+// `unknown` and names those runs (`unread_runs`), not `unidentified` (#585).
+export function identifyPublisher(ledger, attestation, fetchReport = null) {
   if (!attestation) return null;
   if (attestation.state === "unreachable") return { publisher: "unknown", reason: "production was unreachable; not a publisher finding" };
   const find = (sha) => [...ledger.entries].reverse().find((e) => e.commit.startsWith(sha) || sha.startsWith(e.commit));
@@ -165,9 +175,18 @@ export function identifyPublisher(ledger, attestation) {
     };
   }
   const foreign = Object.entries(components).filter(([, c]) => c.commit && !c.published_by_actions);
-  if (foreign.length) {
-    const [n, c] = foreign[0];
+  const sameCommit = (a, b) => { const [x, y] = [String(a).toLowerCase(), String(b).toLowerCase()]; return x.startsWith(y) || y.startsWith(x); };
+  const unreadFor = (sha) => (Array.isArray(fetchReport?.runs) ? fetchReport.runs : []).filter((r) => READ_FAILURES.has(r.state) && r.head_sha && sameCommit(r.head_sha, sha));
+  const never = foreign.filter(([, c]) => !unreadFor(c.commit).length);
+  if (never.length) {
+    const [n, c] = never[0];
     return { publisher: "unidentified", commit: c.commit, components, reason: `${foreign.length === 2 && shas[0] === shas[1] ? "" : `the ${n}'s `}${c.commit.slice(0, 12)} was never published by the deploy workflow` };
+  }
+  if (foreign.length) {
+    const [, c] = foreign[0], rows = unreadFor(c.commit);
+    return { publisher: "unknown", commit: c.commit, components, unread_runs: rows.map((r) => r.run_id),
+      reason: `${c.commit.slice(0, 12)} is not in the ledger, and the release record of ${rows.map((r) => `run ${r.run_id} (${r.state})`).join(", ")} for that commit could not be read: `
+        + "whether the deploy workflow published it is not known" };
   }
   if (silent.length) {
     return { publisher: "unknown", commit, components,
@@ -224,9 +243,10 @@ export function summaryMarkdown(ledger, who) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : null; };
   const ledger = buildLedger(readRecords(arg("--dir") || "."));
-  let attestation = null;
+  let attestation = null, fetchReport = null;
   try { attestation = arg("--attestation") ? JSON.parse(fs.readFileSync(arg("--attestation"), "utf8")) : null; } catch { /* none */ }
-  const who = identifyPublisher(ledger, attestation);
+  try { fetchReport = arg("--fetch-report") ? JSON.parse(fs.readFileSync(arg("--fetch-report"), "utf8")) : null; } catch { /* none */ }
+  const who = identifyPublisher(ledger, attestation, fetchReport);
   const out = { ...ledger, serving: who };
   if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(out, null, 2) + "\n");
   const md = summaryMarkdown(ledger, who);

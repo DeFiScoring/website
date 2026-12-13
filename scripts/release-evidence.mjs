@@ -533,9 +533,12 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     ? `the current release, run ${u.run_id} (${String(u.commit).slice(0, 12)}), is outcome-uncertain: production may or may not serve it`
     : `run ${u.run_id} (${String(u.commit).slice(0, 12)}) may have published after the latest recorded release`);
 
-  // Publisher.
+  // Publisher. `unknown` with `unread_runs` is the ledger saying that a run
+  // for the served commit left a record that could not be read (#585): who
+  // published the commit is then not known, which is not "never published".
   const serving = ledger?.serving ?? null;
   if (serving?.publisher === "unidentified") add("publisher-unidentified", "attention", serving.reason);
+  if (serving?.publisher === "unknown" && serving.unread_runs?.length) add("publisher-unknown", "unknown", serving.reason);
 
   // Verification of what production serves (#584). The rollback target above
   // is recovery information: a verified earlier release, on another commit or

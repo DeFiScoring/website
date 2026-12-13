@@ -374,6 +374,39 @@ check("#573 publisher: the same with the Worker unanswered", who.publisher === "
 who = identifyPublisher(L, att("match", D.slice(0, 7), D));
 check("publisher: short commit ids match", who.publisher === "github-actions", who);
 
+// "Never published" needs the records read (#585). The collector's fetch
+// report lists a run for the served commit whose record could not be read:
+// the commit is missing from the ledger for that reason, and the publisher is
+// unknown. Without such a row, or without the report, it stays unidentified.
+{
+  const Y = "9".repeat(40);   // like X, a commit no record names
+  const fr = (...rows) => ({ schema: 1, listing: "ok", runs: rows.map(([run_id, state, head_sha]) => ({ run_id, state, head_sha, created_at: "2026-12-10T10:00:00Z" })) });
+  for (const state of ["mismatched", "rate-limited", "fetch-failed", "permission-denied", "not-found", "unreadable"]) {
+    who = identifyPublisher(L, att("ahead/unknown-commit", X, X), fr([9, state, X]));
+    check(`#585 publisher: a served commit whose run's record is ${state} is unknown, not "never published"`,
+      who.publisher === "unknown" && who.commit === X && who.unread_runs.join() === "9" && !/never published/.test(who.reason)
+      && who.reason === `${X.slice(0, 12)} is not in the ledger, and the release record of run 9 (${state}) for that commit could not be read: whether the deploy workflow published it is not known`, who);
+  }
+  who = identifyPublisher(L, att("ahead/unknown-commit", X, X), fr([8, "rate-limited", X.toUpperCase()], [9, "mismatched", X.slice(0, 12)], [7, "present", X]));
+  check("#585 publisher: every unread run for the commit is named, whatever case or length the listing writes the commit in", who.publisher === "unknown" && who.unread_runs.join() === "8,9" && /run 8 \(rate-limited\), run 9 \(mismatched\)/.test(who.reason), who);
+  for (const [name, report] of [["no fetch report", null], ["a report with no unread run", fr([9, "present", X])], ["an unread run for another commit", fr([9, "mismatched", A])],
+    ["a run for the commit that left no record (absent)", fr([9, "absent", X])], ["a run for the commit whose record expired", fr([9, "expired", X])], ["an unread run that names no commit", fr([9, "fetch-failed", undefined])],
+    ["a fetch report whose runs are not a list", { schema: 1, listing: "ok", runs: "none" }], ["a fetch report with no runs (the listing failed)", { schema: 1, listing: "rate-limited", runs: [] }]]) {
+    who = identifyPublisher(L, att("ahead/unknown-commit", X, X), report);
+    check(`#585 publisher control: with ${name}, a commit the ledger does not hold stays unidentified`, who.publisher === "unidentified" && /was never published by the deploy workflow$/.test(who.reason) && who.unread_runs === undefined, who);
+  }
+  who = identifyPublisher(L, att("mixed", X, Y), fr([9, "mismatched", X]));
+  check("#585 publisher: with the Worker's run unread and the site on a commit never published, the site is still unidentified",
+    who.publisher === "unidentified" && who.commit === Y && /^the site's .* was never published/.test(who.reason), who);
+  who = identifyPublisher(L, att("mixed", D, X), fr([9, "mismatched", X]));
+  check("#585 publisher: one component on an Actions release and the other's run unread is unknown, naming the unread run", who.publisher === "unknown" && who.commit === X && who.unread_runs.join() === "9", who);
+  who = identifyPublisher(L, att("match", D, D), fr([9, "mismatched", D]));
+  check("#585 publisher control: a commit the ledger holds is github-actions whatever else is unread", who.publisher === "github-actions" && who.unread_runs === undefined, who);
+  who = identifyPublisher(L, att("unknown-release", null, X), fr([9, "mismatched", X]));
+  check("#585 publisher control: a component that reports no commit is unidentified, also with an unread run for the other's commit", who.publisher === "unidentified" && /worker reports no commit/.test(who.reason), who);
+  check("#585 summary: the serving line says unknown and why", /publisher \*\*unknown\*\*: .* could not be read/.test(summaryMarkdown(L, identifyPublisher(L, att("ahead/unknown-commit", X, X), fr([9, "mismatched", X])))));
+}
+
 // ---- summary ----
 const md = summaryMarkdown(L, identifyPublisher(L, att("ahead/unknown-commit", X, X)));
 check("summary: rollback target, latest release and serving publisher", md.includes(A.slice(0, 12)) && md.includes(D.slice(0, 12)) && /publisher \*\*unidentified\*\*/.test(md), md);
@@ -391,6 +424,25 @@ try {
   const j = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
   check("CLI: writes the ledger with rollback target and serving publisher",
     p.status === 0 && j?.rollback_target?.commit === A && j?.serving?.publisher === "github-actions", { status: p.status, err: p.stderr, j });
+  // #585: the serving commit's run is listed and its record could not be read.
+  const cli = (...extra) => {
+    const r = spawnSync(process.execPath, [path.join(root, "scripts/release-ledger.mjs"), "--dir", tmp, "--attestation", path.join(tmp, "attestation.json"), "--out", out, ...extra],
+      { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    return { ...r, j: fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null };
+  };
+  fs.writeFileSync(path.join(tmp, "attestation.json"), JSON.stringify(att("ahead/unknown-commit", X, X)));
+  const frFile = path.join(os.tmpdir(), `ledger-fetch-${process.pid}.json`);
+  fs.writeFileSync(frFile, JSON.stringify({ schema: 1, listing: "ok", runs: [{ run_id: 9, run_attempt: 2, head_sha: X, state: "mismatched", created_at: "2026-12-10T10:00:00Z" }] }));
+  let c = cli();
+  check("CLI: a served commit the ledger does not hold prints the unidentified-publisher error",
+    c.status === 0 && c.j?.serving?.publisher === "unidentified" && /^::error::production is served by an unidentified publisher: .* was never published by the deploy workflow$/m.test(c.stdout), { status: c.status, out: c.stdout.slice(-300) });
+  c = cli("--fetch-report", frFile);
+  check("#585 CLI: with --fetch-report listing that commit's run as unread, the publisher is unknown and no error line says it was never published",
+    c.status === 0 && c.j?.serving?.publisher === "unknown" && c.j.serving.unread_runs.join() === "9" && !/::error::/.test(c.stdout) && !/never published/.test(c.stdout)
+    && /publisher \*\*unknown\*\*: .*run 9 \(mismatched\)/.test(c.stdout), { status: c.status, out: c.stdout.slice(0, 400), serving: c.j?.serving });
+  c = cli("--fetch-report", path.join(tmp, "no-such-file.json"));
+  check("#585 CLI: a fetch report that is not there changes nothing", c.status === 0 && c.j?.serving?.publisher === "unidentified", { status: c.status, err: c.stderr });
+  fs.rmSync(frFile, { force: true });
   fs.rmSync(out, { force: true });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -401,6 +453,8 @@ const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf
 check("attest.yml: builds the ledger from deploy-run release-record artifacts", /release-ledger\.mjs/.test(wf) && /release-record/.test(wf));
 check("attest.yml: the fixtures also run when the record script the ledger imports changes (#553)",
   /pull_request:\n\s+paths:\n(?:\s+(?:-|#) .*\n)*?\s+- scripts\/release-record\.mjs\n/.test(wf), wf.slice(0, 1400));
+check("attest.yml: the ledger step is given the fetch report the collect step before it wrote (#585)",
+  /release-evidence\.mjs collect [^\n]*--report (\S+)\n[\s\S]*?release-ledger\.mjs [^\n]*--fetch-report \1(\s|$)/.test(wf), wf.slice(wf.indexOf("- name: Collect release records"), wf.indexOf("- name: Release evidence")));
 check("attest.yml: still no secrets, and only read permissions", !/secrets\./.test(wf) && !/: write/.test(wf) && /actions: read/.test(wf));
 
 const failed = results.filter((x) => !x.ok).length;

@@ -144,6 +144,14 @@
   commit has more than one published version. No version id is read from
   production. How the report should learn one is an open owner decision, in
   `docs/release-evidence.md`; no Worker response and no credential changed.
+- A served commit whose run is listed but whose record could not be read
+  (mismatched, rate-limited, not fetched) is no longer called "never
+  published by the deploy workflow". The ledger step is given the fetch
+  report (`release-ledger.mjs --fetch-report`), reports the publisher as
+  `unknown` with the unread runs and prints no error line for it; the
+  evidence report adds `publisher-unknown` (`unknown`) in place of
+  `publisher-unidentified`. This is what a re-run of the serving run looks
+  like while it is in progress.
 - **Gaps in the scheduled attestation are findings (#573).** The evidence
   report printed "2/24 in 24 h" and raised nothing. It now reports
   `schedule-gap` (runs missing from the last 24 h, with the longest gap;
