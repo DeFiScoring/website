@@ -216,6 +216,103 @@
   response, and a `pricingStatus` of `complete` or `partial`. Unpriced holdings
   add nothing to `portfolioFiat`. Legacy `positions[]` rows gain `price_status`.
 
+## Unreleased — Legacy health-score route uses the abstaining engine (#173)
+
+- `POST /api/health-score` ran its own four-pillar model with no abstention
+  gate: an address with no activity got 520 · Poor, a scan with every source
+  down got 575 · Poor from neutral placeholders, a Snapshot GraphQL error read
+  as zero votes, and each result was persisted with no model id — which the
+  public badge then displayed. The route now calls the same engine as
+  `GET /api/wallet-score` (`scoreAndPersistWallet`), so the same input gets the
+  same `scored` / `reason`, abstentions write no row, and every row carries
+  `model` and `source: "health-score"` in `source_json`. Legacy response fields
+  (`wallet`, `score_band`, `pillars`, `adjustments`, `persisted`, `history`,
+  `cached`) are kept.
+- Cache key bumped `health:v1:` → `health:v2:` so numbers cached before the fix
+  are never replayed. Abstentions cache for `HEALTH_ABSTAIN_TTL_SECONDS`
+  (default 120), scores for 30 minutes.
+- `dashboard.js` no longer falls back to the legacy route; `health-score.js`
+  and `onboarding.js` show a "not scored" notice instead of a number when
+  `scored` is false. `health-score.js` share link no longer references an
+  undefined `band`.
+- Test: `test/legacy-health-score.mjs` (28 checks; 5 pass on main).
+- Test: an unscored legacy answer keeps the legacy fields, reads `score_band: "unscored"`, and has the
+  same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
+- Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
+  pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
+
+## Unreleased — Unavailable inputs never produce a score (CI audit)
+
+- **Contract change, `GET /api/score/{slug}` (#551, #119):** `score` and `band`
+  are nullable. A component that was not observed earns no points (an unknown
+  7-day TVL change used to earn 50, so an empty upstream body was a cached
+  15 · red). Below `min_coverage` the score is withheld with
+  `status: "insufficient"`; above it and below full coverage it is labelled
+  `partial` with its `coverage`. New fields: `status`, `reason`,
+  `status_version`, `coverage`, `min_coverage`, `inputs`, `pillars.*.status`
+  and `pillars.*.components`. Legacy breakdown fields are kept and are `null`
+  when unobserved.
+- A JSON `null`, array or string body, and a null `currentChainTvls`, no longer
+  answer HTTP 500: an unreadable body is 502 `unavailable` with a `reason`.
+- Cache key `score:v1:` → `score:v2:`, so numbers cached before the fix are
+  never replayed. Only a score is cached; a withheld score is not written.
+- New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`),
+  contract in `docs/data-status.md`; the model moved to
+  `worker/lib/protocol-score.js`. The risk badge shows "Not scored" for a
+  withheld score.
+- Wallet score: a first-transaction date remembered from an earlier scan no
+  longer turns a total outage into a score. A wallet scanned in the last week
+  used to come out of an outage with a number at 15% coverage, stored and shown
+  on its badge; it is now unscored (`data_unavailable`) and no row is written.
+- Tests: `test/unavailable-inputs.mjs` drives one failure table through
+  `GET /api/wallet-score`, `POST /api/health-score` and `GET /api/score/{slug}`
+  (no number, no row, no cached number, prior state untouched, recovery on a
+  clock-aware cache); `test/protocol-score-status.mjs` covers the vocabulary
+  and the protocol model.
+- Not decided here, recorded in `docs/data-status.md`: whether abstentions may
+  be cached briefly, the 0.5 coverage threshold, and registering the abstaining
+  protocol model as a new version.
+- Badge, share card and share page (#591): a stored score that could not be
+  read (no database binding, or the query failed) used to render as "no scan
+  yet" / "Not scored" with a shared-cache lifetime, the same picture as a
+  wallet nobody had scanned. It now says "unavailable", answers
+  `cache-control: no-store` and carries `x-defiscoring-data-status:
+  unavailable`. A stored score and a successful empty read are unchanged, byte
+  for byte. The HTTP status stays 200.
+- `scripts/smoke.mjs` `badge-svg` reads the score token whole: an integer from
+  300 through 850 or the unscored state. A label showing -712 or 850.5 used to
+  pass on the three digits inside it. An unavailable badge fails the check, so
+  a release deployed without its score database is no longer verified.
+- Not decided here, recorded in `docs/data-status.md`: 503 or 200 for an
+  unreadable badge, what the badge shows for a stored value outside 300-850,
+  and a production canary row for the smoke check.
+- Review fixes (#551): a TVL history point whose date no Date can hold (for
+  example microseconds) answered HTTP 500 on `GET /api/score/{slug}`; the
+  7-day change is now dated to the reading instead, as it already was for a
+  non-numeric date. `test/unavailable-inputs.mjs` also drives
+  `POST /api/exposure`, the second reader of the protocol score cache: a
+  `score:v1:` number is not replayed into an exposure row, and a withheld
+  score reaches the row as unscored.
+- Not decided here, recorded in `docs/data-status.md` (decision 8) and pinned
+  in the suite: with only the explorer down the protocol route still returns
+  a number, labelled `partial` at coverage 0.5, and caches it for six hours.
+- Review fix (#591): `scripts/smoke.mjs` `badge-svg` asks again, within the
+  settle window, when the badge is marked unavailable, and fails only if it
+  still is. One failed read of the score history during verification used to
+  end a good release as published-unverified.
+- Test only (#590): `test/legacy-row-carryover.mjs` starts from state stored
+  before the fix, the 575 outage row with no model id and its `health:v1:`
+  cache entry (`test/fixtures/legacy-outage-row.json`, captured from main). In
+  an outage neither wallet route returns a number, the old entry is not
+  served, no row is written and the stored row is byte-identical; history
+  lists it with `model: null`; a later scan adds a versioned row that the
+  badge then shows.
+- Known gap, unchanged (#590): until that later scan the badge, share card
+  and share page still present the stored 575. The suite records the three
+  readers as strict expected failures. Which stored rows to hold back and what
+  to show in their place is the owner's decision, recorded in
+  `docs/data-status.md`.
+
 ## Unreleased — Wallet backend fixes
 
 Bug-fix pass over the wallet path: SIWE sign-in, sessions, multi-wallet
