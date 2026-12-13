@@ -22,6 +22,8 @@
 // or failed. A failed verify_only check changes neither the entry's end state
 // nor whether it can be a rollback target; it is carried so that the evidence
 // report does not call a release verified after its latest check failed.
+// `verified_base` is the host the check behind `verified_at` was made against
+// (#585), so the report can tell a release verified somewhere else.
 //
 // With an attestation (scripts/attest.mjs), the ledger also answers "who
 // published what production is serving?": an Actions run in the ledger, or
@@ -89,6 +91,8 @@ export function buildLedger(records) {
       // What placed the entry: the receipt's time, or the run id when there is no receipt.
       order_basis: time(r.upload?.finished_at) != null ? "upload-receipt" : r.run?.id != null ? "run-id" : "none",
       verified_at: verified ? r.verify?.checked_at ?? null : null,
+      // The host that check was made against (#585); a passing verify_only check below replaces both.
+      verified_base: verified ? r.verify?.base ?? null : null,
       // A record may call itself verified on evidence that is not about its
       // upload (records written before #553 could); the ledger checks again.
       verification_gap: verified ? gap : null,
@@ -121,7 +125,7 @@ export function buildLedger(records) {
     const checked = time(r.verify.checked_at), passed = VERIFIED.has(r.end_state);
     const target = [...entries].reverse().find((e) => e.commit === r.commit && finishedBy(e) != null && finishedBy(e) <= checked);
     if (!target) continue;
-    if (passed) Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verification_gap: null });
+    if (passed) Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verified_base: r.verify.base ?? null, verification_gap: null });
     if (!(time(target.last_verify?.checked_at) > checked)) target.last_verify = checkOf(r, passed);
   }
   for (const e of entries) { e.rollback_excluded = rollbackExcluded(e); e.rollback_eligible = !e.rollback_excluded; }
@@ -167,7 +171,10 @@ export function identifyPublisher(ledger, attestation) {
     publisher: "github-actions", commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state,
     // Why that end state does not count for its upload, if it does not (#553),
     // and the latest check of the upload (#584); the evidence report reads all three.
-    verification_gap: match.verification_gap ?? null, last_verify: match.last_verify ?? null, components,
+    verification_gap: match.verification_gap ?? null, last_verify: match.last_verify ?? null,
+    // The matched entry's version, publication time and verified host (#585).
+    // The version is the ledger's newest for the commit, not one read from production.
+    version_id: match.version_id ?? null, published_at: match.published_at ?? null, verified_base: match.verified_base ?? null, components,
     reason: (isCurrent ? "the latest Actions release" : `an older Actions release (run ${match.run_id}); the latest is ${ledger.current.commit.slice(0, 12)}`)
       + (shas[0] !== shas[1] ? `; the site is on ${components.site.commit.slice(0, 12)} (run ${components.site.run_id})` : ""),
   };

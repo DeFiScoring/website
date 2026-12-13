@@ -252,6 +252,32 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
   const servedStale = identifyPublisher(L, { state: "match", worker: { sha: B }, site: { sha: B } });
   check("#584 publisher: …and so is the reason its verification does not count for its upload; such an entry has no last_verify",
     servedStale.end_state === "published-verified" && /older than the upload/.test(servedStale.verification_gap) && servedStale.last_verify === null && L.current.last_verify === null, servedStale);
+  // ---- #585: the host behind verified_at, and what the publisher answer names ----
+  {
+    const HOST = "https://release.example.test", ELSEWHERE = "https://staging.example.test";
+    const onHost = (r, base) => ({ ...r, verify: { ...r.verify, base } });
+    L = buildLedger([a1, b1u]);
+    check("#585 verified_base is the host of the check behind verified_at; an unverified entry has neither",
+      a1.verify.base === HOST && L.entries[0].verified_base === HOST && L.entries[0].verified_at === a1.verify.checked_at && L.entries[1].verified_base === null && L.entries[1].verified_at === null, L.entries);
+    L = buildLedger([a1, onHost(b1, ELSEWHERE)]);
+    check("#585 a run verified against another host carries that host, and one whose record names none carries none",
+      L.current.end_state === "published-verified" && L.current.verified_base === ELSEWHERE && buildLedger([a1, onHost(b1, undefined)]).current.verified_base === null, L.current);
+    L = buildLedger([a1, onHost(b1, ELSEWHERE), verifyOnly(B, "108", T(11, 30))]);
+    check("#585 a passing verify_only check replaces verified_at and verified_base together",
+      L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(11, 30) && L.current.verified_base === HOST, L.current);
+    L = buildLedger([a1, b1, failedOnly(B, "108", T(11, 30), { base: ELSEWHERE })]);
+    check("#585 a failed verify_only check replaces neither",
+      L.current.verified_at === b1.verify.checked_at && L.current.verified_base === HOST && L.current.last_verify.ok === false, L.current);
+    L = buildLedger([a1, b1]);
+    const servedB = identifyPublisher(L, { state: "match", worker: { sha: B }, site: { sha: B } });
+    check("#585 publisher: the serving entry's version id, publication time and verified host are passed on",
+      servedB.run_id === "102" && servedB.version_id === VB && servedB.published_at === T(11) && servedB.verified_base === HOST, servedB);
+    // Two uploads of A (10:00 and 14:00): the commit names the later one, and nothing read from production says which serves.
+    L = buildLedger([a1, b1, a1Again]);
+    const servedA = identifyPublisher(L, { state: "behind", worker: { sha: A }, site: { sha: A } });
+    check("#585 publisher: with two versions of the served commit on record, the answer is the newest entry for that commit",
+      L.entries.filter((e) => e.commit === A).length === 2 && servedA.run_id === "109" && servedA.version_id === a1Again.upload.version_id && servedA.published_at === T(14), servedA);
+  }
   // Records are applied in the order of their checks, whatever order they are read in.
   L = buildLedger([verifyOnly(A, "110", T(13)), verifyOnly(A, "107", T(12, 5)), a1u, b1u]);
   check("#553 two verify_only records for one upload, read newest first: the entry shows the later check",

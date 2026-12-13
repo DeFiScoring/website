@@ -12,10 +12,18 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
   | `absent` | the run uploaded no `release-record` (it predates #132, or was cancelled before the record job) | known gap |
   | `expired` | past retention (listing says `expired`, or the download answers 410) | known gap, permanent |
   | `unreadable` | downloaded, but not a schema-1 record (or not a zip) | read failure |
+  | `mismatched` | downloaded and parsed, but it names another run id, attempt or commit than the run it was listed under (#585) | read failure; the record is left out of the ledger |
   | `permission-denied` | 401, or 403 with no rate-limit signal | read failure |
   | `rate-limited` | 429, or 403 with `x-ratelimit-remaining: 0` or `retry-after` | read failure |
   | `not-found` | 404 listing a run's artifacts (deleted run, or no access) | read failure |
   | `fetch-failed` | network error, timeout, 5xx | read failure |
+
+  A record is compared with the run it was listed under (#585), field by field, and the row's `detail` names what differs:
+  - `run.id`: always. A record that names no run is not that run's.
+  - `run.attempt`: when the listing states an attempt. A later attempt that never wrote a record leaves the earlier attempt's in place, and that record does not say what the later attempt did. This is the case that can happen today; the other two are defensive.
+  - `commit`: against the listed head commit. Only a `verify_only` dispatch names another commit (its `commit` input), so only a `workflow_dispatch` run whose record says `verify_only` is exempt.
+
+  `verify.expected_release` is not compared here. A run can record a smoke check that named another commit; that release is live and `published-unverified`, and dropping its record would hide it. The ledger already refuses to count such a check (#553).
 
   A refused listing of the runs themselves is recorded as `listing: <state>`. "No runs" and "runs could not be listed" are therefore different results, and an empty ledger built from an unread set is reported as *unread*, not *no releases*.
 
@@ -50,12 +58,19 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `served-run-unverified`: that run did not end `published-verified` or `verify-rerun-passed`, or its record says so on a smoke record the ledger does not accept as being about its upload (`verification_gap`, #553). It is `attention` when the end state is known and `unknown` when none is on record. The finding names the run and its end state.
     - `served-run-reverify-failed`: the run ended verified, and the latest check of its upload failed. It is `attention` for a failed assertion and `unknown` when the host gave no answer.
     - The rollback target is recovery information. A verified earlier release, on another commit or an earlier version of the same commit, is never evidence about the release being served, and a failed `verify_only` check does not change the rollback target (#553 decides what can be one).
-    - Limits: the serving run is the newest ledger entry for the served commit, so two versions of one commit are not told apart; in a `mixed` state only the Worker's run is examined (the verdict is `attention` already); a `verify_only` run that left no smoke record names no check and marks nothing.
+    - `served-run-other-host` (#585): the run ended verified, and the check behind that (`verified_base`: the run's own smoke check, or the latest passing `verify_only` check) was made against another host than the attested one. It is `attention` when both hosts are on record and differ, and `unknown` when the record or the attestation names none. Hosts compare without trailing slashes and without regard to case. A later passing check against another host therefore reads as not verified here until one passes against the attested host.
+    - Limits: in a `mixed` state only the Worker's run is examined (the verdict is `attention` already); a `verify_only` run that left no smoke record names no check and marks nothing.
+  - **Serving version (#585).** `/health` and `/release.json` name a commit and never a Worker version id, so the report cannot read which version serves. The serving run is the newest ledger entry for the served commit. `serving_version` and the summary's "Serving version" row say what is on record:
+    - `identity: by-commit`: the ledger holds one published version of the served commit. Its version id and run are shown as known by commit, not as read from production.
+    - `identity: unverified`: the ledger holds more than one published version of the served commit (`candidates`). `served-version-unverified` lists them. It is `unknown` unless every one of them is verified; then whichever serves is a verified version and the finding is `info`, which does not block `verified`. A later verified version does not settle it: nothing read from production tells the versions apart, and it clears when the served commit changes.
+    - `served-commit-run-unrecorded` (`unknown`): a run for the served commit left no record (`absent` or `expired`) and was still active after the serving upload finished, by its `updated_at` or `created_at`. It may have published another version of that commit. A run that ended before the serving upload finished stays a known gap. The finding clears when the run's record job is re-run and writes a record, or when the served commit changes.
+    - A version is "verified" here by the same rule as the serving run: end state, binding to its upload, latest check, and the attested host.
+    - Limits: versions are counted per ledger entry, and the ledger keeps one entry per run, so two uploads made by two attempts of one run are one entry; a version published outside the deploy workflow for the same commit is not in the ledger at all (#548).
   - **#468 states:** an `outcome-uncertain` upload is surfaced as `upload-outcome-uncertain` (attention). The ledger counts it as live since 58b85a0, so it is usually the current entry and the finding says the current release may or may not be served. A ledger that drops the state still gets the "after the latest recorded release" finding, where "after" is by publication order: a regenerated record of an older run is not a newer upload. It is never a rollback target. `superseded` is ignored.
   - **Scheduled attestation:** whether a `schedule` run on `main` was observed, when it last ran and with what conclusion, and how many runs in the last 24 h out of 24 expected.
   - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
   - **Verdict:**
-    - `verified` requires all of: a fresh `match`; both stamps found again unchanged on the report's own read; a `github-actions` publisher; **the serving run itself verified**, meaning the run that published what production serves ended `published-verified` or `verify-rerun-passed`, on a smoke record about its own upload, and the latest check of that upload did not fail; every record read; the rollback target `confirmed`; the schedule observed; and Pages quiet with no findings.
+    - `verified` requires all of: a fresh `match`; both stamps found again unchanged on the report's own read; a `github-actions` publisher; **the serving run itself verified**, meaning the run that published what production serves ended `published-verified` or `verify-rerun-passed`, on a smoke record about its own upload and against the attested host, and the latest check of that upload did not fail; every record read and matching its run; no unrecorded run for the served commit after the serving upload; no unverified version of the served commit on record beside the serving one; the rollback target `confirmed`; the schedule observed; and Pages quiet with no findings.
     - A `confirmed` rollback target does not make the serving release verified. A release that failed verification is `attention` whether or not an earlier release passed.
     - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
 
@@ -64,6 +79,18 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
   - deploy-publish outcomes: `skipped` with the failed gate, `ran-*`, `no-jobs` (cancelled before any job started), and `jobs-unread`;
   - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
   - verified releases from release records. With no records, the count is *unknown*, not zero.
+
+## Open decision (#585): which version is serving
+
+Not decided here. The report learns the served commit from production and the version from the ledger. The owner's choice is between:
+
+- **A.** The Worker reports its own version id on `/health` (a Wrangler version-metadata binding and one field in a public response; takes effect with the next deploy).
+- **B.** The attestation job asks Cloudflare for the active deployment (a read-only credential in a workflow that holds no secret today; `test/release-evidence.mjs` asserts that it holds none).
+- **C.** Neither: identity stays at commit level, and the report keeps saying so.
+
+What is implemented is the part that is true under all three until A or B exists: the report states what the ledger has on record for the served commit and that the version was not read from production. It shows no served version id, compares none with `upload.version_id`, changes no Worker response and adds no credential. Under A or B, the "Serving version" row and `served-version-unverified` would give way to a comparison of the served version id with the record's.
+
+Also left as they are: a run listed with conclusion `failure` whose record says `published-verified` is not cross-checked (the record's end state stands), and a mismatched record of the serving run leaves the ledger without that commit, so the report also says `publisher-unidentified`, as it does for any unread record of the serving run.
 
 ## Open for review (#586)
 
@@ -120,12 +147,12 @@ The release record fields read here, all `schema: 1`, are listed below. A change
 
 | Field | Values read |
 |---|---|
-| `commit` | — |
-| `run` | `.id`, `.attempt`, `.verify_only` |
+| `commit` | compared with the listed run's head commit (#585) |
+| `run` | `.id`, `.attempt` (both compared with the listed run, #585), `.verify_only` |
 | `end_state` | `published-verified`, `published-unverified`, `verify-rerun-passed`, `outcome-uncertain`, `superseded`, `not-published` |
 | `candidate` | `.artifact_id`, `.artifact_digest` (used when the upload receipt carries none) |
 | `upload` | `.version_id`, `.finished_at`, `.attempt`, `.artifact_id`, `.artifact_digest` |
-| `verify` | `.checked_at`, `.expected_release`, `.attempt`, `.failing_checks`, `.unreachable` (a failed check that got no answer, #584) |
+| `verify` | `.checked_at`, `.expected_release`, `.attempt`, `.failing_checks`, `.unreachable` (a failed check that got no answer, #584), `.base` (the host the check was made against, #585) |
 | `generated_at` | to choose between two records of the same run and attempt, and as the latest time an upload with no receipt can have finished (a `verify_only` check after it settles that entry); never for order (#553) |
 
 The artifact must be named `release-record` and contain `release-record.json`.
@@ -139,8 +166,8 @@ The same `_site`/`dist` gives different digests, so the two cannot be compared. 
 ## Run
 
 ```
-node test/release-evidence.mjs        # offline; 187 checks
-node test/release-ledger.mjs          # offline; 83 checks
+node test/release-evidence.mjs        # offline; 244 checks
+node test/release-ledger.mjs          # offline; 89 checks
 node test/ci-baseline.mjs             # offline; 22 checks
 node scripts/ci-baseline.mjs --repo <owner/name> --logs 10 --out baseline.json   # read-only, needs GH_TOKEN
 ```

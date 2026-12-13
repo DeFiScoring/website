@@ -124,6 +124,26 @@
   `--max-age-hours abc` used to make any attestation fresh. The severity of a
   lost stamp and the two limits are listed for review in
   `docs/release-evidence.md`.
+- **A release record must be its run's own, and the report says when it
+  cannot tell which version serves (#585).** The collector accepted any
+  schema-1 record a run handed back. A record that names another run id,
+  attempt or commit than the run it was listed under is now `mismatched`: a
+  read failure, left out of the ledger, with the field named
+  (`records-mismatched`). The reachable case is a later attempt that never
+  wrote a record.
+- `verified` also requires that the serving run was verified against the
+  attested host (`served-run-other-host`), that every run for the served
+  commit still active after the serving upload left a record
+  (`served-commit-run-unrecorded`), and that no unverified version of the
+  served commit is on record beside the serving one
+  (`served-version-unverified`). Reports that were `verified` in
+  these cases become `unknown` or `attention`; the report stays advisory.
+- The report has a "Serving version" row (`serving_version` in
+  `evidence.json`): the version the ledger has for the served commit, stated
+  as known by commit, or "identity unverified" with every candidate when the
+  commit has more than one published version. No version id is read from
+  production. How the report should learn one is an open owner decision, in
+  `docs/release-evidence.md`; no Worker response and no credential changed.
 
 ## Unreleased — Reproducible integration evidence (#200)
 

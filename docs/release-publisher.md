@@ -284,6 +284,14 @@ release `verified` after its latest check failed: a failed assertion is
 check clears both. Whether such an entry should stop being a rollback target
 is not decided here.
 
+Each verified entry also names the host its verifying check was made against
+(`verified_base`, #585): the run's own smoke check, or the latest passing
+`verify_only` check. The evidence report compares it with the attested host.
+The ledger's answer to "who published what production serves" is the newest
+entry for the served commit, with that entry's version id and publication
+time. It is a reading of the commit: production reports no version id, so two
+versions of one commit are not told apart (the open decision in #585).
+
 The record (artifact `release-record`) holds the Cloudflare **version id**
 from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, and the
 rollback target: the last run whose `upload` **and** `verify` jobs both

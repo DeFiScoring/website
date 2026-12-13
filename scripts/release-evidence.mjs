@@ -12,13 +12,17 @@
 //      expired            the artifact passed its retention (listing says
 //                         expired, or the download answers 410)
 //      unreadable         downloaded, but not a schema-1 record
+//      mismatched         downloaded and parsed, but it names another run id,
+//                         attempt or commit than the run it was listed under
+//                         (#585): it is not that run's record
 //      permission-denied  401, or 403 without a rate-limit signal
 //      rate-limited       429, or 403 with x-ratelimit-remaining: 0
 //      not-found          404 listing a run's artifacts (deleted run, or no
 //                         access to a private repository)
 //      fetch-failed       network error, timeout or 5xx
 //    `absent` and `expired` are known gaps. The rest are failures to read,
-//    and the ledger built from such a set is incomplete, not "empty".
+//    and the ledger built from such a set is incomplete, not "empty". Only
+//    `present` records reach the ledger.
 //
 // 2. The served static identity. /release.json and / are read with their
 //    headers, so the report can say which artifact pipeline stamped the
@@ -30,6 +34,13 @@
 //    changed, went missing or got no answer in between. The attestation's
 //    `checked_at` must be a time, not older than --max-age-hours and not
 //    ahead of the report's clock by more than --max-skew-minutes.
+//
+// 4. What the records can and cannot say about the version being served
+//    (#585). Production names a commit, never a Worker version id. The report
+//    therefore says so when the ledger holds more than one published version
+//    of the served commit, when a run for that commit left no record, and
+//    when the check that verified the serving run was made against another
+//    host than the one attested.
 //
 //   node scripts/release-evidence.mjs collect --repo o/n [--workflow deploy.yml] [--branch main]
 //        [--limit 50] --dir records --report fetch-report.json
@@ -47,9 +58,9 @@ import { fileURLToPath } from "node:url";
 import { publicationOrder, recordKey, timeMs } from "./release-record.mjs";
 import { readWorker } from "./attest.mjs";
 
-export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
+export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
 export const KNOWN_GAPS = new Set(["absent", "expired"]);
-export const READ_FAILURES = new Set(["unreadable", "permission-denied", "rate-limited", "not-found", "fetch-failed"]);
+export const READ_FAILURES = new Set(["unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"]);
 const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
 const SHA = /^[0-9a-f]{7,40}$/i;
 
@@ -97,6 +108,31 @@ export function readZipEntry(buf, name) {
 }
 
 // ---------------------------------------------------------------- collect
+// Is a downloaded record the record of the run it was listed under (#585)?
+// The ledger keys every entry on the record's own run id, attempt and commit,
+// so each is compared with what the run listing states. Returns the fields
+// that differ, as [{ field, listed, record }]; empty when the record matches.
+//   run.id       always. A record that names no run is not this run's.
+//   run.attempt  when the listing states one. A later attempt that left no
+//                record leaves the earlier attempt's in place: that record
+//                does not say what the later attempt did.
+//   commit       when the listing states a head commit. deploy.yml releases
+//                the run's own commit; only a verify_only dispatch names
+//                another (its `commit` input), and only a workflow_dispatch
+//                run can be one.
+// `verify.expected_release` is not compared here: a smoke record for another
+// commit is something a run can legitimately record (the release is then
+// published-unverified), and the ledger already refuses to count it (#553).
+export function recordMismatch(run, rec) {
+  const out = [];
+  const differ = (field, listed, record) => out.push({ field, listed, record: record ?? null });
+  if (String(rec.run?.id ?? "") !== String(run.id)) differ("run.id", run.id, rec.run?.id);
+  if (run.run_attempt != null && (rec.run?.attempt == null || Number(rec.run.attempt) !== Number(run.run_attempt))) differ("run.attempt", run.run_attempt, rec.run?.attempt);
+  const namesItsOwn = run.event === "workflow_dispatch" && rec.run?.verify_only === true;
+  if (run.head_sha != null && !namesItsOwn && String(rec.commit).toLowerCase() !== String(run.head_sha).toLowerCase()) differ("commit", run.head_sha, rec.commit);
+  return out;
+}
+
 // api(path) → { status, headers, json?, body? } | { error }
 // download(artifact) → { status, headers, bytes } | { error }
 export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, at = new Date().toISOString() }) {
@@ -110,7 +146,7 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
   }
   for (const run of list.json?.workflow_runs ?? []) {
     const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, head_sha: run.head_sha, event: run.event,
-                  conclusion: run.conclusion ?? run.status ?? null, created_at: run.created_at, state: null, detail: null };
+                  conclusion: run.conclusion ?? run.status ?? null, created_at: run.created_at, updated_at: run.updated_at ?? null, state: null, detail: null };
     report.runs.push(row);
     const arts = (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
     const ac = classifyHttp(arts);
@@ -131,6 +167,14 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
       if (!rec) row.detail = "release-record.json is not a schema-1 record";
     } catch (e) { row.detail = e.message; }
     if (!rec) { row.state = "unreadable"; continue; }
+    // Not this run's record (#585): left out of the ledger, and a read failure.
+    const differs = recordMismatch(run, rec);
+    if (differs.length) {
+      const shown = (d, v) => (v == null ? "none" : d.field === "commit" ? String(v).slice(0, 12) : String(v));
+      row.state = "mismatched"; row.mismatch = differs.map((d) => d.field);
+      row.detail = differs.map((d) => `${d.field}: listed ${shown(d, d.listed)}, record says ${shown(d, d.record)}`).join("; ");
+      continue;
+    }
     row.state = "present"; row.end_state = rec.end_state;
     records.push(rec);
   }
@@ -321,7 +365,10 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   };
   if (!fetchReport) add("records-not-collected", "unknown", "no fetch report: the ledger's inputs are unknown");
   else if (fetchReport.listing !== "ok") add(`records-listing-${fetchReport.listing}`, "unknown", `deploy runs could not be listed (${fetchReport.listing_detail ?? fetchReport.listing}); an empty ledger here means unread, not no releases`);
-  for (const s of READ_FAILURES) if (counts[s]) add(`records-${s}`, "unknown", `${counts[s]} deploy run(s) with release-record ${s}`);
+  // A mismatched record names what differs from its listed run (#585).
+  for (const s of READ_FAILURES) if (counts[s]) add(`records-${s}`, "unknown", s === "mismatched"
+    ? `${counts[s]} deploy run(s) whose release-record is not that run's, left out of the ledger: ${runs.filter((r) => r.state === s).map((r) => `run ${r.run_id} (${r.detail ?? "no detail"})`).join("; ")}`
+    : `${counts[s]} deploy run(s) with release-record ${s}`);
   if (counts.expired) add("records-expired", "info", `${counts.expired} release-record artifact(s) past retention; those runs are permanently outside the ledger`);
 
   // Rollback target.
@@ -371,8 +418,15 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   // is verified when the run that published it ended verified, on a smoke
   // record the ledger accepts as being about that upload (#553), and the
   // latest check of its upload (a later verify_only dispatch) did not fail.
+  // The check that verified it must also have been made against the host the
+  // attestation read (#585): a record verified against another host does not
+  // verify this one, and one that names no host verifies none.
   const recheck = serving?.last_verify ?? null, gap = serving?.verification_gap ?? null;
-  const servedVerified = VERIFIED.has(serving?.end_state) && !gap && recheck?.ok !== false;
+  const hostOf = (b) => (typeof b === "string" && b.trim() ? b.trim().replace(/\/+$/, "").toLowerCase() : null);
+  const attestedHost = hostOf(attestation?.base);
+  const onAttestedHost = (e) => attestedHost != null && hostOf(e?.verified_base) === attestedHost;
+  const entryVerified = (e) => VERIFIED.has(e?.end_state) && !e.verification_gap && e.last_verify?.ok !== false && onAttestedHost(e);
+  const servedVerified = entryVerified(serving);
   if (serving?.publisher === "github-actions") {
     const run = `run ${serving.run_id ?? "(no run id)"} (${String(serving.commit).slice(0, 12)})`;
     const failing = (c) => (c?.ok === false && c.failing_checks?.length ? `; failing checks: ${c.failing_checks.join(", ")}${c.unreachable ? " (the host gave no answer)" : ""}` : "");
@@ -382,6 +436,62 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     else if (recheck?.ok === false) add("served-run-reverify-failed", recheck.unreachable ? "unknown" : "attention",
       `${run} published what production serves and ended ${serving.end_state}, but the latest check of it, ${recheck.checked_at} by run ${recheck.run_id ?? "(no run id)"}, `
       + (recheck.unreachable ? "got no answer from the host" : "failed") + failing(recheck));
+    // Two hosts on record that differ need attention; a host missing on
+    // either side leaves it unknown.
+    if (VERIFIED.has(serving.end_state) && !gap && !onAttestedHost(serving)) {
+      const checked = hostOf(serving.verified_base);
+      add("served-run-other-host", checked && attestedHost ? "attention" : "unknown",
+        `${run} published what production serves and ended ${serving.end_state}, but the check that verified it ${checked ? `was made against ${checked}` : "names no host"}, and `
+        + `${attestedHost ? `production was attested at ${attestedHost}` : "the attestation names no host"}: it does not verify the release served there`);
+    }
+  }
+
+  // Which version is served (#585). /health and /release.json name a commit,
+  // never a Worker version id, so the serving run above is the ledger's
+  // reading of that commit: its newest published entry. Nothing read from
+  // production tells two versions of one commit apart. Until something does
+  // (the open decision in #585), the report states what is on record and
+  // never calls the release verified on the commit alone:
+  //   - more than one published version of the served commit: identity is
+  //     unverified. `unknown` unless every one of them is verified, in which
+  //     case whichever serves is a verified version and the statement is
+  //     `info`;
+  //   - a run for the served commit that left no record and was still active
+  //     after the serving upload finished may have published another version:
+  //     `unknown`, not a silent known gap. One that ended before the serving
+  //     upload finished cannot have replaced it.
+  let servingVersion = null;
+  if (serving?.publisher === "github-actions") {
+    const short = (x) => String(x).slice(0, 12), ofCommit = (sha) => !!sha && same(String(sha).toLowerCase(), String(serving.commit).toLowerCase());
+    const candidates = (ledger?.entries ?? []).filter((e) => ofCommit(e.commit))
+      .map((e) => ({ run_id: e.run_id ?? null, run_attempt: e.run_attempt ?? null, version_id: e.version_id ?? null, end_state: e.end_state ?? null,
+                     published_at: e.published_at ?? null, verified: entryVerified(e) }));
+    // An entry can end verified and still not count here: its latest check
+    // failed, or its check was about another upload or another host.
+    const standing = (c) => (c.verified ? "" : VERIFIED.has(c.end_state) ? ", which does not count here" : ", not verified");
+    const several = candidates.length > 1;
+    const since = timeMs(serving.published_at);
+    const lastActive = (r) => { const t = [timeMs(r.created_at), timeMs(r.updated_at)].filter((x) => x != null); return t.length ? Math.max(...t) : null; };
+    const unrecorded = runs.filter((r) => KNOWN_GAPS.has(r.state) && ofCommit(r.head_sha) && (since == null || lastActive(r) == null || lastActive(r) > since));
+    servingVersion = {
+      // `by-commit`: the one published version of the served commit on
+      // record, named by the commit and not read from production.
+      // `unverified`: more than one, and nothing says which.
+      identity: several ? "unverified" : "by-commit", commit: serving.commit, run_id: several ? null : serving.run_id ?? null,
+      version_id: several ? null : serving.version_id ?? null, candidates, unrecorded_runs: unrecorded.map((r) => r.run_id),
+    };
+    if (several) {
+      const all = candidates.every((c) => c.verified);
+      add("served-version-unverified", all ? "info" : "unknown",
+        `${candidates.length} published versions of ${short(serving.commit)} are on record: `
+        + candidates.map((c) => `run ${c.run_id ?? "(no run id)"} (${c.version_id ? `version ${c.version_id}` : "no version id"}, ${c.end_state}${standing(c)})`).join("; ")
+        + ". Production names only the commit, so which of them it serves is not verified; "
+        + (all ? "each of them is verified" : "they are not all verified, and the commit alone does not verify the release"));
+    }
+    if (unrecorded.length) add("served-commit-run-unrecorded", "unknown",
+      `${unrecorded.length} run(s) for the served commit ${short(serving.commit)} left no release record and ${since == null ? "the serving upload has no finish time on record" : `were active after the serving upload by run ${serving.run_id ?? "(no run id)"} finished (${serving.published_at})`}: `
+      + unrecorded.map((r) => `run ${r.run_id} (${r.state}${r.event ? `, ${r.event}` : ""}${r.conclusion ? `, ${r.conclusion}` : ""})`).join("; ")
+      + ". Such a run may have published another version of that commit");
   }
 
   if (schedule && !schedule.observed) add("schedule-not-observed", "unknown", schedule.reason);
@@ -392,7 +502,15 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
   const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
   return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
-           records: coverage, rollback, uncertain_uploads: uncertain, schedule, legacy_pages: legacy, findings };
+           serving_version: servingVersion, records: coverage, rollback, uncertain_uploads: uncertain, schedule, legacy_pages: legacy, findings };
+}
+
+// The version row: what the ledger has on record for the served commit. It is
+// never a version id read from production (#585).
+function servingVersionCell(v) {
+  if (!v) return "—";
+  if (v.identity === "unverified") return `identity unverified: ${v.candidates.length} published versions of this commit on record (${v.candidates.map((c) => `run ${c.run_id ?? "—"}${c.version_id ? ` \`${c.version_id}\`` : ""}`).join(", ")})`;
+  return `${v.version_id ? `\`${v.version_id}\`` : "no version id on record"} (run ${v.run_id ?? "—"}), by commit: production names no version id`;
 }
 
 export function summaryMarkdown(e) {
@@ -406,6 +524,7 @@ export function summaryMarkdown(e) {
     `| Worker stamp | ${e.worker_identity?.state ?? "not probed"} |`,
     `| Static stamp | ${e.static_identity?.state ?? "not probed"}${e.static_identity?.format ? ` (${e.static_identity.format})` : ""}, served by ${e.static_identity?.served_by ?? "—"} |`,
     `| Publisher | ${e.publisher?.publisher ?? "—"}${e.publisher?.publisher === "github-actions" ? ` (run ${e.publisher.run_id ?? "—"}: ${e.publisher.end_state ?? "no end state"})` : ""} |`,
+    `| Serving version | ${servingVersionCell(e.serving_version)} |`,
     `| Records | listing ${e.records.listing}; ${e.records.runs} run(s); ${Object.entries(e.records.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"} |`,
     `| Rollback target | ${short(e.rollback.commit)} — ${e.rollback.basis}${e.rollback.reason ? `: ${e.rollback.reason}` : ""} |`,
     `| Scheduled attestation | ${e.schedule ? (e.schedule.observed ? `last ${e.schedule.last_run_at} (${e.schedule.last_conclusion}), ${e.schedule.runs_last_24h}/${e.schedule.expected_last_24h} in 24 h` : "not observed") : "—"} |`,
