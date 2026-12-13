@@ -18,7 +18,7 @@ The columns of `evidence_objects` are exactly the row `putObject` builds. Migrat
 
 ## Bucket: `createR2EvidenceBucket(r2)`
 
-`putObject` calls `head()` before `put()`. Another invocation can write the same key in between. Its bytes are identical, but a plain R2 `put` would still overwrite the object and reset its upload time and metadata. The adapter sends `onlyIf: { etagDoesNotMatch: "*" }`, so R2 refuses the second write. R2 reports the refusal by returning `null`, and the adapter reports it as `created: false`. The store's result is unchanged: the bytes are there.
+`putObject` calls `head()` before `put()`. Another invocation can write the same key in between. Its bytes are identical, but a plain R2 `put` would still overwrite the object and reset its upload time and metadata. The adapter sends the conditional header `If-None-Match: *` (as `onlyIf: new Headers(...)`), the form Cloudflare documents as create-only (R2 [conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)); the Workers API reference does not list `"*"` as a value of `etagDoesNotMatch`. So R2 refuses the second write. R2 reports the refusal by returning `null`, and the adapter reports it as `created: false`. The store's result is unchanged: the bytes are there.
 
 ## Wiring
 
