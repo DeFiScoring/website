@@ -3,13 +3,15 @@
 // checkout whose merge SHA differs from the PR head, the real Node build, the
 // artifact hand-off, a stand-in `wrangler` that records what it was asked to
 // upload, the deployment-record check, and scripts/verify-pages.mjs against
-// the uploaded bytes served through the uploaded dist/_worker.js router.
+// the uploaded bytes served through the uploaded dist/_worker.js router, with
+// the real API Worker (worker/index.js) behind its service binding.
 //
 // Proves: event SHA = build revision = release.json sha = Wrangler commit
 // hash, and the uploaded tree's digest = the build's digest. Then the ways it
 // must stop: fork and disabled previews (no upload), a missing credential, a
 // wrong artifact (before upload), a record for another commit (after upload),
-// and an API binding where none may exist.
+// an API binding where none may exist, and a bound deployment whose dynamic
+// routes answer a page, a redirect, an error or another Worker revision.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,8 +20,9 @@ import crypto from "node:crypto";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import * as yaml from "js-yaml";
 import { build } from "../scripts/build-site.mjs";
-import { MATRIX, STAGES, runMatrix, apexProblem } from "../scripts/pages-smoke-matrix.mjs";
+import { MATRIX, STAGES, runMatrix, apexProblem, judge } from "../scripts/pages-smoke-matrix.mjs";
 import { routeFor } from "../functions-src/pages-router.js";
+import worker from "../worker/index.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -201,7 +204,15 @@ function asset(req) {
   return new Response(req.method === "HEAD" ? null : fs.readFileSync(path.join(SITE, f)),
     { status: hit ? 200 : 404, headers: { "content-type": TYPES[path.extname(f)] || "application/octet-stream" } });
 }
-const fakeApi = { fetch: async () => new Response(JSON.stringify({ ok: true, release: REVISION }), { headers: { "content-type": "application/json" } }) };
+// The API binding is the real Worker, deployed from the build revision. Its
+// own assets binding is the single-page fallback production has today, and
+// counts its calls: a probe that lands there was not routed by the Worker.
+// `apiFault` replaces the Worker's answer for one scenario.
+let workerFallbacks = 0, apiFault = null, workerRelease = REVISION;
+const workerAssets = { fetch: async (req) => { workerFallbacks++; return new Response(req.method === "HEAD" ? null : fs.readFileSync(path.join(SITE, "index.html")),
+  { headers: { "content-type": "text/html; charset=utf-8" } }); } };
+const workerFetch = (req) => worker.fetch(req, { RELEASE_SHA: workerRelease, ASSETS: workerAssets }, { waitUntil() {} });
+const realApi = { fetch: async (req) => (apiFault ? apiFault(req) : workerFetch(req)) };
 async function serveWith(env) {
   const s = http.createServer(async (req, res) => {
     const r = await router.fetch(new Request(`http://${req.headers.host}${req.url}`, { method: req.method }), { ASSETS: { fetch: async (q) => asset(q) }, ...env });
@@ -211,14 +222,16 @@ async function serveWith(env) {
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
   return s;
 }
-function verify(port, api, sha = REVISION) {
+// A CLI run beside the fixture server (async: the server shares this process).
+function cli(script, args) {
   return new Promise((ok) => {
-    const c = spawn(process.execPath, ["scripts/verify-pages.mjs", "--base", `http://127.0.0.1:${port}`, "--sha", sha, "--api", api, "--local", "--deadline", "8"],
-      { env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    const c = spawn(process.execPath, [script, ...args], { env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
     let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d));
     c.on("close", (code) => ok({ code, out }));
   });
 }
+const verify = (port, api, sha = REVISION, extra = []) =>
+  cli("scripts/verify-pages.mjs", ["--base", `http://127.0.0.1:${port}`, "--sha", sha, "--api", api, "--local", "--deadline", "8", ...extra]);
 let srv = await serveWith({});
 const port = srv.address().port;
 let v = await verify(port, "unbound");
@@ -233,13 +246,64 @@ check("smoke matrix, pages_bound against an unbound deployment: exactly the Work
 v = await verify(port, "unbound", HEAD);
 check("verifying against the PR head instead of the build revision fails the release check", v.code === 1 && /FAIL  release/.test(v.out), v.out);
 srv.close();
-srv = await serveWith({ API: fakeApi });
-v = await verify(srv.address().port, "unbound");
+srv = await serveWith({ API: realApi });
+const bound = srv.address().port, boundBase = `http://127.0.0.1:${bound}`;
+v = await verify(bound, "unbound");
 check("a preview that has an API binding fails the isolation check", v.code === 1 && /may be reaching an API/.test(v.out), v.out);
-v = await verify(srv.address().port, "bound");
-check("with the service binding, `bound` verification passes (the production target state)", v.code === 0, v.out);
-m = await runMatrix(`http://127.0.0.1:${srv.address().port}`, "pages_bound", { tries: 1 });
+v = await verify(bound, "bound");
+check("with the service binding, `bound` verification passes (the production target state)",
+  v.code === 0 && /PASS  api: API Worker [0-9a-f]{12} answers \/health and \/api\/auth\/methods/.test(v.out), v.out);
+m = await runMatrix(boundBase, "pages_bound", { tries: 1 });
 check("smoke matrix, pages_bound: every row as expected with the service binding", m.every((x) => x.ok), m.filter((x) => !x.ok));
+let c = await cli("scripts/pages-smoke-matrix.mjs", ["--stage", "pages_bound", "--base", boundBase, "--local"]);
+check("smoke matrix CLI, pages_bound with the service binding: exit 0", c.code === 0 && !/^FAIL/m.test(c.out), c.out);
+// Everything above reached the Worker through the binding: the verifier's
+// six unbound probes, its two bound probes and every Worker-owned matrix row.
+check("no verifier probe and no matrix row lands on the Worker's static fallback (each is a route the Worker has)", workerFallbacks === 0, workerFallbacks);
+await fetch(`${boundBase}/api/definitely-not-a-route`);
+check("…where a path the Worker does not route does land there", workerFallbacks === 1, workerFallbacks);
+
+// The matrix states what the Worker answers, for the apex today as for Pages.
+const WORKER_ROWS = MATRIX.rows.filter((x) => x.owner === "worker");
+const direct = [];
+for (const row of WORKER_ROWS) {
+  const res = await workerFetch(new Request(`https://${MATRIX.hosts.apex}${row.path}`, { method: row.method }));
+  const problem = judge(row.worker_today, res.status, (res.headers.get("content-type") || "").split(";")[0], row.method === "HEAD" ? "" : await res.text());
+  if (problem) direct.push(`${row.id}: ${problem}`);
+}
+check("smoke matrix, worker_today: each Worker-owned row is what worker/index.js answers", direct.length === 0, direct);
+
+// ---- 6b. a bound deployment that does not answer as the API Worker
+const page = (status, headers = {}) => async () => new Response(status === 301 ? null : "<html><title>DeFi Scoring</title></html>", { status, headers: { "content-type": "text/html", ...headers } });
+const FAULTS = [["a 404 page", page(404)], ["a 200 page", page(200)], ["a 301 redirect", page(301, { location: "https://www.example/" })], ["a 500 page", page(500)]];
+const failedIds = (rows) => JSON.stringify(rows.filter((x) => !x.ok).map((x) => x.id));
+const workerIds = JSON.stringify(WORKER_ROWS.map((x) => x.id));
+for (const [what, fault] of FAULTS) {
+  apiFault = fault;
+  m = await runMatrix(boundBase, "pages_bound", { tries: 1 });
+  check(`smoke matrix, pages_bound: Worker-owned rows answering ${what} fail, Pages-owned rows pass`, failedIds(m) === workerIds, m.filter((x) => !x.ok));
+}
+// The CLI retries a 5xx three times per row; the three quick faults show its exit code.
+for (const [what, fault] of FAULTS.slice(0, 3)) {
+  apiFault = fault;
+  c = await cli("scripts/pages-smoke-matrix.mjs", ["--stage", "pages_bound", "--base", boundBase, "--local"]);
+  check(`smoke matrix CLI, pages_bound: exit 1 when the Worker-owned rows answer ${what}`,
+    c.code === 1 && WORKER_ROWS.every((x) => new RegExp(`^FAIL  ${x.id} `, "m").test(c.out)) && (c.out.match(/^FAIL/gm) || []).length === WORKER_ROWS.length, c.out);
+}
+// The Worker itself, with only its unrouted-path fallback in place of one
+// route: what `GET /api/v1/status` was, a home page with a 200.
+apiFault = async (req) => (new URL(req.url).pathname === "/api/auth/methods" ? workerAssets.fetch(req) : workerFetch(req));
+v = await verify(bound, "bound");
+check("bound verification fails when the API probe is answered by the Worker's static fallback",
+  v.code === 1 && /FAIL  api: expected \/api\/auth\/methods 200 JSON, got 200 text\/html/.test(v.out), v.out);
+apiFault = null;
+workerRelease = HEAD;
+v = await cli("scripts/verify-pages.mjs", ["--base", boundBase, "--sha", REVISION, "--api", "bound", "--local", "--deadline", "2"]);
+check("bound verification fails when the Worker was deployed from another commit",
+  v.code === 1 && new RegExp(`FAIL  api: /health reports Worker release ${HEAD}, expected ${REVISION}`).test(v.out), v.out);
+v = await verify(bound, "bound", REVISION, ["--worker-sha", HEAD]);
+check("…and passes when that commit is the stated --worker-sha", v.code === 0, v.out);
+workerRelease = REVISION;
 srv.close();
 
 // ---- 7. the matrix itself: read-only, ownership derived from the router
@@ -249,14 +313,33 @@ check("smoke matrix: ids are unique and every row states all three stages",
 const misowned = MATRIX.rows.filter((r) => (routeFor(r.method, r.path) === "api" ? "worker" : "pages") !== r.owner);
 check("smoke matrix: each row's owner is what pages-router routeFor() decides", misowned.length === 0, misowned.map((r) => r.id));
 check("smoke matrix: every API prefix and /health has a Worker-owned row",
-  ["/health", "/api/v1/", "/onchain/", "/badge/0x", "/card/", "/share/"].every((p) => MATRIX.rows.some((r) => r.owner === "worker" && r.path.startsWith(p))));
+  ["/health", "/api/", "/onchain/", "/badge/0x", "/card/", "/share/"].every((p) => MATRIX.rows.some((r) => r.owner === "worker" && r.path.startsWith(p))));
+// A Worker-owned row never passes on "some answer": where the Worker is
+// reached it states one status and one content type, and neither a redirect
+// nor a page. (A row for a Worker-rendered page would need a body marker.)
+const exact = (e) => Number.isInteger(e.status) && typeof e.type === "string" && !(e.status >= 300 && e.status < 400);
+const loose = MATRIX.rows.filter((r) => r.owner === "worker" && !(exact(r.pages_bound) && r.pages_bound.type !== "text/html" && exact(r.worker_today)));
+check("smoke matrix: every Worker-owned row states an exact status and content type where the Worker answers", loose.length === 0, loose.map((r) => r.id));
+const J = { status: 200, type: "application/json" };
+const verdicts = [
+  ["the stated answer", judge(J, 200, "application/json", "{}") === null],
+  ["a 404 page", judge(J, 404, "text/html", "<html>") !== null],
+  ["a 200 page", judge(J, 200, "text/html", "<html>") !== null],
+  ["a 301", judge(J, 301, "", "") !== null],
+  ["a 500 page", judge(J, 500, "text/html", "<html>") !== null],
+  ["503 api_not_bound", judge(J, 503, "application/json", '{"error":"api_not_bound"}') !== null],
+  ["the right status and type with another error", judge({ status: 400, type: "application/json", error: "Invalid wallet address" }, 400, "application/json", '{"error":"other"}') !== null],
+  ["a HEAD answer of another type", judge({ status: 200, type: "image/svg+xml" }, 200, "text/html", "") !== null],
+  ["the retired {api: true} form, whatever answers", judge({ api: true }, 200, "application/json", "{}") !== null && judge({ api: true }, 404, "text/html", "") !== null],
+];
+check("smoke matrix judge: only the stated status and content type pass", verdicts.every(([, ok]) => ok), verdicts.filter(([, ok]) => !ok).map(([n]) => n));
 check("smoke matrix: every Worker-owned row is isolated (503) when unbound",
   MATRIX.rows.filter((r) => r.owner === "worker").every((r) => r.pages_unbound.status === 503));
 check("smoke matrix: --apex accepts only the apex/www over https",
   apexProblem("https://defiscoring.com") === null && apexProblem("https://www.defiscoring.com") === null &&
     apexProblem("http://defiscoring.com") && apexProblem("https://defiscoring.com.evil.example") && apexProblem("https://defiscoring.com/x"));
-const cli = spawnSync(process.execPath, ["scripts/pages-smoke-matrix.mjs", "--stage", "pages_bound", "--base", "https://example.com", "--apex"], { encoding: "utf8" });
-check("smoke matrix CLI refuses a host outside the matrix (exit 2)", cli.status === 2 && /refusing target/.test(cli.stderr), cli.stderr);
+const refusedCli = spawnSync(process.execPath, ["scripts/pages-smoke-matrix.mjs", "--stage", "pages_bound", "--base", "https://example.com", "--apex"], { encoding: "utf8" });
+check("smoke matrix CLI refuses a host outside the matrix (exit 2)", refusedCli.status === 2 && /refusing target/.test(refusedCli.stderr), refusedCli.stderr);
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.rmSync(TMP, { recursive: true, force: true });

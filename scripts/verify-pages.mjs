@@ -3,7 +3,7 @@
 // request is a GET or HEAD, so it is safe against production.
 //
 //   node scripts/verify-pages.mjs --base <url> --sha <40-hex> --api unbound|bound
-//        (--project <pages project> | --local) [--deadline <seconds>]
+//        (--project <pages project> | --local) [--worker-sha <40-hex>] [--deadline <seconds>]
 //
 // --sha       required: the build revision (release.json `sha`). A deployment
 //             that does not report exactly this revision fails.
@@ -14,11 +14,15 @@
 //             (wrangler pages dev rehearsals and the test suite).
 // --api       `unbound`: every dynamic route answers 503 api_not_bound, the
 //             proof a preview cannot reach production. `bound`: /health is
-//             the live API Worker.
+//             the API Worker at the expected revision and /api/auth/methods
+//             is its JSON answer, not a page.
+// --worker-sha  with `--api bound`: the revision /health must report as
+//             `release`. Defaults to --sha: the site and the Worker are
+//             expected to be the same commit unless the caller says otherwise.
 // --deadline  overall budget in seconds (default 180). Transient answers
 //             (network errors, 5xx other than the expected api_not_bound 503)
-//             and a release.json that has not caught up are re-polled until
-//             the deadline, then fail.
+//             and a release.json (or, bound, a Worker release) that has not
+//             caught up are re-polled until the deadline, then fail.
 //
 // Exit: 0 verified, 1 verification failed, 2 usage or refused target.
 import fs from "node:fs";
@@ -28,16 +32,18 @@ const argv = process.argv.slice(2);
 const arg = (k, d = "") => { const i = argv.indexOf(k); return i > -1 ? argv[i + 1] ?? "" : d; };
 const flag = (k) => argv.includes(k);
 const usage = (msg) => {
-  console.error(`verify-pages: ${msg}\nusage: verify-pages.mjs --base <url> --sha <40-hex> --api unbound|bound (--project <name> | --local) [--deadline <s>]`);
+  console.error(`verify-pages: ${msg}\nusage: verify-pages.mjs --base <url> --sha <40-hex> --api unbound|bound (--project <name> | --local) [--worker-sha <40-hex>] [--deadline <s>]`);
   process.exit(2);
 };
 
 const BASE = arg("--base").replace(/\/+$/, ""), SHA = arg("--sha"), API = arg("--api", "unbound");
 const PROJECT = arg("--project"), LOCAL = flag("--local");
+const WORKER_SHA = arg("--worker-sha", SHA);
 const DEADLINE_S = Number(arg("--deadline", "180"));
 if (!BASE) usage("--base is required");
 if (!/^[0-9a-f]{40}$/.test(SHA)) usage(`--sha must be the full 40-hex build revision, got ${JSON.stringify(SHA)}`);
 if (!["bound", "unbound"].includes(API)) usage("--api must be unbound or bound");
+if (!/^[0-9a-f]{40}$/.test(WORKER_SHA)) usage(`--worker-sha must be the full 40-hex Worker revision, got ${JSON.stringify(WORKER_SHA)}`);
 if (!(DEADLINE_S > 0)) usage("--deadline must be a positive number of seconds");
 if (!!PROJECT === LOCAL) usage("give exactly one of --project <name> or --local");
 
@@ -57,7 +63,7 @@ async function get(path, { method = "GET", final = (res) => res.status < 500 } =
       const res = await fetch(BASE + path, { method, redirect: "manual", signal: AbortSignal.timeout(Math.min(10000, Math.max(1000, left()))) });
       const body = method === "HEAD" ? "" : await res.text();
       if (final(res, body)) return { res, body };
-      last = `HTTP ${res.status}`;
+      last = `HTTP ${res.status} ${mime({ res })}`.trim();
     } catch (e) { last = e.message; }
     if (left() <= 0) break;
     await sleep(Math.min(wait, Math.max(0, left())));
@@ -69,13 +75,19 @@ const mime = (r) => (r.res.headers.get("content-type") || "").split(";")[0];
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const notBound = (res, body) => res.status === 503 && json(body)?.error === "api_not_bound";
+const noStore = (res) => /\bno-store\b/i.test(res.headers.get("cache-control") || "");
+// The Pages router's own refusal, as far as headers can show it (a HEAD
+// answer has no body): functions-src/pages-router.js notBound().
+const routerRefusal = (res) => res.status === 503 && mime({ res }) === "application/json" && noStore(res);
 
 // Internal paths that must be a real 404 — not a 200 HTML fallback.
 const INTERNAL = ["/SECRETS.md", "/threat_model.md", "/AUDIT.md", "/CHANGELOG.md", "/README.md", "/package.json",
   "/package-lock.json", "/wrangler.jsonc", "/_config.yml", "/docs/DEPLOYMENT.md", "/scripts/build-site.mjs",
   "/functions-src/pages-router.js", "/worker/index.js", "/migrations/", "/test/run.mjs", "/.github/workflows/pages.yml"];
 // Representative dynamic routes, one per API prefix the Pages router forwards.
-const DYNAMIC = [["GET", "/health"], ["GET", "/api/v1/status"], ["GET", "/onchain/verify-pages"],
+// Each is a path worker/index.js routes itself (test/pages-pipeline.mjs runs
+// them through the real Worker and fails if one lands on its static fallback).
+const DYNAMIC = [["GET", "/health"], ["GET", "/api/auth/methods"], ["GET", "/onchain/verify-pages"],
   ["GET", "/badge/0x0000000000000000000000000000000000000000.svg"], ["HEAD", "/card/verify-pages"], ["GET", "/share/verify-pages"]];
 
 const CHECKS = [
@@ -99,8 +111,11 @@ const CHECKS = [
     expect(/<title>[^<]*DeFi Scoring/i.test(r.body), "<title> does not name DeFi Scoring");
     return "200 html";
   }],
-  ["headers", "static pages carry the security headers", async () => {
-    const h = (await get("/pricing/")).res.headers;
+  ["headers", "the pricing page is served, with the security headers", async () => {
+    // Headers on an error page prove nothing about the pages people read.
+    const r = await get("/pricing/"), h = r.res.headers;
+    expect(r.res.status === 200 && mime(r) === "text/html", `expected /pricing/ 200 HTML, got ${r.res.status} ${mime(r)}`);
+    expect(/<title>[^<]*Pricing/i.test(r.body), "/pricing/ <title> does not name Pricing: another page answered");
     const missing = ["strict-transport-security", "content-security-policy", "x-frame-options", "x-content-type-options"]
       .filter((k) => !h.get(k));
     expect(!missing.length, `missing: ${missing.join(", ")}`);
@@ -135,24 +150,49 @@ const CHECKS = [
     expect(!wrong.length, wrong.join(", "));
     return `${INTERNAL.length} paths 404; worker source not served`;
   }],
-  ["api", API === "unbound" ? "every dynamic route is isolated (503 api_not_bound)" : "dynamic routes reach the API Worker", async () => {
+  ["api", API === "unbound" ? "every dynamic route is isolated (503 api_not_bound)" : "the API Worker answers, at the expected revision", async () => {
     if (API === "unbound") {
       const wrong = [];
       for (const [method, p] of DYNAMIC) {
+        if (method === "HEAD") {
+          // A HEAD answer carries no body to read api_not_bound from. Only the
+          // router's own refusal headers settle it; any other 503 is an edge
+          // error and transient, as for GET. The GET below is the body proof.
+          const h = await get(p, { method, final: (res) => res.status < 500 || routerRefusal(res) });
+          if (!routerRefusal(h.res)) { wrong.push(`HEAD ${p} → ${h.res.status} ${mime(h)}`); continue; }
+        }
         // A 503 that is not api_not_bound is an edge error: transient.
-        const r = await get(p, { method, final: (res, body) => res.status < 500 || notBound(res, body) || (method === "HEAD" && res.status === 503) });
-        const ok = r.res.status === 503 && (method === "HEAD" || json(r.body)?.error === "api_not_bound");
-        if (!ok) wrong.push(`${method} ${p} → ${r.res.status} ${r.body.slice(0, 60)}`);
+        const r = await get(p, { final: (res, body) => res.status < 500 || notBound(res, body) });
+        if (!notBound(r.res, r.body)) wrong.push(`GET ${p} → ${r.res.status} ${r.body.slice(0, 60)}`);
       }
       expect(!wrong.length, `this deployment may be reaching an API: ${wrong.join("; ")}`);
       return `${DYNAMIC.length} routes 503 api_not_bound`;
     }
-    const r = await get("/health", { final: (res, body) => res.status < 500 || notBound(res, body) });
+    let seen;
+    const r = await get("/health", {
+      final: (res, body) => {
+        if (notBound(res, body)) return true;
+        if (res.status >= 500) return false;
+        const j = json(body);
+        if (res.status !== 200 || j?.ok !== true) return true;
+        seen = j.release ?? null;
+        return seen === WORKER_SHA;   // a Worker still on its previous release is re-polled
+      },
+    }).catch((e) => { throw new Error(seen !== undefined ? `/health reports Worker release ${seen}, expected ${WORKER_SHA} (${e.message})` : e.message); });
     expect(!notBound(r.res, r.body), "/health answered 503 api_not_bound: this deployment has no API binding");
-    expect(r.res.status === 200 && json(r.body)?.ok === true, `expected /health ok:true, got ${r.res.status} ${r.body.slice(0, 120)}`);
-    const d = await get("/api/v1/status");
-    expect(!notBound(d.res, d.body), "/api/v1/status answered api_not_bound on a bound deployment");
-    return "API Worker answers";
+    expect(r.res.status === 200 && mime(r) === "application/json" && json(r.body)?.ok === true,
+      `expected /health 200 JSON ok:true, got ${r.res.status} ${mime(r)} ${r.body.slice(0, 120)}`);
+    // A read the Worker routes itself. /health alone is one exact path; this
+    // shows the /api/ prefix reaches the Worker and is not answered by a page.
+    const m = await get("/api/auth/methods", { final: (res, body) => res.status < 500 || notBound(res, body) });
+    expect(!notBound(m.res, m.body), "/api/auth/methods answered api_not_bound on a bound deployment");
+    expect(m.res.status === 200 && mime(m) === "application/json", `expected /api/auth/methods 200 JSON, got ${m.res.status} ${mime(m)}`);
+    // Presence and type only: email and google are false on a host that is
+    // not the configured API origin, which a pages.dev host is not.
+    const methods = json(m.body), absent = ["wallet", "email", "google"].filter((k) => typeof methods?.[k] !== "boolean");
+    expect(!absent.length, `/api/auth/methods has no boolean ${absent.join(", ")}: not the API Worker's answer`);
+    expect(noStore(m.res), `/api/auth/methods is not no-store (cache-control: ${m.res.headers.get("cache-control") || "none"})`);
+    return `API Worker ${WORKER_SHA.slice(0, 12)} answers /health and /api/auth/methods`;
   }],
 ];
 

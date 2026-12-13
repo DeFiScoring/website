@@ -37,6 +37,22 @@
 - `putObject` verifies bytes already present at a content key. Mismatched
   bytes fail as `object_mismatch` with no row (session 07, #490).
 
+## Unreleased — Served-site verification (CI audit)
+
+- The Pages verifier and the smoke matrix no longer pass unsuitable answers
+  (#552). `scripts/verify-pages.mjs`: the `headers` check requires `/pricing/`
+  to be the pricing page (200 HTML) before reading its headers; `--api bound`
+  compares `/health` `release` with the expected Worker revision
+  (`--worker-sha`, default `--sha`) and reads `GET /api/auth/methods` (200
+  JSON, `no-store`, boolean `wallet`/`email`/`google`) in place of
+  `/api/v1/status`, a path the Worker does not route; `--api unbound` accepts
+  a HEAD 503 only with the router's headers and a matching GET
+  `api_not_bound`. `docs/pages-smoke-matrix.json`: Worker-owned rows state an
+  exact status and content type; the `{ "api": true }` form is gone and the
+  `api-v1` row is now `auth-methods`. Still open for the owner: whether the
+  site and the Worker must be the same commit once `PAGES_API_BOUND` is set
+  (`docs/pages-migration.md`, Verifying).
+
 ## Unreleased — Read-only feed monitor logic (#201)
 
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record

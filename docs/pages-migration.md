@@ -98,8 +98,32 @@ upload jobs stop at the preflight and name the missing environment.
   the alias at the same revision, `--api unbound|bound` per `PAGES_API_BOUND`.
   Until the binding exists, production is a **static-only milestone**.
 - By hand, read-only, from anywhere:
-  `node scripts/verify-pages.mjs --base https://defiscoring-web.pages.dev --sha <40-hex revision> --api bound --project defiscoring-web`
+  `node scripts/verify-pages.mjs --base https://defiscoring-web.pages.dev --sha <40-hex revision> --api bound --project defiscoring-web [--worker-sha <40-hex Worker revision>]`
   and `node scripts/pages-smoke-matrix.mjs --stage pages_bound --base https://defiscoring-web.pages.dev --project defiscoring-web`.
+
+What the two API modes assert (`test/verify-pages.mjs` holds a failing fixture
+for each):
+
+- `unbound`: each representative dynamic route answers `503` with
+  `error: api_not_bound` on GET. The one HEAD probe must carry the router's
+  `application/json` and `no-store` headers and is paired with a GET of the
+  same path; any other 503 is treated as an edge error and re-polled until the
+  deadline, then fails.
+- `bound`: `/health` is `200` JSON with `ok: true` and a `release` equal to the
+  expected Worker revision (re-polled until the deadline, like `release.json`),
+  and `GET /api/auth/methods` is `200` JSON, `no-store`, with boolean `wallet`,
+  `email` and `google`. A page, a redirect or an error in place of either fails.
+- Both: `/pricing/` must be the pricing page (`200` HTML, its title) before its
+  security headers count.
+
+**Owner decision before `PAGES_API_BOUND=true`:** the workflow passes no
+`--worker-sha`, so `bound` requires the Worker to report the same commit as
+the site. Pages and the Worker are separate releases today (above), and a
+Worker published by Workers Builds reports no `release` at all (#468), so that
+requirement fails until one publisher deploys both from the same commit within
+the verifier's deadline. If the two are to be released apart, the verify job
+needs the expected Worker revision from somewhere and must pass it as
+`--worker-sha`; which source that is has not been decided.
 
 ## Real-preview evidence — not yet produced
 
@@ -119,6 +143,14 @@ evidence is local (`wrangler pages dev`) and offline (`test/pages-pipeline.mjs`)
 in three stages: `worker_today` (the apex now, documentation), `pages_unbound`
 (previews, and production before the binding) and `pages_bound` (the cutover
 target). Each row's `owner` must equal `routeFor()` (enforced by test).
+A Worker-owned row states the exact status and content type the Worker
+answers, in `worker_today` and in `pages_bound`; there is no "any answer"
+form, so a page, a redirect or an error served in its place fails the row.
+`test/pages-pipeline.mjs` runs those rows through the real `worker/index.js`,
+and fails if a row (or a verifier probe) lands on the Worker's static fallback
+instead of a route. The `onchain`, `card` and `share` rows ask for a name that
+is not an address on purpose: the handler's validation answer proves the route
+without a scan or a third-party call.
 Mutating checks (the Stripe webhook, legacy `POST /`) are deliberately not in
 the matrix; they are owner steps.
 

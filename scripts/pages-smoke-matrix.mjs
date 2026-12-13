@@ -20,12 +20,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const MATRIX = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/pages-smoke-matrix.json"), "utf8"));
 export const STAGES = ["worker_today", "pages_unbound", "pages_bound"];
 
+// A row passes only on the answer it states. There is no "anything but
+// api_not_bound" form: an error page, a redirect or a page served in place of
+// the API all differ from a stated status and content type.
 export function judge(expect, status, type, body) {
   const json = (() => { try { return JSON.parse(body); } catch { return null; } })();
-  // A HEAD answer has no body to read api_not_bound from: a 503 counts as unbound.
-  if ("api" in expect) return status === 503 && (json?.error === "api_not_bound" || body === "") ? "answered api_not_bound (503), not the API Worker" : null;
   if ("not_status" in expect) return status === expect.not_status ? `got ${status}` : null;
-  if (status !== expect.status) return `expected ${expect.status}, got ${status}`;
+  if (!Number.isInteger(expect.status)) return "the matrix states no status for this stage";
+  const got = `${status}${type ? " " + type : ""}`;
+  if (status !== expect.status) return `expected ${expect.status}${expect.type ? " " + expect.type : ""}, got ${got}`;
   if (expect.type && type !== expect.type) return `expected ${expect.type}, got ${type || "no content-type"}`;
   if (expect.error && json?.error !== expect.error) return `expected error ${expect.error}, got ${body.slice(0, 80)}`;
   return null;
