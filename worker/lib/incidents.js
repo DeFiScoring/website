@@ -14,7 +14,7 @@
 // reviewer is refused before anything else is looked at.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export const INCIDENTS_CONTRACT_VERSION = "1.0.0";
 

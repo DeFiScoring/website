@@ -1,0 +1,181 @@
+{
+ "note": "Synthetic accounts for #223 access tests. No customer data. Limits copied from worker/lib/tiers.js; test/access-classes.mjs fails if they drift.",
+ "signed_out": {
+  "id": null,
+  "cookie": false,
+  "api_key": false
+ },
+ "accounts": [
+  {
+   "id": "acct_demo_free",
+   "synthetic": true,
+   "tier": "free",
+   "subscription_status": "active",
+   "entitled_tier": "free",
+   "limits": {
+    "wallets.linked": 1,
+    "history.days": 7,
+    "alerts.rules": 0,
+    "alerts.channels": 0,
+    "ai.explain.day": 0,
+    "simulator.runs.day": 0,
+    "bulk_api.requests.day": 0,
+    "watchlist.size": 5
+   }
+  },
+  {
+   "id": "acct_demo_pro",
+   "synthetic": true,
+   "tier": "pro",
+   "subscription_status": "active",
+   "entitled_tier": "pro",
+   "limits": {
+    "wallets.linked": 3,
+    "history.days": 30,
+    "alerts.rules": 10,
+    "alerts.channels": 2,
+    "ai.explain.day": 20,
+    "simulator.runs.day": 10,
+    "bulk_api.requests.day": 0,
+    "watchlist.size": 50
+   }
+  },
+  {
+   "id": "acct_demo_plus",
+   "synthetic": true,
+   "tier": "plus",
+   "subscription_status": "active",
+   "entitled_tier": "plus",
+   "limits": {
+    "wallets.linked": 10,
+    "history.days": 365,
+    "alerts.rules": 100,
+    "alerts.channels": 10,
+    "ai.explain.day": 200,
+    "simulator.runs.day": 100,
+    "bulk_api.requests.day": 100,
+    "watchlist.size": 500
+   }
+  },
+  {
+   "id": "acct_demo_enterprise",
+   "synthetic": true,
+   "tier": "enterprise",
+   "subscription_status": "active",
+   "entitled_tier": "enterprise",
+   "limits": {
+    "wallets.linked": 100000,
+    "history.days": 36500,
+    "alerts.rules": 100000,
+    "alerts.channels": 100000,
+    "ai.explain.day": 100000,
+    "simulator.runs.day": 100000,
+    "bulk_api.requests.day": 1000000,
+    "watchlist.size": 100000
+   }
+  },
+  {
+   "id": "acct_demo_pro_lapsed",
+   "synthetic": true,
+   "tier": "pro",
+   "subscription_status": "past_due",
+   "entitled_tier": "free",
+   "limits": {
+    "wallets.linked": 1,
+    "history.days": 7,
+    "alerts.rules": 0,
+    "alerts.channels": 0,
+    "ai.explain.day": 0,
+    "simulator.runs.day": 0,
+    "bulk_api.requests.day": 0,
+    "watchlist.size": 5
+   },
+   "period_ended": true,
+   "data_retained": true,
+   "note": "Past due after the period end: entitlements drop to free (worker/lib/tiers.js getSubscription), data is kept, nothing widens."
+  },
+  {
+   "id": "acct_demo_billing_down",
+   "synthetic": true,
+   "tier": "plus",
+   "subscription_status": "unknown",
+   "entitled_tier": null,
+   "limits": null,
+   "billing_lookup": "failed",
+   "note": "Billing lookup failed: paid features fail closed; public reads unaffected."
+  }
+ ],
+ "api_keys": [
+  {
+   "id": "key_demo_free",
+   "account": "acct_demo_free",
+   "budget_key": "bulk_api.requests.day",
+   "budget": 0
+  },
+  {
+   "id": "key_demo_plus",
+   "account": "acct_demo_plus",
+   "budget_key": "bulk_api.requests.day",
+   "budget": 100
+  }
+ ],
+ "quota_cases": [
+  {
+   "tier": "free",
+   "key": "watchlist.size",
+   "limit": 5,
+   "cases": [
+    {
+     "used": 4,
+     "allowed": true
+    },
+    {
+     "used": 5,
+     "allowed": false
+    },
+    {
+     "used": 6,
+     "allowed": false
+    }
+   ]
+  },
+  {
+   "tier": "pro",
+   "key": "watchlist.size",
+   "limit": 50,
+   "cases": [
+    {
+     "used": 49,
+     "allowed": true
+    },
+    {
+     "used": 50,
+     "allowed": false
+    },
+    {
+     "used": 51,
+     "allowed": false
+    }
+   ]
+  },
+  {
+   "tier": "plus",
+   "key": "watchlist.size",
+   "limit": 500,
+   "cases": [
+    {
+     "used": 499,
+     "allowed": true
+    },
+    {
+     "used": 500,
+     "allowed": false
+    },
+    {
+     "used": 501,
+     "allowed": false
+    }
+   ]
+  }
+ ]
+}

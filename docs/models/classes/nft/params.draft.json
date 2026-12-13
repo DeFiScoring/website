@@ -1,0 +1,65 @@
+{
+  "status": "draft",
+  "issue": "#192",
+  "class_label": "nft_collection",
+  "family_id": "nft-collection-risk",
+  "version": "0.1.0-draft",
+  "note": "Every threshold is null: evaluateNftCollection() returns class_model_not_ready until a reviewed version sets them. Fixture values live in test/fixtures/class-nft/collections.mjs and are synthetic. Executed-sales and bid sources may need a licensed feed (#114); none is assumed.",
+  "dimensions": [
+    "sales_activity",
+    "ownership_concentration",
+    "bid_depth",
+    "metadata_mutability"
+  ],
+  "fields_never_read_for_severity": [
+    "ask_floor",
+    "indicative_capitalization",
+    "marketplace_verified"
+  ],
+  "params": {
+    "window": {
+      "days": null
+    },
+    "activity": {
+      "min_trades": null
+    },
+    "wash": {
+      "lower_confidence_gap": null,
+      "withhold_gap": null,
+      "zero_fee_min_price": null,
+      "reward_venues": null
+    },
+    "sales": {
+      "healthy_supply_share": null,
+      "no_sales_severity": null,
+      "max_days_since_sale": null,
+      "stale_sale_severity": null,
+      "max_source_disagreement": null,
+      "max_age_days": null
+    },
+    "concentration": {
+      "full_severity_top_share": null,
+      "max_age_days": null
+    },
+    "bids": {
+      "quantities": null,
+      "reference_quantity": null,
+      "full_severity_discount": null,
+      "no_bids_severity": null,
+      "max_age_days": null
+    },
+    "metadata": {
+      "storage_severity": {
+        "onchain": null,
+        "content_addressed": null,
+        "mutable_host": null
+      },
+      "controlled_mutable_severity": null,
+      "eoa_upgrade_severity": null,
+      "max_age_days": null
+    },
+    "floor": {
+      "max_age_days": null
+    }
+  }
+}

@@ -5,7 +5,7 @@
 // In-memory store and a fake sender that only counts. Every rule, user,
 // wallet and channel is invented; nothing is sent anywhere.
 import { MemoryAlertStore, checkRepositoryContract } from "../worker/lib/alert-store.js";
-import { runTick, sweep, verifyReplay, deliveryEvent, normalizeRule } from "../worker/lib/alert-pipeline.js";
+import { runTick, sweep, verifyReplay, pruneObservations, deliveryEvent, normalizeRule, OBSERVATION_RETENTION_DAYS } from "../worker/lib/alert-pipeline.js";
 import { STATUS, REASON, deliveryId } from "../worker/lib/alert-delivery.js";
 import { eventId, EVENT, STATE, COVERAGE } from "../worker/lib/alert-state.js";
 
@@ -40,7 +40,7 @@ const tick = (store, i, status, value, extra = {}) =>
 {
   const res = await checkRepositoryContract(() => new MemoryAlertStore());
   for (const r of res) check("contract: " + r.name, r.ok, r.detail);
-  check("contract: at least 11 checks ran", res.length >= 11, res.length);
+  check("contract: at least 12 checks ran", res.length >= 12, res.length);
 }
 
 /* ---------- normalisation ---------- */
@@ -245,6 +245,34 @@ const tick = (store, i, status, value, extra = {}) =>
   store.rules.set(HF_RULE.id, { ...r, memory: { ...r.memory, state: STATE.BREACHED } });
   const bad = await verifyReplay(store, HF_RULE);
   check("tampered memory is detected by replay", !bad.consistent && !bad.memory_matches, bad);
+}
+
+/* ---------- 30-day retention keeps replay verifiable ---------- */
+{
+  const store = new MemoryAlertStore();
+  const DAY = 86400_000;
+  const rule = { ...HF_RULE, id: "rul_test_ret" };
+  const at = (d) => T0 + d * DAY;
+  const t = (d, status, value) => runTick(store, { rule, observation: { at: at(d), status, value }, now: at(d), channels: MAIL });
+  // Breach on day 1, stays breached, clears on day 40.
+  const series = [[0, "observed", 2], [1, "observed", 1.2], [10, "unavailable", null], [20, "observed", 1.3], [35, "observed", 1.4], [40, "observed", 2.0]];
+  for (const [d, s, v] of series) await t(d, s, v);
+  check("retention is 30 days", OBSERVATION_RETENTION_DAYS === 30);
+  const p1 = await pruneObservations(store, rule, { now: at(45) });
+  const left = (await store.observations(rule.id)).map((o) => (o.at - T0) / DAY);
+  check("pruning at day 45 keeps only observations from day 15 on", p1.compacted && p1.removed === 3 && left.join() === "20,35,40", { p1, left });
+  const v = await verifyReplay(store, rule);
+  check("replay from the compaction seed still rebuilds the stored memory", v.consistent && v.window_start === at(15), v);
+  check("events from pruned days are kept", [...store.events.values()].some((e) => e.type === EVENT.BREACHED && e.at === at(1)));
+  const again = await pruneObservations(store, rule, { now: at(45) });
+  check("pruning twice at the same time changes nothing", !again.compacted && again.removed === 0);
+  await t(70, "observed", 1.1);
+  const p2 = await pruneObservations(store, rule, { now: at(71) });
+  const v2 = await verifyReplay(store, rule);
+  check("a second compaction folds onto the first seed and replay still matches", p2.compacted && v2.consistent, { p2, v2 });
+  const r = store.rules.get(rule.id);
+  store.rules.set(rule.id, { ...r, memory: { ...r.memory, state: STATE.CLEARED } });
+  check("tampering is still detected after compaction", !(await verifyReplay(store, rule)).consistent);
 }
 
 /* ---------- no verified channel is recorded, not silent ---------- */

@@ -29,6 +29,10 @@ import { plan, dispatch, retryMessages, reconcile, DEFAULT_POLICY, SEVERITY, STA
 
 export const PIPELINE_VERSION = "1.0.0";
 export const DEFAULT_MAX_COMMIT_ATTEMPTS = 3;
+// Raw per-tick observations are kept for 30 days (owner decision, 2026-12-10).
+// Older ones are folded into a replay seed, so replay still verifies the
+// retained window; events and delivery rows are not pruned here.
+export const OBSERVATION_RETENTION_DAYS = 30;
 
 // Window of delivery rows read back for the rate ceiling and digests.
 const LOOKBACK_MS = 3600_000;
@@ -161,19 +165,42 @@ export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sen
 
 /**
  * Rebuild a rule's memory and events from its stored observation log and
- * compare with what is stored. `seed` is the memory the rule started from
- * (initialMemory() unless it was seeded from a legacy row).
+ * compare with what is stored. Replay starts from the compaction seed when
+ * there is one, otherwise from `seed` (initialMemory() unless the rule was
+ * seeded from a legacy row).
  */
 export async function verifyReplay(repo, ruleRow, seed = initialMemory()) {
   const rule = normalizeRule(ruleRow);
   const stored = await repo.loadRule(rule.id);
+  const compacted = await repo.getReplaySeed(rule.id);
   const log = await repo.observations(rule.id);
-  const r = replay(rule, log, seed);
+  const r = replay(rule, log, compacted ? compacted.memory : seed);
   const ids = r.events.map((e) => e.id);
   const found = new Set((await repo.getEvents(ids)).map((e) => e.id));
   const missing = ids.filter((id) => !found.has(id));
   const memoryMatches = JSON.stringify(sortKeys(r.memory)) === JSON.stringify(sortKeys(stored?.memory ?? initialMemory()));
-  return { consistent: memoryMatches && missing.length === 0, memory_matches: memoryMatches, missing_events: missing, replayed_events: ids.length };
+  return {
+    consistent: memoryMatches && missing.length === 0, memory_matches: memoryMatches, missing_events: missing,
+    replayed_events: ids.length, window_start: compacted ? compacted.at : null,
+  };
+}
+
+/**
+ * Drop observations older than the retention window, folding them into the
+ * replay seed first. `seed` is the rule's starting memory, used only for the
+ * first compaction. Returns { compacted, removed, cutoff }.
+ */
+export async function pruneObservations(repo, ruleRow, { now, retention_days = OBSERVATION_RETENTION_DAYS, seed = initialMemory() }) {
+  if (!Number.isFinite(now)) throw new TypeError("now (epoch ms) required");
+  const rule = normalizeRule(ruleRow);
+  const cutoff = now - retention_days * 86400_000;
+  const prev = await repo.getReplaySeed(rule.id);
+  if (prev && cutoff <= prev.at) return { compacted: false, removed: 0, cutoff };
+  const old = (await repo.observations(rule.id)).filter((o) => o.at < cutoff);
+  if (!old.length) return { compacted: false, removed: 0, cutoff };
+  const seedMemory = replay(rule, old, prev ? prev.memory : seed).memory;
+  const r = await repo.compactObservations(rule.id, cutoff, seedMemory);
+  return { compacted: r.ok, removed: r.removed, cutoff };
 }
 
 /* ---------- internals ---------- */
