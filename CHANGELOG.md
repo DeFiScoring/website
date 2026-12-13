@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Load-test cost on Workers Paid prices (#203, #193)
+
+- `docs/architecture/load-prices.json` names the plan (Workers Paid, owner's
+  decision) and fills each unit's overage price, included allowance and read
+  date (2026-12-11, official Cloudflare pages). Adds `kv_writes`, which the
+  driver now passes to the cost model.
+- With a plan named, `computeCost` keeps per-run figures at the overage rate
+  and projects the month as usage above each allowance plus the base fee.
+  The base fee was not read, so the projection and the ceiling comparison
+  stay uncomputed (`plan_base_fee_unread`). The dry run stays `unpriced`,
+  because D1 rows are not measurable offline.
+
 ## Unreleased — Integration evidence: packages resolve, crashes named (#436 follow-up)
 
 - `scripts/integration-evidence.mjs` links the checkout's `node_modules`
@@ -35,6 +47,7 @@
 - `test/cohorts.mjs` also runs the selector over #332 replay datasets
   (clean-cohort-25, provider-timeout, partial, verified-empty, stale, and an
   interrupted crawl). This is fixture-only: no network and no worker boot.
+
 ## Unreleased — Release evidence is enforced (CI audit)
 
 - The release-candidate harness (`test/release-candidates.mjs`, part of `npm test`) now fails instead of reporting (#554). Until now it printed seven findings and exited 0. `test/fixtures/release-candidates/required.json` lists each feature, whether it is enabled on main and the producers it requires; the run fails when a required producer is absent, not tested, errored or ran zero cases, when a feature marked not enabled is present after all, and when a contract or gate section is neither evaluated nor listed as waiting for a named pull request.
