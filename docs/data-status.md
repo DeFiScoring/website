@@ -124,6 +124,28 @@ release that cannot reach its score history is not reported as verified. The
 same check reads the score token whole: it must be an integer from 300
 through 850, or the unscored state.
 
+## A score stored before the fix
+
+The rules so far cover what is written from now on. A row written earlier is
+still there. `test/legacy-row-carryover.mjs` starts from one: the row and the
+`health:v1:` cache entry that the legacy route produced during a total outage
+(575, four pillars at 50, the legacy signals blob with every signal
+`real: false`, no model id), kept in `test/fixtures/legacy-outage-row.json`.
+
+| with that row and cache entry already present | today |
+|---|---|
+| `POST /api/health-score`, `GET /api/wallet-score` during an outage | no number; the `health:v1:` entry is not served; no row is written |
+| the stored row | byte-identical afterwards; nothing edits or deletes history |
+| `GET /api/health-score/{wallet}/history` | lists the row with `model: null` |
+| after a later successful scan | a second, versioned row; the badge shows that one |
+| `/badge/{wallet}.svg`, `/card/{wallet}.svg`, `/share/{wallet}` until then | **still present the 575** as the wallet's score (#590) |
+
+The last line is a known gap, not a rule. The suite lists the three readers
+as strict expected failures against #590: it passes while they show the
+number and fails, asking for the entry to be removed, once one stops. What
+they should show is open decision 7. How many stored rows have this shape is
+not known; counting them needs read access to the production database.
+
 ## Open decisions
 
 Recorded here so that the code does not take them silently.
@@ -157,3 +179,16 @@ Recorded here so that the code does not take them silently.
 6. **Production canary row (#591).** The smoke check's address may have no row
    in production, in which case the check proves "not unavailable" and cannot
    prove "reads a real score". Seeding a known row is a production data change.
+7. **Rows stored before the fix (#590).** The badge, share card and share page
+   show the newest stored row whatever produced it. Not decided: which rows
+   are held back (only legacy rows whose own signals say nothing was observed;
+   also legacy rows where every source answered "nothing found"; or every row
+   without a model id, which would change what existing tests require of
+   pre-coverage and malformed rows); whether a held-back row shows the
+   unscored state or its number with an explicit unverified label; whether an
+   older versioned row is shown in its place; whether the class is computed
+   on read or stored in a new column; and whether such rows are exempt from
+   the retention prune (180 days by default). The explanation endpoint, the
+   watched-wallet list and the alert scan read the newest row too: each needs
+   the same rule or a stated reason for its exemption. No option edits or
+   deletes a row.

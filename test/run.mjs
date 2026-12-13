@@ -40,6 +40,7 @@ const SUITES = [
   ["legacy-health-score", "the legacy POST /api/health-score abstains like /api/wallet-score; no unversioned rows (#173)"],
   ["protocol-score-status", "data-status vocabulary; the protocol score abstains on missing inputs, never 15/100 or HTTP 500 (#119)"],
   ["unavailable-inputs", "one failure table across the wallet, legacy and protocol score routes: no number, no row, no cached number, recovery (#551)"],
+  ["legacy-row-carryover", "a pre-fix outage row and its health:v1: entry carried across the fix: no new number, row untouched; readers still showing it are expected failures (#590)"],
   ["dsar",  "wallet-proved account erasure"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],

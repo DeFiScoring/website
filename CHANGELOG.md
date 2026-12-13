@@ -161,6 +161,18 @@
 - Not decided here, recorded in `docs/data-status.md`: 503 or 200 for an
   unreadable badge, what the badge shows for a stored value outside 300-850,
   and a production canary row for the smoke check.
+- Test only (#590): `test/legacy-row-carryover.mjs` starts from state stored
+  before the fix, the 575 outage row with no model id and its `health:v1:`
+  cache entry (`test/fixtures/legacy-outage-row.json`, captured from main). In
+  an outage neither wallet route returns a number, the old entry is not
+  served, no row is written and the stored row is byte-identical; history
+  lists it with `model: null`; a later scan adds a versioned row that the
+  badge then shows.
+- Known gap, unchanged (#590): until that later scan the badge, share card
+  and share page still present the stored 575. The suite records the three
+  readers as strict expected failures. Which stored rows to hold back and what
+  to show in their place is the owner's decision, recorded in
+  `docs/data-status.md`.
 
 ## Unreleased — Wallet backend fixes
 
