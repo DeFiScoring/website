@@ -73,6 +73,65 @@ export function localConfig(prod, { siteDir, migrationsDir }) {
   };
 }
 
+/**
+ * The binding contract between production's wrangler.jsonc and the local
+ * test config: every binding the Worker gets in production must exist
+ * locally under the same name, except the ones that are remote-only by
+ * design (listed with a reason), and nothing local may carry a production
+ * identity (account, route, KV or D1 id). Returns
+ * { status: "ready" | "blocked", missing, identity, absent_by_design, extra }.
+ */
+export const ABSENT_BY_DESIGN = {
+  AI: "Workers AI runs only remotely; the Worker's no-AI path is what runs locally",
+};
+export function bindingContract(prod, cfg) {
+  const want = [
+    ...(prod.assets?.binding ? [["assets", prod.assets.binding]] : []),
+    ...(prod.ai?.binding ? [["ai", prod.ai.binding]] : []),
+    ...(prod.kv_namespaces || []).map((k) => ["kv", k.binding]),
+    ...(prod.d1_databases || []).map((d) => ["d1", d.binding]),
+    ...Object.keys(prod.vars || {}).map((v) => ["var", v]),
+  ];
+  const have = new Set([
+    ...(cfg.assets?.binding ? [`assets:${cfg.assets.binding}`] : []),
+    ...(cfg.ai?.binding ? [`ai:${cfg.ai.binding}`] : []),
+    ...(cfg.kv_namespaces || []).map((k) => `kv:${k.binding}`),
+    ...(cfg.d1_databases || []).map((d) => `d1:${d.binding}`),
+    ...Object.keys(cfg.vars || {}).map((v) => `var:${v}`),
+  ]);
+  const absent_by_design = [], missing = [];
+  for (const [kind, name] of want) {
+    if (have.has(`${kind}:${name}`)) continue;
+    if (ABSENT_BY_DESIGN[name]) absent_by_design.push({ kind, binding: name, reason: ABSENT_BY_DESIGN[name] });
+    else missing.push({ kind, binding: name });
+  }
+  const wanted = new Set(want.map(([k, n]) => `${k}:${n}`));
+  const extra = [...have].filter((x) => !wanted.has(x));
+  const prodIds = new Set([
+    ...(prod.kv_namespaces || []).flatMap((k) => [k.id, k.preview_id]),
+    ...(prod.d1_databases || []).flatMap((d) => [d.database_id, d.database_name, d.preview_database_id]),
+  ].filter(Boolean));
+  const identity = [];
+  if (cfg.account_id) identity.push("account_id is set");
+  if (cfg.routes?.length) identity.push("routes are set");
+  if (cfg.workers_dev) identity.push("workers_dev is on");
+  for (const k of cfg.kv_namespaces || []) if (prodIds.has(k.id)) identity.push(`KV ${k.binding} uses a production id`);
+  for (const d of cfg.d1_databases || []) if (prodIds.has(d.database_id) || prodIds.has(d.database_name)) identity.push(`D1 ${d.binding} uses a production database`);
+  const status = missing.length || identity.length ? "blocked" : "ready";
+  return { status, missing, identity, absent_by_design, extra };
+}
+
+/** Thrown by start() before anything runs when the contract is not met. */
+export class HarnessBlocked extends Error {
+  constructor(contract) {
+    const why = [...contract.missing.map((m) => `missing ${m.kind} binding ${m.binding}`), ...contract.identity];
+    super(`workerd-harness: blocked: ${why.join("; ")}`);
+    this.name = "HarnessBlocked";
+    this.status = "blocked";
+    this.contract = contract;
+  }
+}
+
 export function readProdConfig() {
   return parseJsonc(fs.readFileSync(path.join(ROOT, "wrangler.jsonc"), "utf8"));
 }
@@ -196,8 +255,12 @@ export async function execSqlFile(db, file) {
  * Returns { mf, fetch(path, init), scheduled(cron, time), d1(binding) → Promise<D1Database>, kv(binding) → Promise<KVNamespace>, outbound: [urls], dispose }.
  */
 export async function start(wd, opts = {}) {
-  const { Miniflare, convertV4MiniflareOptions } = await import(MF);
   const cfg = wd.cfg;
+  // Refuse before starting workerd: a missing binding would otherwise show up
+  // later as a TypeError deep inside a handler, or as a silently skipped path.
+  const contract = bindingContract(opts.prod || readProdConfig(), cfg);
+  if (contract.status !== "ready") throw new HarnessBlocked(contract);
+  const { Miniflare, convertV4MiniflareOptions } = await import(MF);
   const outbound = [];
   const logs = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -225,7 +288,7 @@ export async function start(wd, opts = {}) {
   await mf.ready;
   const worker = await mf.getWorker();
   return {
-    mf, outbound, logs,
+    mf, outbound, logs, contract,
     fetch: (p, init) => mf.dispatchFetch(new URL(p, "https://defiscoring.test").toString(), init),
     scheduled: (cron, time = Date.now()) => worker.scheduled({ cron, scheduledTime: new Date(time) }),
     d1: (b = "HEALTH_DB") => mf.getD1Database(b),

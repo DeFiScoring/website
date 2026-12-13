@@ -11,6 +11,7 @@ sitemap: false
     {%- if p.noindex %}{%- assign skip = true -%}{% endif -%}
     {%- if p.url contains "/dashboard/" %}{%- assign skip = true -%}{% endif -%}
     {%- if p.url contains "/admin/" %}{%- assign skip = true -%}{% endif -%}
+    {%- if p.url contains "/docs/" %}{%- assign skip = true -%}{% endif -%}
     {%- if p.url contains "/404" %}{%- assign skip = true -%}{% endif -%}
     {%- if p.url contains ".xml" or p.url contains ".txt" or p.url contains ".json" %}{%- assign skip = true -%}{% endif -%}
     {%- unless skip -%}

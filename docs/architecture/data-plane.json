@@ -1,0 +1,177 @@
+{
+  "decision": "#193",
+  "status": "proposed",
+  "current_phase": "M0",
+  "phases": {
+    "M0": "Today: one Worker serves the site assets and the API; D1, KV and cron do everything.",
+    "M1": "Evidence plane: the first queue and the R2 evidence store; ingestion split from re-scoring (#144, #196, #197).",
+    "M2": "Scale: cohorts of 100+ assets, backfill (#145), point-in-time archive (#118), Pages frontend (#79-#81).",
+    "M3": "Later attachments: owner-operated nodes through #115, plus anything that needs a plan change."
+  },
+  "frontend_api_baseline": ["#79", "#80", "#81"],
+  "components": {
+    "pages": {
+      "responsibility": "Static frontend. Today the same Worker serves the Jekyll build as static assets (the `assets` binding). #79-#81 move it to Pages. The data plane adds no second publisher or router.",
+      "data_classes": ["static site build"],
+      "binding_types": ["assets"],
+      "introduced": "M0",
+      "by_phase": {
+        "M0": "Worker static assets (`assets.directory` ./_site, `run_worker_first`).",
+        "M1": "Unchanged; the data plane publishes nothing here.",
+        "M2": "Cloudflare Pages per #79/#80/#81, with the Worker keeping /api/*.",
+        "M3": "Unchanged."
+      }
+    },
+    "workers_api": {
+      "responsibility": "The only public API and router. It reads indexed snapshots from D1, hot reads from KV, and raw evidence from R2 only for audit endpoints.",
+      "data_classes": ["hot reads (via KV)", "indexed snapshots (via D1)"],
+      "binding_types": ["main", "routes", "ai", "observability"],
+      "introduced": "M0",
+      "by_phase": {
+        "M0": "worker/index.js serves every route; Workers AI (`ai`) backs the risk profile and audit text.",
+        "M1": "Unchanged router; reads gain freshness and as-of metadata (#146, #198).",
+        "M2": "Unchanged router behind the Pages frontend (#80).",
+        "M3": "Unchanged."
+      }
+    },
+    "scheduled_triggers": {
+      "responsibility": "Clocks only. Each cron tick enqueues or claims bounded work; it does not own crawl loops. Each run is recorded in job_runs (#142).",
+      "data_classes": ["job logs (via D1)"],
+      "binding_types": ["triggers"],
+      "introduced": "M0",
+      "by_phase": {
+        "M0": "Three crons: daily retention, 5-minute alert scan, 15-minute re-score; each run is bounded by a subrequest budget.",
+        "M1": "Ingestion gets its own trigger (#144); ticks enqueue to the first queue instead of fetching inline.",
+        "M2": "Backfill is started by an operator and paced by the queue, not by a cron loop (#145).",
+        "M3": "Unchanged."
+      }
+    },
+    "queues": {
+      "responsibility": "Fetching, retry and backfill fan-out with at-least-once delivery. Consumers must be idempotent (#197).",
+      "data_classes": ["work messages (transient)"],
+      "binding_types": ["queues"],
+      "introduced": "M1",
+      "by_phase": {
+        "M0": "Absent. The D1 work_items table (#142/#143) carries fair claims, backoff and parking.",
+        "M1": "One ingestion queue, if the plan provides it. Interim path: keep the D1 work_items queue.",
+        "M2": "A backfill queue separate from live ingestion, so backfill cannot starve freshness.",
+        "M3": "Unchanged."
+      },
+      "m1_availability": "unconfirmed",
+      "m1_interim_path": "worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed."
+    },
+    "d1": {
+      "responsibility": "System of record for registry and configuration, indexed snapshots, job state and the evidence manifest (pointers to R2 objects).",
+      "data_classes": ["registry and configuration", "indexed snapshots", "job logs", "evidence manifest"],
+      "binding_types": ["d1_databases"],
+      "introduced": "M0",
+      "by_phase": {
+        "M0": "One database (HEALTH_DB) holds everything, with one retention variable.",
+        "M1": "Adds the evidence manifest and observation tables. Raw bodies never go in D1.",
+        "M2": "Retention per data class (see retention); still one database unless the size limit is approached.",
+        "M3": "Unchanged."
+      }
+    },
+    "r2": {
+      "responsibility": "Immutable raw evidence, model artifacts and large frozen replay datasets, written create-only and addressed by content hash.",
+      "data_classes": ["raw evidence", "model artifacts", "replay datasets"],
+      "binding_types": ["r2_buckets"],
+      "introduced": "M1",
+      "by_phase": {
+        "M0": "Absent.",
+        "M1": "One bucket with prefixes raw/, artifacts/ and replay/ (#196), if the plan provides it. Interim path: keep the raw body hash and locator in D1, and do not store bodies.",
+        "M2": "Unchanged; lifecycle rules per prefix (see retention).",
+        "M3": "Unchanged."
+      },
+      "m1_availability": "unconfirmed",
+      "m1_interim_path": "No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1."
+    },
+    "kv": {
+      "responsibility": "Cache only: hot reads that can be rebuilt from D1 or R2. Nothing irreplaceable lives in KV.",
+      "data_classes": ["hot reads"],
+      "binding_types": ["kv_namespaces"],
+      "introduced": "M0",
+      "by_phase": {
+        "M0": "DEFI_CACHE and PROFILE_CACHE. Two irreplaceable uses exist and violate this rule: the protocol score payload and the approval-scan cursor.",
+        "M1": "The approval-scan cursor moves to job_checkpoints (#142/#145); the protocol score payload gets a D1 row.",
+        "M2": "Cache-only.",
+        "M3": "Unchanged."
+      }
+    }
+  },
+  "system_of_record": {
+    "registry and configuration": "d1",
+    "indexed snapshots": "d1",
+    "raw evidence": "r2",
+    "model artifacts": "r2",
+    "replay datasets": "r2",
+    "hot reads": "kv"
+  },
+  "binding_types_by_phase": {
+    "M0": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers"],
+    "M1": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"],
+    "M2": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"],
+    "M3": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"]
+  },
+  "limits": [
+    { "id": "workers.subrequests", "component": "workers_api", "limit": "Subrequests per invocation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "workers.cpu.http", "component": "workers_api", "limit": "CPU time per HTTP request", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "workers.cpu.cron", "component": "scheduled_triggers", "limit": "CPU time per Cron Trigger invocation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "workers.memory", "component": "workers_api", "limit": "Memory per isolate", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "cron.count", "component": "scheduled_triggers", "limit": "Cron Triggers per Worker / account", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "cron.granularity", "component": "scheduled_triggers", "limit": "Schedule granularity and missed-run behaviour", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/configuration/cron-triggers/", "read_on": null, "status": "unconfirmed" },
+    { "id": "queues.batch", "component": "queues", "limit": "Max batch size and batch wait", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "queues.message", "component": "queues", "limit": "Message size, retention and max delay", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "queues.retries", "component": "queues", "limit": "Max retries and dead-letter behaviour", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "queues.consumer", "component": "queues", "limit": "Consumer concurrency and wall time", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "queues.delivery", "component": "queues", "limit": "Delivery semantics", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/", "read_on": null, "status": "unconfirmed" },
+    { "id": "queues.plan", "component": "queues", "limit": "Availability on the account's plan", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/pricing/", "read_on": null, "status": "unconfirmed" },
+    { "id": "d1.size", "component": "d1", "limit": "Max database size and storage per account", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "d1.row", "component": "d1", "limit": "Max row / string / BLOB size", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "d1.statement", "component": "d1", "limit": "Max SQL statement length and bound parameters", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "d1.queries", "component": "d1", "limit": "Queries per Worker invocation and per-query time", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "r2.object", "component": "r2", "limit": "Max object and single-upload size", "value": null, "plan": null, "url": "https://developers.cloudflare.com/r2/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "r2.key_rate", "component": "r2", "limit": "Writes per second to the same key", "value": null, "plan": null, "url": "https://developers.cloudflare.com/r2/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "r2.classes", "component": "r2", "limit": "Class A / Class B operations and free allowance", "value": null, "plan": null, "url": "https://developers.cloudflare.com/r2/pricing/", "read_on": null, "status": "unconfirmed" },
+    { "id": "kv.value", "component": "kv", "limit": "Max value, key and metadata size", "value": null, "plan": null, "url": "https://developers.cloudflare.com/kv/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "kv.write_rate", "component": "kv", "limit": "Writes per second to the same key; operations per invocation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/kv/platform/limits/", "read_on": null, "status": "unconfirmed" },
+    { "id": "kv.consistency", "component": "kv", "limit": "Consistency model and propagation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/kv/concepts/how-kv-works/", "read_on": null, "status": "unconfirmed" }
+  ],
+  "retention": {
+    "raw evidence": { "store": "r2", "rule": "Immutable; create-only writes. Kept while any published snapshot or the point-in-time archive (#118) cites it. A licence that forbids retention (#195) overrides this, and then only the hash and locator are kept." },
+    "normalized observations": { "store": "d1", "rule": "Kept for the point-in-time window #118 sets. Restatements append; nothing is overwritten." },
+    "published snapshots": { "store": "d1", "rule": "Immutable once published; kept indefinitely for point-in-time validation (#118)." },
+    "model artifacts": { "store": "r2", "rule": "Immutable; every published model version kept indefinitely." },
+    "replay datasets": { "store": "r2", "rule": "Frozen sets immutable; superseded sets kept until no test or archive references their hash. Small synthetic sets live in test/datasets/ (#199)." },
+    "job logs": { "store": "d1", "rule": "job_runs pruned after JOB_RUN_RETENTION_DAYS (30), keeping the latest ok run per job (#142)." },
+    "caches": { "store": "kv", "rule": "TTL-bound; always rebuildable; never the only copy." }
+  },
+  "cost_model": {
+    "inputs": ["assets", "sources", "observations per day", "evidence bytes per observation", "reads per day"],
+    "ceiling": "to be set after baseline measurement",
+    "measurement_issue": "#203",
+    "approved_by": null,
+    "alarm_action": "Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention."
+  },
+  "node_independence": {
+    "M0": "Etherscan v2, Alchemy, Moralis, public RPC (ETH_RPC_URL), CoinGecko, DefiLlama, Reservoir, Snapshot — all third-party HTTP (docs/coverage-inventory.json).",
+    "M1": "Same sources; the operator override RPC_URL_<chainId> may point at any provider endpoint.",
+    "M2": "Same sources plus licensed sources the register (#195) admits.",
+    "attachment_point": "#115: owner-operated or cloud full nodes attach later through the RPC_URL_<chainId> override and the node bindings owned by session 08. No M0-M2 row depends on them."
+  },
+  "rejected_alternatives": [
+    { "option": "Durable Objects as the job coordinator", "reason": "Ordering and leases are already met by D1 compare-and-set (job_checkpoints, work_items); a DO adds a second state store to back up and test." },
+    { "option": "Analytics Engine for observations", "reason": "Sampled and aggregate-oriented; observations need exact, replayable rows with lineage." },
+    { "option": "A second D1 database now", "reason": "Splits joins and migrations before any size limit is shown to bind; revisit when d1.size is confirmed and measured in #203." },
+    { "option": "KV as evidence store", "reason": "Eventually consistent and expiring by design; evidence must be immutable and complete." },
+    { "option": "A dedicated node in M1", "reason": "Hardware or cloud compute is a purchase and an operation; #115 keeps it a later attachment." }
+  ],
+  "open_decisions": [
+    { "id": "r2-interim-path", "question": "Until the R2 evidence bucket is approved, may a source publish observations with raw_ref null (body hash and safeLocator() recorded in the D1 manifest), or must it publish as unavailable?", "options": ["Publish with raw_ref null, a warning and the D1 hash/locator (the M1 interim path in this record)", "Refuse to publish: no stored evidence means unavailable (publishWithEvidence in #369)"], "owner": "repository owner", "status": "decided", "blocking": ["#193", "#196"], "note": "Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.", "decided_by": "repository owner", "decided_at": "2026-12-10", "decision": "Publish as unavailable: no stored evidence, no published value (#369 publishWithEvidence). The raw_ref-null interim path is withdrawn." },
+    { "id": "limits-confirmation", "question": "Confirm each service limit against the current Cloudflare documentation for the account's plan.", "options": ["Confirm per limit with a dated source", "Leave unconfirmed and keep the load test in modelled_offline mode"],"owner": "repository owner", "status": "open", "blocking": ["#193", "#203"],"note": "The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells." },
+    { "id": "cost-ceiling", "question": "Set the monthly cost ceiling once the baseline load test has run in an isolated environment.", "options": ["Approve a ceiling from the #203 baseline", "Keep the ceiling unset and block paid-platform features"],"owner": "repository owner", "status": "open", "blocking": ["#203", "#80"] },
+    { "id": "retention-durations", "question": "Approve the retention durations per data class, including how long tombstoned evidence rows are kept.", "options": ["Accept the rules in this record", "Set different durations"],"owner": "repository owner", "status": "open", "blocking": ["#118", "#193"] },
+    { "id": "gated-bindings", "question": "Approve the R2 bucket and the isolated non-production environment before any of their bindings appear in wrangler.jsonc.", "options": ["Approve; the release footprint check (scripts/footprint.mjs, #353) then allows them", "Defer; the footprint check keeps failing any gated binding"],"owner": "repository owner", "status": "open", "blocking": ["#80", "#202"] },
+    { "id": "source-licensing", "question": "Licence terms per source that decide whether raw bodies may be stored or only hashed.", "options": ["Owner decision per source"],"owner": "repository owner", "status": "open", "blocking": ["#195"] }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://defiscoring.com/schemas/read-api-v1.schema.json",
+  "title": "DeFi Scoring read API v1 (beta)",
+  "description": "Envelope and directory item schemas for /api/v1 (#157). Uses only: type, required, properties, additionalProperties, enum, items, pattern, $defs, $ref.",
+  "$defs": {
+    "iso": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
+    "id": { "type": "string", "pattern": "^(ast|col|dep|ent|prt)_[0-9a-hjkmnp-tv-z]{26}$" },
+    "subject": {
+      "type": "object", "required": ["subject_type", "subject_id"], "additionalProperties": false,
+      "properties": {
+        "subject_type": { "type": "string", "enum": ["asset", "nft_collection", "entity", "protocol", "deployment"] },
+        "subject_id": { "$ref": "#/$defs/id" }
+      }
+    },
+    "provenance": {
+      "type": "object", "required": ["field", "source_ref", "observed_at", "recorded_at", "evidence_locator"],
+      "properties": {
+        "field": { "type": "string" }, "source_ref": { "type": "string" },
+        "observed_at": { "$ref": "#/$defs/iso" }, "recorded_at": { "$ref": "#/$defs/iso" },
+        "evidence_locator": { "type": "string" }, "evidence_hash": { "type": ["string", "null"] }
+      }
+    },
+    "null_reasons": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "enum": ["not-recorded", "licence", "not-applicable", "not-available", "unknown"] }
+    },
+    "meta": {
+      "type": "object",
+      "required": ["as_of", "known_at", "generated_at", "schema_version", "policy_version", "methodology_url", "license_notice", "coverage"],
+      "properties": {
+        "as_of": { "$ref": "#/$defs/iso" }, "known_at": { "$ref": "#/$defs/iso" }, "generated_at": { "$ref": "#/$defs/iso" },
+        "schema_version": { "type": "string", "enum": ["1.0.0-beta"] },
+        "policy_version": { "type": ["string", "null"] },
+        "methodology_url": { "type": "string" }, "license_notice": { "type": "string" },
+        "coverage": { "type": ["object", "null"] }
+      }
+    },
+    "envelope": {
+      "type": "object", "required": ["data", "meta", "status", "links"], "additionalProperties": false,
+      "properties": {
+        "data": { "type": ["array", "object"] },
+        "meta": { "$ref": "#/$defs/meta" },
+        "status": { "type": "string", "enum": ["populated", "empty", "none-yet", "partial", "stale", "unavailable", "error"] },
+        "links": {
+          "type": "object", "required": ["self", "next"],
+          "properties": { "self": { "type": "string" }, "next": { "type": ["string", "null"] } }
+        }
+      }
+    },
+    "directoryItem": {
+      "type": "object",
+      "required": ["subject", "id", "canonical_path", "status", "as_of", "ticker", "display_name", "class", "chains", "inclusion", "null_reasons", "provenance"],
+      "properties": {
+        "subject": { "$ref": "#/$defs/subject" },
+        "id": { "$ref": "#/$defs/id" },
+        "canonical_path": { "type": "string", "pattern": "^/api/v1/(assets|collections)/" },
+        "status": { "type": "string", "enum": ["active", "unranked", "excluded", "pending", "tombstoned", "delisted", "disputed"] },
+        "lifecycle": { "type": ["string", "null"] },
+        "as_of": { "$ref": "#/$defs/iso" },
+        "ticker": { "type": ["string", "null"] },
+        "display_name": { "type": ["string", "null"] },
+        "class": { "type": ["string", "null"] },
+        "chains": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$" } },
+        "inclusion": { "type": ["object", "null"] },
+        "null_reasons": { "$ref": "#/$defs/null_reasons" },
+        "provenance": { "type": "array", "items": { "$ref": "#/$defs/provenance" } },
+        "deployments": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "natural_key", "chain", "address", "decimals", "status"],
+            "properties": { "id": { "$ref": "#/$defs/id" }, "decimals": { "type": ["integer", "null"] } }
+          }
+        }
+      }
+    },
+    "tombstone": {
+      "type": "object", "required": ["subject", "id", "status", "tombstone", "null_reasons"],
+      "properties": {
+        "status": { "type": "string", "enum": ["tombstoned"] },
+        "tombstone": {
+          "type": "object", "required": ["reason", "effective_at", "successors", "successor_links"],
+          "properties": { "effective_at": { "$ref": "#/$defs/iso" }, "successors": { "type": "array", "items": { "$ref": "#/$defs/id" } } }
+        }
+      }
+    },
+    "resolution": {
+      "type": "object", "required": ["by", "resolution", "subject_id", "candidates"],
+      "properties": {
+        "by": { "type": "string", "enum": ["contract", "provider", "ticker"] },
+        "resolution": { "type": "string", "enum": ["resolved", "resolved-historical", "ambiguous", "tombstoned", "not-found"] },
+        "subject_id": { "type": ["string", "null"] },
+        "candidates": { "type": "array" }
+      }
+    }
+  }
+}

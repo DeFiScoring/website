@@ -1,0 +1,385 @@
+/* DeFi Scoring – research-source.js
+ *
+ * Where the public research pages (/research/, #217–#219) get their data.
+ * This is the ONLY module that knows; the page scripts render whatever it
+ * returns and never rank, filter or compute a quantity themselves.
+ *
+ * Two modes:
+ *   "fixture"  (default today)  dated synthetic snapshots under
+ *              /assets/fixtures/research/. This file stands in for the server:
+ *              it applies the API's filter, sort and pagination to the fixture
+ *              so the page code is the same in both modes. Every answer is
+ *              marked demo, and the pages label it so.
+ *   "live"     GET /api/v1/rankings/{cohort} (contract in #217, owned by
+ *              #111/#110). Off until those ship: enable with
+ *              window.DEFI_RESEARCH_LIVE = true. Nothing else changes.
+ *
+ * Answer shape (both modes):
+ *   { ok: true, snapshot, rows, total, page, pages, cohorts, snapshots, demo }
+ *   { ok: false, reason: "unavailable"|"not-found", message, lastGood? }
+ */
+(function (root) {
+  "use strict";
+
+  var FIXTURES = "/assets/fixtures/research/";
+  var PAGE_SIZE = 25;
+  var SORTS = ["rank", "-rank", "name", "-name", "severity", "-severity"];
+
+  function live() { return root.DEFI_RESEARCH_LIVE === true; }
+
+  async function getJson(url) {
+    var res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) { var e = new Error("HTTP " + res.status); e.status = res.status; throw e; }
+    return res.json();
+  }
+
+  function norm(s) { return String(s == null ? "" : s).toLowerCase(); }
+
+  // ---- Fixture stand-in for the server ---------------------------------------
+
+  var manifestP = null;
+  function manifest() {
+    if (!manifestP) manifestP = getJson(FIXTURES + "index.json").catch(function (e) { manifestP = null; throw e; });
+    return manifestP;
+  }
+
+  function matches(row, q) {
+    if (q.cls && row.classes.indexOf(q.cls) < 0) return false;
+    if (q.band && (row.rating.band || "none") !== q.band) return false;
+    if (q.status && row.rating.status !== q.status) return false;
+    if (q.q) {
+      var needle = norm(q.q);
+      if (norm(row.name).indexOf(needle) < 0 && norm(row.symbol).indexOf(needle) < 0 && norm(row.asset_id).indexOf(needle) < 0) return false;
+    }
+    return true;
+  }
+
+  // Server-side sort. Rows without the sort key (unranked, withheld) go last
+  // in both directions; ties keep the published order.
+  function sortRows(rows, sort) {
+    var desc = sort.charAt(0) === "-";
+    var key = desc ? sort.slice(1) : sort;
+    var val = function (r) {
+      if (key === "rank") return r.rank;
+      if (key === "severity") return r.rating.value;
+      return norm(r.name);
+    };
+    return rows.map(function (r, i) { return { r: r, i: i }; }).sort(function (a, b) {
+      var x = val(a.r), y = val(b.r);
+      if (x == null && y == null) return a.i - b.i;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      var c = x < y ? -1 : x > y ? 1 : 0;
+      return (desc ? -c : c) || a.i - b.i;
+    }).map(function (o) { return o.r; });
+  }
+
+  async function fixtureRankings(q) {
+    var man = await manifest();
+    var cohort = man.cohorts.filter(function (c) { return c.id === q.cohort; })[0];
+    if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'." };
+    var date = q.as_of || cohort.snapshots[0];
+    if (cohort.snapshots.indexOf(date) < 0) {
+      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot dated " + date + ".", snapshots: cohort.snapshots };
+    }
+    var data;
+    try {
+      data = await getJson(FIXTURES + "rankings-" + cohort.id + "-" + date + ".json");
+    } catch (e) {
+      return { ok: false, reason: "unavailable", message: "The snapshot could not be loaded (" + e.message + ").",
+        lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null };
+    }
+    var all = (data.rows || []).filter(function (r) { return matches(r, q); });
+    var sorted = sortRows(all, SORTS.indexOf(q.sort) >= 0 ? q.sort : "rank");
+    var pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+    var page = Math.min(Math.max(1, q.page || 1), pages);
+    return {
+      ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
+      rows: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+      total: sorted.length, unfiltered: (data.rows || []).length, page: page, pages: pages,
+      latest: date === cohort.snapshots[0], snapshots: cohort.snapshots,
+      cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
+      classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
+    };
+  }
+
+  function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }).sort(); }
+
+  // ---- Live API ---------------------------------------------------------------
+
+  async function liveRankings(q) {
+    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+    var p = new URLSearchParams();
+    ["as_of", "band", "status", "sort", "q"].forEach(function (k) { if (q[k]) p.set(k, q[k]); });
+    if (q.cls) p.set("class", q.cls);
+    if (q.page > 1) p.set("page", String(q.page));
+    try {
+      var j = await getJson(base + "/api/v1/rankings/" + encodeURIComponent(q.cohort) + "?" + p.toString());
+      return Object.assign({ ok: true, demo: !!(j.snapshot && j.snapshot.demo) }, j);
+    } catch (e) {
+      return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rankings service did not answer (" + e.message + ")." };
+    }
+  }
+
+  // q: { cohort, as_of, cls, band, status, q, sort, page }
+  function rankings(q) {
+    q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
+    return live() ? liveRankings(q) : fixtureRankings(q).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: "The demo snapshot index could not be loaded (" + e.message + ")." };
+    });
+  }
+
+  // ---- Asset detail (#218) -------------------------------------------------
+  //
+  // asset(id, as_of) → { ok, demo, asset, snapshot, snapshots, timeline }
+  // snapshot is the one in force at as_of (the latest published on or before
+  // that date), or the latest when as_of is absent. A tombstoned identifier
+  // answers ok with asset.lifecycle.status === "tombstoned" and no snapshot.
+  var ID_RE = /^(ast|col)_[0-9a-hjkmnp-tv-z]{26}$/;
+
+  function resolveSnapshot(d, asOf) {
+    var dates = Object.keys(d.snapshots || {}).sort().reverse();
+    if (!dates.length) return { dates: dates, date: null };
+    if (!asOf) return { dates: dates, date: dates[0] };
+    var hit = dates.filter(function (x) { return x <= asOf; })[0] || null;
+    return { dates: dates, date: hit };
+  }
+
+  async function fixtureAsset(id, asOf) {
+    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: "'" + (id || "") + "' is not an asset identifier." };
+    var d;
+    try {
+      d = await getJson(FIXTURES + "assets/" + id + ".json");
+    } catch (e) {
+      if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
+      return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
+    }
+    var r = resolveSnapshot(d, asOf);
+    if (asOf && !r.date && r.dates.length) {
+      return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
+    }
+    // The next newer snapshot, if any: the one that superseded this one.
+    var i = r.date ? r.dates.indexOf(r.date) : -1, newer = i > 0 ? d.snapshots[r.dates[i - 1]] : null;
+    return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: r.date ? d.snapshots[r.date] : null,
+      snapshots: r.dates, latest: !asOf || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null },
+      superseded_by: newer ? { snapshot_id: newer.snapshot_id, as_of: newer.as_of } : null };
+  }
+
+  async function liveAsset(id, asOf) {
+    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+    var q = asOf ? "?as_of=" + encodeURIComponent(asOf) : "";
+    try {
+      var parts = await Promise.all([
+        getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + q),
+        getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/timeline"),
+      ]);
+      return Object.assign({ ok: true, demo: false }, parts[0], { timeline: parts[1] });
+    } catch (e) {
+      return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The asset service did not answer (" + e.message + ")." };
+    }
+  }
+
+  function asset(id, asOf) { return live() ? liveAsset(id, asOf) : fixtureAsset(id, asOf); }
+
+  // Every asset that carries this ticker in the latest snapshot of each
+  // cohort. A ticker is an attribute, never an identifier (#149): the page
+  // lists the matches rather than choosing one.
+  async function bySymbol(symbol) {
+    var sym = norm(symbol);
+    var man = await manifest();
+    var out = [];
+    for (var i = 0; i < man.cohorts.length; i++) {
+      var a = await fixtureRankings({ cohort: man.cohorts[i].id, q: "", sort: "rank", page: 1 });
+      var all = a.ok ? a.rows : [];
+      if (a.ok && a.pages > 1) {
+        for (var pg = 2; pg <= a.pages; pg++) all = all.concat((await fixtureRankings({ cohort: man.cohorts[i].id, sort: "rank", page: pg })).rows);
+      }
+      all.forEach(function (r) { if (norm(r.symbol) === sym) out.push({ asset_id: r.asset_id, name: r.name, symbol: r.symbol, classes: r.classes, cohort: man.cohorts[i].id }); });
+    }
+    return out;
+  }
+
+  // ---- Peers and comparison (#219) -------------------------------------------
+  //
+  // compare(ids, as_of) → { ok, demo, subjects[], comparability, trimmed, as_of }
+  // comparability = { comparable, checks: [{ key, ok, label, detail }] } is the
+  // server's verdict. In fixture mode this file plays the server and computes
+  // it; the page only renders it (#219: "the browser performs no
+  // comparability logic beyond rendering it").
+  var MAX_COMPARE = 4;
+  var groupsP = null;
+  function peerGroups() {
+    if (!groupsP) groupsP = getJson(FIXTURES + "peer-groups.json").catch(function (e) { groupsP = null; throw e; });
+    return groupsP;
+  }
+  function groupOf(groups, id) { return groups.filter(function (g) { return g.members.indexOf(id) >= 0; })[0] || null; }
+
+  async function fixturePeers(id, asOf) {
+    var pg = await peerGroups();
+    var g = groupOf(pg.groups, id);
+    var all = [];
+    var first = await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank" });
+    if (!first.ok) return first;
+    all = first.rows;
+    for (var p = 2; p <= first.pages; p++) all = all.concat((await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", page: p })).rows);
+    var summary = function (r) {
+      var og = groupOf(pg.groups, r.asset_id);
+      return { asset_id: r.asset_id, name: r.name, symbol: r.symbol, rank: r.rank, peer_group_id: og ? og.id : null,
+        peer_group_name: og ? og.name : null, rating_summary: r.rating };
+    };
+    var others = all.filter(function (r) { return r.asset_id !== id && (!g || g.members.indexOf(r.asset_id) < 0); }).map(summary);
+    if (!g) return { ok: true, status: "no_peer_group", peer_group: null, peers: [], others: others };
+    return { ok: true, status: "ok", peer_group: { id: g.id, name: g.name, definition: g.definition, definition_url: g.definition_url, model_family: g.model_family },
+      peers: all.filter(function (r) { return r.asset_id !== id && g.members.indexOf(r.asset_id) >= 0; }).map(summary), others: others };
+  }
+
+  function ageDays(fromIso, toIso) {
+    return Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 864e5 * 10) / 10;
+  }
+
+  async function fixtureCompare(ids, asOf) {
+    var seen = {};
+    ids = (ids || []).filter(function (x) { if (!x || seen[x]) return false; seen[x] = 1; return true; });
+    var trimmed = ids.length > MAX_COMPARE ? ids.slice(MAX_COMPARE) : [];
+    ids = ids.slice(0, MAX_COMPARE);
+    var pg = await peerGroups();
+    var subjects = [];
+    for (var i = 0; i < ids.length; i++) {
+      var a = await fixtureAsset(ids[i], asOf);
+      if (!a.ok) {
+        if (a.reason === "unavailable") return a;
+        subjects.push({ asset_id: ids[i], status: "not_found", message: a.message });
+        continue;
+      }
+      if (a.asset.lifecycle && a.asset.lifecycle.status === "tombstoned") {
+        subjects.push({ asset_id: ids[i], status: "tombstoned", name: a.asset.name, lifecycle: a.asset.lifecycle });
+        continue;
+      }
+      var s = a.snapshot, g = groupOf(pg.groups, ids[i]);
+      var newest = (s.evidence || []).reduce(function (m, e) { return !m || e.observed_at > m ? e.observed_at : m; }, null);
+      subjects.push({
+        status: "ok", asset_id: a.asset.asset_id, name: a.asset.name, symbol: a.asset.symbol, classes: a.asset.classes,
+        subject_type: a.asset.subject_type, peer_group: g ? { id: g.id, name: g.name } : null,
+        rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of,
+        rating: s.rating, model_version: s.model_version, snapshot_as_of: s.as_of,
+        evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
+        dimensions: (s.dimensions || []).map(function (d) {
+          return { key: d.key, label: d.label, value: d.severity, unit: "severity 0–100", direction: "higher_is_more_risk", status: d.status, reason: d.reason || null };
+        }),
+      });
+    }
+    var ok = subjects.filter(function (x) { return x.status === "ok"; });
+    var checks = [];
+    if (ok.length >= 2) {
+      var types = uniq(ok.map(function (x) { return x.subject_type; }));
+      checks.push({ key: "subject_type", ok: types.length === 1 && types[0] === "asset", label: "Same subject type",
+        detail: types.length === 1 ? "All are " + types[0] + "s." : "Mixed subject types: " + types.join(", ") + "." });
+      var grp = uniq(ok.map(function (x) { return x.peer_group ? x.peer_group.id : "none"; }));
+      var allGrouped = ok.every(function (x) { return x.peer_group; });
+      checks.push({ key: "peer_group", ok: grp.length === 1 && allGrouped, label: "Same peer group",
+        detail: grp.length === 1 && allGrouped ? "All in " + ok[0].peer_group.name + "."
+          : "Not true peers: " + ok.map(function (x) { return x.symbol + " " + (x.peer_group ? "is in " + x.peer_group.name : "has no peer group"); }).join("; ") + "." });
+      var mv = uniq(ok.map(function (x) { return x.model_version; }));
+      checks.push({ key: "model_version", ok: mv.length === 1, label: "Same model version",
+        detail: mv.length === 1 ? "All rated under " + mv[0] + "." : "Rated under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + "." });
+      var dates = ok.map(function (x) { return Date.parse(x.rating.as_of); });
+      var spreadH = (Math.max.apply(null, dates) - Math.min.apply(null, dates)) / 36e5;
+      var budget = pg.freshness_budget_hours;
+      checks.push({ key: "as_of_spread", ok: spreadH <= budget, label: "Ratings dated within " + budget + " hours of each other",
+        detail: spreadH <= budget ? "All ratings dated within " + budget + " hours." : "Rating dates are " + Math.round(spreadH / 24) + " days apart: " +
+          ok.map(function (x) { return x.symbol + " " + String(x.rating.as_of).slice(0, 10); }).join(", ") + "." });
+    }
+    return { ok: true, demo: true, as_of: asOf || null, subjects: subjects, trimmed: trimmed, max: MAX_COMPARE,
+      comparability: { comparable: checks.length > 0 && checks.every(function (c) { return c.ok; }), checks: checks } };
+  }
+
+  async function liveCompare(ids, asOf) {
+    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+    try {
+      var j = await getJson(base + "/api/v1/compare?ids=" + encodeURIComponent(ids.join(",")) + (asOf ? "&as_of=" + encodeURIComponent(asOf) : ""));
+      return Object.assign({ ok: true, demo: false }, j);
+    } catch (e) {
+      return { ok: false, reason: "unavailable", message: "The comparison service did not answer (" + e.message + ")." };
+    }
+  }
+  async function livePeers(id, asOf) {
+    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
+    try {
+      return Object.assign({ ok: true }, await getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/peers" + (asOf ? "?as_of=" + encodeURIComponent(asOf) : "")));
+    } catch (e) { return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." }; }
+  }
+  function compare(ids, asOf) {
+    return (live() ? liveCompare(ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: "The comparison could not be loaded (" + e.message + ")." };
+    });
+  }
+  function peers(id, asOf) {
+    return (live() ? livePeers(id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." };
+    });
+  }
+
+  // Licence register (#195 stand-in): which sources may be redistributed in an
+  // export. Live mode reads the API's register when #195 publishes one.
+  var licP = null;
+  function licences() {
+    if (!licP) licP = getJson(live() ? (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/licences" : FIXTURES + "licences.json")
+      .then(function (j) { return { ok: true, register: j }; })
+      .catch(function (e) { licP = null; return { ok: false, reason: "unavailable", message: "The licence register could not be loaded (" + e.message + ")." }; });
+    return licP;
+  }
+
+  // ---- Methodology changelog and rating permalinks (#220) --------------------
+  // changelog({ type }) → { ok, entries (newest first), types, demo }
+  //   live: GET /api/v1/methodology/changes?type=
+  // rating(id, snapshotId) → { ok, asset, snapshot, superseded_by, corrections,
+  //   changelog (entries for its model version or naming the asset), demo }
+  //   live: GET /api/v1/ratings/{snapshot_id}?asset_id= (provisional, #220)
+  var CL_TYPES = ["model", "data-source", "coverage", "policy", "correction"];
+  async function changelog(q) {
+    q = q || {};
+    try {
+      var j = live()
+        ? await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/methodology/changes" + (q.type ? "?type=" + encodeURIComponent(q.type) : ""))
+        : await getJson(FIXTURES + "changelog.json");
+      var all = (j.entries || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+      var entries = q.type ? all.filter(function (e) { return e.type === q.type; }) : all;
+      return { ok: true, demo: !live(), entries: entries, total: all.length, types: CL_TYPES };
+    } catch (e) {
+      return { ok: false, reason: "unavailable", message: "The changelog could not be loaded (" + e.message + ")." };
+    }
+  }
+  async function rating(id, snapshotId) {
+    if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: "'" + (id || "") + "' is not an asset identifier." };
+    if (live()) {
+      try {
+        return Object.assign({ ok: true, demo: false }, await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/ratings/" +
+          encodeURIComponent(snapshotId) + "?asset_id=" + encodeURIComponent(id)));
+      } catch (e) {
+        return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rating service did not answer (" + e.message + ")." };
+      }
+    }
+    var d;
+    try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
+    catch (e) {
+      return e.status === 404 ? { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." }
+        : { ok: false, reason: "unavailable", message: "The rating record could not be loaded (" + e.message + ")." };
+    }
+    var dates = Object.keys(d.snapshots || {}).sort();
+    var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];
+    if (!date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + (snapshotId || "(none)") + ".", asset: d.asset,
+      snapshots: dates.map(function (k) { return { snapshot_id: d.snapshots[k].snapshot_id, as_of: d.snapshots[k].as_of }; }) };
+    var i = dates.indexOf(date), next = dates[i + 1] ? d.snapshots[dates[i + 1]] : null;
+    var events = (d.timeline && d.timeline.events) || [];
+    var corrections = events.filter(function (e) { return e.type === "correction" && e.snapshot_id === snapshotId; });
+    var snap = d.snapshots[date];
+    var cl = await changelog({});
+    var related = cl.ok ? cl.entries.filter(function (e) {
+      return (e.model_versions || []).indexOf(snap.model_version) >= 0 || (e.asset_ids || []).indexOf(id) >= 0; }) : [];
+    return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: snap,
+      superseded_by: next ? { snapshot_id: next.snapshot_id, as_of: next.as_of } : null,
+      corrections: corrections, changelog: related, changelog_ok: cl.ok };
+  }
+
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, changelog: changelog, rating: rating, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+})(typeof window !== "undefined" ? window : globalThis);

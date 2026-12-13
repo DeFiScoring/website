@@ -1,0 +1,44 @@
+{
+ "demo": true,
+ "asset": {
+  "asset_id": "ast_vnv02nh57xazzyke52x4fhtnw2",
+  "name": "Kelvin Bridged AUR (v1)",
+  "symbol": "KEL",
+  "classes": [
+   "bridged"
+  ],
+  "subject_type": "asset",
+  "deployments": [],
+  "issuer": null,
+  "relationships": [],
+  "lifecycle": {
+   "status": "tombstoned",
+   "reason": "Contract migrated to v2 with a 1:1 swap",
+   "date": "2026-10-15",
+   "successor_id": "ast_jn60j9fsdsy974xa0emy4ey22m",
+   "successor_name": "Kelvin Bridged AUR"
+  }
+ },
+ "snapshots": {},
+ "timeline": {
+  "events": [
+   {
+    "id": "tl_old_01",
+    "type": "identifier_event",
+    "occurred_at": "2026-10-15T00:00:00Z",
+    "recorded_at": "2026-10-15T00:00:00Z",
+    "snapshot_id": null,
+    "model_version": null,
+    "summary": "Migrated to ast_jn60j9fsdsy974xa0emy4ey22m",
+    "attribution": null,
+    "evidence_ids": [],
+    "record": "recorded"
+   }
+  ],
+  "coverage": {
+   "from": "2026-10-15T00:00:00Z",
+   "to": "2026-10-15T00:00:00Z",
+   "gaps": []
+  }
+ }
+}

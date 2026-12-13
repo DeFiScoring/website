@@ -1,0 +1,116 @@
+{
+  "$comment": "Findings of test/release-candidates.mjs that main accepts for a limited time (#554). Each entry resolves exactly one finding, matched word for word on producer, gate, route, snapshot and message, and only while it has a role that may waive a gate, an owning issue, a reason, an audit reference and an expiry in the future, at most 90 days after it was granted. A new or changed finding fails the suite; so does an entry that has expired, and one whose finding is gone (delete it with the fix). The suite is part of npm test, which the deploy workflow also runs, so an expired entry stops deploys too; each run says so for 14 days beforehand. Adding or renewing an entry is a reviewed diff: merging it is the approval by the role named.",
+  "schema": "release-candidates-exceptions/1",
+  "exceptions": [
+    {
+      "id": "export-conflicting-headline-cvo-2026-11-24",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still carries a headline value under conflicting (#119 ruling of 10 December 2026, rule 2). Demo snapshot. The fix changes the published export and is tracked on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "route": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-11-24 → export",
+        "snapshot_id": "ds-demo-2026-11-24",
+        "actual": "input/market_liquidity/market_liquidity_f1/value: status conflicting carries value \"10000000\" (must be null)"
+      }
+    },
+    {
+      "id": "export-conflicting-headline-cvo-2026-12-01",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still carries a headline value under conflicting (#119 ruling of 10 December 2026, rule 2). Demo snapshot. The fix changes the published export and is tracked on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "route": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01 → export",
+        "snapshot_id": "ds-demo-2026-12-01",
+        "actual": "input/market_liquidity/market_liquidity_f1/value: status conflicting carries value \"10000000\" (must be null)"
+      }
+    },
+    {
+      "id": "export-rating-status-tbl26-2026-11-24",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still writes the rating lifecycle word as the status (#119 ruling of 10 December 2026, rule 3). Demo snapshot. The mapping onto the v1 vocabulary is to be reviewed and fixed on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "gate": "contracts.withheld",
+        "route": "/research/asset/?id=ast_ervv4jzx144rxjr0q3jy8cns3s&as_of=2026-11-24 → export",
+        "snapshot_id": "ds-demo-2026-11-24",
+        "actual": "#387 TBL26 ds-demo-2026-11-24 withheld rating: withheld with status partially_assessed"
+      }
+    },
+    {
+      "id": "export-rating-status-tbl26-2026-12-01",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still writes the rating lifecycle word as the status (#119 ruling of 10 December 2026, rule 3). Demo snapshot. The mapping onto the v1 vocabulary is to be reviewed and fixed on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "gate": "contracts.withheld",
+        "route": "/research/asset/?id=ast_ervv4jzx144rxjr0q3jy8cns3s&as_of=2026-12-01 → export",
+        "snapshot_id": "ds-demo-2026-12-01",
+        "actual": "#387 TBL26 ds-demo-2026-12-01 withheld rating: withheld with status partially_assessed"
+      }
+    },
+    {
+      "id": "export-rating-status-min-2026-11-24",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still writes the rating lifecycle word as the status (#119 ruling of 10 December 2026, rule 3). Demo snapshot. The mapping onto the v1 vocabulary is to be reviewed and fixed on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "gate": "contracts.withheld",
+        "route": "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-11-24 → export",
+        "snapshot_id": "ds-demo-2026-11-24",
+        "actual": "#387 MIN ds-demo-2026-11-24 withheld rating: withheld with status withheld"
+      }
+    },
+    {
+      "id": "export-rating-status-min-2026-12-01",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still writes the rating lifecycle word as the status (#119 ruling of 10 December 2026, rule 3). Demo snapshot. The mapping onto the v1 vocabulary is to be reviewed and fixed on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "gate": "contracts.withheld",
+        "route": "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-12-01 → export",
+        "snapshot_id": "ds-demo-2026-12-01",
+        "actual": "#387 MIN ds-demo-2026-12-01 withheld rating: withheld with status withheld"
+      }
+    },
+    {
+      "id": "export-rating-status-flx-2026-12-01",
+      "owner_issue": "#222",
+      "role": "designated_owner",
+      "reason": "The research export still writes the rating lifecycle word as the status (#119 ruling of 10 December 2026, rule 3). Demo snapshot. The mapping onto the v1 vocabulary is to be reviewed and fixed on #222.",
+      "audit_ref": "#554",
+      "granted_at": "2026-12-13T00:00:00Z",
+      "expires_at": "2027-01-12T00:00:00Z",
+      "finding": {
+        "producer": "research-export",
+        "gate": "contracts.withheld",
+        "route": "/research/asset/?id=ast_wnvybttqjet7gnckk0h0c8mg84&as_of=2026-12-01 → export",
+        "snapshot_id": "ds-demo-2026-12-01",
+        "actual": "#387 FLX ds-demo-2026-12-01 withheld rating: withheld with status withheld"
+      }
+    }
+  ]
+}
