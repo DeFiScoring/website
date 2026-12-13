@@ -964,7 +964,7 @@
       "method": "GET",
       "owner_issue": 157,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 378,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -973,7 +973,7 @@
       "method": "GET",
       "owner_issue": 157,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 378,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -982,7 +982,7 @@
       "method": "GET",
       "owner_issue": 157,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 378,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -991,7 +991,7 @@
       "method": "GET",
       "owner_issue": 157,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 378,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1000,7 +1000,7 @@
       "method": "GET",
       "owner_issue": 157,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 378,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1009,7 +1009,7 @@
       "method": "GET",
       "owner_issue": 157,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 378,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1018,7 +1018,7 @@
       "method": "POST",
       "owner_issue": 158,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
       "merged_via": 385
     },
@@ -1027,7 +1027,7 @@
       "method": "GET",
       "owner_issue": 158,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 385,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1036,7 +1036,7 @@
       "method": "GET",
       "owner_issue": 158,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 385,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1045,7 +1045,7 @@
       "method": "GET",
       "owner_issue": 166,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
       "merged_via": 394
     },
@@ -1054,7 +1054,7 @@
       "method": "GET",
       "owner_issue": 166,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 394,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1063,7 +1063,7 @@
       "method": "GET",
       "owner_issue": 166,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "merged_via": 394,
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4"
     },
@@ -1072,7 +1072,7 @@
       "method": "GET",
       "owner_issue": 166,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
       "merged_via": 394
     },
@@ -1081,7 +1081,7 @@
       "method": "GET",
       "owner_issue": 167,
       "pr": 266,
-      "status": "planned",
+      "status": "implemented",
       "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#455), carried by #266 @c328d4b4",
       "merged_via": 397
     },
@@ -2536,7 +2536,7 @@
       "file": "worker/index.js",
       "entry": "handleV1: the single /api/v1 dispatcher (all V1_ROUTES; #331 models/snapshots join V1_ROUTES)",
       "pr": 266,
-      "status": "requested",
+      "status": "main",
       "merged_via": [
         378,
         394,
@@ -2661,6 +2661,14 @@
       "pr": 438,
       "status": "requested",
       "note": "lands with #359 and #427"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "v1-router",
+      "test": "test/v1-router.mjs",
+      "pr": 266,
+      "status": "main",
+      "note": "added with the /api/v1 router line by session 03"
     }
   ]
 }

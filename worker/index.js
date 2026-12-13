@@ -112,6 +112,7 @@ import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } fro
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+import { handleV1 } from "./handlers/v1/index.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 
 // ---------------------------------------------------------------------------
@@ -2665,6 +2666,16 @@ async function dispatch(request, env, peekedAddr) {
           ETHERSCAN_API_KEY: !!env.ETHERSCAN_API_KEY,
         },
       });
+    }
+
+    // Public /api/v1 reads (#157, #158, #166, #167): one prefix branch, one
+    // dispatcher (#455, worker/handlers/v1/index.js). handleV1 owns every
+    // /api/v1 path and answers an unowned one with a typed 404; new v1 routes
+    // join its V1_ROUTES, never a second branch here (#200). The only write,
+    // POST /api/v1/corrections, is limited to 5/min/IP and fails closed.
+    if (url.pathname.startsWith("/api/v1/")) {
+      const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
+      if (res) return res;
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
