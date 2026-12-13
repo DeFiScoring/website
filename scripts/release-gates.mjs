@@ -6,7 +6,8 @@
 // "release-gate-report/1"). It fetches nothing, calls no provider and writes
 // nothing except the report to stdout. Report-only: the exit code is 1 when a
 // gate blocks, but nothing wires it into CI or deploy yet. That placement
-// belongs to #107 / session 03.
+// belongs to #107 / session 03. The one blocking use is test/release-candidates.mjs
+// (#554), which runs these evaluators over the modules on main inside `npm test`.
 //
 //   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty]
 //
@@ -65,6 +66,9 @@ export const OUTAGE_PATHS = Object.freeze(["wallet", "protocol", "asset", "nft",
 export const WORKFLOW_STEPS = Object.freeze(["discover", "inspect", "compare", "export"]);
 export const VIEWPORTS = Object.freeze(["desktop", "390"]);
 export const DEGRADED_STATES = Object.freeze(["loading", "empty", "degraded"]);
+// A workflow run names the engines it ran in, joined with "+". "none" is what
+// the browser matrix writes when no engine ran; it is not an engine (#564).
+export const WORKFLOW_ENGINES = Object.freeze(["chromium", "firefox", "webkit"]);
 
 // ── helpers ────────────────────────────────────────────────────────────────
 export function canonicalJson(v) {
@@ -286,6 +290,11 @@ const evaluators = {
       }
     }
     if (runs.some((r) => !nonEmpty(r.engine))) f.push("a run does not name its browser engine");
+    for (const r of runs) {
+      if (!nonEmpty(r.engine)) continue;
+      const unknown = r.engine.split("+").filter((x) => !WORKFLOW_ENGINES.includes(x));
+      if (unknown.length) f.push(`${r.viewport}: ${JSON.stringify(r.engine)} is not a browser engine (${WORKFLOW_ENGINES.join(", ")})`);
+    }
     return f;
   },
 

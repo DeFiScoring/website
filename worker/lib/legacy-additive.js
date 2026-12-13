@@ -7,17 +7,27 @@
  * overwritten. The values come from the #174 legacy inventory, so the scale and
  * direction stated here cannot drift from the documented contract.
  *
- *   subject  { type, id }                               (#110)
  *   quantity  the quantity the number is inventoried as  (#174)
  *   scale    { min, max, direction, bands_ref }          (#174)
  *   model    { family_id, version, superseded_by }      protocol payload only
+ *
+ * `subject` is not added here. The wallet payload already carries it as
+ * `{ subject_type, subject_id }`, set by the handler (#156, worker/lib/subject.js),
+ * and it passes through untouched like every other key the body has. The
+ * protocol payload gets none until a slug maps to a `prt_` registry id (#159);
+ * when it does, the reference is built with worker/lib/subject.js, never as
+ * `{ type, id }`.
  *
  * Not wired into the router: worker/index.js is a #200-coordinated file.
  * Asset risk severity never appears here (it lives only under /api/v1).
  */
 import { LEGACY_INVENTORY } from './quantity.js';
 
-export const ADDITIVE_KEYS = Object.freeze(['subject', 'quantity', 'scale', 'model']);
+/** What each payload may gain here. The wallet payload already has its own `model` (a version string). */
+export const ADDITIVE_KEYS = Object.freeze({
+  wallet: Object.freeze(['quantity', 'scale']),
+  protocol: Object.freeze(['quantity', 'scale', 'model']),
+});
 const BANDS_REF = Object.freeze({
   wallet_score: 'docs/api-migration.md#wallet-credit-score-get-apiwallet-score',
   protocol_safety_score: 'docs/api-migration.md#protocol-safety-score-get-apiscoreslug',
@@ -43,21 +53,22 @@ function add(body, extra) {
   return { ...body, ...extra };
 }
 
-/** GET /api/wallet-score body → body plus subject, quantity and scale. Scored or not, the scale is stated. */
-export function walletAdditive(body, { address }) {
+/** GET /api/wallet-score body → body plus quantity and scale. Scored or not, the scale is stated. The served `subject` is kept as it is. */
+export function walletAdditive(body) {
   const e = entry('wallet_score');
-  return add(body, { subject: { type: 'wallet', id: String(address).toLowerCase() }, quantity: e.quantity, scale: scaleOf('wallet_score') });
+  return add(body, { quantity: e.quantity, scale: scaleOf('wallet_score') });
 }
 
 /**
- * GET /api/score/{slug} body → body plus subject, quantity, scale and model.
+ * GET /api/score/{slug} body → body plus quantity, scale and model. No `subject`:
+ * a slug is not a protocol subject id (#159).
  * The quantity is the inventoried one; `scale.direction` says it runs opposite
  * to asset risk severity, and the inventory marks it non-conforming (#119).
  */
-export function protocolAdditive(body, { slug, model = LEGACY_PROTOCOL_MODEL }) {
+export function protocolAdditive(body, { model = LEGACY_PROTOCOL_MODEL } = {}) {
   const e = entry('protocol_safety_score');
   return add(body, {
-    subject: { type: 'protocol', id: String(slug) }, quantity: e.quantity, scale: scaleOf('protocol_safety_score'),
+    quantity: e.quantity, scale: scaleOf('protocol_safety_score'),
     model: { family_id: model.family_id, version: model.version, superseded_by: model.superseded_by ?? null },
   });
 }
