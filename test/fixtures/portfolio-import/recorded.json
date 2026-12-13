@@ -1,0 +1,331 @@
+{
+ "source": "Real output of parseImportFile/validateImport from PR #426 (head 601e682), run with the resolver and inputs of its test/portfolio-adapter.mjs. Synthetic assets.",
+ "assets": [
+  {
+   "asset_id": "ast_stab1",
+   "chain": "ethereum",
+   "symbol": "STB",
+   "label": "Stable One"
+  },
+  {
+   "asset_id": "ast_wstab1",
+   "chain": "ethereum",
+   "symbol": "wSTB",
+   "label": "Wrapped Stable One"
+  },
+  {
+   "asset_id": "ast_stabb1",
+   "chain": "arbitrum",
+   "symbol": "STB",
+   "label": "Stable One (bridged)"
+  },
+  {
+   "asset_id": "ast_gvt1",
+   "chain": "ethereum",
+   "symbol": "GOV",
+   "label": "Gov token"
+  },
+  {
+   "asset_id": "ast_stab2",
+   "chain": "ethereum",
+   "symbol": "STB2",
+   "label": "Stable Two"
+  }
+ ],
+ "cases": {
+  "clean": {
+   "input": "asset_id,chain,contract,symbol,quantity,label,as_of\nast_stab1,,,,1000,\"Treasury, cold\",2026-06-01\n,ethereum,0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2,,500,,\n,arbitrum,0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3,,250.5,,\nast_gvt1,,,,123456789.123456789123456789,,\n",
+   "result": {
+    "ok": true,
+    "positions": [
+     {
+      "position_id": "pos_5d95ea6f7304c8e7e15b58a4",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "1000",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "ast_stab1",
+      "label": "Treasury, cold",
+      "as_of": "2026-06-01",
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 1,
+       "raw_ref": "ast_stab1",
+       "file_sha256": "459203c702184c294845362f3a6ac893df71fe633e7fb0d817066c7796c081e1"
+      },
+      "asset_id": "ast_stab1",
+      "chain": "ethereum"
+     },
+     {
+      "position_id": "pos_aa19440b8dceb753658141cd",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "500",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "ethereum:0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "label": null,
+      "as_of": null,
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 2,
+       "raw_ref": "ethereum:0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+       "file_sha256": "459203c702184c294845362f3a6ac893df71fe633e7fb0d817066c7796c081e1"
+      },
+      "asset_id": "ast_wstab1",
+      "chain": "ethereum"
+     },
+     {
+      "position_id": "pos_7667a3c13bd67093a38d0595",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "250.5",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "label": null,
+      "as_of": null,
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 3,
+       "raw_ref": "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+       "file_sha256": "459203c702184c294845362f3a6ac893df71fe633e7fb0d817066c7796c081e1"
+      },
+      "asset_id": "ast_stabb1",
+      "chain": "arbitrum"
+     },
+     {
+      "position_id": "pos_7e5418b5a38645f8da3fccd3",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "123456789.123456789123456789",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "ast_gvt1",
+      "label": null,
+      "as_of": null,
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 4,
+       "raw_ref": "ast_gvt1",
+       "file_sha256": "459203c702184c294845362f3a6ac893df71fe633e7fb0d817066c7796c081e1"
+      },
+      "asset_id": "ast_gvt1",
+      "chain": "ethereum"
+     }
+    ],
+    "needs_choice": [],
+    "warnings": [],
+    "requires_confirmation": false,
+    "provenance": {
+     "source_id": "src_file1",
+     "file_sha256": "459203c702184c294845362f3a6ac893df71fe633e7fb0d817066c7796c081e1",
+     "rows": 4,
+     "positions": 4,
+     "needs_choice": 0
+    }
+   }
+  },
+  "mixed": {
+   "input": "asset_id,chain,contract,symbol,quantity,label,as_of\nast_stab1,,,,1000,\"Treasury, cold\",2026-06-01\n,ethereum,0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1,,0.25,hot wallet,\n,,,STB,3,,\n,ethereum,0xffffffffffffffffffffffffffffffffffffffff,,7,,\n,arbitrum,0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3,,250.5,,\n",
+   "result": {
+    "ok": true,
+    "positions": [
+     {
+      "position_id": "pos_5d95ea6f7304c8e7e15b58a4",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "1000",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "ast_stab1",
+      "label": "Treasury, cold",
+      "as_of": "2026-06-01",
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 1,
+       "raw_ref": "ast_stab1",
+       "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550"
+      },
+      "asset_id": "ast_stab1",
+      "chain": "ethereum"
+     },
+     {
+      "position_id": "pos_7ee42e969c4a0dc6e38391c2",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "0.25",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "ethereum:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "label": "hot wallet",
+      "as_of": null,
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 2,
+       "raw_ref": "ethereum:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+       "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550"
+      },
+      "asset_id": "ast_stab1",
+      "chain": "ethereum"
+     },
+     {
+      "position_id": "pos_a16f6e2f92ec471341b68c07",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "7",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "ethereum:0xffffffffffffffffffffffffffffffffffffffff",
+      "label": null,
+      "as_of": null,
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 4,
+       "raw_ref": "ethereum:0xffffffffffffffffffffffffffffffffffffffff",
+       "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550"
+      },
+      "asset_id": null,
+      "chain": "ethereum"
+     },
+     {
+      "position_id": "pos_910a9ab55eca17086c1c20f8",
+      "source_id": "src_file1",
+      "holder_ref": "src_file1",
+      "quantity": "250.5",
+      "value": null,
+      "read": "ok",
+      "raw_ref": "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "label": null,
+      "as_of": null,
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 5,
+       "raw_ref": "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+       "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550"
+      },
+      "asset_id": "ast_stabb1",
+      "chain": "arbitrum"
+     }
+    ],
+    "needs_choice": [
+     {
+      "row": 3,
+      "position_id": "pos_77e5be327916ddbe5f1c287b",
+      "symbol": "STB",
+      "quantity": "3",
+      "candidates": [
+       {
+        "asset_id": "ast_stab1",
+        "chain": "ethereum",
+        "label": "Stable One"
+       },
+       {
+        "asset_id": "ast_stabb1",
+        "chain": "arbitrum",
+        "label": "Stable One (bridged)"
+       }
+      ],
+      "provenance": {
+       "source_id": "src_file1",
+       "row": 3,
+       "raw_ref": "symbol:STB",
+       "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550"
+      }
+     }
+    ],
+    "warnings": [
+     {
+      "rows": [
+       1,
+       2
+      ],
+      "code": "duplicate_asset",
+      "key": "ast_stab1"
+     },
+     {
+      "row": 4,
+      "code": "unknown_asset",
+      "raw_ref": "ethereum:0xffffffffffffffffffffffffffffffffffffffff"
+     }
+    ],
+    "requires_confirmation": true,
+    "provenance": {
+     "source_id": "src_file1",
+     "file_sha256": "c7a9fc970c1f44c5f68ab9b42d94f74c4f4e4f167217eb4886a6fec588abf550",
+     "rows": 5,
+     "positions": 4,
+     "needs_choice": 1
+    }
+   }
+  },
+  "invalid_row": {
+   "input": "asset_id,chain,contract,quantity\nast_stab1,,,-5\nast_stab1,,,1e3\n,,,4\n,ethereum,0x12,1\nast_stab1,,,2\n",
+   "result": {
+    "ok": false,
+    "error": "invalid_row",
+    "http": 400,
+    "rows": [
+     {
+      "row": 1,
+      "field": "quantity",
+      "code": "negative"
+     },
+     {
+      "row": 2,
+      "field": "quantity",
+      "code": "not_decimal"
+     },
+     {
+      "row": 3,
+      "field": "asset_id",
+      "code": "identifier_required"
+     },
+     {
+      "row": 4,
+      "field": "contract",
+      "code": "not_an_address"
+     }
+    ]
+   }
+  },
+  "unsupported_chain": {
+   "input": "chain,contract,quantity\nsolana,0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1,1\n",
+   "result": {
+    "ok": false,
+    "error": "unsupported_chain",
+    "http": 422,
+    "rows": [
+     {
+      "row": 1,
+      "field": "chain",
+      "code": "unsupported_chain"
+     }
+    ]
+   }
+  },
+  "invalid_format": {
+   "input": "ticker,quantity\nX,1\n",
+   "result": {
+    "ok": false,
+    "error": "invalid_format",
+    "http": 400,
+    "reason": "unknown_columns",
+    "columns": [
+     "ticker"
+    ]
+   }
+  },
+  "file_too_large": {
+   "input": null,
+   "result": {
+    "ok": false,
+    "error": "file_too_large",
+    "http": 413,
+    "max_bytes": 524288,
+    "bytes": 524289
+   }
+  }
+ }
+}

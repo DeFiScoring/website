@@ -96,6 +96,15 @@ export function bundlerVerdict(files, config) {
 
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const exists = (p) => fs.existsSync(path.join(root, p));
+/** Synthetic workflow paths are built from this constant, never written out in full, so the
+ *  repository-wide reference scan (test/toolchain.mjs, "every .github/workflows/*.yml a file
+ *  names exists") reads no fixture here as a claim that a workflow exists. */
+const WF = [".github", "workflows"].join("/");
+const synth = (name) => `${WF}/${name}.yml`;
+/** The reference scan's rule, applied to one text: literal workflow paths that do not exist. */
+export function missingWorkflowRefs(text, exists) {
+  return [...text.matchAll(/\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml/g)].map((m) => m[0]).filter((p) => !exists(p));
+}
 const workflows = fs.readdirSync(path.join(root, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f)).map((f) => `.github/workflows/${f}`);
 
 // ── 1. shape ─────────────────────────────────────────────────────────────────
@@ -187,19 +196,32 @@ check(`bundler: ${bv.verdict} (consumers: ${bv.consumers.join(", ") || "none"})`
   const gems = { Gemfile: "", "Gemfile.lock": "" };
   const v = (files, c) => bundlerVerdict(files, c).verdict;
   check("removal condition: a Jekyll build in wrangler build.command keeps Bundler", v({ ...gems, "wrangler.jsonc": '"build": { "command": "bundle exec jekyll build" }' }, ent) === "keep");
-  check("removal condition: a workflow Jekyll baseline for parity keeps Bundler", v({ ...gems, ".github/workflows/pages.yml": "- run: bundle exec jekyll build\n- run: node scripts/parity.mjs" }, ent) === "keep");
+  check("removal condition: a workflow Jekyll baseline for parity keeps Bundler", v({ ...gems, [synth("pages")]: "- run: bundle exec jekyll build\n- run: node scripts/parity.mjs" }, ent) === "keep");
   check("removal condition: with the last consumer gone, the entry and both Gem files must go (remove)",
     v({ ...gems, "wrangler.jsonc": '"build": { "command": "node scripts/build-site.mjs" }', ".github/workflows/tests.yml": "- run: npm ci" }, ent) === "remove");
   check("removal condition: removing only the entry, or only the Gem files, is inconsistent",
-    v({ ...gems, ".github/workflows/x.yml": "" }, none) === "inconsistent" && v({ ".github/workflows/x.yml": "" }, ent) === "inconsistent");
-  check("removal condition: no consumer, no Gem files, no entry is done", v({ ".github/workflows/x.yml": "- run: npm ci" }, none) === "done");
-  check("removal condition: a consumer left after the entry was removed is inconsistent", v({ ...gems, ".github/workflows/x.yml": "uses: ruby/setup-ruby@v1" }, none) === "inconsistent");
+    v({ ...gems, [synth("x")]: "" }, none) === "inconsistent" && v({ [synth("x")]: "" }, ent) === "inconsistent");
+  check("removal condition: no consumer, no Gem files, no entry is done", v({ [synth("x")]: "- run: npm ci" }, none) === "done");
+  check("removal condition: a consumer left after the entry was removed is inconsistent", v({ ...gems, [synth("x")]: "uses: ruby/setup-ruby@v1" }, none) === "inconsistent");
 }
 
 // ── 6. the parser refuses what it does not read ──────────────────────────────
 for (const [what, text] of [["anchors", "a: &x 1\n"], ["booleans", "a: yes\n"], ["tabs or odd indent", "a:\n   b: 1\n  c: 2\n"], ["duplicate keys", "a: 1\na: 2\n"]]) {
   let err = null; try { parseSubset(text); } catch (e) { err = e; }
   check(`parser rejects ${what}`, !!err);
+}
+
+// ── 7. fixtures make no workflow claims; the reference rule still bites ──────
+{
+  const self = fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
+  const real = (p) => exists(p);
+  check("this file names no missing workflow literally (its fixtures are built with synth())", missingWorkflowRefs(self, real).length === 0, missingWorkflowRefs(self, real));
+  check("reference rule: a real workflow path is accepted", missingWorkflowRefs(`see ${WF}/tests.yml`, real).length === 0);
+  check("reference rule: a misspelled real workflow path is rejected (tests.yml → test.yml, .yml → .yaml)",
+    missingWorkflowRefs(`see ${WF}/test.yml and ${WF}/tests.yaml`, real).join() === `${WF}/test.yml,${WF}/tests.yaml`);
+  check("Pages transition: a pages workflow running the Jekyll parity baseline counts as a Bundler consumer whether or not pages.yml is on main",
+    bundlerVerdict({ Gemfile: "", "Gemfile.lock": "", [synth("pages")]: "- run: bundle exec jekyll build" }, { updates: [{ "package-ecosystem": "bundler" }] }).consumers.join() === synth("pages")
+    && bundlerVerdict({ Gemfile: "", "Gemfile.lock": "", [WF + "/pages.yaml"]: "- uses: ruby/setup-ruby@v1" }, { updates: [{ "package-ecosystem": "bundler" }] }).verdict === "keep");
 }
 
 const failed = results.filter((r) => !r.ok);

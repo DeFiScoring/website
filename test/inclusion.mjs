@@ -1,0 +1,194 @@
+// Inclusion policy and the excluded/unranked queue (#153). Synthetic subjects only.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import {
+  POLICY_V1, POLICIES, POLICY_URL, REASONS, EXCLUSION_REASONS, UNRANKED_REASONS, DECISIONS,
+  evaluate, policyAt, impersonationSignals, recordDecision, decisionAt, inclusionQueue, inclusionCounts,
+} from "../worker/lib/inclusion.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, "..");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+function sqlRejects(db, sql, ...args) { try { db.db.prepare(sql).run(...args); return false; } catch { return true; } }
+const a = (n) => "ast_" + String(n).padStart(26, "0");
+const DAY = 86400000;
+const T1 = Date.UTC(2026, 11, 2);
+
+// A fully evidenced subject; tests vary one fact at a time.
+const good = (o = {}) => ({
+  identity: "resolved", class: "protocol_token", independent_sources: 3, supply_attributable: true,
+  data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...o,
+});
+
+// ---- 1. evaluator fixtures from the issue ------------------------------------------
+{
+  const eth = evaluate(good({ symbol: "ETH", name: "Ether (bridged)", class: "receipt" }));
+  check("native ticker + resolved, corroborated identity → included (no wallet clone rule)", eth.decision === "included" && eth.signals.includes("native-ticker-collision"), eth);
+  const lure = evaluate(good({ symbol: "ETH", name: "Visit eth-claim.com to claim", independent_sources: 0 }));
+  check("lure-style name, no corroborating source → excluded ticker-clone/impersonation", lure.decision === "excluded" && lure.reasons.includes(REASONS.tickerCloneImpersonation), lure);
+  const nosupply = evaluate(good({ supply_attributable: false }));
+  check("resolved identity, no attributable supply → unranked, not excluded", nosupply.decision === "unranked" && nosupply.reasons.join() === REASONS.supplyNotAttributable, nosupply);
+  check("pure: same facts and policy → identical decision", JSON.stringify(evaluate(good())) === JSON.stringify(evaluate(good())));
+}
+
+// ---- 2. every reason code is reachable, and each decision has its reason family ----------
+{
+  const cases = [
+    [{ identity: "unresolved" }, "excluded", REASONS.identityUnresolved],
+    [{ identity: "ambiguous" }, "excluded", REASONS.identityUnresolved],
+    [{ duplicate_of: a(9) }, "excluded", REASONS.duplicateRepresentation],
+    [{ registered_ticker_collision: true, independent_sources: 0 }, "excluded", REASONS.tickerCloneImpersonation],
+    [{ class: null }, "unranked", REASONS.classUnassigned],
+    [{ independent_sources: 1 }, "unranked", REASONS.insufficientIndependentSources],
+    [{ data_age_s: 3 * 86400 }, "unranked", REASONS.staleData],
+    [{ data_age_s: undefined }, "unranked", REASONS.staleData],
+    [{ licence_restricted: true }, "unranked", REASONS.licensingRestriction],
+  ];
+  for (const [o, decision, reason] of cases) {
+    const r = evaluate(good(o));
+    check(`${JSON.stringify(o)} → ${decision} (${reason})`, r.decision === decision && r.reasons.includes(reason), r);
+  }
+  const pend = evaluate({ class: "rwa" });
+  check("no identity evaluation yet → pending (not-evaluated)", pend.decision === "pending" && pend.reasons[0] === REASONS.notEvaluated);
+  const multi = evaluate(good({ class: null, supply_attributable: false, licence_restricted: true }));
+  check("unranked reasons accumulate", multi.reasons.length === 3, multi);
+  check("excluded reasons come from the exclusion family only", evaluate(good({ identity: "unresolved", class: null })).reasons.every((x) => EXCLUSION_REASONS.includes(x)));
+  check("a corroborated lure name with one source is not excluded (signal, not verdict)", evaluate(good({ name: "Rewards Token", independent_sources: 1 })).decision === "unranked");
+  check("native asset's own ticker raises no collision signal", impersonationSignals({ symbol: "ETH", name: "Ether", is_native: true }).length === 0);
+  check("risk-rating eligibility only on included subjects", evaluate(good()).risk_rating_eligible === true && evaluate(good({ class: null })).risk_rating_eligible === false);
+  check("under-review is a marker, not a fifth decision", (() => { const r = evaluate(good({ under_review: true })); return r.decision === "included" && r.under_review; })());
+  check("reason vocabularies are disjoint", !EXCLUSION_REASONS.some((x) => UNRANKED_REASONS.includes(x)));
+  let threw = false; try { evaluate(good(), null); } catch { threw = true; }
+  check("evaluating without a policy version throws", threw);
+}
+
+// ---- 3. policy page -------------------------------------------------------------------
+{
+  const page = readFileSync(path.join(root, "docs/methodology/inclusion-policy.md"), "utf8");
+  check("policy page: states version, effective date and a changelog", page.includes(POLICY_V1.version) && page.includes("2026-12-01") && /## Changelog/.test(page));
+  const codes = Object.values(REASONS);
+  check("policy page: documents every reason code", codes.every((c) => page.includes("`" + c + "`")), codes.filter((c) => !page.includes("`" + c + "`")));
+  {
+    // S04-N28: a client can tell an unsupported class from an unranked subject in a supported class.
+    const { CLASS_NAMES, UNCLASSIFIED } = await import("../worker/lib/classification.js");
+    const base = { identity: "resolved", independent_sources: 3, supply_attributable: true, data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token" };
+    check("class: the policy's class vocabulary is exactly #151's", JSON.stringify(POLICY_V1.rank.class_vocabulary) === JSON.stringify(CLASS_NAMES));
+    check("class: every #151 class with good facts is included", CLASS_NAMES.every((c) => evaluate({ ...base, class: c }).decision === "included"));
+    const un = evaluate({ ...base, class: "made_up_class" });
+    check("class: a class outside the vocabulary is unranked class-unsupported, not included or rating-eligible",
+      un.decision === "unranked" && un.reasons.join() === "class-unsupported" && un.risk_rating_eligible === false, un);
+    const ex = evaluate({ ...base, class: UNCLASSIFIED });
+    check("class: the explicit unclassified outcome is class-unassigned, not class-unsupported", ex.decision === "unranked" && ex.reasons.join() === "class-unassigned", ex);
+    const stale = evaluate({ ...base, class: CLASS_NAMES[0], data_age_s: 10 * 86400 });
+    check("class: a supported class that is unranked for other reasons never carries a class code",
+      stale.decision === "unranked" && !stale.reasons.some((r) => r.startsWith("class-")), stale);
+  }
+  check("policy page: documents the native-ticker list and lure markers verbatim",
+    POLICY_V1.impersonation.native_tickers.every((t) => page.includes(t)) && POLICY_V1.impersonation.lure_markers.every((m) => page.includes("`" + m + "`")));
+  check("policy page: numeric thresholds match the code", page.includes(`${POLICY_V1.rank.min_independent_sources} independent sources`) && page.includes("48 hours"));
+  const copy = page.toLowerCase().replace(/[^a-z ]/g, " ");
+  const forbidden = ["endorse", "recommended", "safe to", "approved", "fraud", "scam", "wrongdoing", "guarantee"];
+  const used = forbidden.filter((w) => new RegExp(`\\b${w}`).test(copy) && !page.includes(`not an ${w}`) && !page.includes(`no ${w}`));
+  check("copy review: inclusion never described as endorsement, exclusion never as wrongdoing", used.length === 0, used);
+  check("policy URL points at the page", POLICY_URL.includes("inclusion-policy"));
+  check("policy versions sorted by effective date with unique versions", new Set(POLICIES.map((p) => p.version)).size === POLICIES.length);
+}
+
+// ---- 4. storage ---------------------------------------------------------------------
+const db = new D1(path.join(root, "migrations"));
+const subj = (n, t = "asset") => ({ subject_type: t, subject_id: a(n) });
+{
+  const r1 = await recordDecision(db, { subject: subj(1), result: evaluate(good()), decided_at: T1, decided_by: "job:run-1", class: "protocol_token", chains: ["eip155:1"] });
+  check("record: included decision stored", r1.result === "applied");
+  const again = await recordDecision(db, { subject: subj(1), result: evaluate(good()), decided_at: T1 + 1000, decided_by: "job:run-2" });
+  check("record: re-recording the same decision is a no-op", again.result === "no-op" && again.decision_id === r1.decision_id);
+  const r2 = await recordDecision(db, { subject: subj(1), result: evaluate(good({ supply_attributable: false })), decided_at: T1 + DAY, decided_by: "job:run-3", class: "protocol_token", chains: ["eip155:1"] });
+  check("record: a changed decision supersedes the current one", r2.result === "applied" && r2.superseded === r1.decision_id);
+  const cur = await db.prepare("SELECT COUNT(*) AS n FROM inclusion_decisions WHERE subject_id = ? AND superseded_at IS NULL").bind(a(1)).first();
+  check("record: exactly one current decision row per subject", cur.n === 1);
+  check("as-of: the decision in force before the change is still readable", (await decisionAt(db, subj(1), T1 + 1)).decision === "included");
+  check("as-of: current decision is unranked with its reason", (await decisionAt(db, subj(1))).reasons[0] === REASONS.supplyNotAttributable);
+  const stale = await recordDecision(db, { subject: subj(1), result: evaluate(good()), decided_at: T1 - DAY });
+  check("record: a decision older than the current one is refused", stale.result === "rejected-conflict");
+
+  check("trigger: decisions cannot be deleted", sqlRejects(db, "DELETE FROM inclusion_decisions WHERE subject_id = ?", a(1)));
+  check("trigger: decision content cannot be edited", sqlRejects(db, "UPDATE inclusion_decisions SET decision = 'included', reasons = '[]' WHERE decision_id = ?", r2.decision_id));
+  check("trigger: a superseded row cannot be re-linked", sqlRejects(db, "UPDATE inclusion_decisions SET superseded_by = ? WHERE decision_id = ?", r2.decision_id, r1.decision_id));
+  const ins = "INSERT INTO inclusion_decisions (decision_id, subject_type, subject_id, policy_version, decision, reasons, evidence, decided_at, decided_by_kind, decided_by, override_reason, override_expires_at) VALUES (?, 'asset', ?, '1.0.0', ?, ?, '{}', 1, ?, 'x', ?, ?)";
+  check("schema: excluded without a reason code is rejected", sqlRejects(db, ins, "d1", a(50), "excluded", "[]", "job", null, null));
+  check("schema: included with a reason code is rejected", sqlRejects(db, ins, "d2", a(51), "included", '["stale-data"]', "job", null, null));
+  check("schema: steward decision without reason/expiry is rejected", sqlRejects(db, ins, "d3", a(52), "excluded", '["steward-decision"]', "steward", null, null));
+  check("schema: unknown decision is rejected", sqlRejects(db, ins, "d4", a(53), "hidden", '["x"]', "job", null, null));
+}
+
+// ---- 5. steward override ---------------------------------------------------------------
+{
+  const missing = await recordDecision(db, { subject: subj(2), override: { decision: "excluded", actor: "steward:alice" }, decided_at: T1 });
+  check("override: refused without reason and expiry", missing.result === "rejected-missing-evidence");
+  const o = await recordDecision(db, { subject: subj(2), override: { decision: "unranked", actor: "steward:alice", reason: "issuer disputes supply figure (#158)", expires_at: T1 + 30 * DAY }, decided_at: T1 });
+  const row = await db.prepare("SELECT decided_by, override_reason, override_expires_at, reasons FROM inclusion_decisions WHERE decision_id = ?").bind(o.decision_id).first();
+  check("override: records actor, reason, expiry and the steward-decision code", row.decided_by === "steward:alice" && row.override_reason.includes("#158") && row.override_expires_at === T1 + 30 * DAY && row.reasons === '["steward-decision"]', row);
+  const job = await recordDecision(db, { subject: subj(2), result: evaluate(good()), decided_at: T1 + DAY });
+  check("override: a job decision does not replace an unexpired override", job.result === "rejected-conflict");
+  const after = await recordDecision(db, { subject: subj(2), result: evaluate(good()), decided_at: T1 + 31 * DAY });
+  check("override: after expiry the job decision applies", after.result === "applied");
+}
+
+// ---- 6. policy v2 tightens a criterion -------------------------------------------------
+{
+  const V2 = { ...POLICY_V1, version: "2.0.0-fixture", effective_from: T1 + 10 * DAY, rank: { ...POLICY_V1.rank, min_independent_sources: 4 } };
+  const list = [POLICY_V1, V2];
+  check("policyAt: v1 before the v2 effective date", policyAt(T1 + 9 * DAY, list).version === "1.0.0");
+  check("policyAt: v2 from its effective date", policyAt(T1 + 10 * DAY, list).version === "2.0.0-fixture");
+  check("policyAt: nothing before v1", policyAt(Date.UTC(2020, 0, 1), list) === null);
+  const facts = good({ independent_sources: 3 });
+  await recordDecision(db, { subject: subj(3), result: evaluate(facts, policyAt(T1, list)), decided_at: T1 });
+  const t2 = T1 + 10 * DAY;
+  const r = await recordDecision(db, { subject: subj(3), result: evaluate(facts, policyAt(t2, list)), decided_at: t2 });
+  check("v2: same facts re-evaluated from the effective date → decision changes", r.result === "applied");
+  const before = await decisionAt(db, subj(3), t2 - 1);
+  const now = await decisionAt(db, subj(3));
+  check("v2: the v1 decision is kept, not rewritten", before.decision === "included" && before.policy_version === "1.0.0");
+  check("v2: the current decision names v2 and the tightened reason", now.decision === "unranked" && now.policy_version === "2.0.0-fixture" && now.reasons.includes(REASONS.insufficientIndependentSources));
+}
+
+// ---- 7. queue and counts ----------------------------------------------------------------
+{
+  await recordDecision(db, { subject: subj(4), result: evaluate(good({ identity: "unresolved" })), decided_at: T1, class: null, chains: ["eip155:137"] });
+  await recordDecision(db, { subject: subj(5), result: evaluate(good({ licence_restricted: true })), decided_at: T1, class: "rwa", chains: ["eip155:1"] });
+  await recordDecision(db, { subject: { subject_type: "nft_collection", subject_id: "col_" + "0".repeat(25) + "6" }, result: evaluate({}), decided_at: T1 });
+  const q = await inclusionQueue(db);
+  check("queue: lists excluded and unranked subjects only", q.status === "populated" && q.rows.every((r) => r.decision === "excluded" || r.decision === "unranked") && q.rows.length === 4, q.rows.map((r) => r.decision));
+  check("queue: each row has reason, decision date and policy version", q.rows.every((r) => r.reasons.length && Number.isInteger(r.decided_at) && r.policy_version));
+  check("queue: links the policy page", q.policy_url === POLICY_URL);
+  check("queue: filter by reason", (await inclusionQueue(db, { reason: REASONS.licensingRestriction })).rows.map((r) => r.subject_id).join() === a(5));
+  check("queue: filter by class", (await inclusionQueue(db, { class: "rwa" })).rows.length === 1);
+  check("queue: filter by chain", (await inclusionQueue(db, { chain: "eip155:137" })).rows.map((r) => r.subject_id).join() === a(4));
+  const empty = await inclusionQueue(db, { chain: "eip155:10" });
+  check("queue: no match under filters → empty (not unavailable)", empty.status === "empty" && Array.isArray(empty.rows) && empty.rows.length === 0);
+  const c = q.counts;
+  check("counts: included + unranked + excluded + pending = catalogued", c.included + c.unranked + c.excluded + c.pending === c.catalogued && c.catalogued === 6, c);
+  const broken = { prepare() { throw new Error("D1_ERROR: no such table"); } };
+  const u = await inclusionQueue(broken);
+  check("queue: registry read failure → unavailable, never an empty list", u.status === "unavailable" && u.rows === null && u.counts === null);
+}
+
+// ---- 8. catalogued subjects without a decision count as pending -------------------------
+{
+  const now = Date.UTC(2026, 11, 1);
+  const prov = [now, now, "test", "fixture"];
+  db.db.prepare(`INSERT INTO registry_assets (id, asset_kind, status, valid_from, source_ref, observed_at, recorded_at, recorded_by, evidence_locator) VALUES (?, 'fungible', 'active', ?, 'steward:fixture', ?, ?, ?, ?)`)
+    .run("ast_" + "7".repeat(26), now, ...prov);
+  const c = await inclusionCounts(db);
+  check("counts: a catalogued asset with no decision row is pending, and the identity still holds", c.undecided === 1 && c.pending === 2 && c.included + c.unranked + c.excluded + c.pending === c.catalogued, c);
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

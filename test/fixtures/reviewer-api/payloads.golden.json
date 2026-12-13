@@ -1,0 +1,626 @@
+{
+  "report_read_owner": {
+    "status": 200,
+    "body": {
+      "report": {
+        "id": "rpt_43m2yxnxrm6576q255rbfzr69p",
+        "record_schema": "report-record/1",
+        "type": "portfolio_exposure",
+        "subject": {
+          "type": "wallet",
+          "id": "w_fixture"
+        },
+        "requested_by": "u_owner",
+        "created_at": "2026-12-01T10:00:00.000Z",
+        "inputs": {
+          "snapshot_ids": [
+            "snap_a",
+            "snap_b"
+          ],
+          "model_versions": [
+            "custody-1"
+          ],
+          "registry_version": "reg-1"
+        },
+        "snapshot_schema": "exposure-report/1",
+        "snapshot": {
+          "generated_at": "2026-12-01T10:00:00.000Z",
+          "holdings": {
+            "rows": [
+              {
+                "asset": "SYN-A",
+                "status": "observed",
+                "value_usd": "1000"
+              },
+              {
+                "asset": "SYN-B",
+                "status": "observed",
+                "value_usd": "500"
+              },
+              {
+                "asset": "SYN-C",
+                "reason": "no_price",
+                "status": "unpriced",
+                "value_usd": null
+              }
+            ],
+            "total_usd": "1500",
+            "unpriced_count": 1
+          },
+          "model_version": "custody-1",
+          "schema_version": "exposure-report/1",
+          "status": "partial",
+          "subject": {
+            "id": "w_fixture",
+            "kind": "wallet"
+          }
+        },
+        "content_hash": "sha256:c86954f3beb03fcec751ac22ecf11117391392242ea208f925934ae4487ca73a"
+      },
+      "verification": {
+        "content_hash": "sha256:c86954f3beb03fcec751ac22ecf11117391392242ea208f925934ae4487ca73a",
+        "matches": true
+      },
+      "status": {
+        "status": "current",
+        "banner": null,
+        "can_regenerate": true,
+        "regenerate_disabled_reason": null
+      }
+    }
+  },
+  "report_read_not_permitted": {
+    "status": 404,
+    "body": {
+      "error": "not_found"
+    }
+  },
+  "report_read_corrected": {
+    "status": 200,
+    "body": {
+      "status": {
+        "status": "corrected",
+        "banner": {
+          "kind": "corrected",
+          "at": "2026-12-05T00:00:00Z",
+          "changelog_url": "/changelog#c1"
+        },
+        "can_regenerate": true,
+        "regenerate_disabled_reason": null
+      }
+    }
+  },
+  "report_integrity_failure": {
+    "status": 500,
+    "body": {
+      "error": "integrity_check_failed",
+      "report_id": "rpt_43m2yxnxrm6576q255rbfzr69p"
+    }
+  },
+  "public_verify_known": {
+    "status": 200,
+    "body": {
+      "known": true,
+      "created_at": "2026-12-01T10:00:00.000Z"
+    }
+  },
+  "public_verify_unknown": {
+    "status": 200,
+    "body": {
+      "known": false,
+      "created_at": null
+    }
+  },
+  "regenerate_drift": {
+    "status": 200,
+    "body": {
+      "matches": false,
+      "stored_hash": "sha256:c86954f3beb03fcec751ac22ecf11117391392242ea208f925934ae4487ca73a",
+      "regenerated_hash": "sha256:bcc0283c8c4c4d49f552f57a595b7c55733b31db24c1d297e278a319dfc102d2",
+      "differences": [
+        {
+          "path": "/holdings/total_usd",
+          "stored": "1500",
+          "regenerated": "1501"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  "incident_out_of_scope": {
+    "status": 403,
+    "body": {
+      "error": "out_of_scope",
+      "subject": "ast_stab1"
+    }
+  },
+  "incident_dispositioned": {
+    "status": 200,
+    "body": {
+      "incident": {
+        "id": "inc_81a5a807dc0c34f8aadef073",
+        "subject": "ast_stab1",
+        "kind": "rating",
+        "rating_change_asserted": true,
+        "severity": "warning",
+        "opened_at": 1796903400000,
+        "last_event_at": 1796903400000,
+        "event_ids": [
+          "ast:rul_x:breached:1"
+        ],
+        "status": "dispositioned",
+        "version": 3,
+        "history": [
+          {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "acknowledge",
+            "actor": "u_rev",
+            "role": "reviewer",
+            "at": 1796904000000,
+            "before": {
+              "status": "open",
+              "version": 1
+            },
+            "after": {
+              "status": "acknowledged",
+              "version": 2
+            },
+            "reason": null,
+            "code": null,
+            "follow_up_at": null,
+            "links": []
+          },
+          {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "disposition",
+            "actor": "u_rev",
+            "role": "reviewer",
+            "at": 1796904000001,
+            "before": {
+              "status": "acknowledged",
+              "version": 2
+            },
+            "after": {
+              "status": "dispositioned",
+              "version": 3
+            },
+            "reason": "m2 weights",
+            "code": "model_revision",
+            "follow_up_at": null,
+            "links": []
+          }
+        ],
+        "dispositions": [
+          {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "disposition",
+            "actor": "u_rev",
+            "role": "reviewer",
+            "at": 1796904000001,
+            "before": {
+              "status": "acknowledged",
+              "version": 2
+            },
+            "after": {
+              "status": "dispositioned",
+              "version": 3
+            },
+            "reason": "m2 weights",
+            "code": "model_revision",
+            "follow_up_at": null,
+            "links": []
+          }
+        ],
+        "snapshots": {
+          "before": {
+            "snapshot_id": "snap_0",
+            "model_version": "m1",
+            "rating": 730,
+            "dimensions": {
+              "liquidity": 250,
+              "oracle": 120,
+              "custody": 60
+            },
+            "lineage": {
+              "inputs": {
+                "a": {
+                  "value": 50,
+                  "status": "observed"
+                },
+                "b": {
+                  "value": 40,
+                  "status": "observed"
+                },
+                "c": {
+                  "value": 30,
+                  "status": "observed"
+                }
+              }
+            }
+          },
+          "after": {
+            "snapshot_id": "snap_1",
+            "model_version": "m2",
+            "rating": 690,
+            "dimensions": {
+              "liquidity": 270,
+              "oracle": 120,
+              "custody": 0
+            },
+            "lineage": {
+              "inputs": {
+                "a": {
+                  "value": 45,
+                  "status": "observed"
+                },
+                "b": {
+                  "value": 40,
+                  "status": "observed"
+                },
+                "c": {
+                  "value": null,
+                  "status": "unavailable"
+                }
+              }
+            }
+          }
+        },
+        "attribution": {
+          "before": {
+            "snapshot_id": "snap_0",
+            "model_version": "m1",
+            "rating": 730
+          },
+          "after": {
+            "snapshot_id": "snap_1",
+            "model_version": "m2",
+            "rating": 690
+          },
+          "method": "sequential: model, then coverage, then inputs",
+          "status": "complete",
+          "reason": null,
+          "precision": 0,
+          "total_delta": -40,
+          "model_delta": 50,
+          "coverage_delta": -60,
+          "input_delta": -30,
+          "coverage_changes": {
+            "lost": [
+              "c"
+            ],
+            "gained": []
+          },
+          "by_dimension": [
+            {
+              "dimension": "custody",
+              "status": "complete",
+              "total_delta": -60,
+              "model_delta": 0,
+              "coverage_delta": -60,
+              "input_delta": 0
+            },
+            {
+              "dimension": "liquidity",
+              "status": "complete",
+              "total_delta": 20,
+              "model_delta": 50,
+              "coverage_delta": 0,
+              "input_delta": -30
+            },
+            {
+              "dimension": "oracle",
+              "status": "complete",
+              "total_delta": 0,
+              "model_delta": 0,
+              "coverage_delta": 0,
+              "input_delta": 0
+            }
+          ]
+        }
+      },
+      "audit": {
+        "incident_id": "inc_81a5a807dc0c34f8aadef073",
+        "action": "disposition",
+        "actor": "u_rev",
+        "role": "reviewer",
+        "at": 1796904000001,
+        "before": {
+          "status": "acknowledged",
+          "version": 2
+        },
+        "after": {
+          "status": "dispositioned",
+          "version": 3
+        },
+        "reason": "m2 weights",
+        "code": "model_revision",
+        "follow_up_at": null,
+        "links": []
+      }
+    }
+  },
+  "incident_history": {
+    "status": 200,
+    "body": {
+      "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+      "entries": [
+        {
+          "seq": 1,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "acknowledge",
+            "actor": "u_rev",
+            "role": "reviewer",
+            "at": 1796904000000,
+            "before": {
+              "status": "open",
+              "version": 1
+            },
+            "after": {
+              "status": "acknowledged",
+              "version": 2
+            },
+            "reason": null,
+            "code": null,
+            "follow_up_at": null,
+            "links": []
+          },
+          "entry_hash": "sha256:15b5cbabeadc0bbe6a17e2b30c1a0f7f8fa5f7b8c077b222f3fde8265563513e"
+        },
+        {
+          "seq": 2,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:15b5cbabeadc0bbe6a17e2b30c1a0f7f8fa5f7b8c077b222f3fde8265563513e",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "disposition",
+            "actor": "u_rev3",
+            "at": 1796904000000,
+            "refused": "out_of_scope"
+          },
+          "entry_hash": "sha256:5bb101d99b8452d8c25f2d62ec89932c2380490a29aab05d4b7b5236ba100ee0"
+        },
+        {
+          "seq": 3,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:5bb101d99b8452d8c25f2d62ec89932c2380490a29aab05d4b7b5236ba100ee0",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "acknowledge",
+            "actor": "u_rev4",
+            "at": 1796904000000,
+            "refused": "out_of_scope"
+          },
+          "entry_hash": "sha256:e82b3eaaa670695a9032185bfe9160d2917088bc78712ad1eb28988c533cdbbf"
+        },
+        {
+          "seq": 4,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:e82b3eaaa670695a9032185bfe9160d2917088bc78712ad1eb28988c533cdbbf",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "acknowledge",
+            "actor": "u_owner",
+            "at": 1796904000000,
+            "refused": "not_found"
+          },
+          "entry_hash": "sha256:6ab68a7764010a2518098609cb712b73a7f391204a004681a4028da927e36c7a"
+        },
+        {
+          "seq": 5,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:6ab68a7764010a2518098609cb712b73a7f391204a004681a4028da927e36c7a",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "disposition",
+            "actor": "u_rev",
+            "at": 1796904000000,
+            "refused": "code_required"
+          },
+          "entry_hash": "sha256:65cc423e66b87ad80b420797ee809ff6a3af939215f09d5b64ffe9dbe1284d86"
+        },
+        {
+          "seq": 6,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:65cc423e66b87ad80b420797ee809ff6a3af939215f09d5b64ffe9dbe1284d86",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "disposition",
+            "actor": "u_rev",
+            "at": 1796904000000,
+            "refused": "stale_version"
+          },
+          "entry_hash": "sha256:73a17e52117dea658a074712af14d36153377444a2228bd0aed79cb056a6a208"
+        },
+        {
+          "seq": 7,
+          "ref": "incident:inc_81a5a807dc0c34f8aadef073",
+          "prev_hash": "sha256:73a17e52117dea658a074712af14d36153377444a2228bd0aed79cb056a6a208",
+          "entry": {
+            "incident_id": "inc_81a5a807dc0c34f8aadef073",
+            "action": "disposition",
+            "actor": "u_rev",
+            "role": "reviewer",
+            "at": 1796904000001,
+            "before": {
+              "status": "acknowledged",
+              "version": 2
+            },
+            "after": {
+              "status": "dispositioned",
+              "version": 3
+            },
+            "reason": "m2 weights",
+            "code": "model_revision",
+            "follow_up_at": null,
+            "links": []
+          },
+          "entry_hash": "sha256:bf5d23749beece6b603ba2117732d9e9a492c76d61a9b2b14db01728e03a583f"
+        }
+      ],
+      "chain": {
+        "ok": true,
+        "length": 7,
+        "head": "sha256:bf5d23749beece6b603ba2117732d9e9a492c76d61a9b2b14db01728e03a583f"
+      }
+    }
+  },
+  "attribution_replay": {
+    "status": 200,
+    "body": {
+      "matches": true,
+      "stored": {
+        "before": {
+          "snapshot_id": "snap_0",
+          "model_version": "m1",
+          "rating": 730
+        },
+        "after": {
+          "snapshot_id": "snap_1",
+          "model_version": "m2",
+          "rating": 690
+        },
+        "method": "sequential: model, then coverage, then inputs",
+        "status": "complete",
+        "reason": null,
+        "precision": 0,
+        "total_delta": -40,
+        "model_delta": 50,
+        "coverage_delta": -60,
+        "input_delta": -30,
+        "coverage_changes": {
+          "lost": [
+            "c"
+          ],
+          "gained": []
+        },
+        "by_dimension": [
+          {
+            "dimension": "custody",
+            "status": "complete",
+            "total_delta": -60,
+            "model_delta": 0,
+            "coverage_delta": -60,
+            "input_delta": 0
+          },
+          {
+            "dimension": "liquidity",
+            "status": "complete",
+            "total_delta": 20,
+            "model_delta": 50,
+            "coverage_delta": 0,
+            "input_delta": -30
+          },
+          {
+            "dimension": "oracle",
+            "status": "complete",
+            "total_delta": 0,
+            "model_delta": 0,
+            "coverage_delta": 0,
+            "input_delta": 0
+          }
+        ]
+      },
+      "replayed": {
+        "before": {
+          "snapshot_id": "snap_0",
+          "model_version": "m1",
+          "rating": 730
+        },
+        "after": {
+          "snapshot_id": "snap_1",
+          "model_version": "m2",
+          "rating": 690
+        },
+        "method": "sequential: model, then coverage, then inputs",
+        "status": "complete",
+        "reason": null,
+        "precision": 0,
+        "total_delta": -40,
+        "model_delta": 50,
+        "coverage_delta": -60,
+        "input_delta": -30,
+        "coverage_changes": {
+          "lost": [
+            "c"
+          ],
+          "gained": []
+        },
+        "by_dimension": [
+          {
+            "dimension": "custody",
+            "status": "complete",
+            "total_delta": -60,
+            "model_delta": 0,
+            "coverage_delta": -60,
+            "input_delta": 0
+          },
+          {
+            "dimension": "liquidity",
+            "status": "complete",
+            "total_delta": 20,
+            "model_delta": 50,
+            "coverage_delta": 0,
+            "input_delta": -30
+          },
+          {
+            "dimension": "oracle",
+            "status": "complete",
+            "total_delta": 0,
+            "model_delta": 0,
+            "coverage_delta": 0,
+            "input_delta": 0
+          }
+        ]
+      }
+    }
+  },
+  "item_resolved": {
+    "status": 200,
+    "body": {
+      "item": {
+        "id": "rqi_8c24328b62122ab717ae0cf3",
+        "type": "evidence_review_due",
+        "subject_id": "ast_stab1",
+        "cause_key": "evidence_review_due|ast_stab1|evd_1@2026-12-01",
+        "reason": "review-by date reached",
+        "source": "evidence",
+        "links": {},
+        "created_at": 1796903999000,
+        "due_at": 1796990400000,
+        "state": "resolved",
+        "holder": null,
+        "resolution": {
+          "kind": "evidence",
+          "id": "evd_2"
+        },
+        "version": 3
+      },
+      "audit": {
+        "item_id": "rqi_8c24328b62122ab717ae0cf3",
+        "item_type": "evidence_review_due",
+        "action": "resolve",
+        "actor": "u_rev",
+        "role": "reviewer",
+        "at": 1796904000000,
+        "before": {
+          "state": "claimed",
+          "holder": "u_rev",
+          "version": 2
+        },
+        "reason": null,
+        "after": {
+          "state": "resolved",
+          "holder": null,
+          "version": 3
+        },
+        "resolution": {
+          "kind": "evidence",
+          "id": "evd_2"
+        }
+      }
+    }
+  }
+}

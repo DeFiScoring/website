@@ -206,6 +206,69 @@ const unscoredPage = await (await get(`/share/${UNSCORED}`)).text();
 check("an unscored wallet's page does not claim a score",
   /has not been scored yet/.test(unscoredPage) && !/\/850/.test(unscoredPage), null);
 
+// --- a read that could not be made is not "not scored" (#591) --------------
+//
+// Three outcomes, kept apart on the card and on the page exactly as on the
+// badge: a stored score, a successful read with no row, and a read that could
+// not be made. The last one says nothing about the wallet, so it must not
+// print the unscored wording and must not be kept by any cache.
+const STATUS_HEADER = "x-defiscoring-data-status";
+const down = cardSvg({ address: WALLET, score: 742, coverage: 0.4, computedAt: Date.UTC(2026, 7, 20), model: "2026.11", unavailable: true });
+check("an unavailable card says so, and does not say Not scored",
+  down.includes(">Unavailable<") && !down.includes("Not scored") && /aria-label="[^"]*score unavailable"/.test(down), null);
+check("...shows a dash and no number, chip or date, whatever else it is passed",
+  down.includes(">—<") && !down.includes("742") && !down.includes("Coverage") && !down.includes("Model") && !down.includes("as of"), null);
+check("the unscored card is unchanged by the new state",
+  cardSvg({ address: UNSCORED, score: null, unavailable: false }) === unscored, null);
+
+const realDb = env.HEALTH_DB;
+const faultyDb = (how) => ({
+  prepare(sql) {
+    if (!/FROM health_scores/i.test(sql)) return realDb.prepare(sql);
+    if (how === "throws") throw new Error("synthetic D1 read failure");
+    return { bind: () => ({ first: async () => { throw new Error("synthetic D1 rejection"); } }) };
+  },
+});
+const scoredCard = await (await get(`/card/${WALLET}.svg`)).text();
+const scoredPage = await (await get(`/share/${WALLET}`)).text();
+for (const [name, db] of [["the read throws", faultyDb("throws")], ["the read rejects", faultyDb("rejects")], ["the database is not bound", undefined]]) {
+  env.HEALTH_DB = db;
+  r = await get(`/card/${WALLET}.svg`);
+  const card = await r.text();
+  check(`${name}: the card says Unavailable, not Not scored, and shows no number`,
+    /image\/svg\+xml/.test(r.headers.get("content-type")) && card.includes(">Unavailable<") && !card.includes("Not scored") && !card.includes("742"), card.slice(0, 200));
+  check(`${name}: the card may not be stored by any cache and carries the status`,
+    r.headers.get("cache-control") === "no-store" && r.headers.get(STATUS_HEADER) === "unavailable",
+    { cache: r.headers.get("cache-control"), status: r.headers.get(STATUS_HEADER) });
+  check(`${name}: the card still cannot host script`, /default-src 'none'/.test(r.headers.get("content-security-policy") || ""), null);
+  r = await get(`/share/${WALLET}`);
+  const html = await r.text();
+  check(`${name}: the page does not say the wallet has not been scored, and claims no score`,
+    /text\/html/.test(r.headers.get("content-type")) && !/has not been scored yet/.test(html) && /could not be read/.test(html) && !/742/.test(html), html.slice(0, 400));
+  check(`${name}: the page may not be stored by any cache and carries the status`,
+    r.headers.get("cache-control") === "no-store" && r.headers.get(STATUS_HEADER) === "unavailable",
+    { cache: r.headers.get("cache-control"), status: r.headers.get(STATUS_HEADER) });
+}
+env.HEALTH_DB = realDb;
+r = await get(`/card/${WALLET}.svg`);
+check("once the fault is gone the card is byte for byte the scored card again, cacheable, with no status marker",
+  (await r.text()) === scoredCard && scoredCard.includes(">742<") &&
+  r.headers.get("cache-control") === "public, max-age=300, s-maxage=300" && r.headers.get(STATUS_HEADER) === null,
+  { cache: r.headers.get("cache-control"), status: r.headers.get(STATUS_HEADER) });
+r = await get(`/share/${WALLET}`);
+check("...and so is the page",
+  (await r.text()) === scoredPage && /742/.test(scoredPage) &&
+  r.headers.get("cache-control") === "public, max-age=300, s-maxage=300" && r.headers.get(STATUS_HEADER) === null,
+  { cache: r.headers.get("cache-control"), status: r.headers.get(STATUS_HEADER) });
+r = await get(`/card/${UNSCORED}.svg`);
+check("a successful read with no row is still the Not scored card, cacheable, with no status marker",
+  (await r.text()).includes("Not scored") && r.headers.get("cache-control") === "public, max-age=300, s-maxage=300" && r.headers.get(STATUS_HEADER) === null,
+  { cache: r.headers.get("cache-control"), status: r.headers.get(STATUS_HEADER) });
+r = await get(`/share/${UNSCORED}`);
+check("...and its page still says the wallet has not been scored yet",
+  /has not been scored yet/.test(await r.text()) && r.headers.get("cache-control") === "public, max-age=300, s-maxage=300" && r.headers.get(STATUS_HEADER) === null,
+  { cache: r.headers.get("cache-control"), status: r.headers.get(STATUS_HEADER) });
+
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

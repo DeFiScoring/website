@@ -1,0 +1,130 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/coverage?cohort=fungible"
+  },
+  "handler": "handleV1Coverage",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"1f11a035ba4237c1305ce3157ca5dcbc\""
+  },
+  "body": {
+    "data": [
+      {
+        "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+        "cohort": "fungible",
+        "snapshot_at": "2026-11-02T00:00:00.000Z",
+        "chain": "*",
+        "metric": "cap_weighted",
+        "status": "not-available",
+        "numerator": "33000000.000000",
+        "denominator": null,
+        "ratio": null,
+        "reason": "no-reference-total",
+        "reference": {
+          "source": null,
+          "as_of": null,
+          "licence": null
+        },
+        "remainder": null,
+        "rules_version": "1.0.0",
+        "wording": "sum of published caps of the stated reference total; not a share of the market unless the reference says so"
+      },
+      {
+        "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+        "cohort": "fungible",
+        "snapshot_at": "2026-11-02T00:00:00.000Z",
+        "chain": "*",
+        "metric": "entity",
+        "status": "computed",
+        "numerator": "4",
+        "denominator": "5",
+        "ratio": "0.800000",
+        "reason": null,
+        "reference": null,
+        "remainder": {
+          "withheld:conflicting-sources": 1
+        },
+        "rules_version": "1.0.0",
+        "wording": "ranked subjects of the eligible catalogued subjects in this cohort"
+      },
+      {
+        "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+        "cohort": "fungible",
+        "snapshot_at": "2026-11-02T00:00:00.000Z",
+        "chain": "*",
+        "metric": "entity_catalogued",
+        "status": "computed",
+        "numerator": "4",
+        "denominator": "6",
+        "ratio": "0.666666",
+        "reason": null,
+        "reference": null,
+        "remainder": {
+          "excluded:outside-cohort-size": 1,
+          "withheld:conflicting-sources": 1
+        },
+        "rules_version": "1.0.0",
+        "wording": "ranked subjects of all catalogued subjects in this cohort"
+      }
+    ],
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1.0.0",
+      "methodology_url": "/docs/data-contracts/capitalization/#coverage",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": {
+        "scope": "catalogue",
+        "chain_rule": "native-leg supply share (netted, #164); largest remainder at 6 dp, ties by chain id"
+      }
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/coverage?cohort=fungible",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": [
+      {
+        "chain": "string",
+        "cohort": "string",
+        "denominator": "\"null\"|\"string\"",
+        "metric": "string",
+        "numerator": "string",
+        "ratio": "\"null\"|\"string\"",
+        "reason": "\"null\"|\"string\"",
+        "reference": "\"null\"|{\"as_of\":\"null\",\"licence\":\"null\",\"source\":\"null\"}",
+        "remainder": "\"null\"|{\"excluded:outside-cohort-size\":\"number\",\"withheld:conflicting-sources\":\"number\"}|{\"withheld:conflicting-sources\":\"number\"}",
+        "rules_version": "string",
+        "snapshot_at": "string",
+        "snapshot_id": "string",
+        "status": "string",
+        "wording": "string"
+      }
+    ],
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": {
+        "chain_rule": "string",
+        "scope": "string"
+      },
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}
