@@ -446,7 +446,8 @@ await section("repository", async () => {
       fs.cpSync(path.join(root, "migrations"), path.join(tmp2, "migrations"), { recursive: true });
       fs.appendFileSync(path.join(tmp2, "migrations/0020_risk_lineage.sql"), "\n-- harmless-looking edit\n");
       const onDisk = await readFacts(tmp2);
-      const r = checkIndex(index, { ...onDisk, exists: facts.exists, suites: facts.suites });
+      // Only the migrations are copied; routes, runner and files come from the real tree.
+      const r = checkIndex(index, { ...facts, migrationFiles: onDisk.migrationFiles, checksums: onDisk.checksums, tables: onDisk.tables });
       check("repo (#82): the same edit made to a copy of the files (0020, unrecorded before #560) is caught from disk, as the only problem",
         codes(r).join() === "migration-modified" && /^0020_risk_lineage/.test(r.problems[0].detail), r.problems);
       check("repo (#560): and against the base", codes(checkAgainstBase(onDisk, asBase)).join() === "migration-modified-since-base");
