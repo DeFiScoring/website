@@ -13,8 +13,8 @@ import { canonicalJson, paramsHash, transition, LIFECYCLE } from './model-regist
 import { gateMissing, gateFor } from './class-gate.js';
 import { featuresAsOf, decideFor } from './snapshot.js';
 import { recordEvaluation } from './lineage.js';
-import { sha256 } from '@noble/hashes/sha256';
-import { bytesToHex } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 
 export const CHANGE_CONTROL_VERSION = '0.1.0';
 export const CANDIDATE_STATES = Object.freeze(['draft', 'in_review', 'rejected', 'shadow', 'canary', 'halted_by_guardrail', 'promoted', 'rolled_back', 'retired']);
