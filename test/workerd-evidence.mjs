@@ -112,6 +112,11 @@ check("migrations through 0032 apply in workerd D1", !mig.failedAt && mig.applie
   check("real R2: the adapter's conditional put on an existing key is refused (created:false), bytes untouched",
     direct.created === false && (await rt.r2.head(key)).etag === etag && (await (await rt.r2.get(key)).text()) === "not the genuine bytes", direct);
   const intact = async () => (await rt.r2.head(key)).etag === etag && (await (await rt.r2.get(key)).text()) === "not the genuine bytes";
+  // The adapter sends If-None-Match: * (documented as create-only). The
+  // undocumented wildcard etagDoesNotMatch: "*" behaves the same in workerd.
+  const wild = await rt.r2.put(key, "wildcard overwrite attempt", { onlyIf: { etagDoesNotMatch: "*" } });
+  check("workerd: etagDoesNotMatch \"*\" is also refused on an existing key (equivalent locally; undocumented in production)",
+    wild === null && (await rt.r2.head(key)).etag === etag, wild);
   const w = await putObject(store, { cls: "evidence", body: genuine, envelope: env(2) }, { now: NOW });
   check("writing the genuine bytes over the mismatched object is refused: write_failed, reason object_mismatch",
     w.state === OBJECT_STATE.WRITE_FAILED && w.reason === "object_mismatch" && w.ref === "sha256:" + hex, w);

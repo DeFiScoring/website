@@ -137,3 +137,18 @@ The harness rows are from default runs of `node test/workerd-runtime.mjs` at the
 
 The other suites here are **not** in `test/run.mjs` or any workflow. Wiring them is for S02/S03 (#200). The suggested shape:
 - `node test/workerd-runtime.mjs --self-test`, then `node test/workerd-runtime.mjs --json <file>` in the worker job, keeping the JSON file as an artifact also when the step fails. It needs only `npm ci`.
+
+## Local behaviour vs Cloudflare documentation (read 2026-12-13)
+
+These are the runtime behaviours the suites rely on, checked against developers.cloudflare.com. Where the docs say nothing, the local result is the only evidence, and it is marked that way.
+
+| Behaviour the suites rely on | workerd locally | Documentation | Status |
+|---|---|---|---|
+| D1 `batch()` is one transaction; a failing statement rolls back the whole batch | yes (group D) | "D1 runs the statements in order in one SQLite transaction and commits them together. If a statement fails or D1 cannot commit the transaction, none of the changes in the batch take effect." ([D1 Database API](https://developers.cloudflare.com/d1/worker-api/d1-database/)) | documented, matches |
+| D1 bound parameters per query | over 100 throws (group D) | "Maximum bound parameters per query: 100" ([D1 limits](https://developers.cloudflare.com/d1/platform/limits/)) | documented, matches |
+| D1 compound `SELECT` terms | over 5 throws (0017 fix, group N) | "Maximum `SELECT` terms in a compound statement (`UNION`, `UNION ALL`, `INTERSECT`, or `EXCEPT`): 5" (D1 limits) | documented, matches |
+| D1 `batch([])` | throws `D1_ERROR: No SQL statements detected.` (group M) | The `batch()` reference says nothing about an empty array. [Debug D1](https://developers.cloudflare.com/d1/observability/debug-d1/#error-list) lists "`No SQL statements detected.` The input query does not contain any SQL statements." A Cloudflare maintainer says local D1 returns that message for a comment-only batch "as D1 in production does" ([workers-sdk#16686](https://github.com/cloudflare/workers-sdk/pull/16686)). | **Strongly indicated, not confirmed** for a literal `[]`: no production reproduction. The meter counts 0 either way. |
+| KV `expirationTtl` minimum | under 60 throws (group D) | "The minimum value is 60." ([KV write](https://developers.cloudflare.com/kv/api/write-key-value-pairs/)) | documented, matches |
+| R2 `put()` with a failed precondition | returns `null`, object unchanged | "In the event that a precondition specified in `options` fails, `put()` returns `null`, and the object will not be stored." ([R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)) | documented, matches |
+| R2 create-only put | `If-None-Match: *` header and `etagDoesNotMatch: "*"` both refused on an existing key | `If-None-Match: *` is documented as create-only ([R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)), and `onlyIf` accepts `Headers`. `"*"` is **not** documented as an `etagDoesNotMatch` value | adapter switched to the documented header form |
+| R2 write blocked by a bucket lock | not exercised | the S3 API returns `409 ObjectLockedByBucketPolicy` rather than `412` (conditional operations) | not covered; no bucket lock is configured |
