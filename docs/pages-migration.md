@@ -16,7 +16,7 @@ Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
 | Piece | Where | Proven by |
 |---|---|---|
 | Node build, no Ruby: `npm ci && npm run build` → `dist/` | `scripts/build-site.mjs` | `test/site-build.mjs` |
-| Old-vs-new parity, every file | `scripts/parity.mjs` | 2,191 files byte-identical; all 45 generated pages identical after documented normalisation; 0 unexplained |
+| Old-vs-new parity, every file | `scripts/parity.mjs` | 2,320 files compared, builds made at different times: 2,261 byte-identical, 59 identical once the named build-time places are normalised; 0 differing, 0 unexplained. `test/site-build.mjs` proves the check is strict |
 | Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 76/81 requests identical to production end to end; the other 5 are the documented deviations |
 | Preview isolation | same router | no binding → every dynamic route answers `503 api_not_bound` |
 | Real runtime | `wrangler pages dev` (workerd) | `scripts/verify-pages.mjs` 8/8 against the bundle |
@@ -211,7 +211,23 @@ publisher can redeploy the Worker with its routes mid-cutover.
 
 Parity with Jekyll is **temporary evidence**: it proves the Node build matches
 what production serves today. It stays until there is no Jekyll production left
-to compare with. Each step is its own PR, in this order, and each is gated:
+to compare with. Until then it is strict (#563):
+
+- Both trees must exist, hold files, share files, and each carry the routes in
+  `REQUIRED_ROUTES` (not empty). Two missing or empty trees fail.
+- Copied files are compared byte for byte, JSON and the web manifest included.
+  A timestamp in published data (`as_of`, `observed_at`, a release or evidence
+  time) is content: any change to one is reported.
+- A rendered file is normalised only where a build writes its own time: the
+  "Page rendered … UTC" footer and the `?v=` cache-buster in pages; `<updated>`
+  in `feed.xml` and `<lastmod>` in `sitemap.xml` where the value equals that
+  tree's own build time; and the fields named in `GENERATED_JSON_FIELDS`
+  (today `generated_at` in `assets/data/protocols.json`). A new template that
+  writes `site.time` somewhere else shows up as a difference and is added to
+  that list by name, not by widening a pattern.
+
+The report's first line is the count of files compared. Each step below is its
+own PR, in this order, and each is gated:
 
 | # | Retire | Gate | Rollback impact |
 |---|---|---|---|

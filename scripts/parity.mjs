@@ -4,13 +4,16 @@
 //   node scripts/parity.mjs [--old _site] [--new dist] [--json report.json]
 //
 // Every file is accounted for:
-//   - static files must be byte-identical
-//   - generated pages are normalised for the two things that legitimately
-//     differ between any two builds (the build timestamp, and the ?v=<time>
-//     cache-buster derived from it) and must then be identical
+//   - both trees must exist, hold files, share files, and each carry the
+//     routes in REQUIRED_ROUTES — two empty trees are not "equal"
+//   - static files must be byte-identical. That includes copied JSON and the
+//     web manifest: a timestamp in published data (as_of, observed_at, …) is
+//     content, never build noise
+//   - rendered pages are normalised only at the places a build writes its own
+//     time (listed at BUILD-TIME PLACES below) and must then be identical
 //   - files present on one side only must each be on an explicit, explained
 //     list — anything else fails
-// When a page differs, the report names the first differing line, so a
+// When a file differs, the report names the first differing line, so a
 // difference is a finding rather than a percentage.
 import fs from "node:fs";
 import path from "node:path";
@@ -42,14 +45,72 @@ function files(dir, rel = "") {
   return out;
 }
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
-const GENERATED = /\.(html|xml|txt|json|webmanifest)$/;
+const RENDERED = /\.(html|xml|txt)$/;              // written by both builds from templates
+const TEXT = /\.(html|xml|txt|json|webmanifest)$/; // a difference is reported by line
 
-// The only legitimate build-to-build differences.
+// Present, and not empty, on both sides. A short list of routes and files
+// both builds publish: without them a comparison says nothing about the site.
+export const REQUIRED_ROUTES = [
+  "index.html", "dashboard/index.html", "methodology/index.html", "pricing/index.html", "404.html",
+  "robots.txt", "sitemap.xml", "feed.xml", "assets/favicon/site.webmanifest", "assets/data/protocols.json",
+];
+
+// ---- BUILD-TIME PLACES --------------------------------------------------
+// Every template that writes site.time, and nothing else. A timestamp
+// anywhere else (an evidence or release time in a page, any field of a copied
+// JSON file) is compared as written.
+//   1. the "Page rendered … UTC" footer and the ?v=<seconds> cache-buster,
+//      in pages: normalise() below
+//   2. <updated> in feed.xml and <lastmod> in sitemap.xml, only where the
+//      value equals that tree's own build time (an audit's <lastmod> is its
+//      publication date and is compared)
+//   3. JSON rendered from a template: the named top-level fields of the named
+//      files; every other byte of those files is compared
+export const BUILD_TIME_ELEMENTS = { "feed.xml": ["updated"], "sitemap.xml": ["lastmod"] };
+export const GENERATED_JSON_FIELDS = { "assets/data/protocols.json": ["generated_at"] };
+
+const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)`;
+
+// A tree's build time is what its feed says: the feed's own <updated> (not an
+// entry's) is site.time in both builds. No feed, no build time, nothing masked.
+function buildTime(dir) {
+  let feed;
+  try { feed = fs.readFileSync(path.join(dir, "feed.xml"), "utf8"); } catch { return null; }
+  const m = feed.replace(/<entry\b[\s\S]*?<\/entry>/g, "").match(new RegExp(`<updated>(${ISO})</updated>`));
+  return m ? m[1] : null;
+}
+
+// Replaces the value of each named top-level field, when it is a timestamp,
+// in the text as written (the first place that key holds that value), so
+// formatting and every other field stay comparable.
+const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function maskJsonFields(s, fields) {
+  let doc;
+  try { doc = JSON.parse(s); } catch { return s; }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return s;
+  for (const k of fields) {
+    const v = doc[k];
+    if (typeof v !== "string" || !new RegExp(`^${ISO}$`).test(v)) continue;
+    const m = new RegExp(`(${esc(JSON.stringify(k))}\\s*:\\s*)${esc(JSON.stringify(v))}`).exec(s);
+    if (m) s = s.slice(0, m.index) + m[1] + `"<${k}>"` + s.slice(m.index + m[0].length);
+  }
+  return s;
+}
+
+// What is compared for a file that is not byte-identical.
+function comparable(f, s, built) {
+  if (GENERATED_JSON_FIELDS[f]) return maskJsonFields(s, GENERATED_JSON_FIELDS[f]);
+  if (!RENDERED.test(f)) return s;
+  if (built) for (const el of BUILD_TIME_ELEMENTS[f] || []) s = s.split(`<${el}>${built}</${el}>`).join(`<${el}><BUILD></${el}>`);
+  s = normalise(s);
+  return f === "sitemap.xml" ? sitemapSet(s) : s;
+}
+
+// The only legitimate build-to-build differences in a rendered file.
 export function normalise(s) {
   return s
     .replace(/([?&]v=)\d{9,}/g, "$1<T>")                                     // cache-buster from site.time
-    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z)/g, "<ISO>")  // build timestamps
-    .replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "<RENDERED>")                       // "Page rendered … UTC" footer
+    .replace(/(Page rendered )\d{4}-\d\d-\d\d \d\d:\d\d UTC/g, "$1<RENDERED>")   // the footer's build time, nothing else
     .replace(/<generator[^>]*>[^<]*<\/generator>/g, "")                     // jekyll-feed's generator tag
     // Rouge's syntax-highlight token spans. No stylesheet targets them, so
     // they rendered as plain text; the new build emits the same wrappers
@@ -86,17 +147,23 @@ function sitemapSet(s) {
 
 export function compare(oldDir = OLD, newDir = NEW) {
   const a = new Set(files(oldDir)), b = new Set(files(newDir));
-  const report = { identical: 0, normalisedIdentical: 0, differing: [], onlyOld: [], onlyNew: [], droppedOk: [], addedOk: [] };
+  const report = { problems: [], compared: 0, identical: 0, normalisedIdentical: 0, differing: [], onlyOld: [], onlyNew: [], droppedOk: [], addedOk: [] };
+  const sides = [["old", oldDir, a], ["new", newDir, b]];
+  for (const [side, dir, set] of sides) {
+    if (!fs.existsSync(dir)) report.problems.push(`the ${side} tree ${dir} does not exist`);
+    else if (!set.size) report.problems.push(`the ${side} tree ${dir} is empty`);
+  }
+  const builtOld = buildTime(oldDir), builtNew = buildTime(newDir);
   for (const f of a) {
     if (!b.has(f)) {
       (INTENTIONALLY_DROPPED.some((r) => r.test(f)) ? report.droppedOk : report.onlyOld).push(f);
       continue;
     }
+    report.compared++;
     const x = fs.readFileSync(path.join(oldDir, f)), y = fs.readFileSync(path.join(newDir, f));
     if (sha(x) === sha(y)) { report.identical++; continue; }
-    if (GENERATED.test(f)) {
-      let nx = normalise(x.toString("utf8")), ny = normalise(y.toString("utf8"));
-      if (f === "sitemap.xml") { nx = sitemapSet(nx); ny = sitemapSet(ny); }
+    if (TEXT.test(f)) {
+      const nx = comparable(f, x.toString("utf8"), builtOld), ny = comparable(f, y.toString("utf8"), builtNew);
       if (nx === ny) { report.normalisedIdentical++; continue; }
       const lx = nx.split("\n"), ly = ny.split("\n");
       let i = 0; while (i < Math.max(lx.length, ly.length) && lx[i] === ly[i]) i++;
@@ -106,12 +173,20 @@ export function compare(oldDir = OLD, newDir = NEW) {
     }
   }
   for (const f of b) if (!a.has(f)) (INTENTIONALLY_ADDED.some((r) => r.test(f)) ? report.addedOk : report.onlyNew).push(f);
-  report.ok = !report.differing.length && !report.onlyOld.length && !report.onlyNew.length;
+  if (a.size && b.size) {
+    if (!report.compared) report.problems.push("the two trees have no file in common");
+    for (const f of REQUIRED_ROUTES) for (const [side, dir, set] of sides) {
+      if (!set.has(f)) report.problems.push(`required route ${f} is missing from the ${side} tree`);
+      else if (!fs.statSync(path.join(dir, f)).size) report.problems.push(`required route ${f} is empty in the ${side} tree`);
+    }
+  }
+  report.ok = !report.problems.length && !report.differing.length && !report.onlyOld.length && !report.onlyNew.length;
   return report;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const r = compare();
+  console.log(`files compared:            ${r.compared}`);
   console.log(`byte-identical:            ${r.identical}`);
   console.log(`identical after normalise: ${r.normalisedIdentical}`);
   console.log(`differing:                 ${r.differing.length}`);
@@ -119,6 +194,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`extra in new (unexplained):     ${r.onlyNew.length}`);
   console.log(`dropped on purpose: ${r.droppedOk.join(", ") || "—"}`);
   console.log(`added on purpose:   ${r.addedOk.join(", ") || "—"}`);
+  for (const p of r.problems) console.log(`PROBLEM ${p}`);
   for (const d of r.differing.slice(0, 40)) console.log(`\nDIFF ${d.file}:${d.line}\n  old: ${d.old}\n  new: ${d.new}`);
   for (const f of r.onlyOld.slice(0, 40)) console.log(`MISSING ${f}`);
   for (const f of r.onlyNew.slice(0, 40)) console.log(`EXTRA   ${f}`);

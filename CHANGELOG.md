@@ -53,6 +53,17 @@
   site and the Worker must be the same commit once `PAGES_API_BOUND` is set
   (`docs/pages-migration.md`, Verifying).
 
+- The Jekyll parity check no longer passes on two empty trees or hides a
+  changed timestamp (#563). `scripts/parity.mjs` fails when either tree is
+  missing or empty, when the trees share no file, or when a route in
+  `REQUIRED_ROUTES` is absent or empty on either side, and prints the count of
+  files compared. Copied JSON and the web manifest are compared byte for byte.
+  Timestamps are normalised only where a build writes its own time: the "Page
+  rendered" footer and `?v=` cache-buster in pages, `<updated>` in `feed.xml`
+  and `<lastmod>` in `sitemap.xml` when equal to that tree's build time, and
+  `generated_at` in `assets/data/protocols.json`. Real builds of this branch:
+  2,320 files compared, 0 differing.
+
 ## Unreleased — Read-only feed monitor logic (#201)
 
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
