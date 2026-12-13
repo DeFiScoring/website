@@ -80,6 +80,15 @@
   upload result").
 - A `verify_only` record marks the upload that had finished when it checked
   and never reorders entries; one dated before the upload changes nothing.
+  An entry with no receipt is settled by a passing check made after its
+  record was written; it stops reading as uncertain and is still not a
+  rollback target (no version id).
+- The missing-receipt rule also holds from the second attempt on: an upload
+  job that ran again after a verified attempt, ended failed or cancelled and
+  left no receipt is `outcome-uncertain`, not the earlier attempt's
+  `published-verified`. The summary heading for a missing receipt no longer
+  says the upload failed, and "uploaded nothing" is only said when the record
+  supports it.
 - The same order is used by `consecutiveUnverified`, the uncertain-upload
   finding in `scripts/release-evidence.mjs` and `last_verified` in
   `scripts/ci-baseline.mjs`.

@@ -239,6 +239,16 @@ check("the rollback target stays the last verified release, never the uncertain 
   const lost = (id) => ({ ...rec(C, "outcome-uncertain", id, "2026-12-10T10:05:00Z"), upload: { outcome: "failure", receipt: false } });
   check("#553 an uncertain upload with no receipt counts as after the latest only for a newer run",
     buildEvidence(await args([...goodRecords, lost(3)])).uncertain_uploads.length === 1 && buildEvidence(await args([...goodRecords, lost(0)])).uncertain_uploads.length === 0);
+  // The owner follows that record's advice and dispatches verify_only for the
+  // commit. Once the check passes, the ledger's entry is settled and the
+  // record's old state is no longer a finding.
+  const settled = { ...rec(C, "verify-rerun-passed", 5, "2026-12-10T11:00:00Z"), run: { id: "5", attempt: 1, event: "workflow_dispatch", verify_only: true }, upload: { outcome: "not-run (verify-only dispatch)" } };
+  const own = async (records) => ({ ...(await args(records)), ledger: buildLedger(records) });
+  const Elost = buildEvidence(await own([...goodRecords, lost(3)])), Esettled = buildEvidence(await own([...goodRecords, lost(3), settled]));
+  check("#553 a no-receipt upload that is the current release is reported until a passing verify_only check settles it",
+    Elost.uncertain_uploads.length === 1 && Elost.uncertain_uploads[0].is_current === true &&
+    Esettled.uncertain_uploads.length === 0 && !codes(Esettled).includes("upload-outcome-uncertain") && Esettled.rollback.commit === M,
+    { lost: Elost.uncertain_uploads, settled: Esettled.uncertain_uploads });
   const Eunc = await evidence({ records: [...goodRecords, unc, { ...rec(A, "published-verified", 1, "2026-12-01T10:05:00Z"), run: { id: "1", attempt: 2, event: "push", verify_only: false }, generated_at: "2026-12-10T11:00:00Z" }],
     fetchReport: rr([...base2, { run_id: 3, state: "present", created_at: "2026-12-10T10:00:00Z" }]) });
   check("#553 an uncertain current release stays current when an older run's record is regenerated",

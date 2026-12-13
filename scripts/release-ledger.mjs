@@ -52,12 +52,15 @@ export function buildLedger(records) {
     if (!prev || a > b || (a === b && String(r.generated_at) > String(prev.generated_at))) byRun.set(key, r);
   }
   const runs = [...byRun.values()];
+  // When each entry's record was written. Never used for order; only as the
+  // latest moment an upload with no receipt can have finished (below).
+  const written = new Map();
   // One entry per run that published, placed by when its upload finished. The
   // time, version id and artifact digest come from the upload receipt, so a
   // later record for the same upload cannot move or re-label the entry.
   const entries = publicationOrder(runs.filter((r) => !r.run?.verify_only && PUBLISHED.has(r.end_state)).map((r) => {
     const verified = VERIFIED.has(r.end_state);
-    return {
+    const entry = {
       commit: r.commit,
       version_id: r.upload?.version_id ?? null,
       publisher: "github-actions",
@@ -78,17 +81,24 @@ export function buildLedger(records) {
         verifyAttempt: r.verify?.attempt ?? 1, upload: r.upload ?? {} }) : null,
       failing_checks: r.verify?.failing_checks ?? [],
     };
+    written.set(entry, r.generated_at);
+    return entry;
   }), (e) => ({ at: e.published_at, run: e.run_id, attempt: e.record_attempt }));
   // A verify-only dispatch publishes nothing and never reorders anything. It
   // re-verifies the latest upload of its commit that had finished when it
   // checked, so it marks that entry; one dated before every upload of the
-  // commit says nothing about any of them.
+  // commit says nothing about any of them. An upload with no receipt has no
+  // finish time: it had finished by the time its record was written (the
+  // record job runs after the upload job), so a later check settles it too.
+  // Such an entry stops reading as uncertain, and still names no version to
+  // roll back to.
+  const finishedBy = (e) => time(e.published_at) ?? time(written.get(e));
   const reverified = runs.filter((r) => r.run?.verify_only && VERIFIED.has(r.end_state) && time(r.verify?.checked_at) != null
     && !bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at }))
     .sort((a, b) => time(a.verify.checked_at) - time(b.verify.checked_at));
   for (const r of reverified) {
     const checked = time(r.verify.checked_at);
-    const target = [...entries].reverse().find((e) => e.commit === r.commit && time(e.published_at) != null && time(e.published_at) <= checked);
+    const target = [...entries].reverse().find((e) => e.commit === r.commit && finishedBy(e) != null && finishedBy(e) <= checked);
     if (!target) continue;
     Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verification_gap: null });
   }

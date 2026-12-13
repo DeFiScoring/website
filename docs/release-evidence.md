@@ -94,7 +94,7 @@ The release record fields read here, all `schema: 1`, are listed below. A change
 | `candidate` | `.artifact_id`, `.artifact_digest` (used when the upload receipt carries none) |
 | `upload` | `.version_id`, `.finished_at`, `.attempt`, `.artifact_id`, `.artifact_digest` |
 | `verify` | `.checked_at`, `.expected_release`, `.attempt`, `.failing_checks` |
-| `generated_at` | only to choose between two records of the same run and attempt; never for order (#553) |
+| `generated_at` | to choose between two records of the same run and attempt, and as the latest time an upload with no receipt can have finished (a `verify_only` check after it settles that entry); never for order (#553) |
 
 The artifact must be named `release-record` and contain `release-record.json`.
 

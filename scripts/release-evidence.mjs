@@ -297,10 +297,13 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   // live, so it can also be the current entry itself. Both are surfaced, and
   // neither is ever a rollback target (the ledger keeps that to verified).
   // "After" is the ledger's publication order (#553), not `generated_at`: a
-  // record regenerated for an older run is not a newer upload.
+  // record regenerated for an older run is not a newer upload. The current
+  // entry's own record is not after it either: once a verify_only check has
+  // settled that entry in the ledger, its record's old state is not a finding.
   const current = ledger?.current ?? null;
+  const ownRun = (r) => !!current && current.run_id != null && String(current.run_id) === String(r.run?.id ?? "");
   const isCurrent = (r) => !!current && current.end_state === "outcome-uncertain" && current.run_id != null && current.run_id === (r.run?.id ?? null);
-  const afterCurrent = (r) => publicationOrder([current, r], (x) => (x === current ? { at: current.published_at, run: current.run_id } : recordKey(x)))[1] === r;
+  const afterCurrent = (r) => !ownRun(r) && publicationOrder([current, r], (x) => (x === current ? { at: current.published_at, run: current.run_id } : recordKey(x)))[1] === r;
   const uncertain = records.filter((r) => r.end_state === "outcome-uncertain" && (!current || isCurrent(r) || afterCurrent(r)))
     .map((r) => ({ commit: r.commit, run_id: r.run?.id ?? null, published_at: r.upload?.finished_at ?? null, generated_at: r.generated_at, is_current: isCurrent(r) }));
   for (const u of uncertain) add("upload-outcome-uncertain", "attention", u.is_current

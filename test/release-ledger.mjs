@@ -65,7 +65,7 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
   const DA = digestOf(A), DB = digestOf(B);
   const smoke = (sha, at, ok = true) => ({ ok, base: "https://release.example.test", sha, checked_at: at, results: [{ name: "site-release", ok }] });
   const receipt = (commit, at, vid, { attempt = 1, runId, digest = digestOf(commit), outcome = "success" } = {}) =>
-    ({ commit, outcome, attempt, finished_at: at, version_id: vid, run_id: runId ?? null, artifact_id: null, artifact_digest: digest, superseded_by: null });
+    ({ commit, outcome, attempt, finished_at: at, version_id: vid, run_id: runId ?? null, artifact_id: runId ? `70${runId}` : null, artifact_digest: digest, superseded_by: null });
   // A run as the deploy workflow records it: upload at `up`, smoke a minute
   // later, record written at `gen` by run attempt `runAttempt`.
   const run = (commit, runId, { up, vid, gen, runAttempt = 1, verify = "success", ok = true, digest = digestOf(commit) }) => buildRecord({
@@ -106,7 +106,7 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
     aRerun.end_state === "published-verified" && order(L) === `a@${T(10)} b@${T(11)}` && L.entries[0].end_state === "published-verified" &&
     L.current.commit === B && L.rollback_target.commit === B, { state: aRerun.end_state, order: order(L), current: L.current?.commit[0] });
   check("#553 …and the entry names the artifact the upload published, not the one the re-run rebuilt",
-    L.entries[0].artifact_digest === DA && L.entries[0].run_attempt === 1 && L.entries[0].record_attempt === 2, L.entries[0]);
+    L.entries[0].artifact_digest === DA && L.entries[0].artifact_id === "70101" && L.entries[0].run_attempt === 1 && L.entries[0].record_attempt === 2, L.entries[0]);
   L = buildLedger([b1u, aRerun]);
   check("#553 …with B unverified, A is still the rollback target after the re-run", L.current.commit === B && L.rollback_target.commit === A, L.rollback_target);
 
@@ -152,6 +152,8 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
   L = buildLedger([a1, lost(T(11, 2))]);
   check("#553 …while it is the newest run it is the current release, uncertain, with A the rollback target",
     L.current.commit === B && L.current.end_state === "outcome-uncertain" && L.rollback_target.commit === A, L.current);
+  check("#553 summary: an entry with no receipt shows its publication time as unknown",
+    summaryMarkdown(L, null).includes("| outcome-uncertain | unknown (no receipt) | — | no: not verified (outcome-uncertain) |"), summaryMarkdown(L, null));
 
   // Rollback rehearsal: A (verification failed), then B (unverified); the owner
   // rolls back to A in Cloudflare and dispatches verify_only for A at 12:05.
@@ -172,18 +174,63 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
     buildLedger([a1, b1u, verifyOnly(B, "108", T(11, 30))]).rollback_target.commit === B);
   check("#553 a verify_only record whose smoke names another commit changes nothing",
     JSON.stringify(buildLedger([a1, b1u, { ...verifyOnly(B, "108", T(11, 30)), verify: { ...verifyOnly(B, "108", T(11, 30)).verify, expected_release: A } }])) === before);
+  check("#553 a verify_only check made at the instant the upload finished counts",
+    buildLedger([a1, b1u, verifyOnly(B, "108", T(11))]).rollback_target.commit === B && b1u.upload.finished_at === T(11));
+  // A verify_only dispatch that failed verifies nothing, whatever its smoke record names.
+  const failedCheck = buildRecord({ commit: B, runId: "108", runAttempt: 1, event: "workflow_dispatch", test: "success",
+    upload: "skipped", verify: "failure", verifyOnly: true, smoke: smoke(B, T(11, 30), false), at: T(11, 30) });
+  check("#553 a verify_only record whose check failed changes nothing",
+    failedCheck.end_state === "published-unverified" && failedCheck.verify.expected_release === B &&
+    JSON.stringify(buildLedger([a1, b1u, failedCheck])) === before, buildLedger([a1, b1u, failedCheck]).entries[1]);
+  // Records are applied in the order of their checks, whatever order they are read in.
+  L = buildLedger([verifyOnly(A, "110", T(13)), verifyOnly(A, "107", T(12, 5)), a1u, b1u]);
+  check("#553 two verify_only records for one upload, read newest first: the entry shows the later check",
+    L.entries[0].end_state === "verify-rerun-passed" && L.entries[0].verified_at === T(13), L.entries[0]);
+  // A record that calls itself verified on a smoke check older than its upload
+  // is no rollback target, until a verify_only check made after the upload.
+  const staleClaim = { ...rec(B, "published-verified", { id: 104, at: T(13) }) };
+  staleClaim.verify = { ...staleClaim.verify, checked_at: T(12, 59) };
+  L = buildLedger([a1, staleClaim, verifyOnly(B, "111", T(14))]);
+  check("#553 a later verify_only check clears the verification gap of an entry verified on stale evidence",
+    buildLedger([a1, staleClaim]).rollback_target.commit === A && L.current.commit === B && L.current.verification_gap === null &&
+    L.current.rollback_eligible === true && L.current.verified_at === T(14) && L.rollback_target === L.current, L.current);
+  // An upload with no receipt has no finish time. It had finished when its
+  // record was written, so a check made after that settles the entry: it no
+  // longer reads as uncertain, and still names no version to roll back to.
+  L = buildLedger([a1, lost(T(11, 2)), verifyOnly(B, "112", T(12))]);
+  check("#553 a verify_only check after a no-receipt record was written settles that entry; it is still not a rollback target",
+    L.entries.length === 2 && L.current.commit === B && L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(12) && L.current.published_at === null &&
+    L.current.rollback_eligible === false && L.current.rollback_excluded === "no Worker version id on record" && L.rollback_target.commit === A, L.current);
+  const lostBefore = JSON.stringify(buildLedger([a1, lost(T(11, 2))]));
+  check("#553 …a check made before that record was written leaves it uncertain (its run id being higher does not count)",
+    JSON.stringify(buildLedger([a1, lost(T(11, 2)), verifyOnly(B, "112", T(11, 1), T(15))])) === lostBefore);
+  check("#553 …and so does any check when the record carries no time at all",
+    buildLedger([a1, { ...lost(T(11, 2)), generated_at: undefined }, verifyOnly(B, "112", T(12))]).current.end_state === "outcome-uncertain");
+  // The upload job ran again in attempt 2 at 13:00, after a verify_only check
+  // at 12:00, and left no receipt: that check is older than the uncertain upload.
+  const lostRerun = buildRecord({ commit: B, runId: "102", runAttempt: 2, test: "success", artifactDigest: DB, upload: "cancelled", verify: "skipped",
+    uploadRecord: receipt(B, T(11), VB, { runId: "102" }), smoke: smoke(B, T(11, 1)), verifyAttempt: 1, latestReceiptAttempt: 1, at: T(13) });
+  L = buildLedger([a1, b1, lostRerun, verifyOnly(B, "112", T(12))]);
+  check("#553 a later attempt's upload job that left no receipt makes the run's entry uncertain, and an earlier verify_only check does not settle it",
+    lostRerun.end_state === "outcome-uncertain" && L.entries.length === 2 && L.current.commit === B && L.current.end_state === "outcome-uncertain" &&
+    L.current.version_id === null && L.current.rollback_eligible === false && L.rollback_target.commit === A, L.current);
+  check("#553 …a verify_only check after it does", buildLedger([a1, lostRerun, verifyOnly(B, "113", T(13, 30))]).current.end_state === "verify-rerun-passed");
   // The same commit published twice: a check between the two uploads belongs to the first.
   const aAgain = run(A, "109", { up: T(14), vid: "aaaaaaaa-2222-4000-8000-000000000000", gen: T(14, 2), verify: "failure", ok: false });
   L = buildLedger([a1u, b1u, aAgain, verifyOnly(A, "107", T(12, 5))]);
   check("#553 a verify_only check marks the upload that had finished when it ran, not a later upload of the same commit",
     L.entries[0].end_state === "verify-rerun-passed" && L.entries[2].end_state === "published-unverified" && L.current === L.entries[2] && L.rollback_target === L.entries[0], L.entries.map((e) => e.end_state));
+  L = buildLedger([a1u, b1u, aAgain, verifyOnly(A, "114", T(15))]);
+  check("#553 …and a check after both uploads marks the later one, whose version id is the rollback target",
+    L.entries[0].end_state === "published-unverified" && L.entries[2].end_state === "verify-rerun-passed" && L.entries[2].verified_at === T(15) &&
+    L.rollback_target === L.entries[2] && L.rollback_target.version_id === "aaaaaaaa-2222-4000-8000-000000000000", L.entries.map((e) => `${e.version_id} ${e.end_state}`));
 
   // Every entry carries what identifies the release.
   L = buildLedger([a1, b1u]);
   const e0 = L.entries[0];
-  check("#553 each entry shows run id, attempt, artifact digest, commit and Worker version id",
-    L.entries.every((e) => e.run_id && e.run_attempt === 1 && e.record_attempt === 1 && /^[0-9a-f]{64}$/.test(e.artifact_digest) && e.commit && e.version_id) &&
-    e0.run_id === "101" && e0.artifact_digest === DA && e0.version_id === VA && e0.order_basis === "upload-receipt", L.entries);
+  check("#553 each entry shows run id, attempt, artifact id and digest, commit and Worker version id",
+    L.entries.every((e) => e.run_id && e.run_attempt === 1 && e.record_attempt === 1 && e.artifact_id === `70${e.run_id}` && /^[0-9a-f]{64}$/.test(e.artifact_digest) && e.commit && e.version_id) &&
+    e0.run_id === "101" && e0.artifact_id === "70101" && e0.artifact_digest === DA && e0.version_id === VA && e0.order_basis === "upload-receipt", L.entries);
   check("#553 each entry says whether it can be a rollback target, and why not",
     e0.rollback_eligible === true && e0.rollback_excluded === null && L.entries[1].rollback_eligible === false && L.entries[1].rollback_excluded === "not verified (published-unverified)", L.entries);
   const table = summaryMarkdown(L, null);
