@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Integration evidence: packages resolve, crashes named (#436 follow-up)
+
+- `scripts/integration-evidence.mjs` links the checkout's `node_modules`
+  into its temporary worktree, so suites that import `@noble/*` run. A suite
+  that dies before printing a count is reported as `crashed`, with its first
+  error line. Session 08's portability note on #436.
+
+## Unreleased — Data-status vocabulary counts as enabled release evidence
+
+- `worker/lib/data-status.js` is on main, and the release-candidate harness
+  runs its producer. `data-status-vocabulary` in
+  `test/fixtures/release-candidates/required.json` is enabled so that run
+  is required evidence instead of a failure for a module the tree already has.
+
 ## Unreleased — Cohorts and as-of cache envelope (#198)
 
 - New `worker/lib/cohorts.js` (pure). A crawl writes a staging cohort, and
