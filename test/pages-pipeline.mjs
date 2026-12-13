@@ -1,0 +1,434 @@
+// The Pages pipeline end to end, offline. The shell steps of
+// .github/workflows/pages.yml run in order against local fixtures: a git
+// checkout whose merge SHA differs from the PR head, the real Node build, the
+// artifact hand-off, a stand-in `wrangler` that records what it was asked to
+// upload, the deployment-record check, and scripts/verify-pages.mjs against
+// the uploaded bytes served through the uploaded dist/_worker.js router, with
+// the real API Worker (worker/index.js) behind its service binding.
+//
+// Proves: event SHA = build revision = release.json sha = Wrangler commit
+// hash, and the uploaded tree's digest = the build's digest. Then the ways it
+// must stop: fork and disabled previews (no upload), a missing credential, a
+// wrong artifact (before upload), a record for another commit (after upload),
+// an API binding where none may exist, a bound deployment whose dynamic
+// routes answer a page, a redirect, an error or another Worker revision, and
+// a www host that serves the site instead of redirecting to the apex.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import crypto from "node:crypto";
+import { execFileSync, spawnSync, spawn } from "node:child_process";
+import * as yaml from "js-yaml";
+import { build } from "../scripts/build-site.mjs";
+import { MATRIX, STAGES, runMatrix, apexProblem, judge, wwwExpectation } from "../scripts/pages-smoke-matrix.mjs";
+import { routeFor } from "../functions-src/pages-router.js";
+import worker from "../worker/index.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 600)));
+}
+
+const wf = yaml.load(fs.readFileSync(".github/workflows/pages.yml", "utf8"));
+const step = (job, name) => {
+  const s = wf.jobs[job].steps.find((x) => (x.name || "").startsWith(name) || x.id === name);
+  if (!s) throw new Error(`pages.yml: no step ${job}/${name}`);
+  return s.run;
+};
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "pages-pipeline-"));
+const RUNNER_TEMP = path.join(TMP, "runner"), WS = path.join(TMP, "workspace"), LOG = path.join(TMP, "wrangler-calls.ndjson");
+fs.mkdirSync(RUNNER_TEMP, { recursive: true });
+fs.mkdirSync(path.join(WS, "node_modules/.bin"), { recursive: true });
+
+// GitHub runs `bash --noprofile --norc -eo pipefail {0}`.
+function runStep(script, env = {}, cwd = WS) {
+  const out = path.join(TMP, "gh-output"), sum = path.join(TMP, "gh-summary");
+  fs.writeFileSync(out, ""); fs.writeFileSync(sum, "");
+  const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+    cwd, encoding: "utf8",
+    env: { PATH: process.env.PATH, HOME: TMP, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum, RUNNER_TEMP, GITHUB_WORKSPACE: WS,
+      PAGES_PROJECT: "defiscoring-web", PAGES_PRODUCTION_BRANCH: "main", FAKE_WRANGLER_LOG: LOG, ...env },
+  });
+  const outputs = {};
+  for (const l of fs.readFileSync(out, "utf8").split("\n").filter(Boolean)) outputs[l.slice(0, l.indexOf("="))] = l.slice(l.indexOf("=") + 1);
+  return { code: r.status, outputs, log: (r.stdout || "") + (r.stderr || ""), summary: fs.readFileSync(sum, "utf8") };
+}
+const calls = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+// Same tree digest as the workflow's `find | sort | sha256sum | sha256sum`.
+function treeDigest(dir) {
+  const files = [];
+  (function walk(d, rel) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(path.join(d, e.name), r); else files.push(r);
+    }
+  })(dir, "");
+  const lines = files.map((f) => `./${f}`).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+    .map((f) => `${crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex")}  ${f}\n`).join("");
+  return crypto.createHash("sha256").update(lines).digest("hex");
+}
+
+// Stand-in for the lockfile Wrangler: refuses without a token, records the
+// digest of the directory it was handed and the commit it was told, and writes
+// the same `pages-deploy-detailed` record shape Wrangler 4 writes.
+fs.writeFileSync(path.join(WS, "node_modules/.bin/wrangler"), `#!/usr/bin/env node
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const a = process.argv.slice(2), opt = (k) => { const i = a.indexOf(k); return i > -1 ? a[i + 1] : undefined; };
+if (a[0] !== "pages" || a[1] !== "deploy") { console.error("fake wrangler: unexpected " + a.join(" ")); process.exit(3); }
+if (!process.env.CLOUDFLARE_API_TOKEN) { console.error("fake wrangler: no token"); process.exit(4); }
+const dir = path.resolve(a[2]), files = [];
+(function walk(d, rel) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const r = rel ? rel + "/" + e.name : e.name;
+  if (e.isDirectory()) walk(path.join(d, e.name), r); else files.push("./" + r); } })(dir, "");
+files.sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
+const digest = crypto.createHash("sha256").update(files.map((f) => crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex") + "  " + f + "\\n").join("")).digest("hex");
+const project = opt("--project-name"), branch = opt("--branch"), commit = process.env.FAKE_WRANGLER_COMMIT || opt("--commit-hash");
+fs.appendFileSync(process.env.FAKE_WRANGLER_LOG, JSON.stringify({ digest, project, branch, commit, noBundle: a.includes("--no-bundle"), cwd: process.cwd() }) + "\\n");
+const rec = { type: "pages-deploy-detailed", version: 1, pages_project: project, deployment_id: "fake-" + digest.slice(0, 8),
+  url: "https://" + digest.slice(0, 8) + "." + project + ".pages.dev", alias: branch === "main" ? null : "https://" + branch + "." + project + ".pages.dev",
+  environment: branch === "main" ? "production" : "preview", production_branch: "main", deployment_trigger: { metadata: { commit_hash: commit } } };
+fs.appendFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, JSON.stringify({ type: "wrangler-session", version: 1 }) + "\\n" + JSON.stringify(rec) + "\\n");
+console.log("✨ Deployment complete! Take a peek over at " + rec.url);
+`, { mode: 0o755 });
+
+// ---- 1. checkout: PR head and GitHub's merge commit differ
+const repo = path.join(TMP, "repo");
+fs.mkdirSync(repo);
+const git = (...a) => execFileSync("git", a, { cwd: repo, encoding: "utf8",
+  env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+git("init", "-q"); fs.writeFileSync(path.join(repo, "f"), "head"); git("add", "f"); git("commit", "-qm", "PR head");
+const HEAD = git("rev-parse", "HEAD");
+fs.writeFileSync(path.join(repo, "f"), "merge"); git("commit", "-qam", "merge into base");
+const MERGE = git("rev-parse", "HEAD");
+
+const rev = runStep(step("build", "Build revision"), { EVENT_SHA: MERGE, PR_HEAD_SHA: HEAD }, repo);
+check("checkout: build revision = event SHA (merge commit), PR head kept apart",
+  rev.code === 0 && rev.outputs.revision === MERGE && rev.outputs.head_sha === HEAD && MERGE !== HEAD, rev);
+const REVISION = rev.outputs.revision;
+
+// ---- 2. build: the real Node build, stamped with the revision
+const OUT = "test-dist-pipeline";
+process.env.RELEASE_SHA = REVISION; process.env.RELEASE_HEAD_SHA = HEAD;
+await build({ out: OUT, time: "2026-12-10T00:00:00Z" });
+delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
+const DIST = path.resolve(OUT);
+fs.symlinkSync(DIST, path.join(WS, "dist"));
+const rel = JSON.parse(fs.readFileSync(path.join(DIST, "release.json"), "utf8"));
+check("release marker: release.json sha = build revision, head_sha = PR head", rel.sha === REVISION && rel.head_sha === HEAD, rel);
+const dig = runStep(step("build", "Record artifact digest"));
+const DIGEST = dig.outputs.digest;
+check("artifact digest: the workflow's digest matches an independent recomputation", /^[0-9a-f]{64}$/.test(DIGEST) && DIGEST === treeDigest(DIST), { DIGEST });
+
+// "Upload artifact" → "Download artifact": a byte copy into runner.temp/site.
+const SITE = path.join(RUNNER_TEMP, "site");
+const handOff = () => { fs.rmSync(SITE, { recursive: true, force: true }); fs.cpSync(DIST, SITE, { recursive: true }); };
+
+// ---- 3. intent
+const intent = (env) => runStep(step("intent", "Decide"), { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "467", ...env }).outputs;
+const req = intent({});
+check("intent: same-repo PR + label + PAGES_PREVIEWS → requested, branch pr-467", req.mode === "requested" && req.branch === "pr-467", req);
+const fork = intent({ SAME_REPO: "false" }), off = intent({ LABELLED: "false" });
+check("intent: fork → `fork`, unlabelled → `disabled` (the preview job's `if` admits only `requested`)",
+  fork.mode === "fork" && off.mode === "disabled" && wf.jobs.preview.if === "needs.intent.outputs.mode == 'requested'", { fork, off });
+
+// The preview job, step by step, as the runner would run it: stop at the first failure.
+const TOKEN = "fake-token-never-printed";
+function previewJob({ token = TOKEN, digest = DIGEST, revision = REVISION, branch = req.branch, mutate, wranglerCommit } = {}) {
+  handOff(); if (mutate) mutate(SITE);
+  fs.rmSync(LOG, { force: true }); fs.rmSync(path.join(RUNNER_TEMP, "wrangler-output.ndjson"), { force: true });
+  const seq = [
+    ["artifact", step("preview", "artifact"), { DIGEST: digest, REVISION: revision }],
+    ["credential", step("preview", "credential"), { CLOUDFLARE_API_TOKEN: token }],
+    ["upload", step("preview", "upload"), { CLOUDFLARE_API_TOKEN: token, BRANCH: branch, REVISION: revision,
+      WRANGLER_OUTPUT_FILE_PATH: path.join(RUNNER_TEMP, "wrangler-output.ndjson"), ...(wranglerCommit ? { FAKE_WRANGLER_COMMIT: wranglerCommit } : {}) }],
+  ];
+  const ran = {};
+  for (const [id, script, env] of seq) {
+    const r = runStep(script, env, id === "upload" ? RUNNER_TEMP : WS);
+    ran[id] = r;
+    if (r.code !== 0) return { failedAt: id, ran, calls: calls() };
+  }
+  // verify-preview: the record check (a secretless job, PR code)
+  const meta = runStep(step("verify-preview", "meta"), { DEPLOY_RECORD: ran.upload.outputs.record, BRANCH: branch, REVISION: revision },
+    path.resolve("."));
+  ran.meta = meta;
+  return { failedAt: meta.code === 0 ? null : "post-upload", ran, calls: calls() };
+}
+
+// ---- 4. requested same-repo preview: every identity agrees
+const ok = previewJob();
+const call = ok.calls[0] || {};
+check("preview: artifact check, preflight, upload and record check all pass", ok.failedAt === null, ok.failedAt && ok.ran[ok.failedAt]?.log);
+check("upload subject: Wrangler was handed exactly the build's tree (digest equal)", ok.calls.length === 1 && call.digest === DIGEST, call);
+check("upload subject: commit hash = build revision, branch pr-467, --no-bundle, outside the checkout",
+  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && path.resolve(call.cwd) === path.resolve(RUNNER_TEMP), call);
+check("record: immutable URL and alias come from the validated record",
+  /^url=https:\/\/[0-9a-f]{8}\.defiscoring-web\.pages\.dev$/m.test(Object.entries(ok.ran.meta?.outputs || {}).map(([k, v]) => `${k}=${v}`).join("\n")) &&
+    ok.ran.meta.outputs.alias === "https://pr-467.defiscoring-web.pages.dev", ok.ran.meta?.outputs);
+check("the token never reaches a log or summary", Object.values(ok.ran).every((r) => !r.log.includes(TOKEN) && !r.summary.includes(TOKEN)));
+
+// ---- 5. must stop
+let r = previewJob({ token: "" });
+check("missing credential: stops at the preflight, names pages-preview, Wrangler never runs",
+  r.failedAt === "credential" && /'pages-preview' environment/.test(r.ran.credential.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+r = previewJob({ mutate: (d) => fs.appendFileSync(path.join(d, "index.html"), "<!-- changed after the build -->") });
+check("wrong artifact (bytes changed after the build): stops pre-upload, Wrangler never runs",
+  r.failedAt === "artifact" && /artifact digest/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+// A different build whose digest is self-consistent: only the marker betrays it.
+handOff(); fs.writeFileSync(path.join(SITE, "release.json"), JSON.stringify({ sha: HEAD }));
+const relabelled = treeDigest(SITE);
+r = previewJob({ mutate: (d) => fs.writeFileSync(path.join(d, "release.json"), JSON.stringify({ sha: HEAD })), digest: relabelled });
+check("wrong artifact (a build of another commit, consistent digest): stops pre-upload on the release marker",
+  r.failedAt === "artifact" && /release\.json says/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, log: r.ran.artifact?.log });
+r = previewJob({ digest: "" });
+check("missing digest output: stops pre-upload", r.failedAt === "artifact" && r.calls.length === 0, r.failedAt);
+r = previewJob({ branch: "main" });
+check("a preview aimed at the production branch: refused before Wrangler runs", r.failedAt === "upload" && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+r = previewJob({ wranglerCommit: HEAD });
+check("an upload recorded against another commit (the PR head): rejected post-upload, nothing smoke-tested",
+  r.failedAt === "post-upload" && /expected the build revision/.test(r.ran.meta.log) && !("url" in r.ran.meta.outputs), r.ran.meta?.log);
+
+// ---- 6. serve the uploaded bytes through the uploaded router; verify
+handOff();
+const router = (await import(path.join(SITE, "_worker.js"))).default;
+const TYPES = { ".html": "text/html; charset=utf-8", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain",
+  ".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml" };
+function asset(req) {
+  const p = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, "");
+  const cands = p === "" ? ["index.html"] : p.endsWith("/") ? [p + "index.html"] : [p, p + "/index.html"];
+  // Pages never serves the advanced-mode worker itself.
+  const hit = cands.find((c) => c !== "_worker.js" && fs.existsSync(path.join(SITE, c)) && fs.statSync(path.join(SITE, c)).isFile());
+  const f = hit || "404.html";
+  return new Response(req.method === "HEAD" ? null : fs.readFileSync(path.join(SITE, f)),
+    { status: hit ? 200 : 404, headers: { "content-type": TYPES[path.extname(f)] || "application/octet-stream" } });
+}
+// The API binding is the real Worker, deployed from the build revision. Its
+// own assets binding is the single-page fallback production has today, and
+// counts its calls: a probe that lands there was not routed by the Worker.
+// `apiFault` replaces the Worker's answer for one scenario.
+let workerFallbacks = 0, apiFault = null, workerRelease = REVISION;
+const workerAssets = { fetch: async (req) => { workerFallbacks++; return new Response(req.method === "HEAD" ? null : fs.readFileSync(path.join(SITE, "index.html")),
+  { headers: { "content-type": "text/html; charset=utf-8" } }); } };
+const workerFetch = (req) => worker.fetch(req, { RELEASE_SHA: workerRelease, ASSETS: workerAssets }, { waitUntil() {} });
+const realApi = { fetch: async (req) => (apiFault ? apiFault(req) : workerFetch(req)) };
+async function serveWith(env) {
+  const s = http.createServer(async (req, res) => {
+    const r = await router.fetch(new Request(`http://${req.headers.host}${req.url}`, { method: req.method }), { ASSETS: { fetch: async (q) => asset(q) }, ...env });
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(req.method === "HEAD" ? undefined : Buffer.from(await r.arrayBuffer()));
+  });
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  return s;
+}
+// A CLI run beside the fixture server (async: the server shares this process).
+function cli(script, args) {
+  return new Promise((ok) => {
+    const c = spawn(process.execPath, [script, ...args], { env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    let out = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (out += d));
+    c.on("close", (code) => ok({ code, out }));
+  });
+}
+const verify = (port, api, sha = REVISION, extra = []) =>
+  cli("scripts/verify-pages.mjs", ["--base", `http://127.0.0.1:${port}`, "--sha", sha, "--api", api, "--local", "--deadline", "8", ...extra]);
+let srv = await serveWith({});
+const port = srv.address().port;
+let v = await verify(port, "unbound");
+check("unbound preview: the uploaded bytes + router verify (release, pages, headers, 404s, 503 api_not_bound)", v.code === 0, v.out);
+v = await verify(port, "bound");
+check("unbound deployment checked as `bound`: fails on api_not_bound", v.code === 1 && /api_not_bound/.test(v.out), v.out);
+let m = await runMatrix(`http://127.0.0.1:${port}`, "pages_unbound", { tries: 1 });
+check("smoke matrix, pages_unbound: every row as expected on the uploaded bytes", m.every((x) => x.ok), m.filter((x) => !x.ok));
+m = await runMatrix(`http://127.0.0.1:${port}`, "pages_bound", { tries: 1 });
+check("smoke matrix, pages_bound against an unbound deployment: exactly the Worker-owned rows fail",
+  JSON.stringify(m.filter((x) => !x.ok).map((x) => x.id)) === JSON.stringify(MATRIX.rows.filter((r) => r.owner === "worker").map((r) => r.id)), m.filter((x) => !x.ok));
+v = await verify(port, "unbound", HEAD);
+check("verifying against the PR head instead of the build revision fails the release check", v.code === 1 && /FAIL  release/.test(v.out), v.out);
+srv.close();
+srv = await serveWith({ API: realApi });
+const bound = srv.address().port, boundBase = `http://127.0.0.1:${bound}`;
+v = await verify(bound, "unbound");
+check("a preview that has an API binding fails the isolation check", v.code === 1 && /may be reaching an API/.test(v.out), v.out);
+v = await verify(bound, "bound");
+check("with the service binding, `bound` verification passes (the production target state)",
+  v.code === 0 && /PASS  api: API Worker [0-9a-f]{12} answers \/health and \/api\/auth\/methods/.test(v.out), v.out);
+m = await runMatrix(boundBase, "pages_bound", { tries: 1 });
+check("smoke matrix, pages_bound: every row as expected with the service binding", m.every((x) => x.ok), m.filter((x) => !x.ok));
+let c = await cli("scripts/pages-smoke-matrix.mjs", ["--stage", "pages_bound", "--base", boundBase, "--local"]);
+check("smoke matrix CLI, pages_bound with the service binding: exit 0", c.code === 0 && !/^FAIL/m.test(c.out), c.out);
+// Everything above reached the Worker through the binding: the verifier's
+// six unbound probes, its two bound probes and every Worker-owned matrix row.
+check("no verifier probe and no matrix row lands on the Worker's static fallback (each is a route the Worker has)", workerFallbacks === 0, workerFallbacks);
+await fetch(`${boundBase}/api/definitely-not-a-route`);
+check("…where a path the Worker does not route does land there", workerFallbacks === 1, workerFallbacks);
+
+// The matrix states what the Worker answers, for the apex today as for Pages.
+const WORKER_ROWS = MATRIX.rows.filter((x) => x.owner === "worker");
+const direct = [], fellBack = [];
+const answer = async (res, row) => [res.status, (res.headers.get("content-type") || "").split(";")[0], row.method === "HEAD" ? "" : await res.text()];
+for (const row of WORKER_ROWS) {
+  const before = workerFallbacks;
+  const res = await workerFetch(new Request(`https://${MATRIX.hosts.apex}${row.path}`, { method: row.method }));
+  const problem = judge(row.worker_today, ...await answer(res, row));
+  if (problem) direct.push(`${row.id}: ${problem}`);
+  if (workerFallbacks > before) fellBack.push(row.id);
+}
+check("smoke matrix, worker_today: each Worker-owned row is what worker/index.js answers", direct.length === 0, direct);
+// Asked of the Worker directly, with no router in front: production routes
+// only GET for /badge/*.svg, so the HEAD row is the home page from its assets.
+// The matrix states that answer; no other row may be one.
+check("smoke matrix, worker_today: the HEAD row, and only it, is answered by the Worker's static fallback (the stated production deviation)",
+  JSON.stringify(fellBack) === JSON.stringify(["badge-svg-head"]) && fellBack.length === WORKER_ROWS.filter((x) => x.method === "HEAD").length, fellBack);
+// What the Worker answers for a path it does not route: the home page while
+// it has its assets binding, 404 text/plain "Not found" once that is removed
+// (retirement step R2). No row may state either as its expected answer.
+const unrouted = [];
+for (const [binding, env] of [["with its assets binding", { RELEASE_SHA: REVISION, ASSETS: workerAssets }], ["without it", { RELEASE_SHA: REVISION }]]) {
+  for (const row of WORKER_ROWS) {
+    const res = await worker.fetch(new Request(`https://${MATRIX.hosts.apex}/no-such-route/smoke`, { method: row.method }), env, { waitUntil() {} });
+    const got = await answer(res, row);
+    for (const stage of ["worker_today", "pages_bound"]) {
+      if (stage === "worker_today" && fellBack.includes(row.id) && env.ASSETS) continue;   // the stated deviation above
+      if (judge(row[stage], ...got) === null) unrouted.push(`${row.id} ${stage} ${binding}: passes on ${got[0]} ${got[1]}`);
+    }
+  }
+}
+check("smoke matrix: no Worker-owned row passes on the Worker's answer for an unrouted path, with its assets binding or without", unrouted.length === 0, unrouted);
+
+// ---- 6b. a bound deployment that does not answer as the API Worker
+const page = (status, headers = {}) => async () => new Response(status === 301 ? null : "<html><title>DeFi Scoring</title></html>", { status, headers: { "content-type": "text/html", ...headers } });
+const FAULTS = [["a 404 page", page(404)], ["a 200 page", page(200)], ["a 301 redirect", page(301, { location: "https://www.example/" })], ["a 500 page", page(500)]];
+const failedIds = (rows) => JSON.stringify(rows.filter((x) => !x.ok).map((x) => x.id));
+const workerIds = JSON.stringify(WORKER_ROWS.map((x) => x.id));
+for (const [what, fault] of FAULTS) {
+  apiFault = fault;
+  m = await runMatrix(boundBase, "pages_bound", { tries: 1 });
+  check(`smoke matrix, pages_bound: Worker-owned rows answering ${what} fail, Pages-owned rows pass`, failedIds(m) === workerIds, m.filter((x) => !x.ok));
+}
+// The CLI retries a 5xx three times per row; the three quick faults show its exit code.
+for (const [what, fault] of FAULTS.slice(0, 3)) {
+  apiFault = fault;
+  c = await cli("scripts/pages-smoke-matrix.mjs", ["--stage", "pages_bound", "--base", boundBase, "--local"]);
+  check(`smoke matrix CLI, pages_bound: exit 1 when the Worker-owned rows answer ${what}`,
+    c.code === 1 && WORKER_ROWS.every((x) => new RegExp(`^FAIL  ${x.id} `, "m").test(c.out)) && (c.out.match(/^FAIL/gm) || []).length === WORKER_ROWS.length, c.out);
+}
+// The Worker itself, with only its unrouted-path fallback in place of one
+// route: what `GET /api/v1/status` was, a home page with a 200.
+apiFault = async (req) => (new URL(req.url).pathname === "/api/auth/methods" ? workerAssets.fetch(req) : workerFetch(req));
+v = await verify(bound, "bound");
+check("bound verification fails when the API probe is answered by the Worker's static fallback",
+  v.code === 1 && /FAIL  api: expected \/api\/auth\/methods 200 JSON, got 200 text\/html/.test(v.out), v.out);
+apiFault = null;
+workerRelease = HEAD;
+v = await cli("scripts/verify-pages.mjs", ["--base", boundBase, "--sha", REVISION, "--api", "bound", "--local", "--deadline", "2"]);
+check("bound verification fails when the Worker was deployed from another commit",
+  v.code === 1 && new RegExp(`FAIL  api: /health reports Worker release ${HEAD}, expected ${REVISION}`).test(v.out), v.out);
+v = await verify(bound, "bound", REVISION, ["--worker-sha", HEAD]);
+check("…and passes when that commit is the stated --worker-sha", v.code === 0, v.out);
+workerRelease = REVISION;
+srv.close();
+
+// ---- 6c. the www host: not a stage. Every row is one 301 to the same path
+// and query on the apex, from the uploaded router as from the Worker today.
+const WWW = `https://${MATRIX.hosts.www}`, APEX = `https://${MATRIX.hosts.apex}`;
+const pagesAssets = { fetch: async (q) => asset(q) };
+const viaRouter = (env) => (url, init) => router.fetch(new Request(url, { method: init.method }), { ASSETS: pagesAssets, ...env });
+const viaWorker = (url, init) => workerFetch(new Request(url, { method: init.method }));
+const www = (stage, fetchImpl) => runMatrix(WWW, stage, { tries: 1, fetchImpl });
+m = await www("pages_bound", viaRouter({ API: realApi }));
+check("smoke matrix on www, uploaded router with the service binding: every row is a 301 to the apex, same path and query",
+  m.length === MATRIX.rows.length && m.every((x) => x.ok && x.status === 301 && x.req.endsWith("?" + MATRIX.www.query)), m.filter((x) => !x.ok));
+m = await www("pages_unbound", viaRouter({}));
+check("smoke matrix on www, uploaded router with no binding: every row passes the same rule", m.every((x) => x.ok && x.status === 301), m.filter((x) => !x.ok));
+m = await www("worker_today", viaWorker);
+check("smoke matrix on www, worker_today: the same rule is what worker/index.js answers on its www route", m.every((x) => x.ok && x.status === 301), m.filter((x) => !x.ok));
+// A router with no host check: static paths go to the assets, the rest to
+// the Worker, which still redirects. Pages-owned rows are a second copy.
+const noHostCheck = (url, init) => {
+  const req = new Request(url, { method: init.method });
+  return routeFor(req.method, new URL(url).pathname) === "api" ? realApi.fetch(req) : asset(req);
+};
+m = await www("pages_bound", noHostCheck);
+const copied = m.filter((x) => !x.ok);
+check("smoke matrix on www: a router that serves static paths on www fails every Pages-owned row, naming the redirect it expected",
+  JSON.stringify(copied.map((x) => x.id)) === JSON.stringify(MATRIX.rows.filter((x) => x.owner === "pages").map((x) => x.id)) &&
+    copied[0].problem === `expected 301 → ${APEX}/?${MATRIX.www.query}, got 200 text/html`, copied.map((x) => [x.id, x.problem]));
+// www answering exactly as the apex does: right for a stage, wrong for www.
+m = await www("pages_bound", (url, init) => viaRouter({ API: realApi })(url.replace(WWW, APEX), init));
+check("smoke matrix on www: a www host that answers as the apex does (every stage answer correct) fails every row",
+  m.length === MATRIX.rows.length && m.every((x) => !x.ok), m.filter((x) => x.ok).map((x) => x.id));
+const pricing = MATRIX.rows.find((x) => x.id === "pricing"), rule = wwwExpectation(WWW, pricing);
+const wwwVerdicts = [
+  ["the stated redirect", judge(rule.expect, 301, "", "", `${APEX}/pricing/?${MATRIX.www.query}`) === null],
+  ["a redirect that drops the query", judge(rule.expect, 301, "", "", `${APEX}/pricing/`) !== null],
+  ["a redirect to the apex home page", judge(rule.expect, 301, "", "", `${APEX}/`) !== null],
+  ["a redirect to another host", judge(rule.expect, 301, "", "", `https://example.com/pricing/?${MATRIX.www.query}`) !== null],
+  ["a redirect back to www", judge(rule.expect, 301, "", "", `${WWW}/pricing/?${MATRIX.www.query}`) !== null],
+  ["a 301 with no Location", judge(rule.expect, 301, "", "", null) !== null],
+  ["a temporary redirect", judge(rule.expect, 302, "", "", `${APEX}/pricing/?${MATRIX.www.query}`) !== null],
+  ["the page itself", judge(rule.expect, 200, "text/html", "<html>", null) !== null],
+];
+check("smoke matrix www rule: only a 301 with the exact apex Location passes", rule.path === `/pricing/?${MATRIX.www.query}` && wwwVerdicts.every(([, ok]) => ok),
+  wwwVerdicts.filter(([, ok]) => !ok).map(([n]) => n));
+check("smoke matrix www rule: applies to the www host only (apex, pages.dev, a preview alias and localhost keep their stage)",
+  MATRIX.www.status === 301 && /^[a-z0-9=&]+$/.test(MATRIX.www.query) &&
+    [APEX, "https://defiscoring-web.pages.dev", "https://pr-467.defiscoring-web.pages.dev", "http://127.0.0.1:8788"].every((b) => wwwExpectation(b, pricing) === null));
+
+// ---- 7. the matrix itself: read-only, ownership derived from the router
+check("smoke matrix: every row is GET or HEAD (read-only)", MATRIX.rows.every((r) => ["GET", "HEAD"].includes(r.method)));
+check("smoke matrix: ids are unique and every row states all three stages",
+  new Set(MATRIX.rows.map((r) => r.id)).size === MATRIX.rows.length && MATRIX.rows.every((r) => STAGES.every((st) => r[st])));
+const misowned = MATRIX.rows.filter((r) => (routeFor(r.method, r.path) === "api" ? "worker" : "pages") !== r.owner);
+check("smoke matrix: each row's owner is what pages-router routeFor() decides", misowned.length === 0, misowned.map((r) => r.id));
+check("smoke matrix: every API prefix and /health has a Worker-owned row",
+  ["/health", "/api/", "/onchain/", "/badge/0x", "/card/", "/share/"].every((p) => MATRIX.rows.some((r) => r.owner === "worker" && r.path.startsWith(p))));
+// A Worker-owned row never passes on "some answer": where the Worker is
+// reached it states one status and one content type, and neither a redirect
+// nor just a page. A row for a Worker-rendered page also states a body
+// marker; a HEAD answer has no body, so a marker is only for GET, and the
+// HEAD row's worker_today answer is the stated deviation (the fallback page).
+const exact = (e) => Number.isInteger(e.status) && typeof e.type === "string" && !(e.status >= 300 && e.status < 400);
+const marked = (e) => e.type !== "text/html" || (typeof e.contains === "string" && e.contains.length >= 16);
+const loose = MATRIX.rows.filter((r) => r.owner === "worker" &&
+  !(exact(r.pages_bound) && marked(r.pages_bound) && exact(r.worker_today) && (r.method === "HEAD" || marked(r.worker_today))));
+check("smoke matrix: every Worker-owned row states an exact status and content type where the Worker answers, and a body marker where that is a page", loose.length === 0, loose.map((r) => r.id));
+check("smoke matrix: a body marker or an error name is only stated for GET (a HEAD answer has no body)",
+  MATRIX.rows.every((r) => r.method === "GET" || STAGES.every((st) => !("contains" in r[st]) && !("error" in r[st]))),
+  MATRIX.rows.filter((r) => r.method !== "GET").map((r) => r.id));
+const J = { status: 200, type: "application/json" };
+const verdicts = [
+  ["the stated answer", judge(J, 200, "application/json", "{}") === null],
+  ["a 404 page", judge(J, 404, "text/html", "<html>") !== null],
+  ["a 200 page", judge(J, 200, "text/html", "<html>") !== null],
+  ["a 301", judge(J, 301, "", "") !== null],
+  ["a 500 page", judge(J, 500, "text/html", "<html>") !== null],
+  ["503 api_not_bound", judge(J, 503, "application/json", '{"error":"api_not_bound"}') !== null],
+  ["the right status and type with another error", judge({ status: 400, type: "application/json", error: "Invalid wallet address" }, 400, "application/json", '{"error":"other"}') !== null],
+  ["a HEAD answer of another type", judge({ status: 200, type: "image/svg+xml" }, 200, "text/html", "") !== null],
+  ["a page holding the stated marker", judge({ status: 200, type: "text/html", contains: "/card/x.svg" }, 200, "text/html", '<meta content="https://h/card/x.svg">') === null],
+  ["another page of the same status and type", judge({ status: 200, type: "text/html", contains: "/card/x.svg" }, 200, "text/html", "<html><title>DeFi Scoring</title></html>") !== null],
+  ["the retired {api: true} form, whatever answers", judge({ api: true }, 200, "application/json", "{}") !== null && judge({ api: true }, 404, "text/html", "") !== null],
+];
+check("smoke matrix judge: only the stated status and content type pass", verdicts.every(([, ok]) => ok), verdicts.filter(([, ok]) => !ok).map(([n]) => n));
+// Unbound, a 503 alone is any edge error. A GET row names the router's
+// api_not_bound; a HEAD row has no body, so it states the router's JSON type.
+const isolated = (r) => r.pages_unbound.status === 503 &&
+  (r.method === "HEAD" ? r.pages_unbound.type === "application/json" : r.pages_unbound.error === "api_not_bound");
+check("smoke matrix: every Worker-owned row is isolated when unbound (503 api_not_bound; 503 application/json for HEAD)",
+  WORKER_ROWS.every(isolated), WORKER_ROWS.filter((r) => !isolated(r)).map((r) => r.id));
+const headRow = WORKER_ROWS.find((r) => r.method === "HEAD");
+check("smoke matrix, pages_unbound: the HEAD row passes on the router's 503 JSON and fails on a 503 page",
+  judge(headRow.pages_unbound, 503, "application/json", "") === null && judge(headRow.pages_unbound, 503, "text/html", "") !== null, headRow.pages_unbound);
+check("smoke matrix: --apex accepts only the apex/www over https",
+  apexProblem("https://defiscoring.com") === null && apexProblem("https://www.defiscoring.com") === null &&
+    apexProblem("http://defiscoring.com") && apexProblem("https://defiscoring.com.evil.example") && apexProblem("https://defiscoring.com/x"));
+const refusedCli = spawnSync(process.execPath, ["scripts/pages-smoke-matrix.mjs", "--stage", "pages_bound", "--base", "https://example.com", "--apex"], { encoding: "utf8" });
+check("smoke matrix CLI refuses a host outside the matrix (exit 2)", refusedCli.status === 2 && /refusing target/.test(refusedCli.stderr), refusedCli.stderr);
+
+fs.rmSync(DIST, { recursive: true, force: true });
+fs.rmSync(TMP, { recursive: true, force: true });
+const failed = results.filter((x) => !x.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

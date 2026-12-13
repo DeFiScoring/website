@@ -17,7 +17,7 @@
 //   node test/release-boundary.mjs --prs 284@sha 297@sha # modules from pinned PR heads (read-only git)
 //
 // A stage whose module is absent is reported "not tested (module absent)",
-// never as a pass. Standalone: not in test/run.mjs or any workflow.
+// never as a pass. Registered in test/run.mjs once all three modules are in the tree.
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -105,8 +105,11 @@ for (const sc of FX.scenarios) {
     sc.runs.forEach((run, i) => {
       const at = `2026-12-09T1${i}:00:00Z`;
       const verifyOnly = !!run.verify_only;
+      // The receipt names its run and the candidate artifact it uploaded, as
+      // deploy.yml records them: the ledger needs both for a rollback target (#553).
       const uploadRecord = verifyOnly ? null : mods.record.uploadSummary({
-        commit: run.commit, outcome: run.upload, attempt: 1, at,
+        commit: run.commit, outcome: run.deploy_step ?? run.upload, attempt: 1, at,
+        runId: 9000 + i, artifactId: 7000 + i, artifactDigest: String(i).repeat(64),
         wranglerOutput: run.version_id ? JSON.stringify({ type: "deploy", version_id: run.version_id, targets: ["defiscoring.example.test"] }) : "",
         log: run.version_id ? `Uploaded 3 new or modified static assets (41 already uploaded)\nCurrent Version ID: ${run.version_id}` : "",
       });

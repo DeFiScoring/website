@@ -17,25 +17,114 @@ function check(name, cond, detail) {
 
 const nav = fs.readFileSync(path.join(root, "_data/nav.yml"), "utf8");
 
-// Minimal parse: every `{ id: …, path: …, match: … }` item line.
-const items = [...nav.matchAll(/\{\s*id:\s*([\w-]+).*?path:\s*(\S+?),.*?match:\s*([\w-]+)\s*\}/g)]
-  .map((m) => ({ id: m[1], path: m[2], match: m[3] }));
+// Minimal parse: every `{ id: …, path: …, match: … }` item line, with an
+// optional `flag: …` between path and match.
+const parseItems = (text) =>
+  [...text.matchAll(/\{\s*id:\s*([\w-]+).*?path:\s*(\S+?),.*?match:\s*([\w-]+)\s*\}/g)]
+    .map((m) => ({ id: m[1], path: m[2], match: m[3], flag: (m[0].match(/\bflag:\s*([\w-]+)/) || [])[1] || null }));
+const items = parseItems(nav);
 check("nav parses into items", items.length >= 20, items.length);
 
 // Build the set of permalinks the site actually serves.
 const dashDir = path.join(root, "dashboard");
 const permalinks = new Set();
+const pageByPermalink = new Map();
 for (const f of fs.readdirSync(dashDir)) {
   if (!f.endsWith(".html") && !f.endsWith(".md")) continue;
   const s = fs.readFileSync(path.join(dashDir, f), "utf8");
   const m = s.match(/^permalink:\s*(\S+)/m);
-  if (m) permalinks.add(m[1]);
+  if (m) { permalinks.add(m[1]); pageByPermalink.set(m[1], s); }
 }
 permalinks.add("/dashboard/");           // dashboard/index.html
 ["/pricing/", "/account/", "/account/privacy/"].forEach((p) => permalinks.add(p));
+// Research pages (#136) are served from research/**/index.html when present.
+function walkPermalinks(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) { walkPermalinks(full); continue; }
+    if (!/\.(html|md)$/.test(e.name)) continue;
+    const s = fs.readFileSync(full, "utf8");
+    const m = s.match(/^permalink:\s*(\S+)/m);
+    if (m) { permalinks.add(m[1]); pageByPermalink.set(m[1], s); }
+  }
+}
+walkPermalinks(path.join(root, "research"));
+
+const config = fs.readFileSync(path.join(root, "_config.yml"), "utf8");
+const configFlag = (name) => (config.match(new RegExp("^" + name + ":\\s*(\\S+)", "m")) || [])[1];
 
 for (const it of items) {
-  check(`nav item '${it.id}' points at a page that exists`, permalinks.has(it.path), it);
+  if (!it.flag) {
+    check(`nav item '${it.id}' points at a page that exists`, permalinks.has(it.path), it);
+    continue;
+  }
+  // A flagged item may point at a page that is not on this branch yet, but
+  // only while its flag is off: the flag gates the link, never a dead end.
+  const value = configFlag(it.flag);
+  check(`flagged nav item '${it.id}': _config.yml declares ${it.flag} as a boolean`,
+    value === "true" || value === "false", { flag: it.flag, value });
+  check(`flagged nav item '${it.id}' points at a page that exists, or its flag is off`,
+    permalinks.has(it.path) || value === "false", { ...it, value });
+}
+
+// The sidebar and the breadcrumb must both honour `flag:`. Without the guard
+// a flagged item renders unconditionally, which is the dead link the flag
+// exists to prevent.
+{
+  const sb = fs.readFileSync(path.join(root, "_includes/dashboard/sidebar.html"), "utf8");
+  const wb = fs.readFileSync(path.join(root, "_includes/dashboard/wallet-bar.html"), "utf8");
+  const guard = /\{%-?\s*if item\.flag and site\[item\.flag\] != true\s*-?%\}\s*\{%-?\s*continue\s*-?%\}/g;
+  const sbLoops = (sb.match(/\{%-?\s*for item in group\.items\s*-?%\}/g) || []).length;
+  const sbGuards = (sb.match(guard) || []).length;
+  check("sidebar skips flagged-off items in every item loop", sbLoops > 0 && sbGuards === sbLoops, { sbLoops, sbGuards });
+  check("sidebar skips a group whose items are all flagged off",
+    /\{%-?\s*if group_visible == 0\s*-?%\}\s*\{%-?\s*continue\s*-?%\}/.test(sb), null);
+  const wbLoops = (wb.match(/\{%-?\s*for item in group\.items\s*-?%\}/g) || []).length;
+  const wbGuards = (wb.match(guard) || []).length;
+  check("breadcrumb skips flagged-off items", wbLoops > 0 && wbGuards === wbLoops, { wbLoops, wbGuards });
+}
+
+// Operator pages stay out of public navigation (#135). The marker is the
+// page's own `audience: admin` front matter, not its prose.
+const frontMatter = (s) => (s.match(/^---\n([\s\S]*?)\n---/) || [])[1] || "";
+const isAdminPage = (s) => /^audience:\s*admin\s*$/m.test(frontMatter(s || ""));
+const adminTargets = (navItems) =>
+  navItems.filter((it) => isAdminPage(pageByPermalink.get(it.path))).map((it) => it.path);
+check("no nav item targets a page marked audience: admin",
+  adminTargets(items).length === 0, adminTargets(items));
+// The check above must be able to fail: the telemetry page is marked, and a
+// nav line pointing at it is caught.
+const telemetry = fs.readFileSync(path.join(dashDir, "market-intel.html"), "utf8");
+check("dashboard/market-intel.html is marked audience: admin", isAdminPage(telemetry), null);
+check("the audience check catches an operator page added to the nav",
+  adminTargets(parseItems("{ id: x, label: X, path: /dashboard/market-intel/, icon: radio, match: intel }")).length === 1,
+  null);
+check("nav.yml has no item for /dashboard/market-intel/ and no 'Live Market Data' label",
+  !items.some((it) => it.path === "/dashboard/market-intel/") && !/Live Market Data/i.test(nav), null);
+check("the telemetry page is titled Usage telemetry, not market data",
+  /^dashboard_title:\s*Usage telemetry\s*$/m.test(telemetry) &&
+  /^title:\s*Usage telemetry/m.test(telemetry) &&
+  /^crumb_page:\s*Usage telemetry\s*$/m.test(telemetry) &&
+  !/market (data|intelligence)/i.test(frontMatter(telemetry)), null);
+{
+  const body = telemetry.slice(telemetry.indexOf("\n---", 4) + 4);
+  const iAdmin = body.indexOf('href="/admin/"');
+  const iToken = body.indexOf('id="intel-admin-token"');
+  const iFirstControl = body.search(/<(input|select|button|textarea)\b/);
+  check("the telemetry page explains itself and links to /admin/ before any credential field",
+    iAdmin !== -1 && iToken !== -1 && iAdmin < iToken && iAdmin < iFirstControl, { iAdmin, iToken, iFirstControl });
+}
+{
+  const admin = fs.readFileSync(path.join(root, "admin/index.html"), "utf8");
+  const iLink = admin.indexOf('href="/dashboard/market-intel/"');
+  const iPanels = admin.indexOf('class="ds-admin__panel');
+  check("the admin console links to the telemetry page from inside a gated panel",
+    iLink !== -1 && iPanels !== -1 && iLink > iPanels, { iLink, iPanels });
+  const secrets = fs.readFileSync(path.join(root, "SECRETS.md"), "utf8");
+  const line = secrets.split("\n").find((l) => l.includes("dashboard/market-intel.html")) || "";
+  check("SECRETS.md and the telemetry page agree the token is kept in sessionStorage",
+    telemetry.includes("sessionStorage.setItem") && /sessionStorage/.test(line) && !/localStorage/.test(line), line);
 }
 
 // Section tags must line up, or the active item never highlights.

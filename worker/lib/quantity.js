@@ -314,3 +314,6 @@ export function labelOwners() {
   for (const [q, def] of Object.entries(QUANTITIES)) for (const l of def.labels) out.push({ quantity: q, label: l });
   return out;
 }
+
+/** Common asset risk dimension keys (#177); defined with their features in common-dimensions.js. */
+export { COMMON_DIMENSIONS as DIMENSION_KEYS } from './common-dimensions.js';

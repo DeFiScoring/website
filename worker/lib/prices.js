@@ -95,66 +95,24 @@ export async function priceNative(chain, env, fiat) {
 //     for migrated/bridged tokens like RNDR→RENDER).
 //   - Free-tier rate limits intermittently 429.
 //
-// Fallback order:
+// Fallback order — every tier is keyed by the token's own contract:
 //   1. CoinGecko per-chain by contract           (cheapest, batched)
-//   2. CoinGecko by symbol-to-id lookup          (one /search per token, capped)
-//   3. DefiLlama coins.llama.fi by chain:contract (free, no auth, batched)
+//   2. DefiLlama coins.llama.fi by chain:contract (free, no auth, batched)
+//
+// There is deliberately no ticker tier. A former tier 2 looked an unpriced
+// contract up by its symbol and took the first search hit with that ticker,
+// so any token calling itself "ABC" (or defaulted to "UNKNOWN") inherited an
+// unrelated asset's price and inflated the portfolio total (issue #155). A
+// symbol is an attribute, never an identity: a token no contract-keyed tier
+// prices stays unpriced, and callers report it as such. Once the registry
+// crosswalk (#154) exists, a steward-approved mapping is the only other path
+// from a contract to a provider price id.
 //
 // Returns { [contract]: { [fiat]: number } } with lowercased keys, identical
 // shape to priceTokens() so callers don't have to branch on which tier won.
 // ----------------------------------------------------------------------------
 
 const LLAMA_PRICES = 'https://coins.llama.fi/prices/current';
-
-// CoinGecko-id cache for symbol lookups. Bounded; keyed by uppercased symbol.
-async function cgIdForSymbol(env, symbol) {
-  if (!symbol) return null;
-  const sym = String(symbol).toUpperCase();
-  const ck = `px:cgid:${sym}`;
-  const cached = await cacheGet(env, ck);
-  if (cached !== null && cached !== undefined) return cached || null;
-  try {
-    const url = `${cgBase(env)}/search?query=${encodeURIComponent(sym)}`;
-    const r = await fetch(url, { headers: cgHeaders(env) });
-    if (!r.ok) return null;
-    const j = await r.json();
-    const hit = (j.coins || []).find((c) => String(c.symbol || '').toUpperCase() === sym);
-    const id = hit?.id || '';
-    // Cache empty results too (24h) to avoid hot-spot retries on UNKNOWN/spam.
-    await cacheSet(env, ck, id, 86400);
-    return id || null;
-  } catch { return null; }
-}
-
-async function priceBySymbols(env, tokens, fiat) {
-  const fiatLow = String(fiat).toLowerCase();
-  // Resolve symbol → CoinGecko id (parallel, but cap to 10 to avoid 429).
-  const slice = tokens.slice(0, 10);
-  const ids = await Promise.all(slice.map((t) => cgIdForSymbol(env, t.symbol)));
-  const idToContracts = {};
-  slice.forEach((t, i) => {
-    const id = ids[i];
-    if (!id) return;
-    (idToContracts[id] = idToContracts[id] || []).push(t.contract.toLowerCase());
-  });
-  const idList = Object.keys(idToContracts);
-  if (!idList.length) return {};
-  const url = `${cgBase(env)}/simple/price?ids=${idList.join(',')}&vs_currencies=${fiatLow}`;
-  try {
-    const r = await fetch(url, { headers: cgHeaders(env) });
-    if (!r.ok) return {};
-    const j = await r.json();
-    const out = {};
-    for (const id of idList) {
-      const px = j[id]?.[fiatLow];
-      if (px == null) continue;
-      for (const c of idToContracts[id]) {
-        out[c] = { [fiatLow]: px };
-      }
-    }
-    return out;
-  } catch { return {}; }
-}
 
 // USD→<fiat> cross-rate, cached. DefiLlama quotes in USD only, so every
 // non-USD portfolio needs one. This used to be refetched on every call (and
@@ -231,16 +189,11 @@ export async function priceTokensWithFallback(chain, env, tokens, fiat) {
   const tier1 = await priceTokens(chain, env, contracts, fiat).catch(() => ({}));
   const have = (c) => tier1[c.toLowerCase()] && Number(tier1[c.toLowerCase()][fiatLow]) > 0;
 
-  // Tier 2 — by symbol for tokens still unpriced.
+  // Tier 2 — DefiLlama, keyed by chain:contract, for what's still missing.
   const missing2 = tokens.filter((t) => t.contract && !have(t.contract));
-  const tier2 = missing2.length ? await priceBySymbols(env, missing2, fiat).catch(() => ({})) : {};
+  const tier2 = missing2.length ? await priceByLlama(chain, env, missing2, fiat).catch(() => ({})) : {};
 
-  // Tier 3 — DefiLlama for what's still missing.
-  const merged2 = { ...tier1, ...tier2 };
-  const missing3 = tokens.filter((t) => t.contract && !(merged2[t.contract.toLowerCase()] && Number(merged2[t.contract.toLowerCase()][fiatLow]) > 0));
-  const tier3 = missing3.length ? await priceByLlama(chain, env, missing3, fiat).catch(() => ({})) : {};
-
-  return { ...tier1, ...tier2, ...tier3 };
+  return { ...tier1, ...tier2 };
 }
 
 export async function priceMultipleNatives(env, fiat, ids) {
