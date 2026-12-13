@@ -44,12 +44,16 @@ export const ERROR_CODES = Object.freeze({
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 
-/** Parse ?as_of= (ISO-8601 or unix ms). Returns { ok, ms } or { ok: false }. */
+/**
+ * Parse ?as_of= (ISO-8601 or unix ms). Returns { ok, ms, explicit, clamped }
+ * or { ok: false }. A time after `now` is read as `now` and reported as
+ * clamped: it names the present, which moves, not a fixed moment.
+ */
 export function parseAsOf(v, now) {
-  if (v == null || v === '') return { ok: true, ms: now, explicit: false };
+  if (v == null || v === '') return { ok: true, ms: now, explicit: false, clamped: false };
   const ms = /^\d+$/.test(v) ? Number(v) : Date.parse(v);
   if (!Number.isSafeInteger(ms) || ms < 0) return { ok: false };
-  return { ok: true, ms: Math.min(ms, now), explicit: true };
+  return { ok: true, ms: Math.min(ms, now), explicit: true, clamped: ms > now };
 }
 
 // Cursors pin the known-at time of the first page so a subject recorded

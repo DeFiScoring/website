@@ -220,10 +220,77 @@ each one is safe on its own.
 | End state | Meaning | What to do |
 |---|---|---|
 | `not-published` | test, build, preflight or asset verification failed: wrangler never ran with the token, and **publication never started** | fix and push; nothing to roll back |
-| `outcome-uncertain` | `wrangler deploy` ran and failed (or was cancelled) **without** a version id; Cloudflare may have accepted it | check the state below before acting |
+| `outcome-uncertain` | `wrangler deploy` ran and failed (or was cancelled) **without** a version id, or the upload job ran and left **no upload receipt**; Cloudflare may have accepted it | check the state below before acting |
 | `superseded` | not main's head; upload skipped on purpose | nothing; the newer run publishes |
-| `published-unverified` | a version id came back (or the upload succeeded) and verification failed | re-run `verify`, or roll back |
-| `published-verified` / `verify-rerun-passed` | both markers name the commit | — |
+| `published-unverified` | a version id came back (or the upload succeeded) and verification failed, did not run, or does not count for this upload | re-run `verify`, or roll back |
+| `published-verified` / `verify-rerun-passed` | both markers name the commit, by a smoke record about this upload | — |
+
+A published or verified state needs the receipt behind it (#553). The upload
+receipt (`upload-<attempt>.json`) names the run, the attempt, the candidate
+artifact's id and digest, and the Worker version id. A smoke record
+(`verify-<attempt>.json`) verifies an upload only when it names the same
+commit, was checked no earlier than the upload finished, and comes from an
+attempt no older than the upload's; otherwise the record says why under
+`verify.not_counted`. A later attempt that uploads nothing (a full re-run of
+a run that is no longer main's head, or one that stops before wrangler) keeps
+the run's earlier upload and its end state: it does not turn the run into
+`superseded` or `published-unverified`.
+
+The missing-receipt rule also holds from the second attempt on. The verify
+job starts only after a green upload job, so a smoke record on file means the
+upload job had succeeded by that attempt. If its result is now `failure` or
+`cancelled` and no receipt is newer than the smoke record, the job ran again
+and left no receipt: the run is `outcome-uncertain`, and the earlier receipt
+is kept only as `upload.earlier_receipt`. A later receipt that shows the
+deploy step did not run keeps the earlier upload and its verification.
+
+Limit: job results carry no attempt number. With no smoke record on file, a
+failed upload job that ran again without a receipt cannot be told from one
+whose result is carried over from the attempt that wrote the receipt; the
+record keeps that receipt, unverified, and its summary says the later attempt
+may have run. The same holds when a receipt newer than the smoke record shows
+the deploy step did not run and the run has a still later attempt with no
+receipt: the earlier upload and its verification are kept, with that note in
+the summary. A green upload job always uploads its receipt, so a green
+result with only an older receipt is read as "not run again". Telling these
+apart needs the attempt in which the upload job last ran (the Actions jobs
+API lists a `run_attempt` per job); the record job does not read it today.
+
+The **release ledger** (`scripts/release-ledger.mjs`, built hourly by
+`attest.yml`) orders releases by when their upload finished, never by when a
+record was written: re-running a run's `release-record` job writes a new
+`generated_at` for the same upload and must not move it. An entry with no
+upload receipt has no publication time; it is placed by run id and is never a
+rollback target. Each entry carries commit, Worker version id, run id and
+attempt, and artifact digest, and says whether it can be a rollback target
+(`rollback_eligible`) or why not (`rollback_excluded`). The ledger's rollback
+target is the last entry that is verified as above and names both a version
+id and an artifact digest. A `verify_only` record marks the latest upload of
+its commit that had finished when it checked, and never reorders entries. An
+upload with no receipt has no finish time; it had finished when its record
+was written, so a passing `verify_only` check made after that settles the
+entry (`verify-rerun-passed`). Such an entry still names no version id, so it
+is not a rollback target. Re-running that run's record job writes a later
+time, and a check older than it no longer counts.
+
+Each entry also carries the latest check of its upload as `last_verify`
+(#584): the run's own smoke check, or a later `verify_only` check bound to it
+by the same rule, passed or failed. A failed `verify_only` check verifies
+nothing and takes nothing back: the entry keeps its end state, its
+verified-at and its place as rollback target. It is carried so that the
+hourly evidence report (`docs/release-evidence.md`) does not call the serving
+release `verified` after its latest check failed: a failed assertion is
+`attention`, a host that gave no answer is `unknown`, and a later passing
+check clears both. Whether such an entry should stop being a rollback target
+is not decided here.
+
+Each verified entry also names the host its verifying check was made against
+(`verified_base`, #585): the run's own smoke check, or the latest passing
+`verify_only` check. The evidence report compares it with the attested host.
+The ledger's answer to "who published what production serves" is the newest
+entry for the served commit, with that entry's version id and publication
+time. It is a reading of the commit: production reports no version id, so two
+versions of one commit are not told apart (the open decision in #585).
 
 The record (artifact `release-record`) holds the Cloudflare **version id**
 from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, and the

@@ -73,6 +73,10 @@
         "score_band": "string",
         "scored": "boolean",
         "scoring_currency": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
         "success": "boolean",
         "timestamp": "string",
         "wallet": "string"
@@ -149,6 +153,10 @@
         "score_band": "string",
         "scored": "boolean",
         "scoring_currency": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
         "success": "boolean",
         "timestamp": "string",
         "wallet": "string"
@@ -214,6 +222,10 @@
         "score_band": "string",
         "scored": "boolean",
         "scoring_currency": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
         "success": "boolean",
         "timestamp": "string",
         "wallet": "string"
