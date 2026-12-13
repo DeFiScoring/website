@@ -294,6 +294,24 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const nm = await g(cap(X) + bySnap(s1.snapshot_id), S1 + 3 * H, { headers: { "if-none-match": first["snapshot id"].headers.get("etag") } });
   check("fdv, snapshot id: If-None-Match gives 304", nm.status === 304);
 
+  // A time after the request clock is read as now, so it addresses nothing:
+  // what it selects moves with the next publication. However explicit the
+  // pair looks, it is a current read on both routes. Fetched again at the end.
+  const FUTURE = "2099-01-01T00:00:00Z";
+  const sidOf = (r) => r.body.data.snapshot_id ?? r.body.meta.coverage.snapshot.snapshot_id;
+  const current = (r, now, sid) => r.status === 200 && r.headers.get("cache-control") === SHORT && r.body.meta.generated_at === iso(now) && sidOf(r) === sid;
+  const moving = { "capitalization, future known_at": `${cap(Y)}?as_of=${S1}&known_at=${FUTURE}`,
+    "capitalization, future as_of and known_at": `${cap(Y)}?as_of=${FUTURE}&known_at=${FUTURE}`,
+    "rankings, future known_at": `/api/v1/rankings/fungible?as_of=${S1}&known_at=${FUTURE}` };
+  const early = {};
+  for (const [name, u] of Object.entries(moving)) {
+    early[name] = await g(u, S1 + 2 * H);
+    check(`${name}: a current read (60 s cache, generated now), not a pinned one`, current(early[name], S1 + 2 * H, s1.snapshot_id), seen(early[name]));
+  }
+  const atClock = await g(`${cap(X)}?as_of=${S1}&known_at=${S1 + 2 * H}`, S1 + 2 * H), pastClock = await g(`${cap(X)}?as_of=${S1}&known_at=${S1 + 2 * H + 1}`, S1 + 2 * H);
+  check("fdv, known_at equal to the request clock is still an address; one millisecond later is not",
+    atClock.headers.get("cache-control") === LONG && atClock.body.meta.generated_at === iso(P1) && current(pastClock, S1 + 2 * H, s1.snapshot_id), [seen(atClock), seen(pastClock)]);
+
   // After publication: one millisecond later a first FDV for Y, five hours
   // later a restated max supply and an FDV superseding X's.
   const yLate = await fdv(Y, y1.p, yMax, P1 + 1);
@@ -357,14 +375,86 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
     check(`fdv, ${name}: unchanged after a later snapshot and a restatement`, same(first[name], last), [seen(first[name]), seen(last)]);
   }
 
-  // Licence withholding still applies to the addressed value.
+  // The reads with a future time now select what was published since: the
+  // restated revision of S1, or the later snapshot. Never under the day cache.
+  const lateSid = { "capitalization, future known_at": rs.snapshot_id, "capitalization, future as_of and known_at": s2.snapshot_id, "rankings, future known_at": rs.snapshot_id };
+  for (const [name, u] of Object.entries(moving)) {
+    const late = await g(u, end);
+    check(`${name}: the same request reads the later publication, still as a current read`, current(late, end, lateSid[name]) && late.text !== early[name].text &&
+      late.headers.get("etag") !== early[name].headers.get("etag"), [seen(early[name]), seen(late), sidOf(late)]);
+  }
+  const yEarly = early["capitalization, future known_at"].body.data[MEASURE_KEY].value, yLateCap = (await g(moving["capitalization, future known_at"], end)).body.data[MEASURE_KEY].value;
+  check("capitalization, future known_at: the restated value replaced the original under one URL", yEarly === "100.000000" && yLateCap === "120.000000", [yEarly, yLateCap]);
+
+  // Licence withholding still applies to the addressed value. It is applied
+  // when the response is built, so it changes the pinned bytes: a copy cached
+  // for the day keeps the earlier values until it expires or is purged.
   const lic = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["fully_diluted_valuation"] });
   check("fdv, snapshot id: a licence-withheld value is null and keeps the row id", fdvOf(lic)?.value === null && fdvOf(lic).fdv_id === f0.fdv_id, fdvOf(lic));
+  const plain = await g(cap(X) + bySnap(s1.snapshot_id), end), held = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["price", MEASURE_KEY] });
+  const rkHeld = await g(rank, end, { withheldFields: ["price", MEASURE_KEY] }), rkPlain = await g(rank, end);
+  check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache; the rankings bytes do not depend on it",
+    held.body.data.price.value === null && held.body.data[MEASURE_KEY].value === null && held.text !== plain.text && held.headers.get("etag") !== plain.headers.get("etag") &&
+    held.headers.get("cache-control") === LONG && plain.headers.get("cache-control") === LONG && rkHeld.text === rkPlain.text, [seen(plain), seen(held)]);
 
   const contract = fs.readFileSync(path.join(root, "docs/data-contracts/read-api-v1.md"), "utf8");
   check("contract: the FDV cutoff rule is stated beside the byte-identity rule", /\*\*Snapshot-addressed reads are byte-identical\.\*\*[^\n]*\n- \*\*FDV at a snapshot \(#587\)\.\*\*[^\n]*recorded_at <= published_at/.test(contract));
   check("contract: the default read and the known-at cutoff are written as open, not decided", /\*\*Open: FDV on a read that is not snapshot-addressed \(#587\)\.\*\*[^\n]*owner decision/.test(contract) &&
     /\*\*Open: which known-at bounds the FDV \(#587\)\.\*\*[^\n]*not decided/.test(contract));
+  check("contract: a future time is not an address, the cutoff trusts recorded_at (open), and a licence change alters pinned bytes",
+    /\*\*A future time is not an address \(#587\)\.\*\*[^\n]*current read/.test(contract) &&
+    /\*\*Open: a back-dated FDV row \(#587\)\.\*\*[^\n]*`recorded_at`[^\n]*not decided/.test(contract) &&
+    /\*\*Licence restrictions and pinned bytes\.\*\*[^\n]*purge/.test(contract));
+}
+
+// FDV cutoff edges (#587), on a snapshot published at P: the bound on the
+// superseding row is inclusive like the bound on the row itself; a future
+// as_of is not an address either; and (open) the cutoff trusts recorded_at.
+{
+  const edb = new D1(MIG);
+  const [U, V, W] = [id(), id(), id()].sort();
+  const MIN = 60000, S0 = Date.parse("2026-11-12T08:00:00Z"), P = S0 + 2 * MIN;
+  const LONG = "public, max-age=86400", SHORT = "public, max-age=60, must-revalidate";
+  const refs = {}, max = {}, fdv0 = {};
+  for (const x of [U, V, W]) {
+    refs[x] = await obs(edb, x, S0, "3", [["circulating", "100" + E18], ["max", "1000" + E18]]);
+    max[x] = refs[x].s[1];
+  }
+  const fdv = (x, recordedAt, o = {}) => computeFdv(edb, { subject: S(x), effective_at: S0, recorded_at: recordedAt, price_obs_id: refs[x].p.obs_id, supply_obs_id: max[x].obs_id, max_age_ms: DAY, ...o });
+  for (const x of [U, V]) fdv0[x] = await fdv(x, S0 + MIN);
+  // The FDV is withdrawn: a withheld row (no price) supersedes it. For U in
+  // the millisecond of publication, for V one millisecond after it.
+  const wU = await fdv(U, P, { price_obs_id: undefined, supersedes: fdv0[U].fdv_id }), wV = await fdv(V, P + 1, { price_obs_id: undefined, supersedes: fdv0[V].fdv_id });
+  const s0 = await snapshot(edb, S0, [U, V, W].map((x) => member(x, S0, "3", "100" + E18, refs[x])), { publishAt: P });
+  check("fdv edges fixture: two FDVs of 3000, each superseded by a withheld row, one snapshot", fdv0[U].value === "3000.000000" && fdv0[V].value === "3000.000000" &&
+    wU.status === "withheld" && wV.status === "withheld" && s0.result === "applied", [fdv0, wU, wV, s0]);
+  const pin = (x) => `/api/v1/assets/${x}/capitalization?snapshot=${encodeURIComponent(s0.snapshot_id)}`;
+  const u = await get(edb, pin(U), { now: P + H }), v = await get(edb, pin(V), { now: P + H });
+  check("fdv: a row superseded in the millisecond of publication is not shown (inclusive bound)", u.status === 200 && u.body.data.fully_diluted_valuation === null && u.headers.get("cache-control") === LONG, u.body.data.fully_diluted_valuation);
+  check("fdv: a row superseded one millisecond after publication is still shown", v.body.data.fully_diluted_valuation?.value === "3000.000000" && v.body.data.fully_diluted_valuation.fdv_id === fdv0[V].fdv_id, v.body.data.fully_diluted_valuation);
+
+  // Open in #587: recorded_at is the writer's own stamp. A row written after
+  // publication but stamped before it (a backfill) passes the cutoff, so the
+  // pinned read changes. Pinned here so that closing the gap is a visible change.
+  const w1 = await get(edb, pin(W), { now: P + H });
+  const back = await fdv(W, S0 + MIN);
+  const w2 = await get(edb, pin(W), { now: P + 2 * H });
+  check("fdv (open, #587): a row back-dated to before publication changes the pinned read; the cutoff trusts recorded_at",
+    w1.body.data.fully_diluted_valuation === null && back.status === "computed" && w2.body.data.fully_diluted_valuation?.fdv_id === back.fdv_id &&
+    w1.text !== w2.text && w1.headers.get("cache-control") === LONG && w2.headers.get("cache-control") === LONG, [w1.body.data.fully_diluted_valuation, w2.body.data.fully_diluted_valuation]);
+
+  // A snapshot published before its own snapshot time is selected by a future
+  // as_of only once the clock reaches it, although known_at is in the past.
+  const S9 = S0 + 4 * H;
+  const r9 = {};
+  for (const x of [U, V, W]) r9[x] = await obs(edb, x, S9 - MIN, "5", [["circulating", "100" + E18]]);
+  const s9 = await snapshot(edb, S9, [U, V, W].map((x) => member(x, S9 - MIN, "5", "100" + E18, r9[x])), { publishAt: S9 - 30000 });
+  const ahead = `/api/v1/assets/${U}/capitalization?as_of=2099-01-01T00:00:00Z&known_at=${S9 - 20000}`;
+  const before = await get(edb, ahead, { now: S9 - 10000 }), afterwards = await get(edb, ahead, { now: S9 + H });
+  check("capitalization, future as_of with a past known_at: a current read, and it moves when the clock reaches the next snapshot time",
+    s9.result === "applied" && before.body.data.snapshot_id === s0.snapshot_id && afterwards.body.data.snapshot_id === s9.snapshot_id &&
+    before.headers.get("cache-control") === SHORT && afterwards.headers.get("cache-control") === SHORT && before.body.meta.generated_at === iso(S9 - 10000),
+    [before.body.data.snapshot_id, before.headers.get("cache-control"), afterwards.body.data.snapshot_id, afterwards.headers.get("cache-control")]);
 }
 
 // Stale and unavailable.

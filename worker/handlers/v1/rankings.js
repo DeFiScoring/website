@@ -99,7 +99,12 @@ async function snapshotFor(ctx, cohort) {
         AND snapshot_at <= ? AND published_at <= ?
       ORDER BY snapshot_at DESC, revision DESC LIMIT 1`,
   ).bind(cohort, iso(asOf.ms), iso(knownAt.ms)).first();
-  return h ? { h, addressed: asOf.explicit && knownAt.explicit } : { none: true };
+  // The pair addresses one snapshot only when both times were given and
+  // neither lies after the request clock. A future time is read as now, so
+  // the selection still moves when a snapshot or a restatement is published;
+  // such a read is a current read, stamped and cached as one (#587).
+  const fixed = (t) => t.explicit && !t.clamped;
+  return h ? { h, addressed: fixed(asOf) && fixed(knownAt) } : { none: true };
 }
 
 // The snapshot a row's previous_rank comes from: the latest earlier snapshot
@@ -450,9 +455,14 @@ async function capitalization(ctx, raw) {
 //
 // Open in #587, not decided here:
 //  - knownMs null is every other read (no parameter, as_of alone, known_at
-//    alone). It keeps the behaviour it had: no cutoff, the latest FDV on
-//    record. Whether it also stops at the publication, and whether a later
-//    correction then gets its own dated field, is the owner's decision.
+//    alone, or a time after the request clock). It keeps the behaviour it
+//    had: no cutoff, the latest FDV on record. Whether it also stops at the
+//    publication, and whether a later correction then gets its own dated
+//    field, is the owner's decision.
+//  - recorded_at is the writer's own stamp (computeFdv takes it). A row
+//    written after the publication but stamped before it passes the cutoff
+//    and changes the pinned read. Closing that needs a write time the writer
+//    cannot set, or a refusal when the row is derived.
 //  - for as_of + known_at the cutoff is the selected revision's published_at,
 //    not the requested known_at, so a later known_at shows a correction only
 //    where a later revision exists.

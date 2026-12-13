@@ -59,13 +59,22 @@
   stays `null` there; the later value is read from the next publication on.
   These reads are now stamped with the publication time and cached for a day
   like the rankings read, for a subject in the snapshot and for one that is
-  not, so the same request returns the same bytes and ETag. Reads that name
+  not, so the same request returns the same bytes and ETag. An `as_of` or
+  `known_at` after the request clock is read as now and no longer counts as
+  an address, on the rankings route as well: what it selects moves with the
+  next publication, so it is a current read with the 60 s cache (the rankings
+  route cached it for a day before). Reads that name
   no snapshot and no (`as_of`, `known_at`) pair are unchanged and still show
   the latest recorded FDV; whether they should, and whether the requested
   `known_at` rather than the revision's publication time should be the
   cutoff, are open decisions written in
-  `docs/data-contracts/read-api-v1.md` and pinned by tests. `/api/v1` is not
-  registered in the Worker yet, so no served response changes (#587).
+  `docs/data-contracts/read-api-v1.md` and pinned by tests. Also open and
+  written there: the cutoff trusts `recorded_at`, which the writer supplies,
+  so an FDV row back-dated to before a publication still changes that
+  snapshot's pinned read. A licence restriction (`withheldFields`) changes
+  the pinned capitalization bytes and needs a cache purge to reach cached
+  copies. `/api/v1` is not registered in the Worker yet, so no served
+  response changes (#587).
 - `test/read-api-v1-caps.mjs` and `test/first-cohort.mjs` now run in
   `npm test` (registered in `test/run.mjs` after `rank-snapshot`), so the
   checks for #587 and for `reconcileSnapshot` (#589) run in CI.
