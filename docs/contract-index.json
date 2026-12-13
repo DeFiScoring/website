@@ -6,9 +6,9 @@
     "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
     "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
     "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it.",
-    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one. The change that puts a file in migrations/ sets its entry to main and records the sha256: a file whose entry is still planned (migration-not-promoted) or main without a sha256 (migration-no-checksum) fails the check, because nothing would hold its bytes (#560). The checksums are in the same tree as the migrations, so the checker also compares migrations/ with a trusted base commit (--base or CONTRACT_INDEX_BASE): a file the base has keeps its bytes, name and slot, and only additions pass.",
+    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one. The change that puts a file in migrations/ sets its entry to main and records the sha256: a file whose entry is still planned (migration-not-promoted) or main without a sha256 (migration-no-checksum) fails the check, because nothing would hold its bytes (#560). The checksums are in the same tree as the migrations, so the checker also compares migrations/ with a trusted base commit (--base or CONTRACT_INDEX_BASE): a file the base has keeps its bytes, name and slot, and only additions pass. tests.yml fetches a pull request's base commit and passes it to npm test; an empty CONTRACT_INDEX_BASE (a push) is no base.",
     "shared_files_runner": "test/run.mjs SUITES lines are applied by session 03 in batches from registrations[], once each test file is on main. Feature PRs request the line and anchor on #200 and leave test/run.mjs unchanged (owner ruling 2026-12-10).",
-    "promotion": "A table, route or runner line that has landed while its entry still says planned or requested is listed as stale and does not fail the check; only migrations fail (#560). Whether the others should fail too is the owner's choice and is not taken here.",
+    "promotion": "A table, route or runner line that has landed while its entry still says planned or requested is listed as stale and does not fail the check; only migrations fail (#560). test/contract-index.mjs prints the list as a NOTE and counts it in its summary line. Whether the others should fail too is the owner's choice and is not taken here.",
     "route_status": "Route facts come from V1_ROUTES in worker/handlers/v1/index.js, from what handleV1 answers for each entry, and from whether worker/index.js hands /api/v1 to handleV1; string literals are not read (#560). A route is implemented when all three hold. A route that is declared and answered but not reachable from worker/index.js stays planned and is reported as not served; the router line is its registrations[] entry for worker/index.js."
   },
   "migrations": [
@@ -2462,6 +2462,14 @@
       ]
     },
     {
+      "file": "test/run.mjs",
+      "entry": "workerd-flow-util",
+      "test": "test/workerd-flow-util.mjs",
+      "pr": 474,
+      "status": "main",
+      "note": "runner line added with the test repair (#565); the offline part of test/workerd-flow.cjs"
+    },
+    {
       "file": "worker/index.js",
       "entry": "edge headers import + Pages site routing",
       "pr": 86,
@@ -2595,6 +2603,20 @@
       "entry": "threshold-rule browser step",
       "pr": 439,
       "status": "carried"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "keyboard-flow (workerd) browser step",
+      "pr": 474,
+      "status": "main",
+      "note": "step added with the test repair (#565): node test/workerd-flow.cjs in the site/browser job"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "pull request base fetch + CONTRACT_INDEX_BASE on npm test",
+      "pr": 380,
+      "status": "main",
+      "note": "added with the test repair (#560); test/contract-index.mjs fails if either part goes. pages.yml and deploy.yml pass no base"
     },
     {
       "file": ".github/workflows/deploy.yml",

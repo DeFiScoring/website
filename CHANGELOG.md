@@ -140,7 +140,8 @@
   `main` without a sha256, is now a failure (`migration-not-promoted`,
   `migration-no-checksum`), not a note, so a one-line edit is caught for
   every file on disk; landed tables, routes and runner lines are still only
-  listed. `--base <ref>` (or `CONTRACT_INDEX_BASE`) compares `migrations/`
+  listed, and the test prints that list as a NOTE instead of failing on it
+  (whether they should fail is left to the owner). `--base <ref>` (or `CONTRACT_INDEX_BASE`) compares `migrations/`
   with a base commit: a file the base has must keep its bytes, name and
   slot, which also catches an edit made together with its recorded sha256;
   a ref that does not resolve is `base-unresolved`, never a skip. Route
@@ -149,9 +150,14 @@
   such as `'/api/v1/'` are no longer read as endpoints. The 14 declared
   routes stay `planned` and are reported as not served: `worker/index.js`
   does not call `handleV1`, so the Worker answers every `/api/v1` path with
-  its plain 404. No migration, route or Worker code changed. No workflow
-  passes a base yet, so a one-commit CI checkout prints a NOTE for the
-  comparison of the repository itself.
+  its plain 404. No migration, route or Worker code changed. `tests.yml`
+  now fetches a pull request's base commit by SHA and passes it to
+  `npm test` as `CONTRACT_INDEX_BASE`, and the test fails if that wiring is
+  removed; this step has not yet run on GitHub. An empty value (a push) is
+  no base, and git is asked about the checkout whatever `GIT_DIR` says.
+  `pages.yml` and `deploy.yml` pass no base: there, and on a push, a
+  one-commit checkout prints a NOTE for the comparison of the repository
+  itself.
 - `test/workerd-flow.cjs` passes again (#565); it was 17 of 19 on every
   run from 12 December 2026, because the export check accepted only dates
   matching a fixed early-December pattern while the row is seeded two days

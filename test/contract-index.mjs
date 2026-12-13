@@ -8,11 +8,17 @@
 //
 // The base comparison of this repository needs a base commit in the clone.
 // With CONTRACT_INDEX_BASE set, a ref that does not resolve fails. Without
-// it, the commit this branch shares with origin/main is used when the clone
-// has one; a clone with neither prints a NOTE and says so in the summary
-// line. That is what a one-commit CI checkout prints today: no workflow
-// fetches or names a base yet (#560). The comparison itself is always
-// exercised, on a temporary repository and on every migration file here.
+// it (or with it empty, which is what a workflow expression gives on a
+// push), the commit this branch shares with origin/main is used when the
+// clone has one; a clone with neither prints a NOTE and says so in the
+// summary line. tests.yml fetches a pull request's base commit and passes
+// it to `npm test`, and a check below fails if that wiring goes; pages.yml
+// and deploy.yml pass none. The comparison itself is always exercised, on a
+// temporary repository and on every migration file here.
+//
+// A table, route or runner line that landed while its entry still says
+// planned or requested is printed as a NOTE and counted in the summary
+// line; it does not fail (rules.promotion). Only migrations fail.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -353,6 +359,17 @@ await section("base comparison (git)", () => {
       { head: compare("HEAD").problems, parent: compare("HEAD~1").problems });
     check("base facts: mergeBase names the commit HEAD shares with the ref", baseFacts(repo, baseCommit, { mergeBase: true }).commit === baseCommit);
 
+    // As under a git hook: the environment names another repository. The
+    // facts are still those of the repository asked about.
+    const hookEnv = { GIT_DIR: path.join(root, ".git"), GIT_WORK_TREE: root, GIT_INDEX_FILE: path.join(root, ".git", "index") };
+    const before = Object.fromEntries(Object.keys(hookEnv).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, hookEnv);
+    let hooked;
+    try { hooked = baseFacts(repo, baseCommit); }
+    finally { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+    check("base facts: GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming another repository do not change which repository is read",
+      hooked.commit === baseCommit && Object.keys(hooked.migrations ?? {}).join() === "0001_init.sql,0002_jobs.sql,0004_late.sql", hooked);
+
     for (const ref of ["no-such-ref", "--upload-pack=x", "", "HEAD~9"]) {
       r = compare(ref);
       check(`git: base ${JSON.stringify(ref)} does not resolve → base-unresolved, not a skip`, !r.ok && codes(r).join() === "base-unresolved" && r.commit === null, r);
@@ -364,12 +381,29 @@ await section("base comparison (git)", () => {
 
 // ---- the repository ----
 let baseNote = "not run";
+let staleNote = "not read";
 await section("repository", async () => {
   const index = JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
   const facts = await readFacts(root);
   const repo = checkIndex(index, facts);
   check("repo: docs/contract-index.json agrees with migrations/, worker/ and the contract docs", repo.ok, repo.problems);
-  check("repo (#560): nothing has landed that the index still lists as planned or requested", repo.stale.length === 0, repo.stale);
+  // Stale tables, routes and runner lines are listed, not failed
+  // (rules.promotion): a SUITES line applied by the integrator, or a table
+  // whose migration lands, does not turn `npm test` red on its own.
+  staleNote = String(repo.stale.length);
+  if (repo.stale.length) console.log(`NOTE  repo: ${repo.stale.length} landed, index needs promoting (listed, not failed): ${repo.stale.join("; ")}`);
+  {
+    const behind = structuredClone(index);
+    behind.registrations.find((r) => r.file === "test/run.mjs" && r.entry === "contract-index").status = "requested";
+    behind.tables.find((t) => t.name === "observation_attempts").status = "planned";
+    const r = checkIndex(behind, facts);
+    const mine = r.stale.filter((x) => !repo.stale.includes(x));
+    check("repo (rules.promotion): with a landed runner line and a landed table set back to requested and planned, the index still agrees and lists exactly those two as stale",
+      r.ok === repo.ok && r.problems.length === repo.problems.length && mine.join() === "observation_attempts: planned → implemented,contract-index: requested → main (in test/run.mjs)", { problems: r.problems, stale: mine });
+    behind.migrations.find((m) => m.file === "0020_risk_lineage.sql").status = "planned";
+    check("repo (#560): the same done to a landed migration is a failure, migration-not-promoted",
+      codes(checkIndex(behind, facts)).filter((c) => !codes(repo).includes(c)).join() === "migration-not-promoted", checkIndex(behind, facts).problems);
+  }
   check("repo: every migration on disk is listed as main", facts.migrationFiles.every((f) => index.migrations.some((m) => m.file === f && m.status === "main")),
     facts.migrationFiles.filter((f) => !index.migrations.some((m) => m.file === f && m.status === "main")));
   check("repo: 0023 (already on main ahead of 0018–0022) is preserved, not renumbered",
@@ -438,7 +472,8 @@ await section("repository", async () => {
   }
 
   // This checkout against a base commit.
-  const asked = process.env.CONTRACT_INDEX_BASE;
+  // An empty value is no base: github.event.pull_request.base.sha is empty on a push.
+  const asked = process.env.CONTRACT_INDEX_BASE || undefined;
   const at = asked !== undefined ? baseFacts(root, asked) : baseFacts(root, "origin/main", { mergeBase: true });
   if (asked !== undefined || !at.error) {
     const r = checkAgainstBase(facts, at);
@@ -454,6 +489,30 @@ await section("repository", async () => {
   }
 });
 
+// ---- the workflow that supplies the base (#560) ----
+// A one-commit checkout has no base to compare with, and the suite above
+// then only prints a NOTE. tests.yml is where pull requests are gated: its
+// job fetches the pull request's base commit and passes it to `npm test`, so
+// there an unresolved base fails. Text checks, in the style of test/dryrun.mjs.
+function baseWiring(yml) {
+  const EXPR = "${{ github.event.pull_request.base.sha }}";
+  const job = yml.split(/^  (?=[a-z][a-z0-9-]*:\s*$)/m).find((j) => /^\s+run: npm test\s*$/m.test(j)) ?? "";
+  const steps = job.split(/^      - /m).slice(1);
+  const fetchAt = steps.findIndex((st) => /^\s+if: .*github\.event_name == 'pull_request'/m.test(st) && st.includes(`BASE_SHA: ${EXPR}`)
+    && /git fetch [^\n]*--depth=1 origin "\$BASE_SHA"/.test(st) && /\[ -n "\$BASE_SHA" \] \|\| \{[^\n]*exit 1/.test(st));
+  const testAt = steps.findIndex((st) => /^\s+run: npm test\s*$/m.test(st));
+  return { fetches: fetchAt > -1, before: fetchAt > -1 && fetchAt < testAt, passes: testAt > -1 && steps[testAt].includes(`CONTRACT_INDEX_BASE: ${EXPR}`) };
+}
+await section("workflow", () => {
+  const yml = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
+  const w = baseWiring(yml);
+  check("tests.yml (#560): on a pull request the job that runs npm test first fetches the base commit by its SHA, and fails if the event names none", w.fetches && w.before, w);
+  check("tests.yml (#560): the npm test step receives that SHA as CONTRACT_INDEX_BASE", w.passes, w);
+  const without = (re) => baseWiring(yml.replace(re, ""));
+  check("tests.yml: the wiring checks fail on the workflow without the fetch, and without the variable",
+    !without(/^ +git fetch [^\n]*\$BASE_SHA"\n/m).fetches && !without(/^ +CONTRACT_INDEX_BASE: [^\n]*\n/m).passes && yml.replace(/^ +CONTRACT_INDEX_BASE: [^\n]*\n/m, "") !== yml);
+});
+
 // ---- the command line ----
 await section("command line", () => {
   // CONTRACT_INDEX_BASE from the caller's environment is dropped, so each
@@ -466,7 +525,9 @@ await section("command line", () => {
   };
   let r = cli([]);
   check("cli: this checkout → exit 0, no problem line, and it says the base was not compared", r.status === 0 && !/^✗/m.test(r.out) && /migrations not compared with a base/.test(r.out) && /contract index agrees with the tree/.test(r.out), r);
-  check("cli: nothing is listed as landed and unpromoted", !/index needs promoting/.test(r.out), r.out);
+  r = cli([], { CONTRACT_INDEX_BASE: "" });
+  check("cli: an empty CONTRACT_INDEX_BASE is no base (exit 0, says the base was not compared), not a ref that fails to resolve",
+    r.status === 0 && !/base-unresolved/.test(r.out) && /migrations not compared with a base/.test(r.out), r);
   r = cli(["--base", "no-such-ref"]);
   check("cli: --base with a ref that does not resolve → exit 1 with base-unresolved, no stack trace", r.status === 1 && /^✗ base-unresolved: .*no-such-ref/m.test(r.out) && !/\n\s+at /.test(r.out + r.err), r);
   r = cli(["--base"]);
@@ -476,5 +537,5 @@ await section("command line", () => {
 });
 
 const passed = results.filter(Boolean).length;
-console.log(`\n${passed}/${results.length} contract-index checks passed (base comparison of this checkout: ${baseNote})`);
+console.log(`\n${passed}/${results.length} contract-index checks passed (base comparison of this checkout: ${baseNote}; stale entries listed, not failed: ${staleNote})`);
 process.exitCode = passed === results.length ? 0 : 1;

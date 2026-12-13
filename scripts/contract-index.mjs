@@ -10,8 +10,11 @@
 //        additions pass. CONTRACT_INDEX_BASE is read when --base is absent.
 //        A ref that does not resolve is a problem (base-unresolved), never a
 //        skip. The base has to be in the clone: a one-commit checkout needs
-//        the base commit fetched first. No workflow passes one yet; that
-//        wiring is a .github/workflows/ change (#560).
+//        the base commit fetched first. An empty CONTRACT_INDEX_BASE is the
+//        same as none: a workflow expression such as
+//        github.event.pull_request.base.sha is empty on a push. --base with
+//        an empty or missing value is still a problem. tests.yml fetches
+//        the pull request's base commit and passes it to `npm test`.
 //   node scripts/contract-index.mjs --carriers <prs.json>
 //        also check each planned migration's recorded carrier PR. prs.json is
 //        [{ number, state: "open"|"merged"|"closed", head }] (e.g. from the
@@ -145,6 +148,15 @@ export async function readFacts(root) {
   };
 }
 
+// git is asked about the repository at `root` and nothing else. Run from a
+// git hook the environment names the caller's repository (GIT_DIR and its
+// companions), which would win over cwd.
+function gitEnv() {
+  const env = { ...process.env };
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"]) delete env[k];
+  return env;
+}
+
 // Which PR heads carry each migration file, from local commits (read-only).
 export function carrierFacts(root, prs) {
   const carriers = {};
@@ -154,7 +166,7 @@ export function carrierFacts(root, prs) {
     if (p.state !== "open" || !p.head) continue;
     let names = [];
     try {
-      names = execFileSync("git", ["ls-tree", "--name-only", p.head, "migrations/"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      names = execFileSync("git", ["ls-tree", "--name-only", p.head, "migrations/"], { cwd: root, env: gitEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
         .split("\n").filter(Boolean).map((f) => f.replace(/^migrations\//, ""));
     } catch { continue; }
     for (const f of names) (carriers[f] ??= { open: [], merged: [] }).open.push(p.number);
@@ -168,7 +180,8 @@ export function carrierFacts(root, prs) {
 // compares with the commit HEAD and the ref share, for a local branch that
 // is behind the ref; a caller that holds the base commit passes it as it is.
 export function baseFacts(root, ref, { mergeBase = false } = {}) {
-  const git = (args, encoding = "utf8") => execFileSync("git", args, { cwd: root, encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 });
+  const env = gitEnv();
+  const git = (args, encoding = "utf8") => execFileSync("git", args, { cwd: root, env, encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 });
   if (typeof ref !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._/^~@{}-]*$/.test(ref)) return { ref, error: `${JSON.stringify(ref ?? null)} is not a ref` };
   let commit;
   try { commit = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).trim(); }
@@ -403,9 +416,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const ci = process.argv.indexOf("--carriers");
   if (ci > -1) Object.assign(facts, carrierFacts(root, JSON.parse(fs.readFileSync(process.argv[ci + 1], "utf8"))));
   const r = checkIndex(index, facts);
-  // --base with no value is a named problem too, not a run without the comparison.
+  // --base with no value is a named problem too, not a run without the
+  // comparison. An empty CONTRACT_INDEX_BASE is no base (see the header).
   const bi = process.argv.indexOf("--base");
-  const baseRef = bi > -1 ? process.argv[bi + 1] ?? "" : process.env.CONTRACT_INDEX_BASE;
+  const baseRef = bi > -1 ? process.argv[bi + 1] ?? "" : process.env.CONTRACT_INDEX_BASE || undefined;
   if (baseRef !== undefined) {
     r.base = checkAgainstBase(facts, baseFacts(root, baseRef));
     r.problems.push(...r.base.problems);

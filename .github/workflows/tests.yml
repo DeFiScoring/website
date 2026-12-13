@@ -41,6 +41,22 @@ jobs:
         id: install
         run: npm ci
 
+      # The checkout holds one commit. test/contract-index.mjs compares
+      # migrations/ with the pull request's base commit (#560): a file the
+      # base has must keep its bytes, name and slot, also when its recorded
+      # sha256 is edited in the same change. The commit is fetched by SHA from
+      # this repository with the checkout's own read access. If the fetch
+      # fails, the suite fails on a base it cannot resolve. A push has no base
+      # in its event: the variable is then empty and the suite says the
+      # comparison was not run.
+      - name: Fetch the pull request base commit (migration comparison)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          [ -n "$BASE_SHA" ] || { echo "::error title=contract-index::the pull_request event names no base commit"; exit 1; }
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
       # The runner's own guarantees: every suite under the enforcing net
       # guard, failed suites named with counts. A separate step for the same
       # reason as the toolchain check below; its SUITES line is requested on #200.
@@ -54,6 +70,8 @@ jobs:
       # table to the job summary (test/lib/run-summary.mjs).
       - name: Run test suites
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
         run: npm test
 
       # Separate step rather than a test/run.mjs entry while open PRs edit
