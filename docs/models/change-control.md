@@ -58,6 +58,25 @@ Observed on the synthetic fixtures; not measured on real data.
 - **Approval binding.** A candidate approved against one active version must be reviewed again if another promotion or a rollback happens first, or if its card is re-recorded (S05-081). Serialise changes per class.
 - **Re-runs.** Re-running a cutoff reproduces the same snapshot id only while no evidence computed at or before that cutoff changes. Evidence learned later is ignored (S05-065).
 
+## Wallet-score thresholds in code (#592)
+
+The wallet score's thresholds are literals in `worker/lib/score.js`, not registry parameters, so the transitions above do not gate them. Two things do.
+
+- **Boundary suite.** `test/score-boundaries.mjs` runs in `npm test`. It evaluates each ladder just below, at and just above every threshold, and the composite score at the boundaries of its four adjustments and of the 300 to 850 clamp. Expected values are the table for the current version in `test/fixtures/score-boundaries.json`, keyed by `SCORE_MODEL_VERSION` (and by `FRESHNESS_REGISTRY_VERSION` and `ALERT_STATE_VERSION` for those rows). A version with no table fails the suite and the failure says so.
+- **Rule.** A change that moves a row is a model revision: bump the version and add a table under the new key in the same reviewed change. An existing version's rows are not edited to make a changed threshold pass. The asset-risk reference bands have no version yet; their rows are tied to `REFERENCE_BANDS.effective_from` and are reviewed again when it is set. Whether a change to the table needs a second reviewer is a branch-rule setting (#549), not something the suite can enforce.
+
+When a threshold, a version constant or the table changes, run the mutation list and put its output in the pull request:
+
+```
+node scripts/score-mutants.mjs
+```
+
+It copies the scoring code to a temporary directory, applies one change at a time there (a comparison flipped between strict and inclusive, a clamp bound, a composite weight, a version constant) and runs the boundary suite. The checkout is never edited. Exit 0: every change failed a check in its own area. Exit 1: a change survived, so the suite has a gap. Exit 2: setup error, nothing concluded (the list no longer matches the code, or the suite did not run). It is not part of `npm test`; `test/score-mutants.mjs` only keeps the runner working.
+
+Limits: the list is targeted, not every possible edit. The legacy four-pillar ladder in `worker/index.js` (#551, PR #300) and the protocol-score thresholds are not pinned.
+
+**Open for the model owner.** Just above 80% the portfolio pillar and the concentration penalty disagree. The pillar bands the exact largest-holding share; the -50 `over_concentrated` adjustment compares the share after rounding to three decimals. A largest holding of 80.04% therefore takes the lower pillar value (63 instead of 73 in the fixture wallet) without the penalty, which applies only once the share rounds to 80.1%. The table pins this as it is today (80.00%: 678, 80.04%: 664, 80.10%: 614). Whether it is intended is not decided; changing it is a model revision.
+
 ## Candidate states
 `candidateState` derives the display state from the registry state and the change-control records:
 
