@@ -4,8 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { spawnSync } from "node:child_process";
 import { build, renderMarkdown, releaseIdentity, checkPublishManifest } from "../scripts/build-site.mjs";
-import { compare, normalise } from "../scripts/parity.mjs";
+import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
 
 const OUT = "test-dist-build";
 const DIST = path.resolve(OUT);
@@ -123,10 +124,78 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     /<strong>A wallet we cannot score returns/.test(meth) && !/\*\*A wallet we cannot score/.test(meth));
 
   // ---- the parity check is not loose enough to hide a real difference
+  // Both trees start as the routes the check requires, taken from two real
+  // builds made at different times: A is the build above, B a later one. They
+  // differ only where a build writes its own time.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "parity-"));
   const A = path.join(tmp, "a"), B = path.join(tmp, "b");
   const page = read("pricing/index.html");
-  const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } };
+  const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { if (c === null) continue; fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } };
+  await build({ out: OUT + "-later", time: "2026-12-13T17:11:14Z" });
+  const baseA = Object.fromEntries(REQUIRED_ROUTES.map((f) => [f, read(f)]));
+  const baseB = Object.fromEntries(REQUIRED_ROUTES.map((f) => [f, fs.readFileSync(path.join(path.resolve(OUT + "-later"), f), "utf8")]));
+  fs.rmSync(path.resolve(OUT + "-later"), { recursive: true, force: true });
+  // A value of null leaves that file out of the tree.
+  const trees = (a = {}, b = a) => {
+    fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
+    mk(A, { ...baseA, ...a }); mk(B, { ...baseB, ...b });
+    return compare(A, B);
+  };
+  const clean = (r) => r.ok && !r.problems.length && !r.differing.length;
+  const only = (r, file) => !r.ok && !r.problems.length && r.differing.length === 1 && r.differing[0].file === file;
+  const brief = (r) => ({ ok: r.ok, problems: r.problems, differing: r.differing, compared: r.compared });
+
+  // The list itself: every check below iterates it, so a route dropped from
+  // it would otherwise go unnoticed.
+  const MUST = ["index.html", "dashboard/index.html", "methodology/index.html", "pricing/index.html", "404.html",
+    "robots.txt", "sitemap.xml", "feed.xml", "assets/favicon/site.webmanifest", "assets/data/protocols.json"];
+  check("parity requires the home, dashboard, methodology, pricing and 404 pages, robots.txt, the sitemap, the feed, the web manifest and protocols.json",
+    MUST.every((f) => REQUIRED_ROUTES.includes(f)), MUST.filter((f) => !REQUIRED_ROUTES.includes(f)));
+
+  let r = trees();
+  check("parity: two builds made at different times are equal, and the report counts the files compared",
+    clean(r) && r.compared === REQUIRED_ROUTES.length && r.identical + r.normalisedIdentical === r.compared && r.normalisedIdentical >= 7, brief(r));
+
+  // -- populated trees and required routes
+  fs.rmSync(tmp, { recursive: true, force: true });
+  r = compare(A, B);
+  check("parity fails when both trees are missing", !r.ok && r.problems.length === 2 && r.problems.every((p) => /does not exist/.test(p)), brief(r));
+  fs.mkdirSync(A, { recursive: true }); fs.mkdirSync(B, { recursive: true });
+  r = compare(A, B);
+  check("parity fails when both trees are empty", !r.ok && r.problems.length === 2 && r.problems.every((p) => /is empty/.test(p)), brief(r));
+  mk(A, baseA);
+  r = compare(A, B);
+  check("parity fails when only the new tree is empty", !r.ok && r.problems.some((p) => /the new tree .* is empty/.test(p)), brief(r));
+  fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
+  mk(A, { "docs/notes.md": "x" }); mk(B, { "release.json": "{}" });   // each side's only file is on an explained list
+  r = compare(A, B);
+  check("parity fails when the trees have no file in common", !r.ok && r.compared === 0 && r.problems.includes("the two trees have no file in common"), brief(r));
+  const notNamed = [];
+  for (const f of REQUIRED_ROUTES) {
+    for (const [label, a, b] of [["both", { [f]: null }, { [f]: null }], ["old", { [f]: null }, {}], ["new", {}, { [f]: null }]]) {
+      r = trees(a, b);
+      const want = (label === "both" ? ["old", "new"] : [label]).map((side) => `required route ${f} is missing from the ${side} tree`);
+      if (r.ok || !want.every((w) => r.problems.includes(w)) || r.problems.length !== want.length) notNamed.push({ f, label, problems: r.problems });
+    }
+  }
+  check("parity fails, naming the route, when a required route is missing from either tree or from both", notNamed.length === 0, notNamed.slice(0, 3));
+  r = trees({ "index.html": "" });
+  check("parity fails when a required route is empty on both sides", !r.ok && r.problems.length === 2 && r.problems.every((p) => /required route index\.html is empty/.test(p)), brief(r));
+
+  // The command the workflow runs, not only the function behind it.
+  const cli = (...args) => spawnSync(process.execPath, ["scripts/parity.mjs", ...args], { encoding: "utf8" });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  let run = cli("--old", A, "--new", B);
+  check("the parity command exits non-zero with a message for two missing trees",
+    run.status === 1 && /^PROBLEM the old tree .* does not exist$/m.test(run.stdout) && /^PROBLEM the new tree .* does not exist$/m.test(run.stdout),
+    { status: run.status, out: run.stdout.slice(0, 300) });
+  trees();
+  run = cli("--old", A, "--new", B);
+  check("the parity command exits 0 on two equal trees and states the count of files compared",
+    run.status === 0 && new RegExp(`^files compared: +${REQUIRED_ROUTES.length}$`, "m").test(run.stdout) && !/PROBLEM/.test(run.stdout),
+    { status: run.status, out: run.stdout.slice(0, 300) });
+
+  // -- pages
   const mutations = {
     "a changed word": page.replace("Pricing", "Pricxng"),
     "a removed attribute": page.replace(/ rel="noopener"/, ""),
@@ -135,18 +204,131 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     "a space removed between inline elements": page.replace(/<\/strong> /, "</strong>"),
   };
   for (const [label, mutated] of Object.entries(mutations)) {
-    fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
-    mk(A, { "p/index.html": page }); mk(B, { "p/index.html": mutated });
-    const r = compare(A, B);
-    check(`parity flags ${label}`, mutated !== page && !r.ok && r.differing.length === 1, { applied: mutated !== page, r: r.differing });
+    r = trees({ "p/index.html": page }, { "p/index.html": mutated });
+    check(`parity flags ${label}`, mutated !== page && only(r, "p/index.html"), { applied: mutated !== page, r: brief(r) });
   }
-  fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
-  mk(A, { "p/index.html": page, "x.png": "\x89PNG1" }); mk(B, { "p/index.html": page.replace(/v=\d+/g, "v=9999999999"), "x.png": "\x89PNG2" });
-  let r = compare(A, B);
-  check("parity ignores a cache-buster change but flags a changed binary",
-    r.differing.length === 1 && r.differing[0].file === "x.png", r.differing);
+  r = trees({ "p/index.html": page, "x.png": "\x89PNG1" }, { "p/index.html": page.replace(/v=\d+/g, "v=9999999999"), "x.png": "\x89PNG2" });
+  check("parity ignores a cache-buster change but flags a changed binary", only(r, "x.png"), brief(r));
   check("the normaliser leaves <pre> whitespace alone",
     normalise("<pre>a\n\n  b</pre>") === "<pre>a\n\n  b</pre>" && normalise("<p>a</p>\n\n  <p>b</p>") === "<p>a</p>\n<p>b</p>");
+
+  // A page that states evidence and release times, as a research page does.
+  const stamped = (datetime, text, release) => page.replace("</body>",
+    `<p>Evidence as of <time datetime="${datetime}">${text}</time>. Release ${release}.</p></body>`);
+  const evidence = stamped("2026-12-01T00:00:00Z", "2026-12-01 00:00 UTC", "2026-12-01T09:30:00Z");
+  const footer = /Page rendered \d{4}-\d\d-\d\d \d\d:\d\d UTC/;
+  const rebuilt = evidence.replace(footer, "Page rendered 2026-12-13 17:11 UTC").replace(/([?&]v=)\d+/g, "$11797181874");
+  r = trees({ "p/index.html": evidence }, { "p/index.html": rebuilt });
+  check("parity ignores a difference only in the rendered-at footer and the cache-buster",
+    footer.test(evidence) && /[?&]v=\d{9,}/.test(evidence) && rebuilt !== evidence && clean(r) && r.normalisedIdentical >= 8, brief(r));
+  const pageTimes = {
+    "an evidence time in a datetime attribute": stamped("2026-12-08T00:00:00Z", "2026-12-01 00:00 UTC", "2026-12-01T09:30:00Z"),
+    "an evidence time in text": stamped("2026-12-01T00:00:00Z", "2026-12-08 00:00 UTC", "2026-12-01T09:30:00Z"),
+    "a release time in text": stamped("2026-12-01T00:00:00Z", "2026-12-01 00:00 UTC", "2026-12-08T09:30:00Z"),
+  };
+  for (const [label, mutated] of Object.entries(pageTimes)) {
+    r = trees({ "p/index.html": evidence }, { "p/index.html": mutated.replace(footer, "Page rendered 2026-12-13 17:11 UTC") });
+    check(`parity flags a page whose only real difference is ${label}`, only(r, "p/index.html"), brief(r));
+  }
+
+  // -- the feed and the sitemap: a build's own time, and nothing else
+  const urlset = (built, audit) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+    `<url>\n<loc>https://defiscoring.com/pricing/</loc>\n<lastmod>${built}</lastmod>\n</url>` +
+    `<url>\n<loc>https://defiscoring.com/audits/x/</loc>\n<lastmod>${audit}</lastmod>\n</url></urlset>`;
+  const T1 = "2026-12-08T00:00:00+00:00", T2 = "2026-12-13T17:11:14+00:00";
+  check("the two builds' feeds carry the build times these cases assume",
+    baseA["feed.xml"].includes(`<updated>${T1}</updated>`) && baseB["feed.xml"].includes(`<updated>${T2}</updated>`) &&
+      baseA["sitemap.xml"].includes(`<lastmod>${T1}</lastmod>`) && baseB["sitemap.xml"].includes(`<lastmod>${T2}</lastmod>`));
+  r = trees({ "sitemap.xml": urlset(T1, "2021-03-16T00:00:00+00:00") }, { "sitemap.xml": urlset(T2, "2021-03-16T00:00:00+00:00") });
+  check("parity ignores a sitemap <lastmod> that is each tree's own build time", clean(r), brief(r));
+  r = trees({ "sitemap.xml": urlset(T1, "2021-03-16T00:00:00+00:00") }, { "sitemap.xml": urlset(T2, "2021-03-23T00:00:00+00:00") });
+  check("parity flags a changed audit date in the sitemap", only(r, "sitemap.xml"), brief(r));
+  r = trees({ "sitemap.xml": urlset(T1, "2021-03-16T00:00:00+00:00") }, { "sitemap.xml": urlset("2026-12-12T00:00:00+00:00", "2021-03-16T00:00:00+00:00") });
+  check("parity flags a sitemap <lastmod> that is not that tree's build time", only(r, "sitemap.xml"), brief(r));
+  const entry = (t) => `<entry><title>Note</title><updated>${t}</updated></entry></feed>`;
+  r = trees({ "feed.xml": baseA["feed.xml"].replace("</feed>", entry("2026-12-01T00:00:00+00:00")) },
+    { "feed.xml": baseB["feed.xml"].replace("</feed>", entry("2026-12-08T00:00:00+00:00")) });
+  check("parity flags a changed entry date in the feed, not the feed's own <updated>", only(r, "feed.xml"), brief(r));
+
+  // -- copied JSON is compared byte for byte
+  const FX_DIR = "assets/fixtures/research/assets";
+  const fxName = fs.readdirSync(path.join(DIST, FX_DIR)).sort().find((f) => /"as_of": "2026-12-01T00:00:00Z"/.test(read(`${FX_DIR}/${f}`)));
+  const fx = `${FX_DIR}/${fxName}`, fixture = read(fx);
+  const shifted = fixture.replace('"as_of": "2026-12-01T00:00:00Z"', '"as_of": "2026-12-08T00:00:00Z"');
+  r = trees({ [fx]: fixture });
+  check("parity passes a research fixture copied unchanged", clean(r) && r.compared === REQUIRED_ROUTES.length + 1, brief(r));
+  r = trees({ [fx]: fixture }, { [fx]: shifted });
+  check("parity flags a one-week shift of one as_of in a research fixture",
+    shifted !== fixture && shifted.length === fixture.length && only(r, fx) && /as_of/.test(r.differing[0].old), brief(r));
+  const snap = { as_of: "2026-12-01T00:00:00Z", cap_as_of: "2026-12-01T00:00:00Z", observed_at: "2026-12-01T00:00:00Z",
+    ingested_at: "2026-12-01T00:00:05Z", recorded_at: "2026-12-01T00:00:06Z", released_at: "2026-12-01T09:30:00Z",
+    generated_at: "2026-12-01T09:30:00Z", evidence: [{ retrieved_at: "2026-11-30T23:59:00Z" }] };
+  const missed = [];
+  for (const k of [...Object.keys(snap).filter((key) => key !== "evidence"), "evidence.retrieved_at"]) {
+    const later = JSON.parse(JSON.stringify(snap));
+    if (k === "evidence.retrieved_at") later.evidence[0].retrieved_at = "2026-12-07T23:59:00Z";
+    else later[k] = snap[k].replace("2026-12-01", "2026-12-08");
+    r = trees({ "assets/data/snap.json": JSON.stringify(snap, null, 1) }, { "assets/data/snap.json": JSON.stringify(later, null, 1) });
+    if (!only(r, "assets/data/snap.json")) missed.push({ k, r: brief(r) });
+  }
+  check("parity flags a change to any single timestamp in a copied JSON file (as_of, cap_as_of, observed_at, release, evidence, generated_at)",
+    missed.length === 0, missed.slice(0, 3));
+  const MF = "assets/favicon/site.webmanifest";
+  const dated = (t) => baseA[MF].replace(/\}\s*$/, `,"updated":"${t}"}`);
+  r = trees({ [MF]: dated("2026-12-01T00:00:00Z") }, { [MF]: dated("2026-12-08T00:00:00Z") });
+  check("parity flags a changed timestamp in the web manifest", dated("x") !== baseA[MF] && only(r, MF), brief(r));
+
+  // -- JSON rendered from a template: one named field, nothing else
+  const PJ = "assets/data/protocols.json", protocols = baseA[PJ];
+  const genAt = JSON.parse(protocols).generated_at;
+  const regen = protocols.replace(`"generated_at": "${genAt}"`, '"generated_at": "2027-01-05T03:04:05+00:00"');
+  r = trees({}, { [PJ]: regen });
+  check("parity ignores a change to generated_at alone in protocols.json",
+    genAt === T1 && regen !== protocols && clean(r) && r.normalisedIdentical >= 1, brief(r));
+  const slug = JSON.parse(protocols).protocols[0].slug;
+  const protocolChanges = {
+    "another field changed as well": regen.replace(`"slug": "${slug}"`, `"slug": "${slug}-x"`),
+    "the version changed as well": regen.replace('"version": 1', '"version": 2'),
+    "a nested generated_at changed as well": regen.replace('"protocols": [', '"meta": { "generated_at": "2026-12-08T00:00:00+00:00" },\n  "protocols": ['),
+    "generated_at is not a timestamp": protocols.replace(`"generated_at": "${genAt}"`, '"generated_at": ""'),
+    "the file is no longer JSON": regen.replace(/\}\s*$/, ""),
+  };
+  const nestedOld = protocols.replace('"protocols": [', '"meta": { "generated_at": "2026-12-01T00:00:00+00:00" },\n  "protocols": [');
+  for (const [label, mutated] of Object.entries(protocolChanges)) {
+    r = trees(label.startsWith("a nested") ? { [PJ]: nestedOld } : {}, { [PJ]: mutated });
+    check(`parity flags protocols.json when ${label}`, mutated !== regen && mutated !== protocols && only(r, PJ), brief(r));
+  }
+
+  // -- bytes that are not UTF-8: every one decodes to U+FFFD, so a file and
+  // its copy re-encoded through a string (or holding another such byte) read
+  // the same once decoded. They are different files.
+  const bytes = (...parts) => Buffer.concat(parts.map((p) => (typeof p === "number" ? Buffer.from([p]) : Buffer.from(p))));
+  const reencoded = (buf) => Buffer.from(buf.toString("utf8"));
+  const [slugHead, slugTail] = protocols.split(`"slug": "${slug}`);
+  const slugLine = slugHead.split("\n").length;
+  const latin1 = bytes('{\n "issuer": "Soci', 0xe9, 't\u00e9",\n "as_of": "2026-12-01T00:00:00Z"\n}\n');
+  const protocolsRaw = bytes(slugHead, `"slug": "${slug}`, 0xe9, slugTail);
+  const pageRaw = bytes(page.replace("</body>", "<p>Soci"), 0xe9, "t\u00e9</p></body>");
+  const notUtf8 = [
+    ["a copied JSON file re-encoded through a string", "assets/data/snap.json", latin1, reencoded(latin1), 2],
+    ["a copied JSON file holding another byte that is not UTF-8", "assets/data/snap.json", bytes('{"k":"', 0xff, '"}'), bytes('{"k":"', 0xfe, '"}'), 1],
+    ["the web manifest re-encoded through a string", MF, bytes('{"name":"', 0xe9, '"}'), reencoded(bytes('{"name":"', 0xe9, '"}')), 1],
+    ["protocols.json re-encoded through a string", PJ, protocolsRaw, reencoded(protocolsRaw), slugLine],
+    ["a rendered page re-encoded through a string", "p/index.html", pageRaw, reencoded(pageRaw), pageRaw.toString("latin1").split("</body>")[0].split("\n").length],
+  ];
+  for (const [label, file, a, b, line] of notUtf8) {
+    r = trees({ [file]: a }, { [file]: b });
+    const d = r.differing[0] || {};
+    check(`parity flags ${label}, naming the line and the byte`,
+      !a.equals(b) && a.toString("utf8") === b.toString("utf8") && only(r, file) && d.line === line && d.old !== d.new && /\(byte \d+: 0x[0-9a-f]{2}\)$/.test(d.old),
+      brief(r));
+  }
+  // With generated_at changed as well: the bytes are still not text, so the
+  // one field a build may change is not masked either.
+  r = trees({ [PJ]: protocolsRaw }, { [PJ]: Buffer.from(reencoded(protocolsRaw).toString("utf8").replace(`"generated_at": "${genAt}"`, '"generated_at": "2027-01-05T03:04:05+00:00"')) });
+  check("parity does not normalise protocols.json when it is not valid UTF-8, and says so", only(r, PJ) && /not valid UTF-8/.test(r.differing[0].note), brief(r));
+  r = trees({ "assets/data/snap.json": reencoded(latin1) });
+  check("parity passes a copied JSON file holding U+FFFD on both sides (valid UTF-8, unchanged)", clean(r) && r.compared === REQUIRED_ROUTES.length + 1, brief(r));
   fs.rmSync(tmp, { recursive: true, force: true });
 
   fs.rmSync(DIST, { recursive: true, force: true });

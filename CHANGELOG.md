@@ -135,6 +135,51 @@
 - `putObject` verifies bytes already present at a content key. Mismatched
   bytes fail as `object_mismatch` with no row (session 07, #490).
 
+## Unreleased — Served-site verification (CI audit)
+
+- The Pages verifier and the smoke matrix no longer pass unsuitable answers
+  (#552). `scripts/verify-pages.mjs`: the `headers` check requires `/pricing/`
+  to be the pricing page (200 HTML) before reading its headers; `--api bound`
+  compares `/health` `release` with the expected Worker revision
+  (`--worker-sha`, default `--sha`) and reads `GET /api/auth/methods` (200
+  JSON, `no-store`, boolean `wallet`/`email`/`google`) in place of
+  `/api/v1/status`, a path the Worker does not route; `--api unbound` accepts
+  a HEAD 503 only with the router's headers and a matching GET
+  `api_not_bound`. `docs/pages-smoke-matrix.json`: Worker-owned rows state an
+  exact status and content type; the `{ "api": true }` form is gone and the
+  `api-v1` row is now `auth-methods`. The `share` row asks for the zero
+  address and a body marker (`contains`), so it still tells the route from
+  the Worker's unrouted 404 once the assets binding is retired; the unbound
+  HEAD row states the router's JSON type. Still open for the owner: whether the
+  site and the Worker must be the same commit once `PAGES_API_BOUND` is set
+  (`docs/pages-migration.md`, Verifying).
+
+- The Jekyll parity check no longer passes on two empty trees or hides a
+  changed timestamp (#563). `scripts/parity.mjs` fails when either tree is
+  missing or empty, when the trees share no file, or when a route in
+  `REQUIRED_ROUTES` is absent or empty on either side, and prints the count of
+  files compared. Copied JSON and the web manifest are compared byte for byte,
+  as bytes: a file that is not valid UTF-8 is never compared as decoded text.
+  Timestamps are normalised only where a build writes its own time: the "Page
+  rendered" footer and `?v=` cache-buster in pages, `<updated>` in `feed.xml`
+  and `<lastmod>` in `sitemap.xml` when equal to that tree's build time, and
+  `generated_at` in `assets/data/protocols.json`. Real builds of this branch:
+  2,320 files compared, 0 differing.
+
+- The Pages router redirects the `www` host to the apex (#570). After the
+  cutover `www` lands on the router, which had no host check: static paths
+  were served there as a second copy of the site, and the Worker canary's
+  `www-redirect` check would have failed after every deploy. The router and
+  the Worker now share `canonicalRedirect()` (`worker/lib/edge-headers.js`):
+  any request on `www.defiscoring.com` is one 301 to the same path and query
+  on the apex; pages.dev hosts are never redirected. The Worker's own answers
+  are unchanged. `docs/pages-smoke-matrix.json` gains a `www` rule that
+  `scripts/pages-smoke-matrix.mjs` applies to every row on the `www` host,
+  whatever the stage. `scripts/smoke.mjs` `www-redirect` also asks for a deep
+  path with a query and fetches each `Location` once. Still open for the
+  owner: whether `www` is attached to Pages or stays on the Worker's route,
+  and the staging and rollback rehearsals (`docs/pages-migration.md`).
+
 ## Unreleased — Read-only feed monitor logic (#201)
 
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record

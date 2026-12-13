@@ -441,8 +441,14 @@ from the Pages deployment. The contract above still has to hold, so:
     its commit. If it does not, it holds and reports, rather than promoting a
     split release.
 - `scripts/smoke.mjs` then runs once, after both uploads, and requires both
-  markers to equal `C`. `www-redirect` is unchanged, since the redirect stays
-  in the Worker.
+  markers to equal `C`. `www-redirect` asserts the same thing as before (one
+  301 from `www` to the same path and query on the apex), but who answers it
+  changes. Once `www` is a Pages custom domain the redirect is the Pages
+  router's, for every path; the Worker's own redirect is reached only if its
+  `www.defiscoring.com/*` route is kept. Both use the same helper
+  (`canonicalRedirect` in `worker/lib/edge-headers.js`), and which of the two
+  serves `www` is an owner decision recorded in `docs/pages-migration.md`
+  (*Canonical host*, #570).
 - Until cutover, `deploy.yml` remains the publisher of both markers.
 
 ## 9. Dashboard changes for owner approval

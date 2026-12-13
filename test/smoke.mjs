@@ -8,7 +8,8 @@
 // and any METHOD it does not route — falls back to the home page HTML.
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
-import { runSmoke, summarize, CHECKS } from "../scripts/smoke.mjs";
+import router from "../functions-src/pages-router.js";
+import { runSmoke, summarize, CHECKS, WWW_PROBES } from "../scripts/smoke.mjs";
 
 const BASE = "https://defiscoring.com";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -357,6 +358,8 @@ const faultyDb = (db, how, times = Infinity) => {
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv()), ...fast });
   const wr = out.results.find((r) => r.name === "www-redirect");
   check("www-redirect: the real router answers 301 to the same path on the apex", wr?.ok && /301 → https:\/\/defiscoring\.com\/\?canary=www/.test(wr.detail), wr);
+  check("www-redirect: it asks for the root and for a deep path with two query parameters, and names both targets",
+    WWW_PROBES.length === 2 && WWW_PROBES.some((p) => /^\/[^?]+\/\?[^&]+&[^&]+$/.test(p)) && WWW_PROBES.every((p) => wr.detail.includes(BASE + p)), wr);
   const wwwServes = async (url, init) => new URL(url).hostname.startsWith("www.")
     ? new Response(HOME, { headers: { "content-type": "text/html" } }) : through(makeEnv())(url, init);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwServes, ...fast });
@@ -366,6 +369,45 @@ const faultyDb = (db, how, times = Infinity) => {
     ? new Response(null, { status: 301, headers: { location: "https://example.com/" } }) : through(makeEnv())(url, init);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwElsewhere, ...fast });
   check("www-redirect: a redirect to anywhere but the same apex path fails", failedNames(out).join() === "www-redirect", failedNames(out));
+  const wwwDetail = (o) => o.results.find((r) => r.name === "www-redirect").detail;
+  // Path lost, query kept: the root probe cannot see this, the deep one does.
+  const wwwToHome = async (url, init) => new URL(url).hostname.startsWith("www.")
+    ? new Response(null, { status: 301, headers: { location: BASE + "/" + new URL(url).search } }) : through(makeEnv())(url, init);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwToHome, ...fast });
+  check("www-redirect: a redirect that keeps the query but sends every path to the home page fails on the deep path",
+    failedNames(out).join() === "www-redirect" && /^\/pricing\/\?canary=www&x=1: Location is "https:\/\/defiscoring\.com\/\?canary=www&x=1"/.test(wwwDetail(out)), out.results);
+  const wwwDropsQuery = async (url, init) => new URL(url).hostname.startsWith("www.")
+    ? new Response(null, { status: 301, headers: { location: BASE + new URL(url).pathname } }) : through(makeEnv())(url, init);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwDropsQuery, ...fast });
+  check("www-redirect: a redirect that drops the query fails", failedNames(out).join() === "www-redirect" && /Location is "https:\/\/defiscoring\.com\/", expected/.test(wwwDetail(out)), out.results);
+  // The right Location, but the apex answers it with another redirect.
+  const secondHop = async (url, init) => {
+    const u = new URL(url);
+    if (u.hostname.startsWith("www.")) return new Response(null, { status: 301, headers: { location: BASE + u.pathname + u.search } });
+    if (u.pathname === "/pricing/") return new Response(null, { status: 302, headers: { location: BASE + "/pricing" + u.search } });
+    return through(makeEnv())(url, init);
+  };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: secondHop, ...fast });
+  check("www-redirect: a Location that itself redirects (a second hop) fails",
+    failedNames(out).join() === "www-redirect" && /answers a second redirect \(HTTP 302 /.test(wwwDetail(out)), out.results);
+
+  // ---- after the cutover: apex and www both land on the Pages router, with
+  // the API Worker behind its service binding. The canary must still pass,
+  // so the router has to answer www itself; the Worker's route is gone.
+  const pagesAssets = { fetch: async (req) => {
+    const p = new URL(req.url).pathname;
+    if (p === "/release.json") return new Response(JSON.stringify({ sha: SHA }), { headers: { "content-type": "application/json" } });
+    return ["/", "/pricing/"].includes(p) ? new Response(HOME, { headers: { "content-type": "text/html; charset=utf-8" } })
+      : new Response("<!doctype html><title>Not found</title>", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
+  } };
+  const apiEnv = makeEnv();
+  let wwwSeenByWorker = 0;
+  const api = { fetch: (req) => { if (new URL(req.url).hostname.startsWith("www.")) wwwSeenByWorker++; return worker.fetch(req, apiEnv, { waitUntil() {} }); } };
+  const throughPages = (url, init) => router.fetch(new Request(url, { method: init?.method || "GET" }), { ASSETS: pagesAssets, API: api });
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: throughPages, ...fast });
+  check("Pages router + API Worker on apex and www: a healthy release passes every check, www-redirect included", out.ok, out.results);
+  check("…and the redirect is the router's own answer: no www request reaches the Worker", wwwSeenByWorker === 0, wwwSeenByWorker);
+
   out = await runSmoke({ base: "https://staging.example.workers.dev", sha: SHA, fetchImpl: through(makeEnv()), ...fast, www: false });
   check("www-redirect: not checked for a non-apex base or with www:false", /not checked/.test(out.results.find((r) => r.name === "www-redirect").detail));
 

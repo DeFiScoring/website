@@ -112,7 +112,7 @@ import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } fro
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
-import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching } from "./lib/edge-headers.js";
+import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -2211,12 +2211,10 @@ export default {
   async fetch(request, env) {
     try {
       // Canonical host is the apex. www requests are permanently redirected
-      // so SIWE, cookies, and badge URLs stay on one origin.
-      const reqUrl = new URL(request.url);
-      if (reqUrl.hostname === "www.defiscoring.com") {
-        reqUrl.hostname = "defiscoring.com";
-        return finalizeResponse(Response.redirect(reqUrl.toString(), 301), request, env);
-      }
+      // so SIWE, cookies, and badge URLs stay on one origin. The Pages router
+      // answers www with the same helper (lib/edge-headers.js).
+      const canonical = canonicalRedirect(request);
+      if (canonical) return finalizeResponse(canonical, request, env);
 
       // Phase 4: fail-closed sanctions check before any handler runs.
       // We collect EVERY address that appears in the URL or anywhere in
