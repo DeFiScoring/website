@@ -338,19 +338,21 @@ export function ingestQueueSummary(rows, now = Date.now()) {
 export async function ingestLagQueue(env, now = Date.now(), sources = parseSources(env), adapters = ADAPTERS) {
   const rows = await ingestStatus(env, sources, adapters);
   if (!Array.isArray(rows)) return null;
-  let depth = 0, inProgress = 0, parked = 0, total = 0, oldest = null;
+  let depth = 0, inProgress = 0, parked = 0, total = 0, oldest = null, neverAttempted = 0, retrying = 0;
   for (const r of rows) {
     if (r.state === "disabled") continue;
     total++;
     if (r.cursor) inProgress++;
     if (r.state === "exhausted") parked++;
+    if (r.state === "never_ingested" && !r.attempts && !r.cursor) neverAttempted++;
+    if (r.state === "unavailable") retrying++;
     const settled = (r.state === "fresh" || r.state === "verified_empty") && !r.cursor;
     if (settled) continue;
     depth++;
     const since = r.last_complete_as_of ?? r.failing_since ?? r.updated_at ?? null;
     if (since != null) oldest = oldest === null ? since : Math.min(oldest, since);
   }
-  return { depth, oldest_due_at: oldest, in_progress: inProgress, parked, total, detail: ingestQueueSummary(rows, now) };
+  return { depth, oldest_due_at: oldest, in_progress: inProgress, parked, never_attempted: neverAttempted, retrying, total, detail: ingestQueueSummary(rows, now) };
 }
 
 /**
