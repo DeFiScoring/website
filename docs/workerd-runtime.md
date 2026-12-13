@@ -75,6 +75,8 @@ Every cron writes one `job_runs` row per job it starts, closed when the job retu
 
 The whole table is also compared at three points:
 
+Both ticks carry one scheduled time: the latest 03:17 UTC at or before the clock, read once at the start of the group. The retention prune cuts at the real clock, so the score the group inserts an hour before the tick stays inside the retention window on any date, and the seeded 2026-01-01 score stays outside it; `--self-test` checks both at several dates.
+
 - **Before the first tick:** the fixture's two rows from 2026-01-01, a finished re-score and an alert scan that was never closed.
 - **After the first tick:** the five runs above and the seeded re-score. The daily prune removes the seeded unfinished run (older than the 30-day `job_runs` retention) and keeps the re-score, because a job's latest success is never pruned. No run is open.
 - **After the replay:** the same rows plus the replay's five. No run is open.
@@ -118,14 +120,16 @@ The flow seeds one `intel_daily_aggregates` row two days before "now" and downlo
 
 | Step | ms |
 |---|---|
-| dry-run bundle | ~1,000 |
-| Miniflare start | ~700 |
-| in-runtime migrations + seed | ~1,000 |
+| dry-run bundle | ~900–1,600 |
+| Miniflare start | ~600–1,100 |
+| in-runtime migrations + seed | ~1,400 |
 | CLI migrate 0001–0016 | ~11,000 |
-| CLI migrate rest | ~3,200 |
-| 3 crons, one tick | ~50 |
+| CLI migrate rest (0017 onwards, 16 files) | ~12,000 |
+| 4 crons, one tick | ~50 |
 | replay | ~25 |
 | keyboard flow, both viewports, incl. start | ~12,000 |
+
+The harness rows are from default runs of `node test/workerd-runtime.mjs` at the #557 repair (68 checks, about 2 minutes in all); where two runs differed, the range is given. The CLI steps grow with the number of migrations. The keyboard-flow row was recorded at `727df06` and has not been re-timed.
 
 ## CI
 

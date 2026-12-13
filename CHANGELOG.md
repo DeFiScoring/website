@@ -125,7 +125,10 @@
   with a stated expectation per cron before the first tick, after it and
   after the replay, and fails on a missing, extra or open run or another
   outcome. The re-score job's `failed` then `skipped` is pinned as today's
-  behaviour; the owner's confirmation is still open. Test and
+  behaviour; the owner's confirmation is still open. The tick's scheduled
+  time follows the clock (the latest 03:17 UTC), where a fixed December
+  2026 date would have failed the group from June 2027, once the score it
+  inserts fell outside the 180-day prune. Test and
   `docs/workerd-runtime.md` only; the harness is still not in `npm test`
   or a workflow (#200).
 - `test/contract-index.mjs` passes again and now runs in `npm test`
