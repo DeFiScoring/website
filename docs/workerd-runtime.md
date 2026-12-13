@@ -15,16 +15,19 @@ Everything here is credential-free and offline:
 npm ci
 ```
 ```bash
-node test/workerd-runtime.mjs                     # A+B+C+D+N, ~30 s
+node test/workerd-runtime.mjs                     # all seven groups: A, N, R, B, C, D, M (in that order), ~2 min
+node test/workerd-runtime.mjs --json out.json     # the same, with the report written to out.json
 ```
 ```bash
+node test/workerd-runtime.mjs --only B,D          # some groups; an unknown or empty value exits 2
 node test/workerd-runtime.mjs --only N            # negative fixtures only
 node test/workerd-evidence.mjs                    # evidence store (#196) on workerd D1 + R2, with a cold restart
 node test/workerd-runtime.mjs --only M            # d1_statements metering contract on workerd D1
 node test/workerd-runtime.mjs --only R            # binding contract and refusal when a binding is missing (no workerd start)
 ```
 ```bash
-node test/workerd-runtime.mjs --self-test         # the detectors can fail; no runtime
+node test/workerd-runtime.mjs --self-test         # the detectors and the report can fail; no runtime
+node test/workerd-runtime.mjs --only R --fault R  # throws inside a group, to see the crash report (exit 1)
 ```
 ```bash
 bundle exec jekyll build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~30 s
@@ -35,6 +38,13 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 
 `--json <file>` on either test writes results, timings and findings. When a check fails, its route, status, headers and body (or a screenshot and the URL) go to `$WORKERD_ARTIFACTS`, a temp dir by default. Nothing is written when every check passes.
 
+### The report of `test/workerd-runtime.mjs`
+
+- **Group status.** Each group ends as `passed`, `failed` (a check failed, or the group recorded no check), `crashed` (it threw) or `not_run`. A crash is that group's result: its error is kept, the checks it recorded first are kept, and the later groups still run.
+- **Exit code.** 0 only when every requested group is `passed`. A default run requests all seven, so it passes only if A, N, R, B, C, D and M each report `passed`. 1 otherwise. 2 for an unknown or empty `--only` value or an unknown argument, before anything runs; the message names the valid groups.
+- **Summary.** Always printed, also after a crash: one `groups:` line with each group's status and check count, then `workerd-runtime: n/m passed`. A crashed or missing group counts as one failed check in `n/m`.
+- **JSON.** `{ requested, executed, complete, groups, results, timings, findings }`. `groups` maps each id to `{ status, checks, failed, known, error, ms }`; each entry of `results` names its group. The file is written before the first group and again after every group, with `complete: false` until the summary. A run that is killed leaves the groups it finished on disk, and the group it was in as `running`.
+
 ## What each group pins
 
 | Group | What | How |
@@ -42,30 +52,51 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 | A | Local D1 migrations on **populated** data | The real `wrangler d1 migrations apply --local` to 0016, then `wrangler d1 execute --local --file test/fixtures/workerd/populated-0016.sql`, then the remaining migrations. Afterwards: no table gained or lost rows, `PRAGMA quick_check` is ok, `foreign_key_check` is clean, and the edge rows are unchanged. |
 | N | Negative fixtures | `test/fixtures/workerd/negative/`. A 6-term compound SELECT must be refused, and a migration that silently drops rows must be reported. |
 | B | Static response vs API fallback | `/`, `/assets/*`, an unknown page, real API routes, an unknown `/api/*` (GET and POST) and an `OPTIONS` preflight, all through the real assets binding (`run_worker_first`, SPA not-found). |
-| C | Cron and replay with missing provider data | Every cron in `wrangler.jsonc`, then the same tick again. No secrets, and every outbound request fails. Checked: no job throws; no score or alert is written from missing data; only known provider hosts are called; the replay changes nothing; an unknown cron does nothing. |
-| D | Binding semantics | Probes run on workerd and on the shim, reported as a parity table. A real-KV rate limit trips at its limit. KV TTLs under 60 s are checked statically. |
+| C | Cron and replay with missing provider data | Every cron in `wrangler.jsonc`, then the same tick again. No secrets, and every outbound request fails. Checked: no job throws; no score or alert is written from missing data; only known provider hosts are called; the replay changes no table but `job_runs`; an unknown cron does nothing. `job_runs` is compared with a stated expectation before the first tick, after it and after the replay (see below). |
+| D | Binding semantics | Probes run on workerd and on the shim, reported as a parity table. A real-KV rate limit trips at its limit. KV TTLs under 60 s are checked statically: every literal `expirationTtl` below 60 in `worker/index.js` and in the regular `.js` files under `worker/lib` and `worker/handlers`, at any depth, must be in an `env.<BINDING>.put(` call on a binding production does not have. A TTL given as a named constant or a computed value is not seen by this scan. |
 | evidence | #196 store on real bindings (`test/workerd-evidence.mjs`) | Runs the production `worker/lib/evidence-store.js` + `evidence-runtime.js` against workerd's D1 and R2, persisted with `resourcePersistencePath`. Covers: an R2 create followed by a failed manifest write (unavailable, then a retry with no second object write); different bytes at a content key are never replaced (the real R2 conditional put is refused) and the store refuses the write as `write_failed` / `object_mismatch` with no manifest row, so the read is `missing` and the publication is `unavailable`; an object stored and then overwritten through the raw R2 binding reads as `tampered` and its bytes are never returned; a cold restart keeps class, state, tombstone and bytes; an in-order replay of an out-of-order first pass writes nothing. |
 | R | Binding contract | `bindingContract()` in `scripts/workerd-harness.mjs` compares the local config with `wrangler.jsonc`. Every production binding (assets, KV, D1, vars) must exist locally under the same name, except `AI`, which is remote-only and listed with its reason. No account id, route, `workers_dev`, or production KV/D1 id may appear locally. `start()` refuses with `HarnessBlocked` (`status: "blocked"`, naming the binding) before workerd starts, instead of failing later inside a handler. |
 | M | Load-test metering (`d1_statements`) | `scripts/loadtest/metering-contract.mjs` wraps D1 in workerd with `scripts/loadtest/metering.mjs`. The same cases also run on the shim in `test/loadtest.mjs`: a two-statement batch counts 2; `prepare`/`bind` count 0; a bound statement counts on each execution; mixed bind and batch are not double-counted; direct `run`/`all`/`first` count once per call; a bound batch counts one per statement; a failed, rolled-back batch counts every statement it requested and surfaces the binding's own constraint error; an empty batch counts 0 (workerd throws `No SQL statements detected`, the shim returns `[]`: the one known throw difference); `exec` counts 1. Counts are compared case by case with the shim. |
 | flow | discover → inspect → compare → export | Keyboard only, on `_site` served by the real Worker, at 1280×800 and 390×844. The unchanged `test/account-login-ui.cjs` also runs against the workerd-served site. |
 
-## Findings (main @ `727df06`)
+### `job_runs` in group C
 
-1. **Migration 0017 does not apply on D1.** It has a 7-term compound SELECT, and D1 allows 5. `npm run migrate:local` stops at 0017. **PR #472** fixes it; this suite is stacked on that PR.
-2. **The offline shim is more permissive than workerd** in 5 of 7 probes (group D):
+Every cron writes one `job_runs` row per job it starts, closed when the job returns (#142, #148). The harness states what each job records with no secrets and every provider unreachable (`CRON_RUNS` in the test) and fails when a cron records no run, a second run, another outcome or trigger, leaves a run open, or records a scheduled time other than the tick's. A cron added to `wrangler.jsonc` without a stated expectation also fails.
+
+| Cron | Job | First tick | Replay | Why |
+|---|---|---|---|---|
+| `17 3 * * *` | `retention-prune` | `ok` | `ok` | Needs only D1. |
+| `17 3 * * *` | `sanctions-refresh` | `skipped` | `skipped` | No feed URL is configured without secrets. |
+| `*/5 * * * *` | `alert-scan` | `ok` | `ok` | The scan completes; no rule fires from missing data. |
+| `*/15 * * * *` | `rescore` | `failed` | `skipped` | The first tick claims the one due watched wallet. Its score is withheld (`data_unavailable`), which the queue counts as a failed attempt and backs off, so the replay finds nothing due. |
+| `*/30 * * * *` | `ingest` | `skipped` | `skipped` | `INGEST_ENABLED` is not set. |
+
+The whole table is also compared at three points:
+
+- **Before the first tick:** the fixture's two rows from 2026-01-01, a finished re-score and an alert scan that was never closed.
+- **After the first tick:** the five runs above and the seeded re-score. The daily prune removes the seeded unfinished run (older than the 30-day `job_runs` retention) and keeps the re-score, because a job's latest success is never pruned. No run is open.
+- **After the replay:** the same rows plus the replay's five. No run is open.
+
+This pins what main does today. Whether `failed` then `skipped` is the intended record for the re-score job when every provider is down is for the Runtime owner to confirm (#557). If the answer changes the behaviour, `CRON_RUNS` and this table change with it.
+
+## Findings
+
+First recorded at main `727df06`; items 1, 2 and 5 are updated to what the harness reports now.
+
+1. **Migration 0017 did not apply on D1.** It had a 7-term compound SELECT, and D1 allows 5. It is fixed on main (#472): group A applies every migration on populated data. The negative fixture in group N keeps the limit itself pinned.
+2. **The offline shim differs from workerd** in 4 of 7 probes (group D), and is the more permissive one in three:
 
    | Probe | workerd | shim |
    |---|---|---|
    | more than 100 bound parameters | throws | accepts |
    | 6-term compound SELECT | throws | accepts |
-   | `batch()` with a failing statement | **rolls back the whole batch** | **keeps the earlier statements** |
    | KV `expirationTtl` under 60 | throws | accepts |
    | an integer above 2^53 | rounded silently | throws |
 
-   Also: D1 refuses `PRAGMA integrity_check` (`SQLITE_AUTH`); `quick_check` is allowed.
+   `batch()` with a failing statement rolls back the whole batch on both; the shim used to keep the earlier statements. Also: D1 refuses `PRAGMA integrity_check` (`SQLITE_AUTH`); `quick_check` is allowed.
 3. **Versioned assets are never cached as immutable.** `withAssetCaching()` (`worker/index.js`) only sets `Cache-Control` when the response has none, on the premise that "the ASSETS binding sets no Cache-Control of its own". In workerd the binding always sends `public, max-age=0, must-revalidate`, so `/assets/*?v=` never gets `max-age=31536000, immutable`. The owner should confirm this against production response headers. Pinned as a known deviation.
 4. **Unknown `/api/*` paths get the SPA home page.** GET answers 200 with HTML, and POST falls through to the assets binding. This is documented in #86 and becomes the API's 404 with #81. Pinned as a known deviation.
-5. **Crons record no `job_runs` on main.** Recording is candidate work (#142, #287/#293).
+5. **Every cron records its run in `job_runs`,** and group C asserts the rows (see "`job_runs` in group C"). The re-score job records `failed` on the first tick and `skipped` on the replay when every provider is down; the owner has not yet confirmed that this is the intended record (#557).
 6. **The gas cache can never store.** `env.CACHE.put(..., { expirationTtl: 15 })` targets a KV binding that does not exist, and it would throw if one were added with that TTL.
 
 ## Not implemented on main (named, not failed)
@@ -89,7 +120,5 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 ## CI
 
 These suites are **not** in `test/run.mjs` or any workflow. Wiring them is for S02/S03 (#200). The suggested shape:
-- `node test/workerd-runtime.mjs` in the worker job. It needs only `npm ci`.
+- `node test/workerd-runtime.mjs --self-test`, then `node test/workerd-runtime.mjs --json <file>` in the worker job, keeping the JSON file as an artifact also when the step fails. It needs only `npm ci`.
 - `node test/workerd-flow.cjs` in the site/browser job, after the Jekyll build and `npx playwright install --with-deps chromium`.
-
-Both need #472 first.

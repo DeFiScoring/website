@@ -107,6 +107,22 @@
   counts, and a required check with no result fails the run. The self-test
   shows each of these failing, plus a changed and a dropped seed row. The
   suite now runs in `npm test`; no migration changed.
+- `test/workerd-runtime.mjs` runs to the end again (#557). Group D read
+  the two directories under `worker/lib` as files and threw `EISDIR`, which
+  lost the summary, the `--json` file and all of group M. The static TTL
+  scan now walks `worker/index.js`, `worker/lib` and `worker/handlers`
+  at every depth, reads regular `.js` files only and checks each low
+  literal TTL's own binding. Each group runs inside a wrapper: a throw
+  is that group `crashed`, the later groups still run, the JSON is written
+  after every group and the summary is always printed. A run passes only
+  when every requested group passed; an unknown or empty `--only` value
+  exits 2 instead of reporting `0/0 passed`. Group C compares `job_runs`
+  with a stated expectation per cron before the first tick, after it and
+  after the replay, and fails on a missing, extra or open run or another
+  outcome. The re-score job's `failed` then `skipped` is pinned as today's
+  behaviour; the owner's confirmation is still open. Test and
+  `docs/workerd-runtime.md` only; the harness is still not in `npm test`
+  or a workflow (#200).
 
 ## Unreleased — Ingestion idempotency contract (#197)
 
