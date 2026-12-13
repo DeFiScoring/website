@@ -58,6 +58,17 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   check("10 due (oldest 3 h), 2 parked, 1 in progress → exactly those numbers",
     lag.depth === 10 && lag.oldest_due_age_ms === 3 * HOUR && lag.parked === 2 && lag.in_progress === 1,
     { depth: lag.depth, oldest: lag.oldest_due_age_ms / HOUR, parked: lag.parked, in_progress: lag.in_progress });
+  check("never-attempted and parked are separate counts: 10 never tried, 2 parked, 0 retrying",
+    lag.never_attempted === 10 && lag.parked === 2 && lag.retrying === 0, { never: lag.never_attempted, parked: lag.parked, retrying: lag.retrying });
+  {
+    // One due item fails once and will be retried: it leaves never_attempted
+    // and is counted as retrying, never as parked.
+    const { items: one } = await claimDue(env, "rescore", { limit: 1, owner: "o2", now: NOW, subjectType: "wallet" });
+    await completeItem(env, one[0], { ok: false, errorClass: "timeout", now: NOW, parkAfter: 5 });
+    const l2 = await jobLag(env, "rescore", { now: NOW });
+    check("a failed-and-retrying item is counted as retrying, not parked and not never-attempted",
+      l2.retrying === 1 && l2.parked === 2 && l2.never_attempted === 9, { never: l2.never_attempted, parked: l2.parked, retrying: l2.retrying });
+  }
   check("healthy when firing, succeeding and the oldest item is inside the lag budget",
     lag.state === "healthy" && lag.warning === null && lag.last_success_at === NOW - 9 * MIN && lag.recent_runs[0].subrequests === 38, lag);
   const late = await jobLag(env, "rescore", { now: NOW, thresholds: { lag_budget_ms: 2 * HOUR } });
