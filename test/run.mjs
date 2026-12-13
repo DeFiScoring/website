@@ -39,6 +39,7 @@ const SUITES = [
   ["freshness", "freshness budgets per dataset: one evaluation, thresholds table-driven, no other comparison"],
   ["validation-archive", "point-in-time archive records, membership and cohort manifests (#245)"],
   ["dsar",  "wallet-proved account erasure"],
+  ["workerd-flow-util", "keyboard-flow dates offline: seeded day and intel export cutoff at year, leap-day and month ends under a stubbed clock; CSV parsed, not pattern-matched (#565)"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["scheduled-runs", "every cron writes one job_runs row + log line, also on failure; rule cursor past the cap; run retention"],

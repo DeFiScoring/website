@@ -147,6 +147,25 @@
   its plain 404. No migration, route or Worker code changed. No workflow
   passes a base yet, so a one-commit CI checkout prints a NOTE for the
   comparison of the repository itself.
+- `test/workerd-flow.cjs` passes again (#565); it was 17 of 19 on every
+  run from 12 December 2026, because the export check accepted only dates
+  matching a fixed early-December pattern while the row is seeded two days
+  before the run. The check now parses the downloaded CSV: the header is
+  the handler's nine columns, exactly one row has the seeded day and chain,
+  and that row carries the seeded totals and average. "Now" is read once
+  and the day comes from one helper that takes the clock as an argument
+  (`test/lib/workerd-flow-util.cjs`); `--now <UTC instant>` replaces it.
+  A new offline suite in `npm test`, `test/workerd-flow-util.mjs`, runs
+  the helper and the real export handler under a stubbed clock at year
+  ends, 28/29 February, month ends and either side of midnight UTC, and
+  pins the handler's inclusive `?days=` cutoff, which had no test. The
+  compare step is implemented by keyboard at both sizes (pick two assets
+  on `/research/`, follow the tray to `/research/compare/`) and is no
+  longer reported as missing. The script uses the shared browser launcher
+  (`CHROMIUM_PATH`) and prints one line when there is no browser. It now
+  runs in the browser job of `tests.yml`. The account export download by
+  keyboard is still listed as unimplemented, with #566 for the browser
+  session it needs. No Worker or site code changed.
 
 ## Unreleased — Ingestion idempotency contract (#197)
 

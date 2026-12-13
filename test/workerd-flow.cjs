@@ -5,17 +5,28 @@
 // migrated D1 and outbound fetch failing closed, at 1280×800 and 390×844.
 // Every step is driven by keyboard (Tab / Enter / typing), never by click.
 //
-//   node test/workerd-flow.cjs [--site _site] [--json out.json]
+//   node test/workerd-flow.cjs [--site _site] [--json out.json] [--now 2027-01-01T00:00:00Z]
 //
 // Implemented on main and exercised here:
 //   discover  /audits/            Tab to an audit report link, Enter
 //   inspect   /audits/<slug>/     the report page, its heading, no sideways scroll at 390
+//   compare   /research/          Tab and Space pick two assets, Tab to the tray's
+//             "Compare 2 assets", Enter → /research/compare/ with both, in pick order
 //   export    /dashboard/market-intel/  "Export CSV" (admin token; a synthetic local
 //             value bound only in this harness) → a real CSV from D1
 //   sign-in   test/account-login-ui.cjs, reused as is, against the workerd-served site
-// Not implemented on main (reported, not failed):
-//   compare   no comparison page exists (peer comparison is PR #323)
-//   account export download needs a signed session; its API is covered by test/dsar.mjs
+// Not implemented (reported, not failed):
+//   account export download by keyboard needs a signed session in the browser;
+//   the local browser session is #566. Its API is covered by test/dsar.mjs
+//
+// The export step seeds one aggregate row two days before "now" and checks the
+// downloaded CSV against that day: header, exactly one row for the day and
+// chain, its totals (test/lib/workerd-flow-util.cjs; boundaries in
+// test/workerd-flow-util.mjs). "Now" is read once. --now replaces it for the
+// seed and the check only: the Worker cuts the export window from its own
+// clock, so the seeded day must stay inside the page's 30-day window.
+//
+// Browser: CHROMIUM_PATH if set, else as test/browser-harness.cjs finds it.
 //
 // The onboarding dialog is kept shut with the onboarding fixture's own state
 // (defi_onboarding_state = skipped, as test/onboarding-a11y.cjs seeds it).
@@ -25,12 +36,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { chromium } = require("playwright");
+const BH = require("./browser-harness.cjs");
+const U = require("./lib/workerd-flow-util.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const SITE = path.resolve(args.includes("--site") ? args[args.indexOf("--site") + 1] : path.join(ROOT, "_site"));
 const jsonOut = args.includes("--json") ? args[args.indexOf("--json") + 1] : null;
 const ADMIN = "local-fixture-admin-token"; // synthetic, bound only inside this harness
+const EXPORT_WINDOW_DAYS = 30; // the selected option of #intel-window on the page
 const VIEWPORTS = [{ name: "desktop 1280×800", width: 1280, height: 800 }, { name: "mobile 390×844", width: 390, height: 844 }];
 
 let passed = 0, failed = 0;
@@ -60,6 +74,7 @@ async function tabTo(page, match, max = 150, key = "Tab") {
       if (!el) return null;
       const r = el.getBoundingClientRect();
       return { tag: el.tagName, id: el.id, href: el.getAttribute("href"), text: (el.innerText || el.value || "").trim().slice(0, 80),
+        cls: String(el.className || ""), compare: el.getAttribute("data-compare"), checked: el.checked === true,
         visible: r.width > 0 && r.height > 0 };
     });
     if (info && match(info)) return i;
@@ -84,7 +99,7 @@ async function newPage(browser, base, vp) {
   return { ctx, page, errors };
 }
 
-async function flow(browser, base, vp) {
+async function flow(browser, base, vp, day) {
   console.log(`\n${vp.name}`);
   const { ctx, page, errors } = await newPage(browser, base, vp);
   const t0 = Date.now();
@@ -103,8 +118,44 @@ async function flow(browser, base, vp) {
     if (!ok(`inspect: no horizontal scroll (${sideways}px over)`, sideways <= 1, sideways)) await onFail(page, `${vp.width}-inspect-overflow`);
     const back = await tabTo(page, (i) => i.tag === "A" && i.href === "/audits/" && i.visible);
     ok(`inspect: Tab reaches the link back to the directory (${back} presses)`, back > 0);
-    // compare: not on main
-    unimplemented.push({ viewport: vp.name, flow: "compare", note: "no comparison page on main; peer comparison is PR #323" });
+    // compare: pick two assets on the research index, follow the tray to the comparison
+    await page.goto(base + "/research/");
+    await page.waitForSelector("input[data-compare]", { timeout: 10_000 }).catch(() => {});
+    const picks = [], presses = [];
+    for (let k = 0; k < 2; k++) {
+      const p = await tabTo(page, (i) => i.tag === "INPUT" && !!i.compare && !i.checked && i.visible);
+      presses.push(p);
+      if (p < 0) break;
+      await page.keyboard.press("Space");
+      picks.push(await page.evaluate(() => {
+        const el = document.activeElement, name = el.closest("label") && el.closest("label").querySelector(".defi-sr-only");
+        return { id: el.getAttribute("data-compare"), checked: el.checked === true, name: name ? name.textContent.trim() : "" };
+      }));
+    }
+    const tray = await page.$$eval("#rs-tray li[data-picked]", (l) => l.map((x) => x.getAttribute("data-picked"))).catch(() => []);
+    const two = picks.length === 2 && picks.every((x) => x.id && x.checked && x.name) && picks[0].id !== picks[1].id;
+    if (!ok(`compare: Tab and Space pick two assets on /research/ (${presses.join(" + ")} presses)`, two && tray.join() === picks.map((x) => x.id).join(), { picks, tray })) await onFail(page, `${vp.width}-compare-pick`);
+    // The tray follows the table and the pager, so the way there is through every remaining row.
+    const go = await tabTo(page, (i) => i.tag === "A" && /\brs-tray-go\b/.test(i.cls) && i.visible, 400);
+    if (!ok(`compare: Tab reaches "Compare 2 assets" in the tray (${go} presses)`, go > 0)) await onFail(page, `${vp.width}-compare-tray`);
+    if (go > 0) { // Enter only on the tray link, never on whatever else has focus
+      await page.keyboard.press("Enter");
+      await page.waitForURL((u) => u.pathname === "/research/compare/", { timeout: 10_000 }).catch(() => {});
+      await page.waitForFunction(() => {
+        const b = document.getElementById("rc-body");
+        return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]');
+      }, null, { timeout: 10_000 }).catch(() => {});
+    }
+    const cmp = {
+      path: new URL(page.url()).pathname, ids: new URL(page.url()).searchParams.get("ids"),
+      h1: await page.locator("h1").first().innerText().catch(() => ""),
+      cols: await page.$$eval("#rc-table thead th[data-subject]", (ths) => ths.map((th) => ({ id: th.dataset.subject, name: (th.querySelector("a") || th).textContent.trim() }))).catch(() => []),
+    };
+    if (!ok("compare: Enter opens /research/compare/ with both assets side by side, in the order picked",
+      two && cmp.path === "/research/compare/" && cmp.ids === picks.map((x) => x.id).join(",") && /compare assets/i.test(cmp.h1) &&
+      cmp.cols.length === 2 && cmp.cols.every((c, i) => c.id === picks[i].id && c.name === picks[i].name), { picks, cmp })) await onFail(page, `${vp.width}-compare`);
+    const sidewaysCmp = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (!ok(`compare: no horizontal scroll (${sidewaysCmp}px over)`, sidewaysCmp <= 1, sidewaysCmp)) await onFail(page, `${vp.width}-compare-overflow`);
     // export
     await page.goto(base + "/dashboard/market-intel/");
     const tok = await tabTo(page, (i) => i.id === "intel-admin-token");
@@ -126,7 +177,8 @@ async function flow(browser, base, vp) {
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10_000 }).catch(() => null), page.keyboard.press("Enter")]);
     let csv = "";
     if (dl) csv = fs.readFileSync(await dl.path(), "utf8");
-    if (!ok("export: Enter on Export CSV downloads a CSV from D1 with the seeded day", dl && /^date,chain,total_events/.test(csv) && /2026-12-0\d,ethereum,42,/.test(csv), csv.slice(0, 200))) await onFail(page, `${vp.width}-export-csv`);
+    const problems = dl ? U.checkIntelCsv(csv, day) : ["no download"];
+    if (!ok(`export: Enter on Export CSV downloads a CSV from D1 whose one ${day} ${U.SEED.exported.chain} row has the seeded totals`, problems.length === 0, { problems, csv: csv.slice(0, 300) })) await onFail(page, `${vp.width}-export-csv`);
     ok("no page errors along the flow", errors.length === 0, errors.slice(0, 3));
   } finally {
     steps.push({ name: `${vp.name} wall`, ms: Date.now() - t0 });
@@ -134,36 +186,65 @@ async function flow(browser, base, vp) {
   }
 }
 
-(async () => {
+const firstLine = (e) => String((e && e.message) || e).split("\n")[0];
+
+async function main() {
+  // One clock read for the whole run; --now replaces it for the seed and its check.
+  let now = Date.now();
+  if (args.includes("--now")) {
+    try { now = U.parseUtcInstant(args[args.indexOf("--now") + 1]); }
+    catch (e) { console.error(`--now: ${e.message}`); return 2; }
+  }
+  const day = U.seedDay(now);
+  const oldest = U.seedDay(Date.now(), EXPORT_WINDOW_DAYS - 1);
+  if (day < oldest) {
+    console.error(`--now: the seeded day ${day} is before ${oldest}, outside the export page's ${EXPORT_WINDOW_DAYS}-day window, which the Worker cuts from its own clock. Boundary dates are covered offline by test/workerd-flow-util.mjs.`);
+    return 2;
+  }
   if (!fs.existsSync(path.join(SITE, "audits", "index.html"))) {
     console.error(`No ${SITE}/audits/index.html — build the site first: bundle exec jekyll build`);
-    process.exit(1);
+    return 1;
   }
-  const H = await import(path.join(ROOT, "scripts/workerd-harness.mjs"));
-  const t = Date.now();
-  const wd = H.workdir({ siteDir: SITE });
-  const rt = await H.start(wd, { bundleFile: H.bundle(wd).file, vars: { ADMIN_TOKEN: ADMIN } });
-  const db = await rt.d1();
-  const m = await H.applyMigrations(db, H.migrationFiles());
-  if (m.failedAt) { console.error(`migration ${m.failedAt} failed in workerd D1: ${m.error} (see PR #472)`); process.exit(1); }
-  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-  await db.prepare("INSERT INTO intel_daily_aggregates (date, chain, total_events, unique_wallets, score_sum, score_count) VALUES (?, 'ethereum', 42, 7, 4200, 7)").bind(day).run();
-  const base = new URL(await rt.mf.ready).origin;
-  const startMs = Date.now() - t;
-  const browser = await chromium.launch();
+  let browser;
+  try { browser = await chromium.launch(BH.chromiumLaunchOptions()); }
+  catch (e) {
+    console.error(`No Chromium to run the flow in: ${firstLine(e)}. Set CHROMIUM_PATH to a Chromium binary, or install the lockfile's: npx playwright install chromium`);
+    return 1;
+  }
+  let rt = null, startMs = 0;
   try {
-    for (const vp of VIEWPORTS) await flow(browser, base, vp);
+    const H = await import(path.join(ROOT, "scripts/workerd-harness.mjs"));
+    const t = Date.now();
+    const wd = H.workdir({ siteDir: SITE });
+    rt = await H.start(wd, { bundleFile: H.bundle(wd).file, vars: { ADMIN_TOKEN: ADMIN } });
+    const db = await rt.d1();
+    const m = await H.applyMigrations(db, H.migrationFiles());
+    if (m.failedAt) throw new Error(`migration ${m.failedAt} failed in workerd D1: ${m.error} (see PR #472)`);
+    const seed = U.SEED.stored;
+    await db.prepare("INSERT INTO intel_daily_aggregates (date, chain, total_events, unique_wallets, score_sum, score_count) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(day, seed.chain, seed.total_events, seed.unique_wallets, seed.score_sum, seed.score_count).run();
+    const base = new URL(await rt.mf.ready).origin;
+    startMs = Date.now() - t;
+    console.log(`seeded day ${day} (two days before ${new Date(now).toISOString()})`);
+    for (const vp of VIEWPORTS) await flow(browser, base, vp, day);
     console.log("\naccount sign-in (test/account-login-ui.cjs, unchanged) against the workerd-served site");
     try { await require("./account-login-ui.cjs")(browser, base); passed++; steps.push({ name: "account-login-ui", ok: true }); }
     catch (e) { failed++; steps.push({ name: "account-login-ui", ok: false }); console.log(`  FAIL  account-login-ui: ${e.message}`); }
   } finally {
-    await browser.close();
-    await rt.dispose();
+    await browser.close().catch(() => {});
+    if (rt) await rt.dispose().catch(() => {});
   }
-  for (const u of unimplemented) console.log(`UNIMPLEMENTED  ${u.flow} (${u.viewport}): ${u.note}`);
-  console.log("UNIMPLEMENTED  account export download by keyboard: needs a signed session; API covered by test/dsar.mjs");
+  unimplemented.push({ flow: "account export download by keyboard", issue: 566, note: "needs a signed session in the browser (local browser session: #566); API covered by test/dsar.mjs" });
+  for (const u of unimplemented) console.log(`UNIMPLEMENTED  ${u.flow}: ${u.note}`);
   console.log(`\nworkerd-flow: ${passed}/${passed + failed} passed; runtime start ${startMs} ms; outbound attempts ${rt.outbound.length}`);
   if (artifacts) console.log(`artifacts: ${artifacts}`);
-  if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify({ steps, unimplemented, start_ms: startMs, outbound: rt.outbound.length }, null, 2));
-  process.exit(failed ? 1 : 0);
-})();
+  if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify({ now: new Date(now).toISOString(), seeded_day: day, steps, unimplemented, start_ms: startMs, outbound: rt.outbound.length }, null, 2));
+  return failed ? 1 : 0;
+}
+
+// A throw outside a step (runtime start, migrations, a lost page) is one line
+// and exit 1, after the browser and the runtime have been shut down.
+main().then((code) => process.exit(code), (e) => {
+  console.error(`workerd-flow: stopped before the summary (${passed} passed, ${failed} failed so far): ${firstLine(e)}`);
+  process.exit(1);
+});

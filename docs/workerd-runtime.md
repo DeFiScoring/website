@@ -30,7 +30,9 @@ node test/workerd-runtime.mjs --self-test         # the detectors and the report
 node test/workerd-runtime.mjs --only R --fault R  # throws inside a group, to see the crash report (exit 1)
 ```
 ```bash
-bundle exec jekyll build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~30 s
+bundle exec jekyll build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~15 s
+node test/workerd-flow.cjs --now 2027-01-02T23:59:59Z    # seed and check the export for another "now" (UTC instant)
+node test/workerd-flow-util.mjs                          # the flow's dates and the export cutoff, offline (in npm test)
 ```
 ```bash
 node scripts/workerd-harness.mjs serve --site _site      # click through it yourself on 127.0.0.1:8788
@@ -57,7 +59,7 @@ node scripts/workerd-harness.mjs serve --site _site      # click through it your
 | evidence | #196 store on real bindings (`test/workerd-evidence.mjs`) | Runs the production `worker/lib/evidence-store.js` + `evidence-runtime.js` against workerd's D1 and R2, persisted with `resourcePersistencePath`. Covers: an R2 create followed by a failed manifest write (unavailable, then a retry with no second object write); different bytes at a content key are never replaced (the real R2 conditional put is refused) and the store refuses the write as `write_failed` / `object_mismatch` with no manifest row, so the read is `missing` and the publication is `unavailable`; an object stored and then overwritten through the raw R2 binding reads as `tampered` and its bytes are never returned; a cold restart keeps class, state, tombstone and bytes; an in-order replay of an out-of-order first pass writes nothing. |
 | R | Binding contract | `bindingContract()` in `scripts/workerd-harness.mjs` compares the local config with `wrangler.jsonc`. Every production binding (assets, KV, D1, vars) must exist locally under the same name, except `AI`, which is remote-only and listed with its reason. No account id, route, `workers_dev`, or production KV/D1 id may appear locally. `start()` refuses with `HarnessBlocked` (`status: "blocked"`, naming the binding) before workerd starts, instead of failing later inside a handler. |
 | M | Load-test metering (`d1_statements`) | `scripts/loadtest/metering-contract.mjs` wraps D1 in workerd with `scripts/loadtest/metering.mjs`. The same cases also run on the shim in `test/loadtest.mjs`: a two-statement batch counts 2; `prepare`/`bind` count 0; a bound statement counts on each execution; mixed bind and batch are not double-counted; direct `run`/`all`/`first` count once per call; a bound batch counts one per statement; a failed, rolled-back batch counts every statement it requested and surfaces the binding's own constraint error; an empty batch counts 0 (workerd throws `No SQL statements detected`, the shim returns `[]`: the one known throw difference); `exec` counts 1. Counts are compared case by case with the shim. |
-| flow | discover → inspect → compare → export | Keyboard only, on `_site` served by the real Worker, at 1280×800 and 390×844. The unchanged `test/account-login-ui.cjs` also runs against the workerd-served site. |
+| flow | discover → inspect → compare → export | Keyboard only, on `_site` served by the real Worker, at 1280×800 and 390×844. Compare: Tab and Space pick two assets on `/research/`, Tab to the tray's "Compare 2 assets", Enter; `/research/compare/` must show both, in the order picked. Export: see "The export day in the keyboard flow". The unchanged `test/account-login-ui.cjs` also runs against the workerd-served site. |
 
 ### `job_runs` in group C
 
@@ -99,10 +101,18 @@ First recorded at main `727df06`; items 1, 2 and 5 are updated to what the harne
 5. **Every cron records its run in `job_runs`,** and group C asserts the rows (see "`job_runs` in group C"). The re-score job records `failed` on the first tick and `skipped` on the replay when every provider is down; the owner has not yet confirmed that this is the intended record (#557).
 6. **The gas cache can never store.** `env.CACHE.put(..., { expirationTtl: 15 })` targets a KV binding that does not exist, and it would throw if one were added with that TTL.
 
-## Not implemented on main (named, not failed)
+## The export day in the keyboard flow
 
-- **Compare:** there is no comparison page. Peer comparison is PR #323.
-- **Account export download by keyboard:** it needs a signed session. Its API is covered by `test/dsar.mjs`.
+The flow seeds one `intel_daily_aggregates` row two days before "now" and downloads the CSV from the market-intel page by keyboard. The check reads the file instead of matching a pattern: the header is the handler's nine columns, exactly one data row has the seeded day and chain `ethereum`, and that row carries `total_events` 42, `unique_wallets` 7 and `avg_defi_score` 600. No date is written in the script; it used to accept only a seeded day from 1 to 9 December 2026, so every run from 12 December failed (#565).
+
+- "Now" is read once. `seedDay(now)` in `test/lib/workerd-flow-util.cjs` gives the day; every day is a UTC calendar day.
+- `--now <UTC instant>` replaces "now" for the seed and its check only. The Worker cuts the export window from its own clock and the page asks for 30 days, so a `--now` whose seeded day falls before that window exits 2 and runs nothing. A later date is fine.
+- Year ends, 28/29 February, month ends and 23:59:59.999Z against 00:00:00Z are covered offline in `test/workerd-flow-util.mjs`, which is in `npm test`: the helper with the clock as an argument, and the real export handler on the D1 shim with the clock stubbed, including the inclusive `?days=` cutoff.
+- The browser is `CHROMIUM_PATH` if set, else what `test/browser-harness.cjs` finds. With no browser the script prints one line and exits 1 before the runtime starts.
+
+## Not implemented (named, not failed)
+
+- **Account export download by keyboard:** it needs a signed session in the browser. The local browser session is #566. Its API is covered by `test/dsar.mjs`.
 
 ## Baseline (this container, Node 22, workerd 1.20261207.1)
 
@@ -115,10 +125,11 @@ First recorded at main `727df06`; items 1, 2 and 5 are updated to what the harne
 | CLI migrate rest | ~3,200 |
 | 3 crons, one tick | ~50 |
 | replay | ~25 |
-| keyboard flow, both viewports, incl. start | ~29,000 |
+| keyboard flow, both viewports, incl. start | ~12,000 |
 
 ## CI
 
-These suites are **not** in `test/run.mjs` or any workflow. Wiring them is for S02/S03 (#200). The suggested shape:
+`node test/workerd-flow.cjs` runs in the site/browser job of `tests.yml`, after the site build and `npx playwright install --with-deps chromium` (#565). Its offline part, `test/workerd-flow-util.mjs`, is in `test/run.mjs`.
+
+The other suites here are **not** in `test/run.mjs` or any workflow. Wiring them is for S02/S03 (#200). The suggested shape:
 - `node test/workerd-runtime.mjs --self-test`, then `node test/workerd-runtime.mjs --json <file>` in the worker job, keeping the JSON file as an artifact also when the step fails. It needs only `npm ci`.
-- `node test/workerd-flow.cjs` in the site/browser job, after the Jekyll build and `npx playwright install --with-deps chromium`.

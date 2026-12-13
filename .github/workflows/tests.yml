@@ -159,6 +159,13 @@ jobs:
       - name: Signed-out journey and access refusals (browser, #223)
         run: node test/access-state-a11y.cjs
 
+      # The _site/ built above, served by the real Worker in workerd and driven
+      # by keyboard at 1280 and 390 px: discover, inspect, compare, export.
+      # Its dates are covered offline by test/workerd-flow-util.mjs (npm test).
+      # The name is quoted: unquoted, YAML reads " #565)" as a comment.
+      - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
+        run: node test/workerd-flow.cjs
+
       - name: Asset watchlists and Watch action (browser, #226)
         run: node test/asset-watchlist-a11y.cjs
 
