@@ -26,6 +26,18 @@
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
 - Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
 
+## Unreleased — Dated valuations stay reproducible (CI audit)
+
+- `computeCap` and `computeFdv` refuse a price or supply observation that
+  belongs to another subject (another `subject_id`, or the same id string
+  under another `subject_type`), and any price, supply or FX input ingested
+  after the derived row's `recorded_at`. Both are a `TypeError` with nothing
+  stored. The same inputs recorded at or after their ingestion still compute.
+  No caller in the Worker derives rows yet, so no stored data changes. Rules
+  and the refusal form are in `docs/data-contracts/capitalization.md`;
+  whether an already superseded input is accepted stays an open decision,
+  pinned by a test (#588).
+
 ## Unreleased — Evidence store interface (#196)
 
 - New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
