@@ -138,6 +138,26 @@ const list = await listOverrides(db, { now: T(4, 0), soon_seconds: 2 * DAY });
 check("the console list states each override's state, including expiring soon",
   list.find((o) => o.override_id === low.override_id).state === "expiring_soon" && list.find((o) => o.override_id === w.override_id).state === "expired" &&
   list.find((o) => o.override_id === cap.override_id).state === "revoked", list.map((o) => [o.subject.id, o.state]));
+// ── point in time (S05-N42, N43): an override applies at an as-of only if it was recorded by then ──
+const rerun = async (day) => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin",
+  subjects: SUBJECTS, as_of: T(day, 12), published_at: T(5, 1), evaluators: EVAL, contextFor });
+const late = await createOverride(db, base({ ...SUBJECTS[11], reason_text: "recorded after the day-3 snapshot, start back-dated (synthetic)",
+  starts_at: T(3, 0), expires_at: T(6), review_by: T(5) }), { max_seconds: MAX, at: T(3, 20) });
+check("S05-N42: an override recorded after an as-of is not in force at that as-of, even with an earlier start",
+  (await activeOverrides(db, SUBJECTS[11], T(3, 12))).length === 0 && (await activeOverrides(db, SUBJECTS[11], T(3, 21))).some((o) => o.override_id === late.override_id));
+const re3 = await rerun(3);
+check("S05-N42: re-running the day-3 cutoff after that override was recorded yields the original snapshot", re3.snapshot_id === s3.snapshot.snapshot_id && re3.created === false, re3);
+const re1 = await rerun(1);
+check("S05-N42: re-running the day-1 cutoff after the withhold expired still applies it (it was in force then) and yields the original snapshot",
+  re1.snapshot_id === s1.snapshot.snapshot_id && re1.created === false, re1);
+const revErr = await err(() => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS,
+  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)" }));
+check("S05-N43: a revision whose content equals the original is refused, and the original is not marked superseded",
+  revErr?.code === "revision_without_change" && !(await getSnapshot(db, s3.snapshot.snapshot_id)).snapshot.superseded, { code: revErr?.code, msg: revErr?.message });
+const s4 = await publish(4);
+check("S05-N42: the next publication after it was recorded applies it", item(s4, 11).overrides.some((m) => m.override_id === late.override_id) &&
+  item(s4, 11).decision?.state !== "rated", item(s4, 11));
+
 check("renewal is a new record: the original is immutable", /append-only/.test((() => { try { db.db.exec(`UPDATE risk_overrides SET expires_at = '${T(9)}'`); } catch (e) { return e.message; } })() || ""));
 let mut = 0;
 for (const sql of ["DELETE FROM risk_overrides", "DELETE FROM risk_override_audit", "UPDATE risk_override_events SET reason = 'x'"]) { try { db.db.exec(sql); } catch { mut++; } }

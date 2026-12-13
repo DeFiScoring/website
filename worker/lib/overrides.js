@@ -78,22 +78,27 @@ export async function revokeOverride(db, override_id, { actor_role, reason, at =
 function rowToPublic(r) {
   return { override_id: r.override_id, subject: { type: r.subject_type, id: r.subject_id }, kind: r.kind, dimension_key: r.dimension_key, min_severity: r.min_severity,
     reason_code: r.reason_code, reason: r.reason_text, evidence_refs: JSON.parse(r.evidence_refs_json), approval_ref: r.approval_ref, actor_role: r.actor_role,
-    starts_at: r.starts_at, expires_at: r.expires_at, review_by: r.review_by, audited: !!r.audited, revoked_at: r.revoked_at || null };
+    starts_at: r.starts_at, expires_at: r.expires_at, review_by: r.review_by, audited: !!r.audited, recorded_at: r.recorded_at || null, revoked_at: r.revoked_at || null };
 }
 
 export function overrideState(o, now, soon_seconds = 0) {
   if (!o.audited) return 'proposed';
+  // Point in time (S05-N42): at an instant before the override was recorded
+  // (its audit row), it did not exist yet, whatever its starts_at says. A
+  // back-dated start therefore never changes a snapshot already published,
+  // nor a re-run or revision of an earlier cutoff.
+  if (o.recorded_at && ms(now) < ms(o.recorded_at)) return 'proposed';
   if (o.revoked_at && ms(o.revoked_at) <= ms(now)) return 'revoked';
   if (ms(now) >= ms(o.expires_at)) return 'expired';
   if (ms(now) < ms(o.starts_at)) return 'proposed';
   return ms(o.expires_at) - ms(now) <= soon_seconds * 1000 ? 'expiring_soon' : 'active';
 }
 
-const SELECT = `SELECT o.*, a.override_id AS audited,
+const SELECT = `SELECT o.*, a.override_id AS audited, a.at AS recorded_at,
   (SELECT MIN(e.at) FROM risk_override_events e WHERE e.override_id = o.override_id AND e.event = 'revoked') AS revoked_at
   FROM risk_overrides o LEFT JOIN risk_override_audit a ON a.override_id = o.override_id`;
 
-/** Overrides in force for a subject at `as_of`: audited, started, unexpired, unrevoked. */
+/** Overrides in force for a subject at `as_of`: recorded (audited) by then, started, unexpired, unrevoked. */
 export async function activeOverrides(db, { subject_type, subject_id }, as_of) {
   const { results } = await db.prepare(`${SELECT} WHERE o.subject_type = ? AND o.subject_id = ? ORDER BY o.starts_at, o.override_id`).bind(subject_type, subject_id).all();
   return results.map(rowToPublic).filter((o) => ['active', 'expiring_soon'].includes(overrideState(o, as_of)));

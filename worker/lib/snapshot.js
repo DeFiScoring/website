@@ -127,7 +127,8 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
   const canaryIds = new Set(canary ? canary.subject_ids : []);
   // The cohort's latest published snapshot strictly before this as-of (a revision of it wins), for input and
   // coverage attribution (S05-088). Not the current pointer: a re-run at an earlier cutoff must not see later snapshots.
-  const priorPtr = cohort_id && !revision_of
+  // A revision compares with the same prior as its original (same as-of), so an unchanged input keeps its attribution (S05-N43).
+  const priorPtr = cohort_id
     ? await db.prepare("SELECT snapshot_id FROM risk_snapshots WHERE cohort_id = ? AND state = 'published' AND as_of < ? ORDER BY as_of DESC, published_at DESC, rowid DESC LIMIT 1").bind(cohort_id, as_of).first()
     : null;
   const prior = new Map();
@@ -273,6 +274,12 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
     return { ...it, item, state: it.decision.state, item_hash: hashOf({ s: subjKey(it), version_id: it.version_id, evaluation_id: it.evaluation_id, item }) };
   });
   const content_hash = hashOf(ordered.map((o) => o.item_hash));
+  if (revision_of) {
+    // A revision must change something (S05-N43): one equal to the original
+    // would mark it superseded and move the pointer without correcting anything.
+    const orig = await db.prepare('SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?').bind(revision_of).first();
+    if (orig && orig.content_hash === content_hash) throw new SnapshotError('revision_without_change', revision_of);
+  }
   const snapshot_id = hashOf({ cohort_id, as_of, content_hash, revision_of });
   const existing = await db.prepare('SELECT * FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   const cur = await currentPointer(db, cohort_id);
