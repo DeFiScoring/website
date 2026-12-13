@@ -10,9 +10,25 @@
  * scan — it returns the latest persisted score, or a "no score yet"
  * placeholder. This keeps the endpoint cheap (one indexed D1 SELECT)
  * and makes it safe to put behind a 5-minute edge cache.
+ *
+ * A read that could not be made (no database binding, or the query failed)
+ * is a third answer, not the placeholder: it says "unavailable", carries
+ * UNAVAILABLE_HEADERS and is never cached. See readLatestScore.
  */
 
 import { bandMeta, markSvg, UNKNOWN_BAND } from "../lib/bands.js";
+import { STATUS } from "../lib/data-status.js";
+
+// How a monitor tells "the score could not be read" from "this wallet has no
+// history" without parsing a picture: scripts/smoke.mjs fails its badge check
+// on this header. `no-store` because a failed read describes this moment, not
+// the wallet — a shared cache replaying it would keep an outage on screen
+// after the database is back. Spread last, so it replaces the cache lifetime.
+export const DATA_STATUS_HEADER = "x-defiscoring-data-status";
+export const UNAVAILABLE_HEADERS = Object.freeze({
+  "cache-control": "no-store",
+  [DATA_STATUS_HEADER]: STATUS.UNAVAILABLE,
+});
 
 // The thresholds used to be redeclared inline here, and drifted out of sync
 // with the dashboard's own copy (750/670/580) — the same wallet could show a
@@ -69,7 +85,7 @@ function svg({ score, meta, label, sublabel }) {
 </svg>`;
 }
 
-function badgeResponse(body, { cacheSecs = 300, status = 200 } = {}) {
+function badgeResponse(body, { cacheSecs = 300, status = 200, unavailable = false } = {}) {
   return new Response(body, {
     status,
     headers: {
@@ -78,6 +94,7 @@ function badgeResponse(body, { cacheSecs = 300, status = 200 } = {}) {
       "access-control-allow-origin": "*",
       // Hint Discord/Slack/etc. to render via the unfurler without redirect chains
       "x-content-type-options": "nosniff",
+      ...(unavailable ? UNAVAILABLE_HEADERS : {}),
     },
   });
 }
@@ -92,7 +109,10 @@ function badgeResponse(body, { cacheSecs = 300, status = 200 } = {}) {
 // does. Two readers deriving a score independently is how a badge and a
 // share card end up disagreeing about the same wallet.
 export async function latestScoreFor(env, addr) {
-  if (!env.HEALTH_DB) return null;
+  // `null` from here means one thing: the read succeeded and found no row.
+  // A missing binding used to return null as well, which made a release
+  // deployed without its database look like a site nobody had ever scanned.
+  if (!env.HEALTH_DB) throw new Error("HEALTH_DB is not bound");
   const row = await env.HEALTH_DB
     .prepare("SELECT score, computed_at, source_json FROM health_scores WHERE wallet = ? ORDER BY computed_at DESC LIMIT 1")
     .bind(addr).first();
@@ -131,6 +151,24 @@ export async function latestScoreFor(env, addr) {
   return { score: row.score, computed_at: row.computed_at, coverage, model };
 }
 
+/**
+ * latestScoreFor, with a read that could not be made kept apart from a read
+ * that found nothing (#591). Every public reader goes through this one:
+ *
+ *   { row, unavailable: false }       the read succeeded; row is null when
+ *                                     the wallet has no history
+ *   { row: null, unavailable: true }  no binding, or the query failed; this
+ *                                     says nothing about the wallet
+ */
+export async function readLatestScore(env, addr) {
+  try {
+    return { row: await latestScoreFor(env, addr), unavailable: false };
+  } catch (e) {
+    console.warn("[badge] score history could not be read:", e && e.message);
+    return { row: null, unavailable: true };
+  }
+}
+
 export async function handleScoreBadge(request, env, walletPath) {
   // walletPath is e.g. "0xabc….svg" — strip the extension.
   const m = /^(0x[0-9a-fA-F]{40})\.svg$/.exec(walletPath || "");
@@ -142,7 +180,16 @@ export async function handleScoreBadge(request, env, walletPath) {
   }
   const addr = m[1].toLowerCase();
 
-  const row = await latestScoreFor(env, addr).catch(() => null);
+  const { row, unavailable } = await readLatestScore(env, addr);
+  if (unavailable) {
+    // Still HTTP 200, as this route answered before: whether a failed read
+    // should be a 503 (monitors see it, embeds may break) is an open decision
+    // in #591. Until then the label, the header and no-store carry it.
+    return badgeResponse(
+      svg({ score: "—", meta: UNKNOWN_BAND, label: "DeFi Score", sublabel: "unavailable" }),
+      { unavailable: true },
+    );
+  }
   if (!row || !Number.isFinite(row.score)) {
     return badgeResponse(
       svg({ score: "—", meta: UNKNOWN_BAND, label: "DeFi Score", sublabel: "no scan yet" }),

@@ -52,7 +52,7 @@ function production({ worker = C, site = C, siteMissing = false } = {}) {
       return siteMissing ? new Response(HOME, { headers: { "content-type": "text/html" } }) : json({ sha: site });
     }
     if (u.pathname.startsWith("/badge/")) {
-      return new Response('<svg xmlns="http://www.w3.org/2000/svg" aria-label="DeFi score: no scan yet"></svg>', { headers: { "content-type": "image/svg+xml" } });
+      return new Response('<svg xmlns="http://www.w3.org/2000/svg" aria-label="DeFi Score — no scan yet"></svg>', { headers: { "content-type": "image/svg+xml" } });
     }
     return new Response(`<html><head><title>DeFi Scoring</title></head></html>`, {
       headers: { "content-type": "text/html", "strict-transport-security": "max-age=63072000" } });

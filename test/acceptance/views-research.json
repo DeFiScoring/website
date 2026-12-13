@@ -1,10 +1,17 @@
 {
-  "$comment": "Research views for browser-matrix.cjs --views (#139, #217-#222). Built from the session 06 stack #267 \u2192 #372 \u2192 #323 \u2192 #339 \u2192 #387 (fixture mode, demo data). Asset ids and snapshot ids are the synthetic fixtures in assets/fixtures/research/. Data modes fail the fixture reads as well as /api/*. live_unavailable turns on window.DEFI_RESEARCH_LIVE with /api/* answering 500: the page must not show fixture rows as published. Tests and fixtures only; UI belongs to session 06.",
+  "$comment": "Research views for browser-matrix.cjs --views (#139, #217-#222). Built from the session 06 stack #267 \u2192 #372 \u2192 #323 \u2192 #339 \u2192 #387 (fixture mode, demo data). Asset ids and snapshot ids are the synthetic fixtures in assets/fixtures/research/. Data modes fail the fixture reads as well as /api/*. live_unavailable turns on window.DEFI_RESEARCH_LIVE with /api/* answering 500: the page must not show fixture rows as published. workflow_steps binds each analyst workflow step (#246 gate 5: discover, inspect, compare, export) to the view that carries it; a table that leaves a step unnamed is refused (#564). empty_state is the view's own no-result answer, loaded at both workflow sizes. Tests and fixtures only; UI belongs to session 06.",
   "views": [
     {
       "path": "/research/",
       "heading": "research index",
       "present": true,
+      "workflow_steps": [
+        "discover"
+      ],
+      "empty_state": {
+        "path": "/research/?q=zz-no-such-asset",
+        "text": "No asset in this snapshot matches"
+      },
       "data": true,
       "data_routes": [
         "/assets/fixtures/research/",
@@ -37,6 +44,10 @@
       "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
       "heading": "Corvid Oracle",
       "present": true,
+      "workflow_steps": [
+        "inspect",
+        "export"
+      ],
       "data": true,
       "data_routes": [
         "/assets/fixtures/research/",
@@ -52,6 +63,9 @@
       "path": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
       "heading": "Compare",
       "present": true,
+      "workflow_steps": [
+        "compare"
+      ],
       "data": true,
       "data_routes": [
         "/assets/fixtures/research/",

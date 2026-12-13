@@ -13,6 +13,10 @@
 //   - A capitalization is computed only from stored observation IDs and only
 //     from a circulating supply. FDV and protocol TVL have their own tables
 //     and cannot enter the circulating-cap path.
+//   - A cap or FDV for a subject is computed only from that subject's own
+//     price and supply observations, and only from inputs ingested by the
+//     time the derived row is recorded. Anything else is a TypeError and
+//     stores nothing.
 //   - Absence of a row reads as status 'none', never as zero.
 // ----------------------------------------------------------------------------
 
@@ -175,6 +179,22 @@ async function derive(db, o, { table, idCol, prefix, measure, definitions, wrong
   const price = o.price_obs_id ? await db.prepare('SELECT * FROM price_observations WHERE obs_id = ?').bind(o.price_obs_id).first() : null;
   const supply = o.supply_obs_id ? await db.prepare('SELECT * FROM supply_observations WHERE obs_id = ?').bind(o.supply_obs_id).first() : null;
   const fx = o.fx_obs_id ? await db.prepare('SELECT * FROM fx_observations WHERE obs_id = ?').bind(o.fx_obs_id).first() : null;
+  // Identity: the price and the supply must be observations of the subject the
+  // derived row is labelled with. (An FX row is keyed by its currency pair,
+  // which the arithmetic checks against the price currency.)
+  for (const [name, input] of [['price', price], ['supply', supply]]) {
+    if (input && (input.subject_type !== s.subject_type || input.subject_id !== s.subject_id)) {
+      fail(`${table} for ${s.subject_type} ${s.subject_id} cannot use ${name} observation ${input.obs_id} of ${input.subject_type} ${input.subject_id}`);
+    }
+  }
+  // Availability: a row recorded at T uses only inputs ingested by T, the rule
+  // the as-of readers apply. Compared with recorded_at, not effective_at, so a
+  // derivation recorded now for a past date can use data that arrived late.
+  for (const [name, input] of [['price', price], ['supply', supply], ['fx', fx]]) {
+    if (input && input.ingested_at > recorded_at) {
+      fail(`${table} recorded at ${recorded_at} cannot use ${name} observation ${input.obs_id} ingested at ${input.ingested_at}`);
+    }
+  }
   if (supply && !definitions.includes(supply.definition)) {
     fail(`${table} needs a ${definitions.join(' or ')} supply, got ${supply.definition} (${wrongDefinition})`);
   }
@@ -223,6 +243,8 @@ async function derive(db, o, { table, idCol, prefix, measure, definitions, wrong
  * Compute and store a USD circulating market cap from stored observations.
  * Takes observation IDs only: a TVL or FDV figure has no way in. A
  * non-circulating supply observation is a TypeError (and a trigger backs it).
+ * So is a price or supply observation of another subject, and any input
+ * ingested after `recorded_at`; no row is stored in either case.
  */
 export function computeCap(db, o) {
   return derive(db, o, {
