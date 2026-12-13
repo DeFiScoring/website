@@ -116,6 +116,38 @@
 - Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
   pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
 
+## Unreleased — Unavailable inputs never produce a score (CI audit)
+
+- **Contract change, `GET /api/score/{slug}` (#551, #119):** `score` and `band`
+  are nullable. A component that was not observed earns no points (an unknown
+  7-day TVL change used to earn 50, so an empty upstream body was a cached
+  15 · red). Below `min_coverage` the score is withheld with
+  `status: "insufficient"`; above it and below full coverage it is labelled
+  `partial` with its `coverage`. New fields: `status`, `reason`,
+  `status_version`, `coverage`, `min_coverage`, `inputs`, `pillars.*.status`
+  and `pillars.*.components`. Legacy breakdown fields are kept and are `null`
+  when unobserved.
+- A JSON `null`, array or string body, and a null `currentChainTvls`, no longer
+  answer HTTP 500: an unreadable body is 502 `unavailable` with a `reason`.
+- Cache key `score:v1:` → `score:v2:`, so numbers cached before the fix are
+  never replayed. Only a score is cached; a withheld score is not written.
+- New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`),
+  contract in `docs/data-status.md`; the model moved to
+  `worker/lib/protocol-score.js`. The risk badge shows "Not scored" for a
+  withheld score.
+- Wallet score: a first-transaction date remembered from an earlier scan no
+  longer turns a total outage into a score. A wallet scanned in the last week
+  used to come out of an outage with a number at 15% coverage, stored and shown
+  on its badge; it is now unscored (`data_unavailable`) and no row is written.
+- Tests: `test/unavailable-inputs.mjs` drives one failure table through
+  `GET /api/wallet-score`, `POST /api/health-score` and `GET /api/score/{slug}`
+  (no number, no row, no cached number, prior state untouched, recovery on a
+  clock-aware cache); `test/protocol-score-status.mjs` covers the vocabulary
+  and the protocol model.
+- Not decided here, recorded in `docs/data-status.md`: whether abstentions may
+  be cached briefly, the 0.5 coverage threshold, and registering the abstaining
+  protocol model as a new version.
+
 ## Unreleased — Wallet backend fixes
 
 Bug-fix pass over the wallet path: SIWE sign-in, sessions, multi-wallet

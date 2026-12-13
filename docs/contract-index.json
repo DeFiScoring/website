@@ -1117,9 +1117,8 @@
     {
       "id": "data-status",
       "owner_issue": 119,
-      "status": "planned",
-      "doc": null,
-      "pr": 265
+      "status": "merged",
+      "doc": "docs/data-status.md"
     },
     {
       "id": "job-state",
@@ -1799,7 +1798,7 @@
       "entry": "legacy-health-score",
       "test": "test/legacy-health-score.mjs",
       "pr": 300,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1999,7 +1998,7 @@
       "entry": "protocol-score-status",
       "test": "test/protocol-score-status.mjs",
       "pr": 265,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2434,7 +2433,7 @@
       "file": "worker/index.js",
       "entry": "protocol-score block (data-status abstain)",
       "pr": 265,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "worker/index.js",
@@ -2446,7 +2445,7 @@
       "file": "worker/index.js",
       "entry": "handleHealthScore body + wallet-score import",
       "pr": 300,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "worker/index.js",

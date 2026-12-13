@@ -601,7 +601,13 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
   //
   // Callers get `scored:false` + a machine-readable reason and the pillar
   // detail so the UI can explain exactly what was checked.
-  const anyRealSignal = [Lr, Ph, Lp, Gv, Ag].some((p) => p.real);
+  //
+  // A first-transaction time replayed from the cache (`Ag.cached`) is a
+  // remembered fact, not a source answering now. On its own it does not make
+  // an outage scoreable: a wallet scanned last week would otherwise come out
+  // of a total outage with a number built from four neutral placeholders,
+  // stored and shown on its badge (#551).
+  const anyLiveSignal = [Lr, Ph, Lp, Gv].some((p) => p.real) || (Ag.real && !Ag.cached);
   const hasFootprint =
     (Ph.real && (Ph.totalUsd || 0) > 0) ||
     // Tokens found but none priced (every price tier down) is still a real
@@ -613,8 +619,8 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     // transaction was today has ageDays === 0 but very much has a footprint.
     (Ag.real && (Ag.firstTxAt != null || (Ag.ageDays || 0) > 0));
 
-  if (!anyRealSignal || !hasFootprint) {
-    const reason = anyRealSignal ? "no_onchain_history" : "data_unavailable";
+  if (!anyLiveSignal || !hasFootprint) {
+    const reason = anyLiveSignal ? "no_onchain_history" : "data_unavailable";
     return {
       success: true,
       wallet,

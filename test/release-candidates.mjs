@@ -101,8 +101,11 @@ const PRODUCERS = [
         const usable = ds.USABLE.includes(s);
         let v;
         try {
+          // A partial is asked for with its coverage, as the contract requires;
+          // a module that drops it still fails the gate below.
           v = ds.statusValue(s, s === "observed_zero" ? 0 : usable ? 1 : 5,
-            { as_of: iso(NOW - MIN), source: "fixture", reason: s === "observed" || s === "observed_zero" ? null : `fixture_${s}` });
+            { as_of: iso(NOW - MIN), source: "fixture", reason: s === "observed" || s === "observed_zero" ? null : `fixture_${s}`,
+              ...(s === "partial" ? { coverage: 0.5 } : {}) });
         } catch (e) { v = { status: s, error: e.message }; }
         out.push({ section: "contracts.data_status", item: { label: `#362 statusValue(${s})`, ...v },
           meta: { route: "worker/lib/data-status.js statusValue", expected: `a #119 v1 value object for ${s}${s === "partial" ? " with coverage in [0,1)" : ""}` } });

@@ -1,0 +1,128 @@
+# Data-status contract
+
+`status_version: "1"` · owner: #119 · module: `worker/lib/data-status.js`
+
+One vocabulary for "what do we actually know about this value", used by every
+integrity fix under #106 (protocol score #119, RWA export #120, RWA asset score
+#121, portfolio RWA exposure #122, NFT reader #123, consumers #124, FX #73) and
+extended — never redefined — by the class models in #112.
+
+The rule behind it: **a failed lookup is never presented as an observation.**
+No neutral defaults, no zero-fill presented as data, no sample values in real
+totals.
+
+## Words
+
+| status | meaning | usable in a score or total? |
+|---|---|---|
+| `observed` | Read from a source, with `as_of` and `source`. | yes |
+| `observed_zero` | The source affirmatively reported zero / empty. A real answer, distinct from a gap. | yes (as 0) |
+| `stale` | Last good observation is older than its freshness budget; shown with its age. | yes, labelled |
+| `partial` | Some required inputs observed, others not (or a documented fallback rule applied); `coverage` in [0, 1) is required (`statusValue` refuses a partial without it). | yes, labelled |
+| `unavailable` | The source could not be read: timeout, HTTP error, malformed body, quota. | **no** |
+| `insufficient` | Sources answered, but the evidence is too thin to score; score withheld. | **no** |
+| `unpriced` | A holding was observed but no value could be attached. Listed and counted; excluded from every total and share. | **no** |
+| `demo` | Illustrative data. Never mixed into real totals; never labelled with a real wallet or issuer. | **no** |
+| `conflicting` | Sources disagree beyond tolerance. The value object's own `value` is `null`: no source wins. Nothing emits it yet. | **no** |
+
+The display states built on these words (labels, symbols, what may be printed)
+are in `docs/state-vocabulary.md`.
+
+The list is frozen at `status_version: "1"`. Adding or renaming a word is a
+contract change: bump `STATUS_VERSION`, note it in `CHANGELOG.md` and `api.md`.
+`findVocabularyViolations()` fails a test when any `status` / `*_status`
+field in a payload holds a word outside this list.
+
+## Value object
+
+```json
+{ "status": "observed", "value": 1500000000, "as_of": "2026-12-09T12:00:00.000Z", "source": "defillama" }
+{ "status": "unavailable", "value": null, "as_of": null, "source": "defillama", "reason": "tvl_missing" }
+```
+
+- `value` is `null` for every status that is not usable.
+- `reason` is a machine-readable string, required for every status other than
+  `observed` and `observed_zero`.
+- `as_of` is the time the value describes (not the time it was served).
+
+A scored object adds `coverage` (share of weight backed by usable inputs,
+0–1, rounded to 4 places as in `coverageOf`) and, when it abstains,
+`score: null` with `status` `insufficient` or `unavailable` and a `reason`.
+
+## Request errors are not data statuses
+
+Invalid input (HTTP 400) and "not found upstream" (HTTP 404) keep their codes
+and carry no `status`. An upstream that cannot be read answers 502 with
+`status: "unavailable"` and a `reason`, and is not cached.
+
+## Mapping of existing fields
+
+| existing field | status |
+|---|---|
+| `real: true` (wallet and protocol pillars) | `observed` |
+| `real: false` | `unavailable` |
+| wallet score `scored: false`, `reason: "data_unavailable"` | `unavailable` |
+| wallet score `scored: false`, `reason: "no_onchain_history"` | `insufficient` |
+| wallet score `coverage < 1` | `partial` |
+| protocol score `score: null` | `insufficient` (thin evidence) or `unavailable` (upstream unreadable) |
+
+The wallet score keeps its existing `scored` / `reason` fields;
+`fromWalletReason()` maps them.
+
+## Consumers (to adopt this in their own issues)
+
+- **Exports (#120):** one typed snapshot per report; every row and module
+  carries a status; `unpriced` rows excluded from totals with the count shown;
+  `demo` only without a wallet, watermarked.
+- **Exposure / RWA (#121, #122, #128):** unknown issuer → `insufficient`, no
+  grade; no invented holding values.
+- **NFT (#123):** provider exhaustion → `unavailable`, never `observed_zero`,
+  never cached as holdings.
+- **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
+  stay in USD and say so; never relabelled 1:1.
+- **Cache, badge, alerts, storage (#124):** carry `status` through; an alert
+  never fires on `unavailable`.
+
+Nothing in a status, label or this document states or implies a guarantee of
+accuracy: a status describes what was read, not whether it is right.
+
+## Unavailable inputs and the cache
+
+What the two score routes do today when their inputs cannot be read:
+
+| route | answer | history row | cache write |
+|---|---|---|---|
+| `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | none |
+| `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | none |
+| `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
+| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
+
+Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`:
+
+- No cache entry written for an unavailable or withheld answer holds a number.
+- A number cached, or a history row written, before an outage is left byte for
+  byte as it was by a request made during the outage.
+- Entries under the old key prefixes (`score:v1:`, `health:v1:`) carry no
+  status and are never read.
+- Every history row carries the model that produced it.
+
+## Open decisions
+
+Recorded here so that the code does not take them silently.
+
+1. **Abstention cache.** The 13 December 2026 audit asked for no cache write
+   at all when inputs are unavailable; #119 allows a brief, labelled
+   abstention entry, with the duration to be set after baseline measurement.
+   Today the protocol route writes nothing and the legacy wallet route keeps a
+   labelled abstention for 120 seconds. Writing nothing means every request
+   for a thin protocol reads the upstream again. One rule for both routes
+   (none, or brief and labelled with a stated duration) is the owner's call.
+2. **Protocol abstention threshold.** `MIN_COVERAGE` (0.5) and the choice not
+   to rescale a partial score to the observed weight are provisional, pending
+   the risk-research review named in #119. Both are named constants in
+   `worker/lib/protocol-score.js`.
+3. **Model registration.** `docs/models/registry.md` says the abstaining
+   protocol score is registered as a new version when it lands. That lifecycle
+   step is not done here: the registry still lists `protocol-safety@legacy-2026`
+   and `wallet-health-legacy@legacy` as active, and the protocol payload
+   carries no model identifier.

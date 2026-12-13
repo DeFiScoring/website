@@ -240,7 +240,7 @@ Credit bureaus settled this decades ago: a thin file is *unscorable*, not *poor*
 Two conditions produce an unscored result:
 
 - **`no_onchain_history`** — our sources responded, and the wallet has no footprint: no portfolio value, no tokens, no DeFi positions, no governance votes, and no Ethereum transaction history. A brand-new address lands here.
-- **`data_unavailable`** — no data source responded at all (RPC outage, rate limiting, missing API key). Scoring on zero real signals would grade our infrastructure rather than the wallet.
+- **`data_unavailable`** — no data source responded at all (RPC outage, rate limiting, missing API key). Scoring on zero real signals would grade our infrastructure rather than the wallet. A first-transaction date remembered from an earlier scan is not a response: when it is the only signal, the wallet is still unscored.
 
 In both cases the response still includes **all five pillars** with their coverage flags and rationale, plus a plain-language `explanation`, so the dashboard can show exactly what was checked and what was found.
 
@@ -295,7 +295,7 @@ Half from contract age, half from audit count.
 ### 3.2 Liveness — 30%
 
 - **TVL-to-market-cap ratio** — up to 50 points, capped at a ratio of 2.0. When market cap is unavailable, a non-zero TVL earns partial credit of 25.
-- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline.
+- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline. When the seven-day change cannot be computed (no history, a single point, or a zero starting value) the component earns **no points** and is reported as `unavailable` or `insufficient`; it is not treated as stable.
 
 ### 3.3 Security — 30%
 
@@ -304,9 +304,17 @@ Source-verification signals only:
 - **+60** — contract source code is verified on the block explorer.
 - **+40** — contract is not a proxy. Upgradeable proxies score 0 here, reflecting that their logic can change.
 
-If source code cannot be retrieved, this pillar returns 0 and is flagged `real: false`.
+If source code cannot be retrieved, the pillar is `unavailable`: it earns no points, its value is `null`, and it is flagged `real: false`.
 
-### 3.4 Protocol bands
+### 3.4 Missing inputs and abstention
+
+Every component (contract age, audit count, TVL ratio, TVL stability, source verification, proxy status) reports a data status (defined in `docs/data-status.md` in the repository) — `observed`, `observed_zero`, `partial`, `unavailable` or `insufficient` — and a component that was not observed earns **no points**. There are no neutral defaults.
+
+**Coverage** is the share of the composite weight backed by an observed component (contract age and audit count 20% each, TVL ratio and stability 15% each, source verification 18%, proxy status 12%). Below **50% coverage the score is withheld**: `score` and `band` are `null` and `status` is `insufficient`. At or above it, the score is the points actually earned and `status` is `partial` whenever coverage is below 100%. A missing component lowers the score rather than being guessed, so a partial score should be read together with its coverage.
+
+An upstream that cannot be read at all — timeout, HTTP error, a body that is not a protocol object — is `unavailable`, answers HTTP 502 and is never cached. A withheld score is not cached either; a computed score is cached for six hours. The 50% threshold is provisional and under review.
+
+### 3.5 Protocol bands
 
 | Band | Range |
 | :--- | :--- |
@@ -314,7 +322,7 @@ If source code cannot be retrieved, this pillar returns 0 and is flagged `real: 
 | <span class="band-dot" style="background:#facc15"></span>**Yellow** | 50 – 79 |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Red** | 0 – 49 |
 
-### 3.5 Protocol score limitations
+### 3.6 Protocol score limitations
 
 This model reads **three signals**: contract age, audit count, and source verification, plus TVL movement. It is a coarse screen, not a security review.
 
