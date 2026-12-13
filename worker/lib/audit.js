@@ -61,6 +61,13 @@ export const ACTIONS = Object.freeze({
   // Credential references (#210): never a value; fingerprint at most.
   "credential.change": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "kind", "from_state", "to_state", "fingerprint", "env_class", "expires_at", "replaces_ref", "version"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
+  // Backfill controls (#145, worker/handlers/admin/backfill.js): operator
+  // state changes on an offline-planned job; no external effect.
+  "backfill.plan":     { criticality: "routine",  resource: "backfill",       fields: ["status", "dry_run"] },
+  "backfill.start":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.pause":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.resume":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.cancel":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
 });
 
 export const REASON_MAX = 500;

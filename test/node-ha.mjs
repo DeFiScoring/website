@@ -22,13 +22,15 @@ import { steady, HOLDERS } from "./sim/scenarios/node-acceptance.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "sim/scenarios/ha");
-const topology = JSON.parse(fs.readFileSync(path.join(dir, "topology.json"), "utf8"));
-const scenarios = fs.readdirSync(dir).filter((f) => f !== "topology.json" && f.endsWith(".json")).sort()
+const loadTopology = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+const topologies = Object.fromEntries(fs.readdirSync(dir).filter((f) => f.startsWith("topology")).map((f) => [f, loadTopology(f)]));
+const scenarios = fs.readdirSync(dir).filter((f) => !f.startsWith("topology") && f.endsWith(".json")).sort()
   .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
 
 export const DRIVER_VERBS = Object.freeze([
   "connect", "heartbeat", "tick", "disconnect", "siteLoss", "siteRestored", "dispatch", "deliver", "read",
   "startDrain", "cancelDrain", "completeDrain", "failback", "revoke", "snapshot", "restore", "enableRouting",
+  "hostLoss", "hostRestored",
 ]);
 
 let fetched = 0;
@@ -46,8 +48,11 @@ const nodeControl = new Map();
 
 async function runScenario(sc, makeController = createOracle) {
   const { chain } = steady("ha-" + sc.name);
+  const topology = topologies[sc.topology || "topology.json"];
+  if (!topology) { check(`${sc.name}: topology ${sc.topology} exists`, false, Object.keys(topologies)); return null; }
   const nodes = topology.nodes.map((n) => ({ ...n }));
-  const co = makeController({ chain, sites: topology.sites, nodes, instances: topology.instances, minVersion: topology.minVersion, leaseSeconds: topology.leaseSeconds });
+  const co = makeController({ chain, sites: topology.sites, nodes, instances: topology.instances, minVersion: topology.minVersion, leaseSeconds: topology.leaseSeconds, drainRequires: topology.drainRequires });
+  const lostNodes = new Set(), lostSites = new Set();
   const refs = {};
   const revokedAt = new Map(); // ref -> index into accepted order
   const accepted = [];
@@ -60,8 +65,10 @@ async function runScenario(sc, makeController = createOracle) {
       case "heartbeat": for (const x of [].concat(step.instance)) co.heartbeat(x); break;
       case "tick": await co.tick(step.seconds); break;
       case "disconnect": await co.disconnect(step.instance); break;
-      case "site_loss": await co.siteLoss(step.site); break;
-      case "site_restored": co.siteRestored(step.site); break;
+      case "site_loss": await co.siteLoss(step.site); lostSites.add(step.site); break;
+      case "site_restored": co.siteRestored(step.site); lostSites.delete(step.site); break;
+      case "host_loss": await co.hostLoss(step.node); lostNodes.add(step.node); break;
+      case "host_restored": co.hostRestored(step.node); lostNodes.delete(step.node); break;
       case "chain_advance": chain.advance(step.blocks); if (step.finalize) chain.finalize(chain.finalizedNumber + step.finalize); break;
       case "node": {
         // fixture control of the chain client, outside the controller under test
@@ -87,6 +94,16 @@ async function runScenario(sc, makeController = createOracle) {
     if (r && r.ok && (step.do === "read" || step.do === "deliver")) accepted.push(r);
     if (step.expect && !subset(step.expect, r)) fail(i, step, { expect: step.expect, got: r });
     if (step.expect_route && co.route.serving !== step.expect_route.serving) fail(i, step, { expect: step.expect_route, serving: co.route.serving });
+    if (step.expect_spares) {
+      const got = Object.fromEntries(((r && r.preview && r.preview.spares) || []).map((x) => [x.id, x.independence]));
+      if (JSON.stringify(got) !== JSON.stringify(step.expect_spares)) fail(i, step, { expect_spares: step.expect_spares, got });
+    }
+    // Never serving from a machine or site that is currently lost.
+    if (co.route.serving) {
+      const inst = topology.instances.find((x) => x.id === co.route.serving);
+      const node = topology.nodes.find((n) => n.id === inst.node);
+      if (lostNodes.has(node.id) || lostSites.has(node.site)) fail(i, step, { serving_on_lost: co.route.serving });
+    }
     if (step.expect_event && !co.events.some((e) => subset(step.expect_event, e))) fail(i, step, { expect: step.expect_event, events: co.events.map((e) => e.type) });
     if (step.expect_usable) {
       const bad = step.expect_usable.filter((id) => co.instances.get(id).state !== "online" || co.revoked.has(co.instances.get(id).cred));
@@ -102,6 +119,8 @@ async function runScenario(sc, makeController = createOracle) {
   check(`${sc.name}: every observation records node, instance, session, epoch and the canonical checkpoint hash`,
     obs.every((o) => o.node && o.instance && o.session?.startsWith(o.instance + "/s") && Number.isInteger(o.epoch) && o.checkpoint_hash === chain.blockByNumber(o.checkpoint).hash), obs.find((o) => o.checkpoint_hash !== chain.blockByNumber(o.checkpoint).hash));
   const instByCred = new Map(topology.instances.map((x) => [x.cred, x.id]));
+  const promos = co.events.filter((e) => e.type === "promoted" && e.from);
+  check(`${sc.name}: every promotion away from an instance records its independence level`, promos.every((e) => ["process", "machine", "site"].includes(e.independence)), promos);
   const lateFromRevoked = [...revokedAt].flatMap(([ref, idx]) => accepted.slice(idx).filter((a) => a.instance === instByCred.get(ref)));
   check(`${sc.name}: nothing accepted from an instance after its credential was revoked`, lateFromRevoked.length === 0, lateFromRevoked);
   const fb = co.events.filter((e) => e.type === "failback");

@@ -1,0 +1,227 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb"
+  },
+  "handler": "handleV1Directory",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"a3fe2e9fedcb360542c1832d8381f6bc\""
+  },
+  "body": {
+    "data": {
+      "subject": {
+        "subject_type": "asset",
+        "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+      },
+      "id": "ast_5nq739atpdgetmqt0shkh58pwb",
+      "canonical_path": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb",
+      "status": "active",
+      "lifecycle": "active",
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "ticker": "PL0",
+      "display_name": null,
+      "class": null,
+      "classification_status": "unclassified",
+      "labels": [],
+      "chains": [],
+      "inclusion": {
+        "decision": "included",
+        "reasons": [],
+        "policy_version": "1.0.0",
+        "decided_at": "2026-11-01T00:00:00.000Z",
+        "policy_url": "/docs/methodology/inclusion-policy/"
+      },
+      "null_reasons": {
+        "display_name": "not-recorded",
+        "class": "not-recorded",
+        "legal_name": "not-recorded"
+      },
+      "provenance": [
+        {
+          "field": "subject",
+          "source_ref": "steward",
+          "observed_at": "2026-10-03T00:00:00.000Z",
+          "recorded_at": "2026-10-03T00:00:01.000Z",
+          "evidence_locator": "fixture:v1-payloads#c0",
+          "evidence_hash": null
+        },
+        {
+          "field": "ticker",
+          "source_ref": "steward",
+          "observed_at": "2026-10-03T00:00:00.000Z",
+          "recorded_at": "2026-10-03T00:00:01.000Z",
+          "evidence_locator": "fixture:v1-payloads#t0",
+          "evidence_hash": null
+        }
+      ],
+      "legal_name": null,
+      "deployments": [],
+      "issuer": {
+        "id": "ent_1pp8whwmv2eycssn5hmkt07vf7",
+        "canonical_path": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7"
+      },
+      "control_facets": [
+        {
+          "facet": "issuer_control",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        },
+        {
+          "facet": "freeze",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        },
+        {
+          "facet": "upgrade",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        },
+        {
+          "facet": "custody",
+          "value_state": "unknown",
+          "value": null,
+          "reason": "not-assessed",
+          "as_of": null,
+          "source_ref": null
+        }
+      ],
+      "relationships": [
+        {
+          "kind": "issued_by",
+          "from": "ast_5nq739atpdgetmqt0shkh58pwb",
+          "to": "ent_1pp8whwmv2eycssn5hmkt07vf7",
+          "ratio": null,
+          "valid_from": "2026-10-03T00:00:00.000Z",
+          "valid_to": null
+        }
+      ],
+      "corrections": {
+        "marker": "none",
+        "policy_url": "/docs/methodology/corrections/",
+        "log": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections"
+      }
+    },
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1.0.0",
+      "methodology_url": "/methodology/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": {
+      "as_of": "string",
+      "canonical_path": "string",
+      "chains": [
+        "empty"
+      ],
+      "class": "null",
+      "classification_status": "string",
+      "control_facets": [
+        {
+          "as_of": "null",
+          "facet": "string",
+          "reason": "string",
+          "source_ref": "null",
+          "value": "null",
+          "value_state": "string"
+        }
+      ],
+      "corrections": {
+        "log": "string",
+        "marker": "string",
+        "policy_url": "string"
+      },
+      "deployments": [
+        "empty"
+      ],
+      "display_name": "null",
+      "id": "string",
+      "inclusion": {
+        "decided_at": "string",
+        "decision": "string",
+        "policy_url": "string",
+        "policy_version": "string",
+        "reasons": [
+          "empty"
+        ]
+      },
+      "issuer": {
+        "canonical_path": "string",
+        "id": "string"
+      },
+      "labels": [
+        "empty"
+      ],
+      "legal_name": "null",
+      "lifecycle": "string",
+      "null_reasons": {
+        "class": "string",
+        "display_name": "string",
+        "legal_name": "string"
+      },
+      "provenance": [
+        {
+          "evidence_hash": "null",
+          "evidence_locator": "string",
+          "field": "string",
+          "observed_at": "string",
+          "recorded_at": "string",
+          "source_ref": "string"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "string",
+          "kind": "string",
+          "ratio": "null",
+          "to": "string",
+          "valid_from": "string",
+          "valid_to": "null"
+        }
+      ],
+      "status": "string",
+      "subject": {
+        "subject_id": "string",
+        "subject_type": "string"
+      },
+      "ticker": "string"
+    },
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}

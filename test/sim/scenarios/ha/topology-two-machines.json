@@ -1,0 +1,17 @@
+{
+  "_fixture": "synthetic: site-1 has two machines with one connector each (node-a, node-c); site-2 has node-b. Spares on another machine count for drain.",
+  "sites": ["site-1", "site-2"],
+  "nodes": [
+    { "id": "node-a", "site": "site-1" },
+    { "id": "node-c", "site": "site-1" },
+    { "id": "node-b", "site": "site-2" }
+  ],
+  "instances": [
+    { "id": "a1", "node": "node-a", "cred": "cred:CONN_A1", "version": 2 },
+    { "id": "c1", "node": "node-c", "cred": "cred:CONN_C1", "version": 2 },
+    { "id": "b1", "node": "node-b", "cred": "cred:CONN_B1", "version": 2 }
+  ],
+  "minVersion": 2,
+  "leaseSeconds": 30,
+  "drainRequires": "machine"
+}

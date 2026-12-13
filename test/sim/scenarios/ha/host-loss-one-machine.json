@@ -1,0 +1,17 @@
+{
+  "name": "host-loss-one-machine",
+  "title": "Two connectors on one machine: a host loss takes both, nothing serves, reads fail as unavailable rather than stale",
+  "steps": [
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "connect", "instance": "a2", "expect": { "ok": true } },
+    { "expect_route": { "serving": "a1" } },
+    { "do": "read", "key": "A", "expect": { "ok": true, "instance": "a1" } },
+    { "do": "disconnect", "instance": "a1", "expect_route": { "serving": "a2" }, "expect_event": { "type": "promoted", "instance": "a2", "independence": "process" } },
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "host_loss", "node": "node-a", "expect_route": { "serving": null }, "expect_event": { "type": "no_eligible_instance", "reason": "host_loss" } },
+    { "do": "read", "key": "B", "expect": { "ok": false } },
+    { "do": "host_restored", "node": "node-a" },
+    { "do": "connect", "instance": "a1", "expect": { "ok": true }, "expect_route": { "serving": "a1" } },
+    { "do": "read", "key": "B", "expect": { "ok": true, "instance": "a1" } }
+  ]
+}

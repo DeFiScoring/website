@@ -33,7 +33,7 @@ check("repo: wrangler.jsonc parses as JSONC (comments, URLs with // inside strin
 check("repo: scripts/dryrun-expected.json matches wrangler.jsonc",
   ["compatibility_date", "compatibility_flags", "crons", "bindings"].every((k) => JSON.stringify(ctx.actual[k]) === JSON.stringify(ctx.expected[k])),
   { actual: ctx.actual, expected: ctx.expected });
-check("repo: three cron triggers pinned", ctx.expected.crons.length === 3, ctx.expected.crons);
+check("repo: four cron triggers pinned (the fourth, */30, is asset ingestion #144, off unless INGEST_ENABLED=1)", ctx.expected.crons.length === 4 && ctx.expected.crons.includes("*/30 * * * *"), ctx.expected.crons);
 check("parseJsonc: block comments and trailing commas",
   JSON.stringify(parseJsonc('{ /* a */ "u": "https://x//y", "l": [1, 2,], // c\n }')) === '{"u":"https://x//y","l":[1,2]}');
 

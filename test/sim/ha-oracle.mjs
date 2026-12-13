@@ -10,6 +10,11 @@
 //   node          one chain client on one site (a fixture-chain endpoint view)
 //   instance      a connector process attached to one node; two instances on the
 //                 same node share the node's (and site's) failure domain
+//   independence  of a spare relative to an instance: "process" (same machine),
+//                 "machine" (another machine, same site) or "site" (another site).
+//                 Two connectors on one machine survive a process crash but not a
+//                 host loss; two machines on one site survive a host loss but not
+//                 a site loss.
 //   session       one authenticated connection of an instance; carries the
 //                 route's fencing epoch at the time it was promoted
 //   route         the per-chain serving assignment: { serving, epoch }
@@ -24,14 +29,18 @@
 //   * drain is persisted and cancellable: new reads move to a spare, in-flight
 //     reads on the draining instance are still accepted, and the drain cannot
 //     complete until they finish. With no independent spare, drain is blocked
-//     unless forced, and a forced drain records the coverage loss;
+//     unless forced, and a forced drain records the coverage loss. The level a
+//     spare must reach (`drainRequires`, default "site") is topology data;
 //   * failback to a preferred instance needs fresh evidence: reverified identity,
 //     a node caught up to the checkpoint and the same block hash there;
 //   * revocation is per credential reference and sticky across restore.
 import { createEndpoint } from "./endpoints.mjs";
 import { createSimulatorAdapter } from "./adapter.mjs";
 
-export function createOracle({ chain, sites, nodes, instances, minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2 }) {
+export const INDEPENDENCE = Object.freeze(["process", "machine", "site"]);
+
+export function createOracle({ chain, sites, nodes, instances, minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, drainRequires = "site" }) {
+  if (!INDEPENDENCE.includes(drainRequires)) throw new Error("drainRequires must be one of " + INDEPENDENCE.join("/"));
   const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
   const N = new Map(nodes.map((n) => {
     const ep = createEndpoint(chain, { id: n.id, ...(n.endpoint || {}) });
@@ -48,6 +57,8 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
   const now = () => chain.clock.now();
   const log = (type, d = {}) => events.push({ t: now(), type, ...d });
   const siteOf = (i) => N.get(I.get(i).node).site;
+  const independence = (a, b) => (siteOf(a) !== siteOf(b) ? "site" : I.get(a).node !== I.get(b).node ? "machine" : "process");
+  const atLeast = (level, need) => INDEPENDENCE.indexOf(level) >= INDEPENDENCE.indexOf(need);
 
   async function nodeHead(nodeId) {
     const r = await N.get(nodeId).ad.head();
@@ -70,7 +81,9 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
     const h = await nodeHead(I.get(id).node);
     return !!h && h.finalized && h.finalized.number >= checkpoint() - maxStandbyLag;
   }
-  // Promote the best eligible instance; independent failure domains first.
+  // Promote the best eligible instance: the preferred instance first, then a
+  // sibling on the same machine (same node data, so no parity question), then
+  // other machines. Whatever is chosen, the event records its independence.
   async function promote(reason, { exclude = new Set() } = {}) {
     const prev = route.serving;
     const prevSite = prev ? siteOf(prev) : null;
@@ -81,7 +94,7 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
       if (!(await standbyFresh(id))) { log("standby_stale", { instance: id }); continue; }
       route.serving = id; route.epoch++;
       I.get(id).session.epoch = route.epoch;
-      log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite });
+      log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite, independence: prev != null ? independence(id, prev) : null });
       return id;
     }
     route.serving = null; route.epoch++;
@@ -91,7 +104,7 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
   function spares(excludeId) {
     const ex = I.get(excludeId);
     return [...I.keys()].filter((id) => id !== excludeId && eligible(id, { forServing: true }))
-      .map((id) => ({ id, independent: I.get(id).node !== ex.node && siteOf(id) !== siteOf(excludeId) }));
+      .map((id) => { const level = independence(id, excludeId); return { id, independence: level, independent: atLeast(level, drainRequires) }; });
   }
 
   const api = {
@@ -134,6 +147,16 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
       const live = [...I.keys()].filter((id) => eligible(id, { forServing: true }));
       if (live.length <= 1) log("redundancy_exhausted", { remaining: live });
     },
+    /** Whole machine lost: its node and every connector on it go at once. */
+    async hostLoss(nodeId) {
+      N.get(nodeId).ep.disconnect();
+      log("host_lost", { node: nodeId });
+      for (const [id, i] of I) if (i.state === "online" && i.node === nodeId) { i.state = "offline"; log("disconnected", { instance: id, session: i.session.id }); }
+      if (route.serving && I.get(route.serving).state !== "online") await promote("host_loss");
+      const live = [...I.keys()].filter((id) => eligible(id, { forServing: true }));
+      if (live.length <= 1) log("redundancy_exhausted", { remaining: live });
+    },
+    hostRestored(nodeId) { N.get(nodeId).ep.reconnect(); log("host_restored", { node: nodeId }); },
     siteRestored(site) { for (const n of N.values()) if (n.site === site) n.ep.reconnect(); log("site_restored", { site }); },
 
     /** Dispatch a read of `key` (a token holder) at the current checkpoint. */
@@ -181,7 +204,7 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
       const independent = sp.filter((s) => s.independent);
       const freshIndependent = [];
       for (const s of independent) if (await standbyFresh(s.id)) freshIndependent.push(s.id);
-      const preview = { instance: id, spares: sp, fresh_independent_spares: freshIndependent, coverage_loss: freshIndependent.length === 0 };
+      const preview = { instance: id, requires: drainRequires, spares: sp, fresh_independent_spares: freshIndependent, coverage_loss: freshIndependent.length === 0 };
       if (preview.coverage_loss && !force) { log("drain_blocked", { instance: id, reason: "no_independent_spare" }); return { ok: false, reason: "no_independent_spare", preview }; }
       I.get(id).drain = { state: "draining", reason, requested: now(), forced: !!force };
       log("drain_started", { instance: id, reason, coverage_loss: preview.coverage_loss, forced: !!force });
