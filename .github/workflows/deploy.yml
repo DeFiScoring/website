@@ -369,12 +369,17 @@ jobs:
       #   - the deploy step failed with no version id: outcome uncertain;
       #   - a version id came back: that version may be live.
       # It replaces the old message that blamed every failure on the upload and said production was unchanged.
+      # The receipt names this run and the candidate artifact this job
+      # downloaded, so the release ledger can tell which artifact an upload
+      # published even when a later attempt rebuilds the candidate (#553).
       - name: Record upload result
         id: record
         if: always()
         run: >
           node scripts/release-record.mjs upload --commit "$GITHUB_SHA"
           --outcome "${{ steps.upload.outcome }}" --attempt "$GITHUB_RUN_ATTEMPT"
+          --run-id "$GITHUB_RUN_ID"
+          --artifact-id "${{ needs.build.outputs.artifact_id }}" --artifact-digest "${{ needs.build.outputs.artifact_digest }}"
           --superseded "${{ steps.current.outputs.superseded }}"
           --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
           --out "upload-$GITHUB_RUN_ATTEMPT.json"

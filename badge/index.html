@@ -64,7 +64,7 @@ description: Paste a live DeFi credit-score badge anywhere — forum signatures,
 
   <div class="badge-card">
     <h2>How it works</h2>
-    <p>The badge URL is <code>{{ site.url }}/badge/&lt;wallet&gt;.svg</code>. We render the latest persisted score from our scoring engine; if the wallet hasn't been scanned yet, the badge shows "no scan yet" until one is captured. The image is cached for 5 minutes at the edge so embeds stay fast.</p>
+    <p>The badge URL is <code>{{ site.url }}/badge/&lt;wallet&gt;.svg</code>. We render the latest persisted score from our scoring engine; if the wallet hasn't been scanned yet, the badge shows "no scan yet" until one is captured. The image is cached for 5 minutes at the edge so embeds stay fast. If the stored score cannot be read, the badge shows "unavailable" instead of a score and that image is not cached, so the next request reads the score again.</p>
   </div>
 </section>
 

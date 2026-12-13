@@ -9,12 +9,15 @@ name: Attest production release
 # reported commits relate to main. States: match, behind,
 # ahead/unknown-commit, unknown-release, mixed, unreachable
 # (scripts/attest.mjs). Red for anything but match; unreachable is a warning,
-# not a mismatch. Uses no deploy credential and cannot change production.
+# not a mismatch. A mismatch that one endpoint states is kept, and red, when
+# the other check gets no answer (#573). Uses no deploy credential and cannot
+# change production.
 #
 # The release ledger (scripts/release-ledger.mjs) is rebuilt each run from
 # the deploy runs' `release-record` artifacts (#132): rollback target, latest
 # Actions release, and whether production's commit came from this workflow
-# at all ("unidentified" otherwise).
+# at all ("unidentified" otherwise; "unknown" when a run for that commit left
+# a record that could not be read, which the fetch report says).
 #
 # Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
 # the finding, not a fault in this workflow.
@@ -29,6 +32,11 @@ on:
       - test/attest.mjs
       - scripts/release-ledger.mjs
       - test/release-ledger.mjs
+      # The ledger, the evidence report and the baseline take publication
+      # order from the record script (#553).
+      - scripts/release-record.mjs
+      # The evidence fixtures build their smoke records with the smoke script (#584).
+      - scripts/smoke.mjs
       - scripts/release-evidence.mjs
       - test/release-evidence.mjs
       - scripts/ci-baseline.mjs
@@ -98,10 +106,18 @@ jobs:
         run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
       - name: Release ledger
         if: always()
-        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --out ledger.json
+        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
       # Evidence: freshness, rollback-target basis (confirmed only if every
       # newer run was read), served static identity, scheduled-run
       # observation and legacy GitHub Pages activity. Report-only.
+      # With --repo it also reads this workflow's scheduled runs and what the
+      # earlier ones left in their `attestation` artifact (#573): runs missing
+      # from the last 24 h, an overdue last completed run, an unreadable run
+      # list, a previous run without attestation.json or evidence.json, and
+      # three unreachable attestations in a row are findings. The run it is in
+      # (GITHUB_RUN_ID) is not counted as an earlier run. `--fail-on` would
+      # make chosen findings fail this step; it is not passed (owner decision,
+      # docs/release-evidence.md).
       - name: Release evidence
         if: always()
         env:
@@ -116,6 +132,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-baseline.mjs --repo "$GITHUB_REPOSITORY" --records records --logs 10 --out baseline.json
+      # The next scheduled run reads this artifact: a run that leaves no
+      # attestation.json or evidence.json in it is reported there as
+      # `evidence-missing` (#573). Keep the name and both file names.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

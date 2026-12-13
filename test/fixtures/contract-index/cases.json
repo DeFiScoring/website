@@ -14,14 +14,20 @@
       ]
     },
     "routes": [
-      "/api/v1/assets"
+      {
+        "method": "GET",
+        "path": "/api/v1/assets",
+        "handler": "handleV1Directory",
+        "dispatched": "handleV1Directory"
+      }
     ],
     "docs": [
       "docs/job-state.md"
     ],
     "suites": [
       "flow"
-    ]
+    ],
+    "wired": true
   },
   "cases": [
     {
@@ -38,13 +44,43 @@
       }
     },
     {
-      "name": "a route in the router but not in the index",
+      "name": "a route in the registry but not in the index",
       "issue200": true,
       "expect": "route-unlisted",
       "facts": {
         "routes": [
-          "/api/v1/assets",
-          "/api/v1/history"
+          {
+            "method": "GET",
+            "path": "/api/v1/assets",
+            "handler": "handleV1Directory",
+            "dispatched": "handleV1Directory"
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/history",
+            "handler": "handleV1History",
+            "dispatched": "handleV1History"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a second method the registry declares on a listed path",
+      "expect": "route-unlisted",
+      "facts": {
+        "routes": [
+          {
+            "method": "GET",
+            "path": "/api/v1/assets",
+            "handler": "handleV1Directory",
+            "dispatched": "handleV1Directory"
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/assets",
+            "handler": "handleV1Directory",
+            "dispatched": "handleV1Directory"
+          }
         ]
       }
     },
@@ -151,6 +187,28 @@
       }
     },
     {
+      "name": "a planned migration whose file is in migrations/",
+      "expect": "migration-not-promoted",
+      "facts": {
+        "migrationFiles": [
+          "0001_init.sql",
+          "0002_jobs.sql",
+          "0003_registry.sql"
+        ],
+        "tables": {
+          "0001_init.sql": [
+            "users"
+          ],
+          "0002_jobs.sql": [
+            "jobs"
+          ],
+          "0003_registry.sql": [
+            "registry_assets"
+          ]
+        }
+      }
+    },
+    {
       "name": "a slot on main renumbered (applied migrations are preserved)",
       "expect": "migration-missing",
       "facts": {
@@ -165,10 +223,33 @@
       }
     },
     {
-      "name": "an implemented route the router does not expose",
+      "name": "an implemented route the registry does not declare",
       "expect": "route-missing",
       "facts": {
         "routes": []
+      }
+    },
+    {
+      "name": "an implemented route the dispatcher answers with its typed 404",
+      "expect": "route-not-dispatched",
+      "facts": {
+        "routes": [
+          {
+            "method": "GET",
+            "path": "/api/v1/assets",
+            "handler": "handleV1Directory",
+            "dispatched": null,
+            "answer": "its own typed 404"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an implemented route on a dispatcher the Worker entry does not call",
+      "expect": "route-not-served",
+      "facts": {
+        "wired": false,
+        "entry": "worker/index.js answers an unowned /api/v1 path with 404 text/plain, not the dispatcher's typed 404"
       }
     },
     {

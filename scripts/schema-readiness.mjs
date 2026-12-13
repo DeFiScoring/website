@@ -14,15 +14,20 @@
 //   drift    the record and the schema disagree: a recorded migration whose
 //            tables or columns are missing, tables or columns that no
 //            recorded migration creates (applied by hand, or recorded under
-//            another name), or a recorded name with no file. The #45
-//            incident is this state. Never repaired here: the report names
-//            the difference and nothing is written.
+//            another name), a recorded name with no file, or a record
+//            that cannot be replayed (a migration recorded before one it
+//            needs, or after a name with no file that it needs; reported as
+//            unreplayable-history, naming the migration and the SQLite
+//            error). The #45 incident is this state. Never repaired here:
+//            the report names the difference and nothing is written.
 // Exit: 0 ready or pending, 1 drift, 2 cannot read the input.
 //
 // The expected schema is built by applying the recorded migrations, in
 // their recorded order, to an empty in-memory SQLite database, so an
 // out-of-order history (0023 applied before 0018) is compared as it
-// actually happened.
+// actually happened. A record that cannot be replayed is drift, not a
+// crash: the tables and columns are then not compared, because there is no
+// expected schema to compare them with.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,12 +78,19 @@ export function parseDump(json) {
   return { migrations: j.migrations ?? [], columns: j.columns ?? [] };
 }
 
+// { shape, failed }. failed is null, or { name, error } for the first
+// recorded migration SQLite refuses after the ones recorded before it; the
+// replay stops there, so shape is then partial and not to be compared.
 export async function expectedShape(root, applied) {
   const DatabaseSync = await openDb();
   const db = new DatabaseSync(":memory:");
+  let failed = null;
   try {
-    for (const name of applied) db.exec(fs.readFileSync(path.join(root, "migrations", name), "utf8"));
-    return shapeFromRows(db.prepare(DUMP_SQL.columns).all());
+    for (const name of applied) {
+      const sql = fs.readFileSync(path.join(root, "migrations", name), "utf8");
+      try { db.exec(sql); } catch (e) { failed = { name, error: e.message }; break; }
+    }
+    return { shape: shapeFromRows(db.prepare(DUMP_SQL.columns).all()), failed };
   } finally {
     db.close();
   }
@@ -107,11 +119,20 @@ export async function readiness(root, dump) {
   const unknown = recorded.filter((n) => !files.includes(n));
   const applied = recorded.filter((n) => files.includes(n));
   const pending = files.filter((f) => !recorded.includes(f));
-  const expected = await expectedShape(root, applied);
+  const { shape, failed } = await expectedShape(root, applied);
   const actual = shapeFromRows(dump.columns);
   const madeBy = await creators(root, files);
   const drift = [];
   for (const n of unknown) drift.push({ kind: "recorded-without-file", detail: `${n} is in d1_migrations but not in migrations/ (renamed or removed after it was applied)` });
+  // The record cannot be replayed: say which migration stops it and why.
+  // Comparing against the partial replay would list every later table as
+  // unexpected and bury that one line.
+  if (failed) {
+    const fileless = recorded.slice(0, recorded.indexOf(failed.name)).filter((n) => unknown.includes(n));
+    drift.push({ kind: "unreplayable-history", detail: `${failed.name} cannot be applied after the migrations recorded before it: ${failed.error}` +
+      (fileless.length ? ` (recorded before it without a file: ${fileless.join(", ")})` : "") + "; tables and columns were not compared" });
+  }
+  const expected = failed ? {} : shape;
   for (const [t, cols] of Object.entries(expected)) {
     if (!actual[t]) { drift.push({ kind: "missing-table", detail: `${t} (created by a recorded migration) does not exist` }); continue; }
     for (const [c, sig] of Object.entries(cols)) {
@@ -120,7 +141,7 @@ export async function readiness(root, dump) {
     }
     for (const c of Object.keys(actual[t])) if (!(c in cols)) drift.push({ kind: "unexpected-column", detail: `${t}.${c}` });
   }
-  for (const t of Object.keys(actual)) {
+  for (const t of failed ? [] : Object.keys(actual)) {
     if (!expected[t]) {
       const by = madeBy[t];
       drift.push({ kind: "unexpected-table", detail: by ? `${t} exists but its migration ${by} is not recorded as applied` : `${t} is not created by any migration` });

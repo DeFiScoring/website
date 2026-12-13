@@ -16,7 +16,13 @@
 // configured for the preview environment. Dynamic routes then answer 503
 // `api_not_bound` instead of reaching production — a preview can never write
 // production data, send a real alert or call Stripe by accident.
-import { applySecurityHeaders, withAssetCaching } from "../worker/lib/edge-headers.js";
+//
+// Canonical host: a request on the www host is answered here with a 301 to
+// the same path and query on the apex, before any routing, bound or not. The
+// API Worker does the same with the same helper, so whichever of the two
+// receives www gives one identical redirect and never a second copy of the
+// site. A pages.dev host is never redirected.
+import { applySecurityHeaders, withAssetCaching, canonicalRedirect } from "../worker/lib/edge-headers.js";
 
 // GET/HEAD prefixes the API Worker owns (worker/index.js routes each with
 // `pathname.startsWith`).
@@ -80,6 +86,8 @@ async function toApi(request, env, pathname) {
 
 export default {
   async fetch(request, env) {
+    const canonical = canonicalRedirect(request);
+    if (canonical) return applySecurityHeaders(canonical);
     const url = new URL(request.url);
     if (routeFor(request.method, url.pathname) === "api") return toApi(request, env, url.pathname);
     const res = await env.ASSETS.fetch(request);

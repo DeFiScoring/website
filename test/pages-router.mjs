@@ -13,14 +13,17 @@
 // Status, content type and body are compared. Every difference must be a
 // documented entry in DEVIATIONS, and each documented deviation must actually
 // occur, in the documented direction. Then: isolation (no binding → 503, never
-// production), security headers, the cache override, HEAD semantics, and a
-// signed-webhook raw-body pass-through.
+// production), the canonical host (www is one 301 to the apex from the router
+// exactly as from the Worker; a pages.dev host is never redirected), security
+// headers, the cache override, HEAD semantics, and a signed-webhook raw-body
+// pass-through.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { build } from "../scripts/build-site.mjs";
+import { MATRIX } from "../scripts/pages-smoke-matrix.mjs";
 
 const ORIGIN = "https://defiscoring.com";
 const DIST = path.resolve("test-dist-pages");
@@ -132,7 +135,7 @@ async function answer(res, method) {
   for (const d of Object.keys(DEVIATIONS)) {
     check(`documented deviation actually occurs: ${d}`, seenDeviations.has(d), [...seenDeviations]);
   }
-  check("all 23 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 23,
+  check("all 24 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 24,
     staticPages.filter((p) => p.startsWith("/dashboard/")).length);
 
   // ---- each deviation, in its documented direction
@@ -166,6 +169,54 @@ async function answer(res, method) {
   }
   r = await router.fetch(new Request(ORIGIN + "/pricing/"), isolated, ctx);
   check("unbound preview still serves static pages", r.status === 200);
+
+  // ---- canonical host: after the cutover www lands on this router, not on
+  // the Worker's route. Every request on www must be one 301 to the same path
+  // and query on the apex, whichever of the two receives it, and never a
+  // second copy of the site. Every smoke-matrix row, three methods, a query.
+  const WWW = `https://${MATRIX.hosts.www}`;
+  const QUERY = "?canary=www&x=1";
+  const wwwCases = [["GET", "/"], ["POST", "/profile" + QUERY], ["OPTIONS", "/api/wallet-score" + QUERY]];
+  for (const row of MATRIX.rows) for (const m of ["GET", "HEAD", "POST"]) wwwCases.push([m, row.path + QUERY]);
+  const onWww = (m, p, base = WWW) => new Request(base + p, { method: m, headers: { origin: base }, body: m === "POST" ? "{}" : undefined });
+  const hop = (res) => [res.status, res.headers.get("location")];
+  const notRedirected = [], unlikeWorker = [], secondHop = [];
+  for (const [m, p] of wwwCases) {
+    const viaRouter = hop(await router.fetch(onWww(m, p), pagesEnv, ctx));
+    const viaWorker = hop(await worker.fetch(onWww(m, p), apiEnv, ctx));
+    if (viaRouter[0] !== 301 || viaRouter[1] !== ORIGIN + p) notRedirected.push([m, p, ...viaRouter]);
+    if (viaRouter[0] !== viaWorker[0] || viaRouter[1] !== viaWorker[1]) unlikeWorker.push([m, p, viaRouter, viaWorker]);
+    if (viaRouter[0] !== 301 || !viaRouter[1]) continue;
+    // What a client does with a 301: the same request again, a POST as a GET.
+    const next = await router.fetch(new Request(viaRouter[1], { method: m === "POST" ? "GET" : m, headers: { origin: ORIGIN } }), pagesEnv, ctx);
+    if (new URL(viaRouter[1]).hostname !== MATRIX.hosts.apex || (next.status >= 300 && next.status < 400)) secondHop.push([m, p, next.status, next.headers.get("location")]);
+  }
+  check(`www: all ${wwwCases.length} requests (every matrix row as GET, HEAD and POST, with a query) answer 301 to the same path and query on the apex`,
+    wwwCases.length === MATRIX.rows.length * 3 + 3 && notRedirected.length === 0, notRedirected.slice(0, 5));
+  check("www: the Worker answers each with the same status and Location", unlikeWorker.length === 0, unlikeWorker.slice(0, 5));
+  check("www: following the Location once lands on the apex and is never another redirect", secondHop.length === 0, secondHop.slice(0, 5));
+  r = await router.fetch(onWww("GET", "/pricing/" + QUERY), pagesEnv, ctx);
+  check("www: the redirect carries the security headers and no page body",
+    !!r.headers.get("strict-transport-security") && (await r.text()) === "", [r.headers.get("strict-transport-security")]);
+  const unboundWww = [];
+  for (const [m, p] of [["GET", "/pricing/" + QUERY], ["GET", "/health" + QUERY], ["POST", "/api/webhooks/stripe"]]) {
+    const got = hop(await router.fetch(onWww(m, p), isolated, ctx));
+    if (got[0] !== 301 || got[1] !== ORIGIN + p) unboundWww.push([m, p, ...got]);
+  }
+  check("www: a deployment with no API binding redirects too (static and dynamic paths alike)", unboundWww.length === 0, unboundWww);
+  // Only the www host. A preview, the production alias, an immutable
+  // deployment, a local server and a look-alike name are served, not moved.
+  const redirectedElsewhere = [];
+  for (const base of ["https://pr-12.defiscoring-web.pages.dev", "https://defiscoring-web.pages.dev",
+    "https://0a1b2c3d.defiscoring-web.pages.dev", "http://127.0.0.1:8788", "https://www.defiscoring.com.example"]) {
+    const page = await router.fetch(onWww("GET", "/pricing/" + QUERY, base), isolated, ctx);
+    const dyn = await router.fetch(onWww("GET", "/health" + QUERY, base), isolated, ctx);
+    const j = await dyn.json().catch(() => ({}));
+    if (page.status !== 200 || page.headers.get("location") || dyn.status !== 503 || j.error !== "api_not_bound" || dyn.headers.get("location"))
+      redirectedElsewhere.push([base, page.status, page.headers.get("location"), dyn.status, j.error]);
+  }
+  check("a preview or pages.dev host is never redirected: pages are served and unbound dynamic routes stay 503 api_not_bound",
+    redirectedElsewhere.length === 0, redirectedElsewhere);
 
   // ---- headers on static responses
   const hdr = (await router.fetch(new Request(ORIGIN + "/pricing/"), pagesEnv, ctx)).headers;
