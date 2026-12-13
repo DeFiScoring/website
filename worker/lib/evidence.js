@@ -90,11 +90,18 @@ const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 // Credentials must never reach a locator, a log line or a stored envelope.
 const CREDENTIAL_PATTERNS = [
   /[?&;][\w-]*?(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|passwd|auth|signature|sig)=/i,
-  /\/v[23]\/[A-Za-z0-9_-]{16,}(\/|$)/,           // Alchemy-style key in the path
+  /\/v[23]\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(\/|$)/, // Alchemy-style key in the path (an address segment is not a key)
   /\/nft\/v3\/[A-Za-z0-9_-]{16,}/,
   /\bbearer\s+[A-Za-z0-9._-]+/i,
   /\b(x-api-key|x-cg-pro-api-key|authorization)\s*[:=]/i,
   /\/\/[^/\s:@]+:[^/\s@]+@/,                      // user:password@host
+  // Token shapes that carry no parameter name, e.g. echoed in a response body.
+  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,  // JWT
+  /\b[sr]k_(live|test)_[A-Za-z0-9]{16,}/,                                // Stripe secret / restricted key
+  /\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/,       // GitHub token
+  // A secret-named JSON field with a literal value. 0x-hex (addresses,
+  // hashes) and an already redacted value are not credentials.
+  /"[\w-]*?(api[-_]?key|apikey|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|password|passwd)"\s*:\s*"(?!0x[0-9a-fA-F]*")(?!<redacted>")[^"]{6,}"/i,
 ];
 
 export function containsCredential(s) {
@@ -107,7 +114,7 @@ export function containsCredential(s) {
 export function safeLocator(method, url) {
   const u = new URL(url);
   const path = u.pathname
-    .replace(/\/(v[23])\/[A-Za-z0-9_-]{16,}(?=\/|$)/, "/$1/<key>")
+    .replace(/\/(v[23])\/(?!0x[0-9a-fA-F]{40}(?![0-9a-fA-F]))[A-Za-z0-9_-]{16,}(?=\/|$)/, "/$1/<key>") // keep address segments: two wallets must not share one identity
     .replace(/\/nft\/v3\/[A-Za-z0-9_-]{16,}/, "/nft/v3/<key>");
   const params = [...u.searchParams.entries()]
     .filter(([k]) => !/(^|[_-])(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|auth|signature|sig)$/i.test(k))
@@ -206,6 +213,7 @@ export const CALL_SITES = Object.freeze({
   "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above" },
   "worker/lib/fx.js#getUsdFxRate": { type: "market_feed", sub_kind: "fx_rate" },
   "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
+  "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", sub_kind: "spot_price", by: "per dataset (#162): price → spot_price, supply:* → supply; the envelope is built by #354 writeRecord" },
   "worker/lib/protocols.js#fetchDefillamaTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
   "worker/lib/score.js#pillarGovernance": { type: "chain_index", sub_kind: "offchain_governance" },
   "worker/lib/sanctions.js#refreshSanctionsList": { type: "issuer_disclosure", sub_kind: "sanctions_list" },

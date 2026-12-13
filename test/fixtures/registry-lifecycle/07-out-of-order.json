@@ -1,0 +1,140 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "07-out-of-order",
+  "description": "Rename at T0+1d precedes a migration at T0+2d; the log stores them in arrival order with the migration first.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_0hkyswc56vg0xqy36td0ekv7vp",
+    "D1": "dep_3tvzm7750q43h5eyc3pgvy3p94",
+    "D2": "dep_2rm2hj5vefn2n01gt253dwbxv2",
+    "inOrder": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "arrival": [
+      1,
+      2,
+      3,
+      5,
+      4
+    ]
+  },
+  "events": [
+    {
+      "eventKey": "07-out-of-order#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_0hkyswc56vg0xqy36td0ekv7vp",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:07-out-of-order#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "07-out-of-order#2",
+      "op": "rename",
+      "reason": "ticker",
+      "args": {
+        "subjectId": "ast_0hkyswc56vg0xqy36td0ekv7vp",
+        "nameKind": "ticker",
+        "value": "OLD",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:07-out-of-order#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "07-out-of-order#3",
+      "op": "add-deployment",
+      "reason": "contract",
+      "args": {
+        "deployment": {
+          "id": "dep_3tvzm7750q43h5eyc3pgvy3p94",
+          "assetId": "ast_0hkyswc56vg0xqy36td0ekv7vp",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x6666666666666666666666666666666666666666",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000180000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:07-out-of-order#3",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "07-out-of-order#4",
+      "op": "rename",
+      "reason": "rebrand",
+      "args": {
+        "subjectId": "ast_0hkyswc56vg0xqy36td0ekv7vp",
+        "nameKind": "ticker",
+        "value": "NEW",
+        "effectiveAt": 1700086400000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700086400000,
+        "recordedAt": 1700086460000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:07-out-of-order#4",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "07-out-of-order#5",
+      "op": "migrate-contract",
+      "reason": "migration after rebrand",
+      "args": {
+        "fromDeploymentId": "dep_3tvzm7750q43h5eyc3pgvy3p94",
+        "to": {
+          "id": "dep_2rm2hj5vefn2n01gt253dwbxv2",
+          "assetId": "ast_0hkyswc56vg0xqy36td0ekv7vp",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x7777777777777777777777777777777777777777",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700172800000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700172800000,
+        "recordedAt": 1700172860000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:07-out-of-order#5",
+        "evidenceHash": null
+      }
+    }
+  ]
+}

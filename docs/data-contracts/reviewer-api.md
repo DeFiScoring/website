@@ -1,0 +1,86 @@
+# Reviewer persistence and API contract (#232, #234, #235)
+
+Status: **fixture-only.** It consists of:
+- a store contract and an in-memory store: `worker/lib/reviewer-store.js`;
+- HTTP-shaped handlers: `worker/lib/reviewer-api.js`;
+- tests: `test/reviewer-api.mjs`;
+- UI payload examples: `test/fixtures/reviewer-api/payloads.golden.json`.
+
+It adds no D1 adapter, migration, route, page or `test/run.mjs` line.
+
+It builds on `report-record.js` (#335), `incidents.js` (#344) and
+`review-queue.js` (#361). This branch carries all three by merge until they land.
+
+## Store contract (`ReviewerStore`, v1.0.0)
+
+| Method | Rule |
+|---|---|
+| `insertReport(record)` | Insert-only. The same id again is refused (`exists`). Content that does not hash to `content_hash` is refused (`content_hash_mismatch`). |
+| `getReport(id)`, `lookupReportHash(id)` | Copies. The lookup returns only `{ content_hash, created_at }`. |
+| `insertIncident`, `getIncident`, `casIncident(id, expected_version, next)` | CAS. `next` must keep the id and set version to `expected + 1`. |
+| `insertItem`, `getItem`, `casItem` | The same as incidents. |
+| `append(entry)` | Synchronous, so it can be the `writeAudit` of `applyAction()` and `transition()`. Each stored entry is `{ seq, ref, prev_hash, entry, entry_hash }`. The store has **no update or delete**. |
+| `history(ref)` | Entries for `incident:<id>`, `item:<id>` or `report:<id>`, in `seq` order. |
+| `verifyChain()` | Recomputes every hash from genesis (`sha256:000…`). Returns `{ ok, length, head }` or `{ ok: false, broken_at }`. |
+
+`checkReviewerStoreContract(makeStore, { validReport, tamperedReport })` runs
+7 checks. A D1 adapter must pass them before it is wired.
+
+## Handlers
+
+Every handler returns `{ status, body }`.
+
+- **Session first.** A missing, revoked or expired session gets `401` and no content.
+- **No existence leak.** A record the caller may not see gets `404`, byte-identical to a missing one.
+- **History before the answer.** Every change and every refusal is in history before the handler returns. If the append fails, the change is refused (`500`) and nothing is stored.
+- **CAS.** If another writer committed between load and commit, the handler records a `not_applied` entry that references the orphaned audit entry, then answers `409 stale_version` with the current version.
+
+| Handler | Who | Notes |
+|---|---|---|
+| `readReport` | owner (`requested_by`) or an in-scope reviewer | Re-hashes the stored copy on every read. A mismatch gives `500 integrity_check_failed` with no content, and is recorded. Returns `reportStatus()` (current, superseded, corrected or inputs not retained, with banner). Each read is recorded. |
+| `verifyReportPublic` | anyone | `{ known, created_at }` only. A wrong hash and an unknown id answer identically. A malformed request gets `400`. |
+| `regenerateReport` | in-scope reviewer | Calls the injected `regenerate(inputs, type)`, then `verifyRegeneration()` with JSON-pointer differences. Inputs not retained gives `409`. The outcome is recorded. |
+| `incidentAction` | reviewer whose `scope` covers the incident subject | A reviewer with **no** scope is refused, not defaulted to all. A non-reviewer gets `404`. `applyAction()` errors pass through (`422 code_required`, `409 stale_version`, `409 invalid_transition`). |
+| `replayAttribution` | in-scope reviewer | Re-runs `attribute()` on the stored before/after snapshots and compares the result with the stored attribution in canonical JSON. A model that no longer reproduces gives `matches: false` with the replay `unavailable`. With no snapshots, the status is `unavailable` and there are no numbers. |
+| `itemAction` | per injected `authorize` | `transition()` refusals are already recorded by the queue module. |
+| `recordHistory` | reviewer | Entries plus chain status. |
+
+**Scope** is `session.scope = { all: true } | { subjects: [subject_id…] }`. It is
+provisional until the #239 roles work (PR #292, session 08) settles the shape. At
+that point `inScope` becomes a call to its `authorize()`.
+
+## UI payload examples (for session 06)
+
+`test/fixtures/reviewer-api/payloads.golden.json` holds real handler outputs.
+The test regenerates it and compares it byte for byte. Its keys:
+
+| Key | View state |
+|---|---|
+| `report_read_owner` | report page: verified, current |
+| `report_read_corrected` | report page: correction banner |
+| `report_read_not_permitted` | not found (also shown for "not yours") |
+| `report_integrity_failure` | integrity error, no content |
+| `public_verify_known` / `public_verify_unknown` | public verify page |
+| `regenerate_drift` | reviewer regenerate: differences list |
+| `incident_dispositioned` | incident after disposition |
+| `incident_out_of_scope` | action refused, out of scope |
+| `incident_history` | append-only timeline with refusals and chain status |
+| `attribution_replay` | model / coverage / input decomposition, replay matches |
+| `item_resolved` | review item resolved with its link |
+
+To regenerate deliberately:
+
+```
+UPDATE_GOLDEN=1 node test/reviewer-api.mjs
+```
+
+## Proposed tables (not a migration; slot to be requested on #200 when a D1 adapter is written)
+
+- `report_records` (insert-only)
+- `incidents` (version CAS)
+- `review_items` (version CAS)
+- `reviewer_history`: `seq` PK, `ref`, `prev_hash`, `entry_json`, `entry_hash`, with triggers that refuse UPDATE and DELETE, as #196 does for evidence.
+
+#236 durable admin audit (PR #357, session 08) may be the right home for
+`reviewer_history`. Session 08 should say whether to reuse it before a slot is
+asked for.

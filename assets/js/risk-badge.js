@@ -20,6 +20,7 @@
     .defi-risk-badge--yellow{color:#ca8a04;background:rgba(234,179,8,.12);border-color:rgba(234,179,8,.4)}
     .defi-risk-badge--red{color:#dc2626;background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4)}
     .defi-risk-badge--error{color:#64748b;background:rgba(100,116,139,.1);border-color:rgba(100,116,139,.3)}
+    .defi-risk-badge--unscored{color:#64748b;background:rgba(100,116,139,.06);border-color:rgba(100,116,139,.3);border-style:dashed}
   `;
 
   function injectStyle() {
@@ -48,14 +49,25 @@
       const res = await fetch(base + "/api/score/" + encodeURIComponent(slug));
       const data = await res.json();
       if (!data.success) throw new Error(data.error || "score unavailable");
+      // #119: a withheld score (score null, status insufficient/unavailable)
+      // is "Not scored" — never a band colour or a number.
+      if (data.score == null) {
+        setBadge(el, "unscored", "Not scored", null,
+          (data.protocol && data.protocol.name ? data.protocol.name + " · " : "") +
+          "score withheld: " + (data.reason || data.status || "insufficient data") +
+          (data.coverage != null ? " · coverage " + Math.round(data.coverage * 100) + "%" : ""));
+        return;
+      }
       const cls = data.band || "yellow";
       const labelMap = { green: "Low risk", yellow: "Medium", red: "High risk" };
       const label = labelMap[cls] || "Score";
       const tooltip =
         (data.protocol && data.protocol.name ? data.protocol.name + " · " : "") +
-        "Trust " + data.pillars.trust.value +
-        " · Liveness " + data.pillars.liveness.value +
-        " · Security " + data.pillars.security.value +
+        ["trust", "liveness", "security"].map(function (k) {
+          const p = data.pillars[k];
+          return k.charAt(0).toUpperCase() + k.slice(1) + " " + (p.value == null ? "n/a" : p.value);
+        }).join(" · ") +
+        (data.status === "partial" ? " · partial data (" + Math.round((data.coverage || 0) * 100) + "% coverage)" : "") +
         (data.cached ? " (cached)" : "");
       setBadge(el, cls, label, data.score, tooltip);
     } catch (e) {

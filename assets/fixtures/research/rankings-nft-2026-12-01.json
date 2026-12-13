@@ -1,0 +1,132 @@
+{
+ "snapshot": {
+  "id": "ds-demo-2026-12-01",
+  "cohort": "nft",
+  "as_of": "2026-12-01T00:00:00Z",
+  "demo": true,
+  "universe_count": 4,
+  "universe_note": "All 4 NFT collections in the demo catalogue, by floor-price capitalization",
+  "catalogue_count": 4,
+  "tie_policy": "Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+  "tie_policy_url": "/methodology/#ranking",
+  "coverage": {
+   "entities_rated": 3,
+   "entities_total": 4,
+   "cap_weighted": "0.454",
+   "note": "Rated share of the universe by count and by capitalization, as published with the snapshot"
+  },
+  "model_version": "asset-2026.12-demo",
+  "freshness_budget_hours": 24,
+  "corrections": []
+ },
+ "rows": [
+  {
+   "asset_id": "col_21xmdgfpxarc1dj4tc54wcqe3p",
+   "name": "Glyph Garden",
+   "symbol": "GLYPH",
+   "classes": [
+    "nft"
+   ],
+   "cap_usd": "184000000",
+   "cap_as_of": "2026-11-28T00:00:00Z",
+   "rank": 1,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": null,
+    "band": null,
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.70",
+    "status": "partially_assessed",
+    "withheld_reason": "input_stale"
+   },
+   "cap_status": "stale"
+  },
+  {
+   "asset_id": "col_fvdx0my5yyh95cq0a1h1sakbdb",
+   "name": "Lantern Keys",
+   "symbol": "LKEY",
+   "classes": [
+    "nft"
+   ],
+   "cap_usd": "92000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 2,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 49,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.72",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "col_gzj4wdb8pywz7chwqtsv9x35e5",
+   "name": "Moth Archive",
+   "symbol": "MOTH",
+   "classes": [
+    "nft"
+   ],
+   "cap_usd": "41000000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 3,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 66,
+    "band": "high",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.60",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
+   "asset_id": "col_hkx7newz2bpb0jvmt62p7khkye",
+   "name": "Quartz Wardens",
+   "symbol": "QWD",
+   "classes": [
+    "nft"
+   ],
+   "cap_usd": "18500000",
+   "cap_as_of": "2026-12-01T00:00:00Z",
+   "rank": 4,
+   "rank_status": "ranked",
+   "rank_reason": null,
+   "rating": {
+    "value": 71,
+    "band": "high",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.12-demo",
+    "snapshot_id": "ds-demo-2026-12-01",
+    "as_of": "2026-12-01T00:00:00Z",
+    "confidence": "low",
+    "coverage": "0.55",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  }
+ ]
+}

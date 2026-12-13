@@ -15,13 +15,26 @@ stays the source of display fields until its consumers move.
 |---|---|---|
 | `chains` | chain/network | `id`, `family` (free text: `evm`, `utxo`, …), `expected_network_id` (CAIP-2, unique), `expected_genesis_hash`, `native_unit`, `finality_policy_ref` (#208), `status` active/paused/retired |
 | `providers` | data source | `kind` managed / https_rpc / connector / simulator, `owner_class` third_party / designated_owner, `licence_id` (→ licence register, #195), `credential_ref` (`cred:NAME`), `status` |
-| `provider_endpoints` | provider × chain | `locator_ref` (`bind:NAME`), rate budget (`rate_requests`/`rate_interval_s`/`rate_burst`/`rate_concurrency`), `client_version`, `region`, `cost_class`, `unit_cost_micros`, `priority`, `max_head_lag_blocks`, `enrollment_state`, `traffic_bps`, `observed_network_id`, `observed_genesis_hash`, `last_verified_at`, `last_verification` |
+| `provider_endpoints` | provider × chain | `locator_ref` (`bind:NAME`), rate budget (`rate_requests`/`rate_interval_s`/`rate_burst`/`rate_concurrency`), `client_version`, `region`, `cost_class`, `unit_cost_micros`, `priority`, `max_head_lag_blocks`, `enrollment_state`, `traffic_bps`, `observed_network_id`, `observed_genesis_hash`, `last_verified_at`, `last_verification`, `hosting` (0038) |
 | `provider_endpoint_capabilities` | endpoint × capability | `state` declared / verified / failed_verification / not_offered, `earliest_block` (archive), `max_log_range` (logs), `verified_at` |
 | `provider_registry_versions` | entity × version | `snapshot_json`, `actor_id`, `reason` (non-empty), `valid_from`, `valid_to` |
 
 Budget, cost and freshness columns are nullable: they are set after baseline
 measurement, never guessed. Endpoint states follow #214: `registered → verifying
 → shadow → canary → serving`, with `quarantined` and `retired`.
+
+### Hosting (0038)
+
+`provider_endpoints.hosting` records where an endpoint runs, for the console (#244) and the connector deployment shapes (#421):
+
+| Value | Meaning |
+|---|---|
+| `on_prem` | An owner node on the owner's premises, behind an outbound connector |
+| `private_vm` | An owner node on a private cloud VM, behind an outbound connector |
+| `external_rpc` | A third party's hosted RPC endpoint that the Worker calls out to |
+| `NULL` | Not recorded. Every row existing before 0038 is NULL, and the console shows "Hosting not recorded". |
+
+The value is never inferred. It is set or cleared only through `updateEndpoint`, which versions the change and attributes it to an actor with a reason; it appears in the history snapshot. The database refuses any other value. The column has no cross-check against `providers.kind`: it records what an operator states, and routing never reads it.
 
 ### Capabilities
 

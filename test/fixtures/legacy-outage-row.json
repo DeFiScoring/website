@@ -1,0 +1,20 @@
+{
+  "captured_from": "main at 39e1c61, before the legacy-route fix (#173, #551)",
+  "note": "What POST /api/health-score stored and cached on an empty database while every upstream call timed out. Synthetic wallet; no production data. row.source_json and cache.value are the exact strings that were written. That writer is no longer called, so this cannot be captured again from a later revision.",
+  "wallet": "0x000000000000000000000000000000000000c043",
+  "row": {
+    "wallet": "0x000000000000000000000000000000000000c043",
+    "score": 575,
+    "loan_reliability": 50,
+    "liquidity_provision": 50,
+    "governance": 50,
+    "account_age": 50,
+    "raw_h_s": 50,
+    "source_json": "{\"aave\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"},\"univ3\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"},\"snapshot\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"},\"account\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"}}",
+    "computed_at": 1797185075764
+  },
+  "cache": {
+    "key": "health:v1:0x000000000000000000000000000000000000c043",
+    "value": "{\"success\":true,\"wallet\":\"0x000000000000000000000000000000000000c043\",\"score\":575,\"score_band\":\"poor\",\"raw_h_s\":50,\"pillars\":{\"loan_reliability\":{\"weight\":0.4,\"value\":50,\"real\":false,\"finding\":\"Aave V3 health data unavailable.\"},\"liquidity_provision\":{\"weight\":0.3,\"value\":50,\"real\":false,\"finding\":\"Uniswap V3 LP data unavailable.\"},\"governance\":{\"weight\":0.2,\"value\":50,\"real\":false,\"finding\":\"Snapshot vote history unavailable.\"},\"account_age\":{\"weight\":0.1,\"value\":50,\"real\":false,\"finding\":\"Etherscan first-tx unavailable.\"}},\"adjustments\":[],\"signals\":{\"aave\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"},\"univ3\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"},\"snapshot\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"},\"account\":{\"real\":false,\"error\":\"The operation was aborted due to timeout\"}},\"methodology\":\"Hs = 0.4*Lr + 0.3*LPv + 0.2*Gp + 0.1*Ag, mapped 300..850. Bonuses: +50/10 votes, +100 healthy Aave, -150 active liquidation.\",\"timestamp\":\"2026-12-13T18:04:35.764Z\",\"cached\":false,\"persisted\":true}"
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "02-contract-migration",
+  "description": "Asset moves from contract 1 to contract 2 at T0+2d.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_3dxs40pqg3tgzhers8f4hf56e8",
+    "D1": "dep_051gd52ccy968b0q8bje8zqh1n",
+    "D2": "dep_7p5qgngehp6nxm36wpmvmt62p2",
+    "C1": "0x1111111111111111111111111111111111111111",
+    "C2": "0x2222222222222222222222222222222222222222",
+    "CHAIN": "990001"
+  },
+  "events": [
+    {
+      "eventKey": "02-contract-migration#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_3dxs40pqg3tgzhers8f4hf56e8",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:02-contract-migration#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "02-contract-migration#2",
+      "op": "add-deployment",
+      "reason": "v1 contract",
+      "args": {
+        "deployment": {
+          "id": "dep_051gd52ccy968b0q8bje8zqh1n",
+          "assetId": "ast_3dxs40pqg3tgzhers8f4hf56e8",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x1111111111111111111111111111111111111111",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:02-contract-migration#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "02-contract-migration#3",
+      "op": "migrate-contract",
+      "reason": "token migration v1 to v2",
+      "args": {
+        "fromDeploymentId": "dep_051gd52ccy968b0q8bje8zqh1n",
+        "to": {
+          "id": "dep_7p5qgngehp6nxm36wpmvmt62p2",
+          "assetId": "ast_3dxs40pqg3tgzhers8f4hf56e8",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x2222222222222222222222222222222222222222",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700172800000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700172800000,
+        "recordedAt": 1700172860000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:02-contract-migration#3",
+        "evidenceHash": null
+      }
+    }
+  ]
+}
