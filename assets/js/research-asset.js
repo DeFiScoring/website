@@ -54,6 +54,13 @@
     if (x.reason === "override_withholding") return "withheld";
     return S.fromStatus(x.status);
   }
+  // ISO 8601 day/hour windows in words; anything else is shown as published.
+  function span(w) {
+    var m = /^P(?:(\d+)D)?(?:T(\d+)H)?$/.exec(w || "");
+    if (!m || (!m[1] && !m[2])) return w || "not recorded";
+    var u = function (n, s) { return +n + " " + s + (+n === 1 ? "" : "s"); };
+    return [m[1] && u(m[1], "day"), m[2] && u(m[2], "hour")].filter(Boolean).join(" ");
+  }
   var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days", point_in_time: "point in time" };
 
   function esc(s) {
@@ -186,7 +193,7 @@
         '<td class="num">' + esc(d.weight) + "</td>" +
         '<td class="num" data-contribution>' + (noValue || d.contribution == null ? (g.value == null ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution)) + "</td>" +
         "<td>" + esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
-        '<span class="rs-sub">' + esc(f.source) + " · window " + esc(f.window) + " · observed " + when(f.observed_at) + "</span>" + disagree + "</td>" +
+        '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>" + disagree + "</td>" +
         "<td>" + (d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
           : S.badge(st || "insufficient", { text: "No evidence" })) + "</td></tr>");
     });

@@ -323,7 +323,9 @@
     tray();
     pager(ans);
     var count = $("rs-count");
-    count.textContent = ans.total + " of " + ans.unfiltered + " assets" + (ans.pages > 1 ? ", page " + ans.page + " of " + ans.pages : "") + ".";
+    var from = (ans.page - 1) * SRC.PAGE_SIZE + 1, to = from + ans.rows.length - 1;
+    count.textContent = (ans.total === ans.unfiltered ? ans.total + " assets" : ans.total + " of " + ans.unfiltered + " assets match") +
+      (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + ".";
     count.hidden = false;
     S.announce(view, count.textContent);
     if (push === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }

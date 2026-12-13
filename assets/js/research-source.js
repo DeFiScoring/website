@@ -281,7 +281,8 @@
           : "Not true peers: " + ok.map(function (x) { return x.symbol + " " + (x.peer_group ? "is in " + x.peer_group.name : "has no peer group"); }).join("; ") + "." });
       var mv = uniq(ok.map(function (x) { return x.model_version; }));
       checks.push({ key: "model_version", ok: mv.length === 1, label: "Same model version",
-        detail: mv.length === 1 ? "All rated under " + mv[0] + "." : "Rated under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + "." });
+        detail: (mv.length === 1 ? "All assessed under " + mv[0] + "." : "Assessed under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + ".") +
+          (function (n) { return n.length ? " No overall rating for " + n.join(", ") + "." : ""; })(ok.filter(function (x) { return !x.rating || x.rating.value == null; }).map(function (x) { return x.symbol; })) });
       var dates = ok.map(function (x) { return Date.parse(x.rating.as_of); });
       var spreadH = (Math.max.apply(null, dates) - Math.min.apply(null, dates)) / 36e5;
       var budget = pg.freshness_budget_hours;
@@ -367,7 +368,9 @@
     }
     var dates = Object.keys(d.snapshots || {}).sort();
     var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];
-    if (!date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + (snapshotId || "(none)") + ".", asset: d.asset,
+    if (!date) return { ok: false, reason: snapshotId ? "not-found" : "choose",
+      message: snapshotId ? "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + "."
+        : "A rating record is one published snapshot. Choose one of " + d.asset.name + "'s below.", asset: d.asset,
       snapshots: dates.map(function (k) { return { snapshot_id: d.snapshots[k].snapshot_id, as_of: d.snapshots[k].as_of }; }) };
     var i = dates.indexOf(date), next = dates[i + 1] ? d.snapshots[dates[i + 1]] : null;
     var events = (d.timeline && d.timeline.events) || [];
@@ -375,7 +378,11 @@
     var snap = d.snapshots[date];
     var cl = await changelog({});
     var related = cl.ok ? cl.entries.filter(function (e) {
-      return (e.model_versions || []).indexOf(snap.model_version) >= 0 || (e.asset_ids || []).indexOf(id) >= 0; }) : [];
+      // A correction applies to the assets it names, not to every rating under
+      // its model; other entry types apply by model version or by naming the asset.
+      var named = e.asset_ids || [];
+      if (e.type === "correction" && named.length) return named.indexOf(id) >= 0;
+      return (e.model_versions || []).indexOf(snap.model_version) >= 0 || named.indexOf(id) >= 0; }) : [];
     return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: snap,
       superseded_by: next ? { snapshot_id: next.snapshot_id, as_of: next.as_of } : null,
       corrections: corrections, changelog: related, changelog_ok: cl.ok };
