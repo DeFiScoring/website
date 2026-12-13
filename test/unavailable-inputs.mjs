@@ -13,6 +13,10 @@
 // subject is synthetic. The KV shim honours expirationTtl against a clock the
 // test moves (the shared test/d1.mjs shim ignores TTL), so "recovers once any
 // abstention TTL has passed" is measured, not assumed.
+//
+// The protocol score has a second reader: POST /api/exposure takes `score` and
+// `band` from the same cache entry and flags a row high_risk below 60. It is
+// driven here too, so the old key prefix cannot come back through it.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,10 +87,22 @@ const PROTOCOLS = {
   "no-contract": { ...HEALTHY_PROTOCOL, name: "No Contract", address: null },
   "tvl-zero": { name: "Zero", audits: "0", currentChainTvls: { Ethereum: 0 }, tvl: hist([0, 0, 0, 0, 0, 0, 0, 0]) },
   "tvl-unknown": { name: "Unknown", audits: "0" },
+  // Healthy but for the dates of its history points, which no Date can hold.
+  "history-date-out-of-range": { ...HEALTHY_PROTOCOL, name: "Bad Dates", tvl: HEALTHY_PROTOCOL.tvl.map((p) => ({ ...p, date: 9e13 })) },
 };
+// The exposure scanner's catalog: which contract belongs to which protocol.
+// A wallet in TOUCHED has one explorer transaction to the contract it maps to.
+const CATALOG_URL = "https://catalog.example/protocols.json";
+const exposed = (i) => "0x" + (0xe4905000 + i).toString(16).padStart(40, "0"); // synthetic
+const CATALOG = { protocols: ["fixture-old-key", "name-and-audits", "fixture-exposed"].map((slug, i) => (
+  { slug, name: slug, category: "Lending", contracts: [{ chain_id: 1, address: exposed(i), label: "Pool" }] })) };
+const contractOf = (slug) => CATALOG.protocols.find((p) => p.slug === slug).contracts[0].address;
+const TOUCHED = new Map();
 
 const WEI_PER_USD = 400000000000000n; // ETH at 2500
 let fault = null;         // a FAULTS key: every upstream fails that way
+let llamaFault = null;    // a FAULTS key: only DeFiLlama's protocol endpoint fails
+let explorerFault = null; // a FAULTS key: only the explorer (Etherscan) fails
 let walletMode = "healthy"; // "healthy" | "empty" (every source answers "nothing")
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
@@ -94,15 +110,23 @@ globalThis.fetch = async (input, init) => {
   try { host = new URL(u).hostname; } catch { /* not a URL */ }
   const on = (d) => host === d || host.endsWith("." + d);
   if (fault) return FAULTS[fault]();
+  if (u === CATALOG_URL) return J(CATALOG);
   if (u.startsWith("https://api.llama.fi/protocol/")) {
+    if (llamaFault) return FAULTS[llamaFault]();
     const slug = decodeURIComponent(u.split("/protocol/")[1]);
     return J(PROTOCOLS[slug] || HEALTHY_PROTOCOL);
   }
   if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    if (explorerFault) return FAULTS[explorerFault]();
     const q = new URL(u).searchParams;
     const action = q.get("action");
     const eth = q.get("chainid") === "1";
     const address = (q.get("address") || "").toLowerCase();
+    if (TOUCHED.has(address) && (action === "txlist" || action === "tokentx")) {
+      return eth && action === "txlist"
+        ? J({ status: "1", message: "OK", result: [{ to: TOUCHED.get(address), timeStamp: String(nowSec() - DAY) }] })
+        : J({ status: "0", message: "No transactions found", result: [] });
+    }
     if (action === "getsourcecode") return J({ status: "1", message: "OK", result: [{ SourceCode: "contract X {}", Proxy: "0", ContractName: "X" }] });
     if (address === CONTRACT && action === "txlist") return J({ status: "1", message: "OK", result: [{ timeStamp: String(nowSec() - 1000 * DAY) }] });
     const healthy = walletMode === "healthy" && eth;
@@ -133,7 +157,7 @@ globalThis.fetch = async (input, init) => {
 
 // --- the three routes ----------------------------------------------------------
 const env = { HEALTH_DB: new D1(path.join(root, "migrations")), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
-  ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k" };
+  ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k", PROTOCOL_CATALOG_URL: CATALOG_URL };
 let n = 0, ip = 0;
 const addr = () => "0x" + (0xc1040000 + ++n).toString(16).padStart(40, "0"); // synthetic
 const call = async (req) => {
@@ -149,6 +173,18 @@ const walletPost = (w) => call(new Request(ORIGIN + "/api/health-score", {
   method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN }, body: JSON.stringify({ wallet: w }) }));
 const protocol = (slug) => call(new Request(ORIGIN + "/api/score/" + slug));
 const badge = (w) => call(new Request(ORIGIN + "/badge/" + w + ".svg"));
+// One exposure scan of a fresh synthetic wallet whose only transaction went to
+// that protocol's catalogued contract. Returns the response and its only row.
+const exposureOf = async (slug) => {
+  const w = addr();
+  TOUCHED.set(w, contractOf(slug));
+  const r = await call(new Request(ORIGIN + "/api/exposure", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN }, body: JSON.stringify({ wallet: w }) }));
+  const rows = r.body?.exposures || [];
+  return { ...r, rows, row: rows.length === 1 && rows[0].slug === slug ? rows[0] : null };
+};
+const unscoredRow = (e) => e.status === 200 && e.row && e.row.score === null && e.row.band === null && e.row.high_risk === false &&
+  e.body.summary.unscored === 1 && e.body.summary.high_risk === 0 && e.body.summary.chain_errors === null;
 
 const rowsOf = async (w) => (await env.HEALTH_DB.prepare("SELECT * FROM health_scores WHERE wallet = ? ORDER BY id").bind(w).all()).results || [];
 const rowCount = async () => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM health_scores").all()).results[0].n;
@@ -236,6 +272,54 @@ fault = null;
     [zero.body.pillars.liveness.stability_component, unknown.body.pillars.liveness.stability_component]);
 }
 {
+  // A readable body with one unreadable field: the dates of the TVL history.
+  // This was a RangeError in the model, so HTTP 500 from the router.
+  const S = await protocol("history-date-out-of-range");
+  check("history dates no Date can hold: never HTTP 500; the other inputs still give their score",
+    S.status === 200 && numeric(S.body?.score) && S.body.status === "observed" && S.body.coverage === 1, { status: S.status, body: S.body || S.text });
+}
+{
+  // Only the explorer is down: DeFiLlama answers in full, both Etherscan reads
+  // fail. Half the weight is unread, which is exactly the minimum coverage, so
+  // the answer is a number. What must hold is that it is labelled.
+  const ok = await protocol("fixture-explorer-up");
+  const slug = "fixture-explorer-down";
+  const key = env.ETHERSCAN_API_KEY;
+  for (const kind of ["timeout", "HTTP 500", "non-JSON body", "has no API key"]) {
+    if (kind in FAULTS) explorerFault = kind; else delete env.ETHERSCAN_API_KEY;
+    const S = await protocol(slug + "-" + kind.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+    explorerFault = null; env.ETHERSCAN_API_KEY = key;
+    const P = S.body?.pillars || {};
+    check(`explorer ${kind}, DeFiLlama answering: never 'observed'; partial, with its coverage and a reason`,
+      S.status === 200 && S.body.status === "partial" && S.body.reason === "inputs_missing" &&
+      S.body.coverage < 1 && S.body.coverage >= S.body.min_coverage && numeric(S.body.score), S.body);
+    check(`explorer ${kind}: contract age and source are unavailable by name, and the security pillar shows no number`,
+      P.trust?.components.age.status === "unavailable" && P.trust.components.age.reason === "contract_age_unavailable" &&
+      P.security?.status === "unavailable" && P.security.value === null && P.security.real === false &&
+      P.security.components.source_verified.reason === "source_unavailable" && P.security.components.non_proxy.points === null, P);
+    check(`explorer ${kind}: the number holds no points for the unread half (below the fully observed ${ok.body.score})`,
+      numeric(S.body.score) && S.body.score < ok.body.score && S.body.score === Math.round(0.4 * P.trust.value + 0.3 * P.liveness.value), S.body.score);
+  }
+  // Open decision 8 (docs/data-status.md): that partial score is cached like a
+  // fully observed one and replays after the explorer is back. Pinned so the
+  // cache rule cannot change without this check and the document changing.
+  explorerFault = "timeout";
+  const S0 = await protocol(slug);
+  const put = env.DEFI_CACHE.puts.filter((p) => p.k === "score:v2:" + slug).pop();
+  const fullPut = env.DEFI_CACHE.puts.filter((p) => p.k === "score:v2:fixture-explorer-up").pop();
+  explorerFault = null;
+  const S1 = await protocol(slug);
+  check("open decision 8: a score computed while the explorer was down is cached for the same lifetime as an observed one",
+    put && fullPut && put.ttl === fullPut.ttl && put.ttl > 0, { put, fullPut });
+  check("open decision 8: it replays after the explorer recovers, and the replay still says partial, why, and cached",
+    S1.body.cached === true && S1.body.score === S0.body.score && S1.body.status === "partial" && S1.body.reason === "inputs_missing" &&
+    S1.body.coverage === S0.body.coverage && S1.body.pillars.security.components.source_verified.reason === "source_unavailable", S1.body);
+  clock += (put ? put.ttl : 0) * 1000 + 1000;
+  const S2 = await protocol(slug);
+  check("once that entry expires, the next reading with the explorer answering is fully observed",
+    S2.body.cached === false && S2.body.status === "observed" && S2.body.coverage === 1 && S2.body.score === ok.body.score, S2.body);
+}
+{
   // The wallet counterpart of an observed zero: every source answers, and
   // answers "nothing". Abstains too, with a different reason than an outage.
   walletMode = "empty";
@@ -290,6 +374,29 @@ fault = null;
   fault = null;
   check("a health:v1: number cached before the fix is not replayed", noWalletNumber(P) && P.body.cached === false, P.body);
   check("a score:v1: number cached before the fix is not replayed", noProtocolNumber(S) && S.body.cached !== true, S.body);
+
+  // The exposure scanner reads the same cache entry through its own function.
+  // Only DeFiLlama is down here: the catalog and the explorer have to answer
+  // for the scan to find the protocol at all.
+  llamaFault = "timeout";
+  const E = await exposureOf(slug);
+  check("exposure scan in an outage: the protocol is found, and its row has no score, no band and no high_risk flag (score:v1: held 15 · red)",
+    unscoredRow(E), { status: E.status, rows: E.rows, summary: E.body?.summary });
+  check("exposure scan: the score:v1: entry is still there, so it was skipped rather than absent",
+    JSON.parse(raw("score:v1:" + slug))?.score === 15, raw("score:v1:" + slug));
+  llamaFault = null;
+
+  const T = await exposureOf("name-and-audits");
+  check("exposure scan: a withheld protocol score reaches the row as unscored, not as a low number", unscoredRow(T), { rows: T.rows, summary: T.body?.summary });
+
+  // Control: the same wiring does carry a number when there is one, and reads
+  // it from the current key while the upstream is down.
+  const S3 = await protocol("fixture-exposed");
+  llamaFault = "timeout";
+  const C = await exposureOf("fixture-exposed");
+  llamaFault = null;
+  check("exposure scan, control: a score cached under score:v2: is what the row shows during the outage",
+    numeric(S3.body.score) && C.row && C.row.score === S3.body.score && C.row.band === S3.body.band && C.body.summary.unscored === 0, { rows: C.rows, protocol: S3.body.score });
 }
 
 // --- 5. recovery ----------------------------------------------------------------------

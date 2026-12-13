@@ -44,6 +44,7 @@ export const COMPONENT_WEIGHTS = Object.freeze(Object.fromEntries(
   Object.entries(COMPONENTS).map(([k, c]) => [k, Number((PILLAR_WEIGHTS[c.pillar] * c.max / 100).toFixed(4))]),
 ));
 
+const DAY_MS = 86400000;
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -84,7 +85,12 @@ export function readLlamaInputs(body, { now = new Date() } = {}) {
   } else {
     const last = hist[hist.length - 1];
     const sevenAgo = hist[Math.max(0, hist.length - 8)];
-    const asOf = num(last.date) != null ? new Date(last.date * 1000).toISOString() : fetchedAt;
+    // The last point's own date, when it reads as a seconds timestamp no later
+    // than a day after this reading. Anything else (a string, milliseconds, a
+    // value outside the Date range, which used to throw RangeError and answer
+    // HTTP 500) falls back to the time of the reading.
+    const lastMs = num(last.date) != null ? last.date * 1000 : NaN;
+    const asOf = lastMs > 0 && lastMs <= now.getTime() + DAY_MS ? new Date(lastMs).toISOString() : fetchedAt;
     if (!(sevenAgo.totalLiquidityUSD > 0)) {
       tvlChange7d = statusValue(STATUS.INSUFFICIENT, null, { ...src, as_of: asOf, reason: "tvl_history_zero_base" });
     } else {

@@ -43,7 +43,11 @@ field in a payload holds a word outside this list.
 - `value` is `null` for every status that is not usable.
 - `reason` is a machine-readable string, required for every status other than
   `observed` and `observed_zero`.
-- `as_of` is the time the value describes (not the time it was served).
+- `as_of` is the time the value describes (not the time it was served). The
+  protocol score's 7-day TVL change takes it from the last history point when
+  that point's date reads as a seconds timestamp no later than a day after the
+  reading; any other date (a string, milliseconds, a value no date can hold)
+  falls back to the time of the reading and never fails the request.
 
 A scored object adds `coverage` (share of weight backed by usable inputs,
 0–1, rounded to 4 places as in `coverageOf`) and, when it abstains,
@@ -94,6 +98,7 @@ What the two score routes do today when their inputs cannot be read:
 |---|---|---|---|
 | `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | none |
 | `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | none |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for the normal six hours (open decision 8) |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
 | `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
 
@@ -103,7 +108,9 @@ Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`
 - A number cached, or a history row written, before an outage is left byte for
   byte as it was by a request made during the outage.
 - Entries under the old key prefixes (`score:v1:`, `health:v1:`) carry no
-  status and are never read.
+  status and are never read, by the score routes or by the exposure scanner
+  (`POST /api/exposure`), which takes `score` and `band` from the protocol
+  score's cache entry and leaves a row unscored when there is no number.
 - Every history row carries the model that produced it.
 
 ## A stored score that cannot be read
@@ -192,3 +199,19 @@ Recorded here so that the code does not take them silently.
    watched-wallet list and the alert scan read the newest row too: each needs
    the same rule or a stated reason for its exemption. No option edits or
    deletes a row.
+8. **A score computed while the explorer was down.** When DeFiLlama answers
+   and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
+   the protocol route returns a number without contract age or source
+   verification: `partial`, coverage 0.5, which is exactly the threshold of
+   decision 2. It is cached for the full six hours like any score, so it is
+   still served, labelled `partial` and `cached: true`, after the explorer is
+   back. The number and its lifetime are what the route did before; only the
+   label is new. The exposure scanner reads `score` and `band` from that
+   entry without the status and flags the row `high_risk` below 60 (carrying
+   the status through consumers is #124). Not decided: cache such a score
+   for the full lifetime, briefly, or not at all. Not caching it means every
+   request during an explorer outage reads DeFiLlama and the explorer again.
+   The helpers also return the same "nothing" for a failed read and for an
+   explorer that answered with no transactions or no source record, so the
+   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins today's
+   behaviour under this number.

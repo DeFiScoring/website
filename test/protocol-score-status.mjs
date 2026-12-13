@@ -74,6 +74,8 @@ const FIXTURES = {
   "healthy": { kind: "json", body: HEALTHY },
   "flaky": { kind: "json", body: HEALTHY },
   "etherscan-down": { kind: "json", body: { ...HEALTHY, name: "Etherscan Down" } },
+  // Healthy but for the dates of its history points, which no Date can hold.
+  "history-date-out-of-range": { kind: "json", body: { ...HEALTHY, name: "Bad Dates", tvl: HEALTHY.tvl.map((p) => ({ ...p, date: 9e13 })) } },
 };
 let flakyDown = false;
 let etherscanDown = false;
@@ -153,6 +155,26 @@ check("component weights sum to 1",
 for (const bad of [[], "x", null, 7]) {
   check("model: body " + JSON.stringify(bad) + " is not a protocol", readLlamaInputs(bad).ok === false);
 }
+{
+  // The date of the last history point is upstream data. `new Date(x * 1000)
+  // .toISOString()` throws RangeError above 8.64e12 seconds, which the router
+  // answered as HTTP 500; a millisecond timestamp did not throw but dated an
+  // observed input to the year 58920.
+  const now = new Date(clock), s0 = sec();
+  const withLast = (date) => ({ name: "x", audits: "2", currentChainTvls: { Ethereum: 5 },
+    tvl: [{ date: s0 - DAY, totalLiquidityUSD: 5 }, { date, totalLiquidityUSD: 6 }] });
+  for (const [name, date] of [["9e13", 9e13], ["1e20", 1e20], ["one past the Date range", 8.64e12 + 1], ["microseconds", s0 * 1e6],
+    ["milliseconds", s0 * 1e3], ["two days ahead", s0 + 2 * DAY], ["a string", "2026-12-09"], ["zero", 0], ["negative", -DAY]]) {
+    let r = null, err = null;
+    try { r = readLlamaInputs(withLast(date), { now }); } catch (e) { err = String(e); }
+    const chg = r?.inputs?.tvl_change_7d_pct;
+    check(`model: a last history date that is ${name} does not throw, and as_of is the time of the reading`,
+      !err && r.ok && chg.status === "observed" && chg.value === 20 && chg.as_of === now.toISOString(), err || chg);
+  }
+  const kept = readLlamaInputs(withLast(s0 - 3600), { now }).inputs.tvl_change_7d_pct;
+  check("model: a readable seconds date is kept as the as_of of the 7-day change",
+    kept.as_of === new Date((s0 - 3600) * 1000).toISOString() && kept.value === 20, kept);
+}
 
 // --- 3. handler fixtures ---------------------------------------------------------------
 {
@@ -182,6 +204,15 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
   check("JSON null body: reason upstream_null_body (was HTTP 500)", body.reason === "upstream_null_body", body);
   const { body: b2 } = await get("timeout");
   check("timeout: reason upstream_unreachable", b2.reason === "upstream_unreachable", b2);
+}
+
+{
+  const { status, body } = await get("history-date-out-of-range");
+  const asOf = Date.parse(body?.inputs?.tvl_change_7d_pct?.as_of);
+  check("history dates outside the Date range: 200 with the score the other inputs give, not HTTP 500 'Invalid time value'",
+    status === 200 && body.score === 100 && body.status === "observed" && body.pillars.liveness.stability_component === 50, { status, body });
+  check("history dates outside the Date range: the 7-day change is dated to the reading, not to the unreadable date",
+    Number.isFinite(asOf) && Math.abs(asOf - Date.now()) < 60000, body?.inputs?.tvl_change_7d_pct);
 }
 
 {

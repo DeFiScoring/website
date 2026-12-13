@@ -161,6 +161,16 @@
 - Not decided here, recorded in `docs/data-status.md`: 503 or 200 for an
   unreadable badge, what the badge shows for a stored value outside 300-850,
   and a production canary row for the smoke check.
+- Review fixes (#551): a TVL history point whose date no Date can hold (for
+  example microseconds) answered HTTP 500 on `GET /api/score/{slug}`; the
+  7-day change is now dated to the reading instead, as it already was for a
+  non-numeric date. `test/unavailable-inputs.mjs` also drives
+  `POST /api/exposure`, the second reader of the protocol score cache: a
+  `score:v1:` number is not replayed into an exposure row, and a withheld
+  score reaches the row as unscored.
+- Not decided here, recorded in `docs/data-status.md` (decision 8) and pinned
+  in the suite: with only the explorer down the protocol route still returns
+  a number, labelled `partial` at coverage 0.5, and caches it for six hours.
 - Test only (#590): `test/legacy-row-carryover.mjs` starts from state stored
   before the fix, the 575 outage row with no model id and its `health:v1:`
   cache entry (`test/fixtures/legacy-outage-row.json`, captured from main). In
