@@ -8,7 +8,8 @@
 //     routes in REQUIRED_ROUTES — two empty trees are not "equal"
 //   - static files must be byte-identical. That includes copied JSON and the
 //     web manifest: a timestamp in published data (as_of, observed_at, …) is
-//     content, never build noise
+//     content, never build noise. They are decoded only to name the line
+//   - a file that is not valid UTF-8 is never normalised: its bytes differ
 //   - rendered pages are normalised only at the places a build writes its own
 //     time (listed at BUILD-TIME PLACES below) and must then be identical
 //   - files present on one side only must each be on an explicit, explained
@@ -18,6 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { isUtf8 } from "node:buffer";
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
 const OLD = arg("--old", "_site"), NEW = arg("--new", "dist");
@@ -97,10 +99,13 @@ function maskJsonFields(s, fields) {
   return s;
 }
 
-// What is compared for a file that is not byte-identical.
+// A build writes its own time into rendered files and the named JSON. Every
+// other file is a copy: compared as bytes, never as decoded text.
+const normalisable = (f) => RENDERED.test(f) || !!GENERATED_JSON_FIELDS[f];
+
+// What is compared for a normalisable file that is not byte-identical.
 function comparable(f, s, built) {
   if (GENERATED_JSON_FIELDS[f]) return maskJsonFields(s, GENERATED_JSON_FIELDS[f]);
-  if (!RENDERED.test(f)) return s;
   if (built) for (const el of BUILD_TIME_ELEMENTS[f] || []) s = s.split(`<${el}>${built}</${el}>`).join(`<${el}><BUILD></${el}>`);
   s = normalise(s);
   return f === "sitemap.xml" ? sitemapSet(s) : s;
@@ -145,6 +150,22 @@ function sitemapSet(s) {
   return (s.match(/<url>[\s\S]*?<\/url>/g) || []).map((u) => u.replace(/\s+/g, " ").trim()).sort().join("\n");
 }
 
+// Where two buffers first differ: the line, and that line on each side. Where
+// both sides read the same (bytes that are not UTF-8, trimmed whitespace) the
+// byte is named as well.
+function byteDifference(file, x, y) {
+  let at = 0;
+  while (at < x.length && at < y.length && x[at] === y[at]) at++;
+  const show = (buf) => {
+    const start = at ? buf.lastIndexOf(10, at - 1) + 1 : 0, nl = buf.indexOf(10, at);
+    return buf.subarray(start, nl < 0 ? buf.length : nl).toString("utf8").trim().slice(0, 160);
+  };
+  const hex = (buf) => (at < buf.length ? `0x${buf[at].toString(16).padStart(2, "0")}` : "<EOF>");
+  let o = show(x), n = show(y);
+  if (o === n) { o += ` (byte ${at}: ${hex(x)})`; n += ` (byte ${at}: ${hex(y)})`; }
+  return { file, line: x.subarray(0, at).filter((c) => c === 10).length + 1, old: o, new: n };
+}
+
 export function compare(oldDir = OLD, newDir = NEW) {
   const a = new Set(files(oldDir)), b = new Set(files(newDir));
   const report = { problems: [], compared: 0, identical: 0, normalisedIdentical: 0, differing: [], onlyOld: [], onlyNew: [], droppedOk: [], addedOk: [] };
@@ -162,7 +183,13 @@ export function compare(oldDir = OLD, newDir = NEW) {
     report.compared++;
     const x = fs.readFileSync(path.join(oldDir, f)), y = fs.readFileSync(path.join(newDir, f));
     if (sha(x) === sha(y)) { report.identical++; continue; }
-    if (TEXT.test(f)) {
+    // Decoding turns every byte that is not UTF-8 into U+FFFD, so two
+    // different files can decode to one string: only valid UTF-8 is normalised.
+    if (TEXT.test(f) && !(normalisable(f) && isUtf8(x) && isUtf8(y))) {
+      const d = byteDifference(f, x, y);
+      if (normalisable(f)) d.note = "not valid UTF-8, so compared as bytes: nothing is normalised";
+      report.differing.push(d);
+    } else if (TEXT.test(f)) {
       const nx = comparable(f, x.toString("utf8"), builtOld), ny = comparable(f, y.toString("utf8"), builtNew);
       if (nx === ny) { report.normalisedIdentical++; continue; }
       const lx = nx.split("\n"), ly = ny.split("\n");
@@ -195,7 +222,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   console.log(`dropped on purpose: ${r.droppedOk.join(", ") || "—"}`);
   console.log(`added on purpose:   ${r.addedOk.join(", ") || "—"}`);
   for (const p of r.problems) console.log(`PROBLEM ${p}`);
-  for (const d of r.differing.slice(0, 40)) console.log(`\nDIFF ${d.file}:${d.line}\n  old: ${d.old}\n  new: ${d.new}`);
+  for (const d of r.differing.slice(0, 40)) console.log(`\nDIFF ${d.file}:${d.line}${d.note ? ` (${d.note})` : ""}\n  old: ${d.old}\n  new: ${d.new}`);
   for (const f of r.onlyOld.slice(0, 40)) console.log(`MISSING ${f}`);
   for (const f of r.onlyNew.slice(0, 40)) console.log(`EXTRA   ${f}`);
   const out = arg("--json", "");

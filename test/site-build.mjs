@@ -145,6 +145,13 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const only = (r, file) => !r.ok && !r.problems.length && r.differing.length === 1 && r.differing[0].file === file;
   const brief = (r) => ({ ok: r.ok, problems: r.problems, differing: r.differing, compared: r.compared });
 
+  // The list itself: every check below iterates it, so a route dropped from
+  // it would otherwise go unnoticed.
+  const MUST = ["index.html", "dashboard/index.html", "methodology/index.html", "pricing/index.html", "404.html",
+    "robots.txt", "sitemap.xml", "feed.xml", "assets/favicon/site.webmanifest", "assets/data/protocols.json"];
+  check("parity requires the home, dashboard, methodology, pricing and 404 pages, robots.txt, the sitemap, the feed, the web manifest and protocols.json",
+    MUST.every((f) => REQUIRED_ROUTES.includes(f)), MUST.filter((f) => !REQUIRED_ROUTES.includes(f)));
+
   let r = trees();
   check("parity: two builds made at different times are equal, and the report counts the files compared",
     clean(r) && r.compared === REQUIRED_ROUTES.length && r.identical + r.normalisedIdentical === r.compared && r.normalisedIdentical >= 7, brief(r));
@@ -291,6 +298,37 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     r = trees(label.startsWith("a nested") ? { [PJ]: nestedOld } : {}, { [PJ]: mutated });
     check(`parity flags protocols.json when ${label}`, mutated !== regen && mutated !== protocols && only(r, PJ), brief(r));
   }
+
+  // -- bytes that are not UTF-8: every one decodes to U+FFFD, so a file and
+  // its copy re-encoded through a string (or holding another such byte) read
+  // the same once decoded. They are different files.
+  const bytes = (...parts) => Buffer.concat(parts.map((p) => (typeof p === "number" ? Buffer.from([p]) : Buffer.from(p))));
+  const reencoded = (buf) => Buffer.from(buf.toString("utf8"));
+  const [slugHead, slugTail] = protocols.split(`"slug": "${slug}`);
+  const slugLine = slugHead.split("\n").length;
+  const latin1 = bytes('{\n "issuer": "Soci', 0xe9, 't\u00e9",\n "as_of": "2026-12-01T00:00:00Z"\n}\n');
+  const protocolsRaw = bytes(slugHead, `"slug": "${slug}`, 0xe9, slugTail);
+  const pageRaw = bytes(page.replace("</body>", "<p>Soci"), 0xe9, "t\u00e9</p></body>");
+  const notUtf8 = [
+    ["a copied JSON file re-encoded through a string", "assets/data/snap.json", latin1, reencoded(latin1), 2],
+    ["a copied JSON file holding another byte that is not UTF-8", "assets/data/snap.json", bytes('{"k":"', 0xff, '"}'), bytes('{"k":"', 0xfe, '"}'), 1],
+    ["the web manifest re-encoded through a string", MF, bytes('{"name":"', 0xe9, '"}'), reencoded(bytes('{"name":"', 0xe9, '"}')), 1],
+    ["protocols.json re-encoded through a string", PJ, protocolsRaw, reencoded(protocolsRaw), slugLine],
+    ["a rendered page re-encoded through a string", "p/index.html", pageRaw, reencoded(pageRaw), pageRaw.toString("latin1").split("</body>")[0].split("\n").length],
+  ];
+  for (const [label, file, a, b, line] of notUtf8) {
+    r = trees({ [file]: a }, { [file]: b });
+    const d = r.differing[0] || {};
+    check(`parity flags ${label}, naming the line and the byte`,
+      !a.equals(b) && a.toString("utf8") === b.toString("utf8") && only(r, file) && d.line === line && d.old !== d.new && /\(byte \d+: 0x[0-9a-f]{2}\)$/.test(d.old),
+      brief(r));
+  }
+  // With generated_at changed as well: the bytes are still not text, so the
+  // one field a build may change is not masked either.
+  r = trees({ [PJ]: protocolsRaw }, { [PJ]: Buffer.from(reencoded(protocolsRaw).toString("utf8").replace(`"generated_at": "${genAt}"`, '"generated_at": "2027-01-05T03:04:05+00:00"')) });
+  check("parity does not normalise protocols.json when it is not valid UTF-8, and says so", only(r, PJ) && /not valid UTF-8/.test(r.differing[0].note), brief(r));
+  r = trees({ "assets/data/snap.json": reencoded(latin1) });
+  check("parity passes a copied JSON file holding U+FFFD on both sides (valid UTF-8, unchanged)", clean(r) && r.compared === REQUIRED_ROUTES.length + 1, brief(r));
   fs.rmSync(tmp, { recursive: true, force: true });
 
   fs.rmSync(DIST, { recursive: true, force: true });

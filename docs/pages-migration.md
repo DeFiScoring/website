@@ -342,14 +342,16 @@ to compare with. Until then it is strict (#563):
   `REQUIRED_ROUTES` (not empty). Two missing or empty trees fail.
 - Copied files are compared byte for byte, JSON and the web manifest included.
   A timestamp in published data (`as_of`, `observed_at`, a release or evidence
-  time) is content: any change to one is reported.
+  time) is content: any change to one is reported. They are compared as
+  bytes and decoded only to name the differing line.
 - A rendered file is normalised only where a build writes its own time: the
   "Page rendered … UTC" footer and the `?v=` cache-buster in pages; `<updated>`
   in `feed.xml` and `<lastmod>` in `sitemap.xml` where the value equals that
   tree's own build time; and the fields named in `GENERATED_JSON_FIELDS`
   (today `generated_at` in `assets/data/protocols.json`). A new template that
   writes `site.time` somewhere else shows up as a difference and is added to
-  that list by name, not by widening a pattern.
+  that list by name, not by widening a pattern. A file that is not valid
+  UTF-8 is not normalised at all: its bytes differ, and the report says so.
 
 The report's first line is the count of files compared. Each step below is its
 own PR, in this order, and each is gated:

@@ -57,7 +57,8 @@
   changed timestamp (#563). `scripts/parity.mjs` fails when either tree is
   missing or empty, when the trees share no file, or when a route in
   `REQUIRED_ROUTES` is absent or empty on either side, and prints the count of
-  files compared. Copied JSON and the web manifest are compared byte for byte.
+  files compared. Copied JSON and the web manifest are compared byte for byte,
+  as bytes: a file that is not valid UTF-8 is never compared as decoded text.
   Timestamps are normalised only where a build writes its own time: the "Page
   rendered" footer and `?v=` cache-buster in pages, `<updated>` in `feed.xml`
   and `<lastmod>` in `sitemap.xml` when equal to that tree's build time, and
