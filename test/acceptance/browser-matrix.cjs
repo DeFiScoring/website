@@ -29,7 +29,9 @@
 //     on each export control give a download that parses). Each step is bound
 //     to its view by "workflow_steps" in the view table, never by position.
 //   • states, at the same two sizes: loading and degraded from the data
-//     modes, empty from the view's "empty_state" path
+//     modes, empty from the view's "empty_state" path. A view that carries a
+//     workflow step must show its loading and failed states visibly, or the
+//     run fails
 //
 // An engine whose browser is not installed is reported "not tested" with the
 // reason, never as a pass (#140). Views with present:false are reported "not
@@ -67,6 +69,8 @@ if (RUN.problems.length || BIND.problems.length) {
   process.exit(2);
 }
 const ENGINES = RUN.engines;
+// The views that carry a workflow step: their states are evidence for the gate.
+const WF_VIEWS = new Set(Object.values(BIND.steps));
 
 const VIEWPORTS = [
   { name: "390", width: 390, height: 844 },
@@ -472,10 +476,15 @@ async function workflowRun(browser, base, vp, steps, done) {
               const state = await page.locator(STATE_SEL).count();
               const shown = [...new Set((await shownStates(page)).map((x) => x.state))];
               res.data[dvp.name][mode] = { badText: bad ? bad[0] : null, stateElements: state, states: shown, pageErrors: errors.length };
-              clean[mode] = !bad && errors.length === 0 && shown.some((x) => (mode === "hang" ? x === "loading" : FAILED_STATES.includes(x)));
+              const visible = shown.some((x) => (mode === "hang" ? x === "loading" : FAILED_STATES.includes(x)));
+              clean[mode] = !bad && errors.length === 0 && visible;
               record(engine, v.path, where, "no NaN/undefined/[object Object] in the page", !bad, bad && bad[0]);
               record(engine, v.path, where, "no uncaught page errors", errors.length === 0, errors[0]);
               record(engine, v.path, where, "shows a loading, empty or failed state", state > 0, "no state element found");
+              // The check above counts elements, hidden ones included. On a
+              // workflow view the state is evidence for the gate, so there it
+              // has to be the right one and visible.
+              if (WF_VIEWS.has(v)) record(engine, v.path, where, mode === "hang" ? "the loading state is visible" : "a failed state is visible", visible, `visible states: ${shown.join(", ") || "none"}`);
             } catch (e) { record(engine, v.path, where, "evaluation", false, e.message.split("\n")[0]); }
             await ctx.close();
           }

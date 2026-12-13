@@ -32,12 +32,16 @@ const bound = E.bindWorkflow(RESEARCH).steps;
 
 // ---- synthetic reports, in the shape the runner writes ----
 // Every step completed and every state seen, in each engine at both sizes.
+// States as the runner records them: loading and degraded on each data view,
+// empty on the view that states its empty answer.
 function fullRun(engines = ["chromium"], table = RESEARCH) {
   const steps = [], states = [];
   const b = E.bindWorkflow(table).steps;
   for (const engine of engines) for (const viewport of E.WORKFLOW_VIEWPORTS) {
     for (const step of E.WORKFLOW_STEPS) if (b[step]) steps.push({ engine, viewport, step, view: b[step].path, completed: true, detail: "ok" });
-    for (const state of E.WORKFLOW_STATES) states.push({ engine, viewport, view: b.discover.path, state, observed: true });
+    for (const v of new Set(Object.values(b))) {
+      for (const state of E.WORKFLOW_STATES) if (state === "empty" ? v.empty_state : v.data) states.push({ engine, viewport, view: v.path, state, observed: true });
+    }
   }
   return {
     engines: engines.map((engine) => ({ engine, status: "tested", version: "1" })),
@@ -63,6 +67,9 @@ const covered = (ev, vp) => ev.runs.find((r) => r.viewport === vp).states_covere
   check("engines: a required engine that is not requested is a usage problem",
     E.parseEngines("chromium", "webkit").problems.some((p) => /webkit is not in --engines/.test(p)));
   check("engines: a required engine that is requested is accepted", E.parseEngines("chromium,webkit", "webkit").problems.length === 0);
+  check("engines: an engine listed twice is a usage problem",
+    E.parseEngines("chromium,chromium").problems.some((p) => /--engines: an engine is listed twice/.test(p))
+    && E.parseEngines("chromium", "chromium,chromium").problems.some((p) => /--require-engines: an engine is listed twice/.test(p)));
 }
 
 // ---- view tables name their steps ----
@@ -90,6 +97,11 @@ const covered = (ev, vp) => ev.runs.find((r) => r.viewport === vp).states_covere
     E.bindWorkflow(move("compare", bound.inspect.path)).problems.some((p) => /compare must be a \/research\/compare\/ view/.test(p)));
   check("table: export on a view with no export block is refused",
     E.bindWorkflow(move("export", bound.compare.path)).problems.some((p) => /has no export block/.test(p)));
+  const repath = (step, path) => ({ ...RESEARCH, views: RESEARCH.views.map((v) => ((v.workflow_steps || []).includes(step) ? { ...v, path } : v)) });
+  check("table: an inspect view that names no asset is refused",
+    E.bindWorkflow(repath("inspect", "/research/asset/?as_of=2026-12-01")).problems.some((p) => /inspect: .* names no asset/.test(p)));
+  check("table: a compare view that names one asset is refused",
+    E.bindWorkflow(repath("compare", "/research/compare/?ids=a")).problems.some((p) => /compare: .* names fewer than two assets/.test(p)));
   check("table: one step named by two views is refused",
     E.bindWorkflow({ ...RESEARCH, views: RESEARCH.views.map((v, i) => (i === 1 ? { ...v, workflow_steps: ["discover"] } : v)) }).problems.some((p) => /named by two views/.test(p)));
   check("table: an unknown step name is refused",
@@ -102,6 +114,9 @@ check("route: the compare route with the same assets in another order matches",
 check("route: one asset short does not match", !E.sameRoute("/research/compare/?ids=a", "/research/compare/?ids=a,b"));
 check("route: another asset does not match", !E.sameRoute("/research/asset/?id=y&as_of=2026-12-01", "/research/asset/?id=x&as_of=2026-12-01"));
 check("route: another page does not match", !E.sameRoute("/research/?id=x", "/research/asset/?id=x"));
+check("route: the page without the asset the view names does not match",
+  !E.sameRoute("/research/asset/", "/research/asset/?id=x") && !E.sameRoute("/research/asset/?as_of=2026-12-01", "/research/asset/?id=x&as_of=2026-12-01"));
+check("route: a query value the view does not state is ignored", E.sameRoute("/research/asset/?id=x&tab=inputs", "/research/asset/?id=x"));
 
 // ---- a complete run ----
 {
@@ -191,6 +206,14 @@ check("route: another page does not match", !E.sameRoute("/research/?id=x", "/re
   const zev = E.buildWorkflowsEvidence(zoom, RESEARCH);
   check("a failure at 200% zoom counts against the desktop run", reached(zev, "desktop").compare === false && reached(zev, "390").compare === true);
 
+  // A step counts on the view the table bound it to, nowhere else.
+  const moved = fullRun();
+  moved.workflow.steps.find((s) => s.viewport === "390" && s.step === "compare").view = bound.inspect.path;
+  const mev = E.buildWorkflowsEvidence(moved, RESEARCH);
+  check("a compare action recorded on another view does not reach compare",
+    reached(mev, "390").compare === false && reached(mev, "desktop").compare === true
+    && /did not run/.test(mev.runs.find((r) => r.viewport === "390").steps.find((s) => s.name === "compare").note), mev.runs[1].steps[2]);
+
   // A linked known issue is listed and does not block.
   const kn = fullRun();
   kn.known.push({ engine: "chromium", view: bound.discover.path, viewport: "390", check: "focus lands on the heading after navigation", ok: false, issue: "#136" });
@@ -220,6 +243,19 @@ check("route: another page does not match", !E.sameRoute("/research/?id=x", "/re
   const ev = E.buildWorkflowsEvidence(rep, RESEARCH);
   check("states: an empty state not observed at 390 is missing at 390 only",
     covered(ev, "390").join() === "loading,degraded" && covered(ev, "desktop").join() === "loading,empty,degraded", ev.runs.map((r) => r.states_covered));
+  // One workflow view hides its loading state at 390; the others show it.
+  const hidden = fullRun();
+  const shownElsewhere = hidden.workflow.states.filter((s) => s.viewport === "390" && s.state === "loading");
+  hidden.workflow.states.find((s) => s.viewport === "390" && s.state === "loading" && s.view === bound.inspect.path).observed = false;
+  const hev = E.buildWorkflowsEvidence(hidden, RESEARCH);
+  check("states: a loading state one workflow view did not show at 390 is not covered there, though the other views showed it",
+    shownElsewhere.length >= 3 && shownElsewhere.filter((s) => s.observed).length === shownElsewhere.length - 1
+    && covered(hev, "390").join() === "empty,degraded" && covered(hev, "desktop").join() === "loading,empty,degraded", hev.runs.map((r) => r.states_covered));
+  const pass = read("test/fixtures/release-contract/pass.json");
+  pass.gates.workflows = hev;
+  const hg = evaluate(pass).gates.workflows;
+  check("states: with that evidence the workflows gate fails at 390 for the loading state only",
+    hg.status === "fail" && hg.failures.length === 1 && /^390: .*loading/.test(hg.failures[0]), hg.failures);
   const none = fullRun();
   none.workflow.states = [];
   check("states: a run that recorded no state covers none", E.buildWorkflowsEvidence(none, RESEARCH).runs.every((r) => r.states_covered.length === 0));
@@ -284,7 +320,7 @@ check("route: another page does not match", !E.sameRoute("/research/?id=x", "/re
   let p = run("--engines", "firefox,nosuch");
   check("runner: an unknown engine name is a usage error (exit 2)", p.status === 2 && /unknown engine "nosuch"/.test(p.stderr), { status: p.status, stderr: p.stderr });
   p = run("--engines");
-  check("runner: --engines without a value is a usage error (exit 2)", p.status === 2, { status: p.status, stderr: p.stderr });
+  check("runner: --engines without a value is a usage error (exit 2)", p.status === 2 && /--engines: an engine name is missing/.test(p.stderr), { status: p.status, stderr: p.stderr });
   p = run("--engines", "firefox", "--require-engines", "webkit");
   check("runner: requiring an engine that is not requested is a usage error (exit 2)", p.status === 2 && /webkit is not in --engines/.test(p.stderr), { status: p.status, stderr: p.stderr });
 

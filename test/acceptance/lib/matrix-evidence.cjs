@@ -6,7 +6,8 @@
 // proves. Nothing here can turn "did not run" into "reached":
 //   • a step is reached at a viewport only when its action completed there in
 //     every tested engine and no unexpected failure sits on its view there
-//   • a state is covered at a viewport only when it was observed there
+//   • a state is covered at a viewport only when it was observed there, on
+//     every workflow view that was asked for it
 //   • no tested engine, a required engine missing, or an engine that opened
 //     no page, is a failure of the run
 "use strict";
@@ -135,8 +136,12 @@ function buildWorkflowsEvidence(report, table) {
       return { name, reached: why.length === 0, view: v.path, ...(why.length ? { note: why.join("; ") } : {}),
         ...(known.length ? { known_issues: [...new Set(known)] } : {}) };
     }),
-    states_covered: WORKFLOW_STATES.filter((st) => tested.length > 0 && tested.every((e) =>
-      seen.some((x) => x.engine === e && x.viewport === vp && x.state === st && x.observed === true && workflowViews.has(x.view)))),
+    // One workflow view that did not show a state is not made up for by
+    // another that did: every record of it here must be an observation.
+    states_covered: WORKFLOW_STATES.filter((st) => tested.length > 0 && tested.every((e) => {
+      const rows = seen.filter((x) => x.engine === e && x.viewport === vp && x.state === st && workflowViews.has(x.view));
+      return rows.length > 0 && rows.every((x) => x.observed === true);
+    })),
   }));
   return { runs };
 }
