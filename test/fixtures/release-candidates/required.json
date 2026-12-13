@@ -23,7 +23,7 @@
       "enabled": false,
       "owner_issue": "#119",
       "reason": "worker/lib/data-status.js is not on main",
-      "enables_with": "PR #265",
+      "enables_with": "PR #265, or the change for #551 if it lands worker/lib/data-status.js first",
       "producers": ["data-status-vocabulary"],
       "sections": ["contracts.data_status"]
     },

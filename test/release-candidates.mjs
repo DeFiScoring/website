@@ -25,7 +25,11 @@
 //     limited time: a role, an owning issue, a reason, an audit reference and
 //     an expiry, matched to exactly one finding by its full text. The expiry
 //     is checked against today's date, so the suite turns red the day one
-//     lapses.
+//     lapses. For EXCEPTION_NOTICE_DAYS before that day every run says so, as
+//     a warning annotation under GitHub Actions. `npm test` is also the test
+//     job that deploy.yml builds after, so a lapsed exception stops deploys
+//     too; whether they should depend on the calendar is the owner's call
+//     (#554) and is not decided here.
 // The run fails when a required producer of an enabled feature is absent, not
 // tested, errored or ran zero cases; when a finding has no valid exception
 // (a new finding, a changed one, an expired or role-less exception); when an
@@ -445,6 +449,13 @@ export const SECTIONS = Object.freeze([...CONTRACTS.map((k) => `contracts.${k}`)
 // Provisional, like WAIVER_ROLES: product owns the waiver rule (#246). An
 // exception that runs longer than this is not an expiring one.
 export const MAX_EXCEPTION_DAYS = 90;
+// How long before its expiry a valid exception is announced on every run.
+// Provisional in the same way.
+export const EXCEPTION_NOTICE_DAYS = 14;
+// The self-test starts copies of this script in planted repositories. A copy
+// finds this file beside its fixtures and does not plant copies of its own.
+const SELF = fileURLToPath(import.meta.url);
+const PLANTED_COPY = "test/fixtures/release-candidates/planted-copy";
 const DAY = 24 * HOUR;
 const filled = (s) => typeof s === "string" && s.trim().length > 0;
 function isoMs(s) {
@@ -512,7 +523,8 @@ const sameFinding = (a, b) => !!a && FINDING_KEYS.every((k) => (a[k] ?? "") === 
 /**
  * Checks one run against the manifest and the exceptions. Returns every check
  * made ({ ok, kind, message }), the failed ones as `problems`, the findings an
- * exception resolved, and how each bundle section is accounted for.
+ * exception resolved, the valid exceptions within EXCEPTION_NOTICE_DAYS of
+ * their expiry, and how each bundle section is accounted for.
  */
 export function enforce(out, { manifest, exceptions = [], now = Date.now(), known = PRODUCERS.map((p) => p.key) } = {}) {
   const checks = [];
@@ -563,12 +575,14 @@ export function enforce(out, { manifest, exceptions = [], now = Date.now(), know
       : `${s}: ${fedBy.length && res?.status !== "not_supplied" ? `evaluated from ${fedBy.join(", ")}` : sections[s]}`);
   }
 
-  const valid = [], ids = new Set();
+  const valid = [], ids = new Set(), expiring = [];
   for (const x of exceptions) {
     const bad = exceptionProblems(x, now);
     if (x && filled(x.id) && ids.has(x.id)) bad.push("id used twice");
     if (x && filled(x.id)) ids.add(x.id);
     if (!bad.length) valid.push(x);
+    // Still valid, so not a failed check; listed so the run can say it ahead of the day.
+    if (!bad.length && isoMs(x.expires_at) - now <= EXCEPTION_NOTICE_DAYS * DAY) expiring.push({ id: x.id, owner_issue: x.owner_issue, expires_at: x.expires_at, days_left: Math.floor((isoMs(x.expires_at) - now) / DAY) });
     check(!bad.length, "exception-invalid", bad.length
       ? `exception ${x?.id ?? "(no id)"} resolves nothing: ${bad.join(", ")}`
       : `exception ${x.id} (${x.owner_issue}, ${x.role}) is valid until ${x.expires_at} (${Math.floor((isoMs(x.expires_at) - now) / DAY)} days left)`);
@@ -587,7 +601,7 @@ export function enforce(out, { manifest, exceptions = [], now = Date.now(), know
   for (const x of valid) {
     if (!used.has(x)) check(false, "exception-unmatched", `exception ${x.id} matches no finding at this root: the finding was fixed or has changed, so remove the exception or have the new finding reviewed`);
   }
-  return { checks, problems: checks.filter((c) => !c.ok), resolved, sections, features: features.map((f) => ({ key: f.key, enabled: f.enabled === true, reason: f.reason, enables_with: f.enables_with ?? null })) };
+  return { checks, problems: checks.filter((c) => !c.ok), resolved, expiring, sections, features: features.map((f) => ({ key: f.key, enabled: f.enabled === true, reason: f.reason, enables_with: f.enables_with ?? null })) };
 }
 
 /**
@@ -618,7 +632,10 @@ const STUB_EXPORT = `(function (root) {
 
 async function selfTest() {
   let fails = 0, passes = 0;
-  const ok = (c, m) => { console.log(`${c ? "  ✓" : "  ✗"} ${m}`); if (c) passes++; else fails++; };
+  // A failed check sets the exit status itself: the self-test then fails the
+  // process even where the line that passes main()'s result on is lost (the
+  // planted copies below are what looks at that line).
+  const ok = (c, m) => { console.log(`${c ? "  ✓" : "  ✗"} ${m}`); if (c) passes++; else { fails++; process.exitCode = 1; } };
   const { writeFileSync, mkdirSync } = await import("node:fs");
   const base = mkdtempSync(path.join(tmpdir(), "relcand-self-"));
   const plant = (name, files = {}) => {
@@ -714,10 +731,20 @@ async function selfTest() {
       "an exception needs an id, owning issue, reason, audit reference, grant date, an expiry within " + MAX_EXCEPTION_DAYS + " days and one finding");
     const changed = await run(conflict, mf(), [{ ...ex, finding: { ...ex.finding, actual: f0.actual.replace("10000000", "9000000") } }]);
     ok(changed.code === 1 && kinds(changed) === "exception-unmatched,finding-unresolved", "a finding whose text changed is a new finding: the old exception does not cover it");
+    // The other four keys are part of the match too: the same message on
+    // another route, snapshot, gate or producer is another finding.
+    const elsewhere = { route: `${f0.route} (another asset)`, snapshot_id: "selftest-2026-11-24", gate: "contracts.withheld", producer: "freshness-boundaries" };
+    for (const [k, v] of Object.entries(elsewhere)) {
+      const r = await run(conflict, mf(), [{ ...ex, finding: { ...ex.finding, [k]: v } }]);
+      ok(r.code === 1 && kinds(r) === "exception-unmatched,finding-unresolved", `an exception for the same message under another ${k} does not cover the finding`);
+    }
     const stale = await run(clean, mf(), [ex]);
     ok(stale.code === 1 && kinds(stale) === "exception-unmatched", "an exception left behind after its finding is fixed fails");
     const twice = enforce({ ...open.out, findings: [f0, { ...f0 }] }, { manifest: mf(), exceptions: [ex], now: T0 });
     ok(twice.resolved.length === 1 && kinds(twice) === "finding-unresolved", "one exception resolves one finding, not every finding that looks like it");
+    const copied = enforce({ ...open.out, findings: [f0, { ...f0 }] }, { manifest: mf(), exceptions: [ex, { ...ex }], now: T0 });
+    ok(copied.resolved.length === 1 && kinds(copied) === "exception-invalid,finding-unresolved" && copied.problems.some((c) => /id used twice/.test(c.message)),
+      "an exception entered twice under one id counts once: the copy resolves nothing");
     const loose = enforce({ ...good.out, findings: [{ gate: "contracts.withheld", route: "(unattributed)", actual: "evaluator threw: planted" }] }, { manifest: mf(), now: T0 });
     ok(kinds(loose) === "finding-unresolved", "a finding no producer can be named for is unresolved");
 
@@ -747,6 +774,37 @@ async function selfTest() {
       "the run exits 1 once the exception has expired by today's clock, or its finding is gone");
     ok(await candidateReport(["--report-only"], { root: conflict, fixtures: fxOpen, ...quiet }) === 0 && await candidateReport(["--report-only"], { root: plant("nothing-2"), fixtures: fxOpen, ...quiet }) === 2,
       "--report-only is the only way to look without failing, and nothing tested still exits 2");
+
+    // An exception close to its expiry is said ahead of the day, without failing.
+    const due = (days) => ({ ...ex, granted_at: iso(Date.now() - DAY), expires_at: iso(Date.now() + days * DAY + HOUR) });
+    let fxn = 0;
+    const said = async (exceptions, annotate) => { const lines = []; const code = await candidateReport([], { root: conflict, fixtures: fx(`fx-due-${fxn++}`, exceptions), annotate, log: (l) => lines.push(l) }); return { code, lines }; };
+    const near = await said([due(EXCEPTION_NOTICE_DAYS - 1)], false), far = await said([due(EXCEPTION_NOTICE_DAYS + 1)], true), noted = await said([due(3)], true);
+    const notice = (r, re) => r.lines.filter((l) => re.test(l));
+    ok(near.code === 0 && notice(near, /^WARN  exception self-test-1 \(#1\) expires .+ \(13 days left\)/).length === 1 && !notice(near, /^::warning/).length,
+      `a valid exception within ${EXCEPTION_NOTICE_DAYS} days of its expiry is announced, and the run still exits 0`);
+    ok(far.code === 0 && !notice(far, /^WARN|^::warning/).length, "one further from its expiry is not announced");
+    ok(noted.code === 0 && notice(noted, /^::warning file=.*exceptions\.json,title=[^:]+::exception self-test-1 \(#1\) expires .+ \(3 days left\)/).length === 1 && !notice(noted, /^WARN/).length,
+      "under GitHub Actions the announcement is a warning annotation on the run");
+    ok(enforce(open.out, { manifest: mf(), exceptions: [{ ...ex, expires_at: "2026-12-14T00:00:00Z" }], now: Date.parse("2026-12-14T00:00:00Z") }).expiring.length === 0,
+      "an expired exception is a failure, not an announcement");
+
+    // The process, end to end: a copy of this script in a planted repository,
+    // started with no arguments as test/run.mjs starts it. Its exit status is
+    // all `npm test` reads, and it is set on the last lines of main() and of
+    // this file, which no in-process check above passes through.
+    if (existsSync(path.join(repoRoot, PLANTED_COPY))) console.log("  ○ a planted copy does not start copies of itself");
+    else {
+      const copy = (exceptions) => ({ "test/release-candidates.mjs": readFileSync(SELF), "scripts/release-gates.mjs": readFileSync(path.join(repoRoot, "scripts/release-gates.mjs")),
+        "test/fixtures/release-candidates/required.json": JSON.stringify(mf()), "test/fixtures/release-candidates/exceptions.json": JSON.stringify({ schema: EXCEPTIONS_SCHEMA, exceptions }), [PLANTED_COPY]: "" });
+      const start = (d) => spawnSync(process.execPath, [...process.execArgv, path.join(d, "test/release-candidates.mjs")], { encoding: "utf8", timeout: 120000 });
+      const pOpen = start(exportRoot("proc-open", "10000000", copy([]))), pLive = start(exportRoot("proc-live", "10000000", copy([live]))), pNone = start(plant("proc-none", copy([])));
+      ok(pOpen.status === 1 && /^self-test passed$/m.test(pOpen.stdout) && /^FAIL  unresolved finding research-export selftest-2026-12-01: /m.test(pOpen.stdout),
+        "started with no arguments, the script exits 1 on an unresolved finding");
+      ok(pLive.status === 0 && /^self-test passed$/m.test(pLive.stdout) && /findings: 1, 1 under a dated exception, 0 unresolved/.test(pLive.stdout),
+        "started with no arguments, it exits 0 when that finding is under a valid exception");
+      ok(pNone.status === 2 && /NOTHING WAS TESTED/.test(pNone.stdout), "started with no arguments at a root where nothing ran, it exits 2");
+    }
     const known = PRODUCERS.map((p) => p.key);
     const part = mf(); part.features.pop();
     const named = mf(); named.features[0].producers = ["no-such-producer"];
@@ -772,8 +830,9 @@ async function main(argv) {
 // The report over pinned heads (--prs/--pins) or, without them, over the
 // modules at `root` checked against the manifest and exceptions in `fixtures`.
 // Returns the exit code. `checked` is the number of self-test checks already
-// passed, for the final count.
-async function candidateReport(argv, { root = repoRoot, fixtures = FIXTURES, checked = 0, log = console.log } = {}) {
+// passed, for the final count. `annotate` writes an expiry notice as a GitHub
+// Actions warning instead of a WARN line.
+async function candidateReport(argv, { root = repoRoot, fixtures = FIXTURES, checked = 0, log = console.log, annotate = process.env.GITHUB_ACTIONS === "true" } = {}) {
   const asJson = argv.includes("--json"), reportOnly = argv.includes("--report-only");
   const pi = argv.indexOf("--pins");
   let specs = [];
@@ -820,6 +879,13 @@ async function candidateReport(argv, { root = repoRoot, fixtures = FIXTURES, che
       log(`required evidence (${path.relative(repoRoot, path.join(fixtures, "required.json"))}, ${path.relative(repoRoot, path.join(fixtures, "exceptions.json"))})${reportOnly ? " — report-only, nothing here fails the run" : ""}:`);
       // A failed check starts its line with FAIL so test/run.mjs names it in the summary.
       for (const c of enf.checks) log(c.ok ? `  ✓ ${c.message}` : `FAIL  ${c.message}`);
+      // Not a failure yet. Under GitHub Actions the line is an annotation on
+      // the run (test/run.mjs streams this output unchanged).
+      const file = path.relative(repoRoot, path.join(fixtures, "exceptions.json"));
+      for (const w of enf.expiring) {
+        const msg = `exception ${w.id} (${w.owner_issue}) expires ${w.expires_at} (${w.days_left} day${w.days_left === 1 ? "" : "s"} left): from then this suite fails, and with it every job that runs npm test, until the finding is fixed or the entry is renewed by a reviewed change`;
+        log(annotate ? `::warning file=${file},title=Release exception about to expire::${msg}` : `WARN  ${msg}`);
+      }
       const ran = out.producers.filter((p) => p.status === "ran");
       const off = enf.features.filter((f) => !f.enabled).map((f) => `${f.key} (${f.reason}; enables with ${f.enables_with})`);
       log(`summary: ${ran.length} of ${out.producers.length} producers ran, ${ran.reduce((n, p) => n + p.cases, 0)} cases; ` +
