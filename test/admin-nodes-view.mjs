@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import {
   escapeHtml, redact, renderGate, renderAuditReceipts, errorCode, renderFleet, renderNodeDetail, renderScoreSource, renderHistory,
-  fromEnrollmentList, fromEnrollmentDetail, hostingLabel, servingFacts, traceFacts, renderTransitionDenied, NEXT_BY_STATE, STATE_LABELS, stateLabel,
+  fromEnrollmentList, withHealth, fromEnrollmentDetail, hostingLabel, servingFacts, traceFacts, renderTransitionDenied, NEXT_BY_STATE, STATE_LABELS, stateLabel,
 } from "../assets/js/admin-nodes-view.js";
 import { traceInput } from "../worker/lib/chain/input-trace.js";
 import { buildWorld, fleetPayload, nodeDetailPayload, scoreImpactPayload } from "./sim/ops-payloads.mjs";
@@ -307,6 +307,14 @@ check("receipts: data is escaped and secret-shaped fields dropped", !/<img|<scri
   const stale = renderTransitionDenied(409, { error: "shadow_report_stale", detail: { report: "r1" } });
   check("S08-060: approver-is-registrant and a stale shadow report each name their next step",
     self.includes("another approver") && stale.includes("run a new shadow comparison"));
+  const hBase = fromEnrollmentList({ endpoints: [{ id: "A1", provider_id: "p", owner_class: "designated_owner", state: "canary", traffic_bps: 100, last_verification: "pass" }, { id: "B1", provider_id: "q", owner_class: "third_party", state: "serving", traffic_bps: 10000, last_verification: "pass" }] });
+  const merged = withHealth(hBase, [{ endpoint_id: "A1", health: "unhealthy", reasons: ["probe_failed:unavailable"], metrics: { fallback: { state: "failed_over_from" }, last_verified: { number: 24, hash: "0x" + "ab".repeat(32) } } }]);
+  check("#244: withHealth copies #209 health, reasons in words, fallback state and last verified block; a row without health stays unknown",
+    merged.rows[0].fallback_state === "failed_over_from" && merged.rows[0].dimensions.transport === "disconnected" && merged.rows[0].health_text[0] === "Last health probe failed (unavailable)" &&
+    merged.rows[0].last_verified_block === 24 && merged.rows[1] === hBase.rows[1] && merged.rows[1].fallback_state === null, merged.rows);
+  const selfFb = renderTransitionDenied(403, { error: "approver_started_verification" });
+  check("#244: a failback refused because the approver restarted verification says so and names the next step",
+    selfFb.includes('data-denied="approver_started_verification"') && selfFb.includes("restarted verification") && selfFb.includes("another approver"), selfFb);
   const evil = renderTransitionDenied(409, { error: "invalid_transition", detail: { from: '<img src=x onerror=alert(1)>' }, message: LEAK });
   const unknown = renderTransitionDenied(409, { error: "db_exploded", message: LEAK });
   check("S08-060: an unknown state or code is never echoed; the fallback says nothing changed",
