@@ -41,6 +41,8 @@ the least-privilege mapping.
 | `leads.opt_out` | leads | yes | existing |  |  |  |  |  |  | ✓ |
 | `leads.delete` | leads | yes | existing |  |  |  |  |  |  | ✓ |
 | `retention.run` | operations | yes | existing |  | ✓ |  |  |  |  |  |
+| `backfill.read` | operations | no | existing |  | ✓ |  |  |  |  |  |
+| `backfill.run` | operations | yes | existing |  | ✓ |  |  |  |  |  |
 | `health.read` | operations | no | existing | ✓ | ✓ |  |  | ✓ | ✓ |  |
 | `audit.read` | audit | no | existing | ✓ | ✓ |  |  |  | ✓ |  |
 | `registry.read` | registry | no | existing |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |

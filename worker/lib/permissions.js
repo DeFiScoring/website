@@ -49,6 +49,8 @@ export const PERMISSIONS = Object.freeze({
   "leads.opt_out":             { resource: "leads",         mutates: true,  status: "existing" },
   "leads.delete":              { resource: "leads",         mutates: true,  status: "existing" },
   "retention.run":             { resource: "operations",    mutates: true,  status: "existing" },
+  "backfill.read":             { resource: "operations",    mutates: false, status: "existing" },
+  "backfill.run":              { resource: "operations",    mutates: true,  status: "existing" },
   "health.read":               { resource: "operations",    mutates: false, status: "existing" },
   "audit.read":                { resource: "audit",         mutates: false, status: "existing" },
   // Nodes and sources (#204, #210, #214, #258, #259)
@@ -85,7 +87,7 @@ const READS = ["users.read", "subscriptions.read", "alerts.read", "leads.read", 
 export const MATRIX = Object.freeze({
   owner: ["roles.read", "roles.grant", "roles.revoke", "users.admin_flag", "recovery.execute", "policy.update", "audit.read", "health.read"],
   infra_operator: ["registry.read", "registry.endpoint.update", "credentials.rotate", "routing.publish",
-    "traffic.allocate", "endpoint.quarantine", "health.read", "retention.run", "audit.read"],
+    "traffic.allocate", "endpoint.quarantine", "health.read", "retention.run", "backfill.read", "backfill.run", "audit.read"],
   model_publisher: ["model.read", "model.propose", "model.promote", "model.rollback", "registry.read", "universe.read"],
   data_steward: ["universe.read", "universe.configure", "corrections.apply", "licences.manage", "evidence.override",
     "registry.read", "model.read"],

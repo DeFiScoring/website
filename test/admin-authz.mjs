@@ -20,6 +20,7 @@ import { keccak_256 } from "@noble/hashes/sha3";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { ROLES, MATRIX, PERMISSIONS } from "../worker/lib/permissions.js";
+import { planBackfill } from "../worker/lib/backfill.js";
 import worker from "../worker/index.js";
 
 const results = [];
@@ -50,6 +51,8 @@ const ROUTES = [
   { handler: "handleAdminLeadDelete",       method: "DELETE", path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.delete", body: { reason: "authz fixture" } },
   { handler: "handleAdminAuditList",        method: "GET",    path: () => "/api/admin/audit",                                   action: "audit.read" },
   { handler: "handleAdminRetentionRun",     method: "POST",   path: () => "/api/admin/retention/run",                           action: "retention.run", body: { reason: "authz fixture" } },
+  { handler: "handleAdminBackfill",         method: "GET",    path: () => "/api/admin/backfill/bf_fx",                          action: "backfill.read" },
+  { handler: "handleAdminBackfill",         method: "POST",   path: () => "/api/admin/backfill/bf_fx/start",                    action: "backfill.run", body: { reason: "authz fixture" } },
 ];
 // Fields only an authorized caller may see.
 const PROTECTED = /"(users|user|subscriptions|deliveries|leads|entries|checks|summary|before|after|wallets|notes|refund|stripe|delivery_id|marketing_opt_out|tier)"/;
@@ -118,6 +121,8 @@ const assign = (p, role, extra = {}) => db.prepare(
   await db.prepare("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_fx', ?, ?, 'health_factor', '{}', 1, ?, ?)").bind(customer.id, customer.address, now, now).run();
   await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c_fx', ?, 'telegram', '1', 1, ?)").bind(customer.id, now).run();
   await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx', 'r_fx', 'c_fx', ?, ?, 'failed', '{}')").bind(customer.id, now).run();
+  // A planned backfill: the one principal allowed backfill.run starts it.
+  await planBackfill(env, { id: "bf_fx", source_id: "fixture-prices", adapter: "fixture", partitions: ["a"], pages_hint: 1, pages_per_invocation: 1 });
   let leadN = 0;
   const f = {
     customer: customer.id,
