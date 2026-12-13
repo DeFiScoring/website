@@ -2248,8 +2248,8 @@
       "entry": "schema-readiness",
       "test": "test/schema-readiness.mjs",
       "pr": 391,
-      "status": "requested",
-      "note": "session 03 (integrator); lands with its PR"
+      "status": "main",
+      "note": "runner line added with the test repair (#559)"
     },
     {
       "file": "test/run.mjs",

@@ -75,6 +75,16 @@
   overwrites a stored object through the raw R2 binding and expects
   `tampered` with no bytes. The check that pinned the old unverified write
   is removed. Test and `docs/workerd-runtime.md` only; the store is unchanged.
+- `test/schema-readiness.mjs` no longer replays a migration order no
+  database can have (#559). Out-of-order histories are generated from the
+  prerequisites the migrations show when applied, and each is applied to an
+  empty database before use. One throwing case is that case's failure; the
+  rest and the summary still run. `scripts/schema-readiness.mjs` reports a
+  recorded order it cannot replay (0025 before 0019) as drift of kind
+  `unreplayable-history`, naming the migration and the SQLite error, and
+  exits 1 without a stack trace; tables and columns are then not compared.
+  New cases cover a missing, a removed and a renamed migration in the 0018+
+  range. The suite now runs in `npm test`.
 
 ## Unreleased — Ingestion idempotency contract (#197)
 

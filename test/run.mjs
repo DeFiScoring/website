@@ -25,6 +25,7 @@ const NET_GUARD_WARN = new Set([]);
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
+  ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
   ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
   ["auth-email", "email sign-in, explicit linking and walletless account lifecycle"],
   ["auth-google", "Google authorization code flow, identity verification and callback binding"],
