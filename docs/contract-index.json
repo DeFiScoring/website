@@ -1675,7 +1675,7 @@
       "entry": "evidence",
       "test": "test/evidence.mjs",
       "pr": 308,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2119,6 +2119,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "release-evidence",
+      "test": "test/release-evidence.mjs",
+      "pr": 488,
+      "status": "main",
+      "note": "also run by attest.yml; registered by session 03 after #488 landed"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "release-candidates",
       "test": "test/release-candidates.mjs",
       "pr": 416,
@@ -2184,7 +2192,7 @@
       "entry": "research-entry",
       "test": "test/research-entry.mjs",
       "pr": 376,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",

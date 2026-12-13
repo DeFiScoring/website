@@ -75,6 +75,7 @@ const SUITES = [
   ["release-contract", "release gate evaluator: #246 gates and #83 contracts over pass and one-change failing bundles"],
   ["matrix-evidence", "browser matrix: no engine or no page fails the run, steps bound to views by key, reached and states only from recorded actions (#564)"],
   ["release-boundary", "release boundary: record end state, ledger current and rollback, attestation and publisher per scenario (#126, #133)"],
+  ["release-evidence", "release evidence: records, ledger and attestation into one report; outcome-uncertain surfaced, rollback only to a verified release (#133, #488)"],
   ["api-keys", "API key issuance, bearer auth, per-tier metering, revocation, isolation"],
   ["subject", "subject references: every score names its subject type; mismatched models yield no number (#156)"],
   ["sanctions", "OFAC screening: seed floor, KV overlay, feed validation, platform health"],
