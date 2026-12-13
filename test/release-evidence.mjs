@@ -1256,6 +1256,8 @@ check("#585 CLI collect: a record from an earlier attempt than the listed one is
 }
 
 // The attestation workflow runs collect + report with read-only permissions and no secret.
+// Text used inside a RegExp below is escaped whole, backslash included.
+const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
 check("attest.yml: records come from release-evidence collect, not a silenced gh run download", /release-evidence\.mjs collect/.test(wf) && !/gh run download[^\n]*\|\| true/.test(wf));
 check("attest.yml: the evidence report runs and is kept as an artifact", /release-evidence\.mjs report/.test(wf) && /evidence\.json/.test(wf) && /fetch-report\.json/.test(wf));
@@ -1263,7 +1265,7 @@ check("attest.yml: no secrets, no write permission", !/secrets\./.test(wf) && !/
 check("attest.yml: the PR fixtures job runs this test", /node test\/release-evidence\.mjs/.test(wf));
 check("attest.yml: the fixtures also run when a script this test builds its records with changes (#584)",
   ["scripts/release-record.mjs", "scripts/smoke.mjs", "scripts/release-ledger.mjs", "scripts/attest.mjs"].every((f) =>
-    new RegExp(`pull_request:\\n\\s+paths:\\n(?:\\s+(?:-|#) .*\\n)*?\\s+- ${f.replace(/[./]/g, "\\$&")}\\n`).test(wf)), wf.slice(0, 1500));
+    new RegExp(`pull_request:\\n\\s+paths:\\n(?:\\s+(?:-|#) .*\\n)*?\\s+- ${reEscape(f)}\\n`).test(wf)), wf.slice(0, 1500));
 // #573: what the schedule findings rely on in the workflow.
 const evidenceStep = wf.slice(wf.indexOf("- name: Release evidence"), wf.indexOf("- name: CI baseline"));
 check("attest.yml: the report is given --repo and the job may read Actions data, which the schedule and earlier-run findings need (#573)",
@@ -1271,7 +1273,7 @@ check("attest.yml: the report is given --repo and the job may read Actions data,
 // #586: without --base the report makes no second read at all.
 const attestBase = wf.slice(wf.indexOf("- name: Attest "), wf.indexOf("- name: Collect release records")).match(/attest\.mjs --base (https:\/\/\S+)/)?.[1] ?? null;
 check("attest.yml: the report is given --base, the host the attestation read, so that it reads both stamps a second time (#586)",
-  !!attestBase && new RegExp(`release-evidence\\.mjs report[\\s\\S]*\\s--base ${attestBase.replace(/[.\/]/g, "\\$&")}(\\s|$)`).test(evidenceStep), { attestBase, evidenceStep });
+  !!attestBase && new RegExp(`release-evidence\\.mjs report[\\s\\S]*\\s--base ${reEscape(attestBase)}(\\s|$)`).test(evidenceStep), { attestBase, evidenceStep });
 check("attest.yml: the ledger step is given the collector's fetch report, which an unread record of the serving run is told from (#585)",
   /release-ledger\.mjs [^\n]*--fetch-report fetch-report\.json(\s|$)/.test(wf) && /release-evidence\.mjs collect [^\n]*--report fetch-report\.json(\s|$)/.test(wf), wf.slice(wf.indexOf("- name: Collect release records"), wf.indexOf("- name: Release evidence")));
 check("attest.yml: the schedule is hourly, the interval the report expects by default (#573)",
