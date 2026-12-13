@@ -17,8 +17,18 @@ sitemap: false
   <span class="defi-btn defi-btn--primary" style="white-space:nowrap">Open Profiler →</span>
 </a>
 
+{%- comment -%}
+  Signed-out landing (#136). dashboard-home.js hides this block once a wallet
+  is present, so the research link is offered only to visitors without one.
+  It renders only when _config.yml sets research_entry.
+{%- endcomment %}
 <div id="defi-home-empty" class="defi-empty">
   Connect a wallet to load your overview.
+  {%- if site.research_entry %}
+  <p style="margin:12px 0 0">
+    <a href="/research/" class="defi-btn defi-btn--ghost" style="text-decoration:none">Browse the asset index (no wallet needed)</a>
+  </p>
+  {%- endif %}
 </div>
 
 <div id="defi-home-grid" style="display:none">

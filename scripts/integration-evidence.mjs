@@ -21,7 +21,7 @@
 // says nothing about what is merged on GitHub or deployed.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,13 +91,23 @@ export function run(opts) {
     }
     report.tree = git(["rev-parse", "HEAD^{tree}"], dir);
     if (clean) {
+      // The worktree lives under the OS temp dir, where Node cannot resolve
+      // packages: link the checkout's node_modules in (read-only use).
+      const nm = path.join(repo, "node_modules");
+      report.node_modules = existsSync(nm) && !existsSync(path.join(dir, "node_modules"));
+      if (report.node_modules) symlinkSync(nm, path.join(dir, "node_modules"), "dir");
       const guard = path.join(dir, "test/lib/net-guard.mjs");
       for (const name of opts.suite) {
         const file = path.join(dir, "test", `${name}.mjs`);
         if (!existsSync(file)) { report.suites.push({ suite: name, present: false, ok: false }); continue; }
         const args = existsSync(guard) ? ["--import", guard, file] : [file];
         const r = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", timeout: 300_000 });
-        report.suites.push({ suite: name, present: true, ok: r.status === 0, net_guard: existsSync(guard), summary: summaryLine(r.stdout + "\n" + r.stderr) });
+        const summary = summaryLine(r.stdout);
+        // A suite that dies before printing a count is reported as crashed,
+        // with its first error line, not with the runtime banner.
+        const crashed = r.status !== 0 && !/\d+\/\d+/.test(summary);
+        const firstError = String(r.stderr).split("\n").map((l) => l.trim()).find((l) => /^(\w*Error\b|Error \[)[^]*?:/.test(l)) || null;
+        report.suites.push({ suite: name, present: true, ok: r.status === 0, crashed, net_guard: existsSync(guard), summary: crashed ? null : summary, error: crashed ? firstError : null });
       }
     }
     report.ok = clean && report.suites.length > 0 && report.suites.every((s) => s.ok);

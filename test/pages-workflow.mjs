@@ -89,6 +89,13 @@ for (const j of ["verify-preview", "verify-production"]) {
     idx(j, "Post-upload — deployment record") > -1 && idx(j, "Post-upload — deployment record") < steps(j).findIndex((s) => /verify-pages/.test(s.run || "")));
 }
 check("production verifies the release URL, then the alias", /immutable/.test(steps("verify-production")[3].name) && /alias/.test(steps("verify-production")[4].name));
+// One step per URL: a failing alias must not hide behind a passing deployment
+// URL, nor the other way round.
+for (const [j, alias] of [["verify-preview", '"$ALIAS_URL"'], ["verify-production", '"https://$PAGES_PROJECT.pages.dev"']]) {
+  const bases = steps(j).filter((s) => /verify-pages\.mjs/.test(s.run || "")).map((s) => (s.run.match(/verify-pages\.mjs/g).length === 1 && /--base (\S+)/.exec(s.run)?.[1]) || null);
+  check(`${j}: the immutable deployment URL and the alias are verified in two separate steps`,
+    JSON.stringify(bases) === JSON.stringify(['"$DEPLOY_URL"', alias]), bases);
+}
 
 // ---- the workflow's own shell, executed
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pages-wf-"));

@@ -15,6 +15,15 @@
 //   mixed                 Worker and static build report different commits
 //   unreachable           no answer (network); never reported as a mismatch
 //
+// A mismatch that one endpoint states is kept when the other check gets no
+// answer (#573): `/health` reporting `release: null` is `unknown-release`
+// whether or not /release.json then times out, and two different commits are
+// `mixed` whether or not the compare API answers. The same holds for one
+// endpoint on a commit that is not on main, or on an older one, while the
+// other gives no answer. Such a result carries `partial: true` and
+// `unanswered` (what gave no answer). `unreachable` is left for the case
+// where nothing that answered says production differs.
+//
 // Read-only: two public GETs and the GitHub compare API. No deploy credential.
 // `attest` is pure (fetch and the commit relation are injected) so
 // test/attest.mjs drives every state with fixtures.
@@ -69,47 +78,73 @@ export async function attest({ base, mainSha, fetchImpl = fetch, relation, timeo
   const site = readSite(await get(fetchImpl, `${b}/release.json`, opts));
   const out = { schema: 1, base: b, main: mainSha, checked_at: at, worker, site, relation: {}, state: null, reason: null };
 
-  if (worker.unreachable || site.unreachable) {
+  // What gave no answer. It is recorded beside a state decided from the part
+  // that did answer, never instead of it (#573).
+  const down = [worker.unreachable && `worker: ${worker.unreachable}`, site.unreachable && `site: ${site.unreachable}`].filter(Boolean);
+  const partial = (...more) => {
+    const unanswered = [...down, ...more];
+    if (unanswered.length) { out.partial = true; out.unanswered = unanswered.join("; "); out.reason += `; no answer from ${out.unanswered}`; }
+    return out;
+  };
+  if (down.length === 2) {
     out.state = "unreachable";
-    out.reason = [worker.unreachable && `worker: ${worker.unreachable}`, site.unreachable && `site: ${site.unreachable}`].filter(Boolean).join("; ");
+    out.reason = down.join("; ");
     return out;
   }
   if (worker.unknown || site.unknown) {
     out.state = "unknown-release";
     out.reason = [worker.unknown, site.unknown].filter(Boolean).join("; ");
-    return out;
+    return partial();
   }
-  const same = worker.sha.startsWith(site.sha) || site.sha.startsWith(worker.sha);
+  const shas = [worker.sha, site.sha].filter(Boolean);
+  const same = shas.length < 2 || worker.sha.startsWith(site.sha) || site.sha.startsWith(worker.sha);
   // relation() may answer a bare state, or { relation, missing } where
   // missing describes what main has that this commit lacks (the "missing
   // diff": commit count, newest subjects, migrations not yet shipped).
-  for (const sha of new Set([worker.sha, site.sha])) {
+  for (const sha of new Set(shas)) {
     const r = await relation(sha);
     out.relation[sha] = typeof r === "string" ? r : r?.relation ?? "error";
     if (r && typeof r === "object" && r.missing) (out.missing ??= {})[sha] = r.missing;
   }
   const rel = Object.values(out.relation);
-  if (rel.includes("error")) {
+  const unplaced = Object.entries(out.relation).filter(([, r]) => r === "error").map(([s]) => s.slice(0, 12));
+  const noCompare = unplaced.length ? [`GitHub compare API (${unplaced.join(", ")})`] : [];
+  if (rel.includes("not-on-main")) {
+    out.state = "ahead/unknown-commit";
+    out.reason = Object.entries(out.relation).filter(([, r]) => r === "not-on-main").map(([s]) => `${s.slice(0, 12)} is not in main's history`).join("; ");
+    return partial(...noCompare);
+  }
+  if (!same) {
+    out.state = "mixed";
+    out.reason = `Worker reports ${worker.sha.slice(0, 12)}, static build reports ${site.sha.slice(0, 12)}`;
+    return partial(...noCompare);
+  }
+  const sha = shas[0], missing = () => {
+    const m = out.missing?.[sha];
+    return m ? `; ${m.commits} commit(s) not deployed${m.migrations.length ? `, including migration(s) ${m.migrations.join(", ")}` : ""}` : "";
+  };
+  if (down.length) {
+    // One endpoint answered. An older commit there is a mismatch already;
+    // main's head there, or a commit the compare API could not place, says
+    // nothing about the endpoint that did not answer.
+    if (rel[0] === "behind") {
+      out.state = "behind";
+      out.reason = `the ${worker.sha ? "Worker" : "static build"} reports ${sha.slice(0, 12)}, an ancestor of main's head ${mainSha.slice(0, 12)}${missing()}`;
+      return partial();
+    }
+    out.state = "unreachable";
+    out.reason = [...down, ...(unplaced.length ? ["GitHub compare API did not answer"] : [])].join("; ");
+    return out;
+  }
+  if (unplaced.length) {
     // Could not ask GitHub: identity is known, its place in history is not.
     out.state = "unreachable";
     out.reason = "GitHub compare API did not answer; production identity read but not placed in main's history";
     return out;
   }
-  if (rel.includes("not-on-main")) {
-    out.state = "ahead/unknown-commit";
-    out.reason = Object.entries(out.relation).filter(([, r]) => r === "not-on-main").map(([s]) => `${s.slice(0, 12)} is not in main's history`).join("; ");
-    return out;
-  }
-  if (!same) {
-    out.state = "mixed";
-    out.reason = `Worker reports ${worker.sha.slice(0, 12)}, static build reports ${site.sha.slice(0, 12)}`;
-    return out;
-  }
   if (rel.every((r) => r === "identical")) { out.state = "match"; out.reason = `both report main's head ${mainSha.slice(0, 12)}`; return out; }
   out.state = "behind";
-  out.reason = `both report ${worker.sha.slice(0, 12)}, an ancestor of main's head ${mainSha.slice(0, 12)}`;
-  const m = out.missing?.[worker.sha];
-  if (m) out.reason += `; ${m.commits} commit(s) not deployed${m.migrations.length ? `, including migration(s) ${m.migrations.join(", ")}` : ""}`;
+  out.reason = `both report ${sha.slice(0, 12)}, an ancestor of main's head ${mainSha.slice(0, 12)}${missing()}`;
   return out;
 }
 
@@ -149,7 +184,8 @@ export function missingDiff(j) {
 }
 
 function missingSection(a) {
-  const m = a.state === "behind" && a.worker?.sha ? a.missing?.[a.worker.sha] : null;
+  const sha = a.worker?.sha ?? a.site?.sha;
+  const m = a.state === "behind" && sha ? a.missing?.[sha] : null;
   if (!m) return [];
   return [
     `### Not deployed: ${m.commits} commit(s), ${m.files}${m.truncated ? "+" : ""} file(s)`,
@@ -177,12 +213,14 @@ export function summaryMarkdown(a) {
     `| Checked at | ${a.checked_at} |`,
     "",
     a.state === "unreachable" ? "_Unreachable is not a mismatch; the next scheduled run re-checks._" : "",
+    a.partial ? `_Part of this check got no answer (${a.unanswered}). The state comes from the part that answered._` : "",
     ...missingSection(a),
   ].join("\n");
 }
 
 // Exit code: 0 for match; 0 with a warning for unreachable (network is not a
-// release finding); 1 for every state that says production is not main.
+// release finding); 1 for every state that says production is not main,
+// including one decided from the part of the check that answered (`partial`).
 export const exitCodeFor = (state) => (state === "match" || state === "unreachable" ? 0 : 1);
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -196,5 +234,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (arg("--json")) fs.writeFileSync(arg("--json"), JSON.stringify(a, null, 2) + "\n");
   if (a.state === "unreachable") console.log(`::warning::production attestation unreachable: ${a.reason}`);
   else if (a.state !== "match") console.log(`::error::production release is ${a.state}: ${a.reason}`);
+  if (a.partial) console.log(`::warning::production attestation got no answer from ${a.unanswered}`);
   process.exit(exitCodeFor(a.state));
 }

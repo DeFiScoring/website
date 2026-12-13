@@ -92,6 +92,9 @@ changefreq: "weekly"
       <a href="#how">How it works</a>
       <a href="#chains">Chains</a>
       <a href="#who">Who it's for</a>
+      {%- if site.research_entry %}
+      <a href="/research/">Research</a>
+      {%- endif %}
       <a href="/account/">Account / Sign in</a>
         <a class="ds-btn ds-btn--ghost-sm" href="/dashboard/">Open App →</a>
     </nav>
@@ -129,6 +132,14 @@ changefreq: "weekly"
           </svg>
           Connect Wallet
         </a>
+        {%- comment -%}
+          The second primary action (#136): asset research without a wallet or
+          an account. Rendered only when _config.yml sets research_entry, so it
+          never points at /research/ on a build that does not have the page.
+        {%- endcomment -%}
+        {%- if site.research_entry %}
+        <a class="ds-btn ds-btn--primary ds-btn--lg" href="/research/">Browse the asset index</a>
+        {%- endif %}
         <a class="ds-btn ds-btn--ghost ds-btn--lg" href="#how">See how it works</a>
       </div>
       {%- comment -%}
@@ -243,6 +254,11 @@ changefreq: "weekly"
         It is never shown as a real result. Coverage: <b>90% live data</b>.
       </p>
       <div class="ds-gauge__caption">Sample wallet · 0x7a…fB3e</div>
+      {%- comment -%}
+        Subject type, said once beside the only score on this page (#136): a
+        reader who arrives looking for asset risk must not take this for it.
+      {%- endcomment -%}
+      <p class="ds-gauge__note">Subject: one wallet. This is a wallet credit score. It is not an asset risk rating or a protocol safety score.</p>
     </div>
   </div>
 </section>

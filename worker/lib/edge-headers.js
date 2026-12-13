@@ -1,7 +1,25 @@
 // Edge response headers shared by the API Worker (worker/index.js) and the
 // Cloudflare Pages router (functions-src/pages-router.js). One definition, so
-// the security headers and the asset-caching policy cannot drift between the
-// two while both serve parts of defiscoring.com.
+// the security headers, the asset-caching policy and the canonical-host
+// redirect cannot drift between the two while both serve parts of
+// defiscoring.com.
+
+// ---------------------------------------------------------------------------
+// Canonical host. The apex is the one origin: sign-in, cookies and badge URLs
+// all live there. A request on the www host is answered with a permanent
+// redirect to the same path and query on the apex, for every method, by
+// whichever of the two receives it. Any other host (a pages.dev preview, a
+// workers.dev host, localhost) is left alone: null.
+// ---------------------------------------------------------------------------
+export const CANONICAL_HOST = "defiscoring.com";
+export const WWW_HOST = "www.defiscoring.com";
+
+export function canonicalRedirect(request) {
+  const url = new URL(request.url);
+  if (url.hostname !== WWW_HOST) return null;
+  url.hostname = CANONICAL_HOST;
+  return Response.redirect(url.toString(), 301);
+}
 
 // ---------------------------------------------------------------------------
 // Security headers applied to every response (HTML and API).

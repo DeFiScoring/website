@@ -50,7 +50,7 @@
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
-import { handleWalletScore }     from "./handlers/wallet-score.js";
+import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
 
@@ -69,6 +69,8 @@ import {
 // thresholds were the last literal copy of 720/660/580 anywhere in the worker
 // and would have drifted silently. The call is behaviour-identical.
 import { bandForScore } from "./lib/score.js";
+import { STATUS, STATUS_VERSION } from "./lib/data-status.js";
+import { readLlamaInputs, contractInputs, composeProtocolScore } from "./lib/protocol-score.js";
 import { handleScoreBadge } from "./handlers/badge.js";
 import { handleShareCard, handleSharePage } from "./handlers/share-card.js";
 import { runScheduledRescore } from "./handlers/rescore.js";
@@ -110,7 +112,7 @@ import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } fro
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
-import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching } from "./lib/edge-headers.js";
+import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -612,81 +614,23 @@ function pickPrimaryContract(llamaProtocol) {
   return null;
 }
 
-function computeTrustScore({ ageDays, audits }) {
-  // 0–100. Half from age, half from audits.
-  const ageComponent = ageDays == null
-    ? 0
-    : Math.min(50, Math.round((Math.min(ageDays, 730) / 730) * 50)); // 2y caps
-  const auditComponent = audits >= 2 ? 50 : audits === 1 ? 25 : 0;
-  const value = ageComponent + auditComponent;
-  return {
-    value,
-    breakdown: {
-      age_days: ageDays,
-      age_component: ageComponent,
-      audit_count: audits,
-      audit_component: auditComponent,
-    },
-  };
-}
+// Protocol score model: worker/lib/protocol-score.js (pure, unit-tested).
+// The handler only fetches, classifies and caches. Data statuses come from
+// worker/lib/data-status.js (#119); a missing input earns no points.
+const PROTOCOL_SCORE_KEY = "score:v2:"; // v1 payloads had no status: never replay them
 
-function computeLivenessScore({ tvl, mcap, tvlChange7d }) {
-  // 0–100. 50 from tvl/mcap ratio (capped), 50 from 7d stability.
-  let ratioComponent = 0;
-  if (tvl && mcap && mcap > 0) {
-    const ratio = tvl / mcap; // healthier protocols have higher locked-vs-cap
-    ratioComponent = Math.min(50, Math.round(Math.min(ratio, 2) * 25));
-  } else if (tvl && tvl > 0) {
-    ratioComponent = 25; // partial credit when mcap unavailable
-  }
-  let stabilityComponent = 50;
-  if (typeof tvlChange7d === "number") {
-    if (tvlChange7d <= -20) stabilityComponent = 0;
-    else if (tvlChange7d < 0) stabilityComponent = Math.round(50 + (tvlChange7d / 20) * 50);
-    else stabilityComponent = 50;
-  }
-  const value = ratioComponent + stabilityComponent;
-  return {
-    value,
-    breakdown: {
-      tvl_usd: tvl,
-      mcap_usd: mcap,
-      tvl_mcap_ratio: tvl && mcap ? +(tvl / mcap).toFixed(3) : null,
-      tvl_change_7d_pct: tvlChange7d,
-      ratio_component: ratioComponent,
-      stability_component: stabilityComponent,
-    },
-  };
-}
-
-function computeSecurityScore({ source }) {
-  // 0–100. Real signals only: source verification + proxy detection.
-  if (!source) {
-    return { value: 0, breakdown: { detail: "Source code unavailable" }, real: false };
-  }
-  let value = 0;
-  const parts = {};
-  if (source.verified) { value += 60; parts.verified = 60; } else { parts.verified = 0; }
-  // Non-proxy gets a stability bonus; proxies are upgradable -> moderate risk.
-  if (!source.proxy) { value += 40; parts.non_proxy = 40; } else { parts.non_proxy = 0; }
-  return {
-    value,
-    breakdown: { source_verified: source.verified, is_proxy: source.proxy, ...parts },
-    real: true,
-  };
-}
-
-function band(score) {
-  if (score >= 80) return "green";
-  if (score >= 50) return "yellow";
-  return "red";
+function protocolUnavailable(reason, error) {
+  return json({
+    success: false, error, score: null, status: STATUS.UNAVAILABLE, reason,
+    status_version: STATUS_VERSION,
+  }, 502);
 }
 
 async function handleProtocolScore(slug, env) {
   if (!/^[a-z0-9-]+$/i.test(slug)) {
     return json({ success: false, error: "Invalid protocol slug" }, 400);
   }
-  const cacheKey = "score:v1:" + slug.toLowerCase();
+  const cacheKey = PROTOCOL_SCORE_KEY + slug.toLowerCase();
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) return json({ ...hit, cached: true });
@@ -697,27 +641,16 @@ async function handleProtocolScore(slug, env) {
     const res = await fetch(DEFILLAMA + "/protocol/" + encodeURIComponent(slug));
     if (!res.ok) {
       if (res.status === 404) return json({ success: false, error: "Protocol not found on DeFiLlama" }, 404);
-      throw new Error("DeFiLlama HTTP " + res.status);
+      return protocolUnavailable("upstream_http_" + res.status, "DeFiLlama fetch failed: DeFiLlama HTTP " + res.status);
     }
-    llama = await res.json();
+    try { llama = await res.json(); }
+    catch (e) { return protocolUnavailable("upstream_non_json", "DeFiLlama fetch failed: " + e.message); }
   } catch (e) {
-    return json({ success: false, error: "DeFiLlama fetch failed: " + e.message }, 502);
+    return protocolUnavailable("upstream_unreachable", "DeFiLlama fetch failed: " + e.message);
   }
 
-  // TVL and 7d change
-  const currentTvl = typeof llama.currentChainTvls === "object"
-    ? Object.values(llama.currentChainTvls).reduce((a, b) => a + (typeof b === "number" ? b : 0), 0)
-    : (typeof llama.tvl === "number" ? llama.tvl : null);
-  let tvlChange7d = null;
-  if (Array.isArray(llama.tvl) && llama.tvl.length >= 2) {
-    const last = llama.tvl[llama.tvl.length - 1];
-    const sevenAgo = llama.tvl[Math.max(0, llama.tvl.length - 8)];
-    if (last && sevenAgo && sevenAgo.totalLiquidityUSD > 0) {
-      tvlChange7d = +(((last.totalLiquidityUSD - sevenAgo.totalLiquidityUSD) / sevenAgo.totalLiquidityUSD) * 100).toFixed(2);
-    }
-  }
-  const audits = Number(llama.audits || 0);
-  const mcap = llama.mcap || null;
+  const read = readLlamaInputs(llama);
+  if (!read.ok) return protocolUnavailable(read.reason, "DeFiLlama fetch failed: unreadable protocol body");
 
   // Resolve a primary contract for age + source-code checks.
   const primary = pickPrimaryContract(llama);
@@ -729,12 +662,11 @@ async function handleProtocolScore(slug, env) {
       getSourceVerified(env, primary.chainId, primary.address),
     ]);
   }
-
-  const trust = computeTrustScore({ ageDays, audits });
-  const liveness = computeLivenessScore({ tvl: currentTvl, mcap, tvlChange7d });
-  const security = computeSecurityScore({ source });
-
-  const composite = Math.round(0.4 * trust.value + 0.3 * liveness.value + 0.3 * security.value);
+  const inputs = { ...read.inputs, ...contractInputs({ primary, ageDays, source }) };
+  const result = composeProtocolScore(inputs);
+  const P = result.pillars, C = (p, k) => P[p].components[k].points;
+  const tvl = inputs.tvl_usd.value, mcap = inputs.mcap_usd.value;
+  const src = inputs.contract_source.value;
 
   const payload = {
     success: true,
@@ -746,20 +678,50 @@ async function handleProtocolScore(slug, env) {
       logo: llama.logo || null,
       contract: primary,
     },
-    score: composite,
-    band: band(composite),
+    score: result.score,
+    band: result.band,
+    status: result.status,
+    ...(result.reason ? { reason: result.reason } : {}),
+    status_version: STATUS_VERSION,
+    coverage: result.coverage,
+    min_coverage: result.min_coverage,
     pillars: {
-      trust:    { weight: 0.4, value: trust.value,    ...trust.breakdown },
-      liveness: { weight: 0.3, value: liveness.value, ...liveness.breakdown },
-      security: { weight: 0.3, value: security.value, real: security.real, ...security.breakdown },
+      // Legacy breakdown keys are kept for existing integrators; each is null
+      // when its input was not observed. `components` carries the statuses.
+      trust: {
+        ...P.trust,
+        age_days: inputs.contract_age_days.value, age_component: C("trust", "age"),
+        audit_count: inputs.audit_count.value, audit_component: C("trust", "audits"),
+      },
+      liveness: {
+        ...P.liveness,
+        tvl_usd: tvl, mcap_usd: mcap,
+        tvl_mcap_ratio: tvl != null && mcap ? +(tvl / mcap).toFixed(3) : null,
+        tvl_change_7d_pct: inputs.tvl_change_7d_pct.value,
+        ratio_component: C("liveness", "tvl_ratio"), stability_component: C("liveness", "tvl_stability"),
+      },
+      security: {
+        ...P.security,
+        real: !!src,
+        ...(src
+          ? { source_verified: src.verified, is_proxy: src.proxy,
+              verified: C("security", "source_verified"), non_proxy: C("security", "non_proxy") }
+          : { detail: "Source code unavailable" }),
+      },
     },
-    methodology: "S = 0.4*Trust + 0.3*Liveness + 0.3*Security",
+    inputs,
+    methodology: "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; " +
+      "score withheld below " + Math.round(result.min_coverage * 100) + "% coverage",
     sources: ["defillama", primary ? "etherscan" : null].filter(Boolean),
     cached: false,
     timestamp: new Date().toISOString(),
   };
 
-  if (env.DEFI_CACHE) {
+  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h). A withheld score is
+  // not written at all, like every other answer without a number on this
+  // route, so the next request reads the upstream again. Whether abstentions
+  // may be cached briefly is an open decision: docs/data-status.md.
+  if (env.DEFI_CACHE && result.score != null) {
     const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
   }
@@ -804,7 +766,7 @@ function buildContractIndex(catalog) {
 
 async function getCachedScore(env, slug) {
   if (!env.DEFI_CACHE) return null;
-  const hit = await env.DEFI_CACHE.get("score:v1:" + slug.toLowerCase(), "json");
+  const hit = await env.DEFI_CACHE.get(PROTOCOL_SCORE_KEY + slug.toLowerCase(), "json");
   return hit && hit.success ? { score: hit.score, band: hit.band } : null;
 }
 
@@ -1441,9 +1403,16 @@ async function handleHealthScore(request, env) {
   }
   const walletLower = wallet.toLowerCase();
 
-  // Short-lived cache so frantic re-clicks don't hammer 4 upstream APIs. D1
-  // history is still always recorded once per fresh compute.
-  const cacheKey = "health:v1:" + walletLower;
+  // #173: this legacy route used its own four-pillar model with no abstention
+  // gate — an empty wallet scored 520 · Poor, an all-sources-down scan 575 —
+  // and persisted rows with no model id that the public badge then showed.
+  // It now computes through the current engine (the same call as
+  // GET /api/wallet-score), returns its abstention shape (scored:false,
+  // score:null, reason) and persists only scored results, tagged with the
+  // model. Field names existing callers read are kept.
+  // Cache key bumped from health:v1: so a number cached by the old model is
+  // never replayed.
+  const cacheKey = "health:v2:" + walletLower;
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) {
@@ -1452,51 +1421,26 @@ async function handleHealthScore(request, env) {
     }
   }
 
-  const [aave, univ3, snap, age] = await Promise.all([
-    fetchAaveHealth(env, walletLower),
-    fetchUniV3LpCount(env, walletLower),
-    fetchSnapshotVotes(env, walletLower),
-    fetchAccountAge(env, walletLower),
-  ]);
-
-  const Lr = pillarLoanReliability(aave);
-  const LPv = pillarLiquidityProvision(univ3);
-  const Gp = pillarGovernance(snap);
-  const Ag = pillarAccountAge(age);
-
-  const Hs = (0.4 * Lr.value) + (0.3 * LPv.value) + (0.2 * Gp.value) + (0.1 * Ag.value);
-  const baseScore = Math.round(300 + (Hs / 100) * 550);
-  const bonus = applyBonusRules(baseScore, {
-    aave, snapshot: snap,
-    governance: Gp,
-  });
-
+  const origin = new URL(request.url).origin;
+  const { result, persisted } = await scoreAndPersistWallet(env, origin, walletLower, { source: "health-score" });
   const payload = {
+    ...result,
     success: true,
     wallet: walletLower,
-    score: bonus.score,
-    score_band: bandForScore(bonus.score),
-    raw_h_s: Number(Hs.toFixed(2)),
-    pillars: {
-      loan_reliability:    { weight: 0.4, ...Lr },
-      liquidity_provision: { weight: 0.3, ...LPv },
-      governance:          { weight: 0.2, ...Gp },
-      account_age:         { weight: 0.1, ...Ag },
-    },
-    adjustments: bonus.adjustments,
-    signals: { aave, univ3, snapshot: snap, account: age },
-    methodology: "Hs = 0.4*Lr + 0.3*LPv + 0.2*Gp + 0.1*Ag, mapped 300..850. Bonuses: +50/10 votes, +100 healthy Aave, -150 active liquidation.",
+    route: "legacy /api/health-score (current wallet model)",
+    adjustments: result.adjustments || [],
     timestamp: new Date().toISOString(),
     cached: false,
-    persisted: false,
+    persisted,
   };
-
-  payload.persisted = await persistScore(env, walletLower, payload);
   payload.history = await fetchHistory(env, walletLower, body.history_limit || 30);
 
   if (env.DEFI_CACHE) {
-    const ttl = Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
-    // Cache without history (history fetched live each request)
+    // A withheld score is cached only briefly so a transient outage is not
+    // replayed for half an hour; a score keeps the old 30-minute budget.
+    const ttl = payload.scored === false
+      ? Number(env.HEALTH_ABSTAIN_TTL_SECONDS || "120")
+      : Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
     const { history, ...cacheable } = payload;
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(cacheable), { expirationTtl: ttl });
   }
@@ -2267,12 +2211,10 @@ export default {
   async fetch(request, env) {
     try {
       // Canonical host is the apex. www requests are permanently redirected
-      // so SIWE, cookies, and badge URLs stay on one origin.
-      const reqUrl = new URL(request.url);
-      if (reqUrl.hostname === "www.defiscoring.com") {
-        reqUrl.hostname = "defiscoring.com";
-        return finalizeResponse(Response.redirect(reqUrl.toString(), 301), request, env);
-      }
+      // so SIWE, cookies, and badge URLs stay on one origin. The Pages router
+      // answers www with the same helper (lib/edge-headers.js).
+      const canonical = canonicalRedirect(request);
+      if (canonical) return finalizeResponse(canonical, request, env);
 
       // Phase 4: fail-closed sanctions check before any handler runs.
       // We collect EVERY address that appears in the URL or anywhere in
