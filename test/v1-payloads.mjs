@@ -1,0 +1,236 @@
+/* Pinned /api/v1 example payloads: the adapter contract for Session 06
+ * (#157/#158/#166/#167, S04-030/040/069).
+ *
+ * Builds one synthetic world (registry lifecycle fixtures, a 6-candidate
+ * cohort with a withheld row, an issuer entity, an accepted and a rejected
+ * correction), calls every route in V1_ROUTES through handleV1 and
+ * compares each response with
+ * test/fixtures/v1-payloads/<name>.json. Ids are seeded, so payloads,
+ * hashes and cursors are pinned exactly; nothing is normalized away.
+ *
+ *   node test/v1-payloads.mjs            # compare (CI)
+ *   node test/v1-payloads.mjs --update   # rewrite the pinned files
+ *
+ * The world is built twice from scratch; both builds must produce byte-identical
+ * payloads, so pinned files are reproducible. Synthetic only: these are
+ * not rankings and are never published (#195).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
+import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { createEntity, addRelationship } from "../worker/lib/registry.js";
+import { recordDecision, evaluate, decisionAt } from "../worker/lib/inclusion.js";
+import { appendPrice, appendSupply, latestPrice, latestSupply } from "../worker/lib/observations.js";
+import { selectCohort } from "../worker/lib/cohort-selection.js";
+import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { computeCoverage, persistCoverage } from "../worker/lib/coverage.js";
+import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT = path.join(root, "test/fixtures/v1-payloads");
+const UPDATE = process.argv.includes("--update");
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 700)));
+}
+
+const H = 3600000, DAY = 24 * H;
+const T = Date.parse("2026-11-02T00:00:00Z");
+const NOW = T + 2 * DAY;
+const iso = (t) => new Date(t).toISOString();
+const E18 = "000000000000000000";
+const S = (id) => ({ subject_type: "asset", subject_id: id });
+const POL = { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" };
+const prov = (t, k) => ({ sourceRef: "steward", observedAt: t, recordedAt: t + 1000, recordedBy: "steward:fixture", evidenceLocator: `fixture:v1-payloads#${k}`, evidenceHash: null });
+const LC = Object.fromEntries(["01-ticker-collision", "02-contract-migration", "03-redenomination"].map((n) =>
+  [n, JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/registry-lifecycle", `${n}.json`), "utf8"))]));
+const good = (o = {}) => ({ identity: "resolved", class: "protocol_token", independent_sources: 3, supply_attributable: true,
+  data_age_s: 3600, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...o });
+
+async function world() {
+  const db = new D1(path.join(root, "migrations"));
+  // Seeded ids: registry ids through the injectable `random`; observation
+  // (pob_/sob_) and request (crq_) ids through a seeded crypto until the
+  // capture ends (capture() restores it), so content hashes pin too.
+  let seed = 0x5eed;
+  const byte = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 24);
+  const random = () => Uint8Array.from({ length: 16 }, byte);
+  crypto.randomUUID = () => [...random()].map((x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+  crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = byte(); return a; };
+  for (const n of Object.keys(LC)) for (const e of LC[n].events) await applyEvent(db, e);
+  // Six candidates; candidate 1 has conflicting price sources (withheld).
+  const cands = [];
+  for (let i = 0; i < 6; i++) {
+    const id = await mintRegistryId(db, "asset", { random });
+    await applyEvent(db, { eventKey: `pl:create:${i}`, op: "create-asset", reason: "payload fixture", args: { id, effectiveAt: T - 30 * DAY }, prov: prov(T - 30 * DAY, `c${i}`) });
+    await applyEvent(db, { eventKey: `pl:ticker:${i}`, op: "rename", reason: "payload fixture", args: { subjectId: id, nameKind: "ticker", value: `PL${i}`, effectiveAt: T - 30 * DAY }, prov: prov(T - 30 * DAY, `t${i}`) });
+    await recordDecision(db, { subject: S(id), result: evaluate(good()), decided_at: T - DAY, decided_by: "job:fixture", class: "protocol_token", chains: ["eip155:1"] });
+    const ev = (k) => ({ subject: S(id), source_id: "src:fixture", evidence_locator: `fixture:v1-payloads#${k}${i}`, observed_at: T - H, ingested_at: T - H + 1000, status: "observed" });
+    await appendPrice(db, { ...ev("p"), quote_currency: "USD", price: String(10 - i) + ".5", source_kind: "aggregator" });
+    await appendSupply(db, { ...ev("s"), definition: "circulating", amount_base: "1000000" + E18, decimals: 18, units: "token", attribution: "third_party_computed", methodology_ref: "fixture" });
+    cands.push({ id, i, flags: i === 1 ? { conflictingSources: true } : {} });
+  }
+  const members = [];
+  for (const { id, flags } of cands) {
+    const d = await decisionAt(db, S(id), T);
+    const p = await latestPrice(db, S(id), { asOf: T });
+    const s = await latestSupply(db, S(id), "circulating", { asOf: T });
+    members.push({ subject: S(id), inclusion: { decision: d.decision, reasons: d.reasons },
+      price: { amount: p.price, currency: p.quote_currency, observed_at: iso(p.observed_at) },
+      supply: { base: s.amount_base, decimals: s.decimals, observed_at: iso(s.observed_at) }, flags,
+      inputs: { price_obs_id: p.obs_id, supply_obs_id: s.obs_id, source_verdict: flags.conflictingSources ? "conflicting" : "agreed" } });
+  }
+  const sel = selectCohort(members, { size: 4 });
+  const built = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: sel.members });
+  const pub = await persistSnapshot(db, built, { now: iso(T + 2 * H) });
+  if (pub.status !== "published") throw new Error(JSON.stringify(pub));
+  const header = await db.prepare("SELECT * FROM rank_snapshots WHERE snapshot_id = ?").bind(pub.snapshot_id).first();
+  const rows = (await db.prepare("SELECT * FROM rank_snapshot_rows WHERE snapshot_id = ? ORDER BY subject_id").bind(pub.snapshot_id).all()).results;
+  const legs = new Map(rows.filter((r) => r.row_status === "ranked").map((r) => [r.subject_id, [{ chain: "eip155:1", leg: "native", counted: true, supply: { base: "1000000" + E18, decimals: 18 } }]]));
+  await persistCoverage(db, header, computeCoverage({ header, rows, chains: new Map(cands.map((c) => [c.id, ["eip155:1"]])), legs }), { now: iso(T + 2 * H) });
+
+  // An excluded asset (impersonating name, no independent sources) outside the cohort.
+  const X = await mintRegistryId(db, "asset", { random });
+  await applyEvent(db, { eventKey: "pl:create:x", op: "create-asset", reason: "payload fixture", args: { id: X, effectiveAt: T - 30 * DAY }, prov: prov(T - 30 * DAY, "cx") });
+  await recordDecision(db, { subject: S(X), result: evaluate(good({ symbol: "ETH", name: "Visit eth-claim.example to claim", independent_sources: 0 })), decided_at: T - DAY, decided_by: "job:fixture", class: "protocol_token", chains: ["eip155:990001"] });
+
+  // Issuer entity for the first ranked candidate.
+  const ranked = cands[0].id, withheld = cands[1].id;
+  const E = await mintRegistryId(db, "entity", { random });
+  await createEntity(db, { id: E, kind: "issuer", validFrom: T - 30 * DAY }, prov(T - 30 * DAY, "e"), { reason: "issuer", eventKey: "pl:e" });
+  await addRelationship(db, { kind: "issued_by", fromId: ranked, toId: E, validFrom: T - 30 * DAY }, prov(T - 30 * DAY, "r"), { reason: "issuer link", eventKey: "pl:r" });
+
+  // Corrections: one rejected, one accepted through a #152 operation.
+  const B = LC["01-ticker-collision"].ids.B;
+  const rq1 = (await submitRequest(db, { subject_id: ranked, field: "issuer", claimed_value: "Someone else", evidence_links: ["https://x.example.invalid/a"], reporter_contact: "private@example.invalid", note: "private note" }, { now: T })).request_id;
+  await stewardAction(db, rq1, { state: "rejected", actor: "steward:s1", reason: "evidence-insufficient" }, { now: T + H });
+  const rq2 = (await submitRequest(db, { subject_id: B, field: "ticker", claimed_value: "ABD", evidence_links: ["https://x.example.invalid/b"] }, { now: T })).request_id;
+  await stewardAction(db, rq2, { state: "accepted", actor: "steward:s1", reason: "applied-as-requested",
+    apply: { op: "correct", reason: "corrections #158", args: { subjectId: B, nameKind: "ticker", value: "ABD" }, prov: prov(T + 2 * H, "corr") } }, { now: T + 2 * H });
+  return { db, ranked, withheld, E, B, X, tomb: LC["03-redenomination"].ids.A, deployed: LC["02-contract-migration"].ids.A };
+}
+
+// Requests: every V1_ROUTES row at least once, plus the states Session 06 must render.
+function requests(w) {
+  const g = (name, url) => ({ name, method: "GET", url });
+  return [
+    g("directory-list", "/api/v1/assets?limit=3"),
+    g("asset-detail", `/api/v1/assets/${w.ranked}`),
+    g("asset-detail-tombstone", `/api/v1/assets/${w.tomb}`),
+    g("asset-detail-corrected", `/api/v1/assets/${w.B}`),
+    g("asset-detail-unknown", "/api/v1/assets/ast_00000000000000000000000000"),
+    { ...g("asset-detail-licence-withheld", `/api/v1/assets/${w.deployed}`), withheldFields: ["deployments.decimals", "display_name"] },
+    g("asset-detail-excluded", `/api/v1/assets/${w.X}`),
+    { ...g("asset-detail-unavailable", `/api/v1/assets/${w.ranked}`), broken: true },
+    g("resolve", "/api/v1/resolve?ticker=PL0"),
+    g("excluded", "/api/v1/excluded"),
+    g("entity", `/api/v1/entities/${w.E}`),
+    g("registry-changes", "/api/v1/registry/changes?limit=3"),
+    g("corrections-log", "/api/v1/corrections"),
+    g("asset-corrections", `/api/v1/assets/${w.ranked}/corrections`),
+    g("rankings", "/api/v1/rankings/fungible"),
+    g("rankings-snapshots", "/api/v1/rankings/fungible/snapshots"),
+    g("capitalization", `/api/v1/assets/${w.ranked}/capitalization`),
+    g("capitalization-withheld", `/api/v1/assets/${w.withheld}/capitalization`),
+    { ...g("capitalization-price-licence-withheld", `/api/v1/assets/${w.ranked}/capitalization`), withheldFields: ["price"] },
+    { ...g("capitalization-unavailable", `/api/v1/assets/${w.ranked}/capitalization`), broken: true },
+    g("capitalization-history", `/api/v1/assets/${w.ranked}/capitalization/history`),
+    g("coverage", "/api/v1/coverage?cohort=fungible"),
+    g("unknown-route", "/api/v1/nothing"),
+    { name: "correction-intake", method: "POST", url: "/api/v1/corrections",
+      body: JSON.stringify({ subject_id: w.ranked, field: "ticker", claimed_value: "PLX", evidence_links: ["https://x.example.invalid/c"] }) },
+  ];
+}
+
+
+// Key shape: type tree; arrays merge their elements' shapes.
+function shape(v) {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return [v.reduce((acc, x) => merge(acc, shape(x)), undefined) ?? "empty"];
+  if (typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, shape(v[k])]));
+  return typeof v;
+}
+function merge(a, b) {
+  if (a === undefined) return b;
+  if (JSON.stringify(a) === JSON.stringify(b)) return a;
+  if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+    const out = {};
+    for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) out[k] = k in a && k in b ? merge(a[k], b[k]) : (a[k] ?? b[k]);
+    return out;
+  }
+  const alts = new Set([a, b].flatMap((x) => (typeof x === "string" && x.includes("|") ? x.split("|") : [JSON.stringify(x)])));
+  return [...alts].sort().join("|");
+}
+
+// Storage that cannot be read: every read must be a typed 503, never empty.
+const BROKEN = { prepare() { throw new Error("D1 unavailable (fixture)"); }, batch() { throw new Error("D1 unavailable (fixture)"); } };
+
+async function capture() {
+  try { return await captureSeeded(); } finally { delete crypto.randomUUID; delete crypto.getRandomValues; }
+}
+async function captureSeeded() {
+  const w = await world();
+  const out = {};
+  for (const r of requests(w)) {
+    let routed = null;
+    const res = await handleV1(new Request("https://defiscoring.test" + r.url, { method: r.method, body: r.body }),
+      { HEALTH_DB: r.broken ? BROKEN : w.db, DEFI_CACHE: { get: async () => null, put: async () => {} } },
+      { now: () => NOW, rateLimit: async () => null, onRoute: (n) => { routed = n; }, ...(r.withheldFields ? { withheldFields: r.withheldFields } : {}) });
+    const text = await res.text();
+    out[r.name] = ({
+      request: { method: r.method, url: r.url, ...(r.withheldFields ? { withheld_fields: r.withheldFields } : {}), ...(r.broken ? { storage: "unavailable" } : {}) },
+      handler: routed,
+      status: res.status,
+      headers: Object.fromEntries(["content-type", "cache-control", "etag"].filter((h) => res.headers.get(h) != null).map((h) => [h, res.headers.get(h)])),
+      body: JSON.parse(text),
+    });
+    out[r.name].__raw = text;
+  }
+  return out;
+}
+
+const a = await capture();
+const b = await capture();
+const strip = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => { const { __raw, ...rest } = v; return [k, rest]; }));
+const A = strip(a), Bb = strip(b);
+check("two independent builds give byte-identical payloads", JSON.stringify(A) === JSON.stringify(Bb),
+  Object.keys(A).filter((k) => JSON.stringify(A[k]) !== JSON.stringify(Bb[k])));
+
+// Every route in V1_ROUTES has at least one pinned example.
+const tpl = (u) => u.split("?")[0].replace(/\/(ast|ent)_[^/]+/g, "/$1").replace(/rankings\/fungible/, "rankings/{cohort}");
+const covered = new Set(Object.values(A).map((p) => `${p.request.method} ${tpl(p.request.url).replace(/\/ast\b/, "/{id}").replace(/\/ent\b/, "/{id}")}`));
+const missing = V1_ROUTES.filter((r) => !covered.has(`${r.method} ${r.path}`)).map((r) => `${r.method} ${r.path}`);
+check("every V1_ROUTES row has a pinned example", missing.length === 0, missing);
+
+// Privacy: what the reporter sent privately never appears.
+check("no pinned payload carries reporter contact or note", Object.values(a).every((p) => !p.__raw.includes("private@example.invalid") && !p.__raw.includes("private note")));
+// Every successful body carries the envelope keys the adapter reads.
+const ENVELOPE = ["data", "status"];
+check("every payload is the typed envelope (data, status)", Object.values(A).every((p) => ENVELOPE.every((k) => k in p.body)),
+  Object.entries(A).filter(([, p]) => !ENVELOPE.every((k) => k in p.body)).map(([k]) => k));
+check("every error is typed (data.error.code)", Object.values(A).filter((p) => p.status >= 400).every((p) => typeof p.body.data?.error?.code === "string"));
+
+if (UPDATE) {
+  fs.mkdirSync(OUT, { recursive: true });
+  for (const f of fs.readdirSync(OUT)) if (f.endsWith(".json")) fs.unlinkSync(path.join(OUT, f));
+  for (const [name, p] of Object.entries(A)) fs.writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify({ ...p, shape: shape(p.body) }, null, 2) + "\n");
+  console.log(`wrote ${Object.keys(A).length} files to ${path.relative(root, OUT)}`);
+}
+const pinned = fs.existsSync(OUT) ? Object.fromEntries(fs.readdirSync(OUT).filter((f) => f.endsWith(".json")).map((f) => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"))])) : {};
+check("pinned set = generated set", JSON.stringify(Object.keys(pinned).sort()) === JSON.stringify(Object.keys(A).sort()),
+  { pinned: Object.keys(pinned).sort(), generated: Object.keys(A).sort() });
+for (const [name, p] of Object.entries(A)) {
+  const pin = pinned[name];
+  if (!pin) continue;
+  check(`${name}: key shape unchanged`, JSON.stringify(pin.shape) === JSON.stringify(shape(p.body)), { pinned: pin.shape, now: shape(p.body) });
+  const { shape: _s, ...pinBody } = pin;
+  check(`${name}: payload equals the pinned example`, JSON.stringify(pinBody) === JSON.stringify(p));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} v1-payloads checks passed`);
+process.exit(failed.length ? 1 : 0);

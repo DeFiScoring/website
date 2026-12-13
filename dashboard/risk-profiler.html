@@ -122,6 +122,9 @@ sitemap: false
     {% endfor %}
   ];
 </script>
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<script src="{{ '/assets/js/state.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/chart-table.js' | relative_url }}"></script>
 <script src="{{ '/assets/js/charts.js' | relative_url }}"></script>
 <script src="{{ '/assets/js/profiler.js' | relative_url }}"></script>
 <script src="{{ '/assets/js/dashboard-risk.js' | relative_url }}"></script>

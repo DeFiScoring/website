@@ -27,7 +27,7 @@ The resolver is read-only: `byId`, `byContract(chain, contract)` and `bySymbol(s
 | only unsupported-chain errors | `422 unsupported_chain` |
 | JSON quantity that is a number | row error `must_be_string`, because `JSON.parse` has already rounded it |
 | contract does not resolve | position kept with `asset_id: null`; warning `unknown_asset` |
-| symbol only, any number of matches | `needs_choice[{ row, candidates[] }]`; **never auto-resolved** (#260) |
+| symbol only, any number of matches | `needs_choice[{ row, candidates[] }]`; **never auto-resolved**, even with one match (#260; owner decision 2026-12-10) |
 | two rows for the same asset | both kept, warning `duplicate_asset`, `requires_confirmation: true`; after confirmation `mergeConfirmedLots` sums exactly and lists every row |
 
 Quantities are kept byte for byte. `exportCsv` → `parseImportFile` →

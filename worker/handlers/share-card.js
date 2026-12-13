@@ -27,7 +27,7 @@
  */
 
 import { bandMeta, rangeLabel, fractionOf, markSvg } from "../lib/bands.js";
-import { latestScoreFor } from "./badge.js";
+import { readLatestScore, UNAVAILABLE_HEADERS } from "./badge.js";
 
 const W = 1200;
 const H = 630;
@@ -53,8 +53,11 @@ function asOf(ms) {
  * The card, as a pure function of the data. No env, no I/O — so it is testable
  * without a database and swappable for a raster renderer later.
  */
-export function cardSvg({ address, score, coverage, computedAt, model }) {
-  const has = Number.isFinite(score);
+export function cardSvg({ address, score, coverage, computedAt, model, unavailable = false }) {
+  // `unavailable`: the stored score could not be read. Drawn like the card
+  // with no score, but it must not say "Not scored" — that is a statement
+  // about the wallet, and nothing was learned about the wallet (#591).
+  const has = !unavailable && Number.isFinite(score);
   // Derived from the score, never read back from the persisted score_band. A
   // stale or corrupt stored band would print a word that contradicts the
   // 110px number directly above it on the same image.
@@ -123,7 +126,7 @@ export function cardSvg({ address, score, coverage, computedAt, model }) {
   const alt = has
     ? `DeFi Scoring credit score ${score} out of 850, ${band.label}` +
       `${pct == null ? "" : `, ${pct}% coverage`}, wallet ${shortAddr(address)}`
-    : `DeFi Scoring credit score card, wallet ${shortAddr(address)} not scored`;
+    : `DeFi Scoring credit score card, wallet ${shortAddr(address)} ${unavailable ? "score unavailable" : "not scored"}`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeXml(alt)}">
   <defs>
@@ -154,7 +157,7 @@ export function cardSvg({ address, score, coverage, computedAt, model }) {
         (~y=273), where it reads as a crest above the score. */
     markSvg(band, cx, 232, 30)}
   <text x="${cx}" y="${cy + 22}" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="110" font-weight="800" fill="${has ? band.color : "#7c8a9b"}">${has ? score : "—"}</text>
-  <text x="${cx}" y="${cy + 66}" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="26" font-weight="600" fill="#9ca3af">${escapeXml(band.label)}</text>
+  <text x="${cx}" y="${cy + 66}" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="26" font-weight="600" fill="#9ca3af">${escapeXml(unavailable ? "Unavailable" : band.label)}</text>
   <text x="${cx}" y="${cy + 150}" text-anchor="middle" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" fill="#7a7a8c">300 — 850</text>
 
   <text x="620" y="250" font-family="Inter,Helvetica,Arial,sans-serif" font-size="40" font-weight="700" fill="#e5e7eb">On-chain credit score</text>
@@ -180,7 +183,7 @@ export function cardSvg({ address, score, coverage, computedAt, model }) {
 </svg>`;
 }
 
-function svgResponse(body, { status = 200, cacheSecs = 300 } = {}) {
+function svgResponse(body, { status = 200, cacheSecs = 300, unavailable = false } = {}) {
   return new Response(body, {
     status,
     headers: {
@@ -189,6 +192,7 @@ function svgResponse(body, { status = 200, cacheSecs = 300 } = {}) {
       // The card is a picture, never a script host.
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
       "x-content-type-options": "nosniff",
+      ...(unavailable ? UNAVAILABLE_HEADERS : {}),
     },
   });
 }
@@ -204,14 +208,17 @@ export async function handleShareCard(request, env, walletPath) {
     );
   }
   const addr = m[1].toLowerCase();
-  const row = await latestScoreFor(env, addr).catch(() => null);
+  // The same three outcomes as the badge: a score, no history, or a read that
+  // could not be made — which is not cached and not called "Not scored".
+  const { row, unavailable } = await readLatestScore(env, addr);
   return svgResponse(cardSvg({
     address: addr,
     score: row && Number.isFinite(row.score) ? row.score : null,
     coverage: row ? row.coverage : null,
     computedAt: row ? row.computed_at : null,
     model: row ? row.model : null,
-  }));
+    unavailable,
+  }), { unavailable });
 }
 
 /**
@@ -223,7 +230,7 @@ export async function handleSharePage(request, env, wallet) {
   if (!ADDR_RE.test(addr)) {
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   }
-  const row = await latestScoreFor(env, addr).catch(() => null);
+  const { row, unavailable } = await readLatestScore(env, addr);
   const has = row && Number.isFinite(row.score);
   const band = has ? bandMeta(row.score).label : null;
   const pct = row && typeof row.coverage === "number" ? Math.round(row.coverage * 100) : null;
@@ -241,7 +248,9 @@ export async function handleSharePage(request, env, wallet) {
     ? (pct != null && pct < 100
         ? `Scored ${row.score}/850 on ${pct}% live on-chain data. Five pillars, published methodology.`
         : `Scored ${row.score}/850 from live on-chain data. Five pillars, published methodology.`)
-    : "This wallet has not been scored yet. Run a scan on DeFi Scoring.";
+    : unavailable
+      ? "The score for this wallet could not be read just now. Try again shortly."
+      : "This wallet has not been scored yet. Run a scan on DeFi Scoring.";
 
   const html = `<!doctype html>
 <html lang="en"><head>
@@ -275,6 +284,7 @@ export async function handleSharePage(request, env, wallet) {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "public, max-age=300, s-maxage=300",
       "x-content-type-options": "nosniff",
+      ...(unavailable ? UNAVAILABLE_HEADERS : {}),
     },
   });
 }
