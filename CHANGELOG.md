@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Load-test guard refuses trailing-dot production hosts (#203)
+
+- `scripts/loadtest/guard.mjs` strips a trailing dot before comparing hosts,
+  so `https://defiscoring.com./`, which resolves to production, is refused.
+
 ## Unreleased — Load-test cost on Workers Paid prices (#203, #193)
 
 - `docs/architecture/load-prices.json` names the plan (Workers Paid, owner's
