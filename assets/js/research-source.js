@@ -23,6 +23,7 @@
 
   var FIXTURES = "/assets/fixtures/research/";
   var PAGE_SIZE = 25;
+  var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var SORTS = ["rank", "-rank", "name", "-name", "severity", "-severity"];
 
   function live() { return root.DEFI_RESEARCH_LIVE === true; }
@@ -78,9 +79,14 @@
     var man = await manifest();
     var cohort = man.cohorts.filter(function (c) { return c.id === q.cohort; })[0];
     if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'." };
-    var date = q.as_of || cohort.snapshots[0];
-    if (cohort.snapshots.indexOf(date) < 0) {
-      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot dated " + date + ".", snapshots: cohort.snapshots };
+    // as_of is an observation date: the snapshot in force then is the latest
+    // published on or before it, as on the asset and compare pages.
+    if (q.as_of && !DAY_RE.test(q.as_of)) {
+      return { ok: false, reason: "not-found", message: "'" + q.as_of + "' is not a date (YYYY-MM-DD).", snapshots: cohort.snapshots };
+    }
+    var date = q.as_of ? cohort.snapshots.filter(function (d) { return d <= q.as_of; }).sort().reverse()[0] : cohort.snapshots[0];
+    if (!date) {
+      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot was published on or before " + q.as_of + ".", snapshots: cohort.snapshots };
     }
     var data;
     try {
@@ -98,6 +104,7 @@
       rows: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
       total: sorted.length, unfiltered: (data.rows || []).length, page: page, pages: pages,
       latest: date === cohort.snapshots[0], snapshots: cohort.snapshots,
+      requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
       cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
     };
@@ -154,6 +161,7 @@
       if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
       return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
     }
+    if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
     if (asOf && !r.date && r.dates.length) {
       return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
