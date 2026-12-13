@@ -1,5 +1,6 @@
 // Release evidence (#133 follow-up): artifact fetch outcomes, rollback-target
-// basis, served static identity, scheduled-run observation and legacy GitHub
+// basis, served static identity, the second read of both stamps and the
+// attestation's time (#586), scheduled-run observation and legacy GitHub
 // Pages. Offline: every API, fetch and download is a stub.
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +8,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { classifyHttp, readZipEntry, collectRecords, staticIdentity, probeServed, observeSchedule, legacyPages,
+import { classifyHttp, readZipEntry, collectRecords, staticIdentity, workerIdentity, probeServed, observeSchedule, legacyPages,
          buildEvidence, summaryMarkdown, FETCH_STATES } from "../scripts/release-evidence.mjs";
 import { buildLedger, identifyPublisher } from "../scripts/release-ledger.mjs";
 import { buildRecord } from "../scripts/release-record.mjs";
@@ -136,13 +137,15 @@ const goodRecords = [rec(A, "published-verified", 1, "2026-12-01T10:05:00Z"), re
 const goodReport = { schema: 1, listing: "ok", runs: [{ run_id: 1, state: "present", created_at: "2026-12-01T10:00:00Z" }, { run_id: 2, state: "present", created_at: "2026-12-09T10:00:00Z" }],
                      counts: { present: 2 } };
 async function evidence({ fetchImpl = site(), rel, records = goodRecords, fetchReport = goodReport, schedule = observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }),
-                          legacy = legacyPages([], { now: NOW }), attestation, now = NOW, editLedger = null } = {}) {
+                          legacy = legacyPages([], { now: NOW }), attestation, now = NOW, editLedger = null, editAttestation = null, limits = {} } = {}) {
   const a = attestation === undefined ? await att(fetchImpl, rel) : attestation;
   const L = buildLedger(records);
   L.serving = identifyPublisher(L, a);
   if (editLedger) editLedger(L);
-  const staticId = staticIdentity(await probeServed({ base: "https://example.test", fetchImpl }));
-  return buildEvidence({ attestation: a, ledger: L, fetchReport, records, staticId, schedule, legacy, now });
+  // After the ledger: the fixture is a good attestation whose time alone is damaged.
+  if (editAttestation) editAttestation(a);
+  const probe = await probeServed({ base: "https://example.test", fetchImpl });
+  return buildEvidence({ attestation: a, ledger: L, fetchReport, records, staticId: staticIdentity(probe), workerId: workerIdentity(probe), schedule, legacy, now, ...limits });
 }
 const codes = (e) => e.findings.map((f) => f.code);
 
@@ -150,6 +153,7 @@ let E = await evidence();
 check("verified: match, both stamps agree, Actions publisher, every record read, rollback confirmed, schedule observed, Pages quiet",
   E.verdict === "verified" && E.production.agree === true && E.rollback.basis === "confirmed" && E.rollback.commit === M, { v: E.verdict, f: E.findings });
 check("static identity: deploy.yml's {sha} stamp is the worker-deploy format, served by Cloudflare", E.static_identity.format === "worker-deploy" && E.static_identity.served_by === "cloudflare");
+check("worker identity: the report's own read of /health is in the evidence", E.worker_identity?.state === "stamped" && E.worker_identity.sha === M, E.worker_identity);
 
 // ---------------------------------------------------------------- #584: the serving release must itself be verified
 // A known rollback target is recovery information, never evidence about what
@@ -270,7 +274,7 @@ E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2), editL
 check("#584 a serving run whose verification does not count for its upload is not verified", E.verdict !== "verified", { v: E.verdict, f: E.findings });
 
 E = await evidence({ now: "2026-12-10T15:00:00Z", schedule: null });
-check("stale: an attestation older than the limit is unknown, never verified", E.verdict === "unknown" && codes(E).includes("attestation-stale"), codes(E));
+check("stale: an attestation older than the limit is unknown, never verified", E.verdict === "unknown" && codes(E).includes("attestation-stale") && E.production.freshness === "stale" && E.production.age_hours === 3.5, { c: codes(E), p: E.production });
 E = await evidence({ attestation: null, schedule: null });
 check("missing: no attestation is unknown with attestation-missing", E.verdict === "unknown" && codes(E).includes("attestation-missing") && E.production.state === "missing", codes(E));
 E = await evidence({ fetchImpl: site({ stamp: { status: 200, type: "application/json", body: JSON.stringify({ sha: A }) } }), rel: { [M]: "identical", [A]: "behind" } });
@@ -278,6 +282,8 @@ check("mixed: Worker and static on different commits disagree and need attention
 E = await evidence({ fetchImpl: site({ health: { error: "ETIMEDOUT" }, stamp: { error: "ETIMEDOUT" }, home: { error: "ETIMEDOUT" } }) });
 check("unreachable: no answer is unknown, never a mismatch or attention", E.verdict === "unknown" && codes(E).includes("production-unreachable") && !E.findings.some((f) => f.severity === "attention" && f.code.startsWith("production")), E.findings);
 check("unreachable: the static probe also reports unreachable, legacy-Pages answering unknown", E.static_identity.state === "unreachable" && E.static_identity.legacy_pages_answering === null, E.static_identity);
+check("unreachable: a whole-site outage has no attention finding at all; both second reads are reported as unreachable (#586)",
+  E.worker_identity.state === "unreachable" && sev(E, "static-stamp-unreachable") === "unknown" && sev(E, "worker-stamp-unreachable") === "unknown" && !E.findings.some((f) => f.severity === "attention"), E.findings);
 E = await evidence({ fetchImpl: site({ health: { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release: A }) }, stamp: { status: 200, type: "application/json", body: JSON.stringify({ sha: A }) } }), rel: { [A]: "behind" } });
 check("behind: production on an older main commit needs attention; the publisher is the older Actions run", E.verdict === "attention" && codes(E).includes("production-behind") && E.publisher.publisher === "github-actions", codes(E));
 E = await evidence({ fetchImpl: site({ health: { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release: null }) }, stamp: { status: 200, type: "text/html", body: "<html>home</html>" } }) });
@@ -305,6 +311,104 @@ let flip = 0;
 const changing = async (url) => { if (url.endsWith("/release.json")) flip++; return site({ stamp: { status: 200, type: "application/json", body: JSON.stringify({ sha: flip > 1 ? A : M }) } })(url); };
 E = await evidence({ fetchImpl: changing, rel: { [M]: "identical", [A]: "behind" } });
 check("a stamp that changes between the attestation and the probe is reported", codes(E).includes("static-identity-changed"), codes(E));
+check("…as attention, with both commits named", E.verdict === "attention" && sev(E, "static-identity-changed") === "attention" && flip === 2
+  && E.findings.find((f) => f.code === "static-identity-changed").message.includes(`${M.slice(0, 12)} then ${A.slice(0, 12)}`), { v: E.verdict, f: E.findings });
+
+// ---------------------------------------------------------------- #586: the second read and the attestation's time
+// The attestation reads /health and /release.json once, the report reads them
+// again. `second` answers the first read of a path from a clean release and
+// every later read with `answer`. Everything else is a verified release.
+const json = (o) => ({ status: 200, type: "application/json", body: typeof o === "string" ? o : JSON.stringify(o) });
+const html = { status: 200, type: "text/html", body: "<html>home</html>" };
+function second(key, answer) {
+  const p = { stamp: "/release.json", health: "/health" }[key];
+  let reads = 0;
+  const f = async (url) => (url.endsWith(p) && ++reads > 1 ? site({ [key]: answer })(url) : site()(url));
+  f.reads = () => reads;
+  return f;
+}
+const finding = (e, code) => e.findings.find((f) => f.code === code)?.message ?? "";
+for (const [name, answer, code, severity, detail] of [
+  ["the HTML fallback", html, "static-stamp-missing", "attention", /200 text\/html/],
+  ["HTTP 404", { status: 404, type: "text/plain", body: "not found" }, "static-stamp-missing", "attention", /404/],
+  ["JSON without a commit id", json({ sha: "main" }), "static-stamp-missing", "attention", /not a commit id/],
+  ["a body that is not JSON", json("<html>"), "static-stamp-missing", "attention", /not JSON/],
+  ["HTTP 503", { status: 503, type: "text/plain", body: "unavailable" }, "static-stamp-unreachable", "unknown", /HTTP 503/],
+  ["no answer", { error: "ETIMEDOUT" }, "static-stamp-unreachable", "unknown", /ETIMEDOUT/],
+]) {
+  const f = second("stamp", answer);
+  E = await evidence({ fetchImpl: f });
+  check(`#586 static stamp read, then ${name} on the second read: not verified`, f.reads() === 2 && E.production.state === "match" && E.production.freshness === "fresh" && E.verdict !== "verified", { reads: f.reads(), v: E.verdict, f: E.findings });
+  check(`#586 …${name}: ${code} (${severity}) is the only finding and names what was lost`,
+    E.verdict === severity && codes(E).join() === code && sev(E, code) === severity && /\/release\.json/.test(finding(E, code)) && detail.test(finding(E, code)) && finding(E, code).includes(M.slice(0, 12)), { v: E.verdict, f: E.findings });
+}
+for (const [name, answer, code, severity, detail] of [
+  ["another commit", json({ ok: true, release: A }), "worker-identity-changed", "attention", new RegExp(`${M.slice(0, 12)} then ${A.slice(0, 12)}`)],
+  ["release: null", json({ ok: true, release: null }), "worker-stamp-missing", "attention", /release null/],
+  ["HTML", html, "worker-stamp-missing", "attention", /200 text\/html/],
+  ["HTTP 404", { status: 404, type: "text/plain", body: "not found" }, "worker-stamp-missing", "attention", /404/],
+  ["a JSON body that is not an object", json("null"), "worker-stamp-missing", "attention", /not a JSON object/],
+  ["HTTP 503", { status: 503, type: "text/plain", body: "unavailable" }, "worker-stamp-unreachable", "unknown", /HTTP 503/],
+  ["no answer", { error: "ETIMEDOUT" }, "worker-stamp-unreachable", "unknown", /ETIMEDOUT/],
+]) {
+  const f = second("health", answer);
+  E = await evidence({ fetchImpl: f });
+  check(`#586 /health read, then ${name} on the second read: not verified`, f.reads() === 2 && E.production.state === "match" && E.production.freshness === "fresh" && E.verdict !== "verified", { reads: f.reads(), v: E.verdict, f: E.findings });
+  check(`#586 …${name}: ${code} (${severity}) is the only finding and names what was lost`,
+    E.verdict === severity && codes(E).join() === code && sev(E, code) === severity && /\/health/.test(finding(E, code)) && detail.test(finding(E, code)) && finding(E, code).includes(M.slice(0, 12)), { v: E.verdict, f: E.findings });
+}
+{
+  const f = second("health", json({ ok: true, release: M.slice(0, 12) }));
+  E = await evidence({ fetchImpl: f });
+  check("#586 control: /health is read twice, and the same commit in short form on the second read is no change", f.reads() === 2 && E.verdict === "verified" && E.findings.length === 0, { reads: f.reads(), v: E.verdict, f: E.findings });
+  check("#586 the summary shows the second Worker read", /\| Worker stamp \| stamped \|/.test(summaryMarkdown(E)), summaryMarkdown(E));
+  // A report without a second read (no --base) says so and adds no finding.
+  const noProbe = buildEvidence({ attestation: await att(site()), ledger: (() => { const L = buildLedger(goodRecords); L.serving = identifyPublisher(L, { state: "match", worker: { sha: M }, site: { sha: M } }); return L; })(),
+    fetchReport: goodReport, records: goodRecords, now: NOW });
+  check("#586 control: no second read at all is 'not probed', not a finding", noProbe.worker_identity === null && noProbe.static_identity === null && !codes(noProbe).some((c) => /stamp|identity/.test(c)) && /\| Worker stamp \| not probed \|/.test(summaryMarkdown(noProbe)), noProbe.findings);
+  check("#586 workerIdentity: a probe without a /health read is not-probed", workerIdentity(null).state === "not-probed" && workerIdentity({ stamp: {}, home: {} }).state === "not-probed");
+}
+
+// The attestation's `checked_at`. NOW is 12:00; the fixture attestation says 11:30.
+for (const [name, edit, shown] of [
+  ["absent", (a) => { delete a.checked_at; }, "null"],
+  ["null", (a) => { a.checked_at = null; }, "null"],
+  ["malformed", (a) => { a.checked_at = "yesterday"; }, '"yesterday"'],
+  ["an empty string", (a) => { a.checked_at = ""; }, '""'],
+  ["a number, not a timestamp string", (a) => { a.checked_at = Date.parse("2026-12-10T11:30:00Z"); }, String(Date.parse("2026-12-10T11:30:00Z"))],
+]) {
+  E = await evidence({ editAttestation: edit });
+  check(`#586 checked_at ${name}: unknown, attestation-time-invalid, never fresh`,
+    E.verdict === "unknown" && codes(E).join() === "attestation-time-invalid" && sev(E, "attestation-time-invalid") === "unknown" && E.production.freshness === "invalid" && E.production.age_hours === null
+    && finding(E, "attestation-time-invalid").includes(`checked_at ${shown} is not a time`), { v: E.verdict, p: E.production, f: E.findings });
+}
+for (const [name, at, ahead] of [["6 minutes", "2026-12-10T12:06:00Z", "6 min"], ["12 hours", "2026-12-11T00:00:00Z", "12 h"], ["10 years", "2036-12-10T12:00:00Z", "87672 h"]]) {
+  E = await evidence({ editAttestation: (a) => { a.checked_at = at; } });
+  check(`#586 checked_at ${name} ahead: unknown, attestation-time-future, never fresh`,
+    E.verdict === "unknown" && codes(E).join() === "attestation-time-future" && sev(E, "attestation-time-future") === "unknown" && E.production.freshness === "future" && E.production.age_hours < 0
+    && finding(E, "attestation-time-future").includes(`${at} is ${ahead} ahead`) && /allowed skew 5 min/.test(finding(E, "attestation-time-future")), { v: E.verdict, p: E.production, f: E.findings });
+}
+for (const [name, at] of [["one minute ahead", "2026-12-10T12:01:00Z"], ["exactly the 5-minute skew budget ahead", "2026-12-10T12:05:00Z"], ["exactly the 2-hour limit old", "2026-12-10T10:00:00Z"]]) {
+  E = await evidence({ editAttestation: (a) => { a.checked_at = at; } });
+  check(`#586 control: checked_at ${name} stays fresh and verified`, E.verdict === "verified" && E.production.freshness === "fresh" && E.findings.length === 0, { v: E.verdict, p: E.production, f: E.findings });
+}
+E = await evidence({ editAttestation: (a) => { a.checked_at = "2026-12-10T09:00:00Z"; } });
+check("#586 control: three hours old is unknown with attestation-stale", E.verdict === "unknown" && codes(E).join() === "attestation-stale" && E.production.freshness === "stale" && E.production.age_hours === 3, { v: E.verdict, p: E.production, f: E.findings });
+// Both limits are parameters, and a limit that is not a number never reads as fresh.
+E = await evidence({ editAttestation: (a) => { a.checked_at = "2026-12-10T12:06:00Z"; }, limits: { maxSkewMinutes: 10 } });
+check("#586 maxSkewMinutes is a parameter: 6 minutes ahead is fresh with a 10-minute budget", E.verdict === "verified" && E.production.freshness === "fresh", E.production);
+E = await evidence({ editAttestation: (a) => { a.checked_at = "2026-12-10T12:01:00Z"; }, limits: { maxSkewMinutes: 0 } });
+check("#586 …and one minute ahead is future with none", E.verdict === "unknown" && E.production.freshness === "future", E.production);
+E = await evidence({ editAttestation: (a) => { a.checked_at = "2026-12-10T09:00:00Z"; }, limits: { maxAgeHours: 4 } });
+check("#586 maxAgeHours is a parameter: three hours old is fresh with a 4-hour limit", E.verdict === "verified" && E.production.freshness === "fresh", E.production);
+for (const bad of [NaN, null, "abc"]) {
+  E = await evidence({ editAttestation: (a) => { a.checked_at = "2020-01-01T00:00:00Z"; }, limits: { maxAgeHours: bad } });
+  check(`#586 an age limit of ${String(bad)} does not make a 2020 attestation fresh`, E.verdict === "unknown" && E.production.freshness === "stale", E.production);
+  E = await evidence({ editAttestation: (a) => { a.checked_at = "2036-12-10T12:00:00Z"; }, limits: { maxSkewMinutes: bad } });
+  check(`#586 a skew budget of ${String(bad)} does not make a 2036 attestation fresh`, E.verdict === "unknown" && E.production.freshness === "future", E.production);
+}
+E = await evidence({ now: "not a time" });
+check("#586 a report time that is not a time is unknown, not fresh", E.verdict === "unknown" && E.production.freshness === "invalid" && /report time/.test(finding(E, "attestation-time-invalid")), { p: E.production, f: E.findings });
 
 // Rollback target basis.
 const rr = (runs) => ({ schema: 1, listing: "ok", runs, counts: Object.fromEntries(FETCH_STATES.map((s) => [s, runs.filter((r) => r.state === s).length])) });
@@ -437,6 +541,52 @@ check("CLI report: offline, exit 0, writes evidence.json with the rate-limited r
     { status: rep.status, out: rep.stdout.slice(0, 600), err: rep.stderr.slice(0, 300) });
 }
 
+// #586 through the CLI, offline. A limit that is not a number used to compare
+// false against every age, so `--max-age-hours abc` called a 2020 attestation
+// fresh. It is a usage error now, before anything is read or written.
+{
+  const dir = path.join(tmp, "limits");
+  fs.mkdirSync(dir);
+  const quiet = { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", GH_TOKEN: "", GITHUB_TOKEN: "" } };
+  const write = (name, checked_at) => {
+    const a = { ...attGood, checked_at }, L = buildLedger(goodRecords);
+    L.serving = identifyPublisher(L, a);
+    fs.writeFileSync(path.join(dir, `${name}-attestation.json`), JSON.stringify(a));
+    fs.writeFileSync(path.join(dir, `${name}-ledger.json`), JSON.stringify(L));
+  };
+  const attGood = await att(site());
+  fs.writeFileSync(path.join(dir, "fetch.json"), JSON.stringify(goodReport));
+  const outFile = path.join(dir, "evidence.json");
+  const report = (name, ...extra) => {
+    fs.rmSync(outFile, { force: true });
+    const r = spawnSync(process.execPath, [path.join(root, "scripts/release-evidence.mjs"), "report", "--attestation", path.join(dir, `${name}-attestation.json`),
+      "--ledger", path.join(dir, `${name}-ledger.json`), "--fetch-report", path.join(dir, "fetch.json"), "--out", outFile, ...extra], quiet);
+    return { ...r, ev: fs.existsSync(outFile) ? JSON.parse(fs.readFileSync(outFile, "utf8")) : null };
+  };
+  write("old", "2020-01-01T00:00:00Z");
+  let r = report("old", "--max-age-hours", "1000000");
+  check("#586 CLI fixture: with a limit large enough, the 2020 attestation is the only thing between this report and verified", r.status === 0 && r.ev?.verdict === "verified", { status: r.status, out: r.stdout.slice(0, 400), err: r.stderr });
+  r = report("old", "--max-age-hours", "2");
+  check("#586 CLI control: --max-age-hours 2 reports it stale and unknown", r.status === 0 && r.ev?.verdict === "unknown" && r.ev.production.freshness === "stale" && /Release evidence: `unknown`/.test(r.stdout), { status: r.status, out: r.stdout.slice(0, 400) });
+  r = report("old");
+  check("#586 CLI control: so does the default limit", r.status === 0 && r.ev?.verdict === "unknown" && r.ev.production.freshness === "stale", { status: r.status, out: r.stdout.slice(0, 400) });
+  for (const bad of [["--max-age-hours", "abc"], ["--max-age-hours", "0"], ["--max-age-hours", "-1"], ["--max-age-hours", "Infinity"], ["--max-age-hours", ""], ["--max-age-hours"],
+                     ["--max-skew-minutes", "abc"], ["--max-skew-minutes", "-1"], ["--max-skew-minutes"]]) {
+    r = report("old", ...bad);
+    check(`#586 CLI: ${bad[0]} ${bad.length > 1 ? JSON.stringify(bad[1]) : "with no value"} exits 2 with a usage message and writes no report`,
+      r.status === 2 && /^usage: release-evidence\.mjs report/.test(r.stderr) && r.stderr.includes(bad[0]) && !/Release evidence/.test(r.stdout) && r.ev === null, { status: r.status, out: r.stdout.slice(0, 200), err: r.stderr });
+  }
+  // An hour ahead of this machine's clock: future by default, inside a two-hour budget.
+  write("ahead", new Date(Date.now() + 3600e3).toISOString());
+  r = report("ahead");
+  check("#586 CLI: an attestation dated an hour ahead is unknown with attestation-time-future",
+    r.status === 0 && r.ev?.verdict === "unknown" && r.ev.production.freshness === "future" && /::warning::release evidence is unknown: attestation-time-future$/m.test(r.stdout), { status: r.status, out: r.stdout.slice(0, 600) });
+  r = report("ahead", "--max-skew-minutes", "120");
+  check("#586 CLI: --max-skew-minutes is the budget for that", r.status === 0 && r.ev?.verdict === "verified" && r.ev.production.freshness === "fresh", { status: r.status, out: r.stdout.slice(0, 400) });
+  r = report("ahead", "--max-skew-minutes", "0");
+  check("#586 CLI: --max-skew-minutes 0 is accepted and allows none", r.status === 0 && r.ev?.production.freshness === "future", { status: r.status, out: r.stdout.slice(0, 400), err: r.stderr });
+}
+
 // The CLI's own GitHub and site paths, offline: a preloaded fetch stub
 // answers api.github.com and the site from a fixture map.
 const routes = {
@@ -451,6 +601,7 @@ const routes = {
   "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:00Z" }] } },
   "/repos/o/n/actions/workflows/77/runs?per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:52Z", conclusion: "success", head_sha: M }] } },
   "SITE/release.json": { status: 200, json: { sha: M }, headers: { "x-github-request-id": "AB:CD" } },
+  "SITE/health": { status: 200, json: { ok: true, release: M } },
   "SITE/": { status: 200, body: "<html>", headers: { "content-type": "text/html" } },
 };
 fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(routes));
@@ -481,6 +632,18 @@ check("CLI report: schedule not observed, Pages still building with retirement n
   run2.status === 0 && ev2?.schedule?.observed === false && ev2.legacy_pages?.retirement_evidence === "not-met" && ev2.static_identity?.served_by === "github-pages"
   && ev2.rollback.basis === "unconfirmed" && ev2.verdict === "attention",
   { status: run2.status, err: run2.stderr.slice(0, 300), ev: ev2 && { s: ev2.schedule, l: ev2.legacy_pages, st: ev2.static_identity, r: ev2.rollback } });
+check("CLI report: --base also reads /health a second time; the same commit adds no finding (#586)",
+  ev2?.worker_identity?.state === "stamped" && ev2.worker_identity.sha === M && !ev2.findings.some((f) => /^(worker|static)-/.test(f.code)) && /\| Worker stamp \| stamped \|/.test(run2.stdout), ev2 && { w: ev2.worker_identity, f: ev2.findings });
+// The same report after production changed: /health names another commit and /release.json answers 503.
+fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify({ ...routes, "SITE/health": { status: 200, json: { ok: true, release: C } }, "SITE/release.json": { status: 503, body: "unavailable" } }));
+const run3 = spawnSync(process.execPath, ["--import", path.join(tmp, "stub.mjs"), path.join(root, "scripts/release-evidence.mjs"), "report",
+  "--attestation", path.join(tmp, "attestation.json"), "--ledger", path.join(tmp, "ledger.json"), "--fetch-report", path.join(tmp, "fr.json"),
+  "--dir", path.join(tmp, "recs"), "--base", "https://site.test", "--repo", "o/n", "--out", path.join(tmp, "ev3.json"), "--max-age-hours", "100000"], { encoding: "utf8", env });
+const ev3 = fs.existsSync(path.join(tmp, "ev3.json")) ? JSON.parse(fs.readFileSync(path.join(tmp, "ev3.json"), "utf8")) : null;
+check("CLI report: a Worker commit that changed and a static stamp that got no answer on the second read are both reported (#586)",
+  run3.status === 0 && ev3?.worker_identity?.sha === C && ev3.static_identity?.state === "unreachable" && ev3.findings.some((f) => f.code === "worker-identity-changed" && f.severity === "attention")
+  && ev3.findings.some((f) => f.code === "static-stamp-unreachable" && f.severity === "unknown") && /::warning::release evidence is attention: .*worker-identity-changed/.test(run3.stdout),
+  { status: run3.status, err: run3.stderr.slice(0, 300), f: ev3?.findings });
 
 // The attestation workflow runs collect + report with read-only permissions and no secret.
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");

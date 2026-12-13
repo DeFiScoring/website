@@ -25,10 +25,17 @@
 //    static build (`{"sha"}` from the Worker deploy, `{"sha","built_at"}` from
 //    the Pages build of #86) and whether GitHub Pages answered instead.
 //
+// 3. A second read of both stamps (#586). The attestation read /health and
+//    /release.json once; the report reads them again and says so when a stamp
+//    changed, went missing or got no answer in between. The attestation's
+//    `checked_at` must be a time, not older than --max-age-hours and not
+//    ahead of the report's clock by more than --max-skew-minutes.
+//
 //   node scripts/release-evidence.mjs collect --repo o/n [--workflow deploy.yml] [--branch main]
 //        [--limit 50] --dir records --report fetch-report.json
 //   node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
 //        --fetch-report fetch-report.json [--base https://…] [--repo o/n] [--out evidence.json]
+//        [--max-age-hours 2] [--max-skew-minutes 5]
 //
 // Read-only. `collect` needs `actions: read`; `report` makes public GETs and
 // lists workflow runs. Every function below takes its fetch or API injected,
@@ -37,7 +44,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { publicationOrder, recordKey } from "./release-record.mjs";
+import { publicationOrder, recordKey, timeMs } from "./release-record.mjs";
+import { readWorker } from "./attest.mjs";
 
 export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
 export const KNOWN_GAPS = new Set(["absent", "expired"]);
@@ -134,8 +142,9 @@ function finishCounts(report) {
 }
 
 // ---------------------------------------------------------------- served identity
-// GET /release.json and GET / with headers. GitHub Pages marks its answers
-// with x-github-request-id (and `server: GitHub.com`); Cloudflare with cf-ray.
+// GET /release.json, GET / and GET /health with headers. GitHub Pages marks
+// its answers with x-github-request-id (and `server: GitHub.com`); Cloudflare
+// with cf-ray.
 export function servedBy(h = {}) {
   if (h["x-github-request-id"] || /github\.com/i.test(h.server || "")) return "github-pages";
   if (h["cf-ray"] || /cloudflare/i.test(h.server || "")) return "cloudflare";
@@ -151,8 +160,8 @@ export async function probeServed({ base, fetchImpl = fetch, timeoutMs = 10000 }
       return { status: res.status, headers, body: await res.text() };
     } catch (e) { return { error: e.message }; }
   };
-  const [stamp, home] = [await one("/release.json"), await one("/")];
-  return { base: b, stamp, home };
+  const [stamp, home, health] = [await one("/release.json"), await one("/"), await one("/health")];
+  return { base: b, stamp, home, health };
 }
 // The static build's identity from /release.json:
 //   format "worker-deploy"  {"sha"} written by deploy.yml before wrangler deploy
@@ -174,6 +183,22 @@ export function staticIdentity(probe) {
   // head_sha (#467): production must never serve one.
   if (j.head_sha && j.head_sha !== j.sha) id.pr_build = true;
   return id;
+}
+
+// The Worker's identity from the report's own read of /health, in the
+// attestation's terms (scripts/attest.mjs readWorker): no answer or a 5xx is
+// `unreachable`; `release: null`, HTML or any other non-JSON answer is
+// `missing`.
+export function workerIdentity(probe) {
+  const h = probe?.health;
+  if (!h) return { state: "not-probed" };
+  let r;
+  try {
+    r = readWorker(h.error ? h : { status: h.status, type: (h.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase(), body: h.body });
+  } catch { r = { unknown: "/health body is not a JSON object" }; }
+  if (r.unreachable) return { state: "unreachable", detail: r.unreachable };
+  if (r.unknown) return { state: "missing", detail: r.unknown };
+  return { state: "stamped", sha: r.sha };
 }
 
 // ---------------------------------------------------------------- workflow observations
@@ -229,32 +254,56 @@ function retirement(last, pushes, { now, quietDays }) {
 // outcome-uncertain upload (production changed without a record).
 // The verdict is `verified` only when the release production serves is itself
 // verified (#584); a confirmed rollback target never stands in for that.
-export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null,
-                                schedule = null, legacy = null, now = new Date().toISOString(), maxAgeHours = 2 }) {
+export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null, workerId = null,
+                                schedule = null, legacy = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5 }) {
   const findings = [];
   const add = (code, severity, message) => findings.push({ code, severity, message });
 
-  // Production identity and its freshness.
-  const age = attestation?.checked_at ? hoursBetween(attestation.checked_at, now) : null;
+  // Production identity and its freshness (#586). `fresh` is stated only for
+  // a `checked_at` that is a time, at most `maxSkewMinutes` ahead of `now`
+  // and at most `maxAgeHours` behind it. Each comparison has to hold: an age
+  // that cannot be computed, or a limit that is not a number, is never fresh.
+  const at = timeMs(attestation?.checked_at), nowMs = timeMs(now);
+  const ageMs = at == null || nowMs == null ? null : nowMs - at, age = ageMs == null ? null : ageMs / 3600e3;
   const production = {
     state: attestation?.state ?? "missing", checked_at: attestation?.checked_at ?? null,
     age_hours: age == null ? null : Math.round(age * 10) / 10,
-    freshness: !attestation ? "missing" : age > maxAgeHours ? "stale" : "fresh",
+    freshness: !attestation ? "missing" : ageMs == null ? "invalid" : !(ageMs >= -maxSkewMinutes * 60e3) ? "future" : !(ageMs <= maxAgeHours * 3600e3) ? "stale" : "fresh",
     worker: attestation?.worker?.sha ?? null, site: attestation?.site?.sha ?? null,
   };
   production.agree = production.worker && production.site
     ? production.worker.startsWith(production.site) || production.site.startsWith(production.worker) : null;
   if (production.freshness === "missing") add("attestation-missing", "unknown", "no attestation: nothing says what production serves");
+  else if (production.freshness === "invalid") add("attestation-time-invalid", "unknown", at == null
+    ? `attestation checked_at ${String(JSON.stringify(attestation.checked_at ?? null)).slice(0, 80)} is not a time: nothing says when production was read`
+    : `the report time ${JSON.stringify(now)} is not a time: the attestation's age cannot be computed`);
+  else if (production.freshness === "future") add("attestation-time-future", "unknown",
+    `attestation checked_at ${attestation.checked_at} is ${-age >= 1 ? `${Math.round(-age * 10) / 10} h` : `${Math.round(-age * 600) / 10} min`} ahead of the report time ${now} (allowed skew ${maxSkewMinutes} min)`);
   else if (production.freshness === "stale") add("attestation-stale", "unknown", `attestation is ${production.age_hours} h old (limit ${maxAgeHours} h)`);
   if (attestation && attestation.state !== "match") {
     add(`production-${attestation.state.replace("/", "-")}`, attestation.state === "unreachable" ? "unknown" : "attention", attestation.reason ?? attestation.state);
   }
 
+  // The report's own read of both stamps, after the attestation's (#586). A
+  // stamp the attestation read and this read did not find is lost evidence,
+  // not agreement: missing is `attention`, as the attestation's
+  // `unknown-release` is; no answer is `unknown`, as its `unreachable` is.
+  const same = (a, b) => a.startsWith(b) || b.startsWith(a);
+  const attested = (sha) => (sha ? `; the attestation read ${sha.slice(0, 12)}` : "");
+  if (workerId && workerId.state !== "not-probed") {
+    if (workerId.state === "missing") add("worker-stamp-missing", "attention", `the report's read of /health found no Worker release (${workerId.detail})${attested(production.worker)}`);
+    if (workerId.state === "unreachable") add("worker-stamp-unreachable", "unknown", `the report's read of /health got no answer (${workerId.detail})${attested(production.worker)}`);
+    if (workerId.state === "stamped" && production.worker && !same(workerId.sha, production.worker))
+      add("worker-identity-changed", "attention", `/health changed between reads: ${production.worker.slice(0, 12)} then ${workerId.sha.slice(0, 12)}`);
+  }
+
   // Served static identity.
   if (staticId && staticId.state !== "not-probed") {
+    if (staticId.state === "missing") add("static-stamp-missing", "attention", `the report's read of /release.json found no static stamp (${staticId.detail})${attested(production.site)}`);
+    if (staticId.state === "unreachable") add("static-stamp-unreachable", "unknown", `the report's read of /release.json got no answer (${staticId.detail})${attested(production.site)}`);
     if (staticId.legacy_pages_answering) add("legacy-pages-answering", "attention", "GitHub Pages answered a production request (x-github-request-id / server: GitHub.com)");
     if (staticId.pr_build) add("pr-build-served", "attention", `/release.json names a pull-request merge build (sha ${staticId.sha.slice(0, 12)}, head ${String(staticId.head_sha).slice(0, 12)})`);
-    if (staticId.state === "stamped" && production.site && !(staticId.sha.startsWith(production.site) || production.site.startsWith(staticId.sha)))
+    if (staticId.state === "stamped" && production.site && !same(staticId.sha, production.site))
       add("static-identity-changed", "attention", `/release.json changed between reads: ${production.site.slice(0, 12)} then ${staticId.sha.slice(0, 12)}`);
   }
 
@@ -342,7 +391,7 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions" && servedVerified
     && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
   const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
-  return { schema: 1, generated_at: now, verdict, production, static_identity: staticId, publisher: serving,
+  return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
            records: coverage, rollback, uncertain_uploads: uncertain, schedule, legacy_pages: legacy, findings };
 }
 
@@ -354,6 +403,7 @@ export function summaryMarkdown(e) {
     "| | |", "|---|---|",
     `| Production | \`${e.production.state}\` (${e.production.freshness}${e.production.age_hours != null ? `, ${e.production.age_hours} h` : ""}) |`,
     `| Worker / static | ${short(e.production.worker)} / ${short(e.production.site)} |`,
+    `| Worker stamp | ${e.worker_identity?.state ?? "not probed"} |`,
     `| Static stamp | ${e.static_identity?.state ?? "not probed"}${e.static_identity?.format ? ` (${e.static_identity.format})` : ""}, served by ${e.static_identity?.served_by ?? "—"} |`,
     `| Publisher | ${e.publisher?.publisher ?? "—"}${e.publisher?.publisher === "github-actions" ? ` (run ${e.publisher.run_id ?? "—"}: ${e.publisher.end_state ?? "no end state"})` : ""} |`,
     `| Records | listing ${e.records.listing}; ${e.records.runs} run(s); ${Object.entries(e.records.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"} |`,
@@ -413,12 +463,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(0);
   }
   if (cmd === "report") {
+    // Both limits have to be numbers (#586): `--max-age-hours abc` once read as no limit at all.
+    const maxAgeHours = Number(arg("--max-age-hours", "2")), maxSkewMinutes = Number(arg("--max-skew-minutes", "5"));
+    if (!(Number.isFinite(maxAgeHours) && maxAgeHours > 0) || !(Number.isFinite(maxSkewMinutes) && maxSkewMinutes >= 0)) {
+      console.error("usage: release-evidence.mjs report … [--max-age-hours <hours, more than 0>] [--max-skew-minutes <minutes, 0 or more>]");
+      process.exit(2);
+    }
     const fetchReport = readJson(arg("--fetch-report"));
     const ledger = readJson(arg("--ledger"));
     const records = arg("--dir") && fs.existsSync(arg("--dir"))
       ? fs.readdirSync(arg("--dir")).filter((f) => f.endsWith(".json")).map((f) => readJson(path.join(arg("--dir"), f))).filter(Boolean) : [];
-    let staticId = null, schedule = null, legacy = null;
-    if (arg("--base")) staticId = staticIdentity(await probeServed({ base: arg("--base") }));
+    let staticId = null, workerId = null, schedule = null, legacy = null;
+    if (arg("--base")) {
+      const probe = await probeServed({ base: arg("--base") });
+      staticId = staticIdentity(probe); workerId = workerIdentity(probe);
+    }
     if (repo) {
       const api = ghApi();
       const attest = await api(`/repos/${repo}/actions/workflows/${arg("--attest-workflow", "attest.yml")}/runs?per_page=100`);
@@ -432,8 +491,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (classifyHttp(pr) === "ok") legacy = legacyPages(pr.json.workflow_runs, { mainPushes });
       } else if (classifyHttp(wf) === "ok") legacy = legacyPages([], { mainPushes });
     }
-    const ev = buildEvidence({ attestation: readJson(arg("--attestation")), ledger, fetchReport, records, staticId, schedule, legacy,
-                               maxAgeHours: Number(arg("--max-age-hours", "2")) });
+    const ev = buildEvidence({ attestation: readJson(arg("--attestation")), ledger, fetchReport, records, staticId, workerId, schedule, legacy,
+                               maxAgeHours, maxSkewMinutes });
     const md = summaryMarkdown(ev);
     console.log(md);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");

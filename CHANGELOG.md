@@ -109,6 +109,21 @@
   eligibility do not change. `attest.yml`'s fixtures job also runs when
   `scripts/smoke.mjs` changes, because the evidence fixtures build their smoke
   records with it.
+- **The evidence verdict no longer survives a lost second read or an
+  attestation without a usable time (#586).** The report reads `/health` and
+  `/release.json` again after the attestation. A stamp that is missing on that
+  read (`worker-stamp-missing`, `static-stamp-missing`: `attention`) or gets
+  no answer (`worker-stamp-unreachable`, `static-stamp-unreachable`:
+  `unknown`) blocks `verified`, and so does a Worker commit that changed
+  (`worker-identity-changed`). `/health` was read once only before.
+- An attestation whose `checked_at` is absent or not a time is
+  `attestation-time-invalid`, and one more than 5 minutes ahead of the
+  report's clock is `attestation-time-future`; both are `unknown`. They were
+  `fresh`. `--max-age-hours` and the new `--max-skew-minutes` must be numbers
+  (more than 0, and 0 or more), otherwise the CLI prints usage and exits 2:
+  `--max-age-hours abc` used to make any attestation fresh. The severity of a
+  lost stamp and the two limits are listed for review in
+  `docs/release-evidence.md`.
 
 ## Unreleased — Reproducible integration evidence (#200)
 

@@ -19,8 +19,27 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
 
   A refused listing of the runs themselves is recorded as `listing: <state>`. "No runs" and "runs could not be listed" are therefore different results, and an empty ledger built from an unread set is reported as *unread*, not *no releases*.
 
-- **`scripts/release-evidence.mjs report`** combines `attestation.json`, `ledger.json` and `fetch-report.json` with three more reads, all read-only, into `evidence.json`. The extra reads are the served static identity, the attestation workflow's runs, and GitHub's `pages-build-deployment` runs. The report gives:
-  - **Production:** the attestation state, its age and freshness (`fresh`, `stale` beyond 2 h, or `missing`), and whether the Worker (`/health`) and static stamp (`/release.json`) agree.
+- **`scripts/release-evidence.mjs report`** combines `attestation.json`, `ledger.json` and `fetch-report.json` with three more reads, all read-only, into `evidence.json`. The extra reads are the served identity (a second read of `/health` and `/release.json`, and `/`), the attestation workflow's runs, and GitHub's `pages-build-deployment` runs. The report gives:
+  - **Production:** the attestation state, its age and freshness, and whether the Worker (`/health`) and static stamp (`/release.json`) agree. Freshness is one of (#586):
+    - `fresh`: `checked_at` is a time, at most 2 h old (`--max-age-hours`) and at most 5 minutes ahead of the report's clock (`--max-skew-minutes`);
+    - `stale`: older than the limit (`attestation-stale`);
+    - `future`: ahead of the report's clock by more than the skew budget (`attestation-time-future`);
+    - `invalid`: `checked_at` is absent or not a timestamp string (`attestation-time-invalid`);
+    - `missing`: no attestation (`attestation-missing`).
+
+    All four findings are `unknown`. A limit that is not a number never reads as fresh, and the CLI rejects one: `--max-age-hours` must be more than 0 and `--max-skew-minutes` 0 or more, otherwise it prints usage and exits 2.
+  - **Second read of the stamps (#586).** The attestation reads `/health` and `/release.json` once. The report reads both again (`worker_identity`, `static_identity`) and compares each with what the attestation read. A stamp that was there and is not found again is lost evidence, not agreement:
+
+    | Finding | Severity | The report's own read |
+    |---|---|---|
+    | `worker-identity-changed` | `attention` | `/health` names another commit |
+    | `worker-stamp-missing` | `attention` | `/health` answers `release: null`, HTML, another answer below 500 that is not 200 JSON, or a body that is not a JSON object |
+    | `worker-stamp-unreachable` | `unknown` | `/health` gives no answer or a 5xx |
+    | `static-identity-changed` | `attention` | `/release.json` names another commit |
+    | `static-stamp-missing` | `attention` | `/release.json` answers the HTML fallback, another answer below 500 that is not 200 JSON, or JSON with no commit id |
+    | `static-stamp-unreachable` | `unknown` | `/release.json` gives no answer or a 5xx |
+
+    Each finding names the path, the answer and the commit the attestation read. The second read is made once, with no retry. A report run without `--base` makes no second read and says `not probed`.
   - **Static identity:**
     - `worker-deploy` for `{"sha"}`, written by `deploy.yml`;
     - `pages-build` for `{"sha","built_at"[,"head_sha"]}`, written by `scripts/build-site.mjs` in #86/#467;
@@ -36,7 +55,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
   - **Scheduled attestation:** whether a `schedule` run on `main` was observed, when it last ran and with what conclusion, and how many runs in the last 24 h out of 24 expected.
   - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
   - **Verdict:**
-    - `verified` requires all of: a fresh `match`; a `github-actions` publisher; **the serving run itself verified**, meaning the run that published what production serves ended `published-verified` or `verify-rerun-passed`, on a smoke record about its own upload, and the latest check of that upload did not fail; every record read; the rollback target `confirmed`; the schedule observed; and Pages quiet with no findings.
+    - `verified` requires all of: a fresh `match`; both stamps found again unchanged on the report's own read; a `github-actions` publisher; **the serving run itself verified**, meaning the run that published what production serves ended `published-verified` or `verify-rerun-passed`, on a smoke record about its own upload, and the latest check of that upload did not fail; every record read; the rollback target `confirmed`; the schedule observed; and Pages quiet with no findings.
     - A `confirmed` rollback target does not make the serving release verified. A release that failed verification is `attention` whether or not an earlier release passed.
     - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
 
@@ -45,6 +64,13 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
   - deploy-publish outcomes: `skipped` with the failed gate, `ran-*`, `no-jobs` (cancelled before any job started), and `jobs-unread`;
   - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
   - verified releases from release records. With no records, the count is *unknown*, not zero.
+
+## Open for review (#586)
+
+These are implemented as the issue states them and are not settled:
+
+- **Severity of a lost stamp.** A stamp that is missing on the second read is `attention`, which is how the attestation's own `unknown-release` (HTML fallback, `release: null`) is reported. The audit's wording asks for it to be inconclusive, which would be `unknown`. Neither gives `verified`.
+- **Limits.** Freshness stays 2 h and the skew budget is 5 minutes. Both are parameters of the report (`--max-age-hours`, `--max-skew-minutes`).
 
 ## Baseline at main `727df06` (read 2026-12-10, last 50 runs on `main`, 2026-08-29 → 2026-12-10)
 
@@ -113,7 +139,7 @@ The same `_site`/`dist` gives different digests, so the two cannot be compared. 
 ## Run
 
 ```
-node test/release-evidence.mjs        # offline; 115 checks
+node test/release-evidence.mjs        # offline; 187 checks
 node test/release-ledger.mjs          # offline; 83 checks
 node test/ci-baseline.mjs             # offline; 22 checks
 node scripts/ci-baseline.mjs --repo <owner/name> --logs 10 --out baseline.json   # read-only, needs GH_TOKEN
