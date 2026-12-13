@@ -32,6 +32,8 @@ const SUITES = [
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["observations", "price/supply/FX/cap observations: append-only, exact strings, zero vs unavailable, FDV/TVL kept out of caps (#160)"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
+  ["score-boundaries", "scoring thresholds just below, at and just above each boundary, per model version; composite adjustments and clamp (#592)"],
+  ["score-mutants", "mutation runner for the boundary suite: detected, survived and setup error kept apart; checkout untouched (#592)"],
   ["source-policy", "capitalization source hierarchy: tiers, independence, divergent definitions, no total-for-circulating (#161)"],
   ["governance", "a Snapshot error, partial or malformed answer is unknown, not an observed zero"],
   ["alert-delivery", "alert delivery: idempotent ids, quiet hours across DST, grouping, retry, at-most-once, replay"],

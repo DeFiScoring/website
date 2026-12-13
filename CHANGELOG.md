@@ -137,6 +137,125 @@
 - Persistence, admin health, cron and notification wiring are separate.
   Contract in `docs/data-contracts/source-monitor.md`.
 
+## Unreleased — Release ledger and evidence verdict (CI audit)
+
+- **Rollback targets follow publication, not record regeneration (#553).**
+  `scripts/release-ledger.mjs` ordered releases by each record's
+  `generated_at`, so re-running an older run's `release-record` job made that
+  run the current release and the rollback target. Entries are now ordered by
+  when the upload finished (the upload receipt's `finished_at`); an entry with
+  no receipt is placed by run id and is never a rollback target.
+- A published state needs an upload receipt and a verified state needs a smoke
+  record about that upload: the same commit, checked no earlier than the
+  upload finished, from an attempt no older than the upload's. An upload job
+  that ran and left no receipt is `outcome-uncertain`, including one that
+  failed (it was `not-published`). The record says why a green verify job
+  does not count (`verify.not_counted`).
+- A later attempt that uploads nothing (a full re-run of a superseded run)
+  keeps the run's earlier upload, end state and ledger position.
+- Ledger entries carry run id, attempt, artifact id and digest, commit and
+  Worker version id, and state whether they can be a rollback target and why
+  not. A target needs a version id and an artifact digest. The upload receipt
+  now names its run and the artifact it uploaded (`deploy.yml`, step "Record
+  upload result").
+- A `verify_only` record marks the upload that had finished when it checked
+  and never reorders entries; one dated before the upload changes nothing.
+  An entry with no receipt is settled by a passing check made after its
+  record was written; it stops reading as uncertain and is still not a
+  rollback target (no version id).
+- The missing-receipt rule also holds from the second attempt on: an upload
+  job that ran again after a verified attempt, ended failed or cancelled and
+  left no receipt is `outcome-uncertain`, not the earlier attempt's
+  `published-verified`. The summary heading for a missing receipt no longer
+  says the upload failed, and "uploaded nothing" is only said when the record
+  supports it.
+- The same order is used by `consecutiveUnverified`, the uncertain-upload
+  finding in `scripts/release-evidence.mjs` and `last_verified` in
+  `scripts/ci-baseline.mjs`.
+- **The evidence verdict needs the serving release itself verified (#584).**
+  `scripts/release-evidence.mjs` reported `verified` for a release that failed
+  verification whenever an earlier release, or an earlier version of the same
+  commit, had passed: the earlier release supplied a confirmed rollback
+  target, and nothing read the serving run's end state. `verified` now
+  requires that the run that published what production serves ended
+  `published-verified` or `verify-rerun-passed`; otherwise the report adds
+  `served-run-unverified` (`attention`, or `unknown` with no end state on
+  record). The rollback target is unchanged. Reports that were `verified` in
+  these cases become `attention`; the report stays advisory.
+- Ledger entries carry the latest check of their upload (`last_verify`), so a
+  `verify_only` run that fails after a release was verified is visible:
+  `served-run-reverify-failed`, `attention` for a failed assertion and
+  `unknown` when the host gave no answer. The entry's end state and rollback
+  eligibility do not change. `attest.yml`'s fixtures job also runs when
+  `scripts/smoke.mjs` changes, because the evidence fixtures build their smoke
+  records with it.
+- **The evidence verdict no longer survives a lost second read or an
+  attestation without a usable time (#586).** The report reads `/health` and
+  `/release.json` again after the attestation. A stamp that is missing on that
+  read (`worker-stamp-missing`, `static-stamp-missing`: `attention`) or gets
+  no answer (`worker-stamp-unreachable`, `static-stamp-unreachable`:
+  `unknown`) blocks `verified`, and so does a Worker commit that changed
+  (`worker-identity-changed`). `/health` was read once only before.
+- An attestation whose `checked_at` is absent or not a time is
+  `attestation-time-invalid`, and one more than 5 minutes ahead of the
+  report's clock is `attestation-time-future`; both are `unknown`. They were
+  `fresh`. `--max-age-hours` and the new `--max-skew-minutes` must be numbers
+  (more than 0, and 0 or more), otherwise the CLI prints usage and exits 2:
+  `--max-age-hours abc` used to make any attestation fresh. The severity of a
+  lost stamp and the two limits are listed for review in
+  `docs/release-evidence.md`.
+- **A release record must be its run's own, and the report says when it
+  cannot tell which version serves (#585).** The collector accepted any
+  schema-1 record a run handed back. A record that names another run id,
+  attempt or commit than the run it was listed under is now `mismatched`: a
+  read failure, left out of the ledger, with the field named
+  (`records-mismatched`). The reachable case is a later attempt that never
+  wrote a record.
+- `verified` also requires that the serving run was verified against the
+  attested host (`served-run-other-host`), that every run for the served
+  commit still active after the serving upload left a record
+  (`served-commit-run-unrecorded`), and that no unverified version of the
+  served commit is on record beside the serving one
+  (`served-version-unverified`). Reports that were `verified` in
+  these cases become `unknown` or `attention`; the report stays advisory.
+- The report has a "Serving version" row (`serving_version` in
+  `evidence.json`): the version the ledger has for the served commit, stated
+  as known by commit, or "identity unverified" with every candidate when the
+  commit has more than one published version. No version id is read from
+  production. How the report should learn one is an open owner decision, in
+  `docs/release-evidence.md`; no Worker response and no credential changed.
+- A served commit whose run is listed but whose record could not be read
+  (mismatched, rate-limited, not fetched) is no longer called "never
+  published by the deploy workflow". The ledger step is given the fetch
+  report (`release-ledger.mjs --fetch-report`), reports the publisher as
+  `unknown` with the unread runs and prints no error line for it; the
+  evidence report adds `publisher-unknown` (`unknown`) in place of
+  `publisher-unidentified`. This is what a re-run of the serving run looks
+  like while it is in progress.
+- **Gaps in the scheduled attestation are findings (#573).** The evidence
+  report printed "2/24 in 24 h" and raised nothing. It now reports
+  `schedule-gap` (runs missing from the last 24 h, with the longest gap;
+  slots are expected only since the first scheduled run), `schedule-overdue`
+  (the last completed run before this one is more than three intervals old)
+  and `schedule-unknown` (the run list could not be read).
+- The report reads what earlier scheduled runs left in their `attestation`
+  artifact. `evidence.json` has `observations`: the last attempt and,
+  apart from it, the last observation that got an answer. Three unreachable
+  attestations in a row are `attestation-unreachable-repeated`; a previous
+  run that left no `attestation.json` or `evidence.json` is
+  `evidence-missing`.
+- `scripts/attest.mjs` no longer answers `unreachable` (exit 0) when one
+  endpoint already stated a mismatch and the other check got no answer.
+  `release: null` with a timed-out `/release.json` is `unknown-release`, and
+  two different commits with a failed compare request are `mixed`; both exit
+  1 and record what gave no answer (`partial`, `unanswered`).
+- The report can fail its step on the schedule findings (`--fail-on`);
+  `--fail-on` with no code (no value, or an empty one) is a usage error
+  (exit 2), like a code it does not know. `attest.yml` does not pass it. An
+  alert that does not depend on this workflow's own schedule is an open
+  owner decision, in `docs/release-evidence.md`; no schedule, alert channel
+  or secret was added.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
@@ -270,6 +389,15 @@
 - A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
   `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
   page identity plus digest. Found by session 07 with #351's scheduler.
+
+## Unreleased — Scoring boundary tests (CI audit)
+
+- New `test/score-boundaries.mjs` (#592): every ladder of the wallet score is evaluated just below, at and just above each threshold, and the composite score at the boundaries of its adjustments and of the 300 to 850 clamp. Before this, 29 of 37 one-comparison changes (for example `<` to `<=`) passed the existing suites, including one that moves the loan pillar from 20 to 0 at a health factor of exactly 1.
+- Expected values live in `test/fixtures/score-boundaries.json`, keyed by `SCORE_MODEL_VERSION` (and by the freshness-registry and alert-state versions). A version with no table fails the suite, and a moved threshold fails it until the table changes; the rule for the table is a version bump and a new table in the same reviewed change.
+- New `scripts/score-mutants.mjs`, run by hand when a threshold changes: it applies each change to a temporary copy and reports detected, survived and setup error separately. `test/score-mutants.mjs` keeps the runner working. See `docs/models/change-control.md`.
+- Also pinned: that the account age is rounded down to whole days; the freshness budgets of `price_observation`, `wallet_score` and `governance_votes`; one alert rule in each direction and the default `score_change` delta. The other freshness budgets and the default alert triggers are not pinned; `docs/models/change-control.md` lists the limits.
+- Each table records its row counts, so a boundary row removed from a ladder fails `npm test`. The mutation script exits 2, not 1, when its copy cannot be made, and its self-test no longer depends on wording in `worker/lib/score.js` other than the listed threshold line it changes.
+- No scoring behaviour changes. The 80% concentration boundary is pinned as it is today and noted for the model owner.
 
 ## Unreleased — Token prices come from the token's own contract (#155)
 
