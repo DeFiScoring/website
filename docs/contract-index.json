@@ -238,29 +238,32 @@
     {
       "slot": "0029",
       "file": "0029_roles.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 239,
       "pr": 359,
       "merged_via": 292,
-      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+      "sha256": "f564288c34d207037bbcd8e5e1015ec97f6ab0ec4a318ac5cbac4260960e390e"
     },
     {
       "slot": "0030",
       "file": "0030_step_up.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 242,
       "pr": 359,
       "merged_via": 340,
-      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+      "sha256": "29ff3057d04111256bdcebfda7703998efb05cc58841da21bac0ee8be72b7ab0"
     },
     {
       "slot": "0031",
       "file": "0031_owner_lifecycle.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 243,
       "pr": 359,
       "merged_via": 358,
-      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+      "sha256": "c8b0468f6bfc4f652584135db5835629c0e13009f9cb44a868e670ab58823697"
     },
     {
       "slot": "0032",
@@ -275,11 +278,12 @@
     {
       "slot": "0033",
       "file": "0033_chain_credentials.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 210,
       "pr": 359,
       "merged_via": 360,
-      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+      "sha256": "2e26cb6accd208f5cd7a01124a7b556d65ce09a1eca1fad5d7a6e401bc78ee91"
     },
     {
       "slot": "0034",
@@ -292,10 +296,11 @@
     {
       "slot": "0035",
       "file": "0035_endpoint_enrollment.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 214,
       "pr": 359,
-      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing"
+      "note": "carried to main by #359 @b530f45c (base main); #340 (draft, base roles) is an ancestor of #359 and adds nothing",
+      "sha256": "2ec921e16d24a38f12781f393da8474395c6dcae9d4138758b4679a568270858"
     },
     {
       "slot": "0036",
