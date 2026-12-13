@@ -12,9 +12,14 @@
 // The store checks head() before put(); between the two another invocation
 // can write the same key. Content addressing makes that write identical, but
 // "identical" is still an overwrite, and R2 would reset the object's upload
-// time and metadata. The adapter closes the race: put() sends
-// onlyIf: { etagDoesNotMatch: "*" }, R2 refuses the write when the key
-// exists, and the refusal is reported as success (the bytes are there).
+// time and metadata. The adapter closes the race: put() sends the
+// conditional header If-None-Match: * (onlyIf accepts a Headers object), R2
+// refuses the write when the key exists (put() returns null), and the
+// refusal is reported as success (the bytes are there).
+// The header form is the one Cloudflare documents as create-only
+// (r2/api/s3/conditional-operations); the Workers API reference does not
+// document "*" as a value of R2Conditional.etagDoesNotMatch. workerd treats
+// both the same (test/workerd-evidence.mjs).
 //
 // No binding is added by this module. Until the R2 bucket exists (#80, owner
 // step), evidenceStoreFromEnv() returns null and callers publish observations
@@ -59,7 +64,7 @@ export function createR2EvidenceBucket(r2) {
     get: (key) => r2.get(key),
     async put(key, bytes, meta = {}) {
       const res = await r2.put(key, bytes, {
-        onlyIf: { etagDoesNotMatch: "*" },
+        onlyIf: new Headers({ "If-None-Match": "*" }),
         customMetadata: meta,
         httpMetadata: { contentType: "application/octet-stream" },
       });

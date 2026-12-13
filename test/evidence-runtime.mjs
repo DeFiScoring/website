@@ -15,14 +15,17 @@ import {
 } from "../worker/lib/evidence-runtime.js";
 
 // Minimal R2 shim with the semantics the adapter relies on: put overwrites
-// unless onlyIf.etagDoesNotMatch === "*" and the key exists, in which case it
+// unless the put is create-only (an If-None-Match: * header, or the
+// equivalent onlyIf.etagDoesNotMatch === "*") and the key exists, in which case it
 // returns null, as R2 does. (test/lib/replay.mjs on main has a fuller one;
 // this suite stays standalone so it runs on #369's branch.)
 class R2Bucket {
   constructor() { this.objects = new Map(); this.ops = { put: 0 }; }
   async put(key, value, opts = {}) {
     this.ops.put++;
-    if (opts.onlyIf?.etagDoesNotMatch === "*" && this.objects.has(key)) return null;
+    this.lastOnlyIf = opts.onlyIf;
+    const createOnly = opts.onlyIf instanceof Headers ? opts.onlyIf.get("if-none-match") === "*" : opts.onlyIf?.etagDoesNotMatch === "*";
+    if (createOnly && this.objects.has(key)) return null;
     const bytes = value instanceof Uint8Array ? value.slice() : new TextEncoder().encode(String(value));
     this.objects.set(key, { bytes, customMetadata: { ...(opts.customMetadata || {}) } });
     return { key, size: bytes.byteLength };
@@ -108,6 +111,8 @@ function mk() {
   const direct = await createR2EvidenceBucket(r2).put(a.key, new TextEncoder().encode("different"), {});
   check("adapter put on an existing key reports created:false and leaves the bytes", direct.created === false &&
     new TextDecoder().decode(new Uint8Array(await (await r2.get(a.key)).arrayBuffer())) === BODY);
+  check("adapter uses the documented create-only condition: an If-None-Match: * header",
+    r2.lastOnlyIf instanceof Headers && r2.lastOnlyIf.get("if-none-match") === "*", r2.lastOnlyIf);
 }
 
 /* ---------- expiry: tombstone, no re-creation ---------- */
