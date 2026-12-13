@@ -55,6 +55,10 @@ r = await SRC.compare([id("AUR"), id("HLC"), id("KUSD")]);
 check("different peer groups (AUR, HLC, KUSD): not comparable, peer_group fails with each group named",
   !r.comparability.comparable && !checkOf(r, "peer_group").ok && /USD stablecoins/.test(checkOf(r, "peer_group").detail), checkOf(r, "peer_group"));
 
+r = await SRC.compare([id("AUR"), id("FLX")]);
+check("model check with a withheld asset: says assessed, names the asset without an overall rating",
+  !/rated under/i.test(checkOf(r, "model_version").detail) && /No overall rating for FLX\./.test(checkOf(r, "model_version").detail), checkOf(r, "model_version"));
+
 r = await SRC.compare([id("AUR"), id("BSL")]);
 check("mixed model versions (AUR, BSL): model_version fails and names both versions",
   !r.comparability.comparable && !checkOf(r, "model_version").ok && checkOf(r, "peer_group").ok &&

@@ -70,7 +70,7 @@ async function loaded(browser, base, vp) {
     kel[0].asset !== kel[1].asset, kel.map((c) => c.asset));
   const stale = cells.find((c) => /Tidewater/.test(c.asset));
   ok(`${vp.name}: stale cap is labelled Stale with its date`, stale && /Stale/.test(stale.capText) && /2026-11-27/.test(stale.capText), stale);
-  ok(`${vp.name}: result count announced in the live region`, /30 of 30 assets, page 1 of 2/.test(await liveText(page)), await liveText(page));
+  ok(`${vp.name}: result count announced in the live region`, /30 assets, showing 1–25 \(page 1 of 2\)/.test(await liveText(page)), await liveText(page));
   const f = await fits(page, vp);
   ok(`${vp.name}: no horizontal page scroll`, f.ok, f.w);
   if (vp.width < 760) {

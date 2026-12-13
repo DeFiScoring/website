@@ -87,7 +87,16 @@ async function ratingPages(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, rr(FLX, "ds-demo-2026-12-01"), "rr-body"));
   const txt = await page.$eval("#research-rating", (v) => v.innerText);
   ok(`${vp.name} withheld: no severity number on the page or in the title`, !/\d+\s*\/\s*100/.test(txt) && !/\/100/.test(await page.title()), txt.slice(0, 300));
+  ok(`${vp.name} withheld: status in words, no internal reason code`, !/override_withholding|_/.test(await page.$eval("#rr-body", (b) => b.innerText.replace(/ast_\w+|ds-demo-[\d-]+|asset-[\w.-]+/g, ""))));
+  ok(`${vp.name} withheld: a correction naming another asset is not listed behind this rating`, !/Kelvin/.test(await page.$eval('[data-section="changelog"]', (s) => s.innerText)));
   ok(`${vp.name} withheld: outcome block says withheld and why`, !!(await page.$('[data-outcome="no-rating"] [data-state="withheld"]')) && /withheld by a reviewer/.test(txt));
+  await ctx.close();
+
+  // No snapshot chosen: not "not found" and no "(none)"; offers the published ratings.
+  ({ ctx, page, errors } = await open(browser, base, vp, `/research/rating/?id=${FLX}`, "rr-body"));
+  const ch = await page.$eval("#research-rating", (v) => v.innerText);
+  ok(`${vp.name} no snapshot: asks to choose, never says not found or (none)`, (await page.textContent("#rr-title")) === "Choose a rating" &&
+    !/not found|\(none\)/i.test(ch) && (await page.$$("#rr-body li a")).length === 2, ch.slice(0, 200));
   await ctx.close();
 
   // Not found: lists the snapshots that do exist.

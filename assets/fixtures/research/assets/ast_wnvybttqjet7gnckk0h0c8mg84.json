@@ -392,7 +392,7 @@
     "recorded_at": "2026-12-01T00:00:00Z",
     "snapshot_id": "ds-demo-2026-12-01",
     "model_version": "asset-2026.12-demo",
-    "summary": "Overall rating withheld: override_withholding",
+    "summary": "Overall rating withheld by a reviewer while evidence is checked",
     "attribution": null,
     "evidence_ids": [],
     "record": "recorded"
