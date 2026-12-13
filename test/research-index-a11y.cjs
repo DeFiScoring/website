@@ -70,7 +70,7 @@ async function loaded(browser, base, vp) {
     kel[0].asset !== kel[1].asset, kel.map((c) => c.asset));
   const stale = cells.find((c) => /Tidewater/.test(c.asset));
   ok(`${vp.name}: stale cap is labelled Stale with its date`, stale && /Stale/.test(stale.capText) && /2026-11-27/.test(stale.capText), stale);
-  ok(`${vp.name}: result count announced in the live region`, /30 of 30 assets, page 1 of 2/.test(await liveText(page)), await liveText(page));
+  ok(`${vp.name}: result count announced in the live region`, /30 assets, showing 1–25 \(page 1 of 2\)/.test(await liveText(page)), await liveText(page));
   const f = await fits(page, vp);
   ok(`${vp.name}: no horizontal page scroll`, f.ok, f.w);
   if (vp.width < 760) {
@@ -286,6 +286,48 @@ async function zoom(browser, base) {
   await ctx.close();
 }
 
+// N13: as_of is an observation date. Between snapshots the one in force is
+// shown and named; before any snapshot, or not a date, is "nothing here", never an outage.
+async function asOfMismatch(browser, base, vp) {
+  let { ctx, page, errors } = await open(browser, base, vp, "/research/?as_of=2026-11-30");
+  await settled(page);
+  const ban = await page.$eval('[data-banner="historical"]', (b) => b.innerText).catch(() => "");
+  ok(`${vp.name} as_of between snapshots: shows the one in force and says so`, /2026-11-24/.test(ban) && /in force on 2026-11-30/.test(ban) &&
+    (await page.inputValue("#rs-asof")) === "2026-11-24" && (await rowIds(page)).length === 25, ban);
+  await ctx.close();
+  for (const bad of ["2020-01-01", "garbage"]) {
+    ({ ctx, page, errors } = await open(browser, base, vp, "/research/?as_of=" + bad));
+    await settled(page);
+    const t = await page.$eval("#rs-results", (r) => r.innerText);
+    ok(`${vp.name} as_of=${bad}: empty state with a way back, not "did not answer"`, !!(await page.$('#rs-results [data-state="empty"]')) &&
+      !/did not answer|unavailable/i.test(t) && !!(await page.$('#rs-results a[href="/research/"]')), t.slice(0, 200));
+    ok(`${vp.name} as_of=${bad}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+}
+
+// N12: one historical snapshot carried list -> detail -> compare -> rating by
+// following the page's own links, never by editing the URL.
+async function snapshotJourney(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, "/research/?as_of=2026-11-24");
+  await settled(page);
+  await Promise.all([page.waitForURL(/\/research\/asset\//), page.click("#rs-table tbody tr:first-child a[href*='/research/asset/']")]);
+  ok(`${vp.name} journey: index row opens the asset at the same snapshot`, /as_of=2026-11-24/.test(page.url()), page.url());
+  await page.waitForSelector(".ra-rating");
+  ok(`${vp.name} journey: asset shows that snapshot's model`, /asset-2026\.11-demo/.test(await page.$eval(".ra-rating", (e) => e.innerText)));
+  const rating = await page.getAttribute('[data-section="peers"] a[href*="/research/rating/"], .ra-cite a[href*="/research/rating/"]', "href");
+  await Promise.all([page.waitForURL(/\/research\/compare\//), page.click('[data-section="peers"] a[href*="/research/compare/"]')]);
+  await page.waitForSelector("#rc-table");
+  ok(`${vp.name} journey: compare keeps the snapshot, historical banner and model`, /as_of=2026-11-24/.test(page.url()) &&
+    !!(await page.$('[data-banner="historical"]')) && /asset-2026\.11-demo/.test(await page.$eval("#rc-table", (t) => t.innerText)));
+  ok(`${vp.name} journey: the asset's rating link is pinned to that snapshot`, /snapshot=ds-demo-2026-11-24/.test(rating || ""), rating);
+  await page.goto(base + rating);
+  await page.waitForFunction(() => { const b = document.getElementById("rr-body"); return b && !b.hasAttribute("aria-busy") && b.innerText.trim(); });
+  ok(`${vp.name} journey: rating record says it is superseded, not current`, /superseded/i.test(await page.$eval("#research-rating", (v) => v.innerText)));
+  ok(`${vp.name} journey: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
 (async () => {
   H.requireBuilt("research/index.html");
   const server = await H.serve();
@@ -298,6 +340,8 @@ async function zoom(browser, base) {
       await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
+      await snapshotJourney(browser, base, vp);
+      await asOfMismatch(browser, base, vp);
     }
     console.log("\n200% zoom");
     await zoom(browser, base);

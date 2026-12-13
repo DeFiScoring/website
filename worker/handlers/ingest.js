@@ -202,7 +202,14 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       pages++; r.pages++;
 
       let next;
-      if (page.status === "unavailable") {
+      if (page.status === "disabled") {
+        // Refused before any request (e.g. no recorded licence): not an
+        // attempt and not an outage. No backoff, no attempts, no
+        // failing_since; the last complete as-of and the cursor are kept.
+        pages--; r.pages--;
+        if (st.state === "disabled" && st.error === (page.reason || "disabled")) { r.state = "disabled"; r.reason = st.error; break; }
+        next = { ...st, state: "disabled", error: page.reason || "disabled", attempts: 0, next_attempt_at: null, failed_at: null, failing_since: null };
+      } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
         let n;
@@ -258,7 +265,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       cp = { ...cp, version: adv.version };
       st = next;
       r.state = next.state;
-      if (page.status === "unavailable") { r.reason = page.reason || "unavailable"; break; }
+      if (page.status === "unavailable" || page.status === "disabled") { r.reason = page.reason || page.status; break; }
       if (next.cursor == null) break;
     }
     if (aborted) break;
@@ -338,19 +345,21 @@ export function ingestQueueSummary(rows, now = Date.now()) {
 export async function ingestLagQueue(env, now = Date.now(), sources = parseSources(env), adapters = ADAPTERS) {
   const rows = await ingestStatus(env, sources, adapters);
   if (!Array.isArray(rows)) return null;
-  let depth = 0, inProgress = 0, parked = 0, total = 0, oldest = null;
+  let depth = 0, inProgress = 0, parked = 0, total = 0, oldest = null, neverAttempted = 0, retrying = 0;
   for (const r of rows) {
     if (r.state === "disabled") continue;
     total++;
     if (r.cursor) inProgress++;
     if (r.state === "exhausted") parked++;
+    if (r.state === "never_ingested" && !r.attempts && !r.cursor) neverAttempted++;
+    if (r.state === "unavailable") retrying++;
     const settled = (r.state === "fresh" || r.state === "verified_empty") && !r.cursor;
     if (settled) continue;
     depth++;
     const since = r.last_complete_as_of ?? r.failing_since ?? r.updated_at ?? null;
     if (since != null) oldest = oldest === null ? since : Math.min(oldest, since);
   }
-  return { depth, oldest_due_at: oldest, in_progress: inProgress, parked, total, detail: ingestQueueSummary(rows, now) };
+  return { depth, oldest_due_at: oldest, in_progress: inProgress, parked, never_attempted: neverAttempted, retrying, total, detail: ingestQueueSummary(rows, now) };
 }
 
 /**

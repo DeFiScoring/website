@@ -104,7 +104,7 @@
     if (!ans.latest) {
       // Not a degraded state: a deliberate view of the past. No "latest" wording.
       out.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> dated <time datetime="' + esc(s.as_of) + '">' +
-        esc(day(s.as_of)) + "</time>. Ranks and ratings are as published on that date. " +
+        esc(day(s.as_of)) + "</time>" + (ans.requested_as_of ? ", the one in force on " + esc(ans.requested_as_of) : "") + ". Ranks and ratings are as published on that date. " +
         '<a href="' + esc(hrefWith({ as_of: null, page: null })) + '">Go to the most recent snapshot</a></div>');
     } else if (!ans.demo && S.freshness(s.as_of, Date.now(), (s.freshness_budget_hours || 0) * 3600e3) === "stale") {
       out.push(S.block("stale", { title: "Snapshot", since: s.as_of,
@@ -271,8 +271,10 @@
   function fillControls(ans, q) {
     var opt = function (v, label, sel) { return '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(label) + "</option>"; };
     $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return opt(c.id, c.label, c.id === ans.snapshot.cohort); }).join("");
+    // Select the snapshot on screen: an as_of between snapshots resolves to the one in force.
+    var shown = day(ans.snapshot.as_of);
     $("rs-asof").innerHTML = (ans.snapshots || []).map(function (d, i) {
-      return opt(i === 0 ? "" : d, d + (i === 0 ? " (most recent)" : ""), i === 0 ? !q.as_of || q.as_of === d : q.as_of === d);
+      return opt(i === 0 ? "" : d, d + (i === 0 ? " (most recent)" : ""), shown === d);
     }).join("");
     var cls = $("rs-class");
     cls.innerHTML = opt("", "All classes", !q.class) + (ans.classes || []).map(function (c) { return opt(c, c, q.class === c); }).join("");
@@ -299,6 +301,11 @@
       $("rs-banners").innerHTML = "";
       var action = ans.lastGood ? { label: "Open the last complete snapshot (" + ans.lastGood + ")", href: hrefWith({ as_of: ans.lastGood, page: null }) }
         : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: location.pathname } : null;
+      // The source answered: a date with no snapshot is "nothing here", not an outage.
+      if (ans.reason === "not-found") {
+        S.render(results, "empty", { title: "Asset index", detail: ans.message, view: view, action: action });
+        return;
+      }
       S.render(results, "unavailable", { title: "Asset index", missing: ans.message, view: view,
         rely: ans.lastGood ? "The last complete snapshot is still available, labelled with its date." : "No ranks or ratings are shown rather than guessed.",
         action: action });
@@ -323,7 +330,9 @@
     tray();
     pager(ans);
     var count = $("rs-count");
-    count.textContent = ans.total + " of " + ans.unfiltered + " assets" + (ans.pages > 1 ? ", page " + ans.page + " of " + ans.pages : "") + ".";
+    var from = (ans.page - 1) * SRC.PAGE_SIZE + 1, to = from + ans.rows.length - 1;
+    count.textContent = (ans.total === ans.unfiltered ? ans.total + " assets" : ans.total + " of " + ans.unfiltered + " assets match") +
+      (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + ".";
     count.hidden = false;
     S.announce(view, count.textContent);
     if (push === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }

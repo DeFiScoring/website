@@ -62,6 +62,8 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
            MIN(CASE WHEN state IN ('due','succeeded','failed_retryable') AND due_at <= ? THEN due_at END) AS oldest_due_at,
            SUM(CASE WHEN state = 'in_progress' THEN 1 ELSE 0 END) AS in_progress,
            SUM(CASE WHEN state = 'failed_parked' THEN 1 ELSE 0 END) AS parked,
+           SUM(CASE WHEN state = 'failed_retryable' THEN 1 ELSE 0 END) AS retrying,
+           SUM(CASE WHEN state = 'due' AND total_attempts = 0 THEN 1 ELSE 0 END) AS never_attempted,
            COUNT(*) AS total
          FROM work_items WHERE job = ?`,
       ).bind(now, now, job).first().then(async (wi) => (queueOf ? (await queueOf(env, now)) ?? wi : wi)),
@@ -137,6 +139,11 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     oldest_due_age_ms: oldestDueAge,
     in_progress: n(queue?.in_progress),
     parked: n(queue?.parked),
+    // Kept apart from parked: work that has never been tried (a new or
+    // unreached item) is not work that failed and was set aside, and work
+    // that failed and will be retried is neither (S07-N45).
+    never_attempted: n(queue?.never_attempted),
+    retrying: n(queue?.retrying),
     queued_total: n(queue?.total),
     ...(queue?.detail ? { queue_detail: queue.detail } : {}),
     attempts_window: n(windowAgg?.attempts),

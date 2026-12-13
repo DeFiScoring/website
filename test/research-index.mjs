@@ -133,7 +133,13 @@ check("zero matches is ok with total 0 and the unfiltered count", a.ok && a.tota
 a = await SRC.rankings({ as_of: "2026-11-24" });
 check("historical snapshot by as_of, not latest", a.ok && !a.latest && a.snapshot.id === "ds-demo-2026-11-24");
 a = await SRC.rankings({ as_of: "2025-01-01" });
-check("unknown as_of is not-found with the dates that exist", !a.ok && a.reason === "not-found" && a.snapshots.length === 2);
+check("as_of before every snapshot is not-found with the dates that exist", !a.ok && a.reason === "not-found" && a.snapshots.length === 2 && /on or before 2025-01-01/.test(a.message));
+a = await SRC.rankings({ as_of: "2026-11-30" });
+check("as_of between snapshots resolves to the one in force, and says which date was asked", a.ok && a.snapshot.id === "ds-demo-2026-11-24" && !a.latest && a.requested_as_of === "2026-11-30");
+a = await SRC.rankings({ as_of: "2026-11-24" });
+check("as_of on a snapshot date reports no separate request date", a.ok && a.requested_as_of === null);
+a = await SRC.rankings({ as_of: "garbage" });
+check("a non-date as_of is not-found, never a silent latest", !a.ok && a.reason === "not-found" && /not a date/.test(a.message));
 a = await SRC.rankings({ cohort: "nft" });
 check("nft cohort answers with collection identifiers", a.ok && a.rows.every((r) => r.asset_id.startsWith("col_")));
 fail500 = true;
