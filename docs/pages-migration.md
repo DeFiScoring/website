@@ -3,7 +3,8 @@
 Internal runbook. `docs/` is no longer published (it was, under Jekyll).
 
 Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
-#78 (protection). Workflow repair: #467 (stacked on #86).
+#78 (protection). Workflow repair: #467 (stacked on #86). The `www` host
+after the cutover: #570.
 
 > **Status: candidate, not cut over.** The apex is served by the
 > `defiscoring` Worker from Jekyll's `_site`. No Pages preview or production
@@ -19,6 +20,7 @@ Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
 | Old-vs-new parity, every file | `scripts/parity.mjs` | 2,320 files compared, builds made at different times: 2,261 byte-identical, 59 identical once the named build-time places are normalised; 0 differing, 0 unexplained. `test/site-build.mjs` proves the check is strict |
 | Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 76/81 requests identical to production end to end; the other 5 are the documented deviations |
 | Preview isolation | same router | no binding → every dynamic route answers `503 api_not_bound` |
+| Canonical host: a request on `www` is one 301 to the same path and query on the apex, from the router as from the Worker | `canonicalRedirect()` in `worker/lib/edge-headers.js`, called by both | `test/pages-router.mjs`: every matrix row as GET, HEAD and POST on `www`, router compared with the Worker, each `Location` followed once; pages.dev hosts are not redirected. `test/smoke.mjs`: the Worker canary through router + Worker |
 | Real runtime | `wrangler pages dev` (workerd) | `scripts/verify-pages.mjs` 8/8 against the bundle |
 | Publish once, verify, keep bytes identical | `.github/workflows/pages.yml` | `test/pages-workflow.mjs` (structure + the workflow's shell on fixtures) |
 | One identity end to end: event SHA = release marker = upload commit; build digest = upload subject | same | `test/pages-pipeline.mjs`: the workflow's steps in order, fake Wrangler, uploaded `_worker.js` serving the uploaded bytes |
@@ -45,7 +47,9 @@ assets, `release.json` and 404s. The **Worker** answers `/health`, `/api/*`
 `/badge/` page), `/card/*` and `/share/*`, every non-GET/HEAD request, and its
 crons. Release identity: Pages stamps `release.json` with the build revision;
 the Worker reports its own `RELEASE_SHA` on `/health`. They are separate
-releases with separate rollbacks.
+releases with separate rollbacks. On the `www` host that split does not
+apply: every request is redirected to the apex before it is routed (see
+*Canonical host* below).
 
 ## Cloudflare Pages project — `defiscoring-web`
 
@@ -137,6 +141,56 @@ evidence is local (`wrangler pages dev`) and offline (`test/pages-pipeline.mjs`)
 - [ ] A fork PR run: `intent` = `fork`, and no upload job started.
 - [ ] A run with the secret removed from `pages-preview`: fails at *Pre-upload — credential present*, with nothing uploaded.
 
+## Canonical host: `www` after the cutover (#570)
+
+The apex is the one origin: sign-in, cookies and badge URLs live there. Today
+the Worker's `www.defiscoring.com/*` route answers every `www` request with a
+301 to the same path and query on the apex. The cutover removes that route and
+attaches `www` to Pages (steps 3 and 4), so the request then lands on the
+router. Until #570 the router had no host check: a static path on `www` was
+served as a second copy of the site (200, or 404 for an unknown page), and
+only the paths the router forwards were still redirected, by the Worker.
+
+Both now call `canonicalRedirect()` (`worker/lib/edge-headers.js`). The router
+calls it before routing, with or without the `API` binding:
+
+| Request | Answer, from the Worker's route today and from the Pages router after |
+|---|---|
+| any path and query on `www.defiscoring.com`, any method | `301`, `Location` = the same path and query on `https://defiscoring.com` |
+| the apex, any pages.dev host, localhost | not redirected |
+
+Only the exact host `www.defiscoring.com` is redirected, so a preview is never
+sent to production. For the same reason the redirect cannot be rehearsed on a
+pages.dev host. What stands behind it:
+
+- Offline: `test/pages-router.mjs` (router and Worker give the same status and
+  `Location` for every matrix row as GET, HEAD and POST; following the
+  `Location` once is never another redirect), `test/pages-pipeline.mjs` (the
+  matrix's `www` rule on the uploaded bundle) and `test/smoke.mjs` (the Worker
+  canary with apex and `www` both on router + Worker).
+- Local workerd: `wrangler pages dev` on the built `dist/`, asked with a
+  `Host: www.defiscoring.com` header, answered `301` with the path and query
+  kept for GET, HEAD and POST, and served other hosts as before.
+- Not yet seen on the Cloudflare edge. The first live check is cutover step 5.
+  The `http://` to `https://` upgrade is zone configuration, not this code,
+  and was not checked: a plain-http `www` request may take two hops.
+
+**Owner decision — where the `www` redirect lives.** Not taken here; the code
+and the checks hold under either.
+
+- **(a) In the Pages router.** `www` becomes a Pages custom domain, as the
+  cutover below is written. Nothing more to configure.
+- **(b) On the Worker's route.** Keep `www.defiscoring.com/*` on the Worker:
+  in step 2 the route-removal PR keeps that route in `wrangler.jsonc`, in step
+  3 only the apex route is removed, and in step 4 only the apex is added to
+  `defiscoring-web`. The router's check is then never reached.
+
+Record the choice here before cutover step 2. Step 5 checks `www` the same
+way under both.
+
+- [ ] (a) the Pages router
+- [ ] (b) the Worker's route
+
 ## Public smoke matrix (read-only)
 
 `docs/pages-smoke-matrix.json` lists GET/HEAD requests with the expected answer
@@ -154,12 +208,20 @@ without a scan or a third-party call.
 Mutating checks (the Stripe webhook, legacy `POST /`) are deliberately not in
 the matrix; they are owner steps.
 
+The stages describe the apex and the pages.dev hosts. On the `www` host no
+stage applies: with `--base https://www.defiscoring.com --apex` every row is
+judged by the matrix's `www` rule, whatever `--stage` says. Each request
+carries `?canary=www&x=1` and must answer `301` with `Location` equal to the
+apex URL with the same path and that query. A `200` (a second copy of the
+site), a redirect that drops the query and a redirect to anywhere else each
+fail the row.
+
 | When | Command |
 |---|---|
-| before the cutover (baseline) | `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex` |
+| before the cutover (baseline) | `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex`, then the same with `--base https://www.defiscoring.com` (`www` rule) |
 | preview | `… --stage pages_unbound --base <pr-n alias> --project defiscoring-web` |
 | Pages production, bound | `… --stage pages_bound --base https://defiscoring-web.pages.dev --project defiscoring-web` |
-| after the cutover | `… --stage pages_bound --base https://defiscoring.com --apex` (and `www`) |
+| after the cutover | `… --stage pages_bound --base https://defiscoring.com --apex`, then the same with `--base https://www.defiscoring.com` (`www` rule) |
 
 ## Intentional differences from today's production
 
@@ -175,11 +237,66 @@ Unknown `/api/` paths are *routed* to the API Worker on Pages but answered
 identically today, because the Worker still has its own copy of the site. Once
 that copy is removed (below) they become the API's 404.
 
+## Staging rehearsal — owner, before the cutover (not yet done)
+
+The bound path (router → service binding → Worker) has run offline, and in
+local workerd only without a binding. It is rehearsed on a host that cannot
+touch production before cutover step 1. Nothing in this section exists yet and
+none of it has been run.
+
+Needs (owner; #80):
+
+- A staging API Worker: its own name, its own D1 database (migrations applied)
+  and KV namespace, its own secrets (Stripe in test mode), no zone routes,
+  deployed with `RELEASE_SHA` set to its commit. Never the production Worker
+  `defiscoring` or its workers.dev host: that is production data.
+- A separate Direct Upload Pages project (`defiscoring-web-staging` below) whose
+  production binding `API` points at the staging Worker. Not a preview of
+  `defiscoring-web`: previews there stay unbound.
+- An upload of the candidate `dist/` to that project, at a known revision.
+
+Commands (read-only):
+
+```
+node scripts/verify-pages.mjs --base https://defiscoring-web-staging.pages.dev \
+  --sha <40-hex site revision> --api bound --project defiscoring-web-staging \
+  --worker-sha <40-hex staging Worker revision>
+node scripts/pages-smoke-matrix.mjs --stage pages_bound \
+  --base https://defiscoring-web-staging.pages.dev --project defiscoring-web-staging
+```
+
+Expected, as the offline fixture in `test/pages-pipeline.mjs` prints them:
+both exit 0. The verifier prints eight `PASS` lines (`release`, `home`,
+`headers`, `dashboard-noindex`, `badge-page`, `not-found`, `internal-files`,
+`api`), the last being
+`PASS  api: API Worker <12 hex> answers /health and /api/auth/methods`.
+The matrix prints twenty `PASS` lines, thirteen `pages` rows and then the seven
+`worker` rows `health`, `auth-methods`, `onchain`, `badge-svg`,
+`badge-svg-head`, `card`, `share`. Any `FAIL` line stops the rehearsal.
+
+Then one Stripe test-mode event sent to
+`https://defiscoring-web-staging.pages.dev/api/webhooks/stripe`: a 200 shows the
+signed raw body survives the binding.
+
+Not covered by this rehearsal: the `www` redirect (only the exact production
+host is redirected, see *Canonical host*) and zone-route precedence. Both are
+first seen at cutover step 5.
+
+Record (the cutover does not start while a box is open):
+
+- [ ] Date, staging deployment URL, site revision, staging Worker revision.
+- [ ] `verify-pages.mjs --api bound`: 8/8, output attached to #570.
+- [ ] `pages-smoke-matrix.mjs --stage pages_bound`: 20/20, output attached.
+- [ ] Stripe test-mode event through the staging host: 200.
+- [ ] Rollback rehearsal (under *Rollback*) recorded.
+
 ## Cutover — owner, in this order
 
 Do not start until: the real-preview evidence above is attached; a
 production upload has passed `--api bound` and `pages-smoke-matrix.mjs --stage
-pages_bound` on `defiscoring-web.pages.dev`; and the owner has decided #468's
+pages_bound` on `defiscoring-web.pages.dev`; the staging rehearsal and the
+rollback rehearsal are recorded; the owner has recorded where the `www`
+redirect lives (*Canonical host*); and the owner has decided #468's
 publisher question (`deploy.yml` vs Workers Builds). Otherwise a second
 publisher can redeploy the Worker with its routes mid-cutover.
 
@@ -193,14 +310,22 @@ publisher can redeploy the Worker with its routes mid-cutover.
 3. **Remove the Worker's `defiscoring.com/*` (and `www`) routes** in the
    dashboard. A zone route takes precedence over a Pages custom domain, so Pages
    cannot serve the apex while it exists. The Worker's crons keep running
-   without a route; Pages reaches it through the service binding.
+   without a route; Pages reaches it through the service binding. (Under
+   `www` option (b), keep the `www` route.)
 4. **Add custom domains** `defiscoring.com` and `www.defiscoring.com` to
-   `defiscoring-web`; wait for the certificate to show *Active*.
-5. **Verify the apex**:
+   `defiscoring-web`; wait for the certificate to show *Active*. (Under `www`
+   option (b), the apex only.)
+5. **Verify the apex, then `www`**:
    `pages-smoke-matrix.mjs --stage pages_bound --base https://defiscoring.com --apex`
-   (and `www`), `release.json` = the Pages build revision, then the Worker
-   canary (`scripts/smoke.mjs`). `verify-pages.mjs` accepts only pages.dev
-   hosts by design, so the apex is checked by the matrix.
+   and `release.json` = the Pages build revision. Then
+   `pages-smoke-matrix.mjs --stage pages_bound --base https://www.defiscoring.com --apex`:
+   every row must be a `301` to the apex with the same path and query. A `200`
+   on any row means `www` is serving a second copy of the site: roll back.
+   Then the Worker canary (`scripts/smoke.mjs`); its `www-redirect` check asks
+   `www` for the root and for a deep path with a query, and fetches each
+   `Location` once to see that it is not another redirect. `verify-pages.mjs`
+   accepts only pages.dev hosts by design, so the apex and `www` are checked
+   by the matrix.
 6. **Stripe**: send a test event from the dashboard to
    `https://defiscoring.com/api/webhooks/stripe` and confirm a 200. The router
    forwards the raw body unchanged (`test/pages-router.mjs`), but this is the one
@@ -247,7 +372,8 @@ the last good Pages deployment id. Each path below ends with a read-only check.
 2. Remove the `defiscoring.com` and `www` custom domains from `defiscoring-web`.
 3. Re-add the Worker routes `defiscoring.com/*` and `www.defiscoring.com/*`
    (or redeploy the recorded Worker version whose `wrangler.jsonc` still lists them).
-4. Check: `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex`.
+4. Check: `pages-smoke-matrix.mjs --stage worker_today --base https://defiscoring.com --apex`,
+   then the same with `--base https://www.defiscoring.com` (`www` rule).
    The Worker serves its last Jekyll `_site`, exactly as before the cutover.
 
 **A bad Pages deploy only:** Pages › defiscoring-web › Deployments › the
@@ -260,7 +386,27 @@ older re-run from republishing over it.
 frontend. Check: `/health` `release` = that version's `RELEASE_SHA`, and the
 Worker rows of the `pages_bound` matrix pass.
 
+### Rollback rehearsal — owner, before the cutover (not yet done)
+
+On the staging pair, restoring what was already verified rather than
+rebuilding it:
+
+1. With Pages deployment `P1` and Worker version `W1` live, run the two
+   staging commands above and keep the output (the "before").
+2. Publish a second Pages deployment `P2` and a second Worker version `W2`.
+3. Pages › the staging project › Deployments › `P1` › *Rollback to this
+   deployment*, and `wrangler rollback <W1 version id> --name <staging Worker>`.
+4. Run the same two commands with `--sha` = `P1`'s revision and
+   `--worker-sha` = `W1`'s. Both must pass exactly as in step 1:
+   `/release.json` and `/health` name the earlier revisions.
+
+Record:
+
+- [ ] Date, `P1` and `P2` deployment ids, `W1` and `W2` version ids.
+- [ ] Output of step 1 and step 4 attached to #570; both pass.
+
 Not yet exercised anywhere: the service binding in the real runtime (locally
 it needs the API Worker running under `wrangler dev` with its D1), and the
-Stripe signature through the Pages origin. Steps 5–6 are where those are first
-proven.
+Stripe signature through the Pages origin. The staging rehearsal is where
+those are first proven; steps 5–6 repeat them in production, and step 5 is the
+first live check of the `www` redirect from the router.

@@ -64,6 +64,20 @@
   `generated_at` in `assets/data/protocols.json`. Real builds of this branch:
   2,320 files compared, 0 differing.
 
+- The Pages router redirects the `www` host to the apex (#570). After the
+  cutover `www` lands on the router, which had no host check: static paths
+  were served there as a second copy of the site, and the Worker canary's
+  `www-redirect` check would have failed after every deploy. The router and
+  the Worker now share `canonicalRedirect()` (`worker/lib/edge-headers.js`):
+  any request on `www.defiscoring.com` is one 301 to the same path and query
+  on the apex; pages.dev hosts are never redirected. The Worker's own answers
+  are unchanged. `docs/pages-smoke-matrix.json` gains a `www` rule that
+  `scripts/pages-smoke-matrix.mjs` applies to every row on the `www` host,
+  whatever the stage. `scripts/smoke.mjs` `www-redirect` also asks for a deep
+  path with a query and fetches each `Location` once. Still open for the
+  owner: whether `www` is attached to Pages or stays on the Worker's route,
+  and the staging and rollback rehearsals (`docs/pages-migration.md`).
+
 ## Unreleased — Read-only feed monitor logic (#201)
 
 - New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record

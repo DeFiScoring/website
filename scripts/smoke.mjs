@@ -19,6 +19,8 @@
 import fs from "node:fs";
 
 const BADGE_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+// What www-redirect asks the www host for.
+export const WWW_PROBES = ["/?canary=www", "/pricing/?canary=www&x=1"];
 
 async function request(fetchImpl, url, { timeoutMs, retries, retryDelayMs, method = "GET" }) {
   let lastErr;
@@ -166,15 +168,26 @@ export const CHECKS = [
   },
   {
     name: "www-redirect",
-    what: "www. answers a 301 to the same path on the apex (worker/index.js), not a second copy of the site",
+    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), not a second copy of the site",
     async run(ctx) {
       if (!ctx.wwwBase) return "no www host for this base; not checked";
-      const r = await ctx.getAbs(ctx.wwwBase + "/?canary=www");
-      const want = ctx.base + "/?canary=www";
-      if (r.res.status !== 301) throw new Error(`expected HTTP 301, got ${r.res.status}`);
-      const loc = r.res.headers.get("location");
-      if (loc !== want) throw new Error(`Location is ${JSON.stringify(loc)}, expected ${want}`);
-      return `301 → ${want}`;
+      // The root alone cannot tell a redirect to the home page, or one that
+      // drops the query, from the right one; the deep path can. Each Location
+      // is then fetched once: it must be an answer, not another redirect.
+      const wants = [];
+      for (const probe of WWW_PROBES) {
+        const r = await ctx.getAbs(ctx.wwwBase + probe);
+        const want = ctx.base + probe;
+        if (r.res.status !== 301) throw new Error(`${probe}: expected HTTP 301, got ${r.res.status}`);
+        const loc = r.res.headers.get("location");
+        if (loc !== want) throw new Error(`${probe}: Location is ${JSON.stringify(loc)}, expected ${want}`);
+        const next = await ctx.getAbs(want);
+        if (next.res.status >= 300 && next.res.status < 400) {
+          throw new Error(`${probe}: ${want} answers a second redirect (HTTP ${next.res.status} to ${JSON.stringify(next.res.headers.get("location"))})`);
+        }
+        wants.push(want);
+      }
+      return `301 → ${wants.join(" and ")}, each answered without a second redirect`;
     },
   },
 ];

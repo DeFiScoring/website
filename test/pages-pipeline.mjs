@@ -10,8 +10,9 @@
 // hash, and the uploaded tree's digest = the build's digest. Then the ways it
 // must stop: fork and disabled previews (no upload), a missing credential, a
 // wrong artifact (before upload), a record for another commit (after upload),
-// an API binding where none may exist, and a bound deployment whose dynamic
-// routes answer a page, a redirect, an error or another Worker revision.
+// an API binding where none may exist, a bound deployment whose dynamic
+// routes answer a page, a redirect, an error or another Worker revision, and
+// a www host that serves the site instead of redirecting to the apex.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,7 +21,7 @@ import crypto from "node:crypto";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import * as yaml from "js-yaml";
 import { build } from "../scripts/build-site.mjs";
-import { MATRIX, STAGES, runMatrix, apexProblem, judge } from "../scripts/pages-smoke-matrix.mjs";
+import { MATRIX, STAGES, runMatrix, apexProblem, judge, wwwExpectation } from "../scripts/pages-smoke-matrix.mjs";
 import { routeFor } from "../functions-src/pages-router.js";
 import worker from "../worker/index.js";
 
@@ -305,6 +306,52 @@ v = await verify(bound, "bound", REVISION, ["--worker-sha", HEAD]);
 check("…and passes when that commit is the stated --worker-sha", v.code === 0, v.out);
 workerRelease = REVISION;
 srv.close();
+
+// ---- 6c. the www host: not a stage. Every row is one 301 to the same path
+// and query on the apex, from the uploaded router as from the Worker today.
+const WWW = `https://${MATRIX.hosts.www}`, APEX = `https://${MATRIX.hosts.apex}`;
+const pagesAssets = { fetch: async (q) => asset(q) };
+const viaRouter = (env) => (url, init) => router.fetch(new Request(url, { method: init.method }), { ASSETS: pagesAssets, ...env });
+const viaWorker = (url, init) => workerFetch(new Request(url, { method: init.method }));
+const www = (stage, fetchImpl) => runMatrix(WWW, stage, { tries: 1, fetchImpl });
+m = await www("pages_bound", viaRouter({ API: realApi }));
+check("smoke matrix on www, uploaded router with the service binding: every row is a 301 to the apex, same path and query",
+  m.length === MATRIX.rows.length && m.every((x) => x.ok && x.status === 301 && x.req.endsWith("?" + MATRIX.www.query)), m.filter((x) => !x.ok));
+m = await www("pages_unbound", viaRouter({}));
+check("smoke matrix on www, uploaded router with no binding: every row passes the same rule", m.every((x) => x.ok && x.status === 301), m.filter((x) => !x.ok));
+m = await www("worker_today", viaWorker);
+check("smoke matrix on www, worker_today: the same rule is what worker/index.js answers on its www route", m.every((x) => x.ok && x.status === 301), m.filter((x) => !x.ok));
+// A router with no host check: static paths go to the assets, the rest to
+// the Worker, which still redirects. Pages-owned rows are a second copy.
+const noHostCheck = (url, init) => {
+  const req = new Request(url, { method: init.method });
+  return routeFor(req.method, new URL(url).pathname) === "api" ? realApi.fetch(req) : asset(req);
+};
+m = await www("pages_bound", noHostCheck);
+const copied = m.filter((x) => !x.ok);
+check("smoke matrix on www: a router that serves static paths on www fails every Pages-owned row, naming the redirect it expected",
+  JSON.stringify(copied.map((x) => x.id)) === JSON.stringify(MATRIX.rows.filter((x) => x.owner === "pages").map((x) => x.id)) &&
+    copied[0].problem === `expected 301 → ${APEX}/?${MATRIX.www.query}, got 200 text/html`, copied.map((x) => [x.id, x.problem]));
+// www answering exactly as the apex does: right for a stage, wrong for www.
+m = await www("pages_bound", (url, init) => viaRouter({ API: realApi })(url.replace(WWW, APEX), init));
+check("smoke matrix on www: a www host that answers as the apex does (every stage answer correct) fails every row",
+  m.length === MATRIX.rows.length && m.every((x) => !x.ok), m.filter((x) => x.ok).map((x) => x.id));
+const pricing = MATRIX.rows.find((x) => x.id === "pricing"), rule = wwwExpectation(WWW, pricing);
+const wwwVerdicts = [
+  ["the stated redirect", judge(rule.expect, 301, "", "", `${APEX}/pricing/?${MATRIX.www.query}`) === null],
+  ["a redirect that drops the query", judge(rule.expect, 301, "", "", `${APEX}/pricing/`) !== null],
+  ["a redirect to the apex home page", judge(rule.expect, 301, "", "", `${APEX}/`) !== null],
+  ["a redirect to another host", judge(rule.expect, 301, "", "", `https://example.com/pricing/?${MATRIX.www.query}`) !== null],
+  ["a redirect back to www", judge(rule.expect, 301, "", "", `${WWW}/pricing/?${MATRIX.www.query}`) !== null],
+  ["a 301 with no Location", judge(rule.expect, 301, "", "", null) !== null],
+  ["a temporary redirect", judge(rule.expect, 302, "", "", `${APEX}/pricing/?${MATRIX.www.query}`) !== null],
+  ["the page itself", judge(rule.expect, 200, "text/html", "<html>", null) !== null],
+];
+check("smoke matrix www rule: only a 301 with the exact apex Location passes", rule.path === `/pricing/?${MATRIX.www.query}` && wwwVerdicts.every(([, ok]) => ok),
+  wwwVerdicts.filter(([, ok]) => !ok).map(([n]) => n));
+check("smoke matrix www rule: applies to the www host only (apex, pages.dev, a preview alias and localhost keep their stage)",
+  MATRIX.www.status === 301 && /^[a-z0-9=&]+$/.test(MATRIX.www.query) &&
+    [APEX, "https://defiscoring-web.pages.dev", "https://pr-467.defiscoring-web.pages.dev", "http://127.0.0.1:8788"].every((b) => wwwExpectation(b, pricing) === null));
 
 // ---- 7. the matrix itself: read-only, ownership derived from the router
 check("smoke matrix: every row is GET or HEAD (read-only)", MATRIX.rows.every((r) => ["GET", "HEAD"].includes(r.method)));
