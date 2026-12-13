@@ -66,6 +66,9 @@
   cutoff, are open decisions written in
   `docs/data-contracts/read-api-v1.md` and pinned by tests. `/api/v1` is not
   registered in the Worker yet, so no served response changes (#587).
+- `test/read-api-v1-caps.mjs` and `test/first-cohort.mjs` now run in
+  `npm test` (registered in `test/run.mjs` after `rank-snapshot`), so the
+  checks for #587 and for `reconcileSnapshot` (#589) run in CI.
 
 ## Unreleased — Evidence store interface (#196)
 
