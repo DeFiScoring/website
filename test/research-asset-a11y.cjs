@@ -46,6 +46,8 @@ async function rated(browser, base, vp) {
   const lead = await text(page, "[data-lead]");
   ok(`${vp.name} AUR: largest drivers in plain language (tie named together)`, /largest drivers, equal at 6\.0 of 18/.test(lead) && /Custody and control/.test(lead) && /Holder concentration/.test(lead), lead);
   const dims = await page.$$eval("tr[data-dim]", (trs) => trs.map((tr) => ({ ev: [...tr.querySelectorAll('a[href^="#ev_"]')].map((a) => a.getAttribute("href")), contrib: tr.querySelector("[data-contribution]").innerText })));
+  const aurBody = await page.$eval("#research-asset", (e) => e.innerText);
+  ok(`${vp.name} AUR: observation windows in words, not ISO codes`, /window \d+ days?/.test(aurBody) && !/window P\d/.test(aurBody), (aurBody.match(/window [^·\n]*/g) || []).slice(0, 3));
   ok(`${vp.name} AUR: every driver links to evidence that exists on the page`, dims.length === 4 &&
     (await page.evaluate((hrefs) => hrefs.every((h) => !!document.querySelector(h)), dims.flatMap((d) => d.ev))));
   const tl = await page.$$eval(".ra-tl li", (lis) => lis.map((li) => ({ t: li.querySelector("time")?.getAttribute("datetime"), type: li.dataset.type, attr: li.querySelector("[data-attribution]")?.dataset.attribution || null })));
@@ -93,6 +95,14 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} FLX withheld: reason given, dimensions and evidence withheld`, /reviewer/.test(rating) && (await o.page.$$("tr[data-dim]")).length === 0 &&
     !!(await o.page.$('#ra-body [data-state="withheld"]')));
   const meta = await o.page.$$eval('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]', (ms) => ms.map((m) => m.content).join(" "));
+  {
+    const g = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}&as_of=garbage`);
+    await g.page.waitForFunction(() => /not a date/.test(document.getElementById("research-asset").innerText), null, { timeout: 8000 }).catch(() => {});
+    const gt = await text(g.page, "#research-asset");
+    ok(`${vp.name} AUR as_of=garbage: says it is not a date, shows no rating`, /'garbage' is not a date/.test(gt) && !/\/100/.test(gt), gt.slice(0, 200));
+    await g.ctx.close();
+  }
+  ok(`${vp.name} FLX withheld: no internal reason code anywhere on the page`, !/override_withholding/.test(body));
   ok(`${vp.name} FLX withheld: model version and methodology link kept`, /asset-/.test(rating) && (await o.page.getAttribute("#ra-body [data-methodology]", "href")) === "/methodology/#model-versioning");
   ok(`${vp.name} FLX withheld: share metadata carries no score`, !/\b\d{1,3}\s*\/\s*100\b/.test(meta) && !/severity \d/.test(meta), meta);
   await o.ctx.close();

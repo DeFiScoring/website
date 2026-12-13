@@ -20,6 +20,7 @@ const FIX = path.join(H.SITE, "assets/fixtures/research");
 const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
 const byName = (re) => rows.find((r) => re.test(r.name)).asset_id;
 const KEL = byName(/^Kelvin Bridged/), AUR = rows.find((r) => r.symbol === "AUR" && !/Bridged/.test(r.name)).asset_id;
+const KELROW = rows.find((r) => r.asset_id === KEL);
 const FLX = rows.find((r) => r.rating.withheld_reason === "override_withholding").asset_id;
 const CL = JSON.parse(fs.readFileSync(path.join(FIX, "changelog.json"), "utf8")).entries;
 
@@ -53,6 +54,9 @@ async function ratingPages(browser, base, vp) {
     !!(await page.$('[data-banner="corrected"]')) && !(await page.$('[data-banner="superseded"]')));
   const corr = await page.$$eval('[data-section="corrections"] li', (l) => l.map((x) => x.innerText));
   ok(`${vp.name} KEL current: the correction is listed with date and what it amends`, corr.length === 1 && /2026-12-03/.test(corr[0]) && /14% to 11%/.test(corr[0]) && /amends/.test(corr[0]), corr);
+  // N20: the correction is shown, but the published number stays as published.
+  const pub = String(KELROW.rating.value);
+  ok(`${vp.name} KEL current: corrected record keeps the published severity`, new RegExp("\\b" + pub + "\\s*/\\s*100").test(await page.$eval("#research-rating", (v) => v.innerText)), pub);
   const meta = await page.$eval(".rr-meta", (d) => d.innerText);
   ok(`${vp.name} KEL current: record lists subject, snapshot, as-of, model, horizon, permalink`, /Asset · Kelvin Bridged AUR/.test(meta) && /ds-demo-2026-12-01/.test(meta) &&
     /asset-2026\.12-demo/.test(meta) && /30 days/.test(meta) && /\/research\/rating\/\?id=/.test(meta), meta);
@@ -70,6 +74,9 @@ async function ratingPages(browser, base, vp) {
   const sup = await page.$eval('[data-banner="superseded"]', (b) => b.innerText);
   ok(`${vp.name} KEL superseded: says so with both dates`, /Superseded/.test(sup) && /2026-11-24/.test(sup) && /2026-12-01/.test(sup), sup);
   ok(`${vp.name} KEL superseded: record keeps its own model version`, /asset-2026\.11-demo/.test(await page.$eval(".rr-meta", (d) => d.innerText)));
+  // N20: a later correction (2026-12-03, amending the 2026-12-01 snapshot) never reaches back into this pinned record.
+  ok(`${vp.name} KEL superseded: the later correction is not shown on the older record`, !(await page.$('[data-banner="corrected"]')) &&
+    (await page.$$('[data-section="corrections"] li')).length === 0 && !/14% to 11%/.test(await page.$eval("#research-rating", (v) => v.innerText)));
   ok(`${vp.name} KEL superseded: announced as superseded`, /superseded/.test(await live(page, "research-rating")));
   // Keyboard: Tab reaches the forward link and Enter follows it.
   let reached = false;
@@ -87,7 +94,16 @@ async function ratingPages(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, rr(FLX, "ds-demo-2026-12-01"), "rr-body"));
   const txt = await page.$eval("#research-rating", (v) => v.innerText);
   ok(`${vp.name} withheld: no severity number on the page or in the title`, !/\d+\s*\/\s*100/.test(txt) && !/\/100/.test(await page.title()), txt.slice(0, 300));
+  ok(`${vp.name} withheld: status in words, no internal reason code`, !/override_withholding|_/.test(await page.$eval("#rr-body", (b) => b.innerText.replace(/ast_\w+|ds-demo-[\d-]+|asset-[\w.-]+/g, ""))));
+  ok(`${vp.name} withheld: a correction naming another asset is not listed behind this rating`, !/Kelvin/.test(await page.$eval('[data-section="changelog"]', (s) => s.innerText)));
   ok(`${vp.name} withheld: outcome block says withheld and why`, !!(await page.$('[data-outcome="no-rating"] [data-state="withheld"]')) && /withheld by a reviewer/.test(txt));
+  await ctx.close();
+
+  // No snapshot chosen: not "not found" and no "(none)"; offers the published ratings.
+  ({ ctx, page, errors } = await open(browser, base, vp, `/research/rating/?id=${FLX}`, "rr-body"));
+  const ch = await page.$eval("#research-rating", (v) => v.innerText);
+  ok(`${vp.name} no snapshot: asks to choose, never says not found or (none)`, (await page.textContent("#rr-title")) === "Choose a rating" &&
+    !/not found|\(none\)/i.test(ch) && (await page.$$("#rr-body li a")).length === 2, ch.slice(0, 200));
   await ctx.close();
 
   // Not found: lists the snapshots that do exist.
