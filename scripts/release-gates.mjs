@@ -66,6 +66,9 @@ export const OUTAGE_PATHS = Object.freeze(["wallet", "protocol", "asset", "nft",
 export const WORKFLOW_STEPS = Object.freeze(["discover", "inspect", "compare", "export"]);
 export const VIEWPORTS = Object.freeze(["desktop", "390"]);
 export const DEGRADED_STATES = Object.freeze(["loading", "empty", "degraded"]);
+// A workflow run names the engines it ran in, joined with "+". "none" is what
+// the browser matrix writes when no engine ran; it is not an engine (#564).
+export const WORKFLOW_ENGINES = Object.freeze(["chromium", "firefox", "webkit"]);
 
 // ── helpers ────────────────────────────────────────────────────────────────
 export function canonicalJson(v) {
@@ -287,6 +290,11 @@ const evaluators = {
       }
     }
     if (runs.some((r) => !nonEmpty(r.engine))) f.push("a run does not name its browser engine");
+    for (const r of runs) {
+      if (!nonEmpty(r.engine)) continue;
+      const unknown = r.engine.split("+").filter((x) => !WORKFLOW_ENGINES.includes(x));
+      if (unknown.length) f.push(`${r.viewport}: ${JSON.stringify(r.engine)} is not a browser engine (${WORKFLOW_ENGINES.join(", ")})`);
+    }
     return f;
   },
 
