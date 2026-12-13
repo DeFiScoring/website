@@ -35,7 +35,7 @@ export function isSecretParamName(name) {
 
 // Path conventions where the credential is a path segment.
 const PATH_KEY_RULES = [
-  // https://<net>.g.alchemy.com/v2/<key>  and  /nft/v3/<key>/...
+  // Alchemy (the host pattern below): the key is the path segment after /v2/ or /nft/v3/.
   { host: /\.g\.alchemy\.com$/i, after: ["v2", "v3"] },
 ];
 
