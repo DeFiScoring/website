@@ -427,21 +427,36 @@ export async function currentSnapshot(db, cohort_id, { now = new Date().toISOStr
  *
  * When the archive carries rows, they are checked too: the archived header
  * and rows must themselves hash to the archived content_hash. Unchanged
- * inputs do not vouch for a changed stored row. A header field the archive
- * leaves out is taken from the rebuild, so a header holding only the hash
- * can still be checked. Without rows only the rebuild is compared.
+ * inputs do not vouch for a changed stored row. Without rows only the
+ * rebuild is compared.
+ *   - Rows may be in builder shape or as stored (`inputs` as JSON text).
+ *   - A header field the archive leaves out is taken from the rebuild, so a
+ *     header holding only the hash can still be checked. That is sound only
+ *     when the rebuild matched. When it did not, the borrowed fields are not
+ *     the archived ones and the stored rows cannot be judged: rows_consistent
+ *     is null and header_missing lists the fields the archive lacks.
  *
  * Returns match (both checks), rebuild_match, rows_consistent (null when the
- * archive has no rows), expected, actual, stored_hash, diff and rebuilt.
+ * archive has no rows or they could not be checked), header_missing,
+ * expected, actual, stored_hash, diff and rebuilt.
  */
 export async function replaySnapshot(archive) {
   const rebuilt = await buildSnapshot(archive.input);
   const expected = archive.header?.content_hash;
   const rebuild_match = rebuilt.header.content_hash === expected;
-  const archived = archive.rows ? { header: { ...rebuilt.header, ...archive.header }, rows: archive.rows } : null;
-  const stored_hash = archived ? await contentHash(archived.header, archived.rows) : null;
-  const rows_consistent = archived ? stored_hash === expected : null;
+  const archived = archive.rows ? { header: { ...rebuilt.header, ...archive.header }, rows: archive.rows.map(builderRow) } : null;
+  const header_missing = archived ? HASHED_HEADER_FIELDS.filter((f) => archive.header?.[f] === undefined) : [];
+  const checkable = archived && (rebuild_match || !header_missing.length);
+  const stored_hash = checkable ? await contentHash(archived.header, archived.rows) : null;
+  const rows_consistent = checkable ? stored_hash === expected : null;
   const match = rebuild_match && rows_consistent !== false;
   const diff = match || !archived ? null : diffSnapshots(archived, rebuilt);
-  return { match, rebuild_match, rows_consistent, expected, actual: rebuilt.header.content_hash, stored_hash, diff, rebuilt };
+  return { match, rebuild_match, rows_consistent, header_missing, expected, actual: rebuilt.header.content_hash, stored_hash, diff, rebuilt };
+}
+
+// A row as rank_snapshot_rows holds it carries `inputs` as JSON text. Text
+// that does not parse is left as it is, so the row is reported as changed.
+function builderRow(r) {
+  if (typeof r.inputs !== 'string') return r;
+  try { return { ...r, inputs: JSON.parse(r.inputs) }; } catch { return r; }
 }

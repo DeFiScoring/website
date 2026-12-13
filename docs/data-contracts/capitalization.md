@@ -349,9 +349,12 @@ The script rebuilds the snapshot from its archived input and policy versions. It
 
 `replaySnapshot` makes two comparisons (#589):
 - **Rebuild** (`rebuild_match`). The snapshot rebuilt from `archive.input` has the archived `content_hash`.
-- **Stored rows** (`rows_consistent`). When the archive carries `rows`, the archived header and rows must themselves hash to the archived `content_hash` (`stored_hash`). Unchanged inputs do not vouch for a changed stored row. A header field the archive leaves out is taken from the rebuild, so an archive whose header holds only the hash can still be checked.
+- **Stored rows** (`rows_consistent`). When the archive carries `rows`, the archived header and rows must themselves hash to the archived `content_hash` (`stored_hash`). Unchanged inputs do not vouch for a changed stored row.
+  - Rows may be in builder shape or as `rank_snapshot_rows` holds them, with `inputs` as JSON text. The text is parsed before hashing. Text that does not parse is a changed row.
+  - A header field the archive leaves out is taken from the rebuild, so an archive whose header holds only the hash can still be checked. `header_missing` lists those fields.
+  - That borrowing is sound only when the rebuild matched. When the rebuild did not match and the archived header is partial, the stored rows are not judged: `rows_consistent` and `stored_hash` are `null`, and the script says so instead of blaming the rows.
 
-`match` is true only when both hold. An archive without `rows` is compared on the rebuild alone, and `rows_consistent` is `null`. When the stored rows fail, the diff names the changed row and fields, and the script prints the hash the archived rows give and exits 1.
+`match` is true only when the rebuild matches and the stored rows have not failed. An archive without `rows` is compared on the rebuild alone, and `rows_consistent` is `null`. When the stored rows fail, the diff names the changed row and fields, and the script prints the hash the archived rows give and exits 1.
 
 ### Reconciliation before publication (#589)
 

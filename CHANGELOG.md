@@ -45,7 +45,10 @@
   matches its `content_hash` as `rejected-integrity`, writing nothing.
   `replaySnapshot` and `scripts/replay-rank-snapshot.mjs` no longer report a
   match for an archive whose stored row was changed while its inputs were
-  not; the row is named and the script exits 1. New `reconcileSnapshot`
+  not; the row is named and the script exits 1. Archived rows may be in
+  builder shape or as stored (`inputs` as JSON text). When the rebuild fails
+  and the archived header is partial, the stored rows are not judged
+  (`rows_consistent` is `null`) instead of being blamed. New `reconcileSnapshot`
   helper reports ranked rows that do not reconcile with the observations
   they cite (not found, another subject's, or a different value); it is not
   yet a publication gate, and a netting list does not excuse a difference

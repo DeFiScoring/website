@@ -92,6 +92,49 @@ const a = (n) => "ast_" + String(n).padStart(26, "0");
   catch (e) { bothCode = e.status; bothText = e.stdout; }
   check("replay script: one good and one changed archive → exit 1, the good one still MATCH",
     bothCode === 1 && /^MATCH/.test(bothText) && /^MISMATCH/m.test(bothText), { bothCode, bothText });
+
+  // A changed input beside untouched stored rows: the stored rows are not the
+  // fault. With a full archived header they are checked and found intact. With
+  // a header holding only the hash the missing fields would come from a
+  // rebuild that did not match, so the rows are not judged at all.
+  const inputChanged = clone(archive);
+  inputChanged.input.policies.source = "9.9.9";
+  const ic = await replaySnapshot(inputChanged);
+  check("replay: changed input policy, full header → rebuild fails, stored rows intact, header field named",
+    ic.match === false && ic.rebuild_match === false && ic.rows_consistent === true && ic.stored_hash === ic.expected && ic.header_missing.length === 0 &&
+    canonicalJson(ic.diff.header) === '["source_policy_version"]' && ic.diff.rows.length === 0, { ...ic, rebuilt: undefined });
+  const partialChanged = { input: inputChanged.input, header: { content_hash: archive.header.content_hash }, rows: clone(archive.rows) };
+  const pc = await replaySnapshot(partialChanged);
+  check("replay: changed input policy, header holding only the hash → rebuild fails, stored rows not judged",
+    pc.match === false && pc.rebuild_match === false && pc.rows_consistent === null && pc.stored_hash === null &&
+    pc.header_missing.includes("source_policy_version") && pc.diff.rows.length === 0 && pc.diff.header.length === 0, { ...pc, rebuilt: undefined });
+  const partialPath = path.join(dir, "partial-header.json"); writeFileSync(partialPath, JSON.stringify(partialChanged));
+  let pCode = 0, pText = "";
+  try { execFileSync(process.execPath, [path.join(root, "scripts/replay-rank-snapshot.mjs"), partialPath], { encoding: "utf8" }); }
+  catch (e) { pCode = e.status; pText = e.stdout; }
+  check("replay script: that archive → MISMATCH, exit 1, says the stored rows were not checked and blames no row",
+    pCode === 1 && /^MISMATCH/.test(pText) && pText.includes("stored rows not checked") && !pText.includes("archived header and rows hash to") && !/^  row /m.test(pText), { pCode, pText });
+
+  // Rows as rank_snapshot_rows holds them (`inputs` as JSON text) are the
+  // same rows: parsed before hashing, as loadSnapshot does.
+  const asStored = (rows) => rows.map((x) => ({ ...x, inputs: JSON.stringify(x.inputs) }));
+  const st = await replaySnapshot({ ...clone(archive), rows: asStored(archive.rows) });
+  check("replay: rows in stored form (inputs as JSON text) match like builder-shaped rows",
+    st.match === true && st.rows_consistent === true && st.stored_hash === archive.header.content_hash && st.diff === null, { ...st, rebuilt: undefined });
+  const sc = await replaySnapshot({ ...clone(archive), rows: asStored(rowChanged.rows) });
+  check("replay: a changed row in stored form is still caught, and only it is named",
+    sc.match === false && sc.rows_consistent === false && sc.diff.rows.length === 1 && sc.diff.rows[0].subject === "asset:" + a(2), sc.diff);
+  const citedChanged = asStored(archive.rows);
+  const cited = citedChanged.find((x) => x.subject_id === a(2));
+  cited.inputs = JSON.stringify({ ...JSON.parse(cited.inputs), price_obs_id: "obs_other" });
+  const si = await replaySnapshot({ ...clone(archive), rows: citedChanged });
+  check("replay: a changed cited input inside the stored JSON text is caught",
+    si.match === false && si.rows_consistent === false && si.diff.rows.length === 1 && canonicalJson(si.diff.rows[0].fields) === '["inputs"]', si.diff);
+  const broken = asStored(archive.rows);
+  broken.find((x) => x.subject_id === a(2)).inputs = "{not json";
+  const sb = await replaySnapshot({ ...clone(archive), rows: broken });
+  check("replay: stored inputs text that does not parse → no match, row named, no throw",
+    sb.match === false && sb.rows_consistent === false && sb.diff.rows.length === 1 && sb.diff.rows[0].subject === "asset:" + a(2), sb.diff);
 }
 
 // ---- 2. header contents, tie policy ------------------------------------------
@@ -429,7 +472,7 @@ let N1;
   const doc = readFileSync(path.join(root, "docs/data-contracts/capitalization.md"), "utf8");
   check("contract: an undated input is withheld as stale-input, null included", /\*\*Undated inputs \(#589\)\.\*\*/.test(doc) && /missing or `null` `observed_at` on any one of them withholds the row as `stale-input`/.test(doc));
   check("contract: persist and restate refuse a build that no longer matches its hash", /`rejected-integrity` \(#589\)/.test(doc) && doc.includes('`check: "invariants"`') && doc.includes('`check: "content-hash"`') && /writes no header and no rows/.test(doc));
-  check("contract: replay compares the rebuild and the stored rows", ["`rebuild_match`", "`rows_consistent`", "`stored_hash`"].every((w) => doc.includes(w)));
+  check("contract: replay compares the rebuild and the stored rows", ["`rebuild_match`", "`rows_consistent`", "`stored_hash`", "`header_missing`", "as JSON text"].every((w) => doc.includes(w)));
   check("contract: reconciliation reasons and the netting rule are stated, and it is not yet a gate",
     ["`observation-not-found`", "`foreign-subject`", "`value-mismatch`", "`reconcileSnapshot`"].every((w) => doc.includes(w)) && /\*\*Netted rows\.\*\*/.test(doc) && /\*\*Not a gate yet\.\*\*/.test(doc));
 }
