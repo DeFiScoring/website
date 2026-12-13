@@ -12,7 +12,9 @@
 // Everything is read from frozen rank snapshots (#165) and the observation
 // rows they reference (#160). Nothing here computes a capitalization: a
 // response shows what a published snapshot holds, so a response addressed by
-// snapshot id is byte-identical every time it is fetched.
+// snapshot id is byte-identical every time it is fetched. That includes the
+// capitalization detail and its FDV, which is the one recorded by the
+// snapshot's publication (#587).
 //
 // Row `inputs` convention (written by the snapshot builder's caller):
 //   { price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...],
@@ -345,6 +347,9 @@ const ROW_SQL = `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid
 // rankings selects it, so a request pinned to an older snapshot shows the
 // rank it had there even if the subject has since left eligibility
 // (S04-067). Unaddressed: the latest published snapshot carrying it.
+// The selected row (or `absent` header) comes back with the rankings read's
+// stamp, so a read pinned to one snapshot is stamped and cached the same way
+// on both routes, also for a subject that is not in that snapshot (#587).
 async function capRowFor(ctx, subjectId, cohort) {
   const q = ctx.url.searchParams;
   if (q.get('snapshot') || q.get('as_of') || q.get('known_at')) {
@@ -352,7 +357,8 @@ async function capRowFor(ctx, subjectId, cohort) {
     if (sel.bad) return { bad: true };
     if (sel.missing) return { missing: true };
     if (sel.none) return null;
-    return (await ctx.db.prepare(ROW_SQL).bind(subjectId, sel.h.snapshot_id).first()) || { absent: sel.h };
+    const row = await ctx.db.prepare(ROW_SQL).bind(subjectId, sel.h.snapshot_id).first();
+    return { ...(row || { absent: sel.h }), snapshotStamp: stamp(ctx, sel) };
   }
   return ctx.db.prepare(
     `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid, h.max_observation_age_s, h.source_policy_version, h.netting_policy_version
@@ -370,13 +376,14 @@ async function capitalization(ctx, raw) {
   const r = await capRowFor(ctx, p.id, cohort);
   if (r?.bad) return ctx.fail('invalid_as_of', 'as_of must be ISO-8601 or unix ms');
   if (r?.missing) return ctx.fail('not_found', 'no published snapshot with this id in this cohort');
+  const st = r?.snapshotStamp || { now: ctx.now, explicitAsOf: false };
   if (r?.absent) {
     const body = envelope({
       data: { subject: { subject_type: p.kind === 'asset' ? 'asset' : 'nft_collection', subject_id: p.id }, snapshot_id: r.absent.snapshot_id, effective_at: r.absent.snapshot_at,
         rank: null, rank_status: 'not-catalogued', [MEASURE_KEY]: { value: null, unit: CAP_UNIT, reason: 'not-in-this-snapshot', cap_status: null } },
-      status: 'populated', asOf: ms(r.absent.snapshot_at), knownAt: ms(r.absent.published_at), now: ctx.now, self: ctx.self, methodologyUrl: METHODOLOGY_URL,
+      status: 'populated', asOf: ms(r.absent.snapshot_at), knownAt: ms(r.absent.published_at), now: st.now, self: ctx.self, methodologyUrl: METHODOLOGY_URL,
     });
-    return respond(body, { request: ctx.request });
+    return respond(body, { explicitAsOf: st.explicitAsOf, request: ctx.request });
   }
   if (!r) {
     const body = envelope({
@@ -418,24 +425,46 @@ async function capitalization(ctx, raw) {
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
-    fully_diluted_valuation: await fdvFor(ctx, p.id, atMs),
+    fully_diluted_valuation: await fdvFor(ctx, p.id, atMs, st.explicitAsOf ? ms(r.published_at) : null),
     protocol_tvl: null,
     null_reasons: { protocol_tvl: 'not-applicable', ...(price ? {} : { price: 'not-recorded' }), ...(supply ? {} : { supply: 'not-recorded' }), ...(fx ? {} : { fx: 'not-applicable' }) },
   };
   const body = envelope({
-    data, status: 'populated', asOf: atMs, knownAt: ms(r.published_at), now: ctx.now,
+    data, status: 'populated', asOf: atMs, knownAt: ms(r.published_at), now: st.now,
     self: ctx.self, methodologyUrl: METHODOLOGY_URL,
   });
-  return respond(body, { request: ctx.request });
+  return respond(body, { explicitAsOf: st.explicitAsOf, request: ctx.request });
 }
 
-async function fdvFor(ctx, subjectId, atMs) {
+// The FDV row for a snapshot time: the latest computed row effective by then
+// that no other row supersedes.
+//
+// knownMs is the knowledge cutoff of a read pinned to one snapshot (?snapshot=,
+// or an explicit as_of and known_at): that snapshot's published_at. Both the
+// candidate row and the row superseding it must have been recorded by then, so
+// a correction recorded later neither replaces the value the snapshot was
+// published with nor hides it, and a first FDV recorded later does not appear
+// in an earlier snapshot. FDV is not part of the hashed snapshot rows; this
+// cutoff is what keeps it fixed. The corrected value is read from the next
+// publication on (a later snapshot time, or a restated revision).
+//
+// Open in #587, not decided here:
+//  - knownMs null is every other read (no parameter, as_of alone, known_at
+//    alone). It keeps the behaviour it had: no cutoff, the latest FDV on
+//    record. Whether it also stops at the publication, and whether a later
+//    correction then gets its own dated field, is the owner's decision.
+//  - for as_of + known_at the cutoff is the selected revision's published_at,
+//    not the requested known_at, so a later known_at shows a correction only
+//    where a later revision exists.
+async function fdvFor(ctx, subjectId, atMs, knownMs) {
   if (!(await tableExists(ctx.db, 'fdv_observations'))) return null;
+  const pinned = knownMs != null;
   const f = await ctx.db.prepare(
-    `SELECT * FROM fdv_observations o WHERE subject_id = ? AND effective_at <= ? AND status = 'computed'
-        AND NOT EXISTS (SELECT 1 FROM fdv_observations r WHERE r.supersedes = o.fdv_id)
-      ORDER BY effective_at DESC, recorded_at DESC LIMIT 1`,
-  ).bind(subjectId, atMs).first();
+    `SELECT * FROM fdv_observations o WHERE o.subject_id = ? AND o.effective_at <= ? AND o.status = 'computed'
+        ${pinned ? 'AND o.recorded_at <= ?' : ''}
+        AND NOT EXISTS (SELECT 1 FROM fdv_observations r WHERE r.supersedes = o.fdv_id${pinned ? ' AND r.recorded_at <= ?' : ''})
+      ORDER BY o.effective_at DESC, o.recorded_at DESC LIMIT 1`,
+  ).bind(subjectId, atMs, ...(pinned ? [knownMs, knownMs] : [])).first();
   return f ? { value: ctx.withheld.has('fully_diluted_valuation') ? null : f.value, unit: f.currency, effective_at: iso(f.effective_at), fdv_id: f.fdv_id } : null;
 }
 

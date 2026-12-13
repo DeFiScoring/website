@@ -51,6 +51,21 @@
   yet a publication gate, and a netting list does not excuse a difference
   until #164 defines its amounts. No job builds or publishes snapshots yet,
   so no stored data changes; `builder_version` stays `1.0.0` (#589).
+- `GET /api/v1/assets/{id}/capitalization` addressed to a snapshot id, or to
+  an explicit `as_of` and `known_at`, returns the fully diluted valuation
+  recorded by that snapshot's `published_at`: the FDV row and any row
+  superseding it must both have been recorded by then. A correction recorded
+  later no longer changes or hides the value, and a first FDV recorded later
+  stays `null` there; the later value is read from the next publication on.
+  These reads are now stamped with the publication time and cached for a day
+  like the rankings read, for a subject in the snapshot and for one that is
+  not, so the same request returns the same bytes and ETag. Reads that name
+  no snapshot and no (`as_of`, `known_at`) pair are unchanged and still show
+  the latest recorded FDV; whether they should, and whether the requested
+  `known_at` rather than the revision's publication time should be the
+  cutoff, are open decisions written in
+  `docs/data-contracts/read-api-v1.md` and pinned by tests. `/api/v1` is not
+  registered in the Worker yet, so no served response changes (#587).
 
 ## Unreleased — Evidence store interface (#196)
 
