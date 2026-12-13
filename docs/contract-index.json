@@ -6,8 +6,10 @@
     "table_ownership": "A table belongs to the issue whose migration first creates it. Other issues extend it (ALTER, new columns) as consumers and do not re-create it.",
     "shared_files": "Feature PRs do not edit shared integration files. They record the line and anchor they need on #200, and the integrator applies those requests in recorded order after the feature lands.",
     "legacy": "owner_issue \"legacy\" marks schema that predates the platform plan (#105). It is owned as-is until an issue adopts it.",
-    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one.",
-    "shared_files_runner": "test/run.mjs SUITES lines are applied by session 03 in batches from registrations[], once each test file is on main. Feature PRs request the line and anchor on #200 and leave test/run.mjs unchanged (owner ruling 2026-12-10)."
+    "migration_immutability": "A migration on main is never edited: its sha256 is recorded here and checked (#82). Fix a shipped migration with a new one. The change that puts a file in migrations/ sets its entry to main and records the sha256: a file whose entry is still planned (migration-not-promoted) or main without a sha256 (migration-no-checksum) fails the check, because nothing would hold its bytes (#560). The checksums are in the same tree as the migrations, so the checker also compares migrations/ with a trusted base commit (--base or CONTRACT_INDEX_BASE): a file the base has keeps its bytes, name and slot, and only additions pass.",
+    "shared_files_runner": "test/run.mjs SUITES lines are applied by session 03 in batches from registrations[], once each test file is on main. Feature PRs request the line and anchor on #200 and leave test/run.mjs unchanged (owner ruling 2026-12-10).",
+    "promotion": "A table, route or runner line that has landed while its entry still says planned or requested is listed as stale and does not fail the check; only migrations fail (#560). Whether the others should fail too is the owner's choice and is not taken here.",
+    "route_status": "Route facts come from V1_ROUTES in worker/handlers/v1/index.js, from what handleV1 answers for each entry, and from whether worker/index.js hands /api/v1 to handleV1; string literals are not read (#560). A route is implemented when all three hold. A route that is declared and answered but not reachable from worker/index.js stays planned and is reported as not served; the router line is its registrations[] entry for worker/index.js."
   },
   "migrations": [
     {
@@ -142,30 +144,34 @@
     {
       "slot": "0018",
       "file": "0018_registry.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 150,
-      "pr": 266
+      "pr": 266,
+      "sha256": "42dba00836a3c3781a7bc91a9038b060f95cca96dac23768051e372984c5fe68"
     },
     {
       "slot": "0019",
       "file": "0019_model_registry.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 176,
-      "pr": 331
+      "pr": 331,
+      "sha256": "b33711d76ab7a6ea364a9ea66683ff4326b0c1ab6f258ce85c91da385fd178ad"
     },
     {
       "slot": "0020",
       "file": "0020_risk_lineage.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 175,
-      "pr": 331
+      "pr": 331,
+      "sha256": "b57704e7a217a7e03401b25b6e5885d0b66eb4657c4999187291d113888746d0"
     },
     {
       "slot": "0021",
       "file": "0021_risk_snapshots.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 179,
-      "pr": 331
+      "pr": 331,
+      "sha256": "cf788ddc27d9d12f5c4fb5870a9a4cbd51e01ca9aeb6878ce59ceae61e50351a"
     },
     {
       "slot": "0022",
@@ -187,35 +193,39 @@
     {
       "slot": "0024",
       "file": "0024_inclusion_decisions.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 153,
       "pr": 266,
       "note": "stranded on the relaxed-sagan stack; recovered by #266 @2be1c54c (all 11 stranded branches covered; 163-cap-math's remainder is superseded by #401)",
-      "merged_via": 342
+      "merged_via": 342,
+      "sha256": "37a8070d6cecac349d67fba0e3001527c7b0b6e9fb2cbe9e0fc39f63388aed03"
     },
     {
       "slot": "0025",
       "file": "0025_model_change_control.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 185,
-      "pr": 331
+      "pr": 331,
+      "sha256": "59727dc3af1c1740f5e08737a708c018a070aa68b8ee37e66728454242ebca7f"
     },
     {
       "slot": "0026",
       "file": "0026_ingest_staging.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 144,
       "pr": 293,
       "merged_via": 351,
-      "note": "#351 merged into s07-cron-wiring; carried by #293"
+      "note": "#351 merged into s07-cron-wiring; carried by #293",
+      "sha256": "1ebfaa8e283e425535624cbd603c51eeeb228a9e634b0179fcafe10e824378d4"
     },
     {
       "slot": "0027",
       "file": "0027_cap_observations.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 160,
       "pr": 347,
-      "note": "byte-identical in #293 and #347 (blob 6625a5d9); whichever lands second carries it unchanged"
+      "note": "byte-identical in #293 and #347 (blob 6625a5d9); whichever lands second carries it unchanged",
+      "sha256": "8590dca09f860081a6e8d7c0573502e7674832a5f74e2577e5bd8b181edb069b"
     },
     {
       "slot": "0028",
@@ -255,11 +265,12 @@
     {
       "slot": "0032",
       "file": "0032_evidence_objects.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 196,
       "pr": 369,
       "merged_via": 377,
-      "note": "#377 merged into 196-store; carried by #369"
+      "note": "#377 merged into 196-store; carried by #369",
+      "sha256": "2534f598079c072a43ab9740f7a2e53ed47b0ae5bc147af2240afe20cba68c64"
     },
     {
       "slot": "0033",
@@ -273,9 +284,10 @@
     {
       "slot": "0034",
       "file": "0034_risk_overrides.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 184,
-      "pr": 331
+      "pr": 331,
+      "sha256": "31313c7d73cbaee3a3e0c5c3629d38629d6ac3a3c9e821326622687b774f1c3a"
     },
     {
       "slot": "0035",
@@ -288,20 +300,22 @@
     {
       "slot": "0036",
       "file": "0036_correction_requests.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 158,
       "pr": 266,
       "note": "stranded on the relaxed-sagan stack; recovered by #266 @2be1c54c (all 11 stranded branches covered; 163-cap-math's remainder is superseded by #401)",
-      "merged_via": 385
+      "merged_via": 385,
+      "sha256": "adccd2961e77dd29b2cd6885838c2c9534cd2699d7e80f463521c8c75d7b628a"
     },
     {
       "slot": "0037",
       "file": "0037_coverage_metrics.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 167,
       "pr": 266,
       "note": "stranded on the relaxed-sagan stack; recovered by #266 @2be1c54c (all 11 stranded branches covered; 163-cap-math's remainder is superseded by #401)",
-      "merged_via": 397
+      "merged_via": 397,
+      "sha256": "e70da567b7c777f8ddfb1e4b4d4d86dd4275fe6d96f583004a226473fc5f6e15"
     },
     {
       "slot": "0038",
@@ -543,139 +557,153 @@
       "name": "registry_entities",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_assets",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_deployments",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_relationships",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_names",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_labels",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_control_facets",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_identifier_mappings",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "registry_events",
       "owner_issue": 150,
       "migration": "0018",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_families",
       "owner_issue": 176,
       "migration": "0019",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_versions",
       "owner_issue": 176,
       "migration": "0019",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_transitions",
       "owner_issue": 176,
       "migration": "0019",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_gate_artifacts",
       "owner_issue": 176,
       "migration": "0019",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "class_gate_events",
       "owner_issue": 176,
       "migration": "0019",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "observations",
       "owner_issue": 175,
       "migration": "0020",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "features",
       "owner_issue": 175,
       "migration": "0020",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "feature_inputs",
       "owner_issue": 175,
       "migration": "0020",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_evaluations",
       "owner_issue": 175,
       "migration": "0020",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "evaluation_inputs",
       "owner_issue": 175,
       "migration": "0020",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "dimension_values",
       "owner_issue": 175,
       "migration": "0020",
-      "status": "planned"
+      "status": "implemented"
+    },
+    {
+      "name": "observation_dead_letters",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "implemented",
+      "note": "created by 0020, so #175 owns it under table_ownership; written by the ingestion idempotency contract (#197), which the 'observation identity' overlap lists as the other claimant"
+    },
+    {
+      "name": "observation_attempts",
+      "owner_issue": 175,
+      "migration": "0020",
+      "status": "implemented",
+      "note": "created by 0020, so #175 owns it under table_ownership; written by the ingestion idempotency contract (#197), which the 'observation identity' overlap lists as the other claimant"
     },
     {
       "name": "risk_snapshots",
       "owner_issue": 179,
       "migration": "0021",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "risk_snapshot_items",
       "owner_issue": 179,
       "migration": "0021",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "risk_snapshot_pointer_events",
       "owner_issue": 179,
       "migration": "0021",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "routing_revisions",
@@ -699,85 +727,85 @@
       "name": "inclusion_decisions",
       "owner_issue": 153,
       "migration": "0024",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_change_reviews",
       "owner_issue": 185,
       "migration": "0025",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_shadow_runs",
       "owner_issue": 185,
       "migration": "0025",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_canary_plans",
       "owner_issue": 185,
       "migration": "0025",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_guardrail_events",
       "owner_issue": 185,
       "migration": "0025",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_promotions",
       "owner_issue": 185,
       "migration": "0025",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "model_rollbacks",
       "owner_issue": 185,
       "migration": "0025",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "ingest_staging",
       "owner_issue": 144,
       "migration": "0026",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "price_observations",
       "owner_issue": 160,
       "migration": "0027",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "supply_observations",
       "owner_issue": 160,
       "migration": "0027",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "fx_observations",
       "owner_issue": 160,
       "migration": "0027",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "tvl_observations",
       "owner_issue": 160,
       "migration": "0027",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "cap_observations",
       "owner_issue": 160,
       "migration": "0027",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "fdv_observations",
       "owner_issue": 160,
       "migration": "0027",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "roles",
@@ -855,43 +883,43 @@
       "name": "risk_overrides",
       "owner_issue": 184,
       "migration": "0034",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "risk_override_audit",
       "owner_issue": 184,
       "migration": "0034",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "risk_override_events",
       "owner_issue": 184,
       "migration": "0034",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "evidence_objects",
       "owner_issue": 196,
       "migration": "0032",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "correction_requests",
       "owner_issue": 158,
       "migration": "0036",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "correction_actions",
       "owner_issue": 158,
       "migration": "0036",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "coverage_metrics",
       "owner_issue": 167,
       "migration": "0037",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "chain_checkpoints",
@@ -1246,7 +1274,7 @@
         197,
         245
       ],
-      "note": "envelope merged (#194); 0020 observations (#175) and 0027 *_observations (#160) are both planned"
+      "note": "envelope merged (#194); 0020 observations (#175) and 0027 *_observations (#160) are both on main. observation_attempts and observation_dead_letters (0020) are listed under #175 by the table_ownership rule; #197 writes them and has not been assigned them"
     },
     {
       "topic": "ranking-row composition",
@@ -1299,7 +1327,7 @@
       "entry": "admin-audit",
       "test": "test/admin-audit.mjs",
       "pr": 357,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -1315,7 +1343,7 @@
       "entry": "admin-backfill",
       "test": "test/admin-backfill.mjs",
       "pr": 352,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1336,7 +1364,7 @@
       "entry": "ai-narrative",
       "test": "test/ai-narrative.mjs",
       "pr": 389,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -1354,7 +1382,7 @@
       "entry": "alert-pipeline",
       "test": "test/alert-pipeline.mjs",
       "pr": 406,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -1380,21 +1408,21 @@
       "entry": "api-legacy-shapes",
       "test": "test/api-legacy-shapes.mjs",
       "pr": 367,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "approval-cursor",
       "test": "test/approval-cursor.mjs",
       "pr": 352,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "asset-bands",
       "test": "test/asset-bands.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1416,21 +1444,21 @@
       "entry": "backfill",
       "test": "test/backfill.mjs",
       "pr": 352,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "baseline-comparison",
       "test": "test/baseline-comparison.mjs",
       "pr": 302,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "canvas-inventory",
       "test": "test/canvas-inventory.mjs",
       "pr": 267,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1486,7 +1514,7 @@
       "entry": "class-gate",
       "test": "test/class-gate.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1528,7 +1556,7 @@
       "entry": "classification",
       "test": "test/classification.mjs",
       "pr": 349,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1577,7 +1605,7 @@
       "entry": "contract-index",
       "test": "test/contract-index.mjs",
       "pr": 380,
-      "status": "requested",
+      "status": "main",
       "note": "session 03 (integrator); lands with its PR"
     },
     {
@@ -1620,7 +1648,7 @@
       "entry": "data-plane",
       "test": "test/data-plane.mjs",
       "pr": 341,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1719,7 +1747,7 @@
       "entry": "ids",
       "test": "test/ids.mjs",
       "pr": 266,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1736,21 +1764,21 @@
       "entry": "inclusion",
       "test": "test/inclusion.mjs",
       "pr": 342,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "ingest",
       "test": "test/ingest.mjs",
       "pr": 351,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "ingest-contract",
       "test": "test/ingest-contract.mjs",
       "pr": 413,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -1758,7 +1786,7 @@
       "entry": "ingest-market",
       "test": "test/ingest-market.mjs",
       "pr": 354,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1779,7 +1807,7 @@
       "entry": "integration-evidence",
       "test": "test/integration-evidence.mjs",
       "pr": 436,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -1787,7 +1815,7 @@
       "entry": "job-lag",
       "test": "test/job-lag.mjs",
       "pr": 287,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1808,7 +1836,7 @@
       "entry": "lineage",
       "test": "test/lineage.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1854,14 +1882,14 @@
       "entry": "model-change",
       "test": "test/model-change.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "model-registry",
       "test": "test/model-registry.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1942,7 +1970,7 @@
       "entry": "observations",
       "test": "test/observations.mjs",
       "pr": 347,
-      "status": "carried",
+      "status": "main",
       "also": [
         394
       ]
@@ -1952,14 +1980,14 @@
       "entry": "outcomes",
       "test": "test/outcomes.mjs",
       "pr": 302,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "overrides",
       "test": "test/overrides.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1973,14 +2001,14 @@
       "entry": "pages-router",
       "test": "test/pages-router.mjs",
       "pr": 86,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "portfolio-adapter",
       "test": "test/portfolio-adapter.mjs",
       "pr": 426,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2002,7 +2030,7 @@
       "entry": "price-identity",
       "test": "test/price-identity.mjs",
       "pr": 260,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2023,7 +2051,7 @@
       "entry": "provider-scenarios",
       "test": "test/provider-scenarios.mjs",
       "pr": 396,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2052,28 +2080,28 @@
       "entry": "reconcile",
       "test": "test/reconcile.mjs",
       "pr": 349,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "registry",
       "test": "test/registry.mjs",
       "pr": 266,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "registry-lifecycle",
       "test": "test/registry-lifecycle.mjs",
       "pr": 349,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "registry-parity",
       "test": "test/registry-parity.mjs",
       "pr": 350,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2087,7 +2115,7 @@
       "entry": "release-boundary",
       "test": "test/release-boundary.mjs",
       "pr": 346,
-      "status": "requested",
+      "status": "main",
       "note": "needs #291's ledger and attestation modules; runner line added in #291 (58b85a0)"
     },
     {
@@ -2095,7 +2123,7 @@
       "entry": "release-candidates",
       "test": "test/release-candidates.mjs",
       "pr": 416,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2118,7 +2146,7 @@
       "entry": "release-record",
       "test": "test/release-record.mjs",
       "pr": 284,
-      "status": "requested",
+      "status": "main",
       "note": "session 03 (integrator); lands with its PR; test file on main; runner line in #487"
     },
     {
@@ -2136,7 +2164,7 @@
       "entry": "rescore-queue",
       "test": "test/rescore-queue.mjs",
       "pr": 330,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2150,7 +2178,7 @@
       "entry": "research-detail",
       "test": "test/research-detail.mjs",
       "pr": 267,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2171,7 +2199,7 @@
       "entry": "research-index",
       "test": "test/research-index.mjs",
       "pr": 267,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2188,7 +2216,7 @@
       "entry": "reviewer-api",
       "test": "test/reviewer-api.mjs",
       "pr": 422,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2251,7 +2279,7 @@
       "entry": "scheduled-runs",
       "test": "test/scheduled-runs.mjs",
       "pr": 293,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2277,14 +2305,14 @@
       "entry": "site-build",
       "test": "test/site-build.mjs",
       "pr": 86,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
       "entry": "snapshot",
       "test": "test/snapshot.mjs",
       "pr": 331,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2305,7 +2333,7 @@
       "entry": "states",
       "test": "test/states.mjs",
       "pr": 267,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2326,7 +2354,7 @@
       "entry": "subject",
       "test": "test/subject.mjs",
       "pr": 266,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2368,7 +2396,7 @@
       "entry": "validation-benchmark-rehearsal",
       "test": "test/validation-benchmark-rehearsal.mjs",
       "pr": 429,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2383,7 +2411,7 @@
       "entry": "validation-history-ledger",
       "test": "test/validation-history-ledger.mjs",
       "pr": 428,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2391,7 +2419,7 @@
       "entry": "validation-ops-adapter",
       "test": "test/validation-ops-adapter.mjs",
       "pr": 373,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2399,7 +2427,7 @@
       "entry": "validation-ops-metrics",
       "test": "test/validation-ops-metrics.mjs",
       "pr": 373,
-      "status": "requested",
+      "status": "main",
       "note": "test file on main; runner line in #487"
     },
     {
@@ -2421,7 +2449,7 @@
       "entry": "walk-forward",
       "test": "test/walk-forward.mjs",
       "pr": 302,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",

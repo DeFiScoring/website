@@ -123,6 +123,30 @@
   behaviour; the owner's confirmation is still open. Test and
   `docs/workerd-runtime.md` only; the harness is still not in `npm test`
   or a workflow (#200).
+- `test/contract-index.mjs` passes again and now runs in `npm test`
+  (#560); it was 44 of 47. `docs/contract-index.json` is brought up to the
+  tree: the twelve migrations that had landed as `planned` (0018–0021,
+  0024–0027, 0032, 0034, 0036, 0037) are `main` with their sha256, their 44
+  tables are `implemented`, 52 runner lines are `main`, and
+  `observation_attempts` and `observation_dead_letters` are listed under
+  #175, whose migration creates them (#197 writes them; the open
+  "observation identity" overlap says so). `scripts/contract-index.mjs`
+  changes in three ways. A migration file whose entry is still `planned`, or
+  `main` without a sha256, is now a failure (`migration-not-promoted`,
+  `migration-no-checksum`), not a note, so a one-line edit is caught for
+  every file on disk; landed tables, routes and runner lines are still only
+  listed. `--base <ref>` (or `CONTRACT_INDEX_BASE`) compares `migrations/`
+  with a base commit: a file the base has must keep its bytes, name and
+  slot, which also catches an edit made together with its recorded sha256;
+  a ref that does not resolve is `base-unresolved`, never a skip. Route
+  facts come from `V1_ROUTES`, from what `handleV1` answers for each entry
+  and from whether `worker/index.js` reaches `handleV1`; string literals
+  such as `'/api/v1/'` are no longer read as endpoints. The 14 declared
+  routes stay `planned` and are reported as not served: `worker/index.js`
+  does not call `handleV1`, so the Worker answers every `/api/v1` path with
+  its plain 404. No migration, route or Worker code changed. No workflow
+  passes a base yet, so a one-commit CI checkout prints a NOTE for the
+  comparison of the repository itself.
 
 ## Unreleased — Ingestion idempotency contract (#197)
 
