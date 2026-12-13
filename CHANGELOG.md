@@ -66,6 +66,16 @@
   commands are in `docs/architecture/integration-evidence.md`. The new
   `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
 
+## Unreleased — Repaired test scripts (CI audit)
+
+- `test/workerd-evidence.mjs` follows the store's current mismatch rule
+  (#558). Different bytes at a content key: the write is `write_failed` /
+  `object_mismatch`, the object is unchanged, no manifest row exists, the
+  read is `missing` and the publication is `unavailable`. A separate case
+  overwrites a stored object through the raw R2 binding and expects
+  `tampered` with no bytes. The check that pinned the old unverified write
+  is removed. Test and `docs/workerd-runtime.md` only; the store is unchanged.
+
 ## Unreleased — Ingestion idempotency contract (#197)
 
 - New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.
