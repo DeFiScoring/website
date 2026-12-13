@@ -1371,7 +1371,8 @@
       "entry": "api-legacy-additive",
       "test": "test/api-legacy-additive.mjs",
       "pr": 367,
-      "status": "unrequested"
+      "status": "main",
+      "note": "runner line added with the test repair (#562)"
     },
     {
       "file": "test/run.mjs",

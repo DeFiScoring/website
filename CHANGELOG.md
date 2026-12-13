@@ -85,6 +85,18 @@
   exits 1 without a stack trace; tables and columns are then not compared.
   New cases cover a missing, a removed and a renamed migration in the 0018+
   range. The suite now runs in `npm test`.
+- `test/api-legacy-additive.mjs` runs to its summary again (#562). The
+  adapter in `worker/lib/legacy-additive.js` no longer adds a `subject`:
+  the wallet response already carries `{ subject_type, subject_id }` (#156)
+  and the adapter was refusing to overwrite it with a `{ type, id }` one.
+  It now adds `quantity` and `scale` (and `model` on the protocol payload)
+  and leaves the served subject as it is; a protocol subject waits for the
+  slug mapping (#159). The refusal to overwrite an existing key is unchanged
+  and is checked per key. A throw in one case is that case's failure. The
+  golden shapes list `subject` for the wallet cases, so removing or
+  reshaping it fails `test/api-legacy-shapes.mjs`. `docs/api-migration.md`
+  says which additive fields are served. The adapter is still not wired
+  into the router; the suite now runs in `npm test`.
 
 ## Unreleased — Ingestion idempotency contract (#197)
 
