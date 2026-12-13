@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+// Release ledger and rollback target (#133, slice 2).
+//
+//   node scripts/release-ledger.mjs --dir <records> [--attestation attestation.json]
+//        [--fetch-report fetch-report.json] [--out ledger.json]
+//
+// <records> holds the `release-record.json` artifacts of past deploy runs
+// (one per sub-directory or file; scripts/release-record.mjs from #132 writes
+// them). The ledger is the append-only list of every run that published —
+// commit, Worker version id, run id and attempt, artifact digest, publisher,
+// end state, verified-at — newest last.
+//
+// "Newest" is by publication (#553): the time the upload finished, from the
+// upload receipt in the record. A record's `generated_at` is never used for
+// order, because re-running a run's record job writes a new one for the same
+// upload. The current Actions release is the last published entry. The
+// rollback target is the last entry that is verified, by a smoke check of the
+// same commit made after the upload finished, and that names the Worker
+// version id and the artifact digest to return to.
+//
+// Each entry also carries the latest check made of its upload (`last_verify`,
+// #584): its own run's smoke check, or a later verify_only dispatch, passed
+// or failed. A failed verify_only check changes neither the entry's end state
+// nor whether it can be a rollback target; it is carried so that the evidence
+// report does not call a release verified after its latest check failed.
+// `verified_base` is the host the check behind `verified_at` was made against
+// (#585), so the report can tell a release verified somewhere else.
+//
+// With an attestation (scripts/attest.mjs), the ledger also answers "who
+// published what production is serving?": an Actions run in the ledger, or
+// `unidentified` — a publisher outside this repository's deploy workflow.
+// With the collector's fetch report as well, a served commit the ledger does
+// not hold is `unknown` instead when a run for it left a record that could
+// not be read (#585): the ledger cannot say that commit was never published.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { bindingGap, publicationOrder, timeMs as time } from "./release-record.mjs";
+import { READ_FAILURES } from "./release-evidence.mjs";
+
+// outcome-uncertain (#468): wrangler ran or was cancelled without a version id,
+// so Cloudflare may have accepted it. Counted as live and unverified, never as
+// a rollback target, until a read-only check or a later release settles it.
+const PUBLISHED = new Set(["published-verified", "published-unverified", "outcome-uncertain", "verify-rerun-passed"]);
+const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
+
+// Why an entry is not a rollback target, or null when it can be one.
+function rollbackExcluded(e) {
+  if (!VERIFIED.has(e.end_state)) return `not verified (${e.end_state})`;
+  if (e.verification_gap) return e.verification_gap;
+  if (!e.version_id) return "no Worker version id on record";
+  if (!e.artifact_digest) return "no artifact digest on record";
+  return null;
+}
+
+// One check of an entry's upload, as `last_verify` carries it. `unreachable`:
+// the host gave no answer, which is not a wrong answer (scripts/smoke.mjs).
+const checkOf = (r, ok) => ({ ok, checked_at: r.verify.checked_at, run_id: r.run?.id ?? null, verify_only: !!r.run?.verify_only,
+  unreachable: !ok && r.verify?.unreachable === true, failing_checks: ok ? [] : r.verify?.failing_checks ?? [] });
+
+export function buildLedger(records) {
+  // A run can leave several records (re-runs of verify, or of the record job
+  // itself); its latest attempt speaks for it.
+  const byRun = new Map();
+  for (const r of records) {
+    if (!r || r.schema !== 1 || !r.commit || !r.end_state) continue;
+    const key = r.run?.id ?? `${r.commit}:${r.generated_at}`;
+    const prev = byRun.get(key);
+    const a = r.run?.attempt ?? 0, b = prev?.run?.attempt ?? 0;
+    if (!prev || a > b || (a === b && String(r.generated_at) > String(prev.generated_at))) byRun.set(key, r);
+  }
+  const runs = [...byRun.values()];
+  // When each entry's record was written. Never used for order; only as the
+  // latest moment an upload with no receipt can have finished (below).
+  const written = new Map();
+  // One entry per run that published, placed by when its upload finished. The
+  // time, version id and artifact digest come from the upload receipt, so a
+  // later record for the same upload cannot move or re-label the entry.
+  const entries = publicationOrder(runs.filter((r) => !r.run?.verify_only && PUBLISHED.has(r.end_state)).map((r) => {
+    const verified = VERIFIED.has(r.end_state);
+    // Whether the record's smoke check is about this upload at all (#553).
+    const gap = bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at,
+      verifyAttempt: r.verify?.attempt ?? 1, upload: r.upload ?? {} });
+    const entry = {
+      commit: r.commit,
+      version_id: r.upload?.version_id ?? null,
+      publisher: "github-actions",
+      run_id: r.run?.id ?? null,
+      // The attempt that uploaded, and the attempt that wrote the record.
+      run_attempt: r.upload?.attempt ?? r.run?.attempt ?? null,
+      record_attempt: r.run?.attempt ?? null,
+      artifact_id: r.upload?.artifact_id ?? r.candidate?.artifact_id ?? null,
+      artifact_digest: r.upload?.artifact_digest ?? r.candidate?.artifact_digest ?? null,
+      end_state: r.end_state,
+      published_at: r.upload?.finished_at ?? null,
+      // What placed the entry: the receipt's time, or the run id when there is no receipt.
+      order_basis: time(r.upload?.finished_at) != null ? "upload-receipt" : r.run?.id != null ? "run-id" : "none",
+      verified_at: verified ? r.verify?.checked_at ?? null : null,
+      // The host that check was made against (#585); a passing verify_only check below replaces both.
+      verified_base: verified ? r.verify?.base ?? null : null,
+      // A record may call itself verified on evidence that is not about its
+      // upload (records written before #553 could); the ledger checks again.
+      verification_gap: verified ? gap : null,
+      failing_checks: r.verify?.failing_checks ?? [],
+      // The run's own check of this upload, until a later one replaces it below.
+      last_verify: gap ? null : checkOf(r, verified),
+    };
+    written.set(entry, r.generated_at);
+    return entry;
+  }), (e) => ({ at: e.published_at, run: e.run_id, attempt: e.record_attempt }));
+  // A verify-only dispatch publishes nothing and never reorders anything. It
+  // re-verifies the latest upload of its commit that had finished when it
+  // checked, so it marks that entry; one dated before every upload of the
+  // commit says nothing about any of them. An upload with no receipt has no
+  // finish time: it had finished by the time its record was written (the
+  // record job runs after the upload job), so a later check settles it too.
+  // Such an entry stops reading as uncertain, and still names no version to
+  // roll back to.
+  // A verify_only check that failed verifies nothing and takes nothing back:
+  // the entry keeps its end state and its rollback eligibility. It is still
+  // the latest word on that upload, so it becomes the entry's `last_verify`
+  // (#584), as does a passing one. Checks apply in the order they were made;
+  // one older than the check already on the entry does not replace it. A
+  // verify_only record with no smoke record names no check and marks nothing.
+  const finishedBy = (e) => time(e.published_at) ?? time(written.get(e));
+  const rechecks = runs.filter((r) => r.run?.verify_only && time(r.verify?.checked_at) != null
+    && !bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at }))
+    .sort((a, b) => time(a.verify.checked_at) - time(b.verify.checked_at));
+  for (const r of rechecks) {
+    const checked = time(r.verify.checked_at), passed = VERIFIED.has(r.end_state);
+    const target = [...entries].reverse().find((e) => e.commit === r.commit && finishedBy(e) != null && finishedBy(e) <= checked);
+    if (!target) continue;
+    if (passed) Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verified_base: r.verify.base ?? null, verification_gap: null });
+    if (!(time(target.last_verify?.checked_at) > checked)) target.last_verify = checkOf(r, passed);
+  }
+  for (const e of entries) { e.rollback_excluded = rollbackExcluded(e); e.rollback_eligible = !e.rollback_excluded; }
+  const current = entries[entries.length - 1] ?? null;
+  const rollback = [...entries].reverse().find((e) => e.rollback_eligible) ?? null;
+  return { schema: 1, entries, current, rollback_target: rollback };
+}
+
+// Who published what production serves (#133). Each component (Worker and
+// static build) is identified from its own stamp only: a component that
+// reports no commit (`release: null`, or the HTML fallback at /release.json)
+// is a failure, never filled in from the other component's stamp, and a
+// commit the deploy workflow never published is not Actions' either.
+// "Never published" needs the records to have been read. `fetchReport` is the
+// collector's report (scripts/release-evidence.mjs collect): a run listed for
+// the served commit whose record could not be read (mismatched, rate-limited,
+// …) is why that commit is missing from the ledger, so the publisher is
+// `unknown` and names those runs (`unread_runs`), not `unidentified` (#585).
+export function identifyPublisher(ledger, attestation, fetchReport = null) {
+  if (!attestation) return null;
+  if (attestation.state === "unreachable") return { publisher: "unknown", reason: "production was unreachable; not a publisher finding" };
+  const find = (sha) => [...ledger.entries].reverse().find((e) => e.commit.startsWith(sha) || sha.startsWith(e.commit));
+  const components = {};
+  for (const name of ["worker", "site"]) {
+    const sha = attestation[name]?.sha ?? null;
+    const match = sha ? find(sha) : null;
+    components[name] = { commit: sha, run_id: match?.run_id ?? null, published_by_actions: !!match };
+  }
+  const shas = Object.values(components).map((c) => c.commit);
+  const commit = components.worker.commit ?? components.site.commit;
+  // A component that gave no answer (a partial attestation, #573) did not
+  // report "no commit": it is unanswered, and nothing is concluded about it.
+  const silent = Object.keys(components).filter((n) => !components[n].commit && attestation[n]?.unreachable);
+  const missing = Object.entries(components).filter(([n, c]) => !c.commit && !silent.includes(n)).map(([n]) => n);
+  if (missing.length) {
+    return {
+      publisher: "unidentified", commit, components,
+      reason: missing.length === 2
+        ? `production reports no commit (${attestation.state}); a build without the release stamp — not this repository's deploy workflow`
+        : `the ${missing[0]} reports no commit (${attestation.state}), so its publisher is unknown; the ${missing[0] === "worker" ? "site" : "worker"}`
+          + (silent.length ? " gave no answer" : "'s stamp does not identify it"),
+    };
+  }
+  const foreign = Object.entries(components).filter(([, c]) => c.commit && !c.published_by_actions);
+  const sameCommit = (a, b) => { const [x, y] = [String(a).toLowerCase(), String(b).toLowerCase()]; return x.startsWith(y) || y.startsWith(x); };
+  const unreadFor = (sha) => (Array.isArray(fetchReport?.runs) ? fetchReport.runs : []).filter((r) => READ_FAILURES.has(r.state) && r.head_sha && sameCommit(r.head_sha, sha));
+  const never = foreign.filter(([, c]) => !unreadFor(c.commit).length);
+  if (never.length) {
+    const [n, c] = never[0];
+    return { publisher: "unidentified", commit: c.commit, components, reason: `${foreign.length === 2 && shas[0] === shas[1] ? "" : `the ${n}'s `}${c.commit.slice(0, 12)} was never published by the deploy workflow` };
+  }
+  if (foreign.length) {
+    const [, c] = foreign[0], rows = unreadFor(c.commit);
+    return { publisher: "unknown", commit: c.commit, components, unread_runs: rows.map((r) => r.run_id),
+      reason: `${c.commit.slice(0, 12)} is not in the ledger, and the release record of ${rows.map((r) => `run ${r.run_id} (${r.state})`).join(", ")} for that commit could not be read: `
+        + "whether the deploy workflow published it is not known" };
+  }
+  if (silent.length) {
+    return { publisher: "unknown", commit, components,
+      reason: `the ${silent[0]} gave no answer (${attestation.state}, from the part that answered), so its publisher is not known; the ${silent[0] === "worker" ? "site" : "worker"}'s stamp does not identify it` };
+  }
+  const match = find(components.worker.commit);
+  const isCurrent = ledger.current && match === ledger.current;
+  return {
+    publisher: "github-actions", commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state,
+    // Why that end state does not count for its upload, if it does not (#553),
+    // and the latest check of the upload (#584); the evidence report reads all three.
+    verification_gap: match.verification_gap ?? null, last_verify: match.last_verify ?? null,
+    // The matched entry's version, publication time and verified host (#585).
+    // The version is the ledger's newest for the commit, not one read from production.
+    version_id: match.version_id ?? null, published_at: match.published_at ?? null, verified_base: match.verified_base ?? null, components,
+    reason: (isCurrent ? "the latest Actions release" : `an older Actions release (run ${match.run_id}); the latest is ${ledger.current.commit.slice(0, 12)}`)
+      + (shas[0] !== shas[1] ? `; the site is on ${components.site.commit.slice(0, 12)} (run ${components.site.run_id})` : ""),
+  };
+}
+
+export function readRecords(dir) {
+  const out = [];
+  const walk = (d) => {
+    if (!fs.existsSync(d)) return;
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".json")) { try { out.push(JSON.parse(fs.readFileSync(p, "utf8"))); } catch { /* not a record */ } }
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+// A verified entry whose latest check failed says so next to its verified-at.
+const recheckNote = (e) => (VERIFIED.has(e.end_state) && e.last_verify?.ok === false
+  ? `; latest check ${e.last_verify.unreachable ? "got no answer" : "failed"} ${e.last_verify.checked_at} (run ${e.last_verify.run_id ?? "unknown"})` : "");
+
+export function summaryMarkdown(ledger, who) {
+  const short = (x) => (x ? `\`${String(x).slice(0, 12)}\`` : "—");
+  const lines = ["### Release ledger (deploy workflow)", ""];
+  if (who) lines.push(`**Serving:** ${who.commit ? short(who.commit) : "unknown commit"}, publisher **${who.publisher}**: ${who.reason}.`, "");
+  lines.push(`**Rollback target** (last verified): ${short(ledger.rollback_target?.commit)}${ledger.rollback_target?.version_id ? ` · version \`${ledger.rollback_target.version_id}\`` : ""}`,
+    `**Latest Actions release:** ${short(ledger.current?.commit)} (${ledger.current?.end_state ?? "none recorded"})`, "",
+    "| Commit | Version | Run / attempt | Artifact | End state | Published | Verified | Rollback target? |", "|---|---|---|---|---|---|---|---|",
+    ...[...ledger.entries].reverse().slice(0, 10).map((e) =>
+      `| ${short(e.commit)} | ${e.version_id ? `\`${e.version_id.slice(0, 8)}\`` : "—"} | ${e.run_id ? `${e.run_id} / ${e.run_attempt ?? "—"}` : "—"} | ${e.artifact_digest ? `\`${String(e.artifact_digest).slice(0, 19)}\`` : "—"}` +
+      ` | ${e.end_state} | ${e.published_at ?? "unknown (no receipt)"} | ${e.verified_at ?? "—"}${recheckNote(e)} | ${e.rollback_eligible ? "yes" : `no: ${e.rollback_excluded}`} |`),
+    "");
+  if (!ledger.entries.length) lines.push("_No release records yet: they start with the first deploy after #132._", "");
+  return lines.join("\n");
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : null; };
+  const ledger = buildLedger(readRecords(arg("--dir") || "."));
+  let attestation = null, fetchReport = null;
+  try { attestation = arg("--attestation") ? JSON.parse(fs.readFileSync(arg("--attestation"), "utf8")) : null; } catch { /* none */ }
+  try { fetchReport = arg("--fetch-report") ? JSON.parse(fs.readFileSync(arg("--fetch-report"), "utf8")) : null; } catch { /* none */ }
+  const who = identifyPublisher(ledger, attestation, fetchReport);
+  const out = { ...ledger, serving: who };
+  if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(out, null, 2) + "\n");
+  const md = summaryMarkdown(ledger, who);
+  console.log(md);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+  if (who?.publisher === "unidentified") console.log(`::error::production is served by an unidentified publisher: ${who.reason}`);
+}

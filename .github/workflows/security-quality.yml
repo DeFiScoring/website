@@ -1,8 +1,17 @@
 name: Security and quality
 
+# Owner: Session 06 (#469). The check names "Dependency review" and
+# "Source quality" are stable: branch protection and any merge queue key on
+# them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
+# python, ruby, actions); do not add a second CodeQL workflow here.
+
 on:
   pull_request:
     branches: [main]
+  # Inert until a merge queue is enabled on main. Both checks then report on
+  # the queue commit, so required checks never wait on a check that cannot run.
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -14,10 +23,13 @@ concurrency:
 jobs:
   dependency-review:
     name: Dependency review
+    # The review compares a PR with its base. A queue commit holds PRs that
+    # were each reviewed already; the skipped job satisfies a required check.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
         with:
           fail-on-severity: high
           retry-on-snapshot-warnings: true
@@ -31,12 +43,40 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
       - name: Check whitespace in the PR diff
         run: git diff --check HEAD^1 HEAD
       - name: Check first-party JavaScript syntax
+        # Every tracked script, CommonJS tests included; the vendored slider
+        # (assets/revolution, 5.4.8) is third-party and stays out of scope.
         run: |
-          git ls-files -z -- 'assets/js/*.js' 'worker/*.js' 'test/*.mjs' 'scripts/*.mjs' |
-            xargs -0 -r -n 1 node --check
+          git ls-files -z -- '*.js' '*.mjs' '*.cjs' ':(exclude)assets/revolution/**' |
+            xargs -0 -r -n 1 -P "$(nproc)" node --check
+      - name: Check new action references are pinned
+        # Only `uses:` lines this change adds: each must name a full commit
+        # SHA (or a local ./ action). Existing references are their owners'.
+        run: |
+          added=$(git diff -U0 HEAD^1 HEAD -- '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/**' |
+            grep -E '^\+[[:space:]]*(-[[:space:]]*)?uses:' || true)
+          bad=$(printf '%s\n' "$added" | grep -vE 'uses:[[:space:]]*["'\'']?(\./|docker://[^ ]+@sha256:[0-9a-f]{64}|[^ @]+@[0-9a-f]{40}([[:space:]]|["'\'']|$))' | grep -v '^$' || true)
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "::error::Pin each added action to a full commit SHA, with the version in a comment (uses: owner/action@<40-hex> # vX.Y.Z)."
+            exit 1
+          fi
+      - name: Lint workflow files
+        # actionlint 1.7.12 from its release tarball, checked against the
+        # published sha256. It also runs the runner's shellcheck on run:
+        # scripts; findings below warning level are not failures.
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          tgz="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$tgz" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $tgz" | sha256sum -c -
+          tar -xzf "$tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color

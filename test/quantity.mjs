@@ -86,6 +86,16 @@ const accepts = (name, v) => {
 };
 
 accepts("well-formed severity", sev);
+// Legacy 300–850 index and asset severity stay distinct (S05-006).
+accepts("severity with a 0–100 index value", { ...sev, value: 42 });
+rejects("a 300–850 wallet index presented as a severity value", { ...sev, value: 731 }, "severity_value_out_of_scale");
+rejects("a severity value outside 0–100 (negative)", { ...sev, value: -1 }, "severity_value_out_of_scale");
+rejects("a severity value given as a numeric string", { ...sev, value: "42" }, "severity_value_out_of_scale");
+rejects("a wallet index labelled with a severity level", { ...wal, level: "Low risk" }, "wallet_band_not_in_vocabulary");
+rejects("a wallet index labelled with a confidence level", { ...wal, level: "High confidence" }, "wallet_band_not_in_vocabulary");
+rejects("a wallet index carrying a severity horizon", { ...wal, horizon: "P30D" }, "wallet_index_carries_horizon");
+rejects("a wallet band label as a severity level", { ...sev, level: "Good" }, "severity_level_not_in_vocabulary");
+accepts("a wallet index with its own band label as level", { ...wal, level: "Good" });
 accepts("well-formed coverage", cov);
 accepts("well-formed market size", mkt);
 accepts("well-formed wallet index", wal);

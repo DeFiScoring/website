@@ -9,7 +9,8 @@
  * references the source delivery in `payload_json.replayed_from`.
  */
 
-import { requireAdmin, auditLog } from "../../lib/admin.js";
+import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../../lib/telegram.js";
@@ -63,6 +64,20 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   let payload;
   try { payload = JSON.parse(orig.payload_json || "{}"); } catch { payload = {}; }
 
+  // Re-sending is an external effect: record the intent first (#236). If the
+  // audit store cannot take it, nothing is sent.
+  let body; try { body = await request.json(); } catch { body = {}; }
+  const reason = readReason(request, body);
+  let intent;
+  try {
+    intent = await recordAudited(env, request, auth, {
+      action: "alert.replay", targetId: orig.id, before: null, after: {}, reason, outcome: "intent",
+    });
+  } catch (e) {
+    if (e instanceof AuditError) return auditErrorResponse(e);
+    throw e;
+  }
+
   let status = "failed", errorMsg = null;
   try {
     if (orig.channel_kind === "email") {
@@ -113,21 +128,24 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
     error_message: errorMsg,
     delivered_at: status === "sent" ? now : null,
   };
-  await env.HEALTH_DB.prepare(
+  // The new delivery row and the completion row commit together.
+  const insertDelivery = env.HEALTH_DB.prepare(
     `INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at,
         status, payload_json, error_message, delivered_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(newRow.id, newRow.rule_id, newRow.channel_id, newRow.user_id,
          newRow.fired_at, newRow.status, newRow.payload_json,
-         newRow.error_message, newRow.delivered_at).run();
-
-  await auditLog(env, {
-    actor: auth.user, action: "alert.replay",
-    targetType: "alert_delivery", targetId: orig.id,
-    before: null,
+         newRow.error_message, newRow.delivered_at);
+  const completed = await recordAudited(env, request, auth, {
+    action: "alert.replay", targetId: orig.id, before: null,
     after: { new_delivery_id: newRow.id, status, error: errorMsg },
-    request,
-  });
+    reason, outcome: status === "sent" ? "succeeded" : "failed",
+    completesId: intent.id, reqId: intent.request_id,
+  }, [insertDelivery]).catch(() => null);
+  // The send happened whatever the audit store says: keep the delivery
+  // history even if the completion row could not commit (the intent row
+  // already records the attempt).
+  if (!completed) await insertDelivery.run().catch(() => {});
 
   return json({ success: status === "sent", delivery_id: newRow.id, status, error: errorMsg });
 }

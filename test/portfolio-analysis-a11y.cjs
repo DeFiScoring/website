@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+// Portfolio exposure view (#224) in a real Chromium at 1280px, 390px and 200%
+// zoom, against a stubbed /api/v1/portfolios/{id}/analysis answering with
+// session 11's frozen payload (test/fixtures/portfolio-analysis/
+// peg-loss.golden.json, PR #426) and a stubbed /api/v1/alerts/rules.
+//
+// States: no id, signed-out, plan refusal, not found, insufficient inputs
+// (422: names what is missing, no figure), service unavailable, empty
+// portfolio (no rows, no sample figure), loaded (partial), rules unavailable.
+// Loaded: subtotal wording, failed read never zero, counted-once routes,
+// denominators, scenario ranges, disclaimer visible at 390px with no
+// interaction, a rule with coverage lost reads "No data since" and is not
+// styled as breached, keyboard reach of scroll regions and route details, the
+// load announcement, no horizontal overflow, no browser storage written.
+//
+// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
+// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/portfolio-analysis-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+H.requireBuilt("research/portfolio/index.html");
+const T = H.counter();
+const ok = T.check;
+const G = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/portfolio-analysis/peg-loss.golden.json"), "utf8"));
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const ID = G.inputs.portfolio_id;
+const VIEWPORTS = [
+  { name: "1280px", width: 1280, height: 900 },
+  { name: "390px", width: 390, height: 844 },
+  { name: "200% zoom", width: 640, height: 450 },
+];
+const RULES = {
+  rules: [
+    { id: "rule_pf_nodata", subject_type: "portfolio", subject_id: ID, subject_name: "Fixture portfolio", metric: "portfolio.share.underlying", metric_label: "Largest underlying share",
+      comparator: "above", trigger: 60, clear: 55, unit: "%", state: "breached", coverage: "lost", gap_since: "2026-06-01T12:00:00Z", last_reason: "price_feed_stale",
+      status: "active", last_tick_at: "2026-06-01T12:00:00Z" },
+    { id: "rule_pf_armed", subject_type: "portfolio", subject_id: ID, subject_name: "Fixture portfolio", metric: "portfolio.value_change", metric_label: "Scenario value change",
+      comparator: "below", trigger: -100, clear: -90, unit: "USD", state: "armed", coverage: "ok", status: "active", last_tick_at: "2026-06-01T12:00:00Z" },
+    { id: "rule_other", subject_type: "asset", subject_id: "ast_x", metric: "rating.value", metric_label: "Overall risk severity", comparator: "above", trigger: 60, clear: 55,
+      state: "armed", coverage: "ok", status: "active", last_tick_at: "2026-06-01T12:00:00Z" },
+  ],
+  channels: [], quota: { used: 3, limit: 5 },
+};
+
+function stub(o) {
+  o = o || {};
+  const st = { calls: [] };
+  st.api = async (u, route) => {
+    st.calls.push({ method: route.request().method(), path: u.pathname + u.search });
+    const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
+    if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, RULES);
+    if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) return o.status ? json(o.status, o.body || {}) : json(200, o.payload || G);
+    return json(404, { error: "stubbed" });
+  };
+  return st;
+}
+const settled = (page) => page.waitForFunction(() => {
+  const el = document.getElementById("pf-body");
+  return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
+}, null, { timeout: 10000 });
+const live = (page) => page.evaluate(() => (document.querySelector("#portfolio-analysis [data-defi-live]") || {}).textContent || "");
+const url = (id) => "/research/portfolio/" + (id ? "?id=" + id : "");
+
+async function open(browser, base, vp, u, st) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st ? st.api : undefined });
+  await page.goto(base + u);
+  await settled(page);
+  return { ctx, page, errors };
+}
+
+async function states(browser, base, vp) {
+  let { ctx, page } = await open(browser, base, vp, url(""), stub());
+  ok(`${vp.name} no id: empty state, no figures`, !!(await page.$('#pf-body [data-state="empty"]')) && !/\$/.test(await page.textContent("#pf-body")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url("not a valid id"), stub()));
+  ok(`${vp.name} malformed id: treated as no id, no API call`, !!(await page.$('#pf-body [data-state="empty"]')));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
+  ok(`${vp.name} signed-out: sign-in refusal, public pages offered, no tables`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")) && !!(await page.$('#pf-body a[href="/research/"]')));
+  ok(`${vp.name} signed-out: announced`, /Sign in to see your portfolio/.test(await live(page)));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 402, body: { success: false, error: "upgrade_required", current_tier: "free", required_tier: "pro", upgrade_url: "/pricing/" } })));
+  ok(`${vp.name} plan refusal: existing 402 reads as a plan feature, no tables`, !!(await page.$('[data-access-reason="tier_required"]')) && !(await page.$("table")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 404, body: { error: "not_found" } })));
+  ok(`${vp.name} not found: says so`, /Portfolio not found/.test(await page.textContent("#pf-body")));
+  await ctx.close();
+
+  const miss = { ok: false, error: "insufficient_inputs", http: 422, missing: [{ evidence: "depth", asset_id: "ast_stab1" }, { evidence: "value", position_id: "pos_addrfail", status: "unavailable" }] };
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 422, body: miss })));
+  const mt = await page.textContent("#pf-body");
+  ok(`${vp.name} insufficient inputs: names each missing input`, /exit depth for ast_stab1/.test(mt) && /a value for position pos_addrfail/.test(mt) && (await page.$$("[data-missing] li")).length === 2, mt);
+  ok(`${vp.name} insufficient inputs: no figure at all`, !/\$|\d+\.\d+%/.test(mt) && !(await page.$("table")));
+  ok(`${vp.name} insufficient inputs: announced with the count`, /2 inputs missing/.test(await live(page)));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));
+  ok(`${vp.name} service error: unavailable, nothing changed`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /Nothing was changed/.test(await page.textContent("#pf-body")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), null));
+  ok(`${vp.name} no API yet: unavailable`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /not available yet/.test(await page.textContent("#pf-body")));
+  await ctx.close();
+
+  const empty = clone(G); empty.inputs.position_count = 0; empty.lookthrough.legs = []; empty.totals.valued = "0";
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ payload: empty })));
+  ok(`${vp.name} empty portfolio: no rows, no sample figure`, !!(await page.$('#pf-body [data-state="empty"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#pf-body")));
+  await ctx.close();
+}
+
+async function loaded(browser, base, vp) {
+  const st = stub();
+  const { ctx, page, errors } = await open(browser, base, vp, url(ID), st);
+  ok(`${vp.name} loaded: no page errors`, !errors.length, errors);
+  ok(`${vp.name} loaded: subtotal worded as a priced subtotal`, /\$1,760\.25\s+priced subtotal, not a portfolio total/.test(await page.textContent(".pf-subtotal")));
+  ok(`${vp.name} loaded: exclusions stated next to the subtotal`, /1 unpriced position, 1 unrecognised contract, 1 failed read/.test(await page.textContent("[data-excludes]")));
+  const failRow = await page.textContent('[data-position="pos_addrfail"]');
+  ok(`${vp.name} failed read: no value and not zero`, /no value/.test(failRow) && /not zero/.test(failRow) && !/\$/.test(failRow), failRow);
+  ok(`${vp.name} wrapped and bridged: counted once`, (await page.$$("[data-counted-once]")).length === 2);
+  ok(`${vp.name} concentration: four tables, each with denominator and opaque row`,
+    (await page.$$eval("[data-dimension]", (d) => d.map((x) => !!x.querySelector("[data-denominator]") && !!x.querySelector('[data-row="opaque"]')))).join() === "true,true,true,true");
+  ok(`${vp.name} scenario: every result shows a range`, (await page.$$('[data-section="scenario"] [data-metric] [data-range]')).length === G.scenario.results.length);
+  ok(`${vp.name} scenario: provisional source shown`, !!(await page.$("[data-provisional]")));
+
+  // Disclaimer: on screen without interaction (not in a closed details), readable at this width.
+  const disc = await page.evaluate(() => {
+    const d = document.querySelector("[data-disclaimer]");
+    const r = d.getBoundingClientRect(), cs = getComputedStyle(d);
+    return { text: d.textContent, inDetails: !!d.closest("details"), w: r.width, h: r.height, vis: cs.visibility, disp: cs.display, right: r.right, vw: innerWidth };
+  });
+  ok(`${vp.name} disclaimer: verbatim, visible, not collapsed, within the viewport width`, disc.text === G.scenario.disclaimer && !disc.inDetails && disc.h > 0 && disc.vis === "visible" && disc.disp !== "none" && disc.right <= disc.vw + 1, disc);
+
+  // Rule chips: only this portfolio's; coverage lost reads No data, not breached.
+  await page.waitForSelector("[data-rule-id]", { timeout: 5000 });
+  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim() })));
+  ok(`${vp.name} rules: only this portfolio's rules`, chips.map((c) => c.id).join() === "rule_pf_nodata,rule_pf_armed", chips);
+  ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC \(price_feed_stale\)/.test(chips[0].text) && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
+  ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
+
+  ok(`${vp.name} announcement: subtotal and left-out count`, /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./.test(await live(page)), await live(page));
+  ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  ok(`${vp.name} wide tables scroll inside labelled, focusable regions`, await page.$$eval(".pf-scroll", (l) => l.length >= 7 && l.every((x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && x.getAttribute("aria-label"))));
+  ok(`${vp.name} one h1; h2 for each section`, (await page.$$("h1")).length === 1 && (await page.$$eval("#pf-body h2", (l) => l.map((h) => h.id))).join() === "pf-sum-h,pf-unc-h,pf-pos-h,pf-conc-h,pf-scn-h");
+
+  // Keyboard: Tab reaches a route disclosure; Enter opens it and lists the routes.
+  await page.focus('[data-dimension="underlying"] .pf-scroll');
+  await page.keyboard.press("Tab");
+  const f = await page.evaluate(() => document.activeElement.tagName + "|" + document.activeElement.textContent);
+  await page.keyboard.press("Enter");
+  const open1 = await page.$eval('[data-dimension="underlying"] details', (d) => d.open && d.querySelectorAll("li").length);
+  ok(`${vp.name} keyboard: routes disclosure reached by Tab and opened with Enter`, /^SUMMARY\|Routes for Stable One/.test(f) && open1 === 3, [f, open1]);
+  ok(`${vp.name} routes name the wrapper and bridge`, /ast_wstab1 → Stable One/.test(await page.textContent('[data-dimension="underlying"] details')));
+
+  const store = await page.evaluate(() => ({ l: localStorage.length, s: sessionStorage.length }));
+  ok(`${vp.name} no browser storage written`, store.l === 0 && store.s === 0, store);
+  ok(`${vp.name} read-only: only GET requests`, st.calls.every((c) => c.method === "GET"), st.calls);
+  await ctx.close();
+}
+
+async function partialFailures(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, url(ID), stub({ rulesStatus: 500 }));
+  await page.waitForSelector('[data-rules="unavailable"]', { timeout: 5000 });
+  ok(`${vp.name} rules unavailable: said quietly, analysis still shown`, !!(await page.$('[data-section="positions"]')) && /could not be loaded/.test(await page.textContent("#pf-rules")));
+  await ctx.close();
+
+  const odd = clone(G); odd.lookthrough.legs[0].status = "maybe_priced";
+  const r = await open(browser, base, vp, url(ID), stub({ payload: odd }));
+  const cell = await r.page.$eval('[data-position="pos_5d95ea6f7304c8e7e15b58a4"] .pf-st', (e) => ({ t: e.textContent, tone: e.dataset.status, color: getComputedStyle(e).color }));
+  ok(`${vp.name} unknown status: error state naming it`, cell.tone === "error" && /Unrecognised status “maybe_priced”/.test(cell.t), cell);
+  ok(`${vp.name} unknown status: announced as not shown`, /1 position status could not be shown/.test(await live(r.page)));
+  await r.ctx.close();
+}
+
+(async () => {
+  const srv = await H.serve();
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    for (const vp of VIEWPORTS) {
+      await states(browser, base, vp);
+      await loaded(browser, base, vp);
+      await partialFailures(browser, base, vp);
+    }
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  if (T.failed) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });

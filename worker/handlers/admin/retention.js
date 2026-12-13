@@ -7,25 +7,38 @@
  * `runRetentionPrune` logic, but this one writes an audit log row.
  */
 
-import { requireAdmin, auditLog } from "../../lib/admin.js";
+import { requireAdmin, recordAudited, readReason } from "../../lib/admin.js";
+import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
+// Critical (#236): a reason is required, and the prune is preceded by an
+// intent row because it deletes in statements this handler does not own.
 export async function handleAdminRetentionRun(request, env, runRetentionPrune) {
   const auth = await requireAdmin(request, env);
   if (auth instanceof Response) return auth;
+  let body; try { body = await request.json(); } catch { body = {}; }
+  const reason = readReason(request, body);
+
+  let intent;
+  try {
+    intent = await recordAudited(env, request, auth, {
+      action: "retention.run", targetId: "global", before: null, after: {}, reason, outcome: "intent",
+    });
+  } catch (e) {
+    if (e instanceof AuditError) return auditErrorResponse(e);
+    throw e;
+  }
 
   const summary = await runRetentionPrune(env);
 
-  await auditLog(env, {
-    actor: auth.user, action: "retention.run",
-    targetType: "retention", targetId: "global",
-    before: null,
-    after:  { ok: !!summary.ok, deleted: summary.deleted || {}, cutoffMs: summary.cutoffMs || null },
-    request,
-  });
+  await recordAudited(env, request, auth, {
+    action: "retention.run", targetId: "global", before: null,
+    after: { ok: !!summary.ok, deleted: summary.deleted || {}, cutoff_ms: summary.cutoffMs || null },
+    reason, outcome: summary.ok ? "succeeded" : "failed", completesId: intent.id, reqId: intent.request_id,
+  }).catch(() => null);
 
   return json({ success: !!summary.ok, summary });
 }

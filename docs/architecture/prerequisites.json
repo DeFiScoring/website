@@ -1,0 +1,211 @@
+{
+  "decision": "#202",
+  "parent": "#114",
+  "rule": "No M0 or M1 issue may be blocked by a register item. An M2 issue may be blocked only by an approved row. No M0-M2 issue may be blocked by an owner-operated node.",
+  "statuses": ["undecided", "approved", "declined", "superseded"],
+  "rows": [
+    {
+      "id": "paid-platform-features",
+      "item": "Paid Cloudflare plan features or quotas beyond those the architecture decision adopts for phase one",
+      "unlocks": "Queue-based ingestion and R2 raw-evidence storage at the volumes #114 chooses",
+      "without_it": "M1 uses only bindings already present: the D1 work_items queue (#142) and hash-plus-locator evidence manifests with raw_ref null (#193, interim paths)",
+      "earliest_milestone": "M2",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#109", "milestone": "M1", "relation": "later" },
+        { "issue": "#196", "milestone": "M1", "relation": "enhancement" },
+        { "issue": "#193", "milestone": "M1", "relation": "later" }
+      ]
+    },
+    {
+      "id": "isolated-environment",
+      "item": "An isolated non-production Cloudflare environment with its own D1, KV, R2 and queue bindings, for load tests",
+      "unlocks": "Load and capacity baseline without touching production or third-party feeds (#203)",
+      "without_it": "Offline dry runs against the local runtime and replay datasets (#199); no measured capacity figures, which stay 'to be set after baseline measurement'",
+      "earliest_milestone": "M2",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#203", "milestone": "M2", "relation": "blocked_by" },
+        { "issue": "#80", "milestone": null, "relation": "later" }
+      ]
+    },
+    {
+      "id": "market-data-licence",
+      "item": "A signed market-data licence with redistribution rights beyond what current source terms permit",
+      "unlocks": "Publishing licensed prices and supply, and committing recorded vendor data",
+      "without_it": "Only sources whose current terms permit the use are published; anything else is withheld as not licensed, and tests use synthetic datasets only (#199)",
+      "earliest_milestone": "M2",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#195", "milestone": "M1", "relation": "later" },
+        { "issue": "#111", "milestone": null, "relation": "later" },
+        { "issue": "#170", "milestone": "M2", "relation": "enhancement" }
+      ]
+    },
+    {
+      "id": "owner-operated-nodes",
+      "item": "Owner-operated or contracted full or archival RPC nodes per chain",
+      "unlocks": "First-party chain reads: finalized-block state, archival history, reorg-aware verification",
+      "without_it": "Managed providers and public RPC (docs/coverage-inventory.json); the RPC_URL_<chainId> override is the later attachment point",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "owner_operated_node": true,
+      "consumers": [
+        { "issue": "#115", "milestone": "M3", "relation": "blocked_by" },
+        { "issue": "#170", "milestone": "M2", "relation": "enhancement" },
+        { "issue": "#110", "milestone": null, "relation": "later" },
+        { "issue": "#111", "milestone": null, "relation": "later" },
+        { "issue": "#112", "milestone": null, "relation": "later" },
+        { "issue": "#113", "milestone": null, "relation": "later" },
+        { "issue": "#116", "milestone": null, "relation": "later" }
+      ]
+    },
+    {
+      "id": "connector-network-path",
+      "item": "A private network path for the outbound connector: a host beside the node, outbound only, and any Cloudflare connectivity product chosen in #207",
+      "unlocks": "Owner nodes serving the platform without inbound exposure",
+      "without_it": "The connector is designed (#207) and rehearsed against the simulator (#213); no real node is connected",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "owner_operated_node": true,
+      "consumers": [
+        { "issue": "#207", "milestone": "M1", "relation": "later" },
+        { "issue": "#213", "milestone": "M3", "relation": "later" }
+      ]
+    },
+    {
+      "id": "hosted-rpc-contract",
+      "item": "Hosted cloud RPC contracts for the scoped HTTPS adapter, including archival or trace tiers if capabilities require them",
+      "unlocks": "Dedicated RPC capacity where the owner prefers cloud to hardware",
+      "without_it": "The existing managed-provider tiers and public RPC",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [{ "issue": "#212", "milestone": "M3", "relation": "enhancement" }]
+    },
+    {
+      "id": "production-credentials",
+      "item": "Production credentials and their custody: real connector identities and RPC credentials, and the private owner identity record held outside the repository",
+      "unlocks": "Enrolling real nodes and connectors",
+      "without_it": "Simulated or local development identities only; nothing real is enrolled",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#117", "milestone": null, "relation": "later" },
+        { "issue": "#237", "milestone": "M2", "relation": "later" },
+        { "issue": "#244", "milestone": "M3", "relation": "later" }
+      ]
+    },
+    {
+      "id": "indexer-capacity",
+      "item": "Per-chain indexing capacity if owner nodes replace hosted indexes for logs, token discovery or history",
+      "unlocks": "Owner-run indexes instead of hosted ones",
+      "without_it": "Hosted indexes (Etherscan, Alchemy, Moralis) per docs/coverage-inventory.json",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [{ "issue": "#115", "milestone": "M3", "relation": "later" }]
+    },
+    {
+      "id": "non-evm-node",
+      "item": "Non-EVM node access for the first non-EVM network",
+      "unlocks": "First-party reads for the non-EVM adapter",
+      "without_it": "The first non-EVM adapter runs on external data sources (#211)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "owner_operated_node": true,
+      "consumers": [{ "issue": "#211", "milestone": "M2", "relation": "enhancement" }]
+    },
+    {
+      "id": "staff-step-up-authenticator",
+      "item": "A hardware authenticator or external identity service for staff step-up",
+      "unlocks": "Hardware-backed step-up and identity verification for privileged actions",
+      "without_it": "Step-up with the existing wallet-signature session (#117)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [{ "issue": "#117", "milestone": null, "relation": "later" }]
+    },
+    {
+      "id": "licensed-historical-data",
+      "item": "Licensed historical datasets for validation windows before the archive's first date",
+      "unlocks": "Validation over history that predates the point-in-time archive",
+      "without_it": "Validation windows start at the archive's first date and say so (#118)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [{ "issue": "#118", "milestone": null, "relation": "later" }]
+    },
+    {
+      "id": "peer-comparison-access",
+      "item": "Paid access to a peer product for comparison",
+      "unlocks": "Assessing gated criteria of that product",
+      "without_it": "That product is 'not assessed' for gated criteria (#253)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [{ "issue": "#253", "milestone": "M3", "relation": "enhancement" }]
+    },
+    {
+      "id": "device-testing-service",
+      "item": "A hosted device-testing service",
+      "unlocks": "Wider real-device coverage",
+      "without_it": "Cross-engine CI plus a recorded manual real-device and assistive-technology pass (#140)",
+      "earliest_milestone": "M2",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [{ "issue": "#140", "milestone": "M2", "relation": "enhancement" }]
+    },
+    {
+      "id": "operations-cover",
+      "item": "Operational cover outside working hours: on-call, backup and restore, and a tested failback to managed providers per chain",
+      "unlocks": "Canary traffic above the smallest allocation, and numeric service objectives with consequences",
+      "without_it": "Best-effort working-hours response; objectives read 'not yet set; baseline in progress' (#254)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#115", "milestone": "M3", "relation": "later" },
+        { "issue": "#254", "milestone": "M3", "relation": "later" }
+      ]
+    }
+  ],
+  "pending_before_gate": [
+    {
+      "issue": "#203", "milestone": "M2", "row": "isolated-environment",
+      "note": "#203 is blocked by #80's isolated bindings. Either the owner approves this row before the M2 gate, or #80 confirms that the isolated environment needs only owner-side settings on the current plan, in which case it is no register item and this entry is removed."
+    }
+  ],
+  "activation_path": [
+    { "gate": "simulator", "issues": ["#206", "#213"], "evidence": "The connector and adapters pass the fixture-chain simulator and the replay datasets (#199), including wrong-network and reorg scenarios", "approver": "release/infra owner" },
+    { "gate": "shadow", "issues": ["#214"], "evidence": "A real node answers in parallel with managed providers. Disagreement rate, latency and availability are recorded over the shadow period, and nothing it returns is published", "approver": "data steward with release/infra owner" },
+    { "gate": "canary", "issues": ["#214"], "evidence": "The smallest traffic allocation serves published reads. Failback to managed providers is tested per chain, and operations cover is in place (row operations-cover)", "approver": "release/infra owner" },
+    { "gate": "primary", "issues": ["#215"], "evidence": "Canary objectives are met over the agreed window and a rollback was rehearsed", "approver": "designated owner (final activation decision)" }
+  ],
+  "reviews": [
+    { "gate": "M1", "status": "pending", "date": null, "by": null },
+    { "gate": "M2", "status": "pending", "date": null, "by": null },
+    { "gate": "M3", "status": "pending", "date": null, "by": null }
+  ]
+}

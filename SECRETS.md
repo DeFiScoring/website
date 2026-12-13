@@ -25,7 +25,7 @@ Single source of truth for every credential the project uses, where it lives, an
 ✅ Every Worker consumer reads `env.X`. No fallback string literals.
 ✅ `.gitignore` blocks `.env`, `.env.*`, `*.env`, `secrets.*`, `*.pem`, `*.key`.
 ✅ Frontend never imports secrets. `STRIPE_PUBLISHABLE_KEY` is delivered via `/api/billing/config` server-side at request time.
-✅ `dashboard/market-intel.html` accepts `ADMIN_TOKEN` as a user-typed password into `localStorage` only. No embedded value.
+✅ `dashboard/market-intel.html` (usage telemetry, operator-only) accepts `ADMIN_TOKEN` as a user-typed password and keeps it in `sessionStorage` for that tab only. No embedded value.
 
 **No rotation required.** Nothing is exposed.
 
@@ -112,6 +112,21 @@ Set at: *Repo → Settings → Secrets and variables → Actions → New reposit
 | `CLOUDFLARE_API_TOKEN` | `.github/workflows/deploy.yml` | Auth for `cloudflare/wrangler-action@v3`. Create at https://dash.cloudflare.com/profile/api-tokens with the **"Edit Cloudflare Workers"** template scoped to the `defiscoring` account. |
 
 `CLOUDFLARE_ACCOUNT_ID` is **not** a secret — it's already public in `wrangler.jsonc` line 7.
+
+### 4a. Pages (`.github/workflows/pages.yml`) — environment secrets, not repository secrets
+
+| Name | Where | Scope |
+|---|---|---|
+| `CLOUDFLARE_PAGES_API_TOKEN` | Environment secret in **`pages-preview`** and **`pages-production`** | *Account › Cloudflare Pages › Edit* on the `defiscoring` account only. Separate from the Worker's `CLOUDFLARE_API_TOKEN`; never a repository secret. |
+
+Owner setup (Settings → Environments), done **after** the workflow's guard has merged:
+
+- `pages-production`: deployment branches **main only**; add required reviewers if production uploads should be approved too.
+- `pages-preview`: **required reviewers**. A preview runs only for a same-repository PR that has the `pages-preview` label while the repository variable `PAGES_PREVIEWS` is `true`. The upload job runs the base branch's lockfile Wrangler with `--ignore-scripts`, so the reviewer only has to read the PR's `pages.yml` diff.
+- Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
+- `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
+
+A missing token fails the job before upload, naming the environment, and never prints a value.
 
 ## 5. Local development (`.env.example` → `.env`)
 
