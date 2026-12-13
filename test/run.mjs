@@ -45,6 +45,8 @@ const SUITES = [
   ["dsar",  "wallet-proved account erasure"],
   ["workerd-flow-util", "keyboard-flow dates offline: seeded day and intel export cutoff at year, leap-day and month ends under a stubbed clock; CSV parsed, not pattern-matched (#565)"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
+  ["read-api-v1-caps", "/api/v1 capitalization, rank and history reads over frozen snapshots; a pinned read keeps its FDV, bytes and day cache (#166, #587)"],
+  ["first-cohort", "first-25 cohort end to end on synthetic data; ranked rows reconcile with the observations they cite (#169, #589)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
   ["scheduled-runs", "every cron writes one job_runs row + log line, also on failure; rule cursor past the cap; run retention"],
   ["ingest", "asset ingestion: own trigger and budget, fixture adapter pages, replay idempotent, resume after abort, isolated from re-score"],

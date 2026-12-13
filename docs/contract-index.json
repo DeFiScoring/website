@@ -1718,7 +1718,7 @@
       "entry": "first-cohort",
       "test": "test/first-cohort.mjs",
       "pr": 404,
-      "status": "requested"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2072,7 +2072,7 @@
       "entry": "read-api-v1-caps",
       "test": "test/read-api-v1-caps.mjs",
       "pr": 394,
-      "status": "requested"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",

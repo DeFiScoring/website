@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { handleV1Rankings, MEASURE_KEY } from "../worker/handlers/v1/rankings.js";
 import { buildSnapshot, persistSnapshot, restateSnapshot } from "../worker/lib/rank-snapshot.js";
-import { appendPrice, appendSupply } from "../worker/lib/observations.js";
+import { appendPrice, appendSupply, computeFdv } from "../worker/lib/observations.js";
 import { mintId } from "../worker/lib/ids.js";
 import { LIST_STATUS } from "../worker/lib/read-envelope.js";
 
@@ -241,6 +241,220 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("history: tombstoned point keeps its reason, no cap", pts[1].rank_status === "tombstoned" && pts[1].rank === null && pts[1][MEASURE_KEY].value === null && pts[1][MEASURE_KEY].reason.startsWith("merged-into:"), pts[1]);
   const hn = await get(fresh, `/api/v1/assets/${mintId("asset")}/capitalization/history`);
   check("history of an uncatalogued subject marks each point not-catalogued", hn.body.data.every((x) => x.rank_status === "not-catalogued" && x[MEASURE_KEY].value === null));
+}
+
+// FDV at a snapshot (#587): a capitalization read addressed to a snapshot
+// id, or to an explicit as_of and known_at, shows the FDV recorded by that
+// snapshot's publication, and is byte-stable and day-cached like the rankings
+// read. Corrections recorded later appear from the next publication on.
+{
+  const fdb = new D1(MIG);
+  const [X, Y] = [id(), id()].sort();
+  const Z = id(); // never in a snapshot
+  const MIN = 60000;
+  const S1 = Date.parse("2026-11-10T08:00:00Z"), P1 = S1 + 2 * MIN, FIX = S1 + 5 * H;
+  const maxSupply = (subject, t, amount, extra = {}) => appendSupply(fdb, { subject: S(subject), source_id: "src:fixture", evidence_locator: "fixture:caps#smax",
+    observed_at: t, ingested_at: t + 1000, status: "observed", definition: "max", amount_base: amount, decimals: 18, units: "token", attribution: "third_party_computed", methodology_ref: "fixture", ...extra });
+  const x1 = await obs(fdb, X, S1, "3", [["circulating", "100" + E18]]);
+  const y1 = await obs(fdb, Y, S1, "2", [["circulating", "50" + E18]]);
+  const xMax = await maxSupply(X, S1, "1000" + E18), yMax = await maxSupply(Y, S1, "400" + E18);
+  const fdv = (subject, p, s, recordedAt, supersedes) => computeFdv(fdb, { subject: S(subject), effective_at: S1, recorded_at: recordedAt,
+    price_obs_id: p.obs_id, supply_obs_id: s.obs_id, max_age_ms: DAY, ...(supersedes ? { supersedes } : {}) });
+  const f0 = await fdv(X, x1.p, xMax, S1 + MIN);
+  const s1 = await snapshot(fdb, S1, [member(X, S1, "3", "100" + E18, x1), member(Y, S1, "2", "50" + E18, y1)], { publishAt: P1 });
+  check("fdv fixture: FDV 3000 recorded before the snapshot is published", f0.status === "computed" && f0.value === "3000.000000" && s1.result === "applied", [f0, s1]);
+
+  const g = (u, now, o = {}) => get(fdb, u, { now, ...o });
+  const cap = (subject) => `/api/v1/assets/${subject}/capitalization`;
+  const bySnap = (sid) => `?snapshot=${encodeURIComponent(sid)}`;
+  const byPair = `?as_of=${S1}&known_at=${P1}`;
+  const rank = `/api/v1/rankings/fungible${bySnap(s1.snapshot_id)}&include=all`;
+  const fdvOf = (r) => r.body.data.fully_diluted_valuation;
+  const LONG = "public, max-age=86400", SHORT = "public, max-age=60, must-revalidate";
+  // Body, ETag and cache header of one response, compared together.
+  const same = (a, b) => a.status === 200 && b.status === 200 && a.text === b.text && a.headers.get("etag") === b.headers.get("etag") &&
+    !a.headers.get("etag").startsWith("W/") && a.headers.get("cache-control") === LONG && b.headers.get("cache-control") === LONG;
+  const seen = (r) => [r.status, r.headers.get("etag"), r.headers.get("cache-control"), r.body?.meta.generated_at, r.body?.data.fully_diluted_valuation];
+  const addressed = { "snapshot id": cap(X) + bySnap(s1.snapshot_id), "as_of + known_at": cap(X) + byPair,
+    "subject without an FDV": cap(Y) + bySnap(s1.snapshot_id), "subject not in the snapshot": cap(Z) + bySnap(s1.snapshot_id),
+    "subject not in the snapshot, as_of + known_at": cap(Z) + byPair };
+
+  // Same request at two clock times, no data change in between.
+  const first = {}, rk1 = await g(rank, S1 + 2 * H);
+  for (const [name, u] of Object.entries(addressed)) {
+    first[name] = await g(u, S1 + 2 * H);
+    const again = await g(u, S1 + 3 * H);
+    check(`fdv, ${name}: identical bytes, strong ETag and day cache at two clock times`, same(first[name], again), [seen(first[name]), seen(again)]);
+    check(`fdv, ${name}: generated_at and known_at are the publication time`, first[name].body.meta.generated_at === iso(P1) && first[name].body.meta.known_at === iso(P1), first[name].body.meta);
+  }
+  check("fdv, snapshot id: the FDV recorded before publication", fdvOf(first["snapshot id"])?.value === "3000.000000" && fdvOf(first["snapshot id"]).fdv_id === f0.fdv_id, fdvOf(first["snapshot id"]));
+  check("fdv, as_of + known_at: the same FDV row", fdvOf(first["as_of + known_at"])?.fdv_id === f0.fdv_id, fdvOf(first["as_of + known_at"]));
+  check("fdv: no FDV recorded by publication reads null", fdvOf(first["subject without an FDV"]) === null, fdvOf(first["subject without an FDV"]));
+  check("fdv: a subject not in the snapshot is not-catalogued", first["subject not in the snapshot"].body.data.rank_status === "not-catalogued", first["subject not in the snapshot"].body.data);
+  const nm = await g(cap(X) + bySnap(s1.snapshot_id), S1 + 3 * H, { headers: { "if-none-match": first["snapshot id"].headers.get("etag") } });
+  check("fdv, snapshot id: If-None-Match gives 304", nm.status === 304);
+
+  // A time after the request clock is read as now, so it addresses nothing:
+  // what it selects moves with the next publication. However explicit the
+  // pair looks, it is a current read on both routes. Fetched again at the end.
+  const FUTURE = "2099-01-01T00:00:00Z";
+  const sidOf = (r) => r.body.data.snapshot_id ?? r.body.meta.coverage.snapshot.snapshot_id;
+  const current = (r, now, sid) => r.status === 200 && r.headers.get("cache-control") === SHORT && r.body.meta.generated_at === iso(now) && sidOf(r) === sid;
+  const moving = { "capitalization, future known_at": `${cap(Y)}?as_of=${S1}&known_at=${FUTURE}`,
+    "capitalization, future as_of and known_at": `${cap(Y)}?as_of=${FUTURE}&known_at=${FUTURE}`,
+    "rankings, future known_at": `/api/v1/rankings/fungible?as_of=${S1}&known_at=${FUTURE}` };
+  const early = {};
+  for (const [name, u] of Object.entries(moving)) {
+    early[name] = await g(u, S1 + 2 * H);
+    check(`${name}: a current read (60 s cache, generated now), not a pinned one`, current(early[name], S1 + 2 * H, s1.snapshot_id), seen(early[name]));
+  }
+  const atClock = await g(`${cap(X)}?as_of=${S1}&known_at=${S1 + 2 * H}`, S1 + 2 * H), pastClock = await g(`${cap(X)}?as_of=${S1}&known_at=${S1 + 2 * H + 1}`, S1 + 2 * H);
+  check("fdv, known_at equal to the request clock is still an address; one millisecond later is not",
+    atClock.headers.get("cache-control") === LONG && atClock.body.meta.generated_at === iso(P1) && current(pastClock, S1 + 2 * H, s1.snapshot_id), [seen(atClock), seen(pastClock)]);
+
+  // After publication: one millisecond later a first FDV for Y, five hours
+  // later a restated max supply and an FDV superseding X's.
+  const yLate = await fdv(Y, y1.p, yMax, P1 + 1);
+  const xMax2 = await maxSupply(X, S1, "1500" + E18, { ingested_at: FIX, supersedes: xMax.obs_id });
+  const f1 = await fdv(X, x1.p, xMax2, FIX, f0.fdv_id);
+  check("fdv fixture: late first FDV 800 and superseding FDV 4500", yLate.value === "800.000000" && f1.value === "4500.000000", [yLate, f1]);
+  const after = {};
+  for (const [name, u] of Object.entries(addressed)) {
+    after[name] = await g(u, S1 + 6 * H);
+    check(`fdv, ${name}: body, ETag and cache header unchanged by the later FDV rows`, same(first[name], after[name]), [seen(first[name]), seen(after[name])]);
+  }
+  check("fdv, snapshot id: still the value recorded by publication", fdvOf(after["snapshot id"])?.value === "3000.000000" && fdvOf(after["snapshot id"]).fdv_id === f0.fdv_id, fdvOf(after["snapshot id"]));
+  check("fdv, as_of + known_at: still the value recorded by publication", fdvOf(after["as_of + known_at"])?.value === "3000.000000", fdvOf(after["as_of + known_at"]));
+  check("fdv: an FDV first recorded after publication stays null", fdvOf(after["subject without an FDV"]) === null, fdvOf(after["subject without an FDV"]));
+  check("fdv: circulating_market_cap is unchanged", after["snapshot id"].body.data[MEASURE_KEY].value === "300.000000" && first["snapshot id"].body.data[MEASURE_KEY].value === "300.000000");
+  const rk2 = await g(rank, S1 + 6 * H);
+  check("fdv: the rankings bytes and ETag are unchanged", rk1.text === rk2.text && rk1.headers.get("etag") === rk2.headers.get("etag") && rk2.headers.get("cache-control") === LONG);
+
+  // Open in #587: the cutoff is the selected revision's published_at, not the
+  // requested known_at, so a later known_at alone does not show the correction.
+  const laterK = await g(`${cap(X)}?as_of=${S1}&known_at=${FIX + H}`, FIX + 2 * H);
+  check("fdv, as_of + a known_at after the correction: the same revision, so the same bytes", laterK.text === first["snapshot id"].text.replace(first["snapshot id"].body.links.self, laterK.body.links.self) &&
+    fdvOf(laterK)?.value === "3000.000000" && laterK.body.meta.known_at === iso(P1) && laterK.headers.get("cache-control") === LONG, seen(laterK));
+
+  // Open in #587 (owner decision): the default read. Until it is decided the
+  // read that names no snapshot and no (as_of, known_at) pair keeps what it
+  // did before: the latest FDV on record, shown at once, as a current read.
+  for (const [name, u] of [["default read", cap(X)], ["as_of alone", `${cap(X)}?as_of=${S1}`], ["known_at alone", `${cap(X)}?known_at=${P1}`]]) {
+    const d = await g(u, FIX + H);
+    check(`fdv, ${name} (undecided, #587): unchanged, the latest recorded FDV as a current read`, d.body.data.snapshot_id === s1.snapshot_id && fdvOf(d)?.value === "4500.000000" && fdvOf(d).fdv_id === f1.fdv_id &&
+      d.headers.get("cache-control") === SHORT && d.body.meta.generated_at === iso(FIX + H) && d.body.meta.known_at === iso(P1), seen(d));
+  }
+  const dy = await g(cap(Y), FIX + H);
+  check("fdv, default read (undecided, #587): a late first FDV is shown at once", fdvOf(dy)?.value === "800.000000", fdvOf(dy));
+
+  // The corrected value belongs to snapshots published at or after it was
+  // recorded: here one published in the same millisecond.
+  const S2 = S1 + 4 * H;
+  const x2 = await obs(fdb, X, S2, "3", [["circulating", "100" + E18]]);
+  const y2 = await obs(fdb, Y, S2, "2", [["circulating", "50" + E18]]);
+  const s2 = await snapshot(fdb, S2, [member(X, S2, "3", "100" + E18, x2), member(Y, S2, "2", "50" + E18, y2)], { publishAt: FIX });
+  const n1 = await g(cap(X) + bySnap(s2.snapshot_id), FIX + H), n2 = await g(cap(X) + bySnap(s2.snapshot_id), FIX + 2 * H);
+  check("fdv: a snapshot published when the correction was recorded shows the corrected value", s2.result === "applied" && fdvOf(n1)?.value === "4500.000000" && fdvOf(n1).fdv_id === f1.fdv_id && same(n1, n2), seen(n1));
+  const ny = await g(cap(Y) + bySnap(s2.snapshot_id), FIX + H);
+  check("fdv: …and the FDV first recorded after the earlier publication", fdvOf(ny)?.value === "800.000000", fdvOf(ny));
+  const pair2 = await g(`${cap(X)}?as_of=${S2}&known_at=${FIX}`, FIX + H);
+  check("fdv: …also by its as_of and known_at", pair2.body.data.snapshot_id === s2.snapshot_id && fdvOf(pair2)?.value === "4500.000000" && pair2.headers.get("cache-control") === LONG, seen(pair2));
+
+  // A restatement of the first snapshot time is a later publication too: the
+  // new revision shows the corrected FDV, the original keeps its bytes.
+  const built = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(S1), max_observation_age_s: 86400, policies: POL, crawl: { complete: true },
+    members: [member(X, S1, "3", "100" + E18, x1), member(Y, S1, "2", "60" + E18, y1)] });
+  const rs = await restateSnapshot(fdb, s1.snapshot_id, built, { note: "correction crq_fixture: Y supply", now: iso(FIX + 2 * H) });
+  const end = FIX + 4 * H;
+  const r2 = await g(cap(X) + bySnap(rs.snapshot_id), end);
+  check("fdv: a restated revision published after the correction shows the corrected value", rs.result === "applied" && fdvOf(r2)?.value === "4500.000000" && r2.body.meta.known_at === iso(FIX + 2 * H), [rs, seen(r2)]);
+  const pairK = await g(`${cap(X)}?as_of=${S1}&known_at=${FIX + 3 * H}`, end);
+  check("fdv: as_of with a known_at after the restatement reads that revision", pairK.body.data.snapshot_id === rs.snapshot_id && fdvOf(pairK)?.value === "4500.000000", seen(pairK));
+  for (const [name, u] of Object.entries(addressed)) {
+    const last = await g(u, end);
+    check(`fdv, ${name}: unchanged after a later snapshot and a restatement`, same(first[name], last), [seen(first[name]), seen(last)]);
+  }
+
+  // The reads with a future time now select what was published since: the
+  // restated revision of S1, or the later snapshot. Never under the day cache.
+  const lateSid = { "capitalization, future known_at": rs.snapshot_id, "capitalization, future as_of and known_at": s2.snapshot_id, "rankings, future known_at": rs.snapshot_id };
+  for (const [name, u] of Object.entries(moving)) {
+    const late = await g(u, end);
+    check(`${name}: the same request reads the later publication, still as a current read`, current(late, end, lateSid[name]) && late.text !== early[name].text &&
+      late.headers.get("etag") !== early[name].headers.get("etag"), [seen(early[name]), seen(late), sidOf(late)]);
+  }
+  const yEarly = early["capitalization, future known_at"].body.data[MEASURE_KEY].value, yLateCap = (await g(moving["capitalization, future known_at"], end)).body.data[MEASURE_KEY].value;
+  check("capitalization, future known_at: the restated value replaced the original under one URL", yEarly === "100.000000" && yLateCap === "120.000000", [yEarly, yLateCap]);
+
+  // Licence withholding still applies to the addressed value. It is applied
+  // when the response is built, so it changes the pinned bytes: a copy cached
+  // for the day keeps the earlier values until it expires or is purged.
+  const lic = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["fully_diluted_valuation"] });
+  check("fdv, snapshot id: a licence-withheld value is null and keeps the row id", fdvOf(lic)?.value === null && fdvOf(lic).fdv_id === f0.fdv_id, fdvOf(lic));
+  const plain = await g(cap(X) + bySnap(s1.snapshot_id), end), held = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["price", MEASURE_KEY] });
+  const rkHeld = await g(rank, end, { withheldFields: ["price", MEASURE_KEY] }), rkPlain = await g(rank, end);
+  check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache; the rankings bytes do not depend on it",
+    held.body.data.price.value === null && held.body.data[MEASURE_KEY].value === null && held.text !== plain.text && held.headers.get("etag") !== plain.headers.get("etag") &&
+    held.headers.get("cache-control") === LONG && plain.headers.get("cache-control") === LONG && rkHeld.text === rkPlain.text, [seen(plain), seen(held)]);
+
+  const contract = fs.readFileSync(path.join(root, "docs/data-contracts/read-api-v1.md"), "utf8");
+  check("contract: the FDV cutoff rule is stated beside the byte-identity rule", /\*\*Snapshot-addressed reads are byte-identical\.\*\*[^\n]*\n- \*\*FDV at a snapshot \(#587\)\.\*\*[^\n]*recorded_at <= published_at/.test(contract));
+  check("contract: the default read and the known-at cutoff are written as open, not decided", /\*\*Open: FDV on a read that is not snapshot-addressed \(#587\)\.\*\*[^\n]*owner decision/.test(contract) &&
+    /\*\*Open: which known-at bounds the FDV \(#587\)\.\*\*[^\n]*not decided/.test(contract));
+  check("contract: a future time is not an address, the cutoff trusts recorded_at (open), and a licence change alters pinned bytes",
+    /\*\*A future time is not an address \(#587\)\.\*\*[^\n]*current read/.test(contract) &&
+    /\*\*Open: a back-dated FDV row \(#587\)\.\*\*[^\n]*`recorded_at`[^\n]*not decided/.test(contract) &&
+    /\*\*Licence restrictions and pinned bytes\.\*\*[^\n]*purge/.test(contract));
+}
+
+// FDV cutoff edges (#587), on a snapshot published at P: the bound on the
+// superseding row is inclusive like the bound on the row itself; a future
+// as_of is not an address either; and (open) the cutoff trusts recorded_at.
+{
+  const edb = new D1(MIG);
+  const [U, V, W] = [id(), id(), id()].sort();
+  const MIN = 60000, S0 = Date.parse("2026-11-12T08:00:00Z"), P = S0 + 2 * MIN;
+  const LONG = "public, max-age=86400", SHORT = "public, max-age=60, must-revalidate";
+  const refs = {}, max = {}, fdv0 = {};
+  for (const x of [U, V, W]) {
+    refs[x] = await obs(edb, x, S0, "3", [["circulating", "100" + E18], ["max", "1000" + E18]]);
+    max[x] = refs[x].s[1];
+  }
+  const fdv = (x, recordedAt, o = {}) => computeFdv(edb, { subject: S(x), effective_at: S0, recorded_at: recordedAt, price_obs_id: refs[x].p.obs_id, supply_obs_id: max[x].obs_id, max_age_ms: DAY, ...o });
+  for (const x of [U, V]) fdv0[x] = await fdv(x, S0 + MIN);
+  // The FDV is withdrawn: a withheld row (no price) supersedes it. For U in
+  // the millisecond of publication, for V one millisecond after it.
+  const wU = await fdv(U, P, { price_obs_id: undefined, supersedes: fdv0[U].fdv_id }), wV = await fdv(V, P + 1, { price_obs_id: undefined, supersedes: fdv0[V].fdv_id });
+  const s0 = await snapshot(edb, S0, [U, V, W].map((x) => member(x, S0, "3", "100" + E18, refs[x])), { publishAt: P });
+  check("fdv edges fixture: two FDVs of 3000, each superseded by a withheld row, one snapshot", fdv0[U].value === "3000.000000" && fdv0[V].value === "3000.000000" &&
+    wU.status === "withheld" && wV.status === "withheld" && s0.result === "applied", [fdv0, wU, wV, s0]);
+  const pin = (x) => `/api/v1/assets/${x}/capitalization?snapshot=${encodeURIComponent(s0.snapshot_id)}`;
+  const u = await get(edb, pin(U), { now: P + H }), v = await get(edb, pin(V), { now: P + H });
+  check("fdv: a row superseded in the millisecond of publication is not shown (inclusive bound)", u.status === 200 && u.body.data.fully_diluted_valuation === null && u.headers.get("cache-control") === LONG, u.body.data.fully_diluted_valuation);
+  check("fdv: a row superseded one millisecond after publication is still shown", v.body.data.fully_diluted_valuation?.value === "3000.000000" && v.body.data.fully_diluted_valuation.fdv_id === fdv0[V].fdv_id, v.body.data.fully_diluted_valuation);
+
+  // Open in #587: recorded_at is the writer's own stamp. A row written after
+  // publication but stamped before it (a backfill) passes the cutoff, so the
+  // pinned read changes. Pinned here so that closing the gap is a visible change.
+  const w1 = await get(edb, pin(W), { now: P + H });
+  const back = await fdv(W, S0 + MIN);
+  const w2 = await get(edb, pin(W), { now: P + 2 * H });
+  check("fdv (open, #587): a row back-dated to before publication changes the pinned read; the cutoff trusts recorded_at",
+    w1.body.data.fully_diluted_valuation === null && back.status === "computed" && w2.body.data.fully_diluted_valuation?.fdv_id === back.fdv_id &&
+    w1.text !== w2.text && w1.headers.get("cache-control") === LONG && w2.headers.get("cache-control") === LONG, [w1.body.data.fully_diluted_valuation, w2.body.data.fully_diluted_valuation]);
+
+  // A snapshot published before its own snapshot time is selected by a future
+  // as_of only once the clock reaches it, although known_at is in the past.
+  const S9 = S0 + 4 * H;
+  const r9 = {};
+  for (const x of [U, V, W]) r9[x] = await obs(edb, x, S9 - MIN, "5", [["circulating", "100" + E18]]);
+  const s9 = await snapshot(edb, S9, [U, V, W].map((x) => member(x, S9 - MIN, "5", "100" + E18, r9[x])), { publishAt: S9 - 30000 });
+  const ahead = `/api/v1/assets/${U}/capitalization?as_of=2099-01-01T00:00:00Z&known_at=${S9 - 20000}`;
+  const before = await get(edb, ahead, { now: S9 - 10000 }), afterwards = await get(edb, ahead, { now: S9 + H });
+  check("capitalization, future as_of with a past known_at: a current read, and it moves when the clock reaches the next snapshot time",
+    s9.result === "applied" && before.body.data.snapshot_id === s0.snapshot_id && afterwards.body.data.snapshot_id === s9.snapshot_id &&
+    before.headers.get("cache-control") === SHORT && afterwards.headers.get("cache-control") === SHORT && before.body.meta.generated_at === iso(S9 - 10000),
+    [before.body.data.snapshot_id, before.headers.get("cache-control"), afterwards.body.data.snapshot_id, afterwards.headers.get("cache-control")]);
 }
 
 // Stale and unavailable.

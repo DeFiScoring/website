@@ -1,5 +1,5 @@
 // worker/lib/cohort-selection.js — first-cohort selection, reconciliation
-// worksheet and shadow comparison (#169).
+// worksheet, publication reconciliation (#589) and shadow comparison (#169).
 // ----------------------------------------------------------------------------
 // Procedure: docs/methodology/first-cohort-selection.md (SELECTION_VERSION).
 // Pure: reads no tables. The caller gathers each candidate's current
@@ -141,6 +141,56 @@ export function buildWorksheet({ header, rows, observations, selection }) {
       reconciled: out.filter((x) => x.reconciled === true).length,
       exceptions: out.filter((x) => x.exception).length,
     },
+  };
+}
+
+/**
+ * Publication precondition (#589): every ranked row must reconcile with the
+ * observations its `inputs` cite. This is the worksheet's recomputation plus
+ * the subject rule of #588. No job calls it yet (#165, #169); the publishing
+ * job is to refuse publication unless `ok` is true.
+ *
+ * A ranked row is unreconciled, for the first reason that applies, when
+ *   observation-not-found  its price or supply observation is not in the maps
+ *                          (a ranked row that cites nothing is one of these);
+ *   foreign-subject        a cited price or supply observation belongs to
+ *                          another subject: another id, or the same id under
+ *                          another subject type. An FX row has no subject;
+ *   value-mismatch         the cap recomputed from the cited price, supply and
+ *                          FX observations is not the published cap_value.
+ *
+ * Netting: the cited supply observation is the supply the cap is expected to
+ * come from. A `netted` list in the inputs is carried into the report and
+ * adjusts nothing, because its entries have no contracted amounts yet (#164).
+ * A netted row therefore reconciles only when its cited supply observation
+ * already is the supply after netting; otherwise it is a value-mismatch.
+ *   observations: as for buildWorksheet.
+ */
+export function reconcileSnapshot({ header, rows, observations }) {
+  const ws = buildWorksheet({ header, rows, observations });
+  const unreconciled = [];
+  rows.forEach((r, i) => {
+    if (r.row_status !== 'ranked') return;
+    const w = ws.rows[i];
+    const inputs = (typeof r.inputs === 'string' ? JSON.parse(r.inputs) : r.inputs) || {};
+    const foreign = [['price', observations.price.get(inputs.price_obs_id)], ['supply', observations.supply.get(inputs.supply_obs_id)]]
+      .filter(([, o]) => o && (o.subject_type !== r.subject_type || o.subject_id !== r.subject_id))
+      .map(([input, o]) => ({ input, obs_id: o.obs_id, subject_type: o.subject_type, subject_id: o.subject_id }));
+    const reason = w.exception || (foreign.length ? 'foreign-subject' : w.reconciled ? null : 'value-mismatch');
+    if (!reason) return;
+    unreconciled.push({
+      subject_type: r.subject_type, subject_id: r.subject_id, rank: r.rank, reason,
+      cap_published: r.cap_value, cap_recomputed: w.cap_recomputed ?? null,
+      price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
+      netting: Array.isArray(inputs.netted) ? inputs.netted : [],
+      ...(foreign.length ? { foreign } : {}),
+    });
+  });
+  const ranked = rows.filter((r) => r.row_status === 'ranked').length;
+  return {
+    ok: unreconciled.length === 0,
+    snapshot_at: header.snapshot_at, content_hash: header.content_hash,
+    ranked, reconciled: ranked - unreconciled.length, unreconciled,
   };
 }
 

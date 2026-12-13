@@ -36,6 +36,62 @@
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
 - Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
 
+## Unreleased — Dated valuations stay reproducible (CI audit)
+
+- `computeCap` and `computeFdv` refuse a price or supply observation that
+  belongs to another subject (another `subject_id`, or the same id string
+  under another `subject_type`), and any price, supply or FX input ingested
+  after the derived row's `recorded_at`. Both are a `TypeError` with nothing
+  stored. The same inputs recorded at or after their ingestion still compute.
+  No caller in the Worker derives rows yet, so no stored data changes. Rules
+  and the refusal form are in `docs/data-contracts/capitalization.md`;
+  whether an already superseded input is accepted stays an open decision,
+  pinned by a test (#588).
+- The rank snapshot builder withholds a member as `stale-input` when its
+  price, its supply or a given FX input has no observation time (missing or
+  `null`), instead of ranking it on the strength of the inputs that are
+  dated. `persistSnapshot` and `restateSnapshot` re-check the invariants and
+  re-hash the header and rows first, and refuse a build that no longer
+  matches its `content_hash` as `rejected-integrity`, writing nothing.
+  `replaySnapshot` and `scripts/replay-rank-snapshot.mjs` no longer report a
+  match for an archive whose stored row was changed while its inputs were
+  not; the row is named and the script exits 1. Archived rows may be in
+  builder shape or as stored (`inputs` as JSON text). When the rebuild fails
+  and the archived header is partial, the stored rows are not judged
+  (`rows_consistent` is `null`) instead of being blamed. New `reconcileSnapshot`
+  helper reports ranked rows that do not reconcile with the observations
+  they cite (not found, another subject's, or a different value); it is not
+  yet a publication gate, and a netting list does not excuse a difference
+  until #164 defines its amounts. No job builds or publishes snapshots yet,
+  so no stored data changes; `builder_version` stays `1.0.0` (#589).
+- `GET /api/v1/assets/{id}/capitalization` addressed to a snapshot id, or to
+  an explicit `as_of` and `known_at`, returns the fully diluted valuation
+  recorded by that snapshot's `published_at`: the FDV row and any row
+  superseding it must both have been recorded by then. A correction recorded
+  later no longer changes or hides the value, and a first FDV recorded later
+  stays `null` there; the later value is read from the next publication on.
+  These reads are now stamped with the publication time and cached for a day
+  like the rankings read, for a subject in the snapshot and for one that is
+  not, so the same request returns the same bytes and ETag. An `as_of` or
+  `known_at` after the request clock is read as now and no longer counts as
+  an address, on the rankings route as well: what it selects moves with the
+  next publication, so it is a current read with the 60 s cache (the rankings
+  route cached it for a day before). Reads that name
+  no snapshot and no (`as_of`, `known_at`) pair are unchanged and still show
+  the latest recorded FDV; whether they should, and whether the requested
+  `known_at` rather than the revision's publication time should be the
+  cutoff, are open decisions written in
+  `docs/data-contracts/read-api-v1.md` and pinned by tests. Also open and
+  written there: the cutoff trusts `recorded_at`, which the writer supplies,
+  so an FDV row back-dated to before a publication still changes that
+  snapshot's pinned read. A licence restriction (`withheldFields`) changes
+  the pinned capitalization bytes and needs a cache purge to reach cached
+  copies. `/api/v1` is not registered in the Worker yet, so no served
+  response changes (#587).
+- `test/read-api-v1-caps.mjs` and `test/first-cohort.mjs` now run in
+  `npm test` (registered in `test/run.mjs` after `rank-snapshot`), so the
+  checks for #587 and for `reconcileSnapshot` (#589) run in CI.
+
 ## Unreleased — Evidence store interface (#196)
 
 - New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
