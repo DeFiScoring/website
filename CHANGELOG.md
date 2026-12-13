@@ -144,6 +144,27 @@
   commit has more than one published version. No version id is read from
   production. How the report should learn one is an open owner decision, in
   `docs/release-evidence.md`; no Worker response and no credential changed.
+- **Gaps in the scheduled attestation are findings (#573).** The evidence
+  report printed "2/24 in 24 h" and raised nothing. It now reports
+  `schedule-gap` (runs missing from the last 24 h, with the longest gap;
+  slots are expected only since the first scheduled run), `schedule-overdue`
+  (the last completed run before this one is more than three intervals old)
+  and `schedule-unknown` (the run list could not be read).
+- The report reads what earlier scheduled runs left in their `attestation`
+  artifact. `evidence.json` has `observations`: the last attempt and,
+  apart from it, the last observation that got an answer. Three unreachable
+  attestations in a row are `attestation-unreachable-repeated`; a previous
+  run that left no `attestation.json` or `evidence.json` is
+  `evidence-missing`.
+- `scripts/attest.mjs` no longer answers `unreachable` (exit 0) when one
+  endpoint already stated a mismatch and the other check got no answer.
+  `release: null` with a timed-out `/release.json` is `unknown-release`, and
+  two different commits with a failed compare request are `mixed`; both exit
+  1 and record what gave no answer (`partial`, `unanswered`).
+- The report can fail its step on the schedule findings (`--fail-on`);
+  `attest.yml` does not pass it. An alert that does not depend on this
+  workflow's own schedule is an open owner decision, in
+  `docs/release-evidence.md`; no schedule, alert channel or secret was added.
 
 ## Unreleased — Reproducible integration evidence (#200)
 

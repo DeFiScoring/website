@@ -359,6 +359,18 @@ check("publisher: mixed with one component never published by Actions → uniden
   who.publisher === "unidentified" && /site's/.test(who.reason) && who.commit === X, who);
 who = identifyPublisher(L, { state: "unreachable", worker: { unreachable: "x" }, site: { unreachable: "x" } });
 check("publisher: unreachable is not a publisher finding", who.publisher === "unknown", who);
+// A partial attestation (#573): one endpoint stated something, the other gave no answer.
+const silentSite = { unreachable: "no answer after 3 attempt(s): connect ETIMEDOUT" };
+who = identifyPublisher(L, { state: "unknown-release", partial: true, worker: { unknown: "release null" }, site: silentSite });
+check("#573 publisher: release null with an unanswered static endpoint is unidentified for the Worker, and the site is not said to report no commit",
+  who.publisher === "unidentified" && who.reason === "the worker reports no commit (unknown-release), so its publisher is unknown; the site gave no answer" && !/production reports no commit/.test(who.reason), who);
+who = identifyPublisher(L, { state: "ahead/unknown-commit", partial: true, worker: { sha: X }, site: silentSite });
+check("#573 publisher: a Worker commit the workflow never published stays unidentified when the site gave no answer", who.publisher === "unidentified" && who.commit === X && /worker's .* was never published/.test(who.reason), who);
+who = identifyPublisher(L, { state: "behind", partial: true, worker: { sha: A }, site: silentSite });
+check("#573 publisher: a Worker on an Actions release with an unanswered site is unknown, not github-actions and not unidentified",
+  who.publisher === "unknown" && who.commit === A && who.components.worker.published_by_actions === true && who.components.site.commit === null && /^the site gave no answer \(behind/.test(who.reason), who);
+who = identifyPublisher(L, { state: "behind", partial: true, worker: { unreachable: "HTTP 502" }, site: { sha: A } });
+check("#573 publisher: the same with the Worker unanswered", who.publisher === "unknown" && /^the worker gave no answer/.test(who.reason) && who.components.site.published_by_actions === true, who);
 who = identifyPublisher(L, att("match", D.slice(0, 7), D));
 check("publisher: short commit ids match", who.publisher === "github-actions", who);
 

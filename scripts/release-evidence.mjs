@@ -42,15 +42,26 @@
 //    when the check that verified the serving run was made against another
 //    host than the one attested.
 //
+// 5. Whether the scheduled attestation itself is running (#573). The report
+//    lists the workflow's scheduled runs and reads what the earlier ones left
+//    in their `attestation` artifact. It says when runs are missing from the
+//    last 24 h, when the last completed run is overdue, when the run list
+//    could not be read, when the earlier run left no attestation.json or
+//    evidence.json, and when several attestations in a row got no answer. It
+//    keeps the time of the last attempt apart from the time of the last
+//    observation that did get an answer. All of this is seen from inside the
+//    workflow: when no run starts at all, nothing here reports it.
+//
 //   node scripts/release-evidence.mjs collect --repo o/n [--workflow deploy.yml] [--branch main]
 //        [--limit 50] --dir records --report fetch-report.json
 //   node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
 //        --fetch-report fetch-report.json [--base https://…] [--repo o/n] [--out evidence.json]
-//        [--max-age-hours 2] [--max-skew-minutes 5]
+//        [--max-age-hours 2] [--max-skew-minutes 5] [--history 30] [--fail-on code,code]
 //
-// Read-only. `collect` needs `actions: read`; `report` makes public GETs and
-// lists workflow runs. Every function below takes its fetch or API injected,
-// so test/release-evidence.mjs drives each state offline.
+// Read-only. `collect` needs `actions: read`; `report` makes public GETs,
+// lists workflow runs and, with --repo, downloads earlier `attestation`
+// artifacts. Every function below takes its fetch or API injected, so
+// test/release-evidence.mjs drives each state offline.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -62,6 +73,10 @@ export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "mism
 export const KNOWN_GAPS = new Set(["absent", "expired"]);
 export const READ_FAILURES = new Set(["unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"]);
 const VERIFIED = new Set(["published-verified", "verify-rerun-passed"]);
+// The findings about the scheduled attestation itself (#573), which `report
+// --fail-on` can turn into a failing step. A finding of severity `info` never
+// fails it.
+export const FAIL_ON = ["schedule-unknown", "schedule-not-observed", "schedule-overdue", "schedule-gap", "attestation-unreachable-repeated", "evidence-missing", "evidence-unread"];
 const SHA = /^[0-9a-f]{7,40}$/i;
 
 // ---------------------------------------------------------------- HTTP outcome
@@ -247,22 +262,130 @@ export function workerIdentity(probe) {
 
 // ---------------------------------------------------------------- workflow observations
 const hoursBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
+const tenth = (h) => Math.round(h * 10) / 10;
+// A listed run that finished. Fixtures that state a conclusion and no status
+// are finished runs too.
+const isCompleted = (r) => r.status === "completed" || (r.status == null && r.conclusion != null);
+const newestFirst = (a, b) => String(b.created_at).localeCompare(String(a.created_at));
 // Scheduled attestation on the default branch: GitHub only runs `schedule`
 // for workflows on the default branch, so until attest.yml is on main every
 // run is a pull_request fixture run and nothing is attested.
-export function observeSchedule(runs = [], { branch = "main", now = new Date().toISOString(), expectEveryHours = 1 } = {}) {
-  const sched = runs.filter((r) => r.event === "schedule" && r.head_branch === branch)
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-  const last = sched[0] ?? null;
+//
+// Three more readings of the same list (#573):
+//   - expected runs. 24 h of slots, or the slots since the first scheduled run
+//     in the list when that is later: slots from before the schedule existed
+//     are not expected.
+//   - the longest gap between two consecutive scheduled runs that reaches into
+//     the 24 h window, or between the newest one and `now`.
+//   - the last *completed* run other than the one this report runs in
+//     (`currentRunId`). The newest listed run is usually that run itself, in
+//     progress, which says nothing about the runs before it. `overdue` is set
+//     when that completed run is more than `maxGapIntervals` intervals old.
+export function observeSchedule(runs = [], { branch = "main", now = new Date().toISOString(), expectEveryHours = 1, currentRunId = null, maxGapIntervals = 3 } = {}) {
+  const sched = runs.filter((r) => r.event === "schedule" && r.head_branch === branch).sort(newestFirst);
+  const last = sched[0] ?? null, first = sched[sched.length - 1] ?? null;
   const day = sched.filter((r) => hoursBetween(r.created_at, now) <= 24);
+  const windowHours = first ? Math.min(24, Math.max(0, hoursBetween(first.created_at, now))) : 0;
   const out = { observed: !!last, branch, total_runs: runs.length, scheduled_runs: sched.length,
                 last_run_at: last?.created_at ?? null, last_conclusion: last?.conclusion ?? null,
                 last_run_url: last?.html_url ?? null, runs_last_24h: day.length,
-                expected_last_24h: Math.floor(24 / expectEveryHours) };
-  if (!last) out.reason = runs.length
-    ? `no scheduled run on ${branch}: ${runs.length} run(s), all ${[...new Set(runs.map((r) => r.event))].join("/")}; the workflow is not on the default branch or its schedule is disabled`
-    : `no run of the attestation workflow at all on ${branch}`;
-  else if (hoursBetween(last.created_at, now) > 3 * expectEveryHours) out.reason = `last scheduled run ${last.created_at} is ${hoursBetween(last.created_at, now).toFixed(1)} h old`;
+                expected_last_24h: Math.floor(windowHours / expectEveryHours) };
+  if (!last) {
+    out.reason = runs.length
+      ? `no scheduled run on ${branch}: ${runs.length} run(s), all ${[...new Set(runs.map((r) => r.event))].join("/")}; the workflow is not on the default branch or its schedule is disabled`
+      : `no run of the attestation workflow at all on ${branch}`;
+    return out;
+  }
+  out.first_scheduled_at = first.created_at;
+  out.window_hours = tenth(windowHours);
+  // Gaps: the run just before the window (if any), the runs in it, then now.
+  const before = sched.find((r) => hoursBetween(r.created_at, now) > 24) ?? null;
+  const points = [...(before ? [before.created_at] : []), ...day.map((r) => r.created_at).reverse(), now];
+  let gap = { hours: 0, from: null, to: null };
+  for (let i = 1; i < points.length; i++) {
+    const h = hoursBetween(points[i - 1], points[i]);
+    if (h > gap.hours) gap = { hours: h, from: points[i - 1], to: points[i] };
+  }
+  // `longest_gap_to` is null when the gap runs up to `now`.
+  out.longest_gap_hours = tenth(gap.hours); out.longest_gap_from = gap.from; out.longest_gap_to = gap.to === points[points.length - 1] ? null : gap.to;
+  out.max_gap_hours = maxGapIntervals * expectEveryHours;
+  // The last completed run that is not this one.
+  const others = sched.filter((r) => currentRunId == null || String(r.id ?? "") !== String(currentRunId));
+  const done = others.find(isCompleted) ?? null;
+  out.last_completed_at = done?.created_at ?? null; out.last_completed_conclusion = done?.conclusion ?? null;
+  out.last_completed_url = done?.html_url ?? null;
+  const ref = done ?? others[0] ?? null;
+  out.overdue = !!ref && hoursBetween(ref.created_at, now) > out.max_gap_hours;
+  if (out.overdue) out.reason = `last ${done ? "completed " : ""}scheduled run ${ref.created_at}${done ? "" : ` (${ref.status ?? "not completed"})`} is ${hoursBetween(ref.created_at, now).toFixed(1)} h old`;
+  return out;
+}
+
+// The scheduled runs of the attestation workflow, as the report reads them.
+// A list that could not be read is a result of its own (`listing`), so the
+// report can say "unknown" instead of saying nothing (#573). With no
+// scheduled run at all, the unfiltered list says what did run.
+// api(path) → { status, headers, json?, body? } | { error }
+export async function listScheduledRuns({ api, repo, workflow = "attest.yml", branch = "main", limit = 100 }) {
+  const q = `/repos/${repo}/actions/workflows/${workflow}/runs`;
+  const read = async (query) => {
+    const r = (await api(`${q}?${query}`)) ?? { error: "API returned nothing" };
+    const state = classifyHttp(r);
+    if (state !== "ok") return { listing: state === "expired" ? "fetch-failed" : state, listing_detail: r.error ?? `HTTP ${r.status}`, runs: [] };
+    if (!Array.isArray(r.json?.workflow_runs)) return { listing: "fetch-failed", listing_detail: "the run list is not a list of workflow runs", runs: [] };
+    return { listing: "ok", listing_detail: null, runs: r.json.workflow_runs };
+  };
+  const sched = await read(`branch=${encodeURIComponent(branch)}&event=schedule&per_page=${limit}`);
+  if (sched.listing !== "ok" || sched.runs.length) return { workflow, branch, ...sched };
+  return { workflow, branch, ...(await read(`per_page=${limit}`)) };
+}
+// The schedule observation from that list: `observeSchedule`, or a statement
+// that the list is unread.
+export function scheduleObservation(listed, opts = {}) {
+  if (!listed) return null;
+  if (listed.listing !== "ok") return { observed: null, branch: opts.branch ?? listed.branch ?? "main", listing: listed.listing, listing_detail: listed.listing_detail ?? null,
+    reason: `the attestation workflow's runs could not be listed (${listed.listing_detail ?? listed.listing})` };
+  return { ...observeSchedule(listed.runs, opts), listing: "ok" };
+}
+
+// What earlier scheduled runs observed (#573): the `attestation` artifact of
+// the completed scheduled runs before this one, newest first. Each row says
+// what happened to the artifact (`fetch_state`, as for release records), and
+// whether it holds an attestation.json with a state and an evidence.json.
+// Reading stops at the first run whose attestation got an answer (a state
+// other than `unreachable`): that is the last good observation, and nothing
+// older is needed. `limit` bounds the walk when there is none.
+// download(artifact) → { status, headers, bytes } | { error }
+export async function collectAttestations({ api, download, repo, runs = [], branch = "main", currentRunId = null, limit = 30 }) {
+  const out = { schema: 1, artifact: "attestation", runs: [], stopped: "end" };
+  const done = runs.filter((r) => r.event === "schedule" && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
+  for (const run of done) {
+    if (out.runs.length >= limit) { out.stopped = "limit"; break; }
+    const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, created_at: run.created_at, conclusion: run.conclusion ?? null,
+                  fetch_state: null, detail: null, attestation: false, evidence: false, state: null, checked_at: null };
+    out.runs.push(row);
+    const arts = (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
+    const ac = classifyHttp(arts);
+    if (ac !== "ok") { row.fetch_state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; continue; }
+    const named = (arts.json?.artifacts ?? []).filter((a) => a.name === out.artifact).sort(newestFirst);
+    if (!named.length) { row.fetch_state = "absent"; row.detail = `the run uploaded no ${out.artifact} artifact`; continue; }
+    const live = named.find((a) => !a.expired);
+    if (!live) { row.fetch_state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; continue; }
+    const d = (await download(live)) ?? { error: "downloader returned nothing" };
+    const dc = classifyHttp(d);
+    if (dc !== "ok") { row.fetch_state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; continue; }
+    const json = (name) => { const b = readZipEntry(d.bytes, name); if (b == null) return undefined; try { return JSON.parse(String(b)); } catch { return null; } };
+    let a, e;
+    try { a = json("attestation.json"); e = json("evidence.json"); } catch (err) { row.fetch_state = "unreadable"; row.detail = err.message; continue; }
+    row.fetch_state = "present";
+    row.attestation = !!a && typeof a === "object" && typeof a.state === "string" && a.state !== "";
+    row.evidence = !!e && typeof e === "object";
+    const lacks = (name, v, okay) => (okay ? null : v === undefined ? `no ${name}` : `${name} is not ${name === "attestation.json" ? "an attestation" : "a JSON object"}`);
+    row.detail = [lacks("attestation.json", a, row.attestation), lacks("evidence.json", e, row.evidence)].filter(Boolean).join("; ") || null;
+    if (row.attestation) {
+      row.state = a.state; row.checked_at = typeof a.checked_at === "string" ? a.checked_at : null;
+      if (a.state !== "unreachable") { out.stopped = "good-observation"; break; }
+    }
+  }
   return out;
 }
 
@@ -299,7 +422,8 @@ function retirement(last, pushes, { now, quietDays }) {
 // The verdict is `verified` only when the release production serves is itself
 // verified (#584); a confirmed rollback target never stands in for that.
 export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null, workerId = null,
-                                schedule = null, legacy = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5 }) {
+                                schedule = null, history = null, legacy = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
+                                maxConsecutiveUnreachable = 3 }) {
   const findings = [];
   const add = (code, severity, message) => findings.push({ code, severity, message });
 
@@ -494,7 +618,51 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
       + ". Such a run may have published another version of that commit");
   }
 
-  if (schedule && !schedule.observed) add("schedule-not-observed", "unknown", schedule.reason);
+  // The schedule itself (#573). A run list that could not be read is said, not
+  // skipped. Runs missing from the window are always stated: `attention` when
+  // a gap is longer than the allowed intervals or fewer than half the expected
+  // runs happened, `info` for a smaller shortfall.
+  if (schedule && schedule.listing && schedule.listing !== "ok") add("schedule-unknown", "unknown", `${schedule.reason}: whether the schedule is firing is not known`);
+  else if (schedule && !schedule.observed) add("schedule-not-observed", "unknown", schedule.reason);
+  else if (schedule) {
+    if (schedule.overdue) add("schedule-overdue", "attention", `${schedule.reason} (allowed ${schedule.max_gap_hours} h)`);
+    const short = schedule.runs_last_24h < schedule.expected_last_24h, long = schedule.longest_gap_hours > schedule.max_gap_hours;
+    if (short || long) add("schedule-gap", long || schedule.runs_last_24h * 2 < schedule.expected_last_24h ? "attention" : "info",
+      `${schedule.runs_last_24h} of ${schedule.expected_last_24h} expected scheduled run(s) in the last ${schedule.window_hours} h; `
+      + `longest gap ${schedule.longest_gap_hours} h (${schedule.longest_gap_from} to ${schedule.longest_gap_to ?? "now"}, allowed ${schedule.max_gap_hours} h)`);
+  }
+
+  // Observations over time (#573). The attempt this report belongs to is kept
+  // apart from the last observation that got an answer: an attestation that is
+  // `unreachable` is an attempt, not an observation of production. `history`
+  // is what earlier scheduled runs left behind (collectAttestations), newest
+  // first; a run whose artifact could not be read neither counts nor ends a
+  // run of unreachable results.
+  const rows = history?.runs ?? [];
+  const seen = [...(attestation ? [{ run_id: null, state: attestation.state, at: attestation.checked_at ?? null }] : []),
+                ...rows.filter((r) => r.attestation).map((r) => ({ run_id: r.run_id, state: r.state, at: r.checked_at ?? r.created_at ?? null }))];
+  const firstGood = seen.findIndex((o) => o.state !== "unreachable");
+  const lastGood = seen[firstGood] ?? null, streak = firstGood === -1 ? seen.length : firstGood;
+  const prev = rows[0] ?? null;
+  const observations = {
+    last_attempt_at: attestation?.checked_at ?? null, last_attempt_state: attestation?.state ?? null,
+    // `last_good_run_id` is null when the last good observation is this report's own attestation.
+    last_good_observation_at: lastGood?.at ?? null, last_good_state: lastGood?.state ?? null, last_good_run_id: lastGood?.run_id ?? null,
+    consecutive_unreachable: streak,
+    history: history ? { runs_read: rows.length, stopped: history.stopped ?? null } : null,
+    previous_run: prev ? { run_id: prev.run_id, created_at: prev.created_at ?? null, conclusion: prev.conclusion ?? null, fetch_state: prev.fetch_state,
+                           attestation: !!prev.attestation, evidence: !!prev.evidence, detail: prev.detail ?? null } : null,
+  };
+  if (streak >= maxConsecutiveUnreachable) add("attestation-unreachable-repeated", "attention",
+    `${streak} attestations in a row got no answer (${seen.slice(0, streak).map((o) => (o.run_id == null ? "this one" : `run ${o.run_id}`)).join(", ")}); `
+    + (lastGood ? `the last observation that got one was ${lastGood.at} (${lastGood.state}, run ${lastGood.run_id})` : `none of the ${rows.length} earlier scheduled run(s) read holds one that did`));
+  if (prev) {
+    const which = `the previous scheduled run ${prev.run_id} (${prev.created_at ?? "no time"}${prev.conclusion ? `, ${prev.conclusion}` : ""})`;
+    if (READ_FAILURES.has(prev.fetch_state) && prev.fetch_state !== "unreadable") add("evidence-unread", "unknown", `the attestation artifact of ${which} could not be read (${prev.fetch_state}${prev.detail ? `: ${prev.detail}` : ""}): whether it left its evidence is not known`);
+    else if (prev.fetch_state !== "present") add("evidence-missing", "attention", `${which} left no readable attestation artifact (${prev.fetch_state}${prev.detail ? `: ${prev.detail}` : ""})`);
+    else if (!prev.attestation || !prev.evidence) add("evidence-missing", "attention", `the attestation artifact of ${which} is incomplete: ${prev.detail ?? "a file is missing"}`);
+  }
+
   if (legacy && !legacy.quiet) add("legacy-pages-building", "attention", `pages-build-deployment ran ${legacy.runs_last_30d} time(s) in 30 days, last ${legacy.last_run_at} (${legacy.last_conclusion})`);
 
   // `servedVerified` is a condition in its own right, not only a finding above.
@@ -502,7 +670,7 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
   const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
   return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
-           serving_version: servingVersion, records: coverage, rollback, uncertain_uploads: uncertain, schedule, legacy_pages: legacy, findings };
+           serving_version: servingVersion, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations, legacy_pages: legacy, findings };
 }
 
 // The version row: what the ledger has on record for the served commit. It is
@@ -511,6 +679,23 @@ function servingVersionCell(v) {
   if (!v) return "—";
   if (v.identity === "unverified") return `identity unverified: ${v.candidates.length} published versions of this commit on record (${v.candidates.map((c) => `run ${c.run_id ?? "—"}${c.version_id ? ` \`${c.version_id}\`` : ""}`).join(", ")})`;
   return `${v.version_id ? `\`${v.version_id}\`` : "no version id on record"} (run ${v.run_id ?? "—"}), by commit: production names no version id`;
+}
+
+// The schedule row: the last completed run (not the run the report is in), the
+// count against the slots expected, and the longest gap (#573).
+function scheduleCell(s) {
+  if (!s) return "—";
+  if (s.listing && s.listing !== "ok") return `run list unread (${s.listing})`;
+  if (!s.observed) return "not observed";
+  return `last completed ${s.last_completed_at ? `${s.last_completed_at} (${s.last_completed_conclusion})` : "none"}, `
+    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}`;
+}
+function observationsCell(o) {
+  if (!o) return "—";
+  const good = o.last_good_observation_at
+    ? `last good ${o.last_good_observation_at} (${o.last_good_state}, ${o.last_good_run_id == null ? "this attestation" : `run ${o.last_good_run_id}`})`
+    : `no good observation${o.history ? ` in ${o.history.runs_read} earlier run(s) read` : " on record"}`;
+  return `last attempt ${o.last_attempt_at ?? "—"} (${o.last_attempt_state ?? "none"}); ${good}${o.consecutive_unreachable ? `; ${o.consecutive_unreachable} unreachable in a row` : ""}`;
 }
 
 export function summaryMarkdown(e) {
@@ -527,7 +712,8 @@ export function summaryMarkdown(e) {
     `| Serving version | ${servingVersionCell(e.serving_version)} |`,
     `| Records | listing ${e.records.listing}; ${e.records.runs} run(s); ${Object.entries(e.records.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"} |`,
     `| Rollback target | ${short(e.rollback.commit)} — ${e.rollback.basis}${e.rollback.reason ? `: ${e.rollback.reason}` : ""} |`,
-    `| Scheduled attestation | ${e.schedule ? (e.schedule.observed ? `last ${e.schedule.last_run_at} (${e.schedule.last_conclusion}), ${e.schedule.runs_last_24h}/${e.schedule.expected_last_24h} in 24 h` : "not observed") : "—"} |`,
+    `| Scheduled attestation | ${scheduleCell(e.schedule)} |`,
+    `| Observations | ${observationsCell(e.observations)} |`,
     `| Legacy GitHub Pages | ${e.legacy_pages ? (e.legacy_pages.quiet ? "quiet" : `building: ${e.legacy_pages.runs_last_30d} run(s) in 30 d, last ${e.legacy_pages.last_run_at}`) : "—"} |`,
     "", ...e.findings.map((f) => `- **${f.severity}** \`${f.code}\`: ${f.message}`), "",
   ].join("\n");
@@ -588,19 +774,35 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error("usage: release-evidence.mjs report … [--max-age-hours <hours, more than 0>] [--max-skew-minutes <minutes, 0 or more>]");
       process.exit(2);
     }
+    // --history: how many earlier scheduled runs to read at most (#573).
+    // --fail-on: the schedule findings that end the step with exit 1; the
+    // default is none, and the report stays advisory for every other finding.
+    const historyLimit = Number(arg("--history", "30"));
+    const failOn = String(arg("--fail-on", "") ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+    if (!(Number.isInteger(historyLimit) && historyLimit >= 1) || failOn.some((c) => !FAIL_ON.includes(c))) {
+      console.error(`usage: release-evidence.mjs report … [--history <runs, 1 or more>] [--fail-on <${FAIL_ON.join("|")}>[,…]]`);
+      process.exit(2);
+    }
     const fetchReport = readJson(arg("--fetch-report"));
     const ledger = readJson(arg("--ledger"));
+    const attestation = readJson(arg("--attestation"));
     const records = arg("--dir") && fs.existsSync(arg("--dir"))
       ? fs.readdirSync(arg("--dir")).filter((f) => f.endsWith(".json")).map((f) => readJson(path.join(arg("--dir"), f))).filter(Boolean) : [];
-    let staticId = null, workerId = null, schedule = null, legacy = null;
+    let staticId = null, workerId = null, schedule = null, history = null, legacy = null;
     if (arg("--base")) {
       const probe = await probeServed({ base: arg("--base") });
       staticId = staticIdentity(probe); workerId = workerIdentity(probe);
     }
     if (repo) {
       const api = ghApi();
-      const attest = await api(`/repos/${repo}/actions/workflows/${arg("--attest-workflow", "attest.yml")}/runs?per_page=100`);
-      if (classifyHttp(attest) === "ok") schedule = observeSchedule(attest.json.workflow_runs, { branch: arg("--branch", "main") });
+      // The run this report is in is not one of the earlier runs (#573).
+      const branch = arg("--branch", "main"), currentRunId = arg("--run-id", process.env.GITHUB_RUN_ID || null);
+      const listed = await listScheduledRuns({ api, repo, workflow: arg("--attest-workflow", "attest.yml"), branch });
+      schedule = scheduleObservation(listed, { branch, currentRunId });
+      // With an answer in hand only the previous run is read (did it leave its
+      // evidence?); otherwise back to the last run that got one.
+      if (listed.listing === "ok") history = await collectAttestations({ api, download: ghDownload(repo), repo, runs: listed.runs, branch, currentRunId,
+        limit: attestation && attestation.state !== "unreachable" ? 1 : historyLimit });
       const wf = await api(`/repos/${repo}/actions/workflows?per_page=100`);
       const pagesWf = wf.json?.workflows?.find((w) => w.path === "dynamic/pages/pages-build-deployment");
       const dep = await api(`/repos/${repo}/actions/workflows/deploy.yml/runs?branch=${encodeURIComponent(arg("--branch", "main"))}&event=push&per_page=100`);
@@ -610,14 +812,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (classifyHttp(pr) === "ok") legacy = legacyPages(pr.json.workflow_runs, { mainPushes });
       } else if (classifyHttp(wf) === "ok") legacy = legacyPages([], { mainPushes });
     }
-    const ev = buildEvidence({ attestation: readJson(arg("--attestation")), ledger, fetchReport, records, staticId, workerId, schedule, legacy,
+    const ev = buildEvidence({ attestation, ledger, fetchReport, records, staticId, workerId, schedule, history, legacy,
                                maxAgeHours, maxSkewMinutes });
     const md = summaryMarkdown(ev);
     console.log(md);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
     if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(ev, null, 2) + "\n");
     if (ev.verdict !== "verified") console.log(`::warning::release evidence is ${ev.verdict}: ${ev.findings.map((f) => f.code).join(", ")}`);
-    process.exit(0);
+    const failing = ev.findings.filter((f) => failOn.includes(f.code) && f.severity !== "info");
+    for (const f of failing) console.log(`::error::${f.code}: ${f.message}`);
+    process.exit(failing.length ? 1 : 0);
   }
   console.error("usage: release-evidence.mjs collect|report …"); process.exit(2);
 }

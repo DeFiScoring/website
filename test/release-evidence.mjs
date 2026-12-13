@@ -10,7 +10,7 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, readZipEntry, collectRecords, recordMismatch, staticIdentity, workerIdentity, probeServed, observeSchedule, legacyPages,
-         buildEvidence, summaryMarkdown, FETCH_STATES } from "../scripts/release-evidence.mjs";
+         listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, FETCH_STATES, FAIL_ON } from "../scripts/release-evidence.mjs";
 import { buildLedger, identifyPublisher } from "../scripts/release-ledger.mjs";
 import { buildRecord } from "../scripts/release-record.mjs";
 import { smokeRecord } from "../scripts/smoke.mjs";
@@ -139,7 +139,7 @@ const goodRecords = [rec(A, "published-verified", 1, "2026-12-01T10:05:00Z"), re
 const goodReport = { schema: 1, listing: "ok", runs: [{ run_id: 1, state: "present", created_at: "2026-12-01T10:00:00Z" }, { run_id: 2, state: "present", created_at: "2026-12-09T10:00:00Z" }],
                      counts: { present: 2 } };
 async function evidence({ fetchImpl = site(), rel, records = goodRecords, fetchReport = goodReport, schedule = observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }),
-                          legacy = legacyPages([], { now: NOW }), attestation, now = NOW, editLedger = null, editAttestation = null, limits = {} } = {}) {
+                          legacy = legacyPages([], { now: NOW }), attestation, now = NOW, editLedger = null, editAttestation = null, limits = {}, history = null } = {}) {
   const a = attestation === undefined ? await att(fetchImpl, rel) : attestation;
   const L = buildLedger(records);
   L.serving = identifyPublisher(L, a);
@@ -147,7 +147,7 @@ async function evidence({ fetchImpl = site(), rel, records = goodRecords, fetchR
   // After the ledger: the fixture is a good attestation whose time alone is damaged.
   if (editAttestation) editAttestation(a);
   const probe = await probeServed({ base: "https://example.test", fetchImpl });
-  return buildEvidence({ attestation: a, ledger: L, fetchReport, records, staticId: staticIdentity(probe), workerId: workerIdentity(probe), schedule, legacy, now, ...limits });
+  return buildEvidence({ attestation: a, ledger: L, fetchReport, records, staticId: staticIdentity(probe), workerId: workerIdentity(probe), schedule, history, legacy, now, ...limits });
 }
 const codes = (e) => e.findings.map((f) => f.code);
 
@@ -698,6 +698,190 @@ check("schedule: last scheduled run 6.6 h ago is flagged", S.observed && /h old/
 S = observeSchedule([{ event: "schedule", head_branch: "feature", created_at: "2026-12-10T11:23:00Z" }], { now: NOW });
 check("schedule: a scheduled run on another branch does not count", !S.observed);
 
+// ---------------------------------------------------------------- #573: gaps in the scheduled attestation
+// The schedule is read from the workflow's own run list; what earlier runs
+// observed is read from their `attestation` artifacts. All offline.
+{
+  const ago = (h) => new Date(Date.parse(NOW) - h * 3600e3).toISOString();
+  const sr = (id, h, extra = {}) => ({ id, run_attempt: 1, event: "schedule", head_branch: "main", status: "completed", conclusion: "success", created_at: ago(h), html_url: `u${id}`, ...extra });
+  const hourly = (n, from = 0) => Array.from({ length: n }, (_, i) => sr(100 + i, from + i));
+  const obs = (runs, opts = {}) => observeSchedule(runs, { now: NOW, ...opts });
+
+  // -- runs missing from the window
+  // The shape production had: two runs in the last 24 h, one more 28 h ago.
+  let s = obs([sr(3, 0.02, { status: "in_progress", conclusion: null }), sr(2, 11.6), sr(1, 28.1)], { currentRunId: 3 });
+  E = await evidence({ schedule: s });
+  check("#573 two scheduled runs in 24 h on an hourly cron is schedule-gap, naming 2 of 24 and the longest gap",
+    s.runs_last_24h === 2 && s.expected_last_24h === 24 && s.longest_gap_hours === 16.5 && sev(E, "schedule-gap") === "attention"
+    && /^2 of 24 expected scheduled run\(s\) in the last 24 h; longest gap 16\.5 h \(/.test(finding(E, "schedule-gap")) && finding(E, "schedule-gap").includes(`${ago(28.1)} to ${ago(11.6)}`)
+    && E.verdict === "attention", { s, f: E.findings });
+  check("#573 that report's summary shows the count, the gap and the last completed run, not the run it is in",
+    row(summaryMarkdown(E), "Scheduled attestation") === `| Scheduled attestation | last completed ${ago(11.6)} (success), 2/24 in 24 h, longest gap 16.5 h, overdue |`, row(summaryMarkdown(E), "Scheduled attestation"));
+  s = obs(hourly(25, 0.02));
+  E = await evidence({ schedule: s });
+  check("#573 24 of 24 is no finding", s.runs_last_24h === 24 && s.expected_last_24h === 24 && s.longest_gap_hours === 1 && !codes(E).some((c) => /^schedule-/.test(c)) && E.verdict === "verified", { s, f: E.findings });
+  s = obs(hourly(6));
+  E = await evidence({ schedule: s });
+  check("#573 a schedule first seen 5 h ago is judged on 5 slots, not 24", s.expected_last_24h === 5 && s.window_hours === 5 && s.runs_last_24h === 6 && !codes(E).some((c) => /^schedule-/.test(c)) && E.verdict === "verified", { s, f: E.findings });
+  s = obs([sr(1, 5), sr(2, 0.02)]);
+  E = await evidence({ schedule: s });
+  check("#573 …and two runs in those 5 h is a gap: 2 of 5, longest 5 h", sev(E, "schedule-gap") === "attention" && /^2 of 5 expected scheduled run\(s\) in the last 5 h; longest gap 5 h/.test(finding(E, "schedule-gap")), { s, f: E.findings });
+  s = obs(hourly(25, 0.02).filter((r) => r.id !== 110));
+  E = await evidence({ schedule: s });
+  check("#573 one missed slot is stated as info and does not block 'verified'",
+    s.runs_last_24h === 23 && s.longest_gap_hours === 2 && sev(E, "schedule-gap") === "info" && /^23 of 24 /.test(finding(E, "schedule-gap")) && E.verdict === "verified", { s, f: E.findings });
+  s = obs(hourly(25, 0.02).filter((r) => r.id < 104 || r.id > 107));
+  E = await evidence({ schedule: s });
+  check("#573 a gap longer than three intervals needs attention even when most runs happened",
+    s.runs_last_24h === 20 && s.longest_gap_hours === 5 && sev(E, "schedule-gap") === "attention" && E.verdict === "attention", { s, f: E.findings });
+  s = obs([sr(1, 72)]);
+  E = await evidence({ schedule: s });
+  check("#573 no run in the window counts the gap from the last run before it", s.runs_last_24h === 0 && s.expected_last_24h === 24 && s.longest_gap_hours === 72 && s.longest_gap_to === null && / to now, /.test(finding(E, "schedule-gap")), { s, f: E.findings });
+
+  // -- the last completed run is overdue
+  s = obs([sr(2, 0.02, { status: "in_progress", conclusion: null }), sr(1, 9)], { currentRunId: 2 });
+  E = await evidence({ schedule: s });
+  check("#573 a last completed scheduled run 9 h old is schedule-overdue, also when the report runs in a newer run",
+    s.overdue === true && s.last_run_at === ago(0.02) && s.last_completed_at === ago(9) && sev(E, "schedule-overdue") === "attention"
+    && finding(E, "schedule-overdue") === `last completed scheduled run ${ago(9)} is 9.0 h old (allowed 3 h)` && E.verdict === "attention", { s, f: E.findings });
+  s = obs([sr(2, 0.02), sr(1, 9)], { currentRunId: 2 });
+  check("#573 the run the report is in is not the last completed run, whatever its listed status", s.overdue === true && s.last_completed_at === ago(9), s);
+  s = obs([sr(2, 0.02), sr(1, 9)]);
+  check("#573 control: a completed run a minute ago that is not this one is not overdue", s.overdue === false && s.last_completed_at === ago(0.02) && !s.reason, s);
+  s = obs([sr(1, 9, { status: "in_progress", conclusion: null })]);
+  E = await evidence({ schedule: s });
+  check("#573 a run that never completed and is 9 h old is overdue too", s.overdue === true && s.last_completed_at === null && /^last scheduled run .* \(in_progress\) is 9\.0 h old/.test(finding(E, "schedule-overdue")), { s, f: E.findings });
+  s = obs([sr(1, 0.02, { status: "in_progress", conclusion: null })], { currentRunId: 1 });
+  E = await evidence({ schedule: s });
+  check("#573 the first scheduled run ever is neither overdue nor a gap", s.overdue === false && !codes(E).some((c) => /^schedule-/.test(c)), { s, f: E.findings });
+
+  // -- the run list could not be read
+  // Answers in order; the last one repeats, so a list that reads as empty is asked for again and answers the same.
+  const lister = (answers) => { const calls = []; return { calls, api: async (p) => { calls.push(p); return answers[Math.min(calls.length, answers.length) - 1]; } }; };
+  for (const [name, answer, state] of [["a 403", { status: 403, headers: {} }, "permission-denied"], ["a rate limit", { status: 429, headers: {} }, "rate-limited"],
+    ["a 500", { status: 500, headers: {} }, "fetch-failed"], ["no answer", { error: "socket hang up" }, "fetch-failed"], ["an answer that is not a run list", { status: 200, headers: {}, json: null, body: "<html>" }, "fetch-failed"]]) {
+    const l = lister([answer]);
+    const listed = await listScheduledRuns({ api: l.api, repo: "o/n" });
+    s = scheduleObservation(listed, { now: NOW });
+    E = await evidence({ schedule: s });
+    check(`#573 run list: ${name} is schedule-unknown, not silence`,
+      listed.listing === state && s.listing === state && s.observed === null && sev(E, "schedule-unknown") === "unknown" && E.verdict === "unknown"
+      && /could not be listed \(.+\): whether the schedule is firing is not known$/.test(finding(E, "schedule-unknown"))
+      && row(summaryMarkdown(E), "Scheduled attestation") === `| Scheduled attestation | run list unread (${state}) |`, { listed, f: E.findings });
+  }
+  let l = lister([{ status: 200, headers: {}, json: { workflow_runs: hourly(3) } }]);
+  let listed = await listScheduledRuns({ api: l.api, repo: "o/n" });
+  check("#573 run list: the scheduled runs on main are asked for by event and branch, in one call",
+    listed.listing === "ok" && listed.runs.length === 3 && l.calls.join() === "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100"
+    && scheduleObservation(listed, { now: NOW }).observed === true, { listed, calls: l.calls });
+  l = lister([{ status: 200, headers: {}, json: { workflow_runs: [] } }, { status: 200, headers: {}, json: { workflow_runs: prOnly } }]);
+  listed = await listScheduledRuns({ api: l.api, repo: "o/n" });
+  s = scheduleObservation(listed, { now: NOW });
+  check("#573 run list: no scheduled run at all still says what did run (schedule-not-observed, as before)",
+    l.calls.length === 2 && l.calls[1] === "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100" && s.observed === false && /pull_request/.test(s.reason), { s, calls: l.calls });
+  check("#573 control: a report that was given no schedule says nothing about it", !codes(await evidence({ schedule: null })).some((c) => /^schedule-/.test(c)));
+
+  // -- what earlier runs observed
+  const down = site({ health: { error: "ETIMEDOUT" }, stamp: { error: "ETIMEDOUT" }, home: { error: "ETIMEDOUT" } });
+  const A_UNREACHABLE = await att(down), A_MATCH = await att(site());
+  const prior = (state, h) => ({ ...(state === "unreachable" ? A_UNREACHABLE : A_MATCH), state, checked_at: ago(h) });
+  const NONE = null;   // the file is left out of the artifact
+  const bundle = (a, ev = { schema: 1, verdict: "unknown" }) => ({ status: 200, headers: {},
+    bytes: zip([...(a === NONE ? [] : [["attestation.json", typeof a === "string" ? a : JSON.stringify(a)]]), ...(ev === NONE ? [] : [["evidence.json", typeof ev === "string" ? ev : JSON.stringify(ev)]]), ["ledger.json", "{}"]]) });
+  const attArt = (id, extra = {}) => art(id, { name: "attestation", ...extra });
+  // Run n is n hours old; its artifact is 900+n unless the fixture says otherwise.
+  const earlier = async (byRun, { runs, ...opts } = {}) => {
+    const ids = Object.keys(byRun).map(Number).sort((x, y) => x - y);
+    const g = fakeGitHub({ runs: [], artifacts: Object.fromEntries(ids.map((n) => [n, byRun[n] === "absent" ? [] : byRun[n]?.artifacts ?? [attArt(900 + n)]])),
+      downloads: Object.fromEntries(ids.filter((n) => byRun[n] !== "absent" && !byRun[n]?.artifacts).map((n) => [900 + n, byRun[n]])) });
+    const h = await collectAttestations({ ...g, repo: "o/n", runs: runs ?? ids.map((n) => sr(n, n)), ...opts });
+    return { h, calls: g.calls };
+  };
+
+  let { h, calls } = await earlier({ 1: bundle(prior("match", 1)), 2: bundle(prior("match", 2)) });
+  E = await evidence({ fetchImpl: down, history: h });
+  check("#573 latest attempt unreachable, previous run match: the evidence carries last_attempt_at and an older last_good_observation_at",
+    E.observations.last_attempt_at === "2026-12-10T11:30:00Z" && E.observations.last_attempt_state === "unreachable"
+    && E.observations.last_good_observation_at === ago(1) && E.observations.last_good_state === "match" && E.observations.last_good_run_id === 1
+    && E.observations.consecutive_unreachable === 1 && Date.parse(E.observations.last_good_observation_at) < Date.parse(E.observations.last_attempt_at), E.observations);
+  check("#573 one unreachable observation is a warning only, as before: production-unreachable (unknown) and no attention finding",
+    E.verdict === "unknown" && sev(E, "production-unreachable") === "unknown" && !codes(E).includes("attestation-unreachable-repeated") && !E.findings.some((f) => f.severity === "attention"), E.findings);
+  check("#573 reading stops at the first earlier run that got an answer", h.stopped === "good-observation" && h.runs.length === 1 && calls.join() === "/repos/o/n/actions/runs/1/artifacts?per_page=100,download 901", { h, calls });
+  check("#573 the summary keeps the attempt and the last good observation apart",
+    row(summaryMarkdown(E), "Observations") === `| Observations | last attempt 2026-12-10T11:30:00Z (unreachable); last good ${ago(1)} (match, run 1); 1 unreachable in a row |`, row(summaryMarkdown(E), "Observations"));
+  E = await evidence({ history: h });
+  check("#573 an attestation that got an answer is itself the last good observation",
+    E.observations.last_good_observation_at === E.observations.last_attempt_at && E.observations.last_good_run_id === null && E.observations.consecutive_unreachable === 0 && E.verdict === "verified"
+    && row(summaryMarkdown(E), "Observations") === "| Observations | last attempt 2026-12-10T11:30:00Z (match); last good 2026-12-10T11:30:00Z (match, this attestation) |", E.observations);
+  E = await evidence({ fetchImpl: down });
+  check("#573 with no history read, an unreachable attempt has no last good observation on record",
+    E.observations.last_good_observation_at === null && E.observations.history === null && E.observations.previous_run === null && /no good observation on record/.test(row(summaryMarkdown(E), "Observations")), E.observations);
+
+  // -- unreachable several times in a row
+  ({ h } = await earlier({ 1: bundle(prior("unreachable", 1)), 2: bundle(prior("unreachable", 2)), 3: bundle(prior("behind", 3)), 4: bundle(prior("match", 4)) }));
+  E = await evidence({ fetchImpl: down, history: h });
+  check("#573 three unreachable observations in a row need attention, naming them and the last good observation",
+    E.observations.consecutive_unreachable === 3 && sev(E, "attestation-unreachable-repeated") === "attention" && E.verdict === "attention"
+    && finding(E, "attestation-unreachable-repeated") === `3 attestations in a row got no answer (this one, run 1, run 2); the last observation that got one was ${ago(3)} (behind, run 3)`
+    && E.observations.last_good_observation_at === ago(3) && h.runs.length === 3, { o: E.observations, f: E.findings });
+  ({ h } = await earlier({ 1: bundle(prior("unreachable", 1)), 2: bundle(prior("match", 2)) }));
+  E = await evidence({ fetchImpl: down, history: h });
+  check("#573 two in a row is still below the limit", E.observations.consecutive_unreachable === 2 && !codes(E).includes("attestation-unreachable-repeated") && E.verdict === "unknown", { o: E.observations, f: E.findings });
+  E = await evidence({ fetchImpl: down, history: h, limits: { maxConsecutiveUnreachable: 2 } });
+  check("#573 the limit is a parameter", sev(E, "attestation-unreachable-repeated") === "attention", E.findings);
+  ({ h } = await earlier({ 1: bundle(prior("unreachable", 1)), 2: bundle(prior("unreachable", 2)), 3: bundle(prior("match", 3)) }));
+  E = await evidence({ history: h });
+  check("#573 an answer now ends the run of unreachable results", E.observations.consecutive_unreachable === 0 && !codes(E).includes("attestation-unreachable-repeated") && E.verdict === "verified", { o: E.observations, f: E.findings });
+  ({ h } = await earlier({ 1: bundle(prior("unreachable", 1)), 2: { status: 403, headers: { "x-ratelimit-remaining": "0" } }, 3: bundle(prior("unreachable", 3)), 4: bundle(prior("unreachable", 4)) }, { limit: 4 }));
+  E = await evidence({ fetchImpl: down, history: h });
+  check("#573 a run whose artifact could not be read neither counts nor ends the run; with no answer in the runs read, the finding says so",
+    h.stopped === "end" && h.runs.map((r) => r.fetch_state).join() === "present,rate-limited,present,present" && E.observations.consecutive_unreachable === 4
+    && E.observations.last_good_observation_at === null && /none of the 4 earlier scheduled run\(s\) read holds one that did$/.test(finding(E, "attestation-unreachable-repeated")), { h, o: E.observations, f: E.findings });
+  ({ h } = await earlier(Object.fromEntries(Array.from({ length: 6 }, (_, i) => [i + 1, bundle(prior("unreachable", i + 1))])), { limit: 4 }));
+  check("#573 the walk back is bounded by its limit", h.stopped === "limit" && h.runs.length === 4, h);
+
+  // -- the previous run left no evidence
+  const missing = async (name, byRun, want, extra = () => true) => {
+    ({ h } = await earlier(byRun));
+    E = await evidence({ history: h });
+    check(`#573 previous scheduled run ${name} is evidence-missing`,
+      sev(E, "evidence-missing") === "attention" && want.test(finding(E, "evidence-missing")) && E.verdict === "attention" && extra(E), { h, f: E.findings });
+  };
+  await missing("has no attestation artifact", { 1: "absent", 2: bundle(prior("match", 2)) }, /^the previous scheduled run 1 \(.+, success\) left no readable attestation artifact \(absent: the run uploaded no attestation artifact\)$/,
+    (e) => e.observations.previous_run.fetch_state === "absent" && e.observations.previous_run.attestation === false);
+  await missing("has an artifact without attestation.json", { 1: bundle(NONE) }, /is incomplete: no attestation\.json$/, (e) => e.observations.previous_run.evidence === true);
+  await missing("has an artifact without evidence.json", { 1: bundle(prior("match", 1), NONE) }, /is incomplete: no evidence\.json$/, (e) => e.observations.previous_run.attestation === true);
+  await missing("has an attestation.json that is not an attestation", { 1: bundle("{\"schema\":1}") }, /is incomplete: attestation\.json is not an attestation$/);
+  await missing("has an attestation.json that is not JSON", { 1: bundle("<html>") }, /is incomplete: attestation\.json is not an attestation$/);
+  await missing("has only an expired artifact", { 1: { artifacts: [attArt(901, { expired: true, expires_at: "2026-12-09T00:00:00Z" })] } }, /\(expired: expired at 2026-12-09T00:00:00Z\)$/);
+  await missing("has an artifact that is not a zip", { 1: { status: 200, headers: {}, bytes: Buffer.from("not a zip") } }, /\(unreadable: not a zip archive/);
+  ({ h } = await earlier({ 1: { artifacts: [art(801), art(802, { name: "attestation-old" })] }, 2: bundle(prior("match", 2)) }));
+  check("#573 only an artifact named `attestation` counts", h.runs[0].fetch_state === "absent", h.runs[0]);
+  ({ h } = await earlier({ 1: bundle(prior("match", 1)) }));
+  E = await evidence({ history: h });
+  check("#573 control: a previous run that left both files is no finding", h.runs[0].attestation && h.runs[0].evidence && h.runs[0].detail === null && !codes(E).some((c) => /^evidence-/.test(c)) && E.verdict === "verified", { h, f: E.findings });
+  for (const [name, answer, state] of [["a rate limit", { status: 403, headers: { "x-ratelimit-remaining": "0" } }, "rate-limited"], ["a 403", { status: 403, headers: {} }, "permission-denied"], ["no answer", { error: "socket hang up" }, "fetch-failed"]]) {
+    ({ h } = await earlier({ 1: answer }));
+    E = await evidence({ history: h });
+    check(`#573 previous run's artifact unread (${name}) is evidence-unread (unknown), not a claim that it is missing`,
+      h.runs[0].fetch_state === state && sev(E, "evidence-unread") === "unknown" && !codes(E).includes("evidence-missing") && E.verdict === "unknown", { h, f: E.findings });
+  }
+  ({ h, calls } = await earlier({ 1: bundle(prior("match", 1)), 2: bundle(prior("match", 2)), 3: "absent" },
+    { runs: [sr(7, 0, { status: "in_progress", conclusion: null }), sr(1, 1), sr(8, 0.5, { event: "workflow_dispatch" }), sr(9, 0.4, { head_branch: "feature" }), sr(2, 2), sr(3, 3)], currentRunId: 1 }));
+  check("#573 earlier runs are the completed scheduled runs on main other than the run the report is in",
+    h.runs.map((r) => r.run_id).join() === "2" && calls[0] === "/repos/o/n/actions/runs/2/artifacts?per_page=100", { h, calls });
+  // -- a mismatch kept by the attestation although one check gave no answer
+  const nullThenTimeout = site({ health: { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release: null }) }, stamp: { error: "ETIMEDOUT" } });
+  ({ h } = await earlier({ 1: bundle(prior("unreachable", 1)), 2: bundle(prior("unreachable", 2)) }));
+  E = await evidence({ fetchImpl: nullThenTimeout, history: h });
+  check("#573 release null plus a timeout reaches the report as a mismatch needing attention, and counts as an observation that got an answer",
+    E.production.state === "unknown-release" && sev(E, "production-unknown-release") === "attention" && /release null.*; no answer from site: /.test(finding(E, "production-unknown-release"))
+    && E.verdict === "attention" && E.publisher.publisher === "unidentified" && /the site gave no answer$/.test(E.publisher.reason)
+    && E.observations.consecutive_unreachable === 0 && E.observations.last_good_state === "unknown-release" && E.observations.last_good_run_id === null, { p: E.production, pub: E.publisher, o: E.observations, f: E.findings });
+  check("#573 --fail-on accepts exactly the findings about the scheduled attestation itself",
+    FAIL_ON.join() === "schedule-unknown,schedule-not-observed,schedule-overdue,schedule-gap,attestation-unreachable-repeated,evidence-missing,evidence-unread");
+}
+
 // Summary and CLI.
 E = await evidence();
 const md = summaryMarkdown(E);
@@ -813,6 +997,7 @@ const routes = {
   "/repos/o/n/actions/runs/1/artifacts?per_page=100": { status: 200, json: { artifacts: [art(201)] } },
   "/repos/o/n/actions/runs/2/artifacts?per_page=100": { status: 403, headers: { "x-ratelimit-remaining": "0" } },
   "/repos/o/n/actions/artifacts/201/zip": { status: 200, zip: JSON.stringify(rec(M, "published-verified", 1, "2026-12-09T10:05:00Z")) },
+  "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100": { status: 200, json: { workflow_runs: [] } },
   "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100": { status: 200, json: { workflow_runs: prOnly } },
   "/repos/o/n/actions/workflows?per_page=100": { status: 200, json: { workflows: [{ id: 77, path: "dynamic/pages/pages-build-deployment" }] } },
   "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:00Z" }] } },
@@ -831,7 +1016,7 @@ globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url); const key = u.hostname === "api.github.com" ? u.pathname + u.search : "SITE" + u.pathname;
   const r = routes[key]; if (!r) throw new Error("no route " + key);
   const headers = { "content-type": r.json ? "application/json" : "text/plain", ...(r.headers || {}) };
-  const body = r.zip ? zip([["release-record.json", r.zip]]) : r.json ? JSON.stringify(r.json) : (r.body ?? "");
+  const body = r.zip ? zip([["release-record.json", r.zip]]) : r.files ? zip(r.files) : r.json ? JSON.stringify(r.json) : (r.body ?? "");
   return new Response(body, { status: r.status, headers });
 };`);
 const env = { ...process.env, GITHUB_STEP_SUMMARY: "", GH_TOKEN: "stub", GITHUB_TOKEN: "" };
@@ -861,6 +1046,76 @@ check("CLI report: a Worker commit that changed and a static stamp that got no a
   run3.status === 0 && ev3?.worker_identity?.sha === C && ev3.static_identity?.state === "unreachable" && ev3.findings.some((f) => f.code === "worker-identity-changed" && f.severity === "attention")
   && ev3.findings.some((f) => f.code === "static-stamp-unreachable" && f.severity === "unknown") && /::warning::release evidence is attention: .*worker-identity-changed/.test(run3.stdout),
   { status: run3.status, err: run3.stderr.slice(0, 300), f: ev3?.findings });
+
+// #573 through the report CLI, offline. The CLI reads the clock, so these
+// runs are placed relative to it: the run the report is in (30, in progress),
+// one 11.6 h ago, one 28.1 h ago and one 40 h ago.
+{
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const sched = (id, h, extra = {}) => ({ id, run_attempt: 1, event: "schedule", head_branch: "main", status: "completed", conclusion: "failure", created_at: hoursAgo(h), ...extra });
+  const noAnswer = await att(site({ health: { error: "ETIMEDOUT" }, stamp: { error: "ETIMEDOUT" }, home: { error: "ETIMEDOUT" } }));
+  const earlierAtt = (state, h) => JSON.stringify({ ...noAnswer, state, checked_at: hoursAgo(h) });
+  const LIST = "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100";
+  const artifactsOf = (id) => `/repos/o/n/actions/runs/${id}/artifacts?per_page=100`;
+  const sparse = { ...routes,
+    [LIST]: { status: 200, json: { workflow_runs: [sched(30, 0.01, { status: "in_progress", conclusion: null }), sched(21, 11.6), sched(20, 28.1), sched(19, 40)] } },
+    [artifactsOf(21)]: { status: 200, json: { artifacts: [art(921, { name: "attestation" })] } },
+    [artifactsOf(20)]: { status: 200, json: { artifacts: [art(920, { name: "attestation" })] } },
+    [artifactsOf(19)]: { status: 200, json: { artifacts: [art(919, { name: "attestation" })] } },
+    "/repos/o/n/actions/artifacts/921/zip": { status: 200, files: [["attestation.json", earlierAtt("unreachable", 11.6)]] },
+    "/repos/o/n/actions/artifacts/920/zip": { status: 200, files: [["attestation.json", earlierAtt("unreachable", 28.1)], ["evidence.json", "{}"]] },
+    "/repos/o/n/actions/artifacts/919/zip": { status: 200, files: [["attestation.json", earlierAtt("match", 40)], ["evidence.json", "{}"]] } };
+  fs.writeFileSync(path.join(tmp, "attestation-down.json"), JSON.stringify({ ...noAnswer, checked_at: hoursAgo(0.005) }));
+  const report573 = (name, routeMap, attestation, ...more) => {
+    fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(routeMap));
+    const out = path.join(tmp, `ev573-${name}.json`);
+    const r = spawnSync(process.execPath, ["--import", path.join(tmp, "stub.mjs"), path.join(root, "scripts/release-evidence.mjs"), "report",
+      "--attestation", path.join(tmp, attestation), "--ledger", path.join(tmp, "ledger.json"), "--fetch-report", path.join(tmp, "fetch.json"), "--repo", "o/n", "--out", out, "--max-age-hours", "100000", ...more],
+      { encoding: "utf8", env: { ...env, GITHUB_RUN_ID: "30" } });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, ev: fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null };
+  };
+  const has = (r, ...want) => want.every((c) => r.ev?.findings.some((f) => f.code === c));
+  const FOUR = ["schedule-gap", "schedule-overdue", "attestation-unreachable-repeated", "evidence-missing"];
+
+  let r = report573("sparse", sparse, "attestation-down.json");
+  check("#573 CLI report: 2 of 24 runs, an overdue last completed run, three unreachable in a row and a previous run without evidence.json are all findings; the step stays advisory by default",
+    r.status === 0 && has(r, ...FOUR) && r.ev.schedule.runs_last_24h === 2 && r.ev.schedule.expected_last_24h === 24 && r.ev.schedule.last_completed_at === sparse[LIST].json.workflow_runs[1].created_at
+    && r.ev.observations.consecutive_unreachable === 3 && r.ev.observations.last_good_run_id === 19 && r.ev.observations.previous_run.run_id === 21 && r.ev.verdict === "attention"
+    && /\| Scheduled attestation \| last completed .+ \(failure\), 2\/24 in 24 h, longest gap 16\.5 h, overdue \|/.test(r.stdout) && !/^::error::/m.test(r.stdout),
+    { status: r.status, f: r.ev?.findings, s: r.ev?.schedule, o: r.ev?.observations, err: r.stderr.slice(0, 300) });
+  r = report573("fail", sparse, "attestation-down.json", "--fail-on", FOUR.join(","));
+  check("#573 CLI report: --fail-on ends the step with exit 1 and one error line per named finding, after writing the evidence",
+    r.status === 1 && has(r, ...FOUR) && FOUR.every((c) => new RegExp(`^::error::${c}: `, "m").test(r.stdout)) && (r.stdout.match(/^::error::/gm) ?? []).length === 4, { status: r.status, out: r.stdout.slice(-900) });
+  r = report573("fail-other", sparse, "attestation-down.json", "--fail-on", "evidence-unread,schedule-unknown");
+  check("#573 CLI report: --fail-on fails only on the findings it names", r.status === 0 && has(r, ...FOUR) && !/^::error::/m.test(r.stdout), { status: r.status, out: r.stdout.slice(-400) });
+  r = report573("typo", sparse, "attestation-down.json", "--fail-on", "schedule-gap,schedule-overdu");
+  check("#573 CLI report: a --fail-on code that is not a schedule finding is a usage error (exit 2), not a switch that never fires",
+    r.status === 2 && r.ev === null && /usage: .*--fail-on/.test(r.stderr), { status: r.status, err: r.stderr });
+  r = report573("history0", sparse, "attestation-down.json", "--history", "0");
+  check("#573 CLI report: --history must be 1 or more", r.status === 2 && r.ev === null, { status: r.status, err: r.stderr });
+  r = report573("history2", sparse, "attestation-down.json", "--history", "2");
+  check("#573 CLI report: --history bounds how far back earlier runs are read", r.status === 0 && r.ev?.observations.history.runs_read === 2 && r.ev.observations.history.stopped === "limit" && r.ev.observations.last_good_observation_at === null,
+    { status: r.status, o: r.ev?.observations });
+  // An attestation that got an answer: only the previous run is read.
+  r = report573("answered", sparse, "attestation.json");
+  check("#573 CLI report: with an answer in hand only the previous run's artifact is read, and it is still checked for its evidence",
+    r.status === 0 && r.ev?.observations.history.runs_read === 1 && r.ev.observations.consecutive_unreachable === 0 && r.ev.observations.last_good_run_id === null && has(r, "evidence-missing") && !has(r, "attestation-unreachable-repeated"),
+    { status: r.status, o: r.ev?.observations, f: r.ev?.findings });
+  // One missed slot in a day of hourly runs: stated, never failing.
+  const steady = Array.from({ length: 26 }, (_, i) => sched(100 + i, i + 0.01, i ? {} : { id: 30, status: "in_progress", conclusion: null })).filter((x) => x.id !== 110);
+  r = report573("steady", { ...routes, [LIST]: { status: 200, json: { workflow_runs: steady } },
+    [artifactsOf(101)]: { status: 200, json: { artifacts: [art(901, { name: "attestation" })] } },
+    "/repos/o/n/actions/artifacts/901/zip": { status: 200, files: [["attestation.json", earlierAtt("match", 1)], ["evidence.json", "{}"]] } }, "attestation.json", "--fail-on", FOUR.join(","));
+  check("#573 CLI report: one missed slot is an info finding and never fails the step",
+    r.status === 0 && r.ev?.schedule.runs_last_24h === 23 && r.ev.findings.find((f) => f.code === "schedule-gap")?.severity === "info" && !has(r, "schedule-overdue", "evidence-missing") && !/^::error::/m.test(r.stdout),
+    { status: r.status, s: r.ev?.schedule, f: r.ev?.findings });
+  // The run list answers 500.
+  r = report573("unlisted", { ...routes, [LIST]: { status: 500, body: "oops" } }, "attestation.json");
+  check("#573 CLI report: a run list that answers 500 is schedule-unknown in the evidence and the warning, and no earlier run is read",
+    r.status === 0 && has(r, "schedule-unknown") && r.ev.schedule.listing === "fetch-failed" && r.ev.observations.history === null && /::warning::release evidence is \w+: .*schedule-unknown/.test(r.stdout),
+    { status: r.status, s: r.ev?.schedule, f: r.ev?.findings });
+  fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(routes));
+}
 // #585 through the collector CLI: the listing says run 1 is on its second
 // attempt, and the newest record that run holds is its first attempt's.
 fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify({ ...routes, "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&per_page=50": { status: 200, json: { workflow_runs: [
@@ -882,6 +1137,16 @@ check("attest.yml: the PR fixtures job runs this test", /node test\/release-evid
 check("attest.yml: the fixtures also run when a script this test builds its records with changes (#584)",
   ["scripts/release-record.mjs", "scripts/smoke.mjs", "scripts/release-ledger.mjs", "scripts/attest.mjs"].every((f) =>
     new RegExp(`pull_request:\\n\\s+paths:\\n(?:\\s+(?:-|#) .*\\n)*?\\s+- ${f.replace(/[./]/g, "\\$&")}\\n`).test(wf)), wf.slice(0, 1500));
+// #573: what the schedule findings rely on in the workflow.
+const evidenceStep = wf.slice(wf.indexOf("- name: Release evidence"), wf.indexOf("- name: CI baseline"));
+check("attest.yml: the report is given --repo and the job may read Actions data, which the schedule and earlier-run findings need (#573)",
+  /release-evidence\.mjs report[\s\S]*--repo "\$GITHUB_REPOSITORY"/.test(evidenceStep) && /actions: read/.test(wf), evidenceStep);
+check("attest.yml: the schedule is hourly, the interval the report expects by default (#573)",
+  /cron: '\d{1,2} \* \* \* \*'/.test(wf) && observeSchedule([], {}).expected_last_24h === 0
+  && observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-01T00:00:00Z", conclusion: "success" }], { now: NOW }).expected_last_24h === 24, wf.slice(0, 1400));
+check("attest.yml: the artifact the next run reads keeps its name and both files (#573)",
+  (await collectAttestations({ api: async () => ({ status: 200, headers: {}, json: { artifacts: [] } }), download: async () => null, repo: "o/n", runs: [] })).artifact === "attestation"
+  && /name: attestation\n\s+path: \|\n(?:\s+\S+\n)*?\s+attestation\.json\n(?:\s+\S+\n)*?\s+evidence\.json\n/.test(wf), wf.slice(-700));
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

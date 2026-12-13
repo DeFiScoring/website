@@ -151,19 +151,27 @@ export function identifyPublisher(ledger, attestation) {
   }
   const shas = Object.values(components).map((c) => c.commit);
   const commit = components.worker.commit ?? components.site.commit;
-  const missing = Object.entries(components).filter(([, c]) => !c.commit).map(([n]) => n);
+  // A component that gave no answer (a partial attestation, #573) did not
+  // report "no commit": it is unanswered, and nothing is concluded about it.
+  const silent = Object.keys(components).filter((n) => !components[n].commit && attestation[n]?.unreachable);
+  const missing = Object.entries(components).filter(([n, c]) => !c.commit && !silent.includes(n)).map(([n]) => n);
   if (missing.length) {
     return {
       publisher: "unidentified", commit, components,
       reason: missing.length === 2
         ? `production reports no commit (${attestation.state}); a build without the release stamp — not this repository's deploy workflow`
-        : `the ${missing[0]} reports no commit (${attestation.state}), so its publisher is unknown; the ${missing[0] === "worker" ? "site" : "worker"}'s stamp does not identify it`,
+        : `the ${missing[0]} reports no commit (${attestation.state}), so its publisher is unknown; the ${missing[0] === "worker" ? "site" : "worker"}`
+          + (silent.length ? " gave no answer" : "'s stamp does not identify it"),
     };
   }
-  const foreign = Object.entries(components).filter(([, c]) => !c.published_by_actions);
+  const foreign = Object.entries(components).filter(([, c]) => c.commit && !c.published_by_actions);
   if (foreign.length) {
     const [n, c] = foreign[0];
     return { publisher: "unidentified", commit: c.commit, components, reason: `${foreign.length === 2 && shas[0] === shas[1] ? "" : `the ${n}'s `}${c.commit.slice(0, 12)} was never published by the deploy workflow` };
+  }
+  if (silent.length) {
+    return { publisher: "unknown", commit, components,
+      reason: `the ${silent[0]} gave no answer (${attestation.state}, from the part that answered), so its publisher is not known; the ${silent[0] === "worker" ? "site" : "worker"}'s stamp does not identify it` };
   }
   const match = find(components.worker.commit);
   const isCurrent = ledger.current && match === ledger.current;
