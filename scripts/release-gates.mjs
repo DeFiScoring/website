@@ -6,7 +6,8 @@
 // "release-gate-report/1"). It fetches nothing, calls no provider and writes
 // nothing except the report to stdout. Report-only: the exit code is 1 when a
 // gate blocks, but nothing wires it into CI or deploy yet. That placement
-// belongs to #107 / session 03.
+// belongs to #107 / session 03. The one blocking use is test/release-candidates.mjs
+// (#554), which runs these evaluators over the modules on main inside `npm test`.
 //
 //   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty]
 //

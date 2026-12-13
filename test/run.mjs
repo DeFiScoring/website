@@ -122,7 +122,7 @@ const SUITES = [
   ["integration-evidence", "integration evidence: stacked-PR carrier checks run read-only, no worktree left behind (#436)"],
   ["portfolio-adapter", "portfolio import and read-only analysis adapter: exact decimals, provenance, no look-ahead (#229-#231)"],
   ["provider-scenarios", "provider scenarios: today's read-path gaps as strict expected failures (#119, #147)"],
-  ["release-candidates", "release gates over real candidate code: worker and assets trees evaluated offline (#246, #83, #124)"],
+  ["release-candidates", "release gates over real candidate code: required producers and findings enforced, dated exceptions only (#246, #83, #124, #554)"],
   ["release-record", "release record: upload and verification as separate outcomes, one end state per run (#132)"],
   ["reviewer-api", "reviewer persistence and API: hash-verified reads, scoped dispositions, CAS, append-only chain (#232-#235)"],
   ["validation-benchmark-rehearsal", "frozen-cohort comparison rehearsal on the #245 archive: hashes, lineage, abstention (#253; synthetic)"],

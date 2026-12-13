@@ -21,6 +21,11 @@
 - `test/cohorts.mjs` also runs the selector over #332 replay datasets
   (clean-cohort-25, provider-timeout, partial, verified-empty, stale, and an
   interrupted crawl). This is fixture-only: no network and no worker boot.
+## Unreleased — Release evidence is enforced (CI audit)
+
+- The release-candidate harness (`test/release-candidates.mjs`, part of `npm test`) now fails instead of reporting (#554). Until now it printed seven findings and exited 0. `test/fixtures/release-candidates/required.json` lists each feature, whether it is enabled on main and the producers it requires; the run fails when a required producer is absent, not tested, errored or ran zero cases, when a feature marked not enabled is present after all, and when a contract or gate section is neither evaluated nor listed as waiting for a named pull request.
+- A finding fails the run unless `test/fixtures/release-candidates/exceptions.json` holds an entry for exactly that finding with a role, an owning issue, a reason, an audit reference and an expiry of at most 90 days. The seven research-export findings on main (two headline values under `conflicting`, five rating statuses outside the v1 vocabulary; owner #222) are recorded there and expire on 12 January 2027: from that date `npm test` fails until the export is fixed or the entries are renewed by a reviewed change. A new or changed finding, an expired entry and an entry whose finding is gone all fail. The export itself is unchanged.
+
 ## Unreleased — API: legacy score endpoints are frozen (#180)
 
 - The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
