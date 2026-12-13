@@ -176,12 +176,82 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
     JSON.stringify(buildLedger([a1, b1u, { ...verifyOnly(B, "108", T(11, 30)), verify: { ...verifyOnly(B, "108", T(11, 30)).verify, expected_release: A } }])) === before);
   check("#553 a verify_only check made at the instant the upload finished counts",
     buildLedger([a1, b1u, verifyOnly(B, "108", T(11))]).rollback_target.commit === B && b1u.upload.finished_at === T(11));
-  // A verify_only dispatch that failed verifies nothing, whatever its smoke record names.
-  const failedCheck = buildRecord({ commit: B, runId: "108", runAttempt: 1, event: "workflow_dispatch", test: "success",
-    upload: "skipped", verify: "failure", verifyOnly: true, smoke: smoke(B, T(11, 30), false), at: T(11, 30) });
-  check("#553 a verify_only record whose check failed changes nothing",
+  // A verify_only dispatch that failed verifies nothing, whatever its smoke
+  // record names: end states, verified-at, order, current and rollback target
+  // stay as they were. Since #584 the entry does carry the check (below).
+  const failedOnly = (commit, runId, checked, extra = {}) => buildRecord({ commit, runId, runAttempt: 1, event: "workflow_dispatch", test: "success",
+    upload: "skipped", verify: "failure", verifyOnly: true, smoke: { ...smoke(commit, checked, false), ...extra }, at: checked });
+  const failedCheck = failedOnly(B, "108", T(11, 30));
+  const sansCheck = (l) => JSON.stringify(l, (k, v) => (k === "last_verify" ? undefined : v));
+  check("#553 a verify_only record whose check failed verifies nothing and moves nothing",
     failedCheck.end_state === "published-unverified" && failedCheck.verify.expected_release === B &&
-    JSON.stringify(buildLedger([a1, b1u, failedCheck])) === before, buildLedger([a1, b1u, failedCheck]).entries[1]);
+    sansCheck(buildLedger([a1, b1u, failedCheck])) === sansCheck(buildLedger([a1, b1u])) && sansCheck(buildLedger([a1, b1u])) !== before,
+    buildLedger([a1, b1u, failedCheck]).entries[1]);
+
+  // ---- #584: each entry carries the latest check of its upload ----
+  const lv = (e) => e.last_verify && `${e.last_verify.ok ? "pass" : e.last_verify.unreachable ? "no-answer" : "fail"}@${e.last_verify.checked_at} run ${e.last_verify.run_id}${e.last_verify.verify_only ? " verify_only" : ""}`;
+  L = buildLedger([a1, b1u]);
+  check("#584 an entry's own smoke check is its last_verify: passed for a verified run, failed with the failing checks for an unverified one",
+    lv(L.entries[0]) === `pass@${T(10).replace(":00Z", ":30Z")} run 101` && L.entries[0].last_verify.failing_checks.length === 0 &&
+    lv(L.entries[1]) === `fail@${T(11).replace(":00Z", ":30Z")} run 102` && L.entries[1].last_verify.failing_checks.join() === "site-release", L.entries.map((e) => e.last_verify));
+  // B is verified; a verify_only dispatch for B then fails.
+  const verifiedB = JSON.stringify(buildLedger([a1, b1]));
+  L = buildLedger([failedOnly(B, "108", T(11, 30)), a1, b1]);
+  check("#584 a failed verify_only check of a verified entry becomes its last_verify",
+    lv(L.current) === `fail@${T(11, 30)} run 108 verify_only` && L.current.last_verify.failing_checks.join() === "site-release", L.current);
+  check("#584 …and changes nothing else: end state, verified-at, order and rollback target are as before (#553 decides eligibility)",
+    L.current.end_state === "published-verified" && L.current.verified_at === b1.verify.checked_at && L.current.rollback_eligible === true && L.rollback_target === L.current &&
+    sansCheck(L) === sansCheck(JSON.parse(verifiedB)) && JSON.stringify(L) !== verifiedB, L.current);
+  check("#584 summary: a verified entry whose latest check failed says so next to its verified-at",
+    summaryMarkdown(L, null).includes(`| published-verified | ${T(11)} | ${b1.verify.checked_at}; latest check failed ${T(11, 30)} (run 108) | yes |`) &&
+    !summaryMarkdown(buildLedger([a1, b1]), null).includes("latest check"), summaryMarkdown(L, null));
+  L = buildLedger([a1, b1, failedOnly(B, "108", T(11, 30), { unreachable: true })]);
+  check("#584 a verify_only check that got no answer is carried as unreachable, not as a failed assertion",
+    lv(L.current) === `no-answer@${T(11, 30)} run 108 verify_only` && L.current.end_state === "published-verified" && /latest check got no answer/.test(summaryMarkdown(L, null)), L.current);
+  // The latest check speaks, whatever order the records are read in.
+  L = buildLedger([verifyOnly(B, "110", T(12)), failedOnly(B, "108", T(11, 30)), b1, a1]);
+  check("#584 a passing verify_only check after a failed one is the last_verify",
+    lv(L.current) === `pass@${T(12)} run 110 verify_only` && L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(12), L.current);
+  L = buildLedger([failedOnly(B, "110", T(12)), verifyOnly(B, "108", T(11, 30)), b1u, a1]);
+  check("#584 a failed verify_only check after a passing one is the last_verify; the entry stays verify-rerun-passed",
+    lv(L.current) === `fail@${T(12)} run 110 verify_only` && L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(11, 30) && L.rollback_target === L.current, L.current);
+  // The same binding as a passing check (#553): the commit, and the upload that had finished.
+  check("#584 a failed verify_only check dated before the upload is not about it",
+    JSON.stringify(buildLedger([a1, b1, failedOnly(B, "108", T(10, 30))])) === verifiedB);
+  check("#584 a failed verify_only record whose smoke names another commit marks nothing",
+    JSON.stringify(buildLedger([a1, b1, { ...failedCheck, verify: { ...failedCheck.verify, expected_release: A } }])) === verifiedB);
+  check("#584 a failed verify_only record with no smoke record names no check and marks nothing",
+    JSON.stringify(buildLedger([a1, b1, buildRecord({ commit: B, runId: "108", runAttempt: 1, event: "workflow_dispatch", test: "success", upload: "skipped", verify: "failure", verifyOnly: true, smoke: null, at: T(11, 30) })])) === verifiedB);
+  const a1Again = run(A, "109", { up: T(14), vid: "aaaaaaaa-2222-4000-8000-000000000000", gen: T(14, 2) });
+  L = buildLedger([a1, b1, a1Again, failedOnly(A, "107", T(12, 5))]);
+  check("#584 a failed verify_only check marks the upload that had finished when it ran, not a later upload of the same commit",
+    lv(L.entries[0]) === `fail@${T(12, 5)} run 107 verify_only` && lv(L.entries[2]) === `pass@${T(14).replace(":00Z", ":30Z")} run 109` && L.current === L.entries[2], L.entries.map(lv));
+  // Re-running the run's own verify job later than a failed verify_only check: the later check stands.
+  const b1Rerun = buildRecord({ commit: B, runId: "102", runAttempt: 2, event: "push", test: "success", build: "success", candidate: "success", artifactId: "70102", artifactDigest: DB,
+    upload: "success", verify: "success", uploadRecord: receipt(B, T(11), VB, { runId: "102" }), smoke: smoke(B, T(12)), verifyAttempt: 2, at: T(12, 1) });
+  L = buildLedger([a1, b1u, failedOnly(B, "108", T(11, 30)), b1Rerun]);
+  check("#584 a failed verify_only check older than the run's own later passing check does not replace it",
+    b1Rerun.end_state === "verify-rerun-passed" && L.current.end_state === "verify-rerun-passed" && lv(L.current) === `pass@${T(12)} run 102`, L.current);
+  // #553 lets a passing verify_only check made after the upload mark the entry even when the run's own
+  // check came later and failed; the later failed check is still the entry's last_verify.
+  L = buildLedger([a1, b1u, verifyOnly(B, "108", T(11))]);
+  check("#584 a passing verify_only check older than the run's own failed check does not replace that check as last_verify",
+    L.current.end_state === "verify-rerun-passed" && lv(L.current) === `fail@${T(11).replace(":00Z", ":30Z")} run 102`, L.current);
+  // An upload with no receipt: a failed check after its record was written is carried, and settles nothing.
+  L = buildLedger([a1, lost(T(11, 2)), failedOnly(B, "112", T(12))]);
+  check("#584 a failed verify_only check of a no-receipt entry leaves it outcome-uncertain and is carried",
+    L.current.end_state === "outcome-uncertain" && lv(L.current) === `fail@${T(12)} run 112 verify_only` && buildLedger([a1, lost(T(11, 2))]).current.last_verify === null && L.rollback_target.commit === A, L.current);
+  // The publisher answer carries the serving run's end state and its latest check.
+  L = buildLedger([a1, b1, failedOnly(B, "108", T(11, 30))]);
+  const served = identifyPublisher(L, { state: "match", worker: { sha: B }, site: { sha: B } });
+  check("#584 publisher: the serving run's end state and latest check are passed on",
+    served.publisher === "github-actions" && served.run_id === "102" && served.end_state === "published-verified" && served.verification_gap === null &&
+    served.last_verify === L.current.last_verify && served.last_verify.ok === false, served);
+  const olderSmoke = claims((r) => ({ verify: { ...r.verify, checked_at: T(12, 59) } }));
+  L = buildLedger([a1, olderSmoke]);
+  const servedStale = identifyPublisher(L, { state: "match", worker: { sha: B }, site: { sha: B } });
+  check("#584 publisher: …and so is the reason its verification does not count for its upload; such an entry has no last_verify",
+    servedStale.end_state === "published-verified" && /older than the upload/.test(servedStale.verification_gap) && servedStale.last_verify === null && L.current.last_verify === null, servedStale);
   // Records are applied in the order of their checks, whatever order they are read in.
   L = buildLedger([verifyOnly(A, "110", T(13)), verifyOnly(A, "107", T(12, 5)), a1u, b1u]);
   check("#553 two verify_only records for one upload, read newest first: the entry shows the later check",

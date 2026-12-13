@@ -273,6 +273,17 @@ entry (`verify-rerun-passed`). Such an entry still names no version id, so it
 is not a rollback target. Re-running that run's record job writes a later
 time, and a check older than it no longer counts.
 
+Each entry also carries the latest check of its upload as `last_verify`
+(#584): the run's own smoke check, or a later `verify_only` check bound to it
+by the same rule, passed or failed. A failed `verify_only` check verifies
+nothing and takes nothing back: the entry keeps its end state, its
+verified-at and its place as rollback target. It is carried so that the
+hourly evidence report (`docs/release-evidence.md`) does not call the serving
+release `verified` after its latest check failed: a failed assertion is
+`attention`, a host that gave no answer is `unknown`, and a later passing
+check clears both. Whether such an entry should stop being a rollback target
+is not decided here.
+
 The record (artifact `release-record`) holds the Cloudflare **version id**
 from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, and the
 rollback target: the last run whose `upload` **and** `verify` jobs both

@@ -227,6 +227,8 @@ function retirement(last, pushes, { now, quietDays }) {
 // "confirmed" if no deploy run after it went unread: a record that could
 // not be fetched may be a newer verified release (a better target) or an
 // outcome-uncertain upload (production changed without a record).
+// The verdict is `verified` only when the release production serves is itself
+// verified (#584); a confirmed rollback target never stands in for that.
 export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null,
                                 schedule = null, legacy = null, now = new Date().toISOString(), maxAgeHours = 2 }) {
   const findings = [];
@@ -314,10 +316,30 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   const serving = ledger?.serving ?? null;
   if (serving?.publisher === "unidentified") add("publisher-unidentified", "attention", serving.reason);
 
+  // Verification of what production serves (#584). The rollback target above
+  // is recovery information: a verified earlier release, on another commit or
+  // the same one, says nothing about the release being served. That release
+  // is verified when the run that published it ended verified, on a smoke
+  // record the ledger accepts as being about that upload (#553), and the
+  // latest check of its upload (a later verify_only dispatch) did not fail.
+  const recheck = serving?.last_verify ?? null, gap = serving?.verification_gap ?? null;
+  const servedVerified = VERIFIED.has(serving?.end_state) && !gap && recheck?.ok !== false;
+  if (serving?.publisher === "github-actions") {
+    const run = `run ${serving.run_id ?? "(no run id)"} (${String(serving.commit).slice(0, 12)})`;
+    const failing = (c) => (c?.ok === false && c.failing_checks?.length ? `; failing checks: ${c.failing_checks.join(", ")}${c.unreachable ? " (the host gave no answer)" : ""}` : "");
+    if (!serving.end_state) add("served-run-unverified", "unknown", `${run} published what production serves and has no end state on record: nothing says it was verified`);
+    else if (!VERIFIED.has(serving.end_state)) add("served-run-unverified", "attention", `${run} published what production serves and ended ${serving.end_state}: the serving release is not verified${failing(recheck)}`);
+    else if (gap) add("served-run-unverified", "attention", `${run} published what production serves and its record says ${serving.end_state}, but that does not count for its upload: ${gap}`);
+    else if (recheck?.ok === false) add("served-run-reverify-failed", recheck.unreachable ? "unknown" : "attention",
+      `${run} published what production serves and ended ${serving.end_state}, but the latest check of it, ${recheck.checked_at} by run ${recheck.run_id ?? "(no run id)"}, `
+      + (recheck.unreachable ? "got no answer from the host" : "failed") + failing(recheck));
+  }
+
   if (schedule && !schedule.observed) add("schedule-not-observed", "unknown", schedule.reason);
   if (legacy && !legacy.quiet) add("legacy-pages-building", "attention", `pages-build-deployment ran ${legacy.runs_last_30d} time(s) in 30 days, last ${legacy.last_run_at} (${legacy.last_conclusion})`);
 
-  const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions"
+  // `servedVerified` is a condition in its own right, not only a finding above.
+  const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions" && servedVerified
     && coverage.complete && rollback.basis === "confirmed" && !findings.some((f) => f.severity !== "info");
   const verdict = verified ? "verified" : findings.some((f) => f.severity === "attention") ? "attention" : "unknown";
   return { schema: 1, generated_at: now, verdict, production, static_identity: staticId, publisher: serving,
@@ -333,7 +355,7 @@ export function summaryMarkdown(e) {
     `| Production | \`${e.production.state}\` (${e.production.freshness}${e.production.age_hours != null ? `, ${e.production.age_hours} h` : ""}) |`,
     `| Worker / static | ${short(e.production.worker)} / ${short(e.production.site)} |`,
     `| Static stamp | ${e.static_identity?.state ?? "not probed"}${e.static_identity?.format ? ` (${e.static_identity.format})` : ""}, served by ${e.static_identity?.served_by ?? "—"} |`,
-    `| Publisher | ${e.publisher?.publisher ?? "—"} |`,
+    `| Publisher | ${e.publisher?.publisher ?? "—"}${e.publisher?.publisher === "github-actions" ? ` (run ${e.publisher.run_id ?? "—"}: ${e.publisher.end_state ?? "no end state"})` : ""} |`,
     `| Records | listing ${e.records.listing}; ${e.records.runs} run(s); ${Object.entries(e.records.counts).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ") || "none"} |`,
     `| Rollback target | ${short(e.rollback.commit)} — ${e.rollback.basis}${e.rollback.reason ? `: ${e.rollback.reason}` : ""} |`,
     `| Scheduled attestation | ${e.schedule ? (e.schedule.observed ? `last ${e.schedule.last_run_at} (${e.schedule.last_conclusion}), ${e.schedule.runs_last_24h}/${e.schedule.expected_last_24h} in 24 h` : "not observed") : "—"} |`,

@@ -32,6 +32,8 @@ on:
       # The ledger, the evidence report and the baseline take publication
       # order from the record script (#553).
       - scripts/release-record.mjs
+      # The evidence fixtures build their smoke records with the smoke script (#584).
+      - scripts/smoke.mjs
       - scripts/release-evidence.mjs
       - test/release-evidence.mjs
       - scripts/ci-baseline.mjs

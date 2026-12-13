@@ -92,6 +92,23 @@
 - The same order is used by `consecutiveUnverified`, the uncertain-upload
   finding in `scripts/release-evidence.mjs` and `last_verified` in
   `scripts/ci-baseline.mjs`.
+- **The evidence verdict needs the serving release itself verified (#584).**
+  `scripts/release-evidence.mjs` reported `verified` for a release that failed
+  verification whenever an earlier release, or an earlier version of the same
+  commit, had passed: the earlier release supplied a confirmed rollback
+  target, and nothing read the serving run's end state. `verified` now
+  requires that the run that published what production serves ended
+  `published-verified` or `verify-rerun-passed`; otherwise the report adds
+  `served-run-unverified` (`attention`, or `unknown` with no end state on
+  record). The rollback target is unchanged. Reports that were `verified` in
+  these cases become `attention`; the report stays advisory.
+- Ledger entries carry the latest check of their upload (`last_verify`), so a
+  `verify_only` run that fails after a release was verified is visible:
+  `served-run-reverify-failed`, `attention` for a failed assertion and
+  `unknown` when the host gave no answer. The entry's end state and rollback
+  eligibility do not change. `attest.yml`'s fixtures job also runs when
+  `scripts/smoke.mjs` changes, because the evidence fixtures build their smoke
+  records with it.
 
 ## Unreleased — Reproducible integration evidence (#200)
 

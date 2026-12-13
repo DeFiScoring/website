@@ -27,11 +27,17 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `pr-build-served` when `head_sha ≠ sha` (a pull-request merge build in production);
     - `served_by: github-pages` when `x-github-request-id` or `server: GitHub.com` is present.
   - **Rollback target basis.** The target is the newest verified ledger entry, in publication order (the upload's `finished_at`, never the record's `generated_at`; #553). An entry counts only if its smoke record is about that upload and it names a Worker version id and an artifact digest. It is `confirmed` only if every deploy run after it was read. A newer run whose record was unread or expired makes it `unconfirmed`, because that run may be a newer verified release or an upload with an uncertain outcome.
+  - **Serving release (#584).** The ledger names the Actions run that published the commit production serves, with that run's end state and the latest check of its upload (`last_verify`: the run's own smoke check, or a later `verify_only` dispatch, passed or failed).
+    - `served-run-unverified`: that run did not end `published-verified` or `verify-rerun-passed`, or its record says so on a smoke record the ledger does not accept as being about its upload (`verification_gap`, #553). It is `attention` when the end state is known and `unknown` when none is on record. The finding names the run and its end state.
+    - `served-run-reverify-failed`: the run ended verified, and the latest check of its upload failed. It is `attention` for a failed assertion and `unknown` when the host gave no answer.
+    - The rollback target is recovery information. A verified earlier release, on another commit or an earlier version of the same commit, is never evidence about the release being served, and a failed `verify_only` check does not change the rollback target (#553 decides what can be one).
+    - Limits: the serving run is the newest ledger entry for the served commit, so two versions of one commit are not told apart; in a `mixed` state only the Worker's run is examined (the verdict is `attention` already); a `verify_only` run that left no smoke record names no check and marks nothing.
   - **#468 states:** an `outcome-uncertain` upload is surfaced as `upload-outcome-uncertain` (attention). The ledger counts it as live since 58b85a0, so it is usually the current entry and the finding says the current release may or may not be served. A ledger that drops the state still gets the "after the latest recorded release" finding, where "after" is by publication order: a regenerated record of an older run is not a newer upload. It is never a rollback target. `superseded` is ignored.
   - **Scheduled attestation:** whether a `schedule` run on `main` was observed, when it last ran and with what conclusion, and how many runs in the last 24 h out of 24 expected.
   - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
   - **Verdict:**
-    - `verified` requires all of: a fresh `match`, a `github-actions` publisher, every record read, the rollback target `confirmed`, the schedule observed, and Pages quiet with no findings.
+    - `verified` requires all of: a fresh `match`; a `github-actions` publisher; **the serving run itself verified**, meaning the run that published what production serves ended `published-verified` or `verify-rerun-passed`, on a smoke record about its own upload, and the latest check of that upload did not fail; every record read; the rollback target `confirmed`; the schedule observed; and Pages quiet with no findings.
+    - A `confirmed` rollback target does not make the serving release verified. A release that failed verification is `attention` whether or not an earlier release passed.
     - Otherwise the verdict is `attention` if any finding needs attention, else `unknown`.
 
 - **`scripts/ci-baseline.mjs`**, which reports:
@@ -93,7 +99,7 @@ The release record fields read here, all `schema: 1`, are listed below. A change
 | `end_state` | `published-verified`, `published-unverified`, `verify-rerun-passed`, `outcome-uncertain`, `superseded`, `not-published` |
 | `candidate` | `.artifact_id`, `.artifact_digest` (used when the upload receipt carries none) |
 | `upload` | `.version_id`, `.finished_at`, `.attempt`, `.artifact_id`, `.artifact_digest` |
-| `verify` | `.checked_at`, `.expected_release`, `.attempt`, `.failing_checks` |
+| `verify` | `.checked_at`, `.expected_release`, `.attempt`, `.failing_checks`, `.unreachable` (a failed check that got no answer, #584) |
 | `generated_at` | to choose between two records of the same run and attempt, and as the latest time an upload with no receipt can have finished (a `verify_only` check after it settles that entry); never for order (#553) |
 
 The artifact must be named `release-record` and contain `release-record.json`.
@@ -107,7 +113,8 @@ The same `_site`/`dist` gives different digests, so the two cannot be compared. 
 ## Run
 
 ```
-node test/release-evidence.mjs        # offline; 68 checks
-node test/ci-baseline.mjs             # offline; 18 checks
+node test/release-evidence.mjs        # offline; 115 checks
+node test/release-ledger.mjs          # offline; 83 checks
+node test/ci-baseline.mjs             # offline; 22 checks
 node scripts/ci-baseline.mjs --repo <owner/name> --logs 10 --out baseline.json   # read-only, needs GH_TOKEN
 ```

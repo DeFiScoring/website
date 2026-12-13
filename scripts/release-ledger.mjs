@@ -17,6 +17,12 @@
 // same commit made after the upload finished, and that names the Worker
 // version id and the artifact digest to return to.
 //
+// Each entry also carries the latest check made of its upload (`last_verify`,
+// #584): its own run's smoke check, or a later verify_only dispatch, passed
+// or failed. A failed verify_only check changes neither the entry's end state
+// nor whether it can be a rollback target; it is carried so that the evidence
+// report does not call a release verified after its latest check failed.
+//
 // With an attestation (scripts/attest.mjs), the ledger also answers "who
 // published what production is serving?": an Actions run in the ledger, or
 // `unidentified` — a publisher outside this repository's deploy workflow.
@@ -40,6 +46,11 @@ function rollbackExcluded(e) {
   return null;
 }
 
+// One check of an entry's upload, as `last_verify` carries it. `unreachable`:
+// the host gave no answer, which is not a wrong answer (scripts/smoke.mjs).
+const checkOf = (r, ok) => ({ ok, checked_at: r.verify.checked_at, run_id: r.run?.id ?? null, verify_only: !!r.run?.verify_only,
+  unreachable: !ok && r.verify?.unreachable === true, failing_checks: ok ? [] : r.verify?.failing_checks ?? [] });
+
 export function buildLedger(records) {
   // A run can leave several records (re-runs of verify, or of the record job
   // itself); its latest attempt speaks for it.
@@ -60,6 +71,9 @@ export function buildLedger(records) {
   // later record for the same upload cannot move or re-label the entry.
   const entries = publicationOrder(runs.filter((r) => !r.run?.verify_only && PUBLISHED.has(r.end_state)).map((r) => {
     const verified = VERIFIED.has(r.end_state);
+    // Whether the record's smoke check is about this upload at all (#553).
+    const gap = bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at,
+      verifyAttempt: r.verify?.attempt ?? 1, upload: r.upload ?? {} });
     const entry = {
       commit: r.commit,
       version_id: r.upload?.version_id ?? null,
@@ -77,9 +91,10 @@ export function buildLedger(records) {
       verified_at: verified ? r.verify?.checked_at ?? null : null,
       // A record may call itself verified on evidence that is not about its
       // upload (records written before #553 could); the ledger checks again.
-      verification_gap: verified ? bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at,
-        verifyAttempt: r.verify?.attempt ?? 1, upload: r.upload ?? {} }) : null,
+      verification_gap: verified ? gap : null,
       failing_checks: r.verify?.failing_checks ?? [],
+      // The run's own check of this upload, until a later one replaces it below.
+      last_verify: gap ? null : checkOf(r, verified),
     };
     written.set(entry, r.generated_at);
     return entry;
@@ -92,15 +107,22 @@ export function buildLedger(records) {
   // record job runs after the upload job), so a later check settles it too.
   // Such an entry stops reading as uncertain, and still names no version to
   // roll back to.
+  // A verify_only check that failed verifies nothing and takes nothing back:
+  // the entry keeps its end state and its rollback eligibility. It is still
+  // the latest word on that upload, so it becomes the entry's `last_verify`
+  // (#584), as does a passing one. Checks apply in the order they were made;
+  // one older than the check already on the entry does not replace it. A
+  // verify_only record with no smoke record names no check and marks nothing.
   const finishedBy = (e) => time(e.published_at) ?? time(written.get(e));
-  const reverified = runs.filter((r) => r.run?.verify_only && VERIFIED.has(r.end_state) && time(r.verify?.checked_at) != null
+  const rechecks = runs.filter((r) => r.run?.verify_only && time(r.verify?.checked_at) != null
     && !bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at }))
     .sort((a, b) => time(a.verify.checked_at) - time(b.verify.checked_at));
-  for (const r of reverified) {
-    const checked = time(r.verify.checked_at);
+  for (const r of rechecks) {
+    const checked = time(r.verify.checked_at), passed = VERIFIED.has(r.end_state);
     const target = [...entries].reverse().find((e) => e.commit === r.commit && finishedBy(e) != null && finishedBy(e) <= checked);
     if (!target) continue;
-    Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verification_gap: null });
+    if (passed) Object.assign(target, { end_state: "verify-rerun-passed", verified_at: r.verify.checked_at, verification_gap: null });
+    if (!(time(target.last_verify?.checked_at) > checked)) target.last_verify = checkOf(r, passed);
   }
   for (const e of entries) { e.rollback_excluded = rollbackExcluded(e); e.rollback_eligible = !e.rollback_excluded; }
   const current = entries[entries.length - 1] ?? null;
@@ -142,7 +164,10 @@ export function identifyPublisher(ledger, attestation) {
   const match = find(components.worker.commit);
   const isCurrent = ledger.current && match === ledger.current;
   return {
-    publisher: "github-actions", commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state, components,
+    publisher: "github-actions", commit: components.worker.commit, run_id: match.run_id, end_state: match.end_state,
+    // Why that end state does not count for its upload, if it does not (#553),
+    // and the latest check of the upload (#584); the evidence report reads all three.
+    verification_gap: match.verification_gap ?? null, last_verify: match.last_verify ?? null, components,
     reason: (isCurrent ? "the latest Actions release" : `an older Actions release (run ${match.run_id}); the latest is ${ledger.current.commit.slice(0, 12)}`)
       + (shas[0] !== shas[1] ? `; the site is on ${components.site.commit.slice(0, 12)} (run ${components.site.run_id})` : ""),
   };
@@ -162,6 +187,10 @@ export function readRecords(dir) {
   return out;
 }
 
+// A verified entry whose latest check failed says so next to its verified-at.
+const recheckNote = (e) => (VERIFIED.has(e.end_state) && e.last_verify?.ok === false
+  ? `; latest check ${e.last_verify.unreachable ? "got no answer" : "failed"} ${e.last_verify.checked_at} (run ${e.last_verify.run_id ?? "unknown"})` : "");
+
 export function summaryMarkdown(ledger, who) {
   const short = (x) => (x ? `\`${String(x).slice(0, 12)}\`` : "—");
   const lines = ["### Release ledger (deploy workflow)", ""];
@@ -171,7 +200,7 @@ export function summaryMarkdown(ledger, who) {
     "| Commit | Version | Run / attempt | Artifact | End state | Published | Verified | Rollback target? |", "|---|---|---|---|---|---|---|---|",
     ...[...ledger.entries].reverse().slice(0, 10).map((e) =>
       `| ${short(e.commit)} | ${e.version_id ? `\`${e.version_id.slice(0, 8)}\`` : "—"} | ${e.run_id ? `${e.run_id} / ${e.run_attempt ?? "—"}` : "—"} | ${e.artifact_digest ? `\`${String(e.artifact_digest).slice(0, 19)}\`` : "—"}` +
-      ` | ${e.end_state} | ${e.published_at ?? "unknown (no receipt)"} | ${e.verified_at ?? "—"} | ${e.rollback_eligible ? "yes" : `no: ${e.rollback_excluded}`} |`),
+      ` | ${e.end_state} | ${e.published_at ?? "unknown (no receipt)"} | ${e.verified_at ?? "—"}${recheckNote(e)} | ${e.rollback_eligible ? "yes" : `no: ${e.rollback_excluded}`} |`),
     "");
   if (!ledger.entries.length) lines.push("_No release records yet: they start with the first deploy after #132._", "");
   return lines.join("\n");
