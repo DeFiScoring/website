@@ -50,8 +50,8 @@ const HEALTHY = {
     row("retention-prune", "idle"),
     row("sanctions-refresh", "not_firing", { last_invocation_at: NOW - 80 * HOUR, last_success_at: NOW - 80 * HOUR }),
     row("alert-scan", "failing", { recent_runs: [{ status: "failed" }, { status: "failed" }, { status: "failed" }] }),
-    row("rescore", "capped", { depth: 12, oldest_due_age_ms: 40 * MIN, in_progress: 1, recent_runs: [{ status: "aborted" }] }),
-    row("ingest", "lagging", { depth: 1, parked: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
+    row("rescore", "capped", { never_attempted: 0, retrying: 0, depth: 12, oldest_due_age_ms: 40 * MIN, in_progress: 1, recent_runs: [{ status: "aborted" }] }),
+    row("ingest", "lagging", { depth: 1, parked: 1, never_attempted: 2, retrying: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
     row("<b>evil</b>", "<i>x</i>", { recent_runs: [{ status: "<script>window.__xss=2</script>" }] }),
   ],
 };
@@ -79,7 +79,9 @@ async function open(browser, health, viewport) {
   return { ctx, page, errors };
 }
 
-const browser = await chromium.launch();
+// PLAYWRIGHT_CHROMIUM_EXECUTABLE points at a preinstalled browser when the
+// installed playwright version has not downloaded its own.
+const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
 try {
   {
     const { ctx, page, errors } = await open(browser, HEALTHY, { width: 1280, height: 900 });
@@ -92,8 +94,13 @@ try {
     check("depth, oldest due age, in progress and parked are shown (ingest: 1 due, 31 h, 1 parked; rescore: 12 due, 40 min, 1 in progress)",
       byJob["ingest"]?.[2] === "1" && byJob["ingest"]?.[3] === "31 h" && byJob["ingest"]?.[5] === "1"
         && byJob["rescore"]?.[2] === "12" && byJob["rescore"]?.[3] === "40 min" && byJob["rescore"]?.[4] === "1", { ingest: byJob["ingest"], rescore: byJob["rescore"] });
+    check("never started and retrying are their own columns, apart from parked (ingest: 1 parked, 2 never started, 1 retrying) (S07-N45)",
+      byJob["ingest"]?.[5] === "1" && byJob["ingest"]?.[6] === "2" && byJob["ingest"]?.[7] === "1"
+        && byJob["rescore"]?.[6] === "0" && byJob["rescore"]?.[7] === "0", { ingest: byJob["ingest"], rescore: byJob["rescore"] });
+    check("a response without those fields (older API) shows — rather than a made-up 0",
+      byJob["alert-scan"]?.[6] === "—" && byJob["alert-scan"]?.[7] === "—", byJob["alert-scan"]);
     check("last run, last success and recent outcomes are shown",
-      byJob["alert-scan"]?.[8] === "failed · failed · failed" && /2026-12-10 00:55Z/.test(byJob["retention-prune"]?.[6] || ""), byJob["alert-scan"]);
+      byJob["alert-scan"]?.[10] === "failed · failed · failed" && /2026-12-10 00:55Z/.test(byJob["retention-prune"]?.[8] || ""), byJob["alert-scan"]);
     const xss = await page.evaluate(() => window.__xss ?? null);
     const injected = await page.$$eval("#health-body b, #health-body i, #health-body script, #health-body img", (n) => n.length);
     check("server text is escaped: no element or script is created from job names, states, outcomes or warnings",
