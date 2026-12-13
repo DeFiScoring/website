@@ -37,17 +37,24 @@ Asset risk severity is a different quantity for a different kind of subject. It 
 - **Breaking, requires `/api/v2`:** removing, renaming or retyping a field; changing a scale, a direction or a band key; changing what a status code means; changing a default.
 - **Retirement:** product sets a minimum notice period before any retirement. Once a retirement is announced, responses carry `Deprecation` and `Sunset` headers. A retired path answers `410` with a pointer to its replacement. No retirement date is set today.
 
-## Planned additive fields on the legacy payloads
-Clients must ignore unknown keys until `api.md` marks these stable:
-- `subject` (#110);
+## Additive fields on the legacy payloads
+Clients must ignore unknown keys until `api.md` marks these stable.
+
+Served now:
+- `subject: { subject_type, subject_id }` on the wallet payload (`GET /api/wallet-score`), since #156. `subject_type` is `wallet` and `subject_id` is the lower-case address. The golden record lists it for the three wallet cases, so `test/api-legacy-shapes.mjs` fails if it is removed or reshaped.
+
+Not served yet:
 - `quantity` and `scale: { min, max, direction, bands_ref }` (#174) on both score payloads;
-- `model` on the protocol payload.
+- `model: { family_id, version, superseded_by }` on the protocol payload;
+- `subject` on the protocol payload. A protocol `subject_id` is a `prt_…` registry id, not a slug, so this waits for the slug mapping (#159). It will have the same `{ subject_type, subject_id }` shape.
 
-They are not served yet: adding them changes the shared router, which waits for coordination on #200. The values are already fixed by `worker/lib/legacy-additive.js`. That module takes the quantity and the scale `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model (`protocol-safety@legacy-2026`, with `superseded_by: null`). It refuses to overwrite any existing key.
+Serving the unserved fields changes the shared router, which waits for coordination on #200. The values of `quantity`, `scale` and the protocol `model` are already fixed by `worker/lib/legacy-additive.js`. That module takes the quantity and the scale `{min, max, direction}` from the #174 legacy inventory, and the protocol `model` from the registered legacy model (`protocol-safety@legacy-2026`, with `superseded_by: null`). It adds no `subject` and leaves the served one as it is. It refuses to overwrite any existing key.
 
-`test/api-legacy-additive.mjs` applies it to live legacy responses and checks three things:
-- every legacy key keeps its value;
+`test/api-legacy-additive.mjs` applies it to live legacy responses and checks:
+- every legacy key keeps its value, including every `null` on the unscored wallet response;
+- the wallet `subject` after it is the served one, unchanged, and no output carries a `{ type, id }` subject;
 - the golden shapes still pass;
+- a body that already has `quantity`, `scale` or (protocol) `model` is refused;
 - no asset-severity value appears.
 
-When the router change ships, the golden-shape test passes unchanged, since additions are allowed.
+Until the router change ships, `quantity`, `scale` and the protocol `model` are checked on the module's output, not over HTTP. When it ships, the golden-shape test passes unchanged, since additions are allowed, and the same value checks move to the HTTP responses. That follow-up belongs to #180.

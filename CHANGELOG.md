@@ -76,6 +76,121 @@
   commands are in `docs/architecture/integration-evidence.md`. The new
   `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
 
+## Unreleased — Repaired test scripts (CI audit)
+
+- `test/workerd-evidence.mjs` follows the store's current mismatch rule
+  (#558). Different bytes at a content key: the write is `write_failed` /
+  `object_mismatch`, the object is unchanged, no manifest row exists, the
+  read is `missing` and the publication is `unavailable`. A separate case
+  overwrites a stored object through the raw R2 binding and expects
+  `tampered` with no bytes. The check that pinned the old unverified write
+  is removed. Test and `docs/workerd-runtime.md` only; the store is unchanged.
+- `test/schema-readiness.mjs` no longer replays a migration order no
+  database can have (#559). Out-of-order histories are generated from the
+  prerequisites the migrations show when applied, and each is applied to an
+  empty database before use. One throwing case is that case's failure; the
+  rest and the summary still run. `scripts/schema-readiness.mjs` reports a
+  recorded order it cannot replay (0025 before 0019) as drift of kind
+  `unreplayable-history`, naming the migration and the SQLite error, and
+  exits 1 without a stack trace; tables and columns are then not compared.
+  New cases cover a missing, a removed and a renamed migration in the 0018+
+  range. The suite now runs in `npm test`.
+- `test/api-legacy-additive.mjs` runs to its summary again (#562). The
+  adapter in `worker/lib/legacy-additive.js` no longer adds a `subject`:
+  the wallet response already carries `{ subject_type, subject_id }` (#156)
+  and the adapter was refusing to overwrite it with a `{ type, id }` one.
+  It now adds `quantity` and `scale` (and `model` on the protocol payload)
+  and leaves the served subject as it is; a protocol subject waits for the
+  slug mapping (#159). The refusal to overwrite an existing key is unchanged
+  and is checked per key. A throw in one case is that case's failure. The
+  golden shapes list `subject` for the wallet cases, so removing or
+  reshaping it fails `test/api-legacy-shapes.mjs`. `docs/api-migration.md`
+  says which additive fields are served. The adapter is still not wired
+  into the router; the suite now runs in `npm test`.
+- `test/migration-d1-limits.mjs` no longer reads the old 0017 from git
+  history (#575). In a one-commit checkout it printed a SKIP line for the
+  equivalence comparison and reported `1/1 passed`. The pre-amendment bytes
+  are now `test/fixtures/migrations/0017_provider_registry.pre-amend.sql`,
+  accepted only when their sha256 is the `previous_sha256` recorded for
+  0017 in `docs/contract-index.json`. A missing or altered fixture fails
+  both equivalence checks by name. The summary prints required and skipped
+  counts, and a required check with no result fails the run. The self-test
+  shows each of these failing, plus a changed and a dropped seed row. It
+  builds the baseline for those two rows itself and runs the default mode
+  in a copy of the tree with the fixture missing and altered, so the run
+  `npm test` starts reaches the required checks, names the fixture in its
+  first FAIL line and prints the 3-check summary; a throw in the self-test
+  is one failed check. The suite now runs in `npm test`; no migration
+  changed.
+- `test/workerd-runtime.mjs` runs to the end again (#557). Group D read
+  the two directories under `worker/lib` as files and threw `EISDIR`, which
+  lost the summary, the `--json` file and all of group M. The static TTL
+  scan now walks `worker/index.js`, `worker/lib` and `worker/handlers`
+  at every depth, reads regular `.js` files only and checks each low
+  literal TTL's own binding. Each group runs inside a wrapper: a throw
+  is that group `crashed`, the later groups still run, the JSON is written
+  after every group and the summary is always printed. A run passes only
+  when every requested group passed; an unknown or empty `--only` value
+  exits 2 instead of reporting `0/0 passed`. Group C compares `job_runs`
+  with a stated expectation per cron before the first tick, after it and
+  after the replay, and fails on a missing, extra or open run or another
+  outcome. The re-score job's `failed` then `skipped` is pinned as today's
+  behaviour; the owner's confirmation is still open. The tick's scheduled
+  time follows the clock (the latest 03:17 UTC), where a fixed December
+  2026 date would have failed the group from June 2027, once the score it
+  inserts fell outside the 180-day prune. Test and
+  `docs/workerd-runtime.md` only; the harness is still not in `npm test`
+  or a workflow (#200).
+- `test/contract-index.mjs` passes again and now runs in `npm test`
+  (#560); it was 44 of 47. `docs/contract-index.json` is brought up to the
+  tree: the twelve migrations that had landed as `planned` (0018–0021,
+  0024–0027, 0032, 0034, 0036, 0037) are `main` with their sha256, their 44
+  tables are `implemented`, 52 runner lines are `main`, and
+  `observation_attempts` and `observation_dead_letters` are listed under
+  #175, whose migration creates them (#197 writes them; the open
+  "observation identity" overlap says so). `scripts/contract-index.mjs`
+  changes in three ways. A migration file whose entry is still `planned`, or
+  `main` without a sha256, is now a failure (`migration-not-promoted`,
+  `migration-no-checksum`), not a note, so a one-line edit is caught for
+  every file on disk; landed tables, routes and runner lines are still only
+  listed, and the test prints that list as a NOTE instead of failing on it
+  (whether they should fail is left to the owner). `--base <ref>` (or `CONTRACT_INDEX_BASE`) compares `migrations/`
+  with a base commit: a file the base has must keep its bytes, name and
+  slot, which also catches an edit made together with its recorded sha256;
+  a ref that does not resolve is `base-unresolved`, never a skip. Route
+  facts come from `V1_ROUTES`, from what `handleV1` answers for each entry
+  and from whether `worker/index.js` reaches `handleV1`; string literals
+  such as `'/api/v1/'` are no longer read as endpoints. The 14 declared
+  routes stay `planned` and are reported as not served: `worker/index.js`
+  does not call `handleV1`, so the Worker answers every `/api/v1` path with
+  its plain 404. No migration, route or Worker code changed. `tests.yml`
+  now fetches a pull request's base commit by SHA and passes it to
+  `npm test` as `CONTRACT_INDEX_BASE`, and the test fails if that wiring is
+  removed; this step has not yet run on GitHub. An empty value (a push) is
+  no base, and git is asked about the checkout whatever `GIT_DIR` says.
+  `pages.yml` and `deploy.yml` pass no base: there, and on a push, a
+  one-commit checkout prints a NOTE for the comparison of the repository
+  itself.
+- `test/workerd-flow.cjs` passes again (#565); it was 17 of 19 on every
+  run from 12 December 2026, because the export check accepted only dates
+  matching a fixed early-December pattern while the row is seeded two days
+  before the run. The check now parses the downloaded CSV: the header is
+  the handler's nine columns, exactly one row has the seeded day and chain,
+  and that row carries the seeded totals and average. "Now" is read once
+  and the day comes from one helper that takes the clock as an argument
+  (`test/lib/workerd-flow-util.cjs`); `--now <UTC instant>` replaces it.
+  A new offline suite in `npm test`, `test/workerd-flow-util.mjs`, runs
+  the helper and the real export handler under a stubbed clock at year
+  ends, 28/29 February, month ends and either side of midnight UTC, and
+  pins the handler's inclusive `?days=` cutoff, which had no test. The
+  compare step is implemented by keyboard at both sizes (pick two assets
+  on `/research/`, follow the tray to `/research/compare/`) and is no
+  longer reported as missing. The script uses the shared browser launcher
+  (`CHROMIUM_PATH`) and prints one line when there is no browser. It now
+  runs in the browser job of `tests.yml`. The account export download by
+  keyboard is still listed as unimplemented, with #566 for the browser
+  session it needs. No Worker or site code changed.
+
 ## Unreleased — Ingestion idempotency contract (#197)
 
 - New `worker/lib/ingest-contract.js` (pure): an observation key and a content hash that leaves out provenance; an atomic `applyBatch` with an attempt ledger, revisions with `supersedes`, late data, ambiguity refusal and dead letters; `reconcileReorg`, which orphans and never deletes; and `latestOf`.

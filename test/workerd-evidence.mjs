@@ -10,8 +10,11 @@
  *   1. R2 create succeeds, then the D1 manifest write fails: published as
  *      unavailable; the retry completes the row without a second object write.
  *   2. Different bytes already at a content key (checksum mismatch) are never
- *      replaced: real R2 refuses the conditional put, and the read reports
- *      tampered instead of serving them.
+ *      replaced: real R2 refuses the conditional put, and the store refuses
+ *      the write as object_mismatch with no manifest row, so the read is
+ *      missing and the publication is withheld.
+ *   2b. An object stored through the store and then overwritten through the
+ *      raw R2 binding reads as tampered; its bytes are never returned.
  *   3. Cold restart: every class keeps its retention class, state, tombstone
  *      and bytes after the runtime is disposed and started again from disk.
  *   4. Replay after an out-of-order provider response: same refs, no new
@@ -108,14 +111,40 @@ check("migrations through 0032 apply in workerd D1", !mig.failedAt && mig.applie
   const direct = await store.bucket.put(key, new TextEncoder().encode(genuine), { sha256: hex });
   check("real R2: the adapter's conditional put on an existing key is refused (created:false), bytes untouched",
     direct.created === false && (await rt.r2.head(key)).etag === etag && (await (await rt.r2.get(key)).text()) === "not the genuine bytes", direct);
+  const intact = async () => (await rt.r2.head(key)).etag === etag && (await (await rt.r2.get(key)).text()) === "not the genuine bytes";
   const w = await putObject(store, { cls: "evidence", body: genuine, envelope: env(2) }, { now: NOW });
-  const r = await readObject(store, w.ref);
-  check("writing the genuine bytes does not replace the mismatched object, and the read reports tampered (never served)",
-    (await rt.r2.head(key)).etag === etag && r.state === READ_STATE.TAMPERED && !("bytes" in r), { w, read: r.state });
-  // Recorded, not fixed here: putObject trusts head() and records the row as
-  // 'stored' over the mismatched bytes; only reads detect it (see the PR).
-  check("observed: the manifest row is recorded as stored over the mismatched object (write path does not verify)",
-    w.state === OBJECT_STATE.STORED && (await store.manifest.get(w.ref)).state === "stored", w);
+  check("writing the genuine bytes over the mismatched object is refused: write_failed, reason object_mismatch",
+    w.state === OBJECT_STATE.WRITE_FAILED && w.reason === "object_mismatch" && w.ref === "sha256:" + hex, w);
+  check("…the object's etag and bytes are unchanged", await intact(), { etag, now: (await rt.r2.head(key)).etag });
+  const row = await store.manifest.get("sha256:" + hex);
+  check("…and no manifest row exists for the ref", row === null, row);
+  const r = await readObject(store, "sha256:" + hex);
+  check("…so the read is missing and carries no bytes", r.state === READ_STATE.MISSING && !("bytes" in r), { read: r.state, keys: Object.keys(r) });
+  const pub = await publishWithEvidence(store, env(2), { cls: "evidence", body: genuine }, { now: NOW });
+  check("publishing over the same key is withheld: unavailable, value null, raw_ref null, reason names the mismatch",
+    pub.envelope.status === "unavailable" && pub.envelope.value === null && pub.envelope.raw_ref === null &&
+    pub.envelope.reason === "evidence_write_failed:object_mismatch", pub.envelope);
+  check("…and it leaves no row and the original bytes in place", (await store.manifest.get("sha256:" + hex)) === null && await intact());
+}
+
+/* ---------- 2b. a stored object corrupted afterwards reads as tampered ---------- */
+{
+  const store = { bucket: createR2EvidenceBucket(rt.r2), manifest: createD1EvidenceManifest(rt.db) };
+  const body = JSON.stringify({ price: "3.75", asset: "SYN3" });
+  const w = await putObject(store, { cls: "evidence", body, envelope: env(5) }, { now: NOW });
+  const before = await readObject(store, w.ref);
+  check("setup: an object written through the store is stored and reads back verified",
+    w.state === OBJECT_STATE.STORED && before.state === READ_STATE.OK && new TextDecoder().decode(before.bytes) === body, { w, read: before.state });
+  // Out-of-band corruption: the raw binding overwrites; the store's own
+  // create-only adapter cannot.
+  await rt.r2.put(w.key, "corrupted after the fact");
+  const after = await readObject(store, w.ref);
+  check("overwritten through the raw R2 binding, the read reports tampered and returns no bytes",
+    after.state === READ_STATE.TAMPERED && !("bytes" in after), { read: after.state, keys: Object.keys(after) });
+  check("…while the manifest row still says stored: only the read detects it", (await store.manifest.get(w.ref))?.state === "stored");
+  // Not asserted: writing the genuine bytes again finds the row and returns
+  // duplicate, so the object stays corrupt. Repairing or flagging that is a
+  // decision for #196.
 }
 
 /* ---------- 3. retention class, state and bytes survive a cold restart ---------- */
