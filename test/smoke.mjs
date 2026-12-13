@@ -56,15 +56,21 @@ const withLabel = (label, headers = {}) => (p, res) => p.startsWith("/badge/")
       { headers: { "content-type": "image/svg+xml; charset=utf-8", ...headers } })
   : res;
 // The score history read fails; every other statement reaches the database.
-const faultyDb = (db, how) => ({
-  prepare(sql) {
-    if (!/FROM health_scores/i.test(sql)) return db.prepare(sql);
-    if (how === "throws") throw new Error("synthetic D1 read failure");
-    return { bind: () => ({ first: async () => { throw new Error("synthetic D1 rejection"); } }) };
-  },
-  batch: (stmts) => db.batch(stmts),
-  exec: (sql) => db.exec(sql),
-});
+// `times` bounds the fault to the first reads; `reads` counts every attempt.
+const faultyDb = (db, how, times = Infinity) => {
+  const f = {
+    reads: 0,
+    prepare(sql) {
+      if (!/FROM health_scores/i.test(sql)) return db.prepare(sql);
+      if (++f.reads > times) return db.prepare(sql);
+      if (how === "throws") throw new Error("synthetic D1 read failure");
+      return { bind: () => ({ first: async () => { throw new Error("synthetic D1 rejection"); } }) };
+    },
+    batch: (stmts) => db.batch(stmts),
+    exec: (sql) => db.exec(sql),
+  };
+  return f;
+};
 
 (async () => {
   // ---- the defect itself, pinned: HEAD on the badge is the HTML fallback
@@ -140,9 +146,33 @@ const faultyDb = (db, how) => ({
       b.svg && !/no scan yet/i.test(b.body) && !/\d{3}/.test(b.label), b.label);
     check(`${name}: the answer may not be stored by any cache`, b.cache === "no-store", b.cache);
     check(`${name}: the answer carries the machine-readable status`, b.marker === "unavailable", b.marker);
+    const readsBefore = db ? db.reads : 0;
     out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
-    check(`${name}: the smoke run fails badge-svg, and only that, saying the score could not be read`,
-      failedNames(out).join() === "badge-svg" && /unavailable/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+    check(`${name}: the smoke run fails badge-svg, and only that, saying the score could not be read and how often it asked`,
+      failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail) &&
+      badgeCheck(out).detail.endsWith(`after ${fast.settle} re-check(s)`), { failed: failedNames(out), detail: badgeCheck(out).detail });
+    if (db) check(`${name}: a fault that persists is asked once plus the settle window, no more`, db.reads - readsBefore === 1 + fast.settle, db.reads - readsBefore);
+  }
+
+  // One failed read is not an unreachable database. The worker answers it
+  // with HTTP 200 and the marker, which the 5xx retry never sees, so before
+  // the re-check a single dropped query during verification ended a good
+  // release as published-unverified.
+  for (const how of ["throws", "rejects"]) {
+    const once = faultyDb(realDb, how, 1);
+    env.HEALTH_DB = once;
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast, retries: 0 });
+    check(`the read ${how} once, then works: the smoke run passes, reading 712 on the re-check`,
+      out.ok && once.reads === 2 && /712/.test(badgeCheck(out).detail) && /readable after 1 re-check\(s\)/.test(badgeCheck(out).detail),
+      { failed: failedNames(out), reads: once.reads, detail: badgeCheck(out).detail });
+  }
+  {
+    // …and the window is a bound: a read still failing at its end fails the check.
+    const long = faultyDb(realDb, "throws", 1 + fast.settle);
+    env.HEALTH_DB = long;
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
+    check("the read fails for the whole settle window and would work on the next ask: badge-svg still fails",
+      failedNames(out).join() === "badge-svg" && long.reads === 1 + fast.settle, { failed: failedNames(out), reads: long.reads });
   }
   env.HEALTH_DB = realDb;
   let after = await badgeOf(env);
@@ -157,12 +187,21 @@ const faultyDb = (db, how) => ({
   // The check reads the marker as well as the label: either one alone fails it.
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score — no scan yet", { [STATUS_HEADER]: "unavailable" })), ...fast });
   check("an unavailable marker on a badge that still says \"no scan yet\" fails badge-svg, and only that",
-    failedNames(out).join() === "badge-svg" && /unavailable/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+    failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score 712 Good", { [STATUS_HEADER]: "unavailable" })), ...fast });
-  check("an unavailable marker on a badge that shows a number fails badge-svg too", failedNames(out).join() === "badge-svg", failedNames(out));
+  check("an unavailable marker on a badge that shows a number fails badge-svg too",
+    failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score — unavailable")), ...fast });
-  check("an unavailable label without the marker fails badge-svg, and only that",
-    failedNames(out).join() === "badge-svg" && /unavailable/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  // The message is matched, not the word: the label is quoted in every
+  // error, so /unavailable/ would also match a failure of the token parse.
+  check("an unavailable label without the marker fails badge-svg, and only that, as a score that could not be read",
+    failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  // A label the token parse accepts: only the label clause can fail this one.
+  for (const label of ["DeFi Score 712 Good · unavailable", "DeFi Score — no scan yet · Unavailable"]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label)), ...fast });
+    check(`a label that parses and also says unavailable ("${label}") fails badge-svg, as a score that could not be read`,
+      failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
 
   // ---- each way a release can be wrong fails the check that names it
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv({ workerSha: "f".repeat(40) })), ...fast });
@@ -182,11 +221,12 @@ const faultyDb = (db, how) => ({
     !sr.ok && /HTML fallback/.test(sr.detail), sr);
 
   // The badge route answering HTML — what the old check saw on every run.
+  let htmlBadgeCalls = 0;
   const htmlBadge = (p, res) => p.startsWith("/badge/")
-    ? new Response(HOME, { headers: { "content-type": "text/html" } }) : res;
+    ? (htmlBadgeCalls++, new Response(HOME, { headers: { "content-type": "text/html" } })) : res;
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), htmlBadge), ...fast });
-  check("the HTML fallback answering for the badge fails badge-svg, and only that",
-    JSON.stringify(failedNames(out)) === '["badge-svg"]', failedNames(out));
+  check("the HTML fallback answering for the badge fails badge-svg, and only that, at once: a wrong answer is not asked again",
+    JSON.stringify(failedNames(out)) === '["badge-svg"]' && htmlBadgeCalls === 1, { failed: failedNames(out), htmlBadgeCalls });
 
   const ghPages = (p, res) => {
     if (p !== "/") return res;

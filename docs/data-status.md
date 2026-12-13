@@ -128,6 +128,10 @@ kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 The header is the machine-readable form of the third row. `scripts/smoke.mjs`
 fails its `badge-svg` check on the header or on the word in the label, so a
 release that cannot reach its score history is not reported as verified. The
+answer is HTTP 200, which the script's 5xx retry does not see, so an
+unavailable badge is asked again within the settle window (six re-checks five
+seconds apart by default) and fails the check only if it is still unavailable
+at the end: one dropped query does not leave a good release unverified. The
 same check reads the score token whole: it must be an integer from 300
 through 850, or the unscored state.
 

@@ -11,7 +11,9 @@
 //
 // Each check is named, bounded, and reports what it expected and what it got.
 // Transient failures (network errors, timeouts, 5xx) are retried; a wrong
-// answer is not, because retrying cannot make a wrong answer right.
+// answer is not, because retrying cannot make a wrong answer right. An answer
+// that describes a moment (an older release still propagating, a score read
+// that failed) is asked again within the settle window.
 //
 // The checks assert identity, not just liveness: an older release, or the
 // HTML fallback answering for a route that should be dynamic, must fail.
@@ -150,20 +152,31 @@ export const CHECKS = [
     name: "badge-svg",
     what: `GET /badge/<addr>.svg is an SVG stating a score or an explicit unscored state`,
     async run(ctx) {
-      const r = await ctx.get(`/badge/${BADGE_ADDR}.svg`);
-      expectStatusAndMime(r, 200, "image/svg+xml");
-      // An optional XML declaration, then the root element must be <svg>.
-      if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/.test(r.body)) throw new Error(`root element is not <svg>: ${short(r.body)}`);
-      const label = (r.body.match(/aria-label="([^"]*)"/) || [])[1];
-      if (!label) throw new Error("svg has no aria-label, so it states nothing accessibly");
+      // A wrong shape (status, type, root element, no label) fails at once.
+      const read = async () => {
+        const r = await ctx.get(`/badge/${BADGE_ADDR}.svg`);
+        expectStatusAndMime(r, 200, "image/svg+xml");
+        // An optional XML declaration, then the root element must be <svg>.
+        if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/.test(r.body)) throw new Error(`root element is not <svg>: ${short(r.body)}`);
+        const label = (r.body.match(/aria-label="([^"]*)"/) || [])[1];
+        if (!label) throw new Error("svg has no aria-label, so it states nothing accessibly");
+        const status = (r.res.headers.get(STATUS_HEADER) || "").trim().toLowerCase();
+        return { label, status, unavailable: status === "unavailable" || /unavailable/i.test(label) };
+      };
       // A score that could not be read is not an unscored wallet (#591). The
       // worker marks it in a header and in the label; either one fails here,
       // so a release that cannot reach its score history is not reported green.
-      const status = (r.res.headers.get(STATUS_HEADER) || "").trim().toLowerCase();
-      if (status === "unavailable" || /unavailable/i.test(label)) {
+      // The worker says so with HTTP 200, which request() does not retry, and
+      // one failed read is not an unreachable database: it is asked again
+      // within the settle window and fails only if it is still unavailable.
+      let got = await read(), i = 0;
+      for (; got.unavailable && i < ctx.settle; i++) { await ctx.wait(); got = await read(); }
+      const { label, status } = got;
+      if (got.unavailable) {
         throw new Error(`the score could not be read: the badge is marked unavailable ("${label}"` +
-          (status ? `, ${STATUS_HEADER}: ${status}` : "") + ")");
+          (status ? `, ${STATUS_HEADER}: ${status}` : "") + `) after ${i} re-check(s)`);
       }
+      const settledNote = i ? ` (readable after ${i} re-check(s))` : "";
       // The label is "DeFi Score <token> <rest>" and the token is read whole.
       // Looking for a three-digit run anywhere in the label accepted the 712
       // inside "-712" and the 850 inside "850.5".
@@ -171,13 +184,13 @@ export const CHECKS = [
       if (!m) throw new Error(`aria-label is not "DeFi Score <score> <state>": "${label}"`);
       const [, token, rest = ""] = m;
       if (token === "—") {
-        if (rest === "no scan yet") return `unscored: "${label}"`;
+        if (rest === "no scan yet") return `unscored: "${label}"` + settledNote;
         throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
       }
       if (!/^[1-9]\d{2}$/.test(token) || Number(token) < 300 || Number(token) > 850) {
         throw new Error(`score token "${token}" is not an integer from 300 through 850: "${label}"`);
       }
-      return `scored: "${label}"`;
+      return `scored: "${label}"` + settledNote;
     },
   },
   {

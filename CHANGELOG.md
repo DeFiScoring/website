@@ -171,6 +171,10 @@
 - Not decided here, recorded in `docs/data-status.md` (decision 8) and pinned
   in the suite: with only the explorer down the protocol route still returns
   a number, labelled `partial` at coverage 0.5, and caches it for six hours.
+- Review fix (#591): `scripts/smoke.mjs` `badge-svg` asks again, within the
+  settle window, when the badge is marked unavailable, and fails only if it
+  still is. One failed read of the score history during verification used to
+  end a good release as published-unverified.
 - Test only (#590): `test/legacy-row-carryover.mjs` starts from state stored
   before the fix, the 575 outage row with no model id and its `health:v1:`
   cache entry (`test/fixtures/legacy-outage-row.json`, captured from main). In
