@@ -1,0 +1,87 @@
+{
+  "status": "draft",
+  "issue": "#191",
+  "class_label": "derivative_position",
+  "family_id": "derivative-position-risk",
+  "version": "0.1.0-draft",
+  "note": "Every threshold is null: evaluatePosition() returns class_model_not_ready until a reviewed version sets them. Fixture values live in test/fixtures/class-derivative/positions.mjs and are synthetic.",
+  "dimensions": [
+    "underlying",
+    "counterparty",
+    "leverage",
+    "slashing",
+    "depeg",
+    "bridge"
+  ],
+  "applicability": {
+    "receipt": {
+      "counterparty": true,
+      "leverage": true,
+      "slashing": false,
+      "depeg": true,
+      "bridge": false
+    },
+    "lst": {
+      "counterparty": true,
+      "leverage": false,
+      "slashing": true,
+      "depeg": true,
+      "bridge": false
+    },
+    "lp": {
+      "counterparty": true,
+      "leverage": false,
+      "slashing": false,
+      "depeg": false,
+      "bridge": false
+    },
+    "bridged": {
+      "counterparty": true,
+      "leverage": false,
+      "slashing": false,
+      "depeg": true,
+      "bridge": true
+    }
+  },
+  "params": {
+    "traversal": {
+      "max_depth": null,
+      "max_steps": null,
+      "max_edge_age_days": null
+    },
+    "counterparty": {
+      "instant_severity": null,
+      "queue_severity_per_day": null,
+      "no_redemption_severity": null,
+      "eoa_upgrade_severity": null
+    },
+    "leverage": {
+      "full_severity_leverage": null
+    },
+    "slashing": {
+      "concentration_limit": null,
+      "concentration_severity": null,
+      "history_severity": null,
+      "base_severity": null
+    },
+    "depeg": {
+      "threshold": null,
+      "full_severity_discount": null,
+      "full_severity_days": null,
+      "max_age_days": null
+    },
+    "bridge": {
+      "incident_lookback_days": null,
+      "unremediated_severity": null,
+      "remediated_severity": null,
+      "min_signers": null,
+      "few_signers_severity": null,
+      "security_model_severity": {
+        "native": null,
+        "light_client": null,
+        "optimistic": null,
+        "multisig": null
+      }
+    }
+  }
+}

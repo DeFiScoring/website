@@ -1,0 +1,34 @@
+{
+  "name": "no-spare",
+  "title": "With a single connector there is no spare; drain is blocked",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "drain",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "no_independent_spare"
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    }
+  ]
+}

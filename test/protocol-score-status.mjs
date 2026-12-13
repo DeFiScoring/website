@@ -8,9 +8,12 @@
 //
 // The KV shim here honours expirationTtl against a controllable clock — the
 // shared test/d1.mjs shim ignores TTL (#82) — so the cache budget for scores
-// and abstentions is tested, not assumed.
+// and the last-observed (stale) copy is tested, not assumed. A withheld score
+// is not written to the cache at all (docs/data-status.md, "Open decisions").
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import {
@@ -20,6 +23,7 @@ import {
   readLlamaInputs, contractInputs, composeProtocolScore, COMPONENT_WEIGHTS, MIN_COVERAGE,
 } from "../worker/lib/protocol-score.js";
 
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -70,6 +74,8 @@ const FIXTURES = {
   "healthy": { kind: "json", body: HEALTHY },
   "flaky": { kind: "json", body: HEALTHY },
   "etherscan-down": { kind: "json", body: { ...HEALTHY, name: "Etherscan Down" } },
+  // Healthy but for the dates of its history points, which no Date can hold.
+  "history-date-out-of-range": { kind: "json", body: { ...HEALTHY, name: "Bad Dates", tvl: HEALTHY.tvl.map((p) => ({ ...p, date: 9e13 })) } },
 };
 let flakyDown = false;
 let etherscanDown = false;
@@ -98,7 +104,7 @@ globalThis.fetch = async (input) => {
 };
 
 const env = {
-  HEALTH_DB: new D1("./migrations"),
+  HEALTH_DB: new D1(path.join(root, "migrations")),
   DEFI_CACHE: new TtlKV(),
   ETHERSCAN_API_KEY: "stub",
   ALLOWED_ORIGINS: "https://defiscoring.com",
@@ -160,6 +166,26 @@ check("component weights sum to 1",
 for (const bad of [[], "x", null, 7]) {
   check("model: body " + JSON.stringify(bad) + " is not a protocol", readLlamaInputs(bad).ok === false);
 }
+{
+  // The date of the last history point is upstream data. `new Date(x * 1000)
+  // .toISOString()` throws RangeError above 8.64e12 seconds, which the router
+  // answered as HTTP 500; a millisecond timestamp did not throw but dated an
+  // observed input to the year 58920.
+  const now = new Date(clock), s0 = sec();
+  const withLast = (date) => ({ name: "x", audits: "2", currentChainTvls: { Ethereum: 5 },
+    tvl: [{ date: s0 - DAY, totalLiquidityUSD: 5 }, { date, totalLiquidityUSD: 6 }] });
+  for (const [name, date] of [["9e13", 9e13], ["1e20", 1e20], ["one past the Date range", 8.64e12 + 1], ["microseconds", s0 * 1e6],
+    ["milliseconds", s0 * 1e3], ["two days ahead", s0 + 2 * DAY], ["a string", "2026-12-09"], ["zero", 0], ["negative", -DAY]]) {
+    let r = null, err = null;
+    try { r = readLlamaInputs(withLast(date), { now }); } catch (e) { err = String(e); }
+    const chg = r?.inputs?.tvl_change_7d_pct;
+    check(`model: a last history date that is ${name} does not throw, and as_of is the time of the reading`,
+      !err && r.ok && chg.status === "observed" && chg.value === 20 && chg.as_of === now.toISOString(), err || chg);
+  }
+  const kept = readLlamaInputs(withLast(s0 - 3600), { now }).inputs.tvl_change_7d_pct;
+  check("model: a readable seconds date is kept as the as_of of the 7-day change",
+    kept.as_of === new Date((s0 - 3600) * 1000).toISOString() && kept.value === 20, kept);
+}
 
 // --- 3. handler fixtures ---------------------------------------------------------------
 {
@@ -189,6 +215,15 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
   check("JSON null body: reason upstream_null_body (was HTTP 500)", body.reason === "upstream_null_body", body);
   const { body: b2 } = await get("timeout");
   check("timeout: reason upstream_unreachable", b2.reason === "upstream_unreachable", b2);
+}
+
+{
+  const { status, body } = await get("history-date-out-of-range");
+  const asOf = Date.parse(body?.inputs?.tvl_change_7d_pct?.as_of);
+  check("history dates outside the Date range: 200 with the score the other inputs give, not HTTP 500 'Invalid time value'",
+    status === 200 && body.score === 100 && body.status === "observed" && body.pillars.liveness.stability_component === 50, { status, body });
+  check("history dates outside the Date range: the 7-day change is dated to the reading, not to the unreadable date",
+    Number.isFinite(asOf) && Math.abs(asOf - Date.now()) < 60000, body?.inputs?.tvl_change_7d_pct);
 }
 
 {
@@ -241,30 +276,42 @@ for (const slug of ["malformed-array", "malformed-string", "malformed-null", "no
   check("healthy: legacy breakdown keys kept",
     body.pillars.trust.age_component === 50 && body.pillars.liveness.stability_component === 50 &&
     body.pillars.security.verified === 60 && body.pillars.security.real === true, body.pillars);
-  check("healthy: model and status_version present", body.model === "protocol-2" && body.status_version === "1");
+  // `model` stays free for the registered model descriptor that
+  // worker/lib/legacy-additive.js adds (test/api-legacy-additive.mjs).
+  check("healthy: status_version present, and no model key is taken", body.status_version === "1" && !("model" in body), body.model);
   check("healthy: vocabulary clean", vocabOk(body), findVocabularyViolations(body));
 }
 
-// --- 4. cache: key version, TTLs, replay ------------------------------------------------------
+// --- 4. cache: key version, TTL, what is written, replay ---------------------------------------
 {
   const puts = env.DEFI_CACHE.puts;
   // #124 adds the last-observed copy (score:lastgood:v2:) used for `stale`; still never v1.
   check("cache key is score:v2: (v1 payloads are never replayed)",
     puts.length > 0 && puts.every((p) => p.k.startsWith("score:v2:") || p.k.startsWith("score:lastgood:v2:")) &&
     puts.some((p) => p.k.startsWith("score:v2:")) && !puts.some((p) => /^score:(lastgood:)?v1:/.test(p.k)), puts.map((p) => p.k));
-  const scoreTtl = puts.find((p) => p.k === "score:v2:healthy").ttl;
-  const abstainTtl = puts.find((p) => p.k === "score:v2:name-only").ttl;
-  check("a score is cached 6h; an abstention only briefly", scoreTtl === 21600 && abstainTtl === 300, { scoreTtl, abstainTtl });
+  check("a score is cached for 6h", puts.find((p) => p.k === "score:v2:healthy")?.ttl === 21600, puts);
+  const written = puts.map((p) => p.k.replace(/^score:(lastgood:)?v2:/, ""));
+  check("a withheld score is never written to the cache (score or last-observed copy)",
+    ["name-only", "tvl-zero", "one-point"].every((slug) => !written.includes(slug)), written);
+  check("every cached payload carries a number and a status",
+    cacheKeys().every((k) => { const v = JSON.parse(env.DEFI_CACHE.m.get(k).v); return typeof v.score === "number" && isStatus(v.status); }),
+    cacheKeys());
 
   env.DEFI_CACHE.m.set("score:v1:name-only", { v: JSON.stringify({ success: true, score: 15, band: "red" }), exp: null });
-  clock += 301 * 1000; // abstention expired
   const n = fetchLog.length;
   const { body } = await get("name-only");
-  check("an expired abstention is re-fetched, and a stale v1 entry is ignored",
-    fetchLog.length > n && body.cached === false && body.score === null, body);
-  const again = await get("name-only");
-  check("within its budget the abstention replays, still labelled",
-    again.body.cached === true && again.body.status === "insufficient" && again.body.score === null, again.body);
+  check("a withheld score is read from the upstream again, and a stale v1 entry is ignored",
+    fetchLog.length > n && body.cached === false && body.score === null && body.band === null, body);
+}
+{
+  // Recovery: the upstream starts answering in full; no abstention is held back.
+  const thin = FIXTURES["name-only"];
+  FIXTURES["name-only"] = { kind: "json", body: HEALTHY };
+  const { body } = await get("name-only");
+  FIXTURES["name-only"] = thin;
+  check("after a withheld answer, the next full upstream reading is scored at once",
+    body.cached === false && body.score === 100 && body.status === "observed", body);
+  env.DEFI_CACHE.m.delete("score:v2:name-only");
 }
 {
   const realNow = Date.now;

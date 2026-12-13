@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// Public asset detail (#218) in a real Chromium, at 1280px and 390px, on the
+// demo fixtures. Each #218 state is one case.
+//
+// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
+// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-asset-a11y.cjs
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const DIR = path.join(H.SITE, "assets/fixtures/research/assets");
+const all = fs.readdirSync(DIR).map((f) => JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")));
+const by = (name) => all.find((d) => d.asset.name === name).asset.asset_id;
+const tomb = all.find((d) => d.asset.lifecycle.status === "tombstoned");
+const ID = { AUR: by("Aurelia"), KEL: by("Kelvin Bridged AUR"), FLX: by("Fluxion"), TBL: by("Tessera Bill 2026"), CVO: by("Corvid Oracle"), TWC: by("Tidewater Credit"), MIN: by("Minnow") };
+
+async function open(browser, base, vp, url, fixtureRoute) {
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  if (fixtureRoute) await ctx.route("**/assets/fixtures/research/assets/*", fixtureRoute);
+  await page.goto(base + url);
+  return { ctx, page, errors };
+}
+const settled = (page) => page.waitForFunction(() => {
+  const b = document.getElementById("ra-body");
+  return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]');
+}, null, { timeout: 10000 });
+const text = (page, sel) => page.$eval(sel, (el) => el.innerText);
+const fits = (page, vp) => page.evaluate((w) => document.documentElement.scrollWidth <= w, vp.width);
+
+async function rated(browser, base, vp) {
+  const { ctx, page, errors } = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`);
+  await settled(page);
+  const facts = await text(page, ".ra-facts");
+  ok(`${vp.name} AUR: header shows identifier, rank and cap with as-of`, facts.includes(ID.AUR) && /#1/.test(facts) && /\$412,800,000,000/.test(facts) &&
+    (facts.match(/as of 2026-12-01/g) || []).length >= 2, facts);
+  const rating = await text(page, ".ra-rating");
+  ok(`${vp.name} AUR: rating names subject, direction, horizon, model, as-of and has a permalink`,
+    /18/.test(rating) && /Low risk/.test(rating) && /SUBJECT\s*asset/i.test(rating) && /Higher severity means more risk/.test(rating) &&
+    /30 days/.test(rating) && /asset-2026\.12-demo/.test(rating) && /2026-12-01 00:00 UTC/.test(rating) &&
+    /as_of=2026-12-01/.test(await page.getAttribute("[data-permalink]", "href")), rating);
+  const lead = await text(page, "[data-lead]");
+  ok(`${vp.name} AUR: largest drivers in plain language (tie named together)`, /largest drivers, equal at 6\.0 of 18/.test(lead) && /Custody and control/.test(lead) && /Holder concentration/.test(lead), lead);
+  const dims = await page.$$eval("tr[data-dim]", (trs) => trs.map((tr) => ({ ev: [...tr.querySelectorAll('a[href^="#ev_"]')].map((a) => a.getAttribute("href")), contrib: tr.querySelector("[data-contribution]").innerText })));
+  ok(`${vp.name} AUR: every driver links to evidence that exists on the page`, dims.length === 4 &&
+    (await page.evaluate((hrefs) => hrefs.every((h) => !!document.querySelector(h)), dims.flatMap((d) => d.ev))));
+  const tl = await page.$$eval(".ra-tl li", (lis) => lis.map((li) => ({ t: li.querySelector("time")?.getAttribute("datetime"), type: li.dataset.type, attr: li.querySelector("[data-attribution]")?.dataset.attribution || null })));
+  ok(`${vp.name} AUR: timeline is a dated list in order`, tl.length >= 3 && tl.every((x, i) => x.t && (i === 0 || tl[i - 1].t <= x.t)), tl);
+  ok(`${vp.name} AUR: rating change marked model-driven`, tl.some((x) => x.type === "rating_published" && x.attr === "Model-driven"), tl);
+  const heads = await page.$$eval("h1, h2, h3", (hs) => hs.filter((h) => h.closest("#research-asset")).map((h) => h.tagName));
+  ok(`${vp.name} AUR: headings form an outline (one h1, then h2s)`, heads[0] === "H1" && heads.filter((h) => h === "H1").length === 1 && heads.includes("H2"), heads);
+  ok(`${vp.name} AUR: no horizontal page scroll`, await fits(page, vp));
+
+  // Earlier snapshot by keyboard; URL updates; reload reproduces.
+  await page.focus("#ra-asof");
+  await page.selectOption("#ra-asof", "2026-11-24");
+  await page.waitForFunction(() => /2026-11-24/.test((document.querySelector(".ra-rating") || {}).innerText || ""), null, { timeout: 5000 });
+  const r1 = await text(page, ".ra-rating");
+  ok(`${vp.name} AUR as-of: earlier snapshot re-renders with its model and band`, /21/.test(r1) && /Moderate risk/.test(r1) && /asset-2026\.11-demo/.test(r1), r1);
+  ok(`${vp.name} AUR as-of: URL carries as_of and focus stays on the selector`, /as_of=2026-11-24/.test(page.url()) && (await page.evaluate(() => document.activeElement.id)) === "ra-asof");
+  ok(`${vp.name} AUR as-of: historical banner`, /Historical snapshot/.test(await text(page, "#ra-banners")));
+  await page.reload();
+  await settled(page);
+  ok(`${vp.name} AUR as-of: reload reproduces the earlier snapshot`, /asset-2026\.11-demo/.test(await text(page, ".ra-rating")));
+
+  // Timeline filter by keyboard.
+  await page.focus('input[name="tl-type"][value="model_version_changed"]');
+  await page.keyboard.press("Space");
+  ok(`${vp.name} AUR: timeline filter hides a type and keeps focus`, (await page.$$('.ra-tl li[data-type="model_version_changed"]')).length === 0 &&
+    (await page.evaluate(() => document.activeElement.value)) === "model_version_changed");
+  ok(`${vp.name} AUR: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+async function cases(browser, base, vp) {
+  let o = await open(browser, base, vp, `/research/asset/?id=${ID.KEL}`);
+  await settled(o.page);
+  ok(`${vp.name} KEL: input-driven change and kept correction`, /Input-driven/.test(await text(o.page, ".ra-tl")) && /Amends an earlier entry/.test(await text(o.page, ".ra-tl")));
+  ok(`${vp.name} KEL: wrapper and migration relationships link to their assets`, (await o.page.$$(".ra-facts a[href*='id=ast_']")).length === 2);
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.FLX}`);
+  await settled(o.page);
+  const body = await text(o.page, "#research-asset");
+  const rating = await text(o.page, ".ra-rating");
+  ok(`${vp.name} FLX withheld: no overall number anywhere, title included`,
+    !/\/100/.test(body) && /Not scored/.test(rating) && !/\d/.test((await o.page.title()).replace(/DeFi Scoring/, "")) &&
+    !/\d/.test(await o.page.$eval(".ra-rating__value", (e) => e.innerText)), { title: await o.page.title() });
+  ok(`${vp.name} FLX withheld: reason given, dimensions and evidence withheld`, /reviewer/.test(rating) && (await o.page.$$("tr[data-dim]")).length === 0 &&
+    !!(await o.page.$('#ra-body [data-state="withheld"]')));
+  const meta = await o.page.$$eval('meta[property^="og:"], meta[name^="twitter:"], meta[name="description"]', (ms) => ms.map((m) => m.content).join(" "));
+  ok(`${vp.name} FLX withheld: model version and methodology link kept`, /asset-/.test(rating) && (await o.page.getAttribute("#ra-body [data-methodology]", "href")) === "/methodology/#model-versioning");
+  ok(`${vp.name} FLX withheld: share metadata carries no score`, !/\b\d{1,3}\s*\/\s*100\b/.test(meta) && !/severity \d/.test(meta), meta);
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.TBL}`);
+  await settled(o.page);
+  const tblRow = await text(o.page, 'tr[data-dim="reserve_attestation"]');
+  ok(`${vp.name} TBL26 partial: insufficient dimension shows status, no value and no evidence`, /Rating withheld|No value/.test(tblRow) && /No evidence/.test(tblRow), tblRow);
+  ok(`${vp.name} TBL26 partial: no dimension shows a contribution`, await o.page.$$eval("[data-contribution]", (cs) => cs.every((c) => !/\d/.test(c.innerText))));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.CVO}`);
+  await settled(o.page);
+  ok(`${vp.name} CVO: source disagreement flagged with both values and the rule`, /Sources disagree/.test(await text(o.page, "[data-disagreement]")) &&
+    /\$10,000,000/.test(await text(o.page, "[data-disagreement]")) && /Counterevidence/.test(await text(o.page, "#ra-body")));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.TWC}`);
+  await settled(o.page);
+  const gap = await o.page.$(".ra-tl li[data-gap]");
+  ok(`${vp.name} TWC: coverage gap drawn as a gap entry between its neighbours`, !!gap && /not a flat line/.test(await gap.innerText()) &&
+    (await o.page.$$eval(".ra-tl li", (lis) => { const i = lis.findIndex((l) => l.hasAttribute("data-gap")); return i > 0 && i < lis.length - 1; })));
+  ok(`${vp.name} TWC: stale dimension and stale evidence labelled`, /Stale/.test(await text(o.page, 'tr[data-dim="custody_control"]')) && /Stale/.test(await text(o.page, "#ra-evidence-h + div")));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.MIN}`);
+  await settled(o.page);
+  ok(`${vp.name} MIN: unranked with reason, no evidence yet, timeline empty`, /Unranked/.test(await text(o.page, ".ra-facts")) && /supply is not published/.test(await text(o.page, ".ra-facts")) &&
+    /No evidence has been collected/.test(await text(o.page, "#ra-body")) && /Nothing has been recorded/.test(await text(o.page, "#ra-body")));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?symbol=KEL");
+  await settled(o.page);
+  const links = await o.page.$$eval(".ra-disambig a", (as) => as.map((a) => a.getAttribute("href")));
+  ok(`${vp.name} ambiguous ticker: lists both assets and chooses neither`, links.length === 2 && links.every((h) => /id=ast_/.test(h)) && !(await o.page.$(".ra-rating")));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?id=ast_00000000000000000000000000");
+  await settled(o.page);
+  ok(`${vp.name} not found: labelled, link back to the index, no rating`, /Asset not found/.test(await o.page.title()) && !!(await o.page.$('#ra-body a[href="/research/"]')) && !(await o.page.$(".ra-rating")));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${tomb.asset.asset_id}`);
+  await settled(o.page);
+  ok(`${vp.name} tombstoned: notice with a link to the successor, no rating`,
+    /retired/.test(await text(o.page, '[data-banner="tombstoned"]')) && !!(await o.page.$(`[data-banner="tombstoned"] a[href*="${tomb.asset.lifecycle.successor_id}"]`)) && !(await o.page.$(".ra-rating")));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, (route) => route.fulfill({ status: 503, body: "" }));
+  await settled(o.page);
+  ok(`${vp.name} unavailable: labelled, no rating or figure invented`, !!(await o.page.$('#ra-body [data-state="unavailable"]')) && !(await o.page.$(".ra-rating")) && !/\$\d/.test(await text(o.page, "#ra-body")));
+  await o.ctx.close();
+
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, async (route) => { await gate; return route.continue(); });
+  await o.page.waitForSelector('#ra-body[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
+  ok(`${vp.name} loading: busy with a loading block, no rating yet`, !(await o.page.$(".ra-rating")));
+  release();
+  await settled(o.page);
+  ok(`${vp.name} loading → loaded`, !!(await o.page.$(".ra-rating")) && !!(await o.page.$('#ra-banners [data-state="demo"]')));
+  ok(`${vp.name} no horizontal page scroll after load`, await fits(o.page, vp));
+  await o.ctx.close();
+}
+
+// Peers section (#219): the published group, a compare link per peer and
+// for the group, a "no peer group" state, and a failure that stays local.
+async function peers(browser, base, vp) {
+  let o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`);
+  await settled(o.page);
+  const sec = '[data-section="peers"]';
+  const t = await text(o.page, sec);
+  const list = await o.page.$$eval(`${sec} li[data-peer]`, (lis) => lis.map((li) => li.dataset.peer));
+  ok(`${vp.name} peers (AUR): group named and defined, ten peers, itself not listed`, /Layer-1 native coins/.test(t) && /Native coin of its own chain/.test(t) && list.length === 10 && !list.includes(ID.AUR), list.length);
+  ok(`${vp.name} peers: each compare link names both assets`, /Compare\s+Aurelia with Basalt/.test(await o.page.$eval(`${sec} li[data-peer] .rs-btn`, (a) => a.textContent)));
+  const g = await o.page.getAttribute(`${sec} [data-compare="group"]`, "href");
+  ok(`${vp.name} peers: group link is this asset plus the first three listed`, g === `/research/compare/?ids=${[ID.AUR, ...list.slice(0, 3)].join("%2C")}`, g);
+  ok(`${vp.name} peers: no winner language`, !/\b(winner|best|safest|safer|better)\b/i.test(t));
+  ok(`${vp.name} peers: no horizontal page scroll`, await fits(o.page, vp));
+  await o.page.click(`${sec} li[data-peer="${list[0]}"] .rs-btn`);
+  await o.page.waitForSelector("#rc-table", { timeout: 10000 });
+  ok(`${vp.name} peers: compare link opens the two assets side by side`,
+    (await o.page.$$eval("#rc-table thead th[data-subject]", (th) => th.map((x) => x.dataset.subject))).join() === [ID.AUR, list[0]].join());
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}&as_of=2026-11-24`);
+  await settled(o.page);
+  ok(`${vp.name} peers (historical): links carry the as-of`, (await o.page.$$eval('[data-section="peers"] a[href*="compare"]', (as) => as.every((a) => a.getAttribute("href").includes("as_of=2026-11-24")))));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.CVO}`);
+  await settled(o.page);
+  ok(`${vp.name} peers (CVO): no peer group, none suggested`, /No peer group is published/.test(await text(o.page, sec)) && !(await o.page.$(`${sec} li[data-peer]`)));
+  await o.ctx.close();
+
+  const { ctx, page } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+  await ctx.route("**/assets/fixtures/research/peer-groups.json", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.goto(base + `/research/asset/?id=${ID.AUR}`);
+  await settled(page);
+  ok(`${vp.name} peers unavailable: labelled in its section; rating still shown`, !!(await page.$(`${sec} [data-state="unavailable"]`)) && !!(await page.$(".ra-rating")));
+  await ctx.close();
+}
+
+(async () => {
+  H.requireBuilt("research/asset/index.html");
+  const server = await H.serve();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+  try {
+    for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }, { name: "200% zoom", width: 640, height: 450 }]) {
+      console.log(`\n${vp.name}`);
+      await rated(browser, base, vp);
+      await cases(browser, base, vp);
+      await peers(browser, base, vp);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

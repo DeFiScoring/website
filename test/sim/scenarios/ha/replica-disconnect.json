@@ -1,0 +1,78 @@
+{
+  "name": "replica-disconnect",
+  "title": "One connector replica disconnects; its sibling on the same host takes over",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    },
+    {
+      "do": "disconnect",
+      "instance": "a1"
+    },
+    {
+      "expect_event": {
+        "type": "promoted",
+        "instance": "a2",
+        "same_failure_domain": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a2"
+      }
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 2,
+      "finalize": 2
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a2",
+        "node": "node-a"
+      }
+    },
+    {
+      "do": "read",
+      "key": "B",
+      "expect": {
+        "ok": true,
+        "instance": "a2"
+      }
+    }
+  ]
+}

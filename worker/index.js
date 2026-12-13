@@ -50,7 +50,7 @@
 import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
-import { handleWalletScore }     from "./handlers/wallet-score.js";
+import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
 
@@ -71,7 +71,7 @@ import {
 import { bandForScore } from "./lib/score.js";
 import { STATUS, STATUS_VERSION, isLabelledEntry, isUsable } from "./lib/data-status.js";
 import { freshness, withholdSeconds } from "./lib/freshness.js";
-import { readLlamaInputs, contractInputs, composeProtocolScore, PROTOCOL_SCORE_MODEL } from "./lib/protocol-score.js";
+import { readLlamaInputs, contractInputs, composeProtocolScore } from "./lib/protocol-score.js";
 import { handleScoreBadge } from "./handlers/badge.js";
 import { handleShareCard, handleSharePage } from "./handlers/share-card.js";
 import { runScheduledRescore } from "./handlers/rescore.js";
@@ -97,6 +97,9 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { runScheduledIngest } from "./handlers/ingest.js";
+import { runScheduledJob } from "./lib/scheduled-run.js";
+import { pruneJobRuns } from "./lib/jobs.js";
 import { optionalSession, requireSession, buildLogoutCookie, isCrossSiteRequest } from "./lib/auth.js";
 import { getSubscription, tierLimit } from "./lib/tiers.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
@@ -109,6 +112,9 @@ import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/a
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+import { handleV1 } from "./handlers/v1/index.js";
+import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -156,113 +162,6 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   ...BASE_CORS,
 };
-
-// ---------------------------------------------------------------------------
-// Security headers applied to every response (HTML and API).
-//
-// CSP allows the specific external origins the dashboard actually uses
-// (jsdelivr + unpkg for chart.js / jspdf / lucide, Google Fonts) and the
-// upstream APIs called from the browser. `'unsafe-inline'` is still required
-// for the inline JSON-LD blocks and small inline bootstrap scripts; a
-// nonce-based hardening pass is queued as a follow-up to Phase 1.
-// ---------------------------------------------------------------------------
-// connect-src must list every origin the dashboard JS can fetch directly:
-//   - the worker itself (API)
-//   - Etherscan v2 + DeFiLlama + Snapshot (some calls go direct from browser)
-//   - CoinGecko (assets/js/defi-onchain.js, assets/js/market-strip.js)
-//   - Public RPC endpoints used as fallbacks (assets/js/defi-onchain.js)
-//   - LiveReload websocket (dev only) — covered by 'self' on localhost
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https:",
-  "connect-src 'self' " +
-    "https://api.etherscan.io " +
-    "https://api.llama.fi " +
-    "https://hub.snapshot.org " +
-    "https://api.coingecko.com " +
-    "https://ethereum-rpc.publicnode.com " +
-    "https://eth.llamarpc.com " +
-    "https://arb1.arbitrum.io " +
-    "https://polygon-rpc.com " +
-    "wss:",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'",
-  "upgrade-insecure-requests",
-].join("; ");
-
-const SECURITY_HEADERS = {
-  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
-  "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
-  "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy":
-    "geolocation=(), microphone=(), camera=(), payment=(), usb=(), interest-cohort=()",
-  "Cross-Origin-Opener-Policy": "same-origin",
-  "Cross-Origin-Resource-Policy": "same-site",
-  "Content-Security-Policy": CSP,
-};
-
-function applySecurityHeaders(response) {
-  // Workers Response headers are immutable on the original; clone if needed.
-  const h = new Headers(response.headers);
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-    if (!h.has(k)) h.set(k, v);
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: h,
-  });
-}
-
-/* Cache-Control for the static site.
- *
- * The ASSETS binding sets no Cache-Control of its own, so every asset was
- * revalidated (or refetched) on each navigation -- which is what put the LCP
- * P90 at ~9.9s for repeat visitors on a slow connection.
- *
- * Two classes, and the distinction is load-bearing:
- *
- *   - A URL carrying ?v=<build-stamp> is content-addressed by that stamp:
- *     `site.time` changes on every Jekyll build, so a new deploy produces a
- *     NEW url. The old one can therefore never go stale, and is safe to pin
- *     for a year as immutable.
- *   - An unversioned /assets/ URL is the same URL across deploys, so it gets
- *     a short TTL plus stale-while-revalidate: fast on repeat views, and at
- *     most 10 minutes behind a deploy.
- *
- * HTML is deliberately excluded from both. It carries the asset URLs, so
- * caching the document is what would actually pin a user to an old build.
- */
-function withAssetCaching(response, url) {
-  if (response.status !== 200) return response;
-  const h = new Headers(response.headers);
-  if (h.has("Cache-Control")) return response;
-
-  const type = h.get("Content-Type") || "";
-  if (type.includes("text/html")) {
-    h.set("Cache-Control", "public, max-age=0, must-revalidate");
-  } else if (url.pathname.startsWith("/assets/")) {
-    h.set(
-      "Cache-Control",
-      url.searchParams.has("v")
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=600, stale-while-revalidate=86400"
-    );
-  } else {
-    return response;
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: h,
-  });
-}
 
 // Final outgoing response middleware. Applied to *every* response by the
 // fetch() entrypoint so we don't have to plumb (request, env) into every
@@ -833,7 +732,6 @@ async function handleProtocolScore(slug, env) {
     status_version: STATUS_VERSION,
     coverage: result.coverage,
     min_coverage: result.min_coverage,
-    model: PROTOCOL_SCORE_MODEL,
     pillars: {
       // Legacy breakdown keys are kept for existing integrators; each is null
       // when its input was not observed. `components` carries the statuses.
@@ -869,20 +767,19 @@ async function handleProtocolScore(slug, env) {
   };
   payload.as_of = new Date(observedAt).toISOString(); // Date.now so a test clock governs age
 
-  if (env.DEFI_CACHE) {
-    // A score is cached for SCORE_CACHE_TTL_SECONDS (6h). An abstention is
-    // cached only briefly so a transient gap is not replayed for hours; the
-    // replay still carries status/reason, so it is labelled either way.
-    const ttl = result.score == null
-      ? Number(env.SCORE_ABSTAIN_TTL_SECONDS || "300")
-      : Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
+  // Only a score is cached (SCORE_CACHE_TTL_SECONDS, 6h). A withheld score is
+  // not written at all, like every other answer without a number on this
+  // route, so the next request reads the upstream again. Whether abstentions
+  // may be cached briefly is an open decision: docs/data-status.md.
+  if (env.DEFI_CACHE && result.score != null) {
+    const ttl = Number(env.SCORE_CACHE_TTL_SECONDS || "21600");
     // An older observation never replaces a newer stored one: two refreshes
     // that overlap finish in any order (S02-028).
     if (!(await newerStored(env, cacheKey, observedAt))) {
       await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
     }
     const lgKey = PROTOCOL_LASTGOOD_KEY + slug.toLowerCase();
-    if (typeof result.score === "number" && !(await newerStored(env, lgKey, observedAt))) {
+    if (!(await newerStored(env, lgKey, observedAt))) {
       await env.DEFI_CACHE.put(lgKey, JSON.stringify(payload), { expirationTtl: withholdSeconds("protocol_catalog") });
     }
   }
@@ -1593,9 +1490,16 @@ async function handleHealthScore(request, env) {
   }
   const walletLower = wallet.toLowerCase();
 
-  // Short-lived cache so frantic re-clicks don't hammer 4 upstream APIs. D1
-  // history is still always recorded once per fresh compute.
-  const cacheKey = "health:v1:" + walletLower;
+  // #173: this legacy route used its own four-pillar model with no abstention
+  // gate — an empty wallet scored 520 · Poor, an all-sources-down scan 575 —
+  // and persisted rows with no model id that the public badge then showed.
+  // It now computes through the current engine (the same call as
+  // GET /api/wallet-score), returns its abstention shape (scored:false,
+  // score:null, reason) and persists only scored results, tagged with the
+  // model. Field names existing callers read are kept.
+  // Cache key bumped from health:v1: so a number cached by the old model is
+  // never replayed.
+  const cacheKey = "health:v2:" + walletLower;
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) {
@@ -1604,51 +1508,26 @@ async function handleHealthScore(request, env) {
     }
   }
 
-  const [aave, univ3, snap, age] = await Promise.all([
-    fetchAaveHealth(env, walletLower),
-    fetchUniV3LpCount(env, walletLower),
-    fetchSnapshotVotes(env, walletLower),
-    fetchAccountAge(env, walletLower),
-  ]);
-
-  const Lr = pillarLoanReliability(aave);
-  const LPv = pillarLiquidityProvision(univ3);
-  const Gp = pillarGovernance(snap);
-  const Ag = pillarAccountAge(age);
-
-  const Hs = (0.4 * Lr.value) + (0.3 * LPv.value) + (0.2 * Gp.value) + (0.1 * Ag.value);
-  const baseScore = Math.round(300 + (Hs / 100) * 550);
-  const bonus = applyBonusRules(baseScore, {
-    aave, snapshot: snap,
-    governance: Gp,
-  });
-
+  const origin = new URL(request.url).origin;
+  const { result, persisted } = await scoreAndPersistWallet(env, origin, walletLower, { source: "health-score" });
   const payload = {
+    ...result,
     success: true,
     wallet: walletLower,
-    score: bonus.score,
-    score_band: bandForScore(bonus.score),
-    raw_h_s: Number(Hs.toFixed(2)),
-    pillars: {
-      loan_reliability:    { weight: 0.4, ...Lr },
-      liquidity_provision: { weight: 0.3, ...LPv },
-      governance:          { weight: 0.2, ...Gp },
-      account_age:         { weight: 0.1, ...Ag },
-    },
-    adjustments: bonus.adjustments,
-    signals: { aave, univ3, snapshot: snap, account: age },
-    methodology: "Hs = 0.4*Lr + 0.3*LPv + 0.2*Gp + 0.1*Ag, mapped 300..850. Bonuses: +50/10 votes, +100 healthy Aave, -150 active liquidation.",
+    route: "legacy /api/health-score (current wallet model)",
+    adjustments: result.adjustments || [],
     timestamp: new Date().toISOString(),
     cached: false,
-    persisted: false,
+    persisted,
   };
-
-  payload.persisted = await persistScore(env, walletLower, payload);
   payload.history = await fetchHistory(env, walletLower, body.history_limit || 30);
 
   if (env.DEFI_CACHE) {
-    const ttl = Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
-    // Cache without history (history fetched live each request)
+    // A withheld score is cached only briefly so a transient outage is not
+    // replayed for half an hour; a score keeps the old 30-minute budget.
+    const ttl = payload.scored === false
+      ? Number(env.HEALTH_ABSTAIN_TTL_SECONDS || "120")
+      : Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
     const { history, ...cacheable } = payload;
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(cacheable), { expirationTtl: ttl });
   }
@@ -2419,12 +2298,10 @@ export default {
   async fetch(request, env) {
     try {
       // Canonical host is the apex. www requests are permanently redirected
-      // so SIWE, cookies, and badge URLs stay on one origin.
-      const reqUrl = new URL(request.url);
-      if (reqUrl.hostname === "www.defiscoring.com") {
-        reqUrl.hostname = "defiscoring.com";
-        return finalizeResponse(Response.redirect(reqUrl.toString(), 301), request, env);
-      }
+      // so SIWE, cookies, and badge URLs stay on one origin. The Pages router
+      // answers www with the same helper (lib/edge-headers.js).
+      const canonical = canonicalRedirect(request);
+      if (canonical) return finalizeResponse(canonical, request, env);
 
       // Phase 4: fail-closed sanctions check before any handler runs.
       // We collect EVERY address that appears in the URL or anywhere in
@@ -2461,6 +2338,7 @@ export default {
   //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
+  //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -2473,32 +2351,42 @@ export default {
     //
     // Naming the job keeps the attribution the bare form throws away. This does
     // not swallow anything: it logs at error level with the original message.
-    const track = (job, p) =>
+    //
+    // Every job also writes exactly one job_runs row (outcome, counts,
+    // subrequests; a throw is recorded as `failed`) and one structured
+    // `job_run` log line via runScheduledJob (#142, #148).
+    const track = (job, fn) =>
       ctx.waitUntil(
-        Promise.resolve(p).catch((e) =>
+        runScheduledJob(env, job, fn, { scheduledTime: event.scheduledTime ?? null }).catch((e) =>
           console.error(`[scheduled:${job}] threw:`, (e && e.stack) || (e && e.message) || String(e))
         )
       );
 
     if (event.cron === "17 3 * * *") {
-      track("retention-prune", runRetentionPrune(env));
+      track("retention-prune", () => runRetentionPrune(env));
       // Same daily tick refreshes the sanctions overlay. Independent of the
       // prune: a failure in either must not skip the other, and the refresh
       // reports rather than throws.
-      track(
-        "sanctions-refresh",
+      track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));
+          return r;
         })
       );
       return;
     }
     if (event.cron === "*/5 * * * *") {
-      track("alert-scan", scanAlertRules(env, ctx));
+      track("alert-scan", () => scanAlertRules(env, ctx));
       return;
     }
     if (event.cron === "*/15 * * * *") {
-      track("rescore", runScheduledRescore(env, ctx));
+      track("rescore", () => runScheduledRescore(env, ctx));
+      return;
+    }
+    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
+    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    if (event.cron === "*/30 * * * *") {
+      track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -2719,6 +2607,14 @@ async function runRetentionPrune(env) {
     summary.ok = false;
     summary.health_scores_error = e && e.message ? e.message : String(e);
   }
+  // job_runs (#142): keeps each job's latest success whatever its age.
+  try {
+    const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
+    if (r.available) summary.deleted.job_runs = r.deleted || 0;
+  } catch (e) {
+    summary.ok = false;
+    summary.job_runs_error = e && e.message ? e.message : String(e);
+  }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row
   // is only deleted when a signature actually lands), and sessions keep rows
@@ -2856,6 +2752,16 @@ async function dispatch(request, env, peekedAddr) {
           ETHERSCAN_API_KEY: !!env.ETHERSCAN_API_KEY,
         },
       });
+    }
+
+    // Public /api/v1 reads (#157, #158, #166, #167): one prefix branch, one
+    // dispatcher (#455, worker/handlers/v1/index.js). handleV1 owns every
+    // /api/v1 path and answers an unowned one with a typed 404; new v1 routes
+    // join its V1_ROUTES, never a second branch here (#200). The only write,
+    // POST /api/v1/corrections, is limited to 5/min/IP and fails closed.
+    if (url.pathname.startsWith("/api/v1/")) {
+      const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
+      if (res) return res;
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
@@ -3334,6 +3240,9 @@ async function dispatch(request, env, peekedAddr) {
     }
     if (url.pathname === "/api/admin/audit" && request.method === "GET") {
       return handleAdminAuditList(request, env, url);
+    }
+    if (url.pathname === "/api/admin/backfill" || url.pathname.startsWith("/api/admin/backfill/")) {
+      return handleAdminBackfill(request, env, url);
     }
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Pass runRetentionPrune as a fn since it lives in this same file.

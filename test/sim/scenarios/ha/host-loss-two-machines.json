@@ -1,0 +1,16 @@
+{
+  "name": "host-loss-two-machines",
+  "title": "Two machines on one site: a host loss moves serving to the other machine; a site loss still leaves nothing without the other site",
+  "topology": "topology-two-machines.json",
+  "steps": [
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "connect", "instance": "c1", "expect": { "ok": true } },
+    { "expect_route": { "serving": "a1" } },
+    { "do": "host_loss", "node": "node-a", "expect_route": { "serving": "c1" }, "expect_event": { "type": "promoted", "instance": "c1", "reason": "host_loss", "independence": "machine", "same_failure_domain": true } },
+    { "do": "read", "key": "A", "expect": { "ok": true, "instance": "c1" } },
+    { "do": "site_loss", "site": "site-1", "expect_route": { "serving": null }, "expect_event": { "type": "no_eligible_instance", "reason": "site_loss" } },
+    { "do": "read", "key": "B", "expect": { "ok": false } },
+    { "do": "connect", "instance": "b1", "expect": { "ok": true }, "expect_route": { "serving": "b1" } },
+    { "do": "read", "key": "B", "expect": { "ok": true, "instance": "b1" } }
+  ]
+}

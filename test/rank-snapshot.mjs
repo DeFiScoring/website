@@ -1,4 +1,5 @@
-// Rank snapshots (#165): builder, frozen storage, restatement and replay.
+// Rank snapshots (#165): builder, frozen storage, restatement and replay;
+// undated inputs and the hash check before a write or a replay match (#589).
 // Synthetic universe only.
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -50,6 +51,90 @@ const a = (n) => "ast_" + String(n).padStart(26, "0");
   try { execFileSync(process.execPath, [path.join(root, "scripts/replay-rank-snapshot.mjs"), bad], { encoding: "utf8" }); }
   catch (e) { code = e.status; text = e.stdout; }
   check("replay script: MISMATCH names the row and exits 1", code === 1 && text.includes(a(2)), { code, text });
+
+  // A changed stored row with unchanged inputs (#589): the inputs still
+  // rebuild to the archived hash, so only the rows themselves can show it.
+  check("replay: untouched archive → rebuild matches and stored rows hash to the archived hash",
+    r.rebuild_match === true && r.rows_consistent === true && r.stored_hash === archive.header.content_hash, r);
+  const rowChanged = clone(archive);
+  rowChanged.rows.find((x) => x.subject_id === a(2)).cap_value = "999.000000";
+  const rc = await replaySnapshot(rowChanged);
+  check("replay: changed stored row, unchanged inputs → no match although the rebuild matches",
+    rc.match === false && rc.rebuild_match === true && rc.rows_consistent === false && rc.stored_hash !== rc.expected,
+    { match: rc.match, rebuild_match: rc.rebuild_match, rows_consistent: rc.rows_consistent });
+  check("replay: the changed stored row is named, and only it",
+    rc.diff?.rows.length === 1 && rc.diff.rows[0].subject === "asset:" + a(2) && canonicalJson(rc.diff.rows[0].fields) === '["cap_value"]', rc.diff);
+  const rankChanged = clone(archive);
+  rankChanged.rows.find((x) => x.rank === 1).rank = 7;
+  const rk = await replaySnapshot(rankChanged);
+  check("replay: changed stored rank → no match, row named", rk.match === false && rk.diff?.rows.length === 1 && rk.diff.rows[0].fields.includes("rank"), rk.diff);
+  const headerChanged = clone(archive);
+  headerChanged.header.n_ranked += 1; headerChanged.header.n_withheld -= 1;
+  const hc = await replaySnapshot(headerChanged);
+  check("replay: changed archived header count → no match, field named",
+    hc.match === false && hc.rows_consistent === false && hc.diff?.header.includes("n_ranked") && hc.diff.header.includes("n_withheld") && hc.diff.rows.length === 0, hc.diff);
+  const headerOnly = await replaySnapshot({ input: archive.input, header: { content_hash: archive.header.content_hash } });
+  check("replay: header-only archive (no rows) replays as before", headerOnly.match === true && headerOnly.rows_consistent === null && headerOnly.stored_hash === null && headerOnly.diff === null, headerOnly);
+  const hashAndRows = await replaySnapshot({ input: archive.input, header: { content_hash: archive.header.content_hash }, rows: clone(archive.rows) });
+  check("replay: header holding only the hash, untouched rows → match", hashAndRows.match === true && hashAndRows.rows_consistent === true, hashAndRows);
+  const hashAndBadRows = await replaySnapshot({ input: archive.input, header: { content_hash: archive.header.content_hash }, rows: rowChanged.rows });
+  check("replay: header holding only the hash, changed row → no match, row named, no header noise",
+    hashAndBadRows.match === false && hashAndBadRows.diff?.rows.length === 1 && hashAndBadRows.diff.rows[0].subject === "asset:" + a(2) && hashAndBadRows.diff.header.length === 0, hashAndBadRows.diff);
+
+  const badRow = path.join(dir, "bad-row.json"); writeFileSync(badRow, JSON.stringify(rowChanged));
+  let rowCode = 0, rowText = "";
+  try { execFileSync(process.execPath, [path.join(root, "scripts/replay-rank-snapshot.mjs"), badRow], { encoding: "utf8" }); }
+  catch (e) { rowCode = e.status; rowText = e.stdout; }
+  check("replay script: changed stored row → MISMATCH, exit 1, row named",
+    rowCode === 1 && /^MISMATCH/.test(rowText) && rowText.includes("row asset:" + a(2)) && rowText.includes("not the archived content_hash"), { rowCode, rowText });
+  let bothCode = 0, bothText = "";
+  try { execFileSync(process.execPath, [path.join(root, "scripts/replay-rank-snapshot.mjs"), archivePath, badRow], { encoding: "utf8" }); }
+  catch (e) { bothCode = e.status; bothText = e.stdout; }
+  check("replay script: one good and one changed archive → exit 1, the good one still MATCH",
+    bothCode === 1 && /^MATCH/.test(bothText) && /^MISMATCH/m.test(bothText), { bothCode, bothText });
+
+  // A changed input beside untouched stored rows: the stored rows are not the
+  // fault. With a full archived header they are checked and found intact. With
+  // a header holding only the hash the missing fields would come from a
+  // rebuild that did not match, so the rows are not judged at all.
+  const inputChanged = clone(archive);
+  inputChanged.input.policies.source = "9.9.9";
+  const ic = await replaySnapshot(inputChanged);
+  check("replay: changed input policy, full header → rebuild fails, stored rows intact, header field named",
+    ic.match === false && ic.rebuild_match === false && ic.rows_consistent === true && ic.stored_hash === ic.expected && ic.header_missing.length === 0 &&
+    canonicalJson(ic.diff.header) === '["source_policy_version"]' && ic.diff.rows.length === 0, { ...ic, rebuilt: undefined });
+  const partialChanged = { input: inputChanged.input, header: { content_hash: archive.header.content_hash }, rows: clone(archive.rows) };
+  const pc = await replaySnapshot(partialChanged);
+  check("replay: changed input policy, header holding only the hash → rebuild fails, stored rows not judged",
+    pc.match === false && pc.rebuild_match === false && pc.rows_consistent === null && pc.stored_hash === null &&
+    pc.header_missing.includes("source_policy_version") && pc.diff.rows.length === 0 && pc.diff.header.length === 0, { ...pc, rebuilt: undefined });
+  const partialPath = path.join(dir, "partial-header.json"); writeFileSync(partialPath, JSON.stringify(partialChanged));
+  let pCode = 0, pText = "";
+  try { execFileSync(process.execPath, [path.join(root, "scripts/replay-rank-snapshot.mjs"), partialPath], { encoding: "utf8" }); }
+  catch (e) { pCode = e.status; pText = e.stdout; }
+  check("replay script: that archive → MISMATCH, exit 1, says the stored rows were not checked and blames no row",
+    pCode === 1 && /^MISMATCH/.test(pText) && pText.includes("stored rows not checked") && !pText.includes("archived header and rows hash to") && !/^  row /m.test(pText), { pCode, pText });
+
+  // Rows as rank_snapshot_rows holds them (`inputs` as JSON text) are the
+  // same rows: parsed before hashing, as loadSnapshot does.
+  const asStored = (rows) => rows.map((x) => ({ ...x, inputs: JSON.stringify(x.inputs) }));
+  const st = await replaySnapshot({ ...clone(archive), rows: asStored(archive.rows) });
+  check("replay: rows in stored form (inputs as JSON text) match like builder-shaped rows",
+    st.match === true && st.rows_consistent === true && st.stored_hash === archive.header.content_hash && st.diff === null, { ...st, rebuilt: undefined });
+  const sc = await replaySnapshot({ ...clone(archive), rows: asStored(rowChanged.rows) });
+  check("replay: a changed row in stored form is still caught, and only it is named",
+    sc.match === false && sc.rows_consistent === false && sc.diff.rows.length === 1 && sc.diff.rows[0].subject === "asset:" + a(2), sc.diff);
+  const citedChanged = asStored(archive.rows);
+  const cited = citedChanged.find((x) => x.subject_id === a(2));
+  cited.inputs = JSON.stringify({ ...JSON.parse(cited.inputs), price_obs_id: "obs_other" });
+  const si = await replaySnapshot({ ...clone(archive), rows: citedChanged });
+  check("replay: a changed cited input inside the stored JSON text is caught",
+    si.match === false && si.rows_consistent === false && si.diff.rows.length === 1 && canonicalJson(si.diff.rows[0].fields) === '["inputs"]', si.diff);
+  const broken = asStored(archive.rows);
+  broken.find((x) => x.subject_id === a(2)).inputs = "{not json";
+  const sb = await replaySnapshot({ ...clone(archive), rows: broken });
+  check("replay: stored inputs text that does not parse → no match, row named, no throw",
+    sb.match === false && sb.rows_consistent === false && sb.diff.rows.length === 1 && sb.diff.rows[0].subject === "asset:" + a(2), sb.diff);
 }
 
 // ---- 2. header contents, tie policy ------------------------------------------
@@ -107,6 +192,60 @@ const a = (n) => "ast_" + String(n).padStart(26, "0");
   check("nothing ranked on weak evidence", s.header.n_ranked === 0 && s.rows.every((r) => r.rank === null));
 }
 
+// ---- 3b. undated inputs (#589) --------------------------------------------------
+{
+  // Budget 86400 s before T0. One member per case; 41, 46, 50 and 51 are the
+  // dated controls and must be the only ranked rows.
+  const FRESH = "2026-11-29T23:00:00.000Z";
+  const usd = (o = {}) => ({ amount: "1", currency: "USD", observed_at: FRESH, ...o });
+  const eur = { amount: "1", currency: "EUR", observed_at: FRESH };
+  const sup = (base, o = {}) => ({ base, decimals: 0, observed_at: FRESH, ...o });
+  const fx = (o = {}) => ({ base: "EUR", quote: "USD", rate: "1.10", date: "2026-11-29", kind: "fiat", observed_at: FRESH, ...o });
+  const undated = (x) => { const { observed_at, ...rest } = x; return rest; };
+  const el = (n, o) => ({ subject_type: "asset", subject_id: a(n), decision: "eligible", ...o });
+  const members = [
+    el(41, { supply: sup("500"), price: usd() }),
+    el(42, { supply: sup("400"), price: undated(usd()) }),
+    el(43, { supply: undated(sup("400")), price: usd() }),
+    el(44, { supply: sup("400"), price: usd({ observed_at: null }) }),
+    el(45, { supply: sup("400", { observed_at: null }), price: usd() }),
+    el(46, { supply: sup("300"), price: eur, fx: fx() }),
+    el(47, { supply: sup("400"), price: eur, fx: undated(fx({ date: "2020-01-01" })) }),
+    el(48, { supply: sup("400"), price: eur, fx: fx({ observed_at: null }) }),
+    el(49, { supply: undated(sup("400")), price: undated(usd()) }),
+    el(50, { supply: sup("200"), price: usd({ observed_at: "2026-11-29T00:00:00.000Z" }) }),
+    el(51, { supply: sup("100", { observed_at: T0 }), price: usd() }),
+    el(52, { supply: sup("400"), price: usd({ observed_at: "2026-11-28T23:59:59.999Z" }) }),
+    el(53, { supply: sup("400", { observed_at: "2026-11-30T00:00:00.001Z" }), price: usd() }),
+  ];
+  const inp = { ...clone(archive.input), members };
+  let s = null, threw = null;
+  try { s = await buildSnapshot(inp); } catch (e) { threw = e.message; }
+  check("undated: a null observation time does not fail the whole build", s !== null, threw);
+  const row = (n) => s?.rows.find((r) => r.subject_id === a(n)) ?? {};
+  const isStale = (n) => row(n).row_status === "withheld" && row(n).reason === WITHHELD_REASONS.staleInput && row(n).rank === null && row(n).cap_value === null;
+  check("undated: price without observed_at → withheld stale-input", isStale(42), row(42));
+  check("undated: supply without observed_at → withheld stale-input", isStale(43), row(43));
+  check("undated: price observed_at null → withheld stale-input", isStale(44), row(44));
+  check("undated: supply observed_at null → withheld stale-input", isStale(45), row(45));
+  check("undated: FX without observed_at (day-level date only) → withheld stale-input", isStale(47), row(47));
+  check("undated: FX observed_at null → withheld stale-input", isStale(48), row(48));
+  check("undated: neither price nor supply dated → withheld stale-input", isStale(49), row(49));
+  check("dated control: fresh USD inputs rank", row(41).rank === 1 && row(41).cap_value === "500.000000", row(41));
+  check("dated control: fresh EUR price with a dated FX ranks", row(46).rank === 2 && row(46).cap_value === "330.000000", row(46));
+  check("dated control: an input exactly at the age budget ranks", row(50).rank === 3 && row(50).cap_value === "200.000000", row(50));
+  check("dated control: an input observed exactly at snapshot_at ranks", row(51).rank === 4 && row(51).cap_value === "100.000000", row(51));
+  check("dated control: one millisecond past the budget → withheld stale-input", isStale(52), row(52));
+  check("dated control: one millisecond after snapshot_at → withheld stale-input", isStale(53), row(53));
+  const ranks = (s?.rows ?? []).filter((r) => r.rank !== null).map((r) => r.subject_id.slice(-2) + "@" + r.rank).join(",");
+  check("undated: neighbouring ranks stay dense (1..4, controls only)", ranks === "41@1,46@2,50@3,51@4", ranks);
+  const h = s?.header ?? {};
+  let invariant = null;
+  try { assertInvariants(h, s?.rows ?? []); } catch (e) { invariant = e.message; }
+  check("undated: denominator still reconciles (13 catalogued = 4 ranked + 9 withheld, all eligible)",
+    invariant === null && h.n_catalogued === 13 && h.n_ranked === 4 && h.n_withheld === 9 && h.n_eligible === 13 && h.n_excluded === 0 && h.n_pending === 0, h);
+}
+
 // ---- 4. storage: publish, idempotence, freeze -----------------------------------
 const env = { DB: new D1(path.join(root, "migrations")) };
 const db = env.DB;
@@ -134,6 +273,72 @@ let N;
   check("trigger: content hash is frozen", sqlRejects(db, "UPDATE rank_snapshots SET content_hash = ? WHERE snapshot_id = ?", "0".repeat(64), N));
   check("trigger: snapshots are never deleted", sqlRejects(db, "DELETE FROM rank_snapshots WHERE snapshot_id = ?", N));
   check("trigger: published → building is not a transition", sqlRejects(db, "UPDATE rank_snapshots SET status = 'building', published_at = NULL WHERE snapshot_id = ?", N));
+}
+
+// ---- 4b. nothing is written unless header and rows match the hash (#589) ---------
+{
+  const db2 = new D1(path.join(root, "migrations"));
+  const counts = () => [db2.db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots").get().n, db2.db.prepare("SELECT COUNT(*) AS n FROM rank_snapshot_rows").get().n];
+  const refusedEmpty = (r, check_, n = [0, 0]) => r.result === "rejected-integrity" && r.check === check_ && !r.snapshot_id && canonicalJson(counts()) === canonicalJson(n);
+  const built = () => clone({ header: archive.header, rows: archive.rows });
+  const NOW = "2026-11-30T00:05:00.000Z";
+
+  const value = built(); value.rows.find((r) => r.subject_id === a(2)).cap_value = "999.000000";
+  const pv = await persistSnapshot(db2, value, { now: NOW });
+  check("persist: changed row value → rejected-integrity, no header and no rows written", refusedEmpty(pv, "content-hash") && pv.expected === archive.header.content_hash && pv.actual !== pv.expected, { pv, n: counts() });
+  const rank = built(); rank.rows.find((r) => r.rank === 1).rank = 9;
+  const pr = await persistSnapshot(db2, rank, { now: NOW });
+  check("persist: changed rank → rejected-integrity (ranks not dense), nothing written", refusedEmpty(pr, "invariants") && /dense/.test(pr.reason), { pr, n: counts() });
+  const swap = built(); const [r1, r2] = [swap.rows.find((r) => r.rank === 1), swap.rows.find((r) => r.rank === 2)]; [r1.rank, r2.rank] = [2, 1];
+  const ps = await persistSnapshot(db2, swap, { now: NOW });
+  check("persist: two ranks swapped (still dense) → rejected-integrity, nothing written", refusedEmpty(ps, "content-hash"), { ps, n: counts() });
+  const cited = built(); cited.rows.find((r) => r.subject_id === a(5)).inputs.price = "obs-p-other";
+  const pc = await persistSnapshot(db2, cited, { now: NOW });
+  check("persist: changed cited input id → rejected-integrity, nothing written", refusedEmpty(pc, "content-hash"), { pc, n: counts() });
+  const head = built(); head.header.max_observation_age_s = 31536000;
+  const ph = await persistSnapshot(db2, head, { now: NOW });
+  check("persist: changed header field → rejected-integrity, nothing written", refusedEmpty(ph, "content-hash"), { ph, n: counts() });
+  const count = built(); count.header.n_ranked += 1; count.header.n_withheld -= 1;
+  const pn = await persistSnapshot(db2, count, { now: NOW });
+  check("persist: changed header counts → rejected-integrity, nothing written", refusedEmpty(pn, "content-hash"), { pn, n: counts() });
+  const dropped = built(); dropped.rows.pop();
+  const pd = await persistSnapshot(db2, dropped, { now: NOW });
+  check("persist: a row removed → rejected-integrity (count), nothing written", refusedEmpty(pd, "invariants"), { pd, n: counts() });
+  const hash = built(); hash.header.content_hash = "0".repeat(64);
+  const pz = await persistSnapshot(db2, hash, { now: NOW });
+  check("persist: replaced content_hash → rejected-integrity, nothing written", refusedEmpty(pz, "content-hash"), { pz, n: counts() });
+
+  const ok = await persistSnapshot(db2, built(), { now: NOW });
+  const full = [1, archive.rows.length];
+  check("persist: the untouched build still publishes", ok.result === "applied" && ok.status === "published" && canonicalJson(counts()) === canonicalJson(full), { ok, n: counts() });
+  const same = await persistSnapshot(db2, await buildSnapshot(archive.input), { now: NOW });
+  check("persist: an identical rebuild is still a no-op", same.result === "no-op" && same.snapshot_id === ok.snapshot_id && canonicalJson(counts()) === canonicalJson(full), same);
+  const late = await persistSnapshot(db2, value, { now: NOW });
+  check("persist: a changed row under the published hash is refused, not reported as a no-op", refusedEmpty(late, "content-hash", full), late);
+
+  const corrected = clone(archive.input);
+  corrected.members.find((m) => m.subject_id === a(2)).supply.base = "12500000000000000000000000";
+  const good = await buildSnapshot(corrected);
+  const origState = async () => db2.prepare("SELECT status, superseded_by FROM rank_snapshots WHERE snapshot_id = ?").bind(ok.snapshot_id).first();
+  const untouchedOrig = async () => { const o = await origState(); return o.status === "published" && o.superseded_by === null; };
+  const badValue = clone(good); badValue.rows.find((r) => r.subject_id === a(2)).cap_value = "999.000000";
+  const rv = await restateSnapshot(db2, ok.snapshot_id, badValue, { note: "correction", now: "2026-12-04T00:00:00.000Z" });
+  check("restate: changed row value → rejected-integrity, no revision written, original untouched", refusedEmpty(rv, "content-hash", full) && await untouchedOrig(), { rv, n: counts(), o: await origState() });
+  const badRank = clone(good); badRank.rows.find((r) => r.rank === 1).rank = 9;
+  const rr = await restateSnapshot(db2, ok.snapshot_id, badRank, { note: "correction", now: "2026-12-04T00:00:00.000Z" });
+  check("restate: changed rank → rejected-integrity, no revision written, original untouched", refusedEmpty(rr, "invariants", full) && await untouchedOrig(), { rr, n: counts() });
+  const badHead = clone(good); badHead.header.source_policy_version = "src-9.9.9";
+  const rh = await restateSnapshot(db2, ok.snapshot_id, badHead, { note: "correction", now: "2026-12-04T00:00:00.000Z" });
+  check("restate: changed header field → rejected-integrity, no revision written", refusedEmpty(rh, "content-hash", full) && await untouchedOrig(), { rh, n: counts() });
+  check("restate: a missing note is still reported first", (await restateSnapshot(db2, ok.snapshot_id, badValue, {})).result === "rejected-missing-evidence");
+  const applied = await restateSnapshot(db2, ok.snapshot_id, good, { note: "correction", now: "2026-12-04T00:00:00.000Z" });
+  const rev = await loadSnapshot(db2, applied.snapshot_id);
+  check("restate: the untouched corrected build is still applied and verifies on load",
+    applied.result === "applied" && rev.hash_verified && (await origState()).status === "restated" && canonicalJson(counts()) === canonicalJson([2, 2 * archive.rows.length]), { applied, n: counts() });
+  const every = (await db2.prepare("SELECT snapshot_id FROM rank_snapshots").all()).results;
+  let verified = 0;
+  for (const x of every) if ((await loadSnapshot(db2, x.snapshot_id)).hash_verified) verified++;
+  check("stored: every snapshot written in this block verifies its hash on load", verified === every.length && every.length === 2, { verified, n: every.length });
 }
 
 // ---- 5. schema constraints ---------------------------------------------------------
@@ -260,6 +465,16 @@ let N1;
   check("validate: duplicate member throws", await rejects(buildSnapshot({ ...base, members: [base.members[0], base.members[0]] })));
   check("validate: unknown decision throws", await rejects(buildSnapshot({ ...base, members: [{ ...base.members[0], decision: "maybe" }] })));
   check("validate: bad snapshot time throws", await rejects(buildSnapshot({ ...base, snapshot_at: "yesterday" })));
+}
+
+// ---- 11. contract document (#589) --------------------------------------------------------------
+{
+  const doc = readFileSync(path.join(root, "docs/data-contracts/capitalization.md"), "utf8");
+  check("contract: an undated input is withheld as stale-input, null included", /\*\*Undated inputs \(#589\)\.\*\*/.test(doc) && /missing or `null` `observed_at` on any one of them withholds the row as `stale-input`/.test(doc));
+  check("contract: persist and restate refuse a build that no longer matches its hash", /`rejected-integrity` \(#589\)/.test(doc) && doc.includes('`check: "invariants"`') && doc.includes('`check: "content-hash"`') && /writes no header and no rows/.test(doc));
+  check("contract: replay compares the rebuild and the stored rows", ["`rebuild_match`", "`rows_consistent`", "`stored_hash`", "`header_missing`", "as JSON text"].every((w) => doc.includes(w)));
+  check("contract: reconciliation reasons and the netting rule are stated, and it is not yet a gate",
+    ["`observation-not-found`", "`foreign-subject`", "`value-mismatch`", "`reconcileSnapshot`"].every((w) => doc.includes(w)) && /\*\*Netted rows\.\*\*/.test(doc) && /\*\*Not a gate yet\.\*\*/.test(doc));
 }
 
 const failed = results.filter((r) => !r.ok);

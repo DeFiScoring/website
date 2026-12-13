@@ -1,0 +1,197 @@
+// #257 runtime slice: observe the effective control-plane configuration from a
+// Worker `env` and feed it to session 13's validator (#337,
+// scripts/node-manifest-check.mjs) unchanged. Offline, fixture envs only.
+import fs from "node:fs";
+import { randomBytes } from "node:crypto";
+import { D1, KV } from "./d1.mjs";
+import { observeEffective, dispatchGate, bindingType } from "../worker/lib/chain/control-plane.js";
+import { reconcile, preflight, canDispatchRealWork, rehearseRestore } from "../scripts/node-manifest-check.mjs";
+
+const results = [];
+const outputs = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  try { outputs.push(JSON.stringify(detail) ?? ""); } catch { outputs.push(String(detail)); }
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+let fetched = 0;
+globalThis.fetch = async () => { fetched++; throw new Error("network disabled"); };
+
+const load = (f) => JSON.parse(fs.readFileSync(new URL("./fixtures/node-manifests/" + f, import.meta.url), "utf8"));
+const desiredStaging = load("staging.desired.json");
+const desiredPreview = load("preview.desired.json");
+
+// ---- fixture bindings that record every call (to prove observation is read-only) ----
+const calls = [];
+const spy = (name, obj, methods) => new Proxy(obj, {
+  get(t, k) {
+    const v = t[k];
+    if (typeof v !== "function") return v;
+    return (...a) => { calls.push(`${name}.${String(k)}`); return v.apply(t, a); };
+  },
+});
+const WRITE = /\.(put|delete|send|sendBatch|exec|run|batch|fetch|writeDataPoint|createMultipartUpload)$/;
+
+function d1With({ marker, migration = "0017_provider_registry.sql" } = {}) {
+  const db = new D1("./migrations");
+  db.db.exec("CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, applied_at TEXT)");
+  if (migration) db.db.prepare("INSERT INTO d1_migrations (name, applied_at) VALUES (?, '2026-12-01')").run(migration);
+  if (marker) { db.db.exec("CREATE TABLE cp_identity (ref TEXT NOT NULL)"); db.db.prepare("INSERT INTO cp_identity (ref) VALUES (?)").run(marker); }
+  return db;
+}
+function kvWith(marker) { const kv = new KV(); if (marker) kv.m.set("cp:identity", marker); return kv; }
+const queue = () => ({ async send() {}, async sendBatch() {} });
+const service = () => ({ async fetch() { return new Response("no"); } });
+const analytics = () => ({ writeDataPoint() {} });
+
+const FAKE_SECRET = "fixture-secret-" + randomBytes(16).toString("hex");
+const deploymentOf = (d) => ({ environment: d.environment, activation: d.activation, service_identity: d.service_identity, consumers: d.consumers, triggers: d.triggers });
+const credsOf = (d, over = {}) => ({ ...Object.fromEntries((d.credential_refs || []).map((c) => [c.ref, c.state])), ...over });
+
+function stagingEnv({ dbMarker = "d1:staging/health", kvMarker = "kv:staging/node-cache", drop = [], extra = {}, migration } = {}) {
+  const env = {
+    HEALTH_DB: spy("HEALTH_DB", d1With({ marker: dbMarker, migration }), []),
+    NODE_CACHE: spy("NODE_CACHE", kvWith(kvMarker), []),
+    NODE_TELEMETRY: spy("NODE_TELEMETRY", analytics(), []),
+    NODE_DISPATCH: spy("NODE_DISPATCH", queue(), []),
+    NODE_RELAY: spy("NODE_RELAY", service(), []),
+    // plain vars and secrets: never bindings, never read into the manifest
+    STRIPE_SECRET_KEY: FAKE_SECRET, ETH_RPC_URL: "https://node.invalid/v2/" + FAKE_SECRET, ENVIRONMENT: "staging",
+    CP_DEPLOYMENT: JSON.stringify(deploymentOf(desiredStaging)),
+    ...extra,
+  };
+  for (const k of drop) delete env[k];
+  return env;
+}
+const observeStaging = (env, o = {}) => observeEffective(env, { desired: desiredStaging, credentialStates: credsOf(desiredStaging, o.creds), targets: o.targets ?? desiredStaging.network_targets, migrationsBinding: "HEALTH_DB" });
+
+// ------------------------------------------------------------------ binding type detection
+{
+  const types = { d1: bindingType(d1With()), kv: bindingType(new KV()), queue: bindingType(queue()), svc: bindingType(service()), ae: bindingType(analytics()), str: bindingType("x"), obj: bindingType({ a: 1 }) };
+  check("binding types are recognised by shape; strings and plain objects are not bindings",
+    types.d1 === "d1" && types.kv === "kv" && types.queue === "queue_producer" && types.svc === "service" && types.ae === "analytics" && types.str === null && types.obj === null, types);
+}
+
+// ------------------------------------------------------------------ a correctly bound staging
+{
+  calls.length = 0;
+  const obs = await observeStaging(stagingEnv());
+  const r = reconcile(desiredStaging, obs.manifest);
+  check("bound staging: #337 preflight passes on the observed manifest (no secret-shaped values)", preflight({ ...obs.manifest, allowed: desiredStaging.allowed, required_bindings: [] }).errors.filter((e) => /value$/.test(e.code)).length === 0, obs.manifest);
+  check("bound staging: #337 reconcile reports ready with an empty diff", r.status === "ready" && r.diff.length === 0, r);
+  check("bound staging: #337 canDispatchRealWork allows it, and so does the runtime gate", canDispatchRealWork(desiredStaging, obs.manifest).ok && dispatchGate(obs, desiredStaging).allowed, { theirs: canDispatchRealWork(desiredStaging, obs.manifest), ours: dispatchGate(obs, desiredStaging) });
+  check("observation is read-only: no put, send, exec, run, batch, fetch or writeDataPoint call", calls.length > 0 && !calls.some((c) => WRITE.test(c)), calls);
+  const blob = JSON.stringify(obs);
+  check("no env value (secret, URL, plain var) reaches the observation", !blob.includes(FAKE_SECRET) && !blob.includes("node.invalid") && !blob.includes("STRIPE_SECRET_KEY"), null);
+  check("provenance separates observed fields from deployment-declared ones", obs.provenance.observed.includes("bindings.ref (marker)") && obs.provenance.declared.includes("activation") && obs.identity_unverified.join() === "NODE_DISPATCH,NODE_RELAY,NODE_TELEMETRY", obs);
+  check("migration level observed from d1_migrations", obs.manifest.migrations.latest === "0017", obs.manifest.migrations);
+}
+
+// ------------------------------------------------------------------ cross-environment, missing, wrong type, unexpected
+{
+  const cross = await observeStaging(stagingEnv({ kvMarker: "kv:production/node-cache" }));
+  const r = reconcile(desiredStaging, cross.manifest);
+  check("cross-environment binding: the resource's own marker exposes it; #337 blocks (cross_environment_reference)", r.status === "blocked" && r.diff.some((d) => d.kind === "cross_environment_reference"), r);
+  const g = dispatchGate(cross, desiredStaging);
+  check("cross-environment binding: the runtime gate refuses dispatch", !g.allowed && g.reasons.includes("cross_environment_binding:NODE_CACHE"), g);
+
+  const missing = await observeStaging(stagingEnv({ drop: ["NODE_DISPATCH"] }));
+  const rm = reconcile(desiredStaging, missing.manifest);
+  check("missing required binding → awaiting_binding; dispatch refused", rm.status === "awaiting_binding" && !dispatchGate(missing, desiredStaging).allowed && !canDispatchRealWork(desiredStaging, missing.manifest).ok, { rm, g: dispatchGate(missing, desiredStaging) });
+
+  const wrongType = await observeStaging(stagingEnv({ extra: { NODE_DISPATCH: new KV() } }));
+  const rw = reconcile(desiredStaging, wrongType.manifest);
+  check("a binding of the wrong type (KV where a queue is expected) is drift, and dispatch is refused", rw.status !== "ready" && rw.diff.some((d) => /NODE_DISPATCH/.test(d.path)) && !dispatchGate(wrongType, desiredStaging).allowed, rw);
+
+  const extra = await observeStaging(stagingEnv({ extra: { SURPRISE_QUEUE: queue() } }));
+  const re = reconcile(desiredStaging, extra.manifest);
+  check("an unexpected binding in env is reported (not hidden)", re.status !== "ready" && re.diff.some((d) => /SURPRISE_QUEUE/.test(d.path)), re);
+
+  const swapped = await observeStaging(stagingEnv({ extra: { NODE_RELAY: queue() } }));
+  const gs = dispatchGate(swapped, desiredStaging);
+  check("a dispatch binding of another kind under a reviewed name (queue bound as NODE_RELAY) is refused (dispatch_binding_mismatch)", !gs.allowed && gs.reasons.includes("dispatch_binding_mismatch:NODE_RELAY"), gs);
+
+  const noMarker = await observeStaging(stagingEnv({ dbMarker: null }));
+  const gn = dispatchGate(noMarker, desiredStaging);
+  check("a data binding without an identity marker blocks dispatch (identity_unverified), even if reconcile cannot tell", !gn.allowed && gn.reasons.includes("identity_unverified:HEALTH_DB"), gn);
+
+  const behind = await observeStaging(stagingEnv({ migration: "0012_old.sql" }));
+  const rb = reconcile(desiredStaging, behind.manifest);
+  check("migrations behind → drifted (behind); dispatch refused", rb.status === "drifted" && rb.diff.some((d) => d.kind === "behind") && dispatchGate(behind, desiredStaging).reasons.includes("migrations_behind"), rb);
+}
+
+// ------------------------------------------------------------------ credentials and restore
+{
+  const retired = desiredStaging.credential_refs.find((c) => c.state === "retired").ref;
+  const obs = await observeStaging(stagingEnv(), { creds: { [retired]: "active" } });
+  const r = reconcile(desiredStaging, obs.manifest);
+  check("a retired credential found active blocks (#337) and the runtime gate refuses", r.status === "blocked" && dispatchGate(obs, desiredStaging).reasons.includes("retired_credential_active:" + retired), { r, g: dispatchGate(obs, desiredStaging) });
+
+  const backup = JSON.parse(JSON.stringify(desiredStaging));
+  const retiredSince = ["cred:STAGING_CONNECTOR_A"];
+  const ok = await observeStaging(stagingEnv(), { creds: { "cred:STAGING_CONNECTOR_A": "retired" } });
+  const rr = rehearseRestore(backup, { retiredSince, effective: ok.manifest });
+  check("restore rehearsal (#337) over the observed manifest: routing restored isolated, retired credential kept retired",
+    rr.restored.activation === "isolated" && rr.restored.credential_refs.find((c) => c.ref === "cred:STAGING_CONNECTOR_A").state === "retired", rr);
+  const bad = await observeStaging(stagingEnv());   // the store still says active: the retirement did not stick
+  const rb = rehearseRestore(backup, { retiredSince, effective: bad.manifest });
+  check("restore rehearsal: a credential retired since the backup but still active in the observed env blocks", rb.reconcile.status === "blocked", rb.reconcile);
+}
+
+// ------------------------------------------------------------------ preview: unbound, isolated, can never dispatch
+{
+  const env = {
+    HEALTH_DB: d1With({ marker: "d1:preview/health" }), NODE_CACHE: kvWith("kv:preview/node-cache"),
+    CP_DEPLOYMENT: JSON.stringify(deploymentOf(desiredPreview)),
+  };
+  const obs = await observeEffective(env, { desired: desiredPreview, credentialStates: credsOf(desiredPreview), targets: desiredPreview.network_targets });
+  const r = reconcile(desiredPreview, obs.manifest);
+  const g = dispatchGate(obs, desiredPreview);
+  check("unbound preview: never reconciles as ready (optional telemetry binding absent → drift reported)", r.status !== "ready" && r.diff.some((d) => /NODE_TELEMETRY/.test(d.path)), r);
+  check("unbound preview cannot dispatch real work (both #337 and the runtime gate)", !g.allowed && g.reasons.includes("isolated_environment") && !canDispatchRealWork(desiredPreview, obs.manifest).ok, g);
+  // Even a preview that somehow carries a queue binding and a real-looking target is refused at runtime.
+  const forced = await observeEffective({ ...env, NODE_DISPATCH: queue() }, { desired: desiredPreview, credentialStates: {}, targets: [{ endpoint: "ep:preview/node-a", via: "connector" }] });
+  const gf = dispatchGate(forced, desiredPreview);
+  check("a preview with a dispatch binding and a live-transport target is still refused (isolated_environment)", !gf.allowed && gf.reasons.includes("isolated_environment"), gf);
+}
+
+// ------------------------------------------------------------------ the gate is never looser than #337
+{
+  const variants = [
+    await observeStaging(stagingEnv()),
+    await observeStaging(stagingEnv({ kvMarker: "kv:production/node-cache" })),
+    await observeStaging(stagingEnv({ drop: ["NODE_RELAY"] })),
+    await observeStaging(stagingEnv({ dbMarker: null })),
+    await observeStaging(stagingEnv(), { targets: [{ endpoint: "ep:staging/sim", via: "simulator" }] }),
+    await observeEffective(stagingEnv({ extra: { CP_DEPLOYMENT: JSON.stringify({ ...deploymentOf(desiredStaging), activation: "isolated" }) } }), { desired: desiredStaging, credentialStates: credsOf(desiredStaging), targets: desiredStaging.network_targets, migrationsBinding: "HEALTH_DB" }),
+  ];
+  const looser = variants.filter((o) => dispatchGate(o, desiredStaging).allowed && !canDispatchRealWork(desiredStaging, o.manifest).ok);
+  check("across variants the runtime gate never allows what #337's canDispatchRealWork refuses", looser.length === 0, looser.map((o) => o.manifest));
+  check("only the fully bound, marked staging is allowed by the runtime gate", variants.map((o) => dispatchGate(o, desiredStaging).allowed).join() === "true,false,false,false,false,false", variants.map((o) => dispatchGate(o, desiredStaging).reasons));
+}
+
+// ------------------------------------------------------------------ unknown or missing deployment environment (S08-062)
+{
+  const withDep = (dep) => observeEffective(stagingEnv({ extra: { CP_DEPLOYMENT: dep } }), { desired: desiredStaging, credentialStates: credsOf(desiredStaging), targets: desiredStaging.network_targets, migrationsBinding: "HEALTH_DB" });
+  const unknownEnv = await withDep(JSON.stringify({ ...deploymentOf(desiredStaging), environment: "qa-blue" }));
+  const noEnv = await withDep(JSON.stringify({ ...deploymentOf(desiredStaging), environment: undefined }));
+  const noDep = await observeEffective(stagingEnv({ drop: ["CP_DEPLOYMENT"] }), { desired: desiredStaging, credentialStates: credsOf(desiredStaging), targets: desiredStaging.network_targets, migrationsBinding: "HEALTH_DB" });
+  const junk = await withDep("{not json");
+  const all = { unknownEnv, noEnv, noDep, junk };
+  const gates = Object.fromEntries(Object.entries(all).map(([k, o]) => [k, dispatchGate(o, desiredStaging)]));
+  check("S08-062: an unknown, absent or unreadable deployment environment refuses dispatch (environment_mismatch)",
+    Object.values(gates).every((g) => !g.allowed && g.reasons.includes("environment_mismatch")), gates);
+  check("S08-062: #337 agrees: canDispatchRealWork refuses each of them too",
+    Object.values(all).every((o) => !canDispatchRealWork(desiredStaging, o.manifest).ok), Object.fromEntries(Object.entries(all).map(([k, o]) => [k, canDispatchRealWork(desiredStaging, o.manifest)])));
+  check("S08-062: an environment name the observer does not recognise is recorded as unknown, never as staging",
+    Object.values(all).every((o) => o.manifest.environment !== "staging"), Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.manifest.environment])));
+}
+
+const src = fs.readFileSync(new URL("../worker/lib/chain/control-plane.js", import.meta.url), "utf8");
+check("the observer has no write call, no network call and no import of test or script code", !/[A-Za-z_]\.(put|send|sendBatch|delete|writeDataPoint)\(|\b(b|v|db|env\[[^\]]+\])\.exec\(|fetch\(|from\s+["'][^"']*(test|scripts)\//.test(src), null);
+check("no env secret appears in any recorded result", !outputs.join("\n").includes(FAKE_SECRET), null);
+check("no network request was attempted", fetched === 0, fetched);
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

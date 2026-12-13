@@ -1,0 +1,95 @@
+{
+  "name": "restart-restore",
+  "title": "A restarted node must catch up and match at the checkpoint before failback",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "disconnect",
+      "instance": "a1"
+    },
+    {
+      "do": "disconnect",
+      "instance": "a2"
+    },
+    {
+      "expect_route": {
+        "serving": "b1"
+      }
+    },
+    {
+      "do": "node",
+      "node": "node-a",
+      "stall_at_head": true
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 6,
+      "finalize": 6
+    },
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "failback",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "not_caught_up"
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "b1"
+      }
+    },
+    {
+      "do": "node",
+      "node": "node-a",
+      "stall_at_head": false
+    },
+    {
+      "do": "failback",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    }
+  ]
+}

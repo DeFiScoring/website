@@ -1,0 +1,81 @@
+{
+  "name": "recovery-preserves-revocation",
+  "title": "Restoring a configuration taken before a revocation keeps the revocation and starts with routing disabled",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "snapshot",
+      "as": "before"
+    },
+    {
+      "do": "revoke",
+      "ref": "cred:CONN_A1"
+    },
+    {
+      "do": "restore",
+      "ref": "before"
+    },
+    {
+      "expect_route": {
+        "serving": null
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": false,
+        "reason": "no_eligible_instance"
+      }
+    },
+    {
+      "do": "enable_routing"
+    },
+    {
+      "expect_route": {
+        "serving": "a2"
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "credential_revoked"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a2"
+      }
+    }
+  ]
+}

@@ -106,7 +106,8 @@ S = 0.4 × Trust + 0.3 × Liveness + 0.3 × Security
 `status_version` `"1"`). A component that was not observed earns no points —
 an unknown 7-day TVL change is `unavailable`, not 50. `coverage` is the share
 of the composite weight backed by observed components. Below `min_coverage`
-(0.5) the score is withheld: `score` and `band` are `null`, `status` is
+(0.5 today; read it from the response, the threshold is provisional) the score
+is withheld: `score` and `band` are `null`, `status` is
 `insufficient` and `reason` is `coverage_below_minimum`. Otherwise `status` is
 `observed` (coverage 1) or `partial` with a `reason`. `inputs` lists each raw
 input as `{ status, value, as_of, source, reason? }`; an observed TVL of zero
@@ -129,10 +130,10 @@ A withheld score looks like this (abridged):
 
 `band` is `green` (80+), `yellow` (50–79) or `red` (below 50).
 
-**Caching and rate limits.** A computed score is cached for **6 hours**; a
-withheld score (`score: null`) for **5 minutes**, and a replay keeps its
-`status` and `reason`.
-Within that window every request returns the cached payload with
+**Caching and rate limits.** A computed score is cached for **6 hours**. A
+withheld score (`score: null`) is not cached: the next request reads the
+sources again.
+Within the six hours every request returns the cached payload with
 `cached: true`, and `timestamp` stays the time the score was *computed*, not
 the time it was served. This route applies no per-request rate limit; polling
 it more often than every few hours returns the same payload.
@@ -155,6 +156,10 @@ GET /api/score/aave-v3
   },
   "score": 88,
   "band": "green",
+  "status": "observed",
+  "status_version": "1",
+  "coverage": 1,
+  "min_coverage": 0.5,
   "pillars": {
     "trust": {
       "weight": 0.4, "value": 100,
@@ -173,7 +178,7 @@ GET /api/score/aave-v3
       "verified": 60, "non_proxy": 0
     }
   },
-  "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security",
+  "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; score withheld below 50% coverage",
   "sources": ["defillama", "etherscan"],
   "source": "defillama+etherscan",
   "cached": false,
@@ -646,7 +651,11 @@ Redirects are not followed. A non-2xx response, a redirect, or no response
 within 10 seconds is recorded as a failed delivery; deliveries are not retried
 automatically.
 
-## 7. Status
+## 7. Versioning and legacy scales
+
+The score endpoints on this page are a frozen legacy surface. Their paths, field names, types, scales (300–850 for the wallet, where higher means more creditworthy; 0–100 for protocols, where higher means safer), band keys and status codes will not change. New fields may be added, so ignore keys you do not recognise. Asset risk ratings are a different quantity, served only under the versioned `/api/v1` namespace. They are not comparable with either score here, and there is no conversion between them. See the [API migration notes](/docs/api-migration.md) for each field's meaning and for the versioning rules.
+
+## 8. Status
 
 There is no separate status page yet. If you suspect a degradation, email `admin@defiscoring.com`.
 
