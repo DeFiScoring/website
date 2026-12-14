@@ -1206,6 +1206,20 @@
       "owner_issue": "legacy",
       "status": "merged",
       "doc": "docs/session-contract.md"
+    },
+    {
+      "id": "market-quality",
+      "owner_issue": 512,
+      "status": "merged",
+      "doc": "docs/data-contracts/market-quality.md",
+      "consumers": [
+        {
+          "issue": 174
+        },
+        {
+          "issue": 175
+        }
+      ]
     }
   ],
   "shared_files": [
@@ -3038,6 +3052,14 @@
       "pr": 474,
       "status": "main",
       "note": "test file reached main through #472; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "return-series",
+      "test": "test/return-series.mjs",
+      "pr": 643,
+      "status": "requested",
+      "note": "#512 market-quality flags and return-series builder; offline"
     }
   ]
 }
