@@ -147,6 +147,18 @@ const SUITES = [
   ["validation-ops-adapter", "validation adapter and calibration worksheet on reproducible local samples (#247, #254)"],
   ["validation-ops-metrics", "validation operating metrics from synthetic fixtures with hand-computed values (#247)"],
   ["v1-router", "production router hands every /api/v1 path to the one v1 dispatcher: typed JSON, never the text 404 (#455, #200)"],
+  ["admin-acceptance-s08", "session 08 acceptance over the composed admin stack: roles, bound step-up grants, credential recovery, audit rows (S08-013..020)"],
+  ["admin-authz", "role x action authorization matrix: every principal fixture against every routed /api/admin/* endpoint (#240)"],
+  ["admin-stack-upgrade", "admin and node stack migrations applied one at a time over seeded data: rows kept, integrity and guards live (S08-005)"],
+  ["authz-identity-fields", "identity-like fields (email, display name, alert channels) are never an authorization source (#238)"],
+  ["chain-credentials", "credential references, rotation, revocation and egress/relay limits with fake credentials (#210)"],
+  ["endpoint-enrollment", "source enrollment workflow on a synthetic chain and simulated endpoints (#214)"],
+  ["enrollment-actions-conformance", "enrollment engine against the operator-action fixtures: invalid transitions, rehearsal walk, vocabularies (#214, #375)"],
+  ["owner-lifecycle", "owner lifecycle: bootstrap ceremony, last-owner guard, revocation (#243)"],
+  ["restore-guards", "one restored database, both guards: role and credential revocations re-applied from a trusted audit log (S08-N50)"],
+  ["roles", "least-privilege role model: permission matrix as data and the decision function (#239)"],
+  ["roles-restore", "a revoked operator scope stays revoked after an offline restore (S08-25)"],
+  ["step-up", "step-up for sensitive admin actions: policy rows per permission and the challenge flow (#242)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

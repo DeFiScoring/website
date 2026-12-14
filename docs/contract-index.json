@@ -1328,6 +1328,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "admin-acceptance-s08",
+      "test": "test/admin-acceptance-s08.mjs",
+      "pr": 457,
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "admin-audit",
       "test": "test/admin-audit.mjs",
       "pr": 357,
@@ -1339,8 +1347,8 @@
       "entry": "admin-authz",
       "test": "test/admin-authz.mjs",
       "pr": 296,
-      "status": "unrequested",
-      "note": "#296 merged into roles @4a155f8; carried to main by #359 @b530f45c"
+      "status": "main",
+      "note": "#296 merged into roles @4a155f8; carried to main by #359 @b530f45c; runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -1362,6 +1370,14 @@
       "test": "test/admin-nodes-view.mjs",
       "pr": 438,
       "status": "requested"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-stack-upgrade",
+      "test": "test/admin-stack-upgrade.mjs",
+      "pr": 457,
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -1445,6 +1461,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "authz-identity-fields",
+      "test": "test/authz-identity-fields.mjs",
+      "pr": 442,
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "backfill",
       "test": "test/backfill.mjs",
       "pr": 352,
@@ -1497,7 +1521,8 @@
       "entry": "chain-credentials",
       "test": "test/chain-credentials.mjs",
       "pr": 360,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -1659,7 +1684,8 @@
       "entry": "endpoint-enrollment",
       "test": "test/endpoint-enrollment.mjs",
       "pr": 359,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -1673,7 +1699,8 @@
       "entry": "enrollment-actions-conformance",
       "test": "test/enrollment-actions-conformance.mjs",
       "pr": 434,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -1998,7 +2025,8 @@
       "entry": "owner-lifecycle",
       "test": "test/owner-lifecycle.mjs",
       "pr": 358,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -2215,6 +2243,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "restore-guards",
+      "test": "test/restore-guards.mjs",
+      "pr": 359,
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "review-queue",
       "test": "test/review-queue.mjs",
       "pr": 361,
@@ -2243,7 +2279,16 @@
       "entry": "roles",
       "test": "test/roles.mjs",
       "pr": 292,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "roles-restore",
+      "test": "test/roles-restore.mjs",
+      "pr": 359,
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
@@ -2359,7 +2404,8 @@
       "entry": "step-up",
       "test": "test/step-up.mjs",
       "pr": 340,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added on #359's branch (enrollment) at the owner's request"
     },
     {
       "file": "test/run.mjs",
