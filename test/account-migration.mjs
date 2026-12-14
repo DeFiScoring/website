@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const migrations = new URL("../migrations/", import.meta.url);
 const upgrade = "0015_account_identities.sql";
@@ -85,3 +86,4 @@ assert.deepEqual(rows("SELECT * FROM api_key_usage"), []);
 assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
 db.close();
 console.log("PASS populated account migration, walletless sessions, identity uniqueness and cascades");
+suiteResult(1);

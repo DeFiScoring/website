@@ -7,10 +7,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-let failed = 0;
+let failed = 0, checked = 0;
 function check(name, cond, detail) {
+  checked++;
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
@@ -84,4 +86,5 @@ for (const [rel, v] of Object.entries(WRAPPED)) {
 const pendingTotal = Object.values(PENDING).reduce((a, b) => a + b, 0);
 console.log(`\n${pendingTotal} script-injected canvas(es) still pending under #137.`);
 console.log(failed ? `${failed} check(s) failed` : "all canvas inventory checks passed");
+suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);
