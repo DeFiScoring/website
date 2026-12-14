@@ -407,6 +407,22 @@ await group("A", "local D1 migrations on populated data", async () => {
   check(`wrangler d1 migrations apply --local: 0001–${SEED_AT} on an empty D1`, m1.ok && m1.applied.length === H.migrationFiles(undefined, SEED_AT).length, m1);
   const seed = H.d1ExecuteCli(w, { file: SEED });
   check("wrangler d1 execute --local --file: the populated fixture loads", seed.ok, seed.out.slice(-400));
+  {
+    // wrangler's local D1 commands run their own Miniflare. Point its proxy at
+    // a local socket that records every CONNECT: none may be made (S07-N49).
+    // spawnSync blocks this event loop, so connections queue in the backlog
+    // and are counted once the command returns.
+    const net = await import("node:net");
+    const seen = [];
+    const trap = net.createServer((sock) => { seen.push(sock.remoteAddress); sock.once("data", (b) => seen.push(b.toString().split("\r\n")[0])); sock.destroy(); });
+    await new Promise((res) => trap.listen(0, "127.0.0.1", res));
+    const proxy = `http://127.0.0.1:${trap.address().port}`;
+    const probe = H.d1ExecuteCli(w, { command: "SELECT 1 AS one", env: { HTTPS_PROXY: proxy, https_proxy: proxy, HTTP_PROXY: proxy, http_proxy: proxy } });
+    await new Promise((res) => setTimeout(res, 200));
+    trap.close();
+    check("wrangler d1 execute --local makes no outbound connection (no request.cf fetch to workers.cloudflare.com)",
+      probe.ok && probe.results[0]?.one === 1 && seen.length === 0, { ok: probe.ok, connections: seen, env: H.WR_ENV.CLOUDFLARE_CF_FETCH_ENABLED });
+  }
   const q = (sql) => H.d1ExecuteCli(w, { command: sql }).results;
   const countsSql = (names) => names.map((t) => `SELECT '${t}' AS t, COUNT(*) AS n FROM "${t}"`).join(" UNION ALL ");
   const tablesBefore = q("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name").map((r) => r.name);
