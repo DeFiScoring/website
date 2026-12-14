@@ -28,7 +28,8 @@ const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
-const SITE = path.resolve(__dirname, "..", "_site");
+// SITE_DIR: serve another build, such as the flag-on rehearsal copy (#597).
+const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, "..", "_site"));
 function chromiumLaunchOptions() {
   const explicit = process.env.CHROMIUM_PATH;
   if (explicit) {
@@ -38,10 +39,15 @@ function chromiumLaunchOptions() {
   const sandboxed = "/opt/pw-browsers/chromium";
   return fs.existsSync(sandboxed) ? { executablePath: sandboxed } : {};
 }
+// 200% zoom on a 1280×800 window lays out as 640×400 CSS px (#139). Every
+// dialog check runs at each size; the drawer checks run at every size where
+// the sidebar is an off-canvas drawer (max-width: 720px in dashboard.css).
 const VIEWPORTS = [
   { name: "390px", width: 390, height: 844 },
   { name: "1280px", width: 1280, height: 800 },
+  { name: "200% zoom", width: 640, height: 400 },
 ];
+const DRAWER_MAX_WIDTH = 720;
 const WALLET = "0x1111111111111111111111111111111111111111";
 
 let passed = 0, failed = 0;
@@ -254,8 +260,7 @@ async function caseStepChange(browser, base, vp) {
 }
 
 // The phone-width sidebar is an off-canvas drawer opened by the hamburger.
-async function caseDrawer(browser, base) {
-  const vp = VIEWPORTS[0];
+async function caseDrawer(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
   await page.goto(base + "/dashboard/");
   await page.waitForTimeout(300);
@@ -299,6 +304,9 @@ async function caseDrawer(browser, base) {
   // Rotation: open the drawer in portrait, then turn the phone to landscape
   // (wider than the 720px drawer breakpoint). The sidebar is now the static
   // desktop nav, so the drawer must be closed and Tab must leave it again.
+  // Only a size whose landscape is wider than the breakpoint rotates out of
+  // the drawer layout (390×844 does; 640×400 turns into 400×640, still a drawer).
+  if (vp.height <= DRAWER_MAX_WIDTH) { await ctx.close(); return; }
   await page.focus("[data-defi-sidebar-open]");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
@@ -323,12 +331,15 @@ async function caseDrawer(browser, base) {
 
 (async () => {
   if (!fs.existsSync(path.join(SITE, "dashboard", "index.html"))) {
-    console.error("No _site/dashboard/index.html — run the Jekyll build first (see the header of this file).");
+    console.error(`No ${path.join(SITE, "dashboard", "index.html")} — run the Jekyll build first (see the header of this file).`);
     process.exit(1);
   }
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(chromiumLaunchOptions());
+  // Which build and browser this run tested (#597); the harness is not loaded
+  // by this suite, so only the identity helper is borrowed from it.
+  require("./browser-harness.cjs").runIdentity(browser);
   try {
     for (const vp of VIEWPORTS) {
       console.log(`\n${vp.name}`);
@@ -337,8 +348,10 @@ async function caseDrawer(browser, base) {
       await caseStepChange(browser, base, vp);
     }
     await require("./account-login-ui.cjs")(browser, base);
-    console.log("\nmobile drawer");
-    await caseDrawer(browser, base);
+    for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {
+      console.log(`\nmobile drawer @${vp.name}`);
+      await caseDrawer(browser, base, vp);
+    }
   } finally {
     await browser.close();
     server.close();

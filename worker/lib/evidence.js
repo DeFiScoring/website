@@ -17,9 +17,9 @@ export const EVIDENCE_TAXONOMY_VERSION = "1";
 
 export const EVIDENCE_TYPES = Object.freeze({
   chain_state: {
-    can_attest: "contract or account state at a specific block",
-    cannot_attest: "market value; any legal claim",
-    sub_kinds: ["account_balance", "contract_call", "tx_count", "block_tip", "gas_price"],
+    can_attest: "contract or account state at a specific block, and the logs a block emitted",
+    cannot_attest: "market value; any legal claim; that an event was an incident",
+    sub_kinds: ["account_balance", "contract_call", "tx_count", "block_tip", "gas_price", "event_log"],
     required: ["chain_id", "block_number", "block_hash", "finality"],
   },
   chain_index: {

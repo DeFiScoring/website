@@ -5,6 +5,7 @@ import { D1 } from "./d1.mjs";
 import { googleConfigured } from "../worker/handlers/auth-google.js";
 import worker from "../worker/index.js";
 import { createIdentityCookie } from "../worker/handlers/account-session.js";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const origin = "https://app.example";
 const callback = origin + "/api/auth/google/callback";
@@ -164,6 +165,7 @@ try {
   assertFailed(await finish(expired));
   assert.equal(tokenRequests, before);
   console.log("PASS  Google OIDC configuration, PKCE, browser binding, single use, provider cancellation, claims, signature and existing account sessions");
+  suiteResult(1);
 } finally {
   globalThis.fetch = originalFetch;
 }

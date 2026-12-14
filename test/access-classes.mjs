@@ -13,10 +13,12 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-let failed = 0;
+let failed = 0, checked = 0;
 function check(name, cond, detail) {
+  checked++;
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
@@ -153,4 +155,5 @@ const all = Object.values(out).join(" ");
 check("no dark patterns: no countdown, urgency or pre-checked upgrade copy", !/(only \d+ left|hurry|act now|limited time|don'?t miss|checked)/i.test(all), null);
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

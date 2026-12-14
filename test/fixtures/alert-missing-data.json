@@ -1,0 +1,51 @@
+{
+  "note": "#124 task for S14: observations whose status says the reading is missing, stale or disputed, each carrying a value that WOULD cross the trigger if it were believed. Run through worker/lib/alert-state.js replay(). Expected: no breach or change event from any of them; the observed controls do fire. Synthetic; times are 5-minute ticks from 2026-01-01T00:00:00Z.",
+  "cases": [
+    { "id": "hf_unavailable_between_safe_readings",
+      "rule": { "id": "fx_hf", "kind": "health_factor", "params": { "threshold": 1.5 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 2.0 },
+        { "at": "2026-01-01T00:05:00Z", "status": "unavailable", "value": null, "reason": "rpc_timeout" },
+        { "at": "2026-01-01T00:10:00Z", "status": "observed", "value": 2.0 } ],
+      "expect_breach_events": 0, "expect_state": "armed" },
+    { "id": "hf_stale_value_below_trigger",
+      "rule": { "id": "fx_hf", "kind": "health_factor", "params": { "threshold": 1.5 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 2.0 },
+        { "at": "2026-01-01T00:05:00Z", "status": "stale", "value": 1.2, "reason": "older_than_budget" },
+        { "at": "2026-01-01T00:10:00Z", "status": "observed", "value": 2.0 } ],
+      "expect_breach_events": 0, "expect_state": "armed" },
+    { "id": "hf_conflicting_value_below_trigger",
+      "rule": { "id": "fx_hf", "kind": "health_factor", "params": { "threshold": 1.5 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 2.0 },
+        { "at": "2026-01-01T00:05:00Z", "status": "conflicting", "value": 1.1, "reason": "sources_disagree" } ],
+      "expect_breach_events": 0, "expect_state": "armed" },
+    { "id": "hf_missing_status_value_below_trigger",
+      "rule": { "id": "fx_hf", "kind": "health_factor", "params": { "threshold": 1.5 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 2.0 },
+        { "at": "2026-01-01T00:05:00Z", "value": 1.0 } ],
+      "expect_breach_events": 0, "expect_state": "armed" },
+    { "id": "score_insufficient_carries_outage_number",
+      "rule": { "id": "fx_sc", "kind": "score_change", "params": { "delta": 50 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 700 },
+        { "at": "2026-01-01T00:05:00Z", "status": "insufficient", "value": 575, "reason": "data_unavailable" },
+        { "at": "2026-01-01T00:10:00Z", "status": "unavailable", "value": 575, "reason": "data_unavailable" },
+        { "at": "2026-01-01T00:15:00Z", "status": "observed", "value": 700 } ],
+      "expect_breach_events": 0, "expect_state": "armed" },
+    { "id": "control_hf_observed_crossing_fires",
+      "rule": { "id": "fx_hf", "kind": "health_factor", "params": { "threshold": 1.5 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 2.0 },
+        { "at": "2026-01-01T00:05:00Z", "status": "observed", "value": 1.2 } ],
+      "expect_breach_events": 1, "expect_state": "breached" },
+    { "id": "control_score_observed_change_fires",
+      "rule": { "id": "fx_sc", "kind": "score_change", "params": { "delta": 50 } },
+      "observations": [
+        { "at": "2026-01-01T00:00:00Z", "status": "observed", "value": 700 },
+        { "at": "2026-01-01T00:05:00Z", "status": "observed", "value": 640 } ],
+      "expect_breach_events": 1, "expect_state": "armed" }
+  ]
+}

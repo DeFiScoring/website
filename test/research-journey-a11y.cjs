@@ -10,8 +10,15 @@
 //   printf 'research_entry: true\n' > /tmp/flag-on.yml
 //   bundle exec jekyll build --config _config.yml,/tmp/flag-on.yml
 //   node test/research-journey-a11y.cjs
-// It is not in CI while `research_entry` is off by default (#376): turning
-// the flag on is the owner's decision, and this suite comes with it.
+// Turning the flag on is the owner's decision (#376). Until then CI runs
+// this file twice (#597), and the flag stays off in _config.yml:
+//   control:   node test/research-journey-a11y.cjs --expect-off
+//              (default build: passes only on the flag-off refusal)
+//   rehearsal: build a flag-on copy elsewhere and point SITE_DIR at it:
+//              bundle exec jekyll build --config _config.yml,flag-on.yml --destination "$DIR"
+//              SITE_DIR="$DIR" node test/research-journey-a11y.cjs
+//              (exactly CHECKS_PER_VIEWPORT checks at each viewport, else exit 1)
+// Each run prints the browser, Playwright, builder, flag and build digest.
 "use strict";
 
 const fs = require("node:fs");
@@ -22,11 +29,38 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 
+// The viewports the journey is prescribed at, and how many checks each must
+// run. A count that moves (a check lost or added) fails the run until this
+// number is changed on purpose (#597).
+const VIEWPORTS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }, { name: "200% zoom", width: 640, height: 450 }];
+const CHECKS_PER_VIEWPORT = 20;
+const EXPECT_OFF = process.argv.includes("--expect-off");
+
+const REFUSAL = "This build has research_entry off: no /research/ link on the home page.";
+
+// The control (--expect-off) needs the research pages built and the entry
+// points off; it exits 0 only on that refusal, 1 on anything else. A missing
+// prerequisite page is a failure, not a pass.
 function preflight() {
-  H.requireBuilt("research/index.html");
-  const home = fs.readFileSync(path.join(H.SITE, "index.html"), "utf8");
-  if (!/href="\/research\/"/.test(home)) {
-    console.error("This build has research_entry off: no /research/ link on the home page. Build with the flag on (see the header of this file).");
+  for (const rel of ["index.html", "research/index.html"]) {
+    if (!fs.existsSync(path.join(H.SITE, rel))) {
+      console.error(`No ${path.join(H.SITE, rel)}: run the Jekyll build first.`);
+      process.exit(1);
+    }
+  }
+  const on = H.researchEntryOn();
+  const site = H.siteIdentity();
+  if (EXPECT_OFF) {
+    console.log(`control: research_entry=${on ? "on" : "off"} builder=${process.env.SITE_BUILDER || "unrecorded"} site_dir=${site.dir} site_files=${site.files} site_digest=${site.digest}`);
+    if (on) { console.error("FAIL  control: this build has research_entry ON; the control expects the default (off) build."); process.exit(1); }
+    console.log(`PASS  control: ${REFUSAL}`);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- research journey control: refused as expected (research_entry=off, site_digest=${site.digest})\n`); } catch {}
+    }
+    process.exit(0);
+  }
+  if (!on) {
+    console.error(`${REFUSAL} Build with the flag on (see the header of this file).`);
     process.exit(2);
   }
 }
@@ -129,16 +163,23 @@ async function dashboardGuest(browser, base, vp) {
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
+  const counts = [];
   try {
-    for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }, { name: "200% zoom", width: 640, height: 450 }]) {
+    H.runIdentity(browser);
+    for (const vp of VIEWPORTS) {
       console.log(`\n${vp.name}`);
+      const before = T.passed + T.failed;
       await journey(browser, base, vp);
       await dashboardGuest(browser, base, vp);
+      counts.push({ vp: vp.name, ran: T.passed + T.failed - before });
     }
   } finally {
     await browser.close();
     server.close();
   }
-  console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
+  // Exactly the prescribed number of checks at each viewport (#597).
+  for (const c of counts) ok(`${c.vp}: exactly ${CHECKS_PER_VIEWPORT} journey checks ran`, c.ran === CHECKS_PER_VIEWPORT, `${c.ran} ran`);
+  console.log(`\nper viewport: ${counts.map((c) => `${c.vp} ${c.ran}`).join(", ")}`);
+  console.log(`${T.passed}/${T.passed + T.failed} passed`);
   process.exit(T.failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -351,13 +351,17 @@ const ROW_SQL = `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid
 // ?known_at=): the subject's row in the snapshot those select, exactly as
 // rankings selects it, so a request pinned to an older snapshot shows the
 // rank it had there even if the subject has since left eligibility
-// (S04-067). Unaddressed: the latest published snapshot carrying it.
+// (S04-067). Unaddressed: the snapshot of the rollback alias when one is
+// configured, else the latest published snapshot carrying it.
 // The selected row (or `absent` header) comes back with the rankings read's
 // stamp, so a read pinned to one snapshot is stamped and cached the same way
 // on both routes, also for a subject that is not in that snapshot (#587).
 async function capRowFor(ctx, subjectId, cohort) {
   const q = ctx.url.searchParams;
-  if (q.get('snapshot') || q.get('as_of') || q.get('known_at')) {
+  // A rollback alias (#170) also selects the snapshot of the default read, so
+  // the capitalization read serves the same snapshot as the rankings read; a
+  // subject outside the pinned cohort reads as not in that snapshot.
+  if (q.get('snapshot') || q.get('as_of') || q.get('known_at') || ctx.opts.currentSnapshotId?.[cohort]) {
     const sel = await snapshotFor(ctx, cohort);
     if (sel.bad) return { bad: true };
     if (sel.missing) return { missing: true };
@@ -459,10 +463,10 @@ async function capitalization(ctx, raw) {
 //    had: no cutoff, the latest FDV on record. Whether it also stops at the
 //    publication, and whether a later correction then gets its own dated
 //    field, is the owner's decision.
-//  - recorded_at is the writer's own stamp (computeFdv takes it). A row
-//    written after the publication but stamped before it passes the cutoff
-//    and changes the pinned read. Closing that needs a write time the writer
-//    cannot set, or a refusal when the row is derived.
+//  - recorded_at is the writer's clock: computeFdv stores it and refuses a
+//    caller's value more than RECORDED_AT_SKEW_MS away, so a row written
+//    after the publication cannot pass the cutoff. Rows inserted with SQL
+//    outside the helper are not covered (optional trigger, #200).
 //  - for as_of + known_at the cutoff is the selected revision's published_at,
 //    not the requested known_at, so a later known_at shows a correction only
 //    where a later revision exists.
