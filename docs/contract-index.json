@@ -3459,8 +3459,8 @@
       "file": ".github/workflows/tests.yml",
       "entry": "Google sign-in over HTTPS on the Worker (browser, #566)",
       "pr": 648,
-      "status": "requested",
-      "note": "requested by session 12 on #200 (7714796682). Added, then held back by session 03 (#644): it fails in CI under chromium-headless-shell (the consent route stub is not hit), passing only with the full chromium build"
+      "status": "main",
+      "note": "requested by session 12 on #200 (7714796682); after the workerd keyboard flow; the consent page is stubbed on the local HTTPS listener because Playwright does not route the 303 hop"
     },
     {
       "file": ".github/workflows/tests.yml",
