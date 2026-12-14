@@ -421,7 +421,7 @@ await group("A", "local D1 migrations on populated data", async () => {
     await new Promise((res) => setTimeout(res, 200));
     trap.close();
     check("wrangler d1 execute --local makes no outbound connection (no request.cf fetch to workers.cloudflare.com)",
-      probe.ok && probe.results[0]?.one === 1 && seen.length === 0, { ok: probe.ok, connections: seen, env: H.WR_ENV.CLOUDFLARE_CF_FETCH_ENABLED });
+      probe.ok && probe.results[0]?.one === 1 && seen.length === 0, { ok: probe.ok, connections: seen });
   }
   const q = (sql) => H.d1ExecuteCli(w, { command: sql }).results;
   const countsSql = (names) => names.map((t) => `SELECT '${t}' AS t, COUNT(*) AS n FROM "${t}"`).join(" UNION ALL ");
