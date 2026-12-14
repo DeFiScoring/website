@@ -25,7 +25,7 @@ const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custod
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
   "scanner", "score", "settings", "states-gallery", "watchlist", "yield-risk-adjusted"];
-const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "audits", "badge", "disclaimer",
+const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology", "pricing", "privacy", "terms",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
@@ -132,6 +132,45 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     { links: navLinks.size, dead: deadNav });
   check("the dashboard sidebar links every dashboard section that is in the nav",
     ["/dashboard/", "/dashboard/score/", "/dashboard/portfolio/", "/account/"].every((h) => navLinks.has(h)), [...navLinks.keys()]);
+  // Every internal href and src on every built page (#555), not only the
+  // navigation: a page that links a path the build no longer publishes
+  // (/docs/..., excluded on purpose) would otherwise 404 in production.
+  // Paths the Worker answers itself are not files of the build.
+  const WORKER_ROUTE = /^\/(api|badge|card|share|auth|webhooks|health|onchain|release\.json$)(\/|$)/;
+  const pathResolves = (href, from) => {
+    const p = href.split("#")[0].split("?")[0];
+    if (p === "") return true;
+    const target = p.startsWith("/") ? p.slice(1) : path.posix.join(path.posix.dirname(from), p);
+    if (exists(target) && fs.statSync(path.join(DIST, target)).isFile()) return true;
+    return exists(path.posix.join(target, "index.html"));
+  };
+  const internal = (h) => !/^([a-z][a-z0-9+.-]*:|\/\/|#|\{\{|\$\{)/i.test(h) && !h.includes("{{");
+  // Inline-script string fragments ("' + badgeUrl + '") are not links.
+  const notLink = (h) => /['+\s]/.test(h);
+  const deadAll = new Map();
+  let linkCount = 0;
+  for (const f of PAGES) for (const m of html[f].matchAll(/\s(?:href|src)="([^"]*)"/g)) {
+    const h = m[1];
+    if (notLink(h) || !internal(h) || (h.startsWith("/") && WORKER_ROUTE.test(h.split("?")[0]))) continue;
+    linkCount++;
+    if (!pathResolves(h, f) && !deadAll.has(h)) deadAll.set(h, f);
+  }
+  // Known broken on main before this change, recorded rather than hidden:
+  // fixing it empties the list and the exact-equality check then fails
+  // until it is emptied here too.
+  const KNOWN_DEAD = ["/dashboard/watchlist.html"];
+  check("every internal href/src on every page resolves to a built file, apart from the recorded dead links",
+    JSON.stringify([...deadAll.keys()].sort()) === JSON.stringify([...KNOWN_DEAD].sort()) && linkCount > 100,
+    { linkCount, dead: [...deadAll] });
+  check("the API page links the published migration notes, not the unpublished /docs copy",
+    /href="\/api\/migration\/"/.test(html["api/index.html"]) && !/href="\/docs\//.test(html["api/index.html"]));
+  check("a link to an unpublished /docs path would be caught", !pathResolves("/docs/api-migration.md", "api/index.html"));
+  {
+    const strip = (t) => t.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/<!--[\s\S]*?-->\n*/, "").replace(/^\s*<div class="legal-page" markdown="1">\s*/, "").replace(/\s*<\/div>\s*$/, "").trim();
+    const pub = fs.readFileSync("api/migration.md", "utf8"), src = fs.readFileSync("docs/api-migration.md", "utf8");
+    check("api/migration.md is the published copy of docs/api-migration.md, word for word", strip(pub) === src.trim(),
+      { pub: strip(pub).length, src: src.trim().length });
+  }
   check("a dead navigation link would be caught", !resolves("/dashboard/no-such-section/", "index.html") && !resolves("/#no-such-anchor", "index.html"));
 
   // ---- release identity: one revision, the exact checkout (pull_request runs
