@@ -64,6 +64,8 @@ export const STEP_UP_POLICY = Object.freeze({
   "leads.opt_out":               { required: false },
   "leads.delete":                { required: false },
   "retention.run":               { required: false },
+  "backfill.read":               { required: false },
+  "backfill.run":                { required: false },
   "health.read":                 { required: false },
   "audit.read":                  { required: false },
   "registry.read":               { required: false },
