@@ -1,0 +1,323 @@
+// Market-quality flags and the return-series builder (#512).
+//
+// Contract: docs/data-contracts/market-quality.md (market-quality/1).
+//
+// Pure. Observations and registry lifecycle edges in; a series with one entry
+// per expected interval, per-point state and flags, explicit gaps and applied
+// ratios out. It never interpolates, never carries a value across a gap and
+// never rescales a stored row: a ratio is applied to a copy, on read.
+//
+// Every numeric limit is configuration (RETURN_SERIES_CONFIG). Shipped limits
+// are null, "to be set after baseline measurement"; a flag whose limit is null
+// or whose input is not held is reported `not_evaluated`, never as passed.
+// Feature functions take only a series this builder returned, and report
+// used, excluded and gap counts for coverage and confidence (#174), not
+// severity.
+
+export const RETURN_SERIES_VERSION = "market-quality/1";
+
+export const FLAGS = Object.freeze({
+  REPEATED_STALE: "repeated_stale",
+  THIN_LIQUIDITY: "thin_liquidity",
+  VENUE_OUTAGE_GAP: "venue_outage_gap",
+  INFLATED_VOLUME: "inflated_volume",
+  CROSS_SOURCE_OUTLIER: "cross_source_outlier",
+  LIFECYCLE_BREAK: "lifecycle_break",
+});
+export const POINT_STATES = Object.freeze(["used", "excluded", "gap", "adjusted"]);
+export const FLAG_STATES = Object.freeze(["evaluated", "not_evaluated"]);
+export const SERIES_STATES = Object.freeze(["sufficient", "insufficient"]);
+export const LIFECYCLE_KINDS = Object.freeze(["redenominated_to", "migrated_to"]);
+
+// Shipped configuration. Every limit is null until a baseline is measured and
+// a reviewed change sets it; `change_ref` names that change (PR or issue).
+export const RETURN_SERIES_CONFIG = Object.freeze({
+  version: "market-quality-config/0",
+  change_ref: null,
+  limits: Object.freeze({
+    repeated_stale_max_repeats: null,      // identical consecutive values allowed before excluding
+    thin_liquidity_min_volume: null,       // traded volume in the interval, quote units
+    inflated_volume_max_turnover: null,    // volume / depth at print
+    cross_source_max_deviation: null,      // |primary − median(others)| / median(others)
+    cross_source_min_agreeing: null,       // other sources that must agree before the primary is called an outlier
+    min_points: null,                      // usable points for a sufficient series
+  }),
+});
+
+const LIMIT_KEYS = Object.keys(RETURN_SERIES_CONFIG.limits);
+
+/** Problems with a configuration; [] when usable. Unknown keys and unreviewed limits are refused. */
+export function configProblems(config) {
+  const p = [];
+  if (!config || typeof config !== "object") return ["config_missing"];
+  if (typeof config.version !== "string" || !config.version) p.push("version_missing");
+  const limits = config.limits || {};
+  for (const k of Object.keys(limits)) if (!LIMIT_KEYS.includes(k)) p.push(`unknown_limit:${k}`);
+  for (const k of LIMIT_KEYS) {
+    const v = limits[k];
+    if (v === null || v === undefined) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) p.push(`bad_limit:${k}`);
+  }
+  const anySet = LIMIT_KEYS.some((k) => limits[k] !== null && limits[k] !== undefined);
+  if (anySet && (typeof config.change_ref !== "string" || !config.change_ref)) p.push("limits_set_without_change_ref");
+  return p;
+}
+
+const BUILT = new WeakSet();
+const num = (v) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
+const iso = (ms) => new Date(ms).toISOString();
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+/**
+ * Build a return series.
+ *   spec: { subject_id, primary_source, window_start, window_end, interval_seconds,
+ *           lifecycle_edges?: [{ id, kind, from, to, ratio, effective_at }],
+ *           config?: RETURN_SERIES_CONFIG }
+ *   observations: [{ observation_id, subject_id, source_id, observed_at, value_text,
+ *                    volume_text?, depth_text? }]
+ * An observation belongs to the interval [t, t + interval). Per interval the
+ * primary source's latest observation is the candidate; other sources' only
+ * feed the cross-source check.
+ * lifecycle_edges undefined means the registry was not read: the lifecycle
+ * flag is not_evaluated. [] means it was read and has no edge.
+ */
+export function buildReturnSeries(spec, observations) {
+  const cfg = spec.config ?? RETURN_SERIES_CONFIG;
+  const problems = configProblems(cfg);
+  if (problems.length) return { version: RETURN_SERIES_VERSION, state: "refused", reasons: problems };
+  const L = cfg.limits;
+  const start = Date.parse(spec.window_start), end = Date.parse(spec.window_end), step = spec.interval_seconds * 1000;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !(step > 0) || end < start) {
+    return { version: RETURN_SERIES_VERSION, state: "refused", reasons: ["bad_window"] };
+  }
+  const edges = spec.lifecycle_edges;
+  const edgeList = Array.isArray(edges) ? edges.filter((e) => LIFECYCLE_KINDS.includes(e.kind)) : [];
+  // The subject chain: the series is expressed in units of the last successor.
+  const chain = subjectChain(spec.subject_id, edgeList);
+  const target = chain[chain.length - 1].subject;
+
+  const slots = [];
+  for (let t = start; t <= end; t += step) slots.push(t);
+  const bySlot = new Map(slots.map((t) => [t, []]));
+  for (const o of observations || []) {
+    const at = Date.parse(o.observed_at);
+    if (!Number.isFinite(at) || at < start || at >= end + step) continue;
+    const slot = start + Math.floor((at - start) / step) * step;
+    if (bySlot.has(slot)) bySlot.get(slot).push(o);
+  }
+
+  const flagUse = Object.fromEntries(Object.values(FLAGS).map((f) => [f, { checked: 0 }]));
+  const points = [];
+  let prevValue = null, repeats = 0;
+  for (const t of slots) {
+    const inSlot = bySlot.get(t);
+    const owner = ownerAt(chain, t);
+    const primaries = inSlot.filter((o) => o.source_id === spec.primary_source && chain.some((c) => c.subject === o.subject_id));
+    // Lifecycle: an observation of a subject that does not own this interval
+    // (the old contract during a migration overlap, the successor before its
+    // start) is excluded, never averaged with the owner's.
+    const wrongOwner = primaries.filter((o) => o.subject_id !== owner.subject);
+    const own = primaries.filter((o) => o.subject_id === owner.subject).sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
+    if (Array.isArray(edges) && primaries.length) flagUse[FLAGS.LIFECYCLE_BREAK].checked++;
+    const cand = own[own.length - 1];
+    const extra = { excluded_observations: wrongOwner.map((o) => ({ observation_id: o.observation_id ?? null, subject_id: o.subject_id, reason: FLAGS.LIFECYCLE_BREAK })) };
+    if (!cand) {
+      points.push({ t: iso(t), state: "gap", flags: [FLAGS.VENUE_OUTAGE_GAP], value: null, observation_id: null, ...extra });
+      flagUse[FLAGS.VENUE_OUTAGE_GAP].checked++;
+      prevValue = null; repeats = 0;
+      continue;
+    }
+    flagUse[FLAGS.VENUE_OUTAGE_GAP].checked++;
+    const raw = num(cand.value_text);
+    const flags = [];
+    // Applied ratio: units of `to` per unit of `from`, multiplied along the
+    // chain from the owner to the target. A price per old unit divided by it
+    // is a price per target unit. The stored value_text is never changed.
+    const ratio = owner.ratio_to_target;
+    const value = ratio === 1 ? raw : raw / ratio;
+    const vol = num(cand.volume_text), depth = num(cand.depth_text);
+
+    if (L.repeated_stale_max_repeats !== null && L.repeated_stale_max_repeats !== undefined) {
+      flagUse[FLAGS.REPEATED_STALE].checked++;
+      repeats = prevValue !== null && cand.value_text === prevValue ? repeats + 1 : 0;
+      if (repeats > L.repeated_stale_max_repeats) flags.push(FLAGS.REPEATED_STALE);
+    }
+    prevValue = cand.value_text;
+    if (L.thin_liquidity_min_volume != null && Number.isFinite(vol)) {
+      flagUse[FLAGS.THIN_LIQUIDITY].checked++;
+      if (vol < L.thin_liquidity_min_volume) flags.push(FLAGS.THIN_LIQUIDITY);
+    }
+    const volumeFlags = [];
+    if (L.inflated_volume_max_turnover != null && Number.isFinite(vol) && Number.isFinite(depth) && depth > 0) {
+      flagUse[FLAGS.INFLATED_VOLUME].checked++;
+      if (vol / depth > L.inflated_volume_max_turnover) volumeFlags.push(FLAGS.INFLATED_VOLUME);
+    }
+    if (L.cross_source_max_deviation != null && L.cross_source_min_agreeing != null) {
+      const others = latestPerSource(inSlot.filter((o) => o.source_id !== spec.primary_source && o.subject_id === owner.subject)).map((o) => num(o.value_text)).filter(Number.isFinite);
+      if (others.length >= L.cross_source_min_agreeing && others.length > 0) {
+        const med = median(others);
+        const agree = others.filter((x) => Math.abs(x - med) / Math.abs(med || 1) <= L.cross_source_max_deviation).length;
+        if (agree >= L.cross_source_min_agreeing) {
+          flagUse[FLAGS.CROSS_SOURCE_OUTLIER].checked++;
+          if (Math.abs(raw - med) / Math.abs(med || 1) > L.cross_source_max_deviation) flags.push(FLAGS.CROSS_SOURCE_OUTLIER);
+        }
+      }
+    }
+    if (!Number.isFinite(raw) || raw <= 0) flags.push("unusable_value");
+    const state = flags.length ? "excluded" : ratio === 1 ? "used" : "adjusted";
+    points.push({
+      t: iso(t), state, flags, volume_flags: volumeFlags,
+      value: state === "excluded" ? null : value, stored_value_text: cand.value_text,
+      observation_id: cand.observation_id ?? null, subject_id: cand.subject_id,
+      ...(ratio === 1 ? {} : { applied_ratio: owner.ratio_text, edge_ids: owner.edge_ids }),
+      ...extra,
+    });
+  }
+
+  // Returns only between adjacent intervals that are both usable: a gap or an
+  // excluded point is never bridged.
+  const returns = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (usable(a) && usable(b)) returns.push({ from: a.t, to: b.t, log_return: Math.log(b.value / a.value) });
+  }
+
+  const counts = { expected: points.length, used: 0, adjusted: 0, excluded: 0, gap: 0 };
+  const excludedReasons = {};
+  for (const p of points) {
+    counts[p.state]++;
+    if (p.state === "excluded") for (const f of p.flags) excludedReasons[f] = (excludedReasons[f] || 0) + 1;
+    for (const x of p.excluded_observations) excludedReasons[x.reason] = (excludedReasons[x.reason] || 0) + 1;
+  }
+  const usableCount = counts.used + counts.adjusted;
+
+  const flagStates = {};
+  const hasVolume = (observations || []).some((o) => Number.isFinite(num(o.volume_text)));
+  const hasDepth = (observations || []).some((o) => Number.isFinite(num(o.depth_text)));
+  const fs = (f, limitSet, inputHeld, inputName) => {
+    if (!limitSet) flagStates[f] = { state: "not_evaluated", reason: "limit_unset" };
+    else if (!inputHeld) flagStates[f] = { state: "not_evaluated", reason: `input_unavailable:${inputName}` };
+    else if (!flagUse[f].checked) flagStates[f] = { state: "not_evaluated", reason: `no_point_checkable` };
+    else flagStates[f] = { state: "evaluated", points_checked: flagUse[f].checked };
+  };
+  fs(FLAGS.REPEATED_STALE, L.repeated_stale_max_repeats != null, true, "price");
+  fs(FLAGS.THIN_LIQUIDITY, L.thin_liquidity_min_volume != null, hasVolume, "volume");
+  fs(FLAGS.INFLATED_VOLUME, L.inflated_volume_max_turnover != null, hasVolume && hasDepth, hasVolume ? "depth" : "volume");
+  fs(FLAGS.CROSS_SOURCE_OUTLIER, L.cross_source_max_deviation != null && L.cross_source_min_agreeing != null,
+    (observations || []).some((o) => o.source_id !== spec.primary_source), "secondary_source");
+  flagStates[FLAGS.VENUE_OUTAGE_GAP] = { state: "evaluated", points_checked: flagUse[FLAGS.VENUE_OUTAGE_GAP].checked };
+  flagStates[FLAGS.LIFECYCLE_BREAK] = Array.isArray(edges)
+    ? { state: "evaluated", points_checked: flagUse[FLAGS.LIFECYCLE_BREAK].checked, edges_applied: chain.slice(1).map((c) => c.edge_id) }
+    : { state: "not_evaluated", reason: "input_unavailable:registry_edges" };
+
+  const series = {
+    version: RETURN_SERIES_VERSION, config_version: cfg.version,
+    subject_id: spec.subject_id, expressed_in: target, primary_source: spec.primary_source,
+    window_start: iso(start), window_end: iso(end), interval_seconds: spec.interval_seconds,
+    state: L.min_points != null && usableCount >= L.min_points ? "sufficient" : "insufficient",
+    ...(L.min_points == null ? { insufficient_reason: "min_points_unset" } : usableCount < L.min_points ? { insufficient_reason: `usable_${usableCount}_of_${L.min_points}` } : {}),
+    counts: { ...counts, usable: usableCount }, excluded_reasons: excludedReasons,
+    gaps: gapRuns(points), flags: flagStates, points, returns,
+  };
+  BUILT.add(series);
+  return series;
+}
+
+function usable(p) { return p.state === "used" || p.state === "adjusted"; }
+
+function latestPerSource(obs) {
+  const m = new Map();
+  for (const o of obs) { const prev = m.get(o.source_id); if (!prev || Date.parse(o.observed_at) > Date.parse(prev.observed_at)) m.set(o.source_id, o); }
+  return [...m.values()];
+}
+
+function gapRuns(points) {
+  const out = [];
+  let run = null;
+  for (const p of points) {
+    if (p.state === "gap") { if (!run) run = { from: p.t, to: p.t, intervals: 0 }; run.to = p.t; run.intervals++; }
+    else if (run) { out.push(run); run = null; }
+  }
+  if (run) out.push(run);
+  return out;
+}
+
+// [{ subject, from_ms, edge_id, ratio_to_target, ratio_text, edge_ids }] from
+// the requested subject forward through its successors. Each entry owns the
+// intervals from its edge's effective time until the next edge's.
+function subjectChain(subject, edges) {
+  const chain = [{ subject, from_ms: -Infinity, edge_id: null }];
+  const seen = new Set([subject]);
+  for (;;) {
+    const cur = chain[chain.length - 1].subject;
+    const next = edges.filter((e) => e.from === cur).sort((a, b) => Date.parse(a.effective_at) - Date.parse(b.effective_at))[0];
+    if (!next || seen.has(next.to)) break;
+    seen.add(next.to);
+    chain.push({ subject: next.to, from_ms: Date.parse(next.effective_at), edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio: next.ratio ?? "1" });
+  }
+  // ratio_to_target: product of the ratios of every later edge.
+  for (let i = 0; i < chain.length; i++) {
+    const later = chain.slice(i + 1);
+    chain[i].ratio_to_target = later.reduce((r, c) => r * num(c.edge_ratio), 1);
+    chain[i].ratio_text = later.map((c) => c.edge_ratio).join("×") || "1";
+    chain[i].edge_ids = later.map((c) => c.edge_id);
+  }
+  return chain;
+}
+
+function ownerAt(chain, t) {
+  let owner = chain[0];
+  for (const c of chain) if (c.from_ms <= t) owner = c;
+  return owner;
+}
+
+function requireSeries(series) {
+  if (!BUILT.has(series)) throw new TypeError("market-quality: feature functions take only a series from buildReturnSeries()");
+}
+
+/** Lineage summary shared by every feature (#175): what was used, excluded and missing, and why. */
+export function seriesLineage(series) {
+  requireSeries(series);
+  return {
+    series_version: series.version, config_version: series.config_version,
+    expected: series.counts.expected, used: series.counts.usable, adjusted: series.counts.adjusted,
+    excluded: { count: series.counts.excluded, reasons: { ...series.excluded_reasons } },
+    gaps: { intervals: series.counts.gap, runs: series.gaps.length },
+    coverage: series.counts.expected ? series.counts.usable / series.counts.expected : null,
+    flags: Object.fromEntries(Object.entries(series.flags).map(([k, v]) => [k, v.state])),
+    applied_edges: series.flags[FLAGS.LIFECYCLE_BREAK]?.edges_applied ?? [],
+    input_observation_ids: series.points.filter(usable).map((p) => p.observation_id).filter(Boolean),
+    excluded_observation_ids: series.points.flatMap((p) => [
+      ...(p.state === "excluded" && p.observation_id ? [{ observation_id: p.observation_id, reasons: p.flags }] : []),
+      ...p.excluded_observations.filter((x) => x.observation_id).map((x) => ({ observation_id: x.observation_id, reasons: [x.reason] })),
+    ]),
+  };
+}
+
+/** Annualized realized volatility from the series' adjacent-interval returns only. */
+export function seriesVolatility(series, { periods_per_year }) {
+  requireSeries(series);
+  const lineage = seriesLineage(series);
+  const r = series.returns.map((x) => x.log_return);
+  if (series.state !== "sufficient") return { state: "insufficient", reason: series.insufficient_reason, lineage };
+  if (r.length < 2 || !Number.isFinite(periods_per_year)) return { state: "insufficient", reason: "need_two_adjacent_returns", lineage };
+  const mean = r.reduce((s, x) => s + x, 0) / r.length;
+  const variance = r.reduce((s, x) => s + (x - mean) ** 2, 0) / (r.length - 1);
+  return { state: "assessed", realized_volatility: Math.sqrt(variance) * Math.sqrt(periods_per_year), returns: r.length, lineage };
+}
+
+/** Maximum drawdown over usable points; a gap is reported, never filled with a carried value. */
+export function seriesDrawdown(series) {
+  requireSeries(series);
+  const lineage = seriesLineage(series);
+  const pts = series.points.filter(usable);
+  if (series.state !== "sufficient") return { state: "insufficient", reason: series.insufficient_reason, lineage };
+  if (pts.length < 2) return { state: "insufficient", reason: "need_two_usable_points", lineage };
+  let peak = pts[0], best = { max_drawdown: 0, peak_at: pts[0].t, trough_at: pts[0].t };
+  for (const p of pts) {
+    if (p.value > peak.value) peak = p;
+    const dd = (peak.value - p.value) / peak.value;
+    if (dd > best.max_drawdown) best = { max_drawdown: dd, peak_at: peak.t, trough_at: p.t };
+  }
+  return { state: "assessed", ...best, spans_gap: series.gaps.some((g) => g.from > best.peak_at && g.to < best.trough_at), lineage };
+}

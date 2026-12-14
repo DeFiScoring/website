@@ -121,10 +121,33 @@ Every figure carries an as-of date.
 
 | Suite | Runs in | What it covers |
 |---|---|---|
-| `test/research-entry.mjs` | `npm test` | every `/research/` link sits behind the flag; methodology anchors |
+| `test/research-entry.mjs` | `npm test` | every `/research/` link sits behind the flag; methodology anchors; the activation guard (#597) |
 | `test/research-{index,detail,compare}.mjs` | `npm test` | fixture rules, #119 status words, adapter behaviour |
 | `test/research-{index,asset,compare}-a11y.cjs` | CI site job | every state at 1280px, 390px and 200% zoom |
-| `test/research-journey-a11y.cjs` | local, flag on | the keyboard-only journey from `/` to compare and back, plus the signed-out dashboard |
+| `test/research-journey-a11y.cjs --expect-off` | control, default build | passes only on the flag-off refusal; a flag-on build or a missing page fails |
+| `SITE_DIR=<flag-on copy> node test/research-journey-a11y.cjs` | rehearsal, flag-on copy | the keyboard-only journey from `/` to compare and back, plus the signed-out dashboard: exactly 20 checks at 1280px, 390px and 200% zoom |
+| `SITE_DIR=<flag-on copy> node test/{onboarding,access-state}-a11y.cjs` | rehearsal, flag-on copy | the neighbouring browser suites on the same candidate |
 
-`research-journey-a11y` joins CI when the owner turns the flag on. CI
-builds with the default config, where the entry points are off.
+### Control and rehearsal (#597)
+
+`_config.yml` keeps `research_entry: false`. The rehearsal builds a second
+copy with the flag on through an extra config file, into its own directory,
+so the default `_site/` and every other browser step are unchanged:
+
+```bash
+printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
+bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
+SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
+```
+
+Each run prints one `run:` line (and appends it to the step summary): browser
+and version, Playwright version, builder (`SITE_BUILDER`), flag state and a
+digest of the build it served. The two builds have different digests, so a
+log shows which candidate each result belongs to.
+
+**Activation rule.** The flag is turned on only from a commit whose CI
+control (`--expect-off`) and rehearsal steps are green, on the lockfile's
+Chromium with the Jekyll build, and only by the owner's recorded decision.
+`test/research-entry.mjs` fails if `research_entry` is true without those
+steps in `tests.yml`, or if any one of them is removed once present. A
+passing rehearsal does not turn the flag on.

@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"757380e459e458bbdedcc3e06d1b5ae2\""
+    "etag": "\"185180762b5bb8433391d5ea5376775a\""
   },
   "body": {
     "data": [
@@ -177,8 +177,8 @@
               "metric": "entity",
               "status": "computed",
               "numerator": "4",
-              "denominator": "5",
-              "ratio": "0.800000",
+              "denominator": "6",
+              "ratio": "0.666666",
               "reason": null,
               "reference_source": null,
               "reference_as_of": null,

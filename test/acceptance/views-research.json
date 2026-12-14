@@ -106,6 +106,25 @@
       "path": "/research/no-such-page/",
       "expect_status": 404,
       "known_deviation": "#80"
+    },
+    {
+      "path": "/research/asset/?id=ast_000000000000000000000000zz",
+      "expect_status": 200,
+      "expect_heading": "Asset not found",
+      "$comment": "#139: an unknown asset identifier on the real route. Under single-page-application asset handling the missing fixture file answers 200 with the home page, so the page reads an outage and says 'Asset unavailable' instead of 'Asset not found'. Linked to #80 (soft 404); the page-side fallback is reported to S11. Remove known_deviation when it says not found.",
+      "known_deviation": "#80"
+    },
+    {
+      "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=not-a-date",
+      "expect_status": 200,
+      "expect_heading": "Asset not found",
+      "$comment": "#139: a snapshot date that is not a date is not found, not an outage and not the latest snapshot."
+    },
+    {
+      "path": "/research/rating/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&snapshot=ds-no-such-snapshot",
+      "expect_status": 200,
+      "expect_heading": "Rating not found",
+      "$comment": "#139: an unknown snapshot id on the rating permalink."
     }
   ],
   "known_deviations": {

@@ -1,0 +1,7 @@
+{
+  "$comment": "Engine skips register (#140). Every engine the browser matrix is asked for but does not test must be listed here with an open issue, or the run fails (skipProblems in lib/matrix-evidence.cjs). A skip says why an engine did not run; it never counts as a pass, and the support statement names only engines that ran. Remove an entry when the engine runs in CI.",
+  "skips": [
+    { "engine": "firefox", "scope": "all views", "reason": "not installed in the CI browser job yet; cross-engine CI is #140 (install via scripts/browser-install.sh, #579)", "issue": "#140" },
+    { "engine": "webkit", "scope": "all views", "reason": "not installed in the CI browser job yet; cross-engine CI is #140 (install via scripts/browser-install.sh, #579)", "issue": "#140" }
+  ]
+}

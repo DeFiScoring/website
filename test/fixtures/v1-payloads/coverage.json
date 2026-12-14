@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"1f11a035ba4237c1305ce3157ca5dcbc\""
+    "etag": "\"39baf306d78ec43d2b4e525b97ddfdf5\""
   },
   "body": {
     "data": [
@@ -29,7 +29,7 @@
           "licence": null
         },
         "remainder": null,
-        "rules_version": "1.0.0",
+        "rules_version": "1.1.0",
         "wording": "sum of published caps of the stated reference total; not a share of the market unless the reference says so"
       },
       {
@@ -40,15 +40,16 @@
         "metric": "entity",
         "status": "computed",
         "numerator": "4",
-        "denominator": "5",
-        "ratio": "0.800000",
+        "denominator": "6",
+        "ratio": "0.666666",
         "reason": null,
         "reference": null,
         "remainder": {
+          "excluded:outside-cohort-size": 1,
           "withheld:conflicting-sources": 1
         },
-        "rules_version": "1.0.0",
-        "wording": "ranked subjects of the eligible catalogued subjects in this cohort"
+        "rules_version": "1.1.0",
+        "wording": "ranked subjects of the eligible catalogued subjects in this cohort, including eligible subjects outside the cohort size"
       },
       {
         "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
@@ -66,7 +67,7 @@
           "excluded:outside-cohort-size": 1,
           "withheld:conflicting-sources": 1
         },
-        "rules_version": "1.0.0",
+        "rules_version": "1.1.0",
         "wording": "ranked subjects of all catalogued subjects in this cohort"
       }
     ],
@@ -75,7 +76,7 @@
       "known_at": "2026-11-04T00:00:00.000Z",
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
-      "policy_version": "1.0.0",
+      "policy_version": "1.1.0",
       "methodology_url": "/docs/data-contracts/capitalization/#coverage",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": {
@@ -100,7 +101,7 @@
         "ratio": "\"null\"|\"string\"",
         "reason": "\"null\"|\"string\"",
         "reference": "\"null\"|{\"as_of\":\"null\",\"licence\":\"null\",\"source\":\"null\"}",
-        "remainder": "\"null\"|{\"excluded:outside-cohort-size\":\"number\",\"withheld:conflicting-sources\":\"number\"}|{\"withheld:conflicting-sources\":\"number\"}",
+        "remainder": "\"null\"|{\"excluded:outside-cohort-size\":\"number\",\"withheld:conflicting-sources\":\"number\"}",
         "rules_version": "string",
         "snapshot_at": "string",
         "snapshot_id": "string",

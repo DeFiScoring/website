@@ -1314,6 +1314,20 @@
       "owner_issue": "legacy",
       "status": "merged",
       "doc": "docs/session-contract.md"
+    },
+    {
+      "id": "market-quality",
+      "owner_issue": 512,
+      "status": "merged",
+      "doc": "docs/data-contracts/market-quality.md",
+      "consumers": [
+        {
+          "issue": 174
+        },
+        {
+          "issue": 175
+        }
+      ]
     }
   ],
   "shared_files": [
@@ -3171,6 +3185,14 @@
       "pr": 634,
       "status": "main",
       "note": "from #634 (#244); on main but in no runner; registered by session 03 (#644); 4 steps not run until #359 lands"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "return-series",
+      "test": "test/return-series.mjs",
+      "pr": 643,
+      "status": "requested",
+      "note": "#512 market-quality flags and return-series builder; offline"
     }
   ]
 }
