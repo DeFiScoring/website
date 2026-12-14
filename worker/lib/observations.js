@@ -21,18 +21,15 @@
 // ----------------------------------------------------------------------------
 
 import { CAP_MATH_VERSION, CAP_STATUS, circulatingCapUsd, parseDecimal } from './cap-math.js';
+import { STATUSES } from './data-status.js';
 
 /**
- * The #119 data-status vocabulary as persisted for observations. These are
- * the spellings frozen in worker/lib/data-status.js by #265 (STATUS_VERSION
- * "1"), minus `unpriced` and `demo`, which never describe a stored source
- * observation. Pinned here until #265 merges; test/observations.mjs checks
- * them against that module whenever it is present. Then this becomes an
- * import.
+ * The #119 data-status vocabulary as persisted for observations: the shared
+ * spellings of worker/lib/data-status.js (STATUS_VERSION "1"), minus
+ * `unpriced` and `demo`, which never describe a stored source observation.
+ * Imported, not copied (#160).
  */
-export const OBSERVATION_STATUSES = Object.freeze([
-  'observed', 'observed_zero', 'stale', 'partial', 'unavailable', 'insufficient', 'conflicting',
-]);
+export const OBSERVATION_STATUSES = Object.freeze(STATUSES.filter((s) => s !== 'unpriced' && s !== 'demo'));
 /** Documented extensions: derived (superseded, restated) or cap-only states. */
 export const STATUS_EXTENSIONS = Object.freeze(['superseded', 'computed', 'withheld', 'restated']);
 

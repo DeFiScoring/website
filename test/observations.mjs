@@ -8,6 +8,7 @@ import {
   computeCap as computeCapAt, computeFdv as computeFdvAt, latestPrice, latestSupply, capInputs, NAMED_QUERIES,
   RECORDED_AT_SKEW_MS,
 } from "../worker/lib/observations.js";
+import { circulatingCapUsd, CAP_MATH_VERSION } from "../worker/lib/cap-math.js";
 
 // The fixtures simulate time: a derivation "recorded at T" runs with the
 // writer's clock at T. The checks in section 8c call the helpers directly
@@ -65,6 +66,8 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
     const pinned = ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "conflicting"];
     check("statuses equal the spellings #265 freezes (pinned until it merges)", JSON.stringify(OBSERVATION_STATUSES) === JSON.stringify(pinned));
   }
+  check("statuses are imported from worker/lib/data-status.js, not copied (#160)", /import \{ STATUSES \} from '\.\/data-status\.js'/.test(readFileSync(path.join(root, "worker/lib/observations.js"), "utf8")) &&
+    JSON.stringify(OBSERVATION_STATUSES) === JSON.stringify(["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "conflicting"]));
   check("documented extensions are exactly superseded/computed/withheld/restated", STATUS_EXTENSIONS.join() === "superseded,computed,withheld,restated");
   check("helper: a status outside the vocabulary is a TypeError", await typeErr(px({ price: "1", status: "ok" })));
   check("schema: a status outside the vocabulary is rejected",
@@ -302,6 +305,22 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   const real = await computeCapAt(db, base);
   const realAt = await stored("cap_observations", "cap_id", real.cap_id);
   check("with no clock injected the writer's clock is Date.now()", Math.abs(realAt - Date.now()) < 60000, realAt);
+}
+
+// ---- 8d. replay: every stored computed cap is reproduced from its cited rows (#163) ------------------
+{
+  const caps = db.db.prepare("SELECT cap_id FROM cap_observations WHERE status = 'computed'").all();
+  const bad = [];
+  for (const { cap_id } of caps) {
+    const i = await capInputs(db, cap_id);
+    const r = circulatingCapUsd(
+      { base: i.supply.amount_base, decimals: i.supply.decimals },
+      { amount: i.price.price, currency: i.price.quote_currency },
+      i.fx ? { base: i.fx.base, quote: i.fx.quote, rate: i.fx.rate, date: i.fx.fx_date, kind: "fiat" } : undefined,
+    );
+    if (r.value !== i.cap.value || r.exact !== i.cap.exact || r.sortKey !== i.cap.sort_key || i.cap.arithmetic_version !== CAP_MATH_VERSION) bad.push({ cap_id, stored: i.cap.value, replayed: r.value });
+  }
+  check(`replay: all ${caps.length} stored computed caps recompute to the same value, exact product and sort key under arithmetic ${CAP_MATH_VERSION}`, caps.length >= 10 && bad.length === 0, bad);
 }
 
 // ---- 9. indexed access -------------------------------------------------------------------------------
