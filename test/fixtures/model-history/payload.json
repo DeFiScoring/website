@@ -167,7 +167,7 @@
    "unranked": 0,
    "entity_coverage": "1.000000",
    "cap_weighted_coverage": null,
-   "snapshot_id": "926b0955c6e2e9b95c71106ed793b879f6e04d6846379a9fe3d11c48d6ad5022"
+   "snapshot_id": "834eab1ad5ed78b257ea29729f96fc6367cee46b5bc5d845ad829c6c2a1e276c"
   },
   {
    "snapshot_date": "2026-12-02",
@@ -243,7 +243,7 @@
  ],
  "revisions": [
   {
-   "revision_id": "926b0955c6e2:asset:asset:synthetic/stable-06:dimension.peg",
+   "revision_id": "834eab1ad5ed:asset:asset:synthetic/stable-06:dimension.peg",
    "revised_at": "2026-12-03",
    "snapshot_date": "2026-12-01",
    "subject": "asset:asset:synthetic/stable-06",
@@ -253,11 +253,11 @@
    "reason": "data_correction",
    "reason_status": "recorded",
    "explanation": "feed_b restated its 1 Dec price for stable-06",
-   "snapshot_id": "926b0955c6e2e9b95c71106ed793b879f6e04d6846379a9fe3d11c48d6ad5022",
+   "snapshot_id": "834eab1ad5ed78b257ea29729f96fc6367cee46b5bc5d845ad829c6c2a1e276c",
    "revision_of": "526439401f115ea971ca8ef412c115590cb5c3baa3c3ea5ce73c91c8db2bb34a"
   },
   {
-   "revision_id": "926b0955c6e2:asset:asset:synthetic/stable-06:overall",
+   "revision_id": "834eab1ad5ed:asset:asset:synthetic/stable-06:overall",
    "revised_at": "2026-12-03",
    "snapshot_date": "2026-12-01",
    "subject": "asset:asset:synthetic/stable-06",
@@ -267,7 +267,7 @@
    "reason": "data_correction",
    "reason_status": "recorded",
    "explanation": "feed_b restated its 1 Dec price for stable-06",
-   "snapshot_id": "926b0955c6e2e9b95c71106ed793b879f6e04d6846379a9fe3d11c48d6ad5022",
+   "snapshot_id": "834eab1ad5ed78b257ea29729f96fc6367cee46b5bc5d845ad829c6c2a1e276c",
    "revision_of": "526439401f115ea971ca8ef412c115590cb5c3baa3c3ea5ce73c91c8db2bb34a"
   },
   {
@@ -711,5 +711,5 @@
   "revisions_without_kind": 0,
   "undated_periods": 4
  },
- "records_hash": "9022bfe7b507475b8149ac3b73575f374bcc171bacb18788687ee2c95f6c508e"
+ "records_hash": "13ecb8be76294361bb4aecf08068c0cc7840ac4c6d1b5873de39acd8182fa7f5"
 }
