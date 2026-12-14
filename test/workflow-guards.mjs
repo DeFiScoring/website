@@ -88,8 +88,41 @@ check("every SHA-pinned `uses:` line names its version in a comment", pinLines.e
 
 // ---------------------------------------------------------------- 2. triggers, permissions
 const triggers = (f) => { const on = W[f].on; return typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on || {}); };
-check("no workflow runs on pull_request_target or workflow_run (no secrets for untrusted code, no chained privilege)",
-  files.every((f) => !triggers(f).some((t) => t === "pull_request_target" || t === "workflow_run")), Object.fromEntries(files.map((f) => [f, triggers(f)])));
+check("no workflow runs on pull_request_target (no secrets for untrusted code)",
+  files.every((f) => !triggers(f).includes("pull_request_target")), Object.fromEntries(files.map((f) => [f, triggers(f)])));
+// workflow_run runs in the default branch's context, with its secrets. It is
+// allowed only for a read-only observer of the deploy workflow on main (the
+// #548 settle checks in attest.yml): no secret, every token permission read,
+// default-branch checkouts only, and no event field interpolated into a shell.
+const chained = files.filter((f) => triggers(f).includes("workflow_run"));
+const readOnlyObserver = (f) => {
+  const wr = W[f].on.workflow_run ?? {};
+  const permsOf = [W[f].permissions, ...jobsOf(f).map(([, x]) => x.permissions)].filter((p) => p !== undefined);
+  const allRead = permsOf.every((p) => p && typeof p === "object" && Object.values(p).every((v) => v === "read" || v === "none"));
+  const checkoutRefs = jobsOf(f).flatMap(([, x]) => (x.steps || []).filter((s) => /actions\/checkout@/.test(s.uses || "")).map((s) => s.with?.ref ?? null));
+  const runs = jobsOf(f).flatMap(([, x]) => (x.steps || []).map((s) => String(s.run ?? "")));
+  return JSON.stringify(wr.workflows) === JSON.stringify(["Deploy to Cloudflare"]) && JSON.stringify(wr.branches) === JSON.stringify(["main"])
+    && !TEXT[f].includes("secrets.") && allRead && checkoutRefs.every((r) => r == null)
+    && runs.every((r) => !/\$\{\{\s*github\.event\.workflow_run\./.test(r));
+};
+check("workflow_run only in read-only observers of the deploy workflow on main (no secret, read permissions, default-branch checkout, no event field in a shell)",
+  chained.every(readOnlyObserver), Object.fromEntries(chained.map((f) => [f, readOnlyObserver(f)])));
+{
+  // The rule refuses what it should: an observer that interpolates the event
+  // into a shell, holds a secret, or checks out the triggering run's head.
+  const base = { on: { workflow_run: { workflows: ["Deploy to Cloudflare"], types: ["completed"], branches: ["main"] } }, permissions: { contents: "read" },
+    jobs: { a: { permissions: { actions: "read" }, steps: [{ uses: "actions/checkout@" + "0".repeat(40) }, { run: "echo ok", env: { RUN: "${{ github.event.workflow_run.id }}" } }] } } };
+  const probe = (wf, text = JSON.stringify(wf)) => { W["zz-probe.yml"] = wf; TEXT["zz-probe.yml"] = text; try { return readOnlyObserver("zz-probe.yml"); } finally { delete W["zz-probe.yml"]; delete TEXT["zz-probe.yml"]; } };
+  const clone = () => JSON.parse(JSON.stringify(base));
+  const shell = clone(); shell.jobs.a.steps[1].run = "echo ${{ github.event.workflow_run.head_branch }}";
+  const secret = clone(); secret.jobs.a.steps[1].env.T = "${{ secrets.CLOUDFLARE_API_TOKEN }}";
+  const head = clone(); head.jobs.a.steps[0].with = { ref: "${{ github.event.workflow_run.head_sha }}" };
+  const write = clone(); write.jobs.a.permissions = { contents: "write" };
+  const other = clone(); other.on.workflow_run.workflows = ["Tests"];
+  check("the workflow_run rule accepts the read-only observer shape and refuses a shell interpolation, a secret, a head checkout, a write permission and another workflow",
+    probe(base) && !probe(shell) && !probe(secret) && !probe(head) && !probe(write) && !probe(other),
+    { base: probe(base), shell: probe(shell), secret: probe(secret), head: probe(head), write: probe(write), other: probe(other) });
+}
 const perms = files.flatMap((f) => [[`${f}`, W[f].permissions], ...jobsOf(f).map(([j, x]) => [`${f}/${j}`, x.permissions])]).filter(([, p]) => p !== undefined);
 check("every workflow sets a top-level token permission block", files.every((f) => W[f].permissions && typeof W[f].permissions === "object"), files.filter((f) => !W[f].permissions));
 check("no workflow or job grants a write permission (write-all, read-all or any `: write`)",
