@@ -83,11 +83,11 @@ async function refusals(browser, base, vp) {
     link: d.querySelector("a") ? d.querySelector("a").getAttribute("href") : null })));
   ok(`${vp.name} refusals: every envelope renders as its typed reason`, got.length === REF.length && got.every((g, i) => g.reason === REF[i].reason), got.map((g) => g.reason));
   const distinct = new Map(got.map((g) => [g.reason, g.label]));
-  ok(`${vp.name} refusals: ${distinct.size} reasons, ${new Set(distinct.values()).size} distinct labels`, distinct.size === 6 && new Set(distinct.values()).size === 6, [...distinct]);
+  ok(`${vp.name} refusals: ${distinct.size} reasons, ${new Set(distinct.values()).size} distinct labels`, distinct.size === 7 && new Set(distinct.values()).size === 7, [...distinct]);
   ok(`${vp.name} refusals: announced (role=status) and visible`, got.every((g) => g.role === "status" && g.visible));
   ok(`${vp.name} refusals: public table still visible beside them`, await page.$eval("#rs-table", (t) => t.offsetParent !== null && t.querySelectorAll("tbody tr").length > 0));
-  ok(`${vp.name} refusals: next steps go to sign-in or plans; rate-limit and billing offer none`,
-    got.every((g) => (["rate_limited", "billing_unavailable"].includes(g.reason) ? g.link === null : /^\/(account|pricing)\//.test(g.link || ""))), got.map((g) => [g.reason, g.link]));
+  ok(`${vp.name} refusals: next steps go to sign-in or plans; rate-limit, billing and not-permitted offer none`,
+    got.every((g) => (["rate_limited", "billing_unavailable", "not_permitted"].includes(g.reason) ? g.link === null : /^\/(account|pricing)\//.test(g.link || ""))), got.map((g) => [g.reason, g.link]));
   // Keyboard: Tab from the last table control reaches each refusal link in order.
   const links = await page.$$eval("#access-host a", (a) => a.length);
   await page.focus("#access-host");

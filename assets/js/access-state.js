@@ -29,10 +29,12 @@
  */
 (function (root) {
   "use strict";
-  var REASONS = ["sign_in_required", "tier_required", "quota_exhausted", "rate_limited", "subscription_lapsed", "billing_unavailable"];
+  var REASONS = ["sign_in_required", "tier_required", "quota_exhausted", "rate_limited", "subscription_lapsed", "billing_unavailable", "not_permitted"];
   // Legacy and per-feature error words that mean one of the typed reasons:
   // requireTier()'s upgrade_required; #226 limit_reached; #227 alert_limit_reached.
-  var ALIAS = { upgrade_required: "tier_required", limit_reached: "quota_exhausted", alert_limit_reached: "quota_exhausted" };
+  var ALIAS = { upgrade_required: "tier_required", limit_reached: "quota_exhausted", alert_limit_reached: "quota_exhausted",
+    // A signed-in account the server will not let do this (worker 403 "forbidden").
+    forbidden: "not_permitted", role_required: "not_permitted" };
   var TIER = { free: "Free", pro: "Pro", plus: "Plus", enterprise: "Enterprise" };
   var KEY = {
     "watchlist.size": "assets on watchlists", "alerts.rules": "alert rules", "simulator.runs.day": "stress-lab runs a day",
@@ -91,6 +93,9 @@
       case "billing_unavailable":
         return { label: "Plan check unavailable", text: "We could not confirm your plan just now, so paid features are paused rather than guessed.",
           rely: "Public research, ratings and exports are not affected.", action: null };
+      case "not_permitted":
+        return { label: "Not permitted", text: "Your account is signed in but is not allowed to use " + f.charAt(0).toLowerCase() + f.slice(1) + ". Signing in again or retrying will not change this.",
+          rely: "Public research, ratings and evidence are not affected.", action: null };
       default:
         return { label: "Not available", text: f + " is not available right now.", rely: "Public research is not affected.", action: null };
     }

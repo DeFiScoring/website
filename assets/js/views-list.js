@@ -79,6 +79,12 @@
       say("Sign in to see saved views.");
       return;
     }
+    if (r.status === 403) {
+      body.innerHTML = A.html(r, { feature: "Saved views" }) +
+        "<p>Public screens are still shareable: copy the address of the asset index or a comparison.</p>";
+      say("Saved views: not permitted for this account.");
+      return;
+    }
     if (!r.ok || !Array.isArray(r.body.views)) {
       body.innerHTML = S.block("unavailable", { title: "Saved views", missing: "The saved-views service is not available right now.", rely: "Screen links still open the same filters.", action: { label: "Try again", href: root.location.href } });
       say("Saved views unavailable.");
@@ -103,7 +109,7 @@
     var r = await api(method, path, b);
     if (r.ok) { await load(focusSel); say(what + ": done."); return; }
     msgEl.innerHTML = r.status === 409 ? '<p class="aw-err" role="alert">That name is already used for this screen.</p>'
-      : r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Saved views" })
+      : r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429 ? A.html(r, { feature: "Saved views" })
       : '<p class="aw-err" role="alert">' + esc(what) + " failed. Nothing was changed.</p>";
     say(what + ": not saved.");
   }

@@ -106,7 +106,7 @@
 
   function say(msg) { S.announce(view, msg); }
   function errorFor(r, what) {
-    if (r.status === 401 || r.status === 402 || r.status === 429 || r.status === 503) return A.html(r, { feature: "Asset watchlists" });
+    if (r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429 || r.status === 503) return A.html(r, { feature: "Asset watchlists" });
     if (r.status === 409) return '<p class="aw-err" role="alert">' + esc(what) + " is already on this list.</p>";
     if (r.status === 404) return '<p class="aw-err" role="alert">That asset or list no longer exists. Reload to see the current lists.</p>';
     return '<p class="aw-err" role="alert">Could not save: ' + esc(what) + ". Nothing was changed. <button type=\"button\" class=\"rs-btn rs-btn--small\" data-retry>Retry</button></p>";
@@ -185,6 +185,14 @@
       body.innerHTML = A.html(r, { feature: "Asset watchlists" }) +
         '<p>Asset watchlists keep the assets you follow, with their ratings, across devices. Nothing is saved until you sign in. <a href="/research/">Browse the asset index</a> without an account.</p>';
       say("Sign in to use asset watchlists.");
+      return;
+    }
+    // Refused, not down: say so, and offer nothing that would change a list.
+    if (r.status === 403) {
+      state = null;
+      banners.innerHTML = "";
+      body.innerHTML = A.html(r, { feature: "Asset watchlists" }) + '<p><a href="/research/">Browse the asset index</a></p>';
+      say("Asset watchlists: not permitted for this account.");
       return;
     }
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {

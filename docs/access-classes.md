@@ -79,6 +79,7 @@ Each refusal returns a typed `error` and renders distinctly through
 | `rate_limited` | 429 | `Retry-After`, `retry_after_seconds` | "Too many requests", with seconds to wait |
 | `subscription_lapsed` | 402 | `subscription_status`, `data_retained` | "Subscription paused", data kept |
 | `billing_unavailable` | 503 | — | "Plan check unavailable", paid paused, public unaffected |
+| `not_permitted` | 403 | — | "Not permitted": signed in, but this account may not use the feature; says retrying will not help, public unaffected. The worker's `forbidden` and `role_required` read as this reason |
 
 The existing `worker/lib/tiers.js` `requireTier()` returns 402
 `upgrade_required`; DefiAccess reads it as `tier_required` until the worker
