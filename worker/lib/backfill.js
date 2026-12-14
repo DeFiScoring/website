@@ -185,13 +185,22 @@ export async function runBackfillTick(env, opts = {}) {
   const budget = Math.max(0, Number(opts.budget ?? env.BACKFILL_SUBREQUEST_BUDGET ?? 10));
   const adapters = opts.adapters || {};
   const runId = opts.run && opts.run.available ? opts.run.id : null;
+  // Sources the ingestion config switches off (`enabled: false`) get no
+  // provider call from a backfill either (S07-N44). The plan stays running
+  // and makes no progress until the source is switched back on or the plan
+  // is paused or cancelled. A source merely absent from the config is not
+  // treated as disabled: historical backfills may have no forward schedule.
+  const disabled = opts.disabledSources instanceof Set ? opts.disabledSources : new Set(opts.disabledSources || []);
   const plans = await listRunning(env);
   if (plans === null) return { outcome: "failed", errorClass: "tables_missing", subrequests: 0, pages: 0 };
   if (!plans.length) return { outcome: "skipped", subrequests: 0, pages: 0, plans: [] };
 
   let used = 0, pages = 0, aborted = false;
   const report = [];
+  let ran = 0;
   for (const plan of plans) {
+    if (disabled.has(plan.source_id)) { report.push({ id: plan.id, skipped: "source_disabled" }); continue; }
+    ran++;
     const adapter = adapters[plan.adapter];
     if (!adapter) { report.push({ id: plan.id, error: "unknown_adapter" }); continue; }
     while (used + adapter.costPerPage <= budget) {
@@ -231,6 +240,7 @@ export async function runBackfillTick(env, opts = {}) {
     if (status) report.push({ id: plan.id, status });
     if (aborted) break;
   }
+  if (!ran) return { outcome: "skipped", reason: "source_disabled", subrequests: 0, pages: 0, plans: report };
   return { outcome: aborted ? "aborted" : "ok", subrequests: used, pages, plans: report };
 }
 
