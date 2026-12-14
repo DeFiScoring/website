@@ -130,7 +130,7 @@ async function dashboardGuest(browser, base, vp) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }]) {
+    for (const vp of [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }, { name: "200% zoom", width: 640, height: 450 }]) {
       console.log(`\n${vp.name}`);
       await journey(browser, base, vp);
       await dashboardGuest(browser, base, vp);
