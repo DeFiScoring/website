@@ -7,7 +7,7 @@ import { D1 } from "./d1.mjs";
 import { REGISTRY_TABLES, listDeployments, relationshipsAsOf } from "../worker/lib/registry.js";
 import {
   applyEvent, resolveAsset, resolveContract, resolveTicker, nameAt, publishedDeployments,
-  mintRegistryId, isIssued, rename, merge, split, createAssetOp, OP_RESULT,
+  mintRegistryId, isIssued, rename, merge, split, createAssetOp, OP_RESULT, OPERATIONS,
 } from "../worker/lib/registry-lifecycle.js";
 
 const results = [];
@@ -206,6 +206,20 @@ function projection(db) {
       noEvidence.status === OP_RESULT.missingEvidence && noReason.status === OP_RESULT.missingEvidence
       && db.db.prepare("SELECT COUNT(*) AS n FROM registry_names").get().n === 0, { noEvidence, noReason });
 
+    // Every operation, not only rename (#152): no evidence or no reason writes
+    // nothing. The mapping write (#150) throws instead of returning a result.
+    {
+      const writes = () => db.db.prepare("SELECT (SELECT COUNT(*) FROM registry_events) + (SELECT COUNT(*) FROM registry_identifier_mappings) AS n").get().n;
+      const before = writes(), bad = [];
+      for (const [name, fn] of Object.entries(OPERATIONS)) {
+        for (const [what, p, reason] of [["evidence", prov(9, { evidenceLocator: "" }), "r"], ["reason", prov(9), ""]]) {
+          let r; try { r = await fn(db, {}, p, { reason, eventKey: `gx-${name}-${what}` }); } catch (e) { r = { threw: e.code }; }
+          const ok = name === "add-mapping" ? !!r.threw : r.status === OP_RESULT.missingEvidence;
+          if (!ok) bad.push([name, what, r]);
+        }
+      }
+      check(`every lifecycle operation (${Object.keys(OPERATIONS).length}) refuses a missing evidence locator or reason, nothing written`, bad.length === 0 && writes() === before, bad);
+    }
     const m = await merge(db, { survivorId: A, mergedId: B, effectiveAt: T + DAY }, prov(4), { reason: "duplicate rows", eventKey: "g4" });
     const tomb = await resolveAsset(db, B);
     check("merge: merged id resolves to a tombstone carrying reason, time and successor",
