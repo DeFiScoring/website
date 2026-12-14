@@ -1206,6 +1206,20 @@
       "owner_issue": "legacy",
       "status": "merged",
       "doc": "docs/session-contract.md"
+    },
+    {
+      "id": "market-quality",
+      "owner_issue": 512,
+      "status": "merged",
+      "doc": "docs/data-contracts/market-quality.md",
+      "consumers": [
+        {
+          "issue": 174
+        },
+        {
+          "issue": 175
+        }
+      ]
     }
   ],
   "shared_files": [
@@ -2679,6 +2693,14 @@
       "pr": 266,
       "status": "main",
       "note": "added with the /api/v1 router line by session 03"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "return-series",
+      "test": "test/return-series.mjs",
+      "pr": 641,
+      "status": "requested",
+      "note": "#512 market-quality flags and return-series builder; offline"
     }
   ]
 }
