@@ -21,6 +21,7 @@
 // ----------------------------------------------------------------------------
 
 import { addMapping, _internals as R } from './registry.js';
+import { runStatus, RUN_STATUS } from './reconcile.js';
 
 export const CROSSWALK_APPLY_VERSION = '1.0.0';
 export const ATTRIBUTION = Object.freeze(['attributed', 'unmapped', 'disputed', 'mismatch', 'ambiguous']);
@@ -53,7 +54,9 @@ export const proposalKey = (p) => `xw:${p.provider}|${p.provider_id_kind}|${p.pr
  *   opts: { accepted: Set<proposalKey>, steward: 'steward:<id>', recordedAt,
  *           sourceRefFor?: (provider) => string }
  * Returns [{ key, status, ... }]: applied | no-op | awaiting-steward |
- * rejected-blocked | rejected-stale (a different current mapping exists now).
+ * rejected-blocked | rejected-stale (a different current mapping exists now) |
+ * rejected-incomplete-run (the listing's run was partial, unavailable or
+ * silent: such a run changes no mapping, even if a proposal names it).
  */
 export async function applyAcceptedProposals(db, result, listings, opts = {}) {
   const { accepted = new Set(), steward, recordedAt } = opts;
@@ -69,6 +72,8 @@ export async function applyAcceptedProposals(db, result, listings, opts = {}) {
     if (blocked.has(p.subject_id)) { out.push({ key, status: 'rejected-blocked' }); continue; }
     const listing = byProvider.get(p.provider);
     if (!listing) throw new TypeError(`no listing for provider ${p.provider}`);
+    const run = runStatus({ ...listing.run, items: listing.items });
+    if (run !== RUN_STATUS.complete) { out.push({ key, status: 'rejected-incomplete-run', run_status: run }); continue; }
     const cur = await db.prepare(
       `SELECT subject_id FROM registry_identifier_mappings
         WHERE provider = ? AND provider_id_kind = ? AND provider_id = ? AND valid_to IS NULL`,
