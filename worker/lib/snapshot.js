@@ -33,10 +33,10 @@
  */
 
 import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON } from './model-registry.js';
-import { classReadiness } from './class-gate.js';
-import { decide, REASON_CODES, ABSENT_LABEL } from './asset-bands.js';
+import { classReadiness, exclusionFor } from './class-gate.js';
+import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
-import { activeOverrides, applyOverrides } from './overrides.js';
+import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
 
 export class SnapshotError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
@@ -82,7 +82,9 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
   const dims = applied.dims;
   const model = { subject_types: [subject.subject_type], classes: [class_label], gate_passed, state };
   const decision_inputs = {
-    now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null, tombstoned: !!ctx.tombstoned },
+    now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null,
+      // Only when an exclusion names its reason code (#186), so inputs without one stay byte-identical.
+      ...(ctx.exclusion_reason != null ? { exclusion_reason: ctx.exclusion_reason } : {}), tombstoned: !!ctx.tombstoned },
     model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
     dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || as_of })),
   };
@@ -136,6 +138,16 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     perClass.set(cls, { readiness, previous });
     return perClass.get(cls);
   };
+  // #185: a canary publication evaluates exactly the recorded plan's subjects, all of them in this cohort run.
+  if (canary) {
+    const plan = await db.prepare('SELECT subjects_json FROM model_canary_plans WHERE version_id = ? ORDER BY plan_id DESC LIMIT 1').bind(canary.version_id).first();
+    const planned = plan ? JSON.parse(plan.subjects_json).slice().sort() : null;
+    const given = [...new Set(canary.subject_ids || [])].sort();
+    const inRun = new Set(subjects.map((s) => s.subject_id));
+    if (!planned || canonicalJson(planned) !== canonicalJson(given) || planned.some((id) => !inRun.has(id))) {
+      throw new SnapshotError('canary_plan_mismatch', plan ? `${canary.version_id}: subjects differ from the recorded canary plan` : `${canary.version_id}: no canary plan recorded`);
+    }
+  }
   const canaryIds = new Set(canary ? canary.subject_ids : []);
   // The cohort's latest published snapshot strictly before this as-of (a revision of it wins), for input and
   // coverage attribution (S05-088). Not the current pointer: a re-run at an earlier cutoff must not see later snapshots.
@@ -150,17 +162,17 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
   }
   const items = [];
   for (const s of subjects) {
-    const ctx = await contextFor(s);
-    const fam = familyFor ? familyFor(ctx.class) : family_id;
-    const cls = familyFor ? ctx.class : class_label;
-    if (!fam) throw new SnapshotError('class_has_no_family', ctx.class);
+    const ctx0 = await contextFor(s);
+    const fam = familyFor ? familyFor(ctx0.class) : family_id;
+    const cls = familyFor ? ctx0.class : class_label;
+    if (!fam) throw new SnapshotError('class_has_no_family', ctx0.class);
     const { readiness, previous } = await classState(cls);
     const onCanary = canaryIds.has(s.subject_id);
     const lookup = await resolveForEvaluation(db, onCanary
-      ? { version_id: canary.version_id, class_label: ctx.class, subject_type: s.subject_type }
+      ? { version_id: canary.version_id, class_label: ctx0.class, subject_type: s.subject_type }
       : readiness.version_id
-        ? { version_id: readiness.version_id, class_label: ctx.class, subject_type: s.subject_type }
-        : { family_id: fam, class_label: ctx.class, subject_type: s.subject_type });
+        ? { version_id: readiness.version_id, class_label: ctx0.class, subject_type: s.subject_type }
+        : { family_id: fam, class_label: ctx0.class, subject_type: s.subject_type });
     // No usable version: the item is withheld against the newest registered version of the family.
     if (lookup.status !== 'found') {
       const latest = await db.prepare('SELECT version_id FROM model_versions WHERE family_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(fam).first();
@@ -170,6 +182,10 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
         decision: { state: 'withheld', reasons: [reason], overall: null, dimensions: [], label: ABSENT_LABEL }, decision_inputs: null });
       continue;
     }
+    // #186: the evaluated version's stored exclusions artifact, matched on the subject's facts. It fails
+    // closed (a missing fact excludes). An exclusion named by the caller's context takes precedence.
+    const excl = ctx0.excluded_by ? null : await exclusionFor(db, lookup.version_id, ctx0.facts || {});
+    const ctx = excl ? { ...ctx0, excluded_by: excl.excluded_by, exclusion_reason: excl.exclusion_reason } : ctx0;
     const params = lookup.params;
     const features = await featuresAsOf(db, s, as_of);
     // A canary version is evaluated as live for its subset only; it passed the gate to reach canary.
@@ -232,6 +248,9 @@ function buildItem(it) {
     ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
     ...(it.attribution ? { attribution: it.attribution } : {}),
     ...(it.overrides && it.overrides.length ? { overrides: it.overrides } : {}),
+    // #178: the abstention vocabulary this item was decided under. Recorded on
+    // newly built items only; stored items keep their item_json and item_hash.
+    abstention_contract: ABSTENTION_CONTRACT_VERSION,
   };
 }
 
@@ -527,6 +546,9 @@ function publicItem(snap, r, withdrawn = null) {
     overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
     evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
     model_role: item.model_role || 'active', attribution: item.attribution || null, overrides: item.overrides || [],
+    // #525: the critical-condition summary, derived at read time from the stored override markers (not hashed).
+    // An item without markers reads 'no critical condition recorded as of <date>', never "none" or "safe".
+    critical_condition: conditionSummary(item.overrides || [], r.as_of),
     // S05-068: class, model and coverage stay visible on every public item, rated or withheld.
     class_label: item.class_label ?? item.decision_inputs?.subject?.class ?? null,
     coverage: item.decision_inputs ? { value: item.decision_inputs.coverage ?? null, sources: item.decision_inputs.sources ?? null, history_days: item.decision_inputs.history_days ?? null } : null,
@@ -563,7 +585,7 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
     return { status: 'ok', equal: rederived.consistent && stored.state === 'withheld', reason: 'withheld_before_evaluation', basis: 'registry_as_of',
       published: pub, recomputed: rec, rederived, chain: null };
   }
-  const chain = await lineageChain(db, row.evaluation_id);
+  const chain = await lineageChain(db, row.evaluation_id, { published_only: true });
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };

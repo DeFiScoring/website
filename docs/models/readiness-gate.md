@@ -31,7 +31,7 @@ An exclusion item may carry a declarative `match` over subject facts: `{ field, 
 - `excluded_by` (the exclusion id) and `exclusion_reason` (the item's reason code) go on `decide()`'s `subject`. The item's own code is used when it is a hard reason (`subject_excluded`, `subject_model_mismatch`, …); any other code is reported as `subject_excluded`. Excluded subjects show no dimension.
 - **Fails closed.** If a fact an exclusion needs is absent, the subject is treated as excluded by it, with `undetermined: true` and the missing fact names. A missing fact never lets a subject be rated.
 - An item without `match` is descriptive only. It cannot be matched automatically, and the caller's `excluded_by` still applies. Today no class artifact carries a `match` (the class tracks add them); subject facts come from class modules and registry metadata.
-- The publication job does not call `exclusionFor` yet; until it does, `excluded_by` comes from the caller's context.
+- The publication job (`runPublicationJob`) calls `exclusionFor` for the version it evaluates, with the subject facts from its context (`facts`; none means every needed fact is missing, so a matching exclusion fails closed). An `excluded_by` already named by the caller's context takes precedence. `exclusion_reason` is recorded in the item's decision inputs only when an exclusion supplies one, so items of subjects that no exclusion matches are byte-identical to before.
 
 ## Dimensions while not ready
 
@@ -43,4 +43,4 @@ A parameter document may declare `dimensions.standalone`, the dimensions explici
 
 Out of scope: card content per class (#187–#192), who signs off (#117), statistical validation (#118).
 
-History: 2026-12-14, exclusion `match` and `exclusionFor` added; `dimensions.standalone` added. Existing artifacts and versions are unaffected.
+History: 2026-12-14, exclusion `match` and `exclusionFor` added; `dimensions.standalone` added. Existing artifacts and versions are unaffected. 2026-12-14, the publication job calls `exclusionFor`.

@@ -46,7 +46,7 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 
 - **Snapshot and item API.** The override marker on each affected item gains `condition_code`, `conditions_version` and `review_by`. This holds for rated, partially assessed and withheld items. Markers of overrides without a condition are unchanged, so those items hash as before.
 - **Exports.** `overrideExportFields(item)` gives the export row `critical_condition_state`, `critical_condition_codes` and `critical_condition_text`, next to the override ids, kinds, reason codes and expiries.
-- **Per-item summary.** `conditionSummary(markers, as_of)` returns the state, codes and text for an item.
+- **Per-item summary.** `conditionSummary(markers, as_of)` returns the state, codes and text for an item. Every public snapshot item (`getSnapshot`, `getItem`) carries it as `critical_condition`, derived at read time from the stored markers and the item's as-of; it is not part of `item_json` or `item_hash`.
 - **History.** `overrideHistory` entries carry the condition code when the override started and when it expired or was revoked.
 
 ## States
@@ -64,4 +64,4 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 - The legacy protocol payload has no additive condition field yet (#180). It needs `legacy-additive.js`, the router and a protocol subject id (#159).
 - Automatic detection is out of scope (#188–#191, #201).
 
-History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525).
+History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time.

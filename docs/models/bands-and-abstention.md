@@ -83,7 +83,8 @@ One label everywhere: **Not scored**. It is the label the wallet score already u
 
 ## 8. Version and history
 
-Published items name the contract version they were decided under once the snapshot builder records it (requested from the snapshot owner; the reconstruction comparison is unaffected because it compares state, overall, dimensions and reasons).
+Each newly published snapshot item names the contract version it was decided under in `abstention_contract` (inside the hashed item). Items stored before the key existed keep their bytes and hash and carry no `abstention_contract`. The reconstruction comparison is unaffected because it compares state, overall, dimensions and reasons. Registration refuses a gated parameter document whose aggregation or standalone declaration fails these rules (`aggregationProblems`).
 
 History:
 - Contract `1` (2026-12-14): first versioned form of the reason codes, states and absent label (unchanged from the draft). Added the `non_compensating` declaration for `weighted_mean` (#525) and the `standalone` dimension declaration (#186). Wallet bands unchanged.
+- 2026-12-14: snapshot items record `abstention_contract`; registration checks the aggregation declarations.

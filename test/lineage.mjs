@@ -34,7 +34,7 @@ async function setup() {
   const params = {
     quantity: "risk_severity", direction: "higher_is_more_risk", horizon: "P30D", severity_scale: { min: 0, max: 100 },
     bands: REFERENCE_BANDS.bands.map((b) => ({ ...b })), hysteresis: 2, dimensions: { required: ["liquidity"], optional: [] },
-    aggregation: { method: "weighted_mean", weights: { liquidity: 1 } },
+    aggregation: { method: "weighted_mean", weights: { liquidity: 1 }, non_compensating: ["liquidity"] },
     onboarding: { min_required_assessed: null, min_coverage: null, min_sources: null, max_input_age_days: null, min_history_days: null, effective_from: null },
   };
   const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "0.1.0", class_label: "stablecoin", subject_types: ["asset"], params, author_role: "risk_research" }, "2026-12-01T00:00:00Z");

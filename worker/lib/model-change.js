@@ -12,7 +12,7 @@
 import { canonicalJson, paramsHash, transition, LIFECYCLE, assertRole, assertPublicReason } from './model-registry.js';
 import { gateMissing, gateFor } from './class-gate.js';
 import { featuresAsOf, decideFor, runPublicationJob, getSnapshot } from './snapshot.js';
-import { recordEvaluation } from './lineage.js';
+import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -116,7 +116,8 @@ export async function runShadow(db, { version_id, cycles, subjects, contextFor, 
         subject_type: s.subject_type, subject_id: s.subject_id, version_id, params_hash: cand.params_hash, as_of,
         status: c.decision.state === 'rated' ? 'complete' : 'abstained',
         abstention_reason: c.decision.state === 'rated' ? null : (c.decision.reasons[0] || 'pending_review'),
-        resolved_weights: cand.params.aggregation?.weights || { method: cand.params.aggregation?.method || 'worst_of' },
+        // The same helper the publication job uses, so a shadow and a canary evaluation of one input agree.
+        resolved_weights: resolvedWeightsFor(cand.params), evaluated_at: at,
         confidence_level: ctx.confidence_level || null, coverage: { value: ctx.coverage, sources: ctx.sources },
         feature_ids: features.map((f) => f.feature_id),
         dimensions: c.dims.map((d) => ({ key: d.key, state: d.state, severity: d.state === 'assessed' ? d.severity : null,

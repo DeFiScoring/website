@@ -141,6 +141,23 @@ check("100% of affected items carry the marker in API output", all.length === 3 
 const apiBody = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${s0.snapshot.snapshot_id}`), { DB: db })).json();
 check("the snapshot endpoint returns the markers", apiBody.items.filter((i) => i.overrides.length).length === 3);
 
+// ── #184 wiring: the reviewer export carries the overrides and recomputes with the cap ──
+{
+  const { evidenceExport, recomputeFromExport } = await import("../worker/lib/risk-cohort.js");
+  const ex4 = await evidenceExport(db, s0.snapshot.snapshot_id, "asset", SUBJECTS[4].subject_id);
+  const ex2 = await evidenceExport(db, s0.snapshot.snapshot_id, "asset", SUBJECTS[2].subject_id);
+  const exNone = await evidenceExport(db, s0.snapshot.snapshot_id, "asset", SUBJECTS[0].subject_id);
+  check("#184 wiring: the reviewer export carries the override markers and the export-row fields (cap, withhold, none)",
+    ex4.overrides[0].override_id === cap.override_id && ex4.overridden === true && ex4.override_ids === cap.override_id && ex4.override_kinds === "cap_dimension" &&
+    ex2.override_kinds === "withhold" && ex2.override_reason_codes === "material_incident" &&
+    exNone.overridden === false && exNone.overrides.length === 0 && exNone.critical_condition_state === "none_recorded", [ex4.override_ids, ex2.override_kinds, exNone.overridden]);
+  const r4 = recomputeFromExport(ex4, evaluator), r2 = recomputeFromExport(ex2, evaluator), rN = recomputeFromExport(exNone, evaluator);
+  const { overrides: _o, ...ex4NoOverrides } = ex4;
+  check("#184 wiring: a recompute from the export alone re-applies the cap and equals the published item (withheld and plain items too)",
+    r4.equal && r4.recomputed.dimensions.find((d) => d.key === "peg").severity === 85 && r2.equal && rN.equal &&
+    !recomputeFromExport(ex4NoOverrides, evaluator).equal, [r4.equal, r2.equal, rN.equal]);
+}
+
 // ── reconstruction still equals published ─────────────────────────────────
 const recon = [];
 for (const s of [s0, s1, s2]) for (const i of s.items) recon.push((await reconstruct(db, s.snapshot.snapshot_id, i.subject.type, i.subject.id, EVAL)).equal);
@@ -329,6 +346,13 @@ check("#525: every other item reads 'no critical condition recorded as of <date>
 const allText = JSON.stringify([...exportRows, ...others, ...pubB.flatMap((s) => s.items.map((i) => conditionSummary(i.overrides, i.as_of)))]);
 check("#525: no output presents the absence of a condition as safety", !/\bsafe\b|"none"|no risk/i.test(allText));
 check("#525: past its review-by date an unexpired condition reads review_overdue", conditionSummary(item(pubB[1], R).overrides, item(pubB[1], R).as_of).state === "review_overdue");
+
+check("#525 wiring: every public snapshot item (library and item API) carries critical_condition at read time, outside item_json",
+  [R, P, Wd].every((i, k) => item(pubB[0], i).critical_condition.state === "active" && item(pubB[0], i).critical_condition.codes[0] === codes[k] &&
+    apiItems[k].critical_condition.state === "active") &&
+  pubB[0].items.filter((i) => !i.overrides.length).every((i) => i.critical_condition.state === "none_recorded" && i.critical_condition.text === "no critical condition recorded as of 2026-12-01") &&
+  item(pubB[1], R).critical_condition.state === "review_overdue" &&
+  !dB.db.prepare("SELECT item_json FROM risk_snapshot_items").all().some((x) => x.item_json.includes("critical_condition")));
 
 // Older snapshots keep the condition as published; the condition has ended by day 2.
 check("#525: after expiry the next publication reads none_recorded", conditionSummary(item(pubB[2], R).overrides, item(pubB[2], R).as_of).state === "none_recorded");

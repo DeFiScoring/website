@@ -23,7 +23,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { bandTableProblems } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems } from './asset-bands.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -110,6 +110,9 @@ export function parameterProblems(doc, { quantity, outside_gate }) {
       if (!onb || !(k in onb)) p.push('onboarding_key_missing:' + k); // null is allowed (= not set); absent is not
     }
     if (typeof doc.hysteresis !== 'number' || doc.hysteresis < 0) p.push('hysteresis_missing');
+    // #525/#186: weighted_mean must declare its non-compensating dimensions; standalone ⊆ declared.
+    // Registration only: stored documents are never re-validated.
+    p.push(...aggregationProblems(doc));
   }
   return p;
 }

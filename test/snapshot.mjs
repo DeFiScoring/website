@@ -256,6 +256,31 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
     body.recomputed.dimensions.every((x) => x.quantity === "risk_severity"));
 }
 
+// ── #178 abstention contract version on new items; stored items unchanged ──
+{
+  const ABS = await import("../worker/lib/asset-bands.js");
+  const rowsA = db.db.prepare("SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_type, subject_id").all(a.snapshot_id);
+  check("#178: a newly built item records the abstention contract version it was decided under",
+    rowsA.length === 25 && rowsA.every((x) => JSON.parse(x.item_json).abstention_contract === ABS.ABSTENTION_CONTRACT_VERSION));
+  // A snapshot stored before the key existed: same items without it, hashes as publishCohort computed them then.
+  const legacyId = "e".repeat(64);
+  const legacy = rowsA.map((x) => {
+    const item = JSON.parse(x.item_json); delete item.abstention_contract;
+    return { ...x, snapshot_id: legacyId, item_json: JSON.stringify(item),
+      item_hash: paramsHash({ s: `${x.subject_type}|${x.subject_id}`, version_id: x.version_id, evaluation_id: x.evaluation_id, item }) };
+  });
+  const snapRow = db.db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ?").get(a.snapshot_id);
+  db.db.prepare(`INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id, revision_of, revision_reason, coverage_json, failure_json)
+    VALUES (?,?,?,?, 'published', ?,?, NULL, NULL, NULL, ?, NULL)`).run(legacyId, "legacy-abstention-cohort", snapRow.as_of, snapRow.published_at, snapRow.model_versions_json,
+    paramsHash(legacy.map((x) => x.item_hash)), snapRow.coverage_json);
+  for (const x of legacy) db.db.prepare(`INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(x.snapshot_id, x.subject_type, x.subject_id, x.evaluation_id, x.version_id, x.as_of, x.state, x.item_json, x.evidence_json, x.item_hash);
+  const rec = await reconstruct(db, legacyId, "asset", SUBJECTS[0].subject_id, EVAL);
+  check("#178: an item stored without abstention_contract still verifies and reconstructs equal, its stored bytes untouched",
+    (await verifySnapshot(db, legacyId)).ok && (await getSnapshot(db, legacyId)).status === "ok" && rec.equal === true &&
+    db.db.prepare("SELECT item_json FROM risk_snapshot_items WHERE snapshot_id = ?").all(legacyId).every((x) => !x.item_json.includes("abstention_contract")), rec);
+}
+
 // ── reconstruct of an item withheld before evaluation is re-derived, not assumed ──
 {
   const W = "synthetic-withheld-1";
@@ -381,6 +406,34 @@ check("no response returns a rating without snapshot id and as-of", orphan.lengt
   check("hardening: the library publishes, re-runs and repoints unchanged on the hardened schema (25-subject cohort, no features → withheld)",
     p0.state === "published" && p1.state === "published" && p0b.created === false && (await currentSnapshot(h, COHORT, T(1, 14))).snapshot.snapshot_id === p0.snapshot_id &&
     (await getSnapshot(h, p1.snapshot_id)).items.length === 25);
+}
+
+// ── #186 wiring: the publication job matches the version's stored exclusions artifact ──
+{
+  const EXCL = { items: [{ id: "routed_elsewhere", description: "Wrapped or bridged representations (synthetic).", reason_code: "subject_model_mismatch",
+    match: { field: "form", in: ["wrapped", "bridged"] } }] };
+  // A fresh as-of: an evaluation id is per subject, version and as-of, so the excluded evaluations must not reuse day 0's.
+  const asOfX = await ingest(9);
+  const base = await job(asOfX, { cohort_id: "exclusion-baseline", subjects: SUBJECTS.slice(3) });
+  await recordArtifact(db, v.version_id, "exclusions", EXCL, { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0, 1) });
+  const factsFor = (sid) => sid === SUBJECTS[0].subject_id ? { form: "wrapped" } : sid === SUBJECTS[1].subject_id ? {} : { form: "native" };
+  const ctxX = async (s) => ({ ...(await contextFor(s)), facts: factsFor(s.subject_id), ...(s.subject_id === SUBJECTS[2].subject_id ? { excluded_by: "caller_named" } : {}) });
+  const x = await job(asOfX, { cohort_id: "exclusion-wiring", contextFor: ctxX });
+  const rows = Object.fromEntries(db.db.prepare("SELECT subject_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ?").all(x.snapshot_id).map((r) => [r.subject_id, JSON.parse(r.item_json)]));
+  const it = (i) => rows[SUBJECTS[i].subject_id];
+  check("#186 wiring: a subject whose facts match the stored exclusion is withheld with the item's reason code and excluded_by, showing no dimension",
+    x.state === "published" && it(0).state === "withheld" && it(0).reasons[0] === "subject_model_mismatch" && it(0).dimensions.length === 0 &&
+    it(0).decision_inputs.subject.excluded_by === "routed_elsewhere" && it(0).decision_inputs.subject.exclusion_reason === "subject_model_mismatch", it(0));
+  check("#186 wiring: a missing fact fails closed (excluded), never rated", it(1).state === "withheld" && it(1).decision_inputs.subject.excluded_by === "routed_elsewhere", it(1).reasons);
+  check("#186 wiring: an exclusion named by the caller's context takes precedence and adds no exclusion_reason",
+    it(2).decision_inputs.subject.excluded_by === "caller_named" && !("exclusion_reason" in it(2).decision_inputs.subject) && it(2).reasons[0] === "subject_excluded");
+  const unmatched = SUBJECTS.slice(3).map((S) => rows[S.subject_id]);
+  const baseline = Object.fromEntries(db.db.prepare("SELECT subject_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ?").all(base.snapshot_id).map((r) => [r.subject_id, r.item_json]));
+  check("#186 wiring: unmatched subjects are not excluded and their items are byte-identical to a run without the exclusion (no exclusion_reason key)",
+    base.state === "published" && unmatched.every((u) => u.decision_inputs.subject.excluded_by === null && !("exclusion_reason" in u.decision_inputs.subject)) &&
+    SUBJECTS.slice(3).every((S) => JSON.stringify(JSON.parse(baseline[S.subject_id])) === JSON.stringify(rows[S.subject_id])));
+  const rx = await reconstruct(db, x.snapshot_id, "asset", SUBJECTS[0].subject_id, EVAL);
+  check("#186 wiring: the excluded item reconstructs equal from its stored decision inputs", rx.equal === true, rx);
 }
 
 // ── methodology separates request-time and snapshot publication ────────────

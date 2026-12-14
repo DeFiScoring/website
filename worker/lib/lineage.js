@@ -360,8 +360,20 @@ export async function recordEvaluation(db, e) {
  * The full chain for one evaluation, in one query: features with their
  * windows, ages, missingness and disagreement; each feature's observations
  * with sources and timestamps; the resolved weights; the dimension values.
+ *
+ * `published_only` (#185): refuse (evaluation_not_published) an evaluation
+ * that no published snapshot item names, such as a shadow evaluation. Any
+ * reader that serves a chain by evaluation id passes it. It is off by default
+ * because publication builds each item's evidence links from the chain before
+ * the item is written.
  */
-export async function lineageChain(db, evaluation_id) {
+export async function lineageChain(db, evaluation_id, { published_only = false } = {}) {
+  if (published_only) {
+    const pub = await db.prepare(
+      "SELECT 1 FROM risk_snapshot_items i JOIN risk_snapshots s ON s.snapshot_id = i.snapshot_id WHERE i.evaluation_id = ? AND s.state = 'published' LIMIT 1",
+    ).bind(evaluation_id).first();
+    if (!pub) throw new LineageError('evaluation_not_published', evaluation_id);
+  }
   const { results } = await db.prepare(
     `SELECT e.evaluation_id, e.version_id, e.params_hash, e.as_of, e.status AS evaluation_status, e.resolved_weights_json,
             e.coverage_json, e.abstention_reason, e.output_json,
