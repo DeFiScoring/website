@@ -115,6 +115,7 @@
   {"id":"job-lag","file":"test/job-lag.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#287","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"job-matrix","file":"test/job-matrix.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#329","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"jobs","file":"test/jobs.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#142","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"known-failures","file":"test/known-failures.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#568","exit":{"code":0,"total":"count"},"budget_s":180,"deferred":{"reason":"known-failures register meta-test (34 checks, exit 0); runs three suites against mutated registers; runner line requested from session 03","issue":"#200"}},
   {"id":"legacy-health-score","file":"test/legacy-health-score.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#300","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"legacy-row-carryover","file":"test/legacy-row-carryover.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#590","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"lineage","file":"test/lineage.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#331","exit":{"code":0,"total":"count"},"budget_s":60},
