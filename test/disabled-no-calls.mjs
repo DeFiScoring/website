@@ -8,7 +8,8 @@
  *   ingest (*\/30)         INGEST_ENABLED unset / "0"; a non-production
  *                          ENVIRONMENT without INGEST_ALLOW_NON_PRODUCTION;
  *                          a source set `enabled: false`, including its
- *                          running backfill plan
+ *                          running backfill plan; a source absent from
+ *                          INGEST_SOURCES (its backfill plan)
  *   sanctions (daily)      no OFAC_LIST_URL / SANCTIONS_FEED_URL
  *   market ingest          MARKET_INGEST_ENABLED unset (not on a cron yet)
  */
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
-import { planBackfill, controlBackfill, backfillReport } from "../worker/lib/backfill.js";
+import { planBackfill, controlBackfill, backfillReport, runBackfillTick } from "../worker/lib/backfill.js";
 import { runMarketIngest } from "../worker/handlers/ingest-market.js";
 import { jsonFeedAdapter } from "../worker/lib/sources/json-feed.js";
 
@@ -99,13 +100,32 @@ try {
   {
     // A disabled source must not stop another source's backfill.
     calls.length = 0;
-    const env = envOf({ INGEST_ENABLED: "1", INGEST_SOURCES: JSON.stringify([{ ...SOURCES[0], enabled: false }, { source_id: "other", adapter: "fixture", enabled: false, partitions: ["o1"] }]) });
+    const env = envOf({ INGEST_ENABLED: "1", INGEST_SOURCES: JSON.stringify([{ ...SOURCES[0], enabled: false }, { source_id: "other", adapter: "fixture", enabled: false, partitions: ["o1"] }, { source_id: "live", adapter: "fixture", partitions: [] }]) });
     await withBackfill(env, "fx");
     await planBackfill(env, { id: "hist-live", source_id: "live", adapter: "fixture", partitions: ["l1"], pages_per_invocation: 1, pages_hint: 1, gap_after: 2, rewind_pages: 1 }, { now: T - 1000 });
     await controlBackfill(env, "hist-live", "start", { now: T - 1000 });
     await fire(env, "*/30 * * * *");
-    check("…while a backfill for a source not switched off still runs (only l1 requested)",
+    check("…while a backfill for a source not switched off still runs (only l1 requested; `live` is listed backfill-only with partitions: [])",
       calls.length > 0 && calls.every((u) => u.includes("partition=l1")), calls);
+  }
+  {
+    // A source absent from INGEST_SOURCES gets no backfill call either (owner decision).
+    calls.length = 0;
+    const env = await withBackfill(envOf({ INGEST_ENABLED: "1", INGEST_SOURCES: JSON.stringify([{ source_id: "other", adapter: "fixture", partitions: [] }]) }), "fx");
+    const runs = await fire(env, "*/30 * * * *");
+    const rep = await backfillReport(env, "hist");
+    check("source absent from INGEST_SOURCES → no forward or backfill call, one skipped ingest run",
+      calls.length === 0 && runs.length === 1 && runs[0].outcome === "skipped", { calls, runs });
+    const tick = await runBackfillTick(env, { adapters: { fixture: { costPerPage: 1 } }, now: T, configuredSources: ["other"] });
+    check("…the backfill tick reports the plan skipped: source_not_configured",
+      tick.outcome === "skipped" && tick.reason === "source_not_configured" && tick.plans[0].skipped === "source_not_configured" && calls.length === 0, tick);
+    check("…the plan stays running with no pages done until the source is listed again",
+      rep.status === "running" && rep.partitions[0].pages_done === 0 && rep.partitions[0].state === "pending", rep);
+    calls.length = 0;
+    env.INGEST_SOURCES = JSON.stringify([{ source_id: "fx", adapter: "fixture", partitions: [] }]);
+    await fire(env, "*/30 * * * *");
+    check("…and resumes once the source is listed backfill-only (partitions: [] → no forward call)",
+      calls.length > 0 && calls.every((u) => u.includes("partition=h1")), calls);
   }
 
   /* ---------- sanctions with no feed configured ---------- */

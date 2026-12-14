@@ -127,8 +127,9 @@ check("degraded: lag grows from the last complete as-of (31, 61, 91 min) and no 
   d1.processing_lag_ms === 31 * MIN && d2.processing_lag_ms === 61 * MIN && d3.processing_lag_ms === 91 * MIN &&
   [d1, d2, d3].every((t) => t.staged_rows_total === 3), [d1, d2, d3].map((t) => [t.processing_lag_ms, t.staged_rows_total]));
 check("degraded: one request per tick (the page is retried, nothing else is fetched)", [d1, d2, d3].every((t) => t.metered.outbound_requests === 1));
-check(`job-lag reads 'failing' only from the ${DEFAULT_THRESHOLDS.consecutive_failures}rd consecutive failed run; before that 'healthy' with the partition due (provisional threshold)`,
-  d1.job_lag_state === "healthy" && d2.job_lag_state === "healthy" && d3.job_lag_state === "failing" && /http_503/.test(d3.job_lag_warning || ""), [d1, d2, d3].map((t) => t.job_lag_state));
+check(`job-lag reads 'failing' from the ${DEFAULT_THRESHOLDS.consecutive_failures}nd consecutive failed run (owner decision, was 3rd); after one failure 'healthy' with the partition due`,
+  DEFAULT_THRESHOLDS.consecutive_failures === 2 &&
+  d1.job_lag_state === "healthy" && d2.job_lag_state === "failing" && d3.job_lag_state === "failing" && /http_503/.test(d2.job_lag_warning || ""), [d1, d2, d3].map((t) => t.job_lag_state));
 check("recovered: run ok, partition fresh, attempts reset, lag back to 1 min, job-lag idle",
   r.run.outcome === "ok" && r.partition.state === "fresh" && r.partition.attempts === 0 && r.processing_lag_ms === MIN && r.job_lag_state === "idle" && r.staged_rows_total === 6, r);
 check("every tick is metered: D1 statements counted, CPU and rows read reported as unmeasured (null)",

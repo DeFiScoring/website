@@ -38,7 +38,7 @@ export const JOB_CATALOG = Object.freeze({
 
 export const DEFAULT_THRESHOLDS = Object.freeze({
   missed_intervals: 3,      // no invocation / completion within 3 × schedule
-  consecutive_failures: 3,  // the last 3 runs failed
+  consecutive_failures: 2,  // the last 2 runs failed (owner decision; was 3)
   lag_budget_ms: 24 * HOUR, // oldest due item older than this = lagging
   window_ms: DAY,           // attempts/failures window
   recent_runs: 5,

@@ -138,8 +138,8 @@ async function fill(env, job, from, to, outcome = "ok") {
   check("outcomes per day counted, a still-running row counted as running",
     d.outcomes.ok === 3 && d.outcomes.failed === 4 && d.outcomes.aborted === 1 && d.outcomes.running === 1 && d.runs_recorded === 9, d.outcomes);
   check("items attempted and failed summed per day, the running row included", d.items_attempted === 17 && d.items_failed === 10, d);
-  check("max consecutive failures counts aborted with failed: 4 against a threshold of 3",
-    b.jobs.ingest.observed.max_consecutive_failures === 4 && b.jobs.ingest.thresholds_in_use.consecutive_failures === 3, b.jobs.ingest.observed);
+  check("max consecutive failures counts aborted with failed: 4 against a threshold of 2",
+    b.jobs.ingest.observed.max_consecutive_failures === 4 && b.jobs.ingest.thresholds_in_use.consecutive_failures === 2, b.jobs.ingest.observed);
   check("max duration ignores the running row", b.jobs.ingest.observed.max_duration_ms === 8 * MIN, b.jobs.ingest.observed);
   check("an enabled job with runs on one day only → partial that day, absent the other six",
     d.coverage === "partial" && b.jobs.ingest.days_absent === 0 && b.jobs.ingest.days.slice(0, 6).every((x) => x.coverage === "no_instrument"),

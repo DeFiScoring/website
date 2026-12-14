@@ -26,7 +26,7 @@ Processing lag is the tick time minus the partition's `last_complete_as_of`. The
 - **No fabrication:** a failed tick writes no rows, keeps the cursor, and the lag grows from the last complete as-of.
 - **Bounded cost while degraded:** one request per tick (the same page is retried) and 12 D1 statements. A healthy two-page cycle costs 2 requests and 16 statements.
 - **Recovery** resets attempts and returns lag to the source's own age with the next successful cycle.
-- **Finding (threshold, not a bug):** job-lag reads `healthy` for the first two failed runs, because the partition is due and fewer than `consecutive_failures` (3) runs have failed. It shows no warning until the third. The partition itself says `unavailable` with its error from the first failure. `DEFAULT_THRESHOLDS` in `worker/lib/job-lag.js` is marked provisional until the one-week baseline (#148), so whether 3 is right is an owner decision.
+- **Finding (threshold), resolved:** with the original threshold of 3, job-lag read `healthy` for the first two failed runs. The owner set `consecutive_failures` to **2** (2026-12-14), so job-lag reads `failing` from the second consecutive failed run, about one hour after the first failure on the `*/30` ingest. After one failure it still reads `healthy` with the partition due; the partition itself says `unavailable` with its error from the first failure. The other `DEFAULT_THRESHOLDS` stay provisional until the one-week baseline (#148).
 
 ## Not measured here
 

@@ -186,11 +186,15 @@ export async function runBackfillTick(env, opts = {}) {
   const adapters = opts.adapters || {};
   const runId = opts.run && opts.run.available ? opts.run.id : null;
   // Sources the ingestion config switches off (`enabled: false`) get no
-  // provider call from a backfill either (S07-N44). The plan stays running
-  // and makes no progress until the source is switched back on or the plan
-  // is paused or cancelled. A source merely absent from the config is not
-  // treated as disabled: historical backfills may have no forward schedule.
+  // provider call from a backfill either (S07-N44). Nor does a source absent
+  // from the config, when the caller passes the configured ids: removing a
+  // source from INGEST_SOURCES stops every call to it (owner decision). A
+  // backfill-only source is listed with `partitions: []`. Either way the
+  // plan stays running and makes no progress until the source is listed and
+  // switched on again, or the plan is paused or cancelled.
   const disabled = opts.disabledSources instanceof Set ? opts.disabledSources : new Set(opts.disabledSources || []);
+  const configured = opts.configuredSources == null ? null
+    : opts.configuredSources instanceof Set ? opts.configuredSources : new Set(opts.configuredSources);
   const plans = await listRunning(env);
   if (plans === null) return { outcome: "failed", errorClass: "tables_missing", subrequests: 0, pages: 0 };
   if (!plans.length) return { outcome: "skipped", subrequests: 0, pages: 0, plans: [] };
@@ -200,6 +204,7 @@ export async function runBackfillTick(env, opts = {}) {
   let ran = 0;
   for (const plan of plans) {
     if (disabled.has(plan.source_id)) { report.push({ id: plan.id, skipped: "source_disabled" }); continue; }
+    if (configured && !configured.has(plan.source_id)) { report.push({ id: plan.id, skipped: "source_not_configured" }); continue; }
     ran++;
     const adapter = adapters[plan.adapter];
     if (!adapter) { report.push({ id: plan.id, error: "unknown_adapter" }); continue; }
@@ -240,7 +245,7 @@ export async function runBackfillTick(env, opts = {}) {
     if (status) report.push({ id: plan.id, status });
     if (aborted) break;
   }
-  if (!ran) return { outcome: "skipped", reason: "source_disabled", subrequests: 0, pages: 0, plans: report };
+  if (!ran) return { outcome: "skipped", reason: report.every((r) => r.skipped === "source_disabled") ? "source_disabled" : "source_not_configured", subrequests: 0, pages: 0, plans: report };
   return { outcome: aborted ? "aborted" : "ok", subrequests: used, pages, plans: report };
 }
 
