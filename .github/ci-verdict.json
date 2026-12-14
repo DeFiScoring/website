@@ -1,21 +1,22 @@
 {
   "version": 1,
   "issue": "#572",
-  "workflow": ".github/workflows/ci.yml",
+  "workflows_dir": "Workflow names below are files in the repository workflows directory.",
+  "workflow": "ci.yml",
   "verdict_job": "verdict",
   "verdict_name": "CI verdict",
   "events": ["pull_request", "merge_group"],
   "prerequisites": [
     {
       "id": "tests",
-      "workflow": ".github/workflows/tests.yml",
+      "workflow": "tests.yml",
       "required_on": ["pull_request", "merge_group"],
       "skip_allowed_on": {},
       "note": "Worker integration suite; site build, deploy dry-run and browser checks."
     },
     {
       "id": "security",
-      "workflow": ".github/workflows/security-quality.yml",
+      "workflow": "security-quality.yml",
       "required_on": ["pull_request", "merge_group"],
       "skip_allowed_on": {},
       "note": "Dependency review (pull_request only, inside the called workflow) and Source quality. On merge_group the per-PR review is proved by constituent evidence instead."
@@ -28,17 +29,17 @@
   },
   "uncovered": [
     {
-      "workflow": ".github/workflows/pages.yml",
+      "workflow": "pages.yml",
       "reason": "Build site and Parity run here together with the credentialed preview jobs. Covering them needs build and parity split into a reusable workflow that both pages.yml and ci.yml call.",
       "issue": "#572"
     },
     {
-      "workflow": ".github/workflows/attest.yml",
+      "workflow": "attest.yml",
       "reason": "Its pull_request trigger is path-filtered, so it cannot be a required prerequisite (it would be missing on most pull requests).",
       "issue": "#572"
     },
     {
-      "workflow": ".github/workflows/deploy.yml",
+      "workflow": "deploy.yml",
       "reason": "Runs on push to main and on manual dispatch only; never on a pull request or a queue commit.",
       "issue": "#572"
     }

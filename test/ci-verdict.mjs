@@ -41,6 +41,7 @@ check("rule table rejects: a skip on an event the verdict does not run on", bad(
 check("rule table rejects: a duplicate prerequisite id", bad((r) => { r.prerequisites.push(clone(r.prerequisites[0])); }).includes("duplicate-id"));
 check("rule table rejects: the verdict job listed as its own prerequisite", bad((r) => { r.prerequisites[0].id = r.verdict_job; }).includes("verdict-is-prerequisite"));
 check("rule table rejects: a prerequisite required on no event", bad((r) => { r.prerequisites[0].required_on = []; }).includes("no-required-on"));
+check("rule table rejects: a workflow given as a path instead of a file name", bad((r) => { r.prerequisites[0].workflow = "workflows/tests.yml"; }).includes("bad-workflow"));
 check("rule table rejects: an uncovered workflow without an issue", bad((r) => { delete r.uncovered[0].issue; }).includes("uncovered-without-issue"));
 check("rule table rejects: an uncovered workflow without a reason", bad((r) => { r.uncovered[0].reason = "n/a"; }).includes("uncovered-without-reason"));
 
@@ -48,12 +49,12 @@ check("rule table rejects: an uncovered workflow without a reason", bad((r) => {
 // Fixture rules: three prerequisites, one of which may be skipped on
 // pull_request (with a reason), one required on pull_request only.
 const R = {
-  version: 1, workflow: ".github/workflows/ci.yml", verdict_job: "verdict", verdict_name: "CI verdict",
+  version: 1, workflow: "ci.yml", verdict_job: "verdict", verdict_name: "CI verdict",
   events: ["pull_request", "merge_group"],
   prerequisites: [
-    { id: "tests", workflow: ".github/workflows/tests.yml", required_on: ["pull_request", "merge_group"] },
-    { id: "site", workflow: ".github/workflows/site.yml", required_on: ["pull_request", "merge_group"], skip_allowed_on: { pull_request: "no site file changed in this pull request" } },
-    { id: "review", workflow: ".github/workflows/review.yml", required_on: ["pull_request"] },
+    { id: "tests", workflow: "tests.yml", required_on: ["pull_request", "merge_group"] },
+    { id: "site", workflow: "site.yml", required_on: ["pull_request", "merge_group"], skip_allowed_on: { pull_request: "no site file changed in this pull request" } },
+    { id: "review", workflow: "review.yml", required_on: ["pull_request"] },
   ],
   constituent_evidence: { on: ["merge_group"], check_name: "Dependency review" },
 };
@@ -192,16 +193,16 @@ jobs:
 `;
 const CALLEE = (extra = "") => `name: X\non:\n  workflow_call:\n  push:\n    branches: [main]\n${extra}concurrency:\n  group: x-\${{ github.ref }}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n`;
 const goodFiles = () => ({
-  ".github/workflows/ci.yml": CI,
-  ".github/workflows/tests.yml": CALLEE(),
-  ".github/workflows/security-quality.yml": CALLEE(),
-  ".github/workflows/pages.yml": "on:\n  pull_request:\n  push:\njobs: {}\n",
-  ".github/workflows/attest.yml": "on:\n  pull_request:\n    paths: [x]\njobs: {}\n",
-  ".github/workflows/deploy.yml": "on:\n  push:\njobs: {}\n",
+  "ci.yml": CI,
+  "tests.yml": CALLEE(),
+  "security-quality.yml": CALLEE(),
+  "pages.yml": "on:\n  pull_request:\n  push:\njobs: {}\n",
+  "attest.yml": "on:\n  pull_request:\n    paths: [x]\njobs: {}\n",
+  "deploy.yml": "on:\n  push:\njobs: {}\n",
 });
 const shape = (mut, rules = RULES) => { const f = goodFiles(); mut?.(f); return codes(checkWorkflowShape({ files: f, rules, load })); };
 check("shape: a conforming ci.yml and callees pass", shape().length === 0, shape());
-const edit = (from, to) => (f) => { f[".github/workflows/ci.yml"] = f[".github/workflows/ci.yml"].replace(from, to); };
+const edit = (from, to) => (f) => { f["ci.yml"] = f["ci.yml"].replace(from, to); };
 check("shape: verdict without if: always() fails", shape(edit("    if: always()\n", "")).includes("verdict-not-always"));
 check("shape: verdict on success() fails", shape(edit("if: always()", "if: success()")).includes("verdict-not-always"));
 check("shape: ${{ always() }} is accepted", shape(edit("if: always()", "if: ${{ always() }}")).length === 0, shape(edit("if: always()", "if: ${{ always() }}")));
@@ -211,21 +212,21 @@ check("shape: a path-filtered verdict trigger fails", shape(edit("    branches: 
 check("shape: a renamed verdict job fails", shape(edit("name: CI verdict", "name: Verdict")).includes("verdict-name"));
 check("shape: write permission on the verdict fails", shape(edit("checks: read", "checks: write")).includes("write-permission"));
 check("shape: a prerequisite that is not a reusable call fails", shape(edit("uses: ./.github/workflows/tests.yml", "uses: ./.github/workflows/other.yml")).includes("prerequisite-not-called"));
-check("shape: a called workflow without workflow_call fails", shape((f) => { f[".github/workflows/tests.yml"] = f[".github/workflows/tests.yml"].replace("  workflow_call:\n", ""); }).includes("called-without-workflow_call"));
-check("shape: a called workflow still on pull_request (it would run twice) fails", shape((f) => { f[".github/workflows/tests.yml"] = CALLEE().replace("  workflow_call:\n", "  workflow_call:\n  pull_request:\n"); }).includes("called-also-on-pull_request"));
-check("shape: a path-filtered called workflow fails", shape((f) => { f[".github/workflows/tests.yml"] = CALLEE().replace("    branches: [main]\n", "    branches: [main]\n    paths: [x]\n"); }).includes("called-path-filtered"));
-check("shape: a called workflow sharing ci.yml's concurrency group fails", shape((f) => { f[".github/workflows/tests.yml"] = CALLEE().replace("x-${{ github.ref }}", "ci-${{ github.ref }}"); }).includes("concurrency-deadlock"));
-check("shape: a new pull_request workflow outside the verdict and not listed as uncovered fails", shape((f) => { f[".github/workflows/new.yml"] = "on: pull_request\njobs: {}\n"; }).includes("workflow-not-covered"));
-check("shape: a merge_group workflow outside the verdict fails too", shape((f) => { f[".github/workflows/new.yml"] = "on:\n  merge_group:\njobs: {}\n"; }).includes("workflow-not-covered"));
-check("shape: an uncovered entry for a deleted workflow fails", shape((f) => { delete f[".github/workflows/deploy.yml"]; }).includes("uncovered-stale"));
-check("shape: a missing ci.yml is reported", shape((f) => { delete f[".github/workflows/ci.yml"]; }).includes("verdict-workflow-missing"));
-check("shape: invalid YAML is reported", shape((f) => { f[".github/workflows/tests.yml"] = "on: [\n"; }).includes("yaml-error"));
+check("shape: a called workflow without workflow_call fails", shape((f) => { f["tests.yml"] = f["tests.yml"].replace("  workflow_call:\n", ""); }).includes("called-without-workflow_call"));
+check("shape: a called workflow still on pull_request (it would run twice) fails", shape((f) => { f["tests.yml"] = CALLEE().replace("  workflow_call:\n", "  workflow_call:\n  pull_request:\n"); }).includes("called-also-on-pull_request"));
+check("shape: a path-filtered called workflow fails", shape((f) => { f["tests.yml"] = CALLEE().replace("    branches: [main]\n", "    branches: [main]\n    paths: [x]\n"); }).includes("called-path-filtered"));
+check("shape: a called workflow sharing ci.yml's concurrency group fails", shape((f) => { f["tests.yml"] = CALLEE().replace("x-${{ github.ref }}", "ci-${{ github.ref }}"); }).includes("concurrency-deadlock"));
+check("shape: a new pull_request workflow outside the verdict and not listed as uncovered fails", shape((f) => { f["new.yml"] = "on: pull_request\njobs: {}\n"; }).includes("workflow-not-covered"));
+check("shape: a merge_group workflow outside the verdict fails too", shape((f) => { f["new.yml"] = "on:\n  merge_group:\njobs: {}\n"; }).includes("workflow-not-covered"));
+check("shape: an uncovered entry for a deleted workflow fails", shape((f) => { delete f["deploy.yml"]; }).includes("uncovered-stale"));
+check("shape: a missing ci.yml is reported", shape((f) => { delete f["ci.yml"]; }).includes("verdict-workflow-missing"));
+check("shape: invalid YAML is reported", shape((f) => { f["tests.yml"] = "on: [\n"; }).includes("yaml-error"));
 
 // The real tree. Until session 03 adds ci.yml (#200), the only problem allowed
 // is that it is missing; once it exists the tree must conform exactly.
 const realShape = checkWorkflowShape({ files: readWorkflows(ROOT), rules: RULES, load });
 if (realShape.length === 1 && realShape[0].code === "verdict-workflow-missing") {
-  console.log("NOTE  " + RULES.workflow + " is not in the tree yet (session 03 patch, #572); shape checks ran on fixtures only");
+  console.log("NOTE  the workflow " + RULES.workflow + " is not in the tree yet (session 03 patch, #572); shape checks ran on fixtures only");
   check("real tree: the only gap is the missing verdict workflow", true);
 } else {
   check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);

@@ -41,7 +41,7 @@ export function validateRules(rules) {
     if (ids.has(r.id)) p("duplicate-id", r.id);
     ids.add(r.id);
     if (r.id === rules.verdict_job) p("verdict-is-prerequisite", r.id);
-    if (typeof r.workflow !== "string" || !r.workflow.startsWith(".github/workflows/")) p("bad-workflow", r.id);
+    if (typeof r.workflow !== "string" || !/^[A-Za-z0-9_.-]+\.ya?ml$/.test(r.workflow)) p("bad-workflow", r.id);
     if (!Array.isArray(r.required_on) || !r.required_on.length) p("no-required-on", r.id);
     for (const e of r.required_on || []) if (!events.includes(e)) p("unknown-event", { id: r.id, event: e });
     const skips = r.skip_allowed_on ?? {};
@@ -170,7 +170,8 @@ export async function collectConstituents({ api, repo, baseSha, headSha, headRef
 }
 
 // ── Workflow shape ───────────────────────────────────────────────────────────
-// files: { ".github/workflows/x.yml": text }. Checks the verdict workflow and
+// files: { "<name>.yml": text }, keyed by file name in the workflows directory
+// (rule-table workflow names are bare file names too). Checks the verdict workflow and
 // every workflow it calls against the rule table, and that every workflow the
 // verdict does not call is listed under `uncovered` with a reason. load is a
 // YAML parser (js-yaml's load); the verdict job itself needs no dependencies.
@@ -200,7 +201,7 @@ export function checkWorkflowShape({ files, rules, load }) {
   for (const r of rules.prerequisites) {
     const j = ci.jobs?.[r.id];
     if (!j) { p("prerequisite-job-missing", r.id); continue; }
-    const want = "./" + r.workflow;
+    const want = "./.github/workflows/" + r.workflow;
     if (j.uses !== want) { p("prerequisite-not-called", { id: r.id, uses: j.uses ?? null, want }); continue; }
     called.add(r.workflow);
     if (!(r.workflow in files)) { p("called-workflow-missing", r.workflow); continue; }
@@ -229,7 +230,7 @@ export function checkWorkflowShape({ files, rules, load }) {
 export function readWorkflows(root) {
   const dir = path.join(root, ".github/workflows");
   const files = {};
-  for (const f of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()) files[".github/workflows/" + f] = fs.readFileSync(path.join(dir, f), "utf8");
+  for (const f of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()) files[f] = fs.readFileSync(path.join(dir, f), "utf8");
   return files;
 }
 
