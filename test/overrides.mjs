@@ -141,6 +141,23 @@ check("100% of affected items carry the marker in API output", all.length === 3 
 const apiBody = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${s0.snapshot.snapshot_id}`), { DB: db })).json();
 check("the snapshot endpoint returns the markers", apiBody.items.filter((i) => i.overrides.length).length === 3);
 
+// ── #184 wiring: the reviewer export carries the overrides and recomputes with the cap ──
+{
+  const { evidenceExport, recomputeFromExport } = await import("../worker/lib/risk-cohort.js");
+  const ex4 = await evidenceExport(db, s0.snapshot.snapshot_id, "asset", SUBJECTS[4].subject_id);
+  const ex2 = await evidenceExport(db, s0.snapshot.snapshot_id, "asset", SUBJECTS[2].subject_id);
+  const exNone = await evidenceExport(db, s0.snapshot.snapshot_id, "asset", SUBJECTS[0].subject_id);
+  check("#184 wiring: the reviewer export carries the override markers and the export-row fields (cap, withhold, none)",
+    ex4.overrides[0].override_id === cap.override_id && ex4.overridden === true && ex4.override_ids === cap.override_id && ex4.override_kinds === "cap_dimension" &&
+    ex2.override_kinds === "withhold" && ex2.override_reason_codes === "material_incident" &&
+    exNone.overridden === false && exNone.overrides.length === 0 && exNone.critical_condition_state === "none_recorded", [ex4.override_ids, ex2.override_kinds, exNone.overridden]);
+  const r4 = recomputeFromExport(ex4, evaluator), r2 = recomputeFromExport(ex2, evaluator), rN = recomputeFromExport(exNone, evaluator);
+  const { overrides: _o, ...ex4NoOverrides } = ex4;
+  check("#184 wiring: a recompute from the export alone re-applies the cap and equals the published item (withheld and plain items too)",
+    r4.equal && r4.recomputed.dimensions.find((d) => d.key === "peg").severity === 85 && r2.equal && rN.equal &&
+    !recomputeFromExport(ex4NoOverrides, evaluator).equal, [r4.equal, r2.equal, rN.equal]);
+}
+
 // ── reconstruction still equals published ─────────────────────────────────
 const recon = [];
 for (const s of [s0, s1, s2]) for (const i of s.items) recon.push((await reconstruct(db, s.snapshot.snapshot_id, i.subject.type, i.subject.id, EVAL)).equal);

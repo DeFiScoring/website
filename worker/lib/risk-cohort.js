@@ -24,6 +24,7 @@ import { evaluateProtocolToken } from './class-protocol-token.js';
 import { decide } from './asset-bands.js';
 import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
+import { applyOverrides, overrideExportFields } from './overrides.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
 
 /** Scalar features the protocol-token adapter reads. Absent feature → that input is missing. */
@@ -165,10 +166,14 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
   const stored = JSON.parse(row.item_json);
   const v = await db.prepare('SELECT family_id, version, class_label, params_json, card_ref FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const chain = row.evaluation_id ? await lineageChain(db, row.evaluation_id) : null;
+  const overrides = stored.overrides || [];
   return {
     snapshot_id, subject_type, subject_id,
     published: { state: stored.state, reasons: stored.reasons, overall: stored.overall, dimensions: stored.dimensions },
     decision_inputs: stored.decision_inputs,
+    // Overrides in force at publication (#184, #525): the stored markers, which the recompute re-applies,
+    // and the marker, reason code, expiry and condition fields every export row carries.
+    overrides, ...overrideExportFields({ as_of: row.as_of, overrides }),
     model: { family_id: v.family_id, version: v.version, class_label: v.class_label, card_ref: v.card_ref, params: JSON.parse(v.params_json) },
     features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_id,
       // Evidence behind each value (#183): which observations, from which source, when, and why an input did not count.
@@ -224,7 +229,8 @@ export function recomputeFromExport(exp, evaluator) {
   if (!exp.decision_inputs) {
     return { equal: true, reason: 'withheld_before_evaluation', missing_inputs: [], recomputed: { state: exp.published.state, reasons: exp.published.reasons } };
   }
-  const dims = evaluator(exp.model.params, exp.features);
+  // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
+  const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
   const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || exp.decision_inputs.now })) };
   const r = decide(inputs, exp.model.params);
   const rec = { state: r.state, overall: r.overall, dimensions: r.dimensions, reasons: r.reasons };
