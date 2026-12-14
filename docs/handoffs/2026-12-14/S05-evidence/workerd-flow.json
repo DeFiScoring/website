@@ -1,0 +1,131 @@
+{
+  "now": "2026-12-14T21:55:01.383Z",
+  "seeded_day": "2026-12-12",
+  "steps": [
+    {
+      "name": "discover: Tab reaches an audit report link on /audits/ (18 presses)",
+      "ok": true
+    },
+    {
+      "name": "inspect: Enter opens /audits/compound-v3-chainsecurity/ with its report heading",
+      "ok": true
+    },
+    {
+      "name": "inspect: no horizontal scroll (0px over)",
+      "ok": true
+    },
+    {
+      "name": "inspect: Tab reaches the link back to the directory (18 presses)",
+      "ok": true
+    },
+    {
+      "name": "compare: Tab and Space pick two assets on /research/ (23 + 6 presses)",
+      "ok": true
+    },
+    {
+      "name": "compare: Tab reaches \"Compare 2 assets\" in the tray (146 presses)",
+      "ok": true
+    },
+    {
+      "name": "compare: Enter opens /research/compare/ with both assets side by side, in the order picked",
+      "ok": true
+    },
+    {
+      "name": "compare: no horizontal scroll (0px over)",
+      "ok": true
+    },
+    {
+      "name": "export: Tab reaches the admin token field (18 presses)",
+      "ok": true
+    },
+    {
+      "name": "export: a wrong token is refused with a visible, announced status (aria-live)",
+      "ok": true
+    },
+    {
+      "name": "export: Shift+Tab returns to the token field (3 presses)",
+      "ok": true
+    },
+    {
+      "name": "export: Enter on Export CSV downloads a CSV from D1 whose one 2026-12-12 ethereum row has the seeded totals",
+      "ok": true
+    },
+    {
+      "name": "no page errors along the flow",
+      "ok": true
+    },
+    {
+      "name": "desktop 1280×800 wall",
+      "ms": 2334
+    },
+    {
+      "name": "discover: Tab reaches an audit report link on /audits/ (5 presses)",
+      "ok": true
+    },
+    {
+      "name": "inspect: Enter opens /audits/compound-v3-chainsecurity/ with its report heading",
+      "ok": true
+    },
+    {
+      "name": "inspect: no horizontal scroll (0px over)",
+      "ok": true
+    },
+    {
+      "name": "inspect: Tab reaches the link back to the directory (6 presses)",
+      "ok": true
+    },
+    {
+      "name": "compare: Tab and Space pick two assets on /research/ (19 + 7 presses)",
+      "ok": true
+    },
+    {
+      "name": "compare: Tab reaches \"Compare 2 assets\" in the tray (170 presses)",
+      "ok": true
+    },
+    {
+      "name": "compare: Enter opens /research/compare/ with both assets side by side, in the order picked",
+      "ok": true
+    },
+    {
+      "name": "compare: no horizontal scroll (0px over)",
+      "ok": true
+    },
+    {
+      "name": "export: Tab reaches the admin token field (6 presses)",
+      "ok": true
+    },
+    {
+      "name": "export: a wrong token is refused with a visible, announced status (aria-live)",
+      "ok": true
+    },
+    {
+      "name": "export: Shift+Tab returns to the token field (3 presses)",
+      "ok": true
+    },
+    {
+      "name": "export: Enter on Export CSV downloads a CSV from D1 whose one 2026-12-12 ethereum row has the seeded totals",
+      "ok": true
+    },
+    {
+      "name": "no page errors along the flow",
+      "ok": true
+    },
+    {
+      "name": "mobile 390×844 wall",
+      "ms": 2300
+    },
+    {
+      "name": "account-login-ui",
+      "ok": true
+    }
+  ],
+  "unimplemented": [
+    {
+      "flow": "account export download by keyboard",
+      "issue": 566,
+      "note": "needs a signed session in the browser (local browser session: #566); API covered by test/dsar.mjs"
+    }
+  ],
+  "start_ms": 5048,
+  "outbound": 24
+}
