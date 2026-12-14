@@ -297,7 +297,7 @@ for (const [label, cursor, problem] of [
   await controlBackfill(env, "shared", "start");
   const fwdPages = { "fwd:1": { observations: [{ subject_id: "asset:fwd", quantity: "close_usd", value: "1", observed_at: T }], next_page: 2 }, "fwd:2": { observations: [], next_page: null } };
   tweak = (p, n) => fwdPages[`${p}:${n}`] || null;
-  const r = await runScheduledIngest(env, null, { adapters: ADAPTERS, sources: [{ source_id: "fwd-src", adapter: "fx", partitions: ["fwd"] }], now: T });
+  const r = await runScheduledIngest(env, null, { adapters: ADAPTERS, sources: [{ source_id: "fwd-src", adapter: "fx", partitions: ["fwd"] }, { source_id: "hist-src", adapter: "fx", partitions: [] }], now: T });
   check("with a backfill running, forward ingestion completes its partition first", served.slice(0, 2).join() === "fwd:1,fwd:2" && r.partitions[0].state === "fresh", { served, r });
   check("the backfill gets only what forward left (3 − 2 = 1 subrequest)", r.backfill?.subrequests === 1 && r.subrequests === 3, r.backfill);
 }
