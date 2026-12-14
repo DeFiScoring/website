@@ -34,7 +34,10 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BIN = path.join(ROOT, "node_modules/.bin/wrangler");
 const MF = path.join(ROOT, "node_modules/miniflare/dist/src/index.js");
 // Quiet, offline wrangler: no metrics, no update check, no interactive prompts.
-const WR_ENV = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1", NO_UPDATE_NOTIFIER: "1", FORCE_COLOR: "0" };
+// CLOUDFLARE_CF_FETCH_ENABLED=false: wrangler's local D1 commands start their
+// own Miniflare, which otherwise fetches https://workers.cloudflare.com/cf.json
+// on every invocation (S07-N49; OFFLINE_RUNTIME_OPTIONS covers our own start()).
+export const WR_ENV = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1", NO_UPDATE_NOTIFIER: "1", FORCE_COLOR: "0", CLOUDFLARE_CF_FETCH_ENABLED: "false" };
 
 /** Strip // and /* *\/ comments from JSONC (strings are respected). */
 export function parseJsonc(text) {
@@ -146,9 +149,9 @@ export function workdir({ siteDir, migrationsDir = path.join(ROOT, "migrations")
   return { dir, cfg, config: path.join(dir, "wrangler.jsonc") };
 }
 
-function wrangler(args, cwd) {
+function wrangler(args, cwd, env = {}) {
   const t = Date.now();
-  const r = spawnSync(BIN, args, { cwd, env: WR_ENV, encoding: "utf8", timeout: 180_000 });
+  const r = spawnSync(BIN, args, { cwd, env: { ...WR_ENV, ...env }, encoding: "utf8", timeout: 180_000 });
   return { status: r.status, out: (r.stdout || "") + (r.stderr || ""), ms: Date.now() - t };
 }
 
@@ -167,10 +170,10 @@ export function stagedMigrations(wd, upTo) {
 }
 
 /** `wrangler d1 execute --local` with --file or --command; --json results. */
-export function d1ExecuteCli(wd, { file, command }) {
+export function d1ExecuteCli(wd, { file, command, env }) {
   const db = wd.cfg.d1_databases[0].database_name;
   const r = wrangler(["d1", "execute", db, "--local", "--persist-to", path.join(wd.dir, "state"), "--config", wd.config, "--json",
-    ...(file ? ["--file", file] : ["--command", command])], wd.dir);
+    ...(file ? ["--file", file] : ["--command", command])], wd.dir, env);
   const plain = r.out.replace(/\x1b\[[0-9;]*m/g, "");
   // The JSON array is the block from a line that is "[" to a line that is "]";
   // wrangler prints warnings such as "▲ [WARNING] …" around it.
