@@ -1,8 +1,8 @@
 {
   "provenance": {
     "command": "node scripts/risk-cohort-packet.mjs --write",
-    "commit": "9d0e7c8772e5f3773cbb63d36afbc72d842b0477",
-    "generated_at": "2026-12-14T22:01:10.651Z",
+    "commit": "c25ff8e6fca86bdb2d94b37ca61088445b9cd02a",
+    "generated_at": "2026-12-14T22:02:19.358Z",
     "node": "v22.23.5",
     "note": "provenance is outside the hashed body; `--check` regenerates the body and compares hashes"
   },
