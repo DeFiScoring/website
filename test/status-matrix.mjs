@@ -373,9 +373,16 @@ const sc = (v) => ({ score: v == null ? null : { value: v } });
     hit.body.cached === true && hit.body.as_of === fast.body.as_of && hit.body.source === fast.body.source, hit.body);
   clock += 7 * 3600e3; down.add("m-race");
   const st = await api("m-race");
-  check("stale · the replay carries the original model and as_of (S02-086)",
-    st.body.status === "stale" && JSON.stringify(st.body.model) === JSON.stringify(fast.body.model) &&
-    st.body.model != null && st.body.as_of === fast.body.as_of, { model: st.body.model, as_of: st.body.as_of });
+  // The protocol payload carries no `model` key on main (test/protocol-score-status.mjs:
+  // "no model key is taken", kept free for the registered model descriptor), so "the
+  // original model" is what the payload does state about it: the methodology text and
+  // the minimum coverage. The replay must keep both and must not add a `model` key.
+  check("stale · the replay carries the original methodology, minimum coverage and as_of, and adds no model key (S02-086)",
+    st.body.status === "stale" && !("model" in st.body) && !("model" in fast.body) &&
+    typeof st.body.methodology === "string" && st.body.methodology === fast.body.methodology &&
+    typeof st.body.min_coverage === "number" && st.body.min_coverage === fast.body.min_coverage &&
+    st.body.as_of === fast.body.as_of,
+    { model: st.body.model, methodology: st.body.methodology, min_coverage: st.body.min_coverage, as_of: st.body.as_of });
   down.delete("m-race");
 }
 
