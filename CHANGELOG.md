@@ -12,6 +12,9 @@
   - adds the two slots and their seven tables;
   - promotes the 13 entries that had landed (the routing and chain-checkpoint tables, and four runner lines);
   - registers `model-history` (S05) and `failover-rehearsal` (#634). Both suites are now in `test/run.mjs`.
+- `tests.yml` (Worker job): the #215 node readiness report is written to the
+  job summary and uploaded as the `node-readiness` artifact (session 08's
+  request); `npm test` stays the gate.
 
 ## Unreleased — Populated upgrade compares values, not only counts (#594)
 

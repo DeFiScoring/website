@@ -74,6 +74,24 @@ jobs:
           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
         run: npm test
 
+      # The #215 node readiness report as an artifact and in the job summary
+      # (session 08's request on #200). npm test already gates on the suite;
+      # this run only writes the report. The suite checks that neither file
+      # holds a hostname, URL, port or credential reference.
+      - name: Node readiness report (#215)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          NODE_READINESS_OUT=node-readiness.json NODE_READINESS_MD=node-readiness.md \
+            node --no-warnings --import ./test/lib/net-guard.mjs test/node-acceptance.mjs
+          cat node-readiness.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        with:
+          name: node-readiness
+          path: |
+            node-readiness.json
+            node-readiness.md
+
       # Separate step rather than a test/run.mjs entry while open PRs edit
       # that file (#200); fold it into SUITES once they land. It runs whenever
       # the install succeeded, even if a suite failed, so a toolchain problem
