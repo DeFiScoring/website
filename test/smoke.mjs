@@ -460,7 +460,11 @@ const faultyDb = (db, how, times = Infinity) => {
 
   // ---- the CLI: no run without the commit it must prove
   const SCRIPT = fileURLToPath(new URL("../scripts/smoke.mjs", import.meta.url));
-  const cli = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 20000, env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+  // The children get the net guard and an unroutable base: if the --sha gate
+  // were ever lost they would fail fast here, never reach a real host.
+  const NET_GUARD = fileURLToPath(new URL("./lib/net-guard.mjs", import.meta.url));
+  const cli = (...args) => spawnSync(process.execPath, ["--import", NET_GUARD, SCRIPT, ...args.map((a) => (a === BASE ? "http://127.0.0.1:9" : a))],
+    { encoding: "utf8", timeout: 20000, env: { ...process.env, GITHUB_STEP_SUMMARY: "", DEFI_NET_GUARD: "enforce" } });
   for (const [label, args] of [
     ["without --sha", ["--base", BASE]],
     ["with an empty --sha", ["--base", BASE, "--sha", ""]],
