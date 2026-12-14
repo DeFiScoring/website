@@ -1,0 +1,366 @@
+{
+  "schema": "claims-register/1",
+  "policy": "docs/claims/policy.md",
+  "reviewed_at": "2026-12-14",
+  "note": "Every claim-class phrase in the published output (dist/) needs a current row. 'exception' rows are live wording awaiting removal or a decision; they expire and then fail the lint. Copy changes go through the owning session (S11 home/navigation; RWA pages #128/#129); this register does not edit copy.",
+  "rows": [
+    {
+      "id": "fico-site-keywords",
+      "class": "credit_rating",
+      "phrase": "FICO",
+      "surfaces": [
+        "**/*.html"
+      ],
+      "contexts": [
+        "meta"
+      ],
+      "status": "exception",
+      "reason": "Site-wide <meta keywords> from _config.yml ('DeFi FICO', 'on-chain FICO') compare the rule-based wallet index to a consumer credit rating. Removing it needs no owner decision; copy patch handed to S11 (handoff S15 2026-12-14).",
+      "owner_issue": "#540",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "fico-landing-copy",
+      "class": "credit_rating",
+      "phrase": "FICO",
+      "surfaces": [
+        "index.html"
+      ],
+      "contexts": [
+        "jsonld",
+        "page"
+      ],
+      "status": "exception",
+      "reason": "Landing FAQ JSON-LD ('FICO-style rating') and feature card ('familiar FICO-style score'). Credit-rating comparison prohibited by the policy; rewording waits only for S11's landing patch, the product name itself waits for #545.",
+      "owner_issue": "#545",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "fico-methodology-index",
+      "class": "credit_rating",
+      "phrase": "FICO",
+      "surfaces": [
+        "methodology/index.html"
+      ],
+      "contexts": [
+        "page"
+      ],
+      "status": "exception",
+      "reason": "methodology.md:28 'The wallet score is a FICO-style index' is a credit-rating comparison, not a negation. Reword with the #545 decision (the frozen 300–850 scale stays).",
+      "owner_issue": "#545",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "creditworthy-frozen-scale",
+      "class": "credit_rating",
+      "phrase": "creditworthy",
+      "surfaces": [
+        "api/index.html",
+        "methodology/index.html"
+      ],
+      "status": "exception",
+      "reason": "api.md describes the frozen 300–850 wallet scale as 'higher means more creditworthy'. The scale and direction are frozen; the word is part of the #545 name decision. Do not reword before that decision lands, and do not add new instances.",
+      "owner_issue": "#545",
+      "review_by": "2027-02-15",
+      "expires": "2027-02-15"
+    },
+    {
+      "id": "creditworthiness-negation",
+      "class": "credit_rating",
+      "phrase": "creditworthiness",
+      "surfaces": [
+        "methodology/index.html"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "methodology.md ('not a creditworthiness guarantee and not financial advice')"
+      },
+      "reason": "Negating disclosure: states the score is not a creditworthiness guarantee.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "instant-site-tagline",
+      "class": "immediacy",
+      "phrase": "instant",
+      "surfaces": [
+        "**/*.html",
+        "feed.xml"
+      ],
+      "contexts": [
+        "meta",
+        "jsonld",
+        "page",
+        "feed"
+      ],
+      "status": "exception",
+      "reason": "Site tagline 'Instant. Verifiable. Actionable.' (title, description, feed). No published latency measurement exists (#254). Positioning decision #539 decides the tagline.",
+      "owner_issue": "#539",
+      "review_by": "2027-02-15",
+      "expires": "2027-02-15"
+    },
+    {
+      "id": "instantly-free-score",
+      "class": "immediacy",
+      "phrase": "instantly",
+      "surfaces": [
+        "pricing/index.html"
+      ],
+      "status": "exception",
+      "reason": "'you get a free score instantly' with no published latency figure (#254). Reword to describe the action (no account needed) rather than speed, via S11.",
+      "owner_issue": "#540",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "instant-rwa-redemption-term",
+      "class": "immediacy",
+      "phrase": "instant",
+      "surfaces": [
+        "assets/js/liquidity-redemption.js",
+        "assets/js/state.js"
+      ],
+      "status": "exception",
+      "reason": "Third-party redemption terms in RWA dossiers and a state-label string; RWA wording is owned by #128/#129 (out of #540 scope). Kept registered so it is visible.",
+      "owner_issue": "#129",
+      "review_by": "2027-03-31",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "live-data-coverage-label",
+      "class": "immediacy",
+      "phrase": "live data",
+      "surfaces": [
+        "index.html",
+        "methodology/index.html",
+        "dashboard/score/index.html",
+        "assets/js/*.js"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "test",
+        "ref": "test/facts.mjs; methodology.md 'Score based on N% live data' (share of pillars read from observation, not estimated)"
+      },
+      "reason": "A coverage-share label, not a latency claim: it states what fraction of the score was observed rather than defaulted.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "not-live-feed-negation",
+      "class": "immediacy",
+      "phrase": "live feeds?",
+      "surfaces": [
+        "**/*.html",
+        "assets/js/*.js",
+        "assets/data/*.json"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "sidebar caption 'Curated dossiers · not live feeds'; assets/js/rwa-provenance.js"
+      },
+      "reason": "Negating disclosure: states curated dossiers are not live feeds.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "realtime-tvl-dashboard",
+      "class": "immediacy",
+      "phrase": "real-time",
+      "surfaces": [
+        "dashboard/index.html"
+      ],
+      "status": "exception",
+      "reason": "'Real-time TVL from DeFiLlama' with no stated cadence or latency (#254). Reword to the measured refresh cadence via S11 once #254 publishes it, or drop 'Real-time'.",
+      "owner_issue": "#540",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "realtime-third-party-product",
+      "class": "immediacy",
+      "phrase": "real-time",
+      "surfaces": [
+        "dashboard/audits/index.html"
+      ],
+      "status": "exception",
+      "reason": "Describes a third-party auditor's own product ('Phalcon real-time attack-blocking platform'); it is not a claim about this service. Confirm the description against the vendor's page before registering.",
+      "owner_issue": "#540",
+      "review_by": "2027-03-31",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "ai-powered-dashboard-badge",
+      "class": "ai_quality",
+      "phrase": "AI-powered",
+      "surfaces": [
+        "dashboard/index.html"
+      ],
+      "status": "exception",
+      "reason": "'New · AI-powered' badge uses AI as a quality claim; the scores are rule-based (#181, #101). Remove via S11.",
+      "owner_issue": "#540",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "ai-driven-disclaimer",
+      "class": "ai_quality",
+      "phrase": "AI-driven",
+      "surfaces": [
+        "disclaimer/index.html"
+      ],
+      "status": "exception",
+      "reason": "Disclaimer says scores come from 'AI-driven analysis'; the published scores are rule-based. Legal-text change needs owner review (#544 legal review list).",
+      "owner_issue": "#544",
+      "review_by": "2027-02-15",
+      "expires": "2027-02-15"
+    },
+    {
+      "id": "audited-by-third-party-report",
+      "class": "grade_audit",
+      "phrase": "audited",
+      "surfaces": [
+        "audits/*/index.html"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "record",
+        "ref": "_audits/ collection (each page names the auditor and links the report)"
+      },
+      "reason": "States that a named third party audited a named protocol, with the report linked. Not a claim that this service is audited.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "audited-input-description",
+      "class": "grade_audit",
+      "phrase": "audited",
+      "surfaces": [
+        "methodology/index.html",
+        "disclaimer/index.html"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "methodology.md protocol band description; disclaimer.md 'even audited protocols can be subject to exploits'"
+      },
+      "reason": "Describes a scoring input and a risk disclosure, not an audit of this service.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "rwa-issuer-descriptions",
+      "class": "grade_audit",
+      "phrase": "institutional-grade",
+      "surfaces": [
+        "assets/js/issuer-due-diligence.js"
+      ],
+      "status": "exception",
+      "reason": "Issuer description in an RWA dossier ('Institutional-grade SEC compliance'). RWA wording owned by #128/#129.",
+      "owner_issue": "#129",
+      "review_by": "2027-03-31",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "rwa-issuer-compliance-text",
+      "class": "compliance",
+      "phrase": "(MiCA|SEC)[- ]compliant",
+      "surfaces": [
+        "assets/js/issuer-due-diligence.js",
+        "assets/js/legal-compliance.js"
+      ],
+      "status": "exception",
+      "reason": "Issuer self-descriptions shown as fact in RWA dossiers. A compliance determination is prohibited by the policy and by #544; RWA wording owned by #128/#129.",
+      "owner_issue": "#544",
+      "review_by": "2027-02-15",
+      "expires": "2027-02-15"
+    },
+    {
+      "id": "legal-compliance-grade",
+      "class": "compliance",
+      "phrase": "compliance (grade|score)",
+      "surfaces": [
+        "assets/js/legal-compliance.js",
+        "dashboard/legal-compliance/index.html"
+      ],
+      "status": "exception",
+      "reason": "The legal-compliance dashboard renders a 'compliance grade' / 'Compliance score'. #544 rule: control facets are evidence, never a compliance score. Highest-priority remediation in this register.",
+      "owner_issue": "#544",
+      "review_by": "2027-01-31",
+      "expires": "2027-01-31"
+    },
+    {
+      "id": "third-party-soc2-source",
+      "class": "certification",
+      "phrase": "SOC ?2",
+      "surfaces": [
+        "assets/data/rwa-provenance.json",
+        "assets/js/custody-por.js"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "listed as a custodian's source document, not a certification of this service"
+      },
+      "reason": "Names a third party's report as a source; this service claims no certification.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "method-scope-coverage",
+      "class": "coverage",
+      "phrase": "across (all|every) (chains?|protocols?)",
+      "surfaces": [
+        "methodology/index.html",
+        "assets/js/score-breakdown.js"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "test",
+        "ref": "worker/lib/score.js lowest health factor over the positions read; test/score-boundaries.mjs"
+      },
+      "reason": "Describes the scoring rule over the positions that were read, not a coverage claim.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "full-coverage-code-comment",
+      "class": "coverage",
+      "phrase": "full coverage",
+      "surfaces": [
+        "assets/js/dashboard.js"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "code comment: 'silently claiming full coverage' (negation)"
+      },
+      "reason": "Comment shipped in a script; it guards against the claim.",
+      "review_by": "2027-06-14"
+    },
+    {
+      "id": "lending-use-existing-copy",
+      "class": "lending_use",
+      "phrase": "underwrit(e|es|ing)|lenders? pricing risk",
+      "surfaces": [
+        "**/*.html",
+        "assets/js/api-keys.js"
+      ],
+      "status": "exception",
+      "reason": "Existing lending/underwriting use claims for the wallet index (site keywords 'DeFi underwriting', landing FAQ JSON-LD 'Lenders pricing risk ... underwriting counterparties', landing and audits copy, API-key page string). #545 decides which use claims may stay; until then no NEW instance may be added (any surface not listed here fails).",
+      "owner_issue": "#545",
+      "review_by": "2027-02-15",
+      "expires": "2027-02-15"
+    },
+    {
+      "id": "lending-use-rwa-issuer",
+      "class": "lending_use",
+      "phrase": "underwrit(e|es|ing)",
+      "surfaces": [
+        "assets/js/issuer-due-diligence.js"
+      ],
+      "status": "exception",
+      "reason": "RWA issuer dossier text; RWA wording owned by #128/#129.",
+      "owner_issue": "#129",
+      "review_by": "2027-03-31",
+      "expires": "2027-03-31"
+    }
+  ]
+}

@@ -9,7 +9,8 @@
 // belongs to #107 / session 03. The one blocking use is test/release-candidates.mjs
 // (#554), which runs these evaluators over the modules on main inside `npm test`.
 //
-//   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty]
+//   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty] [--candidate <sha>]
+//   (--candidate emits the fail-closed release-gate-artifact/1, see candidateArtifact)
 //
 // Gate states (#246): pass | fail | not_applicable (only while the gate's
 // feature flag is off) | waived (named role, reason, expiry, audit ref; an
@@ -455,16 +456,72 @@ export function evaluate(bundle, { now } = {}) {
   return report;
 }
 
+// ── candidate artifact (#246 task: applicability, cost, freshness, waivers) ─
+// A gate report for ONE candidate commit, for S02 (evidence) and S03 (where
+// it runs). Fail-closed on top of evaluate():
+//   - the bundle must name the candidate commit it was produced from;
+//   - "not_applicable" counts only when the bundle names where its flags came
+//     from (flags_source), else it is an evaluation error;
+//   - a pass or waiver on evidence older than the gate's max age, or on
+//     undated evidence (no collected_at), is an evaluation error;
+//   - anything that is not pass, waived or declared not_applicable blocks.
+// Cost figures are measured locally from repeated runs (runs stated); null
+// means not measured yet, never zero. Tolerances for gates 5–6 stay unset
+// until a baseline exists (#246 calibration rule).
+export const ARTIFACT_SCHEMA = "release-gate-artifact/1";
+export const GATE_POLICY = Object.freeze({
+  provenance:           { stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no snapshot producer on main yet" } },
+  no_fabrication:       { stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14" } },
+  top25_reconciliation: { stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no top-25 producer feeds the gate yet (first-cohort suite is synthetic)" } },
+  control_plane:        { stage: "pre-deploy", calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "route inventory from S12 not yet emitted as gate evidence" } },
+  workflows:            { stage: "pre-deploy", calibration: "tolerance unset until baseline", max_evidence_age_h: 72, cost: { median_s: null, runs: 0, note: "browser journey evidence (S05/S11/S14) not yet emitted as gate evidence" } },
+  restore_rehearsal:    { stage: "periodic",   calibration: "frequency unset until baseline", max_evidence_age_h: 2160, cost: { median_s: null, runs: 0, note: "fixture rank-snapshot replay exists (scripts/replay-rank-snapshot.mjs); no model+snapshot restore yet" } },
+});
+
+// `now` is the wall clock that evidence age is measured against; the gates
+// and contracts themselves are evaluated at the bundle's own evaluated_at, so
+// synthetic fixtures with a pinned clock keep their meaning.
+export function candidateArtifact(bundle, { now, commit } = {}) {
+  const report = evaluate(bundle);
+  const nowMs = isoMs(now ?? report.evaluated_at ?? "") ?? NaN;
+  const blocking = new Set(report.blocking);
+  const art = { schema: ARTIFACT_SCHEMA, candidate_commit: commit ?? null, evaluated_at: Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null, fixture_clock: report.evaluated_at,
+    flags_source: bundle?.flags_source ?? null, gates: {}, contracts: report.contracts, notes: [] };
+  if (!/^[0-9a-f]{7,40}$/.test(commit || "")) { blocking.add("candidate"); art.notes.push("no candidate commit given (--candidate <sha>)"); }
+  else if (bundle?.candidate?.sha !== commit) { blocking.add("candidate"); art.notes.push(`bundle was produced for ${bundle?.candidate?.sha ?? "(no sha)"}, not ${commit}`); }
+  for (const g of GATES) {
+    const pol = GATE_POLICY[g.key];
+    const out = { ...report.gates[g.key], stage: pol.stage, calibration: pol.calibration, cost: pol.cost, max_evidence_age_h: pol.max_evidence_age_h };
+    if (out.status === "not_applicable" && !nonEmpty(bundle?.flags_source)) {
+      out.status = "error"; out.failures = [`${out.reason}, but the bundle does not say where its flags came from (flags_source)`];
+    }
+    if (out.status === "pass" || out.status === "waived") {
+      const at = isoMs(bundle?.gates?.[g.key]?.collected_at ?? "");
+      if (at === null) { out.status = "error"; out.failures = ["evidence is undated (collected_at)"]; }
+      else if (nowMs - at > pol.max_evidence_age_h * 3600e3) { out.status = "error"; out.failures = [`evidence collected ${bundle.gates[g.key].collected_at} is older than ${pol.max_evidence_age_h}h`]; }
+    }
+    if (out.status === "fail" || out.status === "error") blocking.add(g.key);
+    art.gates[g.key] = out;
+  }
+  if (report.error) art.notes.push(report.error);
+  art.blocking = [...blocking];
+  art.result = art.blocking.length ? "fail" : "pass";
+  return art;
+}
+
 // ── CLI ────────────────────────────────────────────────────────────────────
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--now");
+  const file = args.find((a, i) => !a.startsWith("--") && !["--now", "--candidate"].includes(args[i - 1]));
   const ni = args.indexOf("--now");
-  if (!file) { console.error("usage: node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty]"); process.exit(2); }
+  if (!file) { console.error("usage: node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty] [--candidate <sha>]"); process.exit(2); }
   let bundle;
   try { bundle = JSON.parse(readFileSync(file, "utf8")); }
   catch (e) { console.error(`cannot read ${file}: ${e.message}`); process.exit(2); }
-  const report = evaluate(bundle, { now: ni >= 0 ? args[ni + 1] : undefined });
+  const ci = args.indexOf("--candidate");
+  const report = ci >= 0
+    ? candidateArtifact(bundle, { now: ni >= 0 ? args[ni + 1] : undefined, commit: args[ci + 1] })
+    : evaluate(bundle, { now: ni >= 0 ? args[ni + 1] : undefined });
   console.log(JSON.stringify(report, null, args.includes("--pretty") ? 2 : 0));
   process.exitCode = report.result === "pass" ? 0 : 1;
 }
