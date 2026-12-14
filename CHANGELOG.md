@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Rollback alias on the capitalization read; incomplete provider runs change no mapping (#170, #154)
+
+- The capitalization read follows the rollback alias (`currentSnapshotId`)
+  like the rankings read. Before, with the alias set, rankings served the
+  pinned snapshot and capitalization the newest one. A subject outside the
+  pinned cohort now reads as not in that snapshot. `test/cohort-expansion.mjs`
+  25/25 (2 new; both fail without the change).
+- `applyAcceptedProposals` refuses a proposal whose listing comes from a
+  partial, failed, timed-out or empty provider run
+  (`rejected-incomplete-run`); the mapping table and the event ledger stay
+  byte-identical. `test/crosswalk-apply.mjs` 29/29 (5 new; all fail without
+  the change).
+
 ## Unreleased — Publication requires reconciled rows (#589)
 
 - `persistSnapshot` and `restateSnapshot` now reconcile a complete build

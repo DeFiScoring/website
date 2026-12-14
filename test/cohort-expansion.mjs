@@ -126,6 +126,16 @@ check("coverage series shows both steps", series.length === 2);
   const rolled = JSON.parse((await get("/api/v1/rankings/fungible?limit=500", { currentSnapshotId: { fungible: p1.snapshot_id } })).text);
   check("rollback alias serves the 25 step as current", rolled.data.length === 25 && rolled.meta.coverage.snapshot.snapshot_id === p1.snapshot_id && rolled.meta.coverage.snapshot.current_alias === "pinned");
   const still = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(p1.snapshot_id)}&include=all&limit=500`, { currentSnapshotId: { fungible: p1.snapshot_id } });
+  // The capitalization read follows the same alias (#170): before the fix it
+  // served the newest snapshot while rankings served the pinned one.
+  const alias = { currentSnapshotId: { fungible: p1.snapshot_id } };
+  const capOf = async (i, o) => JSON.parse((await get(`/api/v1/assets/${ids[i]}/capitalization`, o)).text);
+  const inBoth = rolled.data[rolled.data.length - 1].subject.subject_id, inBothIdx = ids.indexOf(inBoth);
+  const capPinned = await capOf(inBothIdx, alias), capLatest = await capOf(inBothIdx);
+  check("rollback alias: the capitalization read serves the pinned snapshot and its rank", capPinned.data.snapshot_id === p1.snapshot_id && capPinned.data.rank === rolled.data.length &&
+    capLatest.data.snapshot_id !== p1.snapshot_id, [capPinned.data.snapshot_id, capPinned.data.rank, capLatest.data.snapshot_id]);
+  const newcomer = await capOf(150, alias);
+  check("rollback alias: an asset ranked only in the newer step reads as not in the pinned snapshot", newcomer.data.snapshot_id !== cur.meta.coverage.snapshot.snapshot_id && newcomer.data.rank == null, newcomer.data);
   check("rollback alters no published snapshot", still.text === before.text && (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots WHERE status = 'published'").first()).n === 2);
 }
 
