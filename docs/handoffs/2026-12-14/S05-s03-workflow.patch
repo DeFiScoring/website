@@ -1,0 +1,119 @@
+diff -ru a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+--- a/.github/workflows/deploy.yml	2026-12-14 21:49:08.827946858 +0000
++++ b/.github/workflows/deploy.yml	2026-12-14 21:49:16.896622460 +0000
+@@ -181,15 +181,24 @@
+       # passed in Tests on the same commit). Up to three attempts; the
+       # browser CHECK below is never retried.
+       - name: Install Playwright Chromium
+-        run: |
+-          for i in 1 2 3; do
+-            npx playwright install --with-deps chromium && exit 0
+-            echo "::warning::Playwright install attempt $i failed"; sleep $((i * 15))
+-          done
+-          exit 1
++        run: scripts/browser-install.sh chromium
++
++      - name: Browser revision matches the lockfile
++        run: node scripts/browser-revision.mjs chromium
+
+       - name: Onboarding and drawer accessibility (browser)
+         run: node test/onboarding-a11y.cjs
++        env:
++          BROWSER_FAILURE_DIR: ${{ runner.temp }}/browser-failures
++
++      - name: Upload first browser failure (#579)
++        if: failure()
++        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: browser-first-failure
++          path: ${{ runner.temp }}/browser-failures
++          if-no-files-found: ignore
++          retention-days: 14
+
+       # The candidate is what was tested: the checks above left _site and
+       # release.json byte-identical.
+diff -ru a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+--- a/.github/workflows/tests.yml	2026-12-14 21:49:08.827910020 +0000
++++ b/.github/workflows/tests.yml	2026-12-14 21:49:08.848563984 +0000
+@@ -102,13 +102,18 @@
+   # the browser test then reuses that _site/.
+   jekyll-build:
+     name: Site build, deploy dry-run and browser checks
+-    runs-on: ubuntu-latest
+-    timeout-minutes: 15
++    # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
++    # fails if the two differ.
++    runs-on: ubuntu-24.04
++    timeout-minutes: 20
+     # No secret is referenced anywhere in this workflow; this makes the
+     # absence explicit for the dry-run, which must work without one.
+     env:
+       CLOUDFLARE_API_TOKEN: ''
+       WRANGLER_SEND_METRICS: 'false'
++      # First failure of each browser suite: check, URL, screenshot (#579).
++      BROWSER_FAILURE_DIR: ${{ runner.temp }}/browser-failures
++      SITE_BUILDER: jekyll
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+@@ -147,8 +152,14 @@
+       # Chromium, which is why they run here and not in the worker job.
+       # Playwright comes from package-lock.json, so the browser matches the
+       # library version.
++      # One shared install, retried at most three times with a warning per
++      # failed attempt. No browser check below is retried (#579).
+       - name: Install Playwright Chromium
+-        run: npx playwright install --with-deps chromium
++        run: scripts/browser-install.sh chromium
++
++      # The installed build must be the lockfile Playwright's (#579).
++      - name: Browser revision matches the lockfile
++        run: node scripts/browser-revision.mjs chromium
+
+       - name: Onboarding and drawer accessibility (browser)
+         run: node test/onboarding-a11y.cjs
+@@ -207,3 +218,33 @@
+
+       - name: Registry record panel on the asset page (browser, read API v1)
+         run: node test/registry-record-a11y.cjs
++
++      # research_entry stays off in _config.yml (#597). Control: the default
++      # build must refuse the journey. Rehearsal: a flag-on copy built into its
++      # own directory, so _site/ above is not overwritten; exactly 20 journey
++      # checks per viewport, then the neighbouring suites on the same copy.
++      - name: Research journey control, flag off (browser, #597)
++        run: node test/research-journey-a11y.cjs --expect-off
++
++      - name: Build the research_entry rehearsal copy (#597)
++        run: |
++          printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
++          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
++
++      - name: Research journey rehearsal, flag on (browser, #597)
++        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
++
++      - name: Onboarding on the rehearsal copy (browser, #597)
++        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/onboarding-a11y.cjs
++
++      - name: Access states on the rehearsal copy (browser, #597)
++        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
++
++      - name: Upload first browser failure (#579)
++        if: failure()
++        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: browser-first-failure
++          path: ${{ runner.temp }}/browser-failures
++          if-no-files-found: ignore
++          retention-days: 14
+diff -ru a/test/run.mjs b/test/run.mjs
+--- a/test/run.mjs	2026-12-14 21:49:08.831324474 +0000
++++ b/test/run.mjs	2026-12-14 21:49:08.848912453 +0000
+@@ -120,6 +120,7 @@
+   ["walk-forward", "walk-forward harness: look-ahead and survivorship guards, insufficient cells, byte-identical reruns"],
+   ["baseline-comparison", "paired model-vs-baseline comparison: concordance, subject bootstrap interval, insufficient cells, no unbacked outperformance copy"],
+   ["quantity", "quantity contract: five distinct quantities, no shared labels, severity needs direction and horizon"],
++  ["browser-env", "browser environment: install retries only the install, lockfile revision check, first-failure capture, preview is not browser evidence (#579)"],
+   ["research-entry", "research entry points: every /research/ link behind research_entry, wallet path kept, methodology anchors"],
+   ["api-legacy-shapes", "frozen legacy score API: golden shapes, scales and band keys, badge/card bytes, no asset severity off /api/v1"],
+   ["api-legacy-additive", "additive fields on the legacy payloads: served subject kept as is, only quantity/scale/model added, existing keys never overwritten (#180, #562)"],
