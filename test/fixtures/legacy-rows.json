@@ -1,0 +1,177 @@
+{
+  "note": "Synthetic health_scores rows for #590 (worker/lib/legacy-row-class.js). Shapes follow the two writers: the legacy persistScore (raw signals, no model) and persistWalletScore (model, coverage). Damaged blobs and out-of-scale scores are invented to exercise the classifier. No production data.",
+  "rows": [
+    {
+      "id": "outage_575",
+      "expect": "legacy_unobserved",
+      "from_fixture": "legacy-outage-row.json"
+    },
+    {
+      "id": "legacy_nothing_found_520",
+      "expect": "legacy_nothing_found",
+      "score": 520,
+      "source_json": "{\"aave\":{\"real\":true,\"totalCollateralUsd\":0,\"totalDebtUsd\":0,\"healthFactor\":null,\"hasPosition\":false},\"univ3\":{\"real\":true,\"count\":0},\"snapshot\":{\"real\":true,\"voteCount\":0,\"uniqueSpaces\":0,\"lastVoteAt\":null},\"account\":{\"real\":true,\"firstTxAt\":null,\"ageDays\":0}}"
+    },
+    {
+      "id": "legacy_observed_701",
+      "expect": "legacy_observed",
+      "score": 701,
+      "source_json": "{\"aave\":{\"real\":true,\"totalCollateralUsd\":12000,\"totalDebtUsd\":3000,\"healthFactor\":2.4,\"hasPosition\":true},\"univ3\":{\"real\":true,\"count\":2},\"snapshot\":{\"real\":true,\"voteCount\":7,\"uniqueSpaces\":3,\"lastVoteAt\":1790000000000},\"account\":{\"real\":true,\"firstTxAt\":1600000000000,\"ageDays\":1900}}"
+    },
+    {
+      "id": "legacy_observed_one_empty",
+      "expect": "legacy_observed",
+      "score": 610,
+      "source_json": "{\"aave\":{\"real\":true,\"hasPosition\":false},\"univ3\":{\"real\":true,\"count\":0},\"snapshot\":{\"real\":true,\"voteCount\":0},\"account\":{\"real\":true,\"firstTxAt\":1600000000000,\"ageDays\":1900}}"
+    },
+    {
+      "id": "legacy_partly_unobserved",
+      "expect": "legacy_partly_unobserved",
+      "score": 598,
+      "source_json": "{\"aave\":{\"real\":false,\"error\":\"timeout\"},\"univ3\":{\"real\":true,\"count\":1},\"snapshot\":{\"real\":false},\"account\":{\"real\":true,\"firstTxAt\":1700000000000,\"ageDays\":300}}"
+    },
+    {
+      "id": "legacy_missing_source_counts_unobserved",
+      "expect": "legacy_partly_unobserved",
+      "score": 560,
+      "source_json": "{\"aave\":{\"real\":true,\"hasPosition\":false},\"univ3\":{\"real\":true,\"count\":0},\"snapshot\":{\"real\":true,\"voteCount\":0}}"
+    },
+    {
+      "id": "legacy_real_not_boolean",
+      "expect": "legacy_unobserved",
+      "score": 575,
+      "source_json": "{\"aave\":{\"real\":\"true\"},\"univ3\":{\"real\":1},\"snapshot\":{},\"account\":{\"real\":null}}"
+    },
+    {
+      "id": "legacy_source_is_array",
+      "expect": "legacy_partly_unobserved",
+      "score": 575,
+      "source_json": "{\"aave\":[],\"univ3\":{\"real\":true,\"count\":3},\"snapshot\":{\"real\":true,\"voteCount\":1},\"account\":{\"real\":true,\"firstTxAt\":1600000000000}}"
+    },
+    {
+      "id": "versioned_with_coverage",
+      "expect": "versioned",
+      "score": 688,
+      "source_json": "{\"source\":\"wallet-score\",\"scoring_currency\":\"USD\",\"model\":\"2026.12\",\"coverage\":0.85,\"score_band\":\"good\",\"adjustments\":[],\"pillars\":{}}"
+    },
+    {
+      "id": "versioned_pre_coverage",
+      "expect": "versioned",
+      "score": 640,
+      "source_json": "{\"model\":\"2026.05\",\"score_band\":\"fair\"}"
+    },
+    {
+      "id": "versioned_coverage_out_of_range",
+      "expect": "versioned",
+      "score": 640,
+      "source_json": "{\"model\":\"2026.12\",\"coverage\":1.7}"
+    },
+    {
+      "id": "model_wrong_shape",
+      "expect": "no_provenance",
+      "score": 640,
+      "source_json": "{\"model\":\"2026-12\",\"coverage\":0.9}"
+    },
+    {
+      "id": "model_wrong_shape_with_signals",
+      "expect": "legacy_observed",
+      "score": 701,
+      "source_json": "{\"model\":\"v2\",\"aave\":{\"real\":true,\"hasPosition\":true},\"univ3\":{\"real\":true,\"count\":2},\"snapshot\":{\"real\":true,\"voteCount\":7},\"account\":{\"real\":true,\"firstTxAt\":1600000000000}}"
+    },
+    {
+      "id": "blob_null",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": null
+    },
+    {
+      "id": "blob_empty_string",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": ""
+    },
+    {
+      "id": "blob_unparseable",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": "{\"aave\":{\"real\":tr"
+    },
+    {
+      "id": "blob_json_null",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": "null"
+    },
+    {
+      "id": "blob_array",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": "[{\"model\":\"2026.12\"}]"
+    },
+    {
+      "id": "blob_string",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": "\"2026.12\""
+    },
+    {
+      "id": "blob_empty_object",
+      "expect": "no_provenance",
+      "score": 700,
+      "source_json": "{}"
+    },
+    {
+      "id": "out_of_scale_negative",
+      "expect": "versioned",
+      "score": -712,
+      "out_of_scale": true,
+      "source_json": "{\"model\":\"2026.12\",\"coverage\":1}"
+    },
+    {
+      "id": "out_of_scale_fraction",
+      "expect": "versioned",
+      "score": 850.5,
+      "out_of_scale": true,
+      "source_json": "{\"model\":\"2026.12\",\"coverage\":1}"
+    },
+    {
+      "id": "out_of_scale_large",
+      "expect": "no_provenance",
+      "score": 7120,
+      "out_of_scale": true,
+      "source_json": null
+    },
+    {
+      "id": "out_of_scale_below",
+      "expect": "legacy_unobserved",
+      "score": 299,
+      "out_of_scale": true,
+      "source_json": "{\"aave\":{\"real\":false},\"univ3\":{\"real\":false},\"snapshot\":{\"real\":false},\"account\":{\"real\":false}}"
+    },
+    {
+      "id": "out_of_scale_fraction_inside",
+      "expect": "versioned",
+      "score": 712.9,
+      "out_of_scale": true,
+      "source_json": "{\"model\":\"2026.12\",\"coverage\":1}"
+    },
+    {
+      "id": "legacy_sources_all_arrays",
+      "expect": "no_provenance",
+      "score": 575,
+      "source_json": "{\"aave\":[],\"univ3\":[],\"snapshot\":[],\"account\":[]}"
+    },
+    {
+      "id": "legacy_account_without_first_tx_key",
+      "expect": "legacy_observed",
+      "score": 540,
+      "source_json": "{\"aave\":{\"real\":true,\"hasPosition\":false},\"univ3\":{\"real\":true,\"count\":0},\"snapshot\":{\"real\":true,\"voteCount\":0},\"account\":{\"real\":true}}"
+    },
+    {
+      "id": "legacy_univ3_without_count",
+      "expect": "legacy_observed",
+      "score": 540,
+      "source_json": "{\"aave\":{\"real\":true,\"hasPosition\":false},\"univ3\":{\"real\":true},\"snapshot\":{\"real\":true,\"voteCount\":0},\"account\":{\"real\":true,\"firstTxAt\":null}}"
+    }
+  ]
+}

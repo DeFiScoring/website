@@ -143,6 +143,51 @@ check("methodology §4 scopes 'never overridden by hand' to the wallet score",
   /The wallet score is computed at request time from these sources\. It is never set, adjusted, or overridden by hand\./.test(meth) &&
   !/No score is ever set, adjusted, or overridden by hand/.test(meth), null);
 
+// ── activation guard (#597) ─────────────────────────────────────────────────
+// The flag is turned on only from a commit whose CI ran the journey twice:
+// the control on the default build, and the rehearsal on a flag-on copy
+// built elsewhere. Once any of those steps is in the workflow, all of them
+// must be (removing one fails here); with research_entry true they are
+// required outright.
+const REHEARSAL_STEPS = {
+  control: /node test\/research-journey-a11y\.cjs --expect-off\b/,
+  "flag-on build to a separate destination": /jekyll build\b[^\n]*--config _config\.yml,[^\n]*flag-on[^\n]*--destination\s+(?!_site\b)\S+/,
+  rehearsal: /SITE_DIR=\S+[^\n]*node test\/research-journey-a11y\.cjs(?![^\n]*--expect-off)/,
+  "onboarding on the flag-on copy": /SITE_DIR=\S+[^\n]*node test\/onboarding-a11y\.cjs/,
+  "access states on the flag-on copy": /SITE_DIR=\S+[^\n]*node test\/access-state-a11y\.cjs/,
+};
+function activationProblems(yml, flagOn) {
+  const have = Object.fromEntries(Object.entries(REHEARSAL_STEPS).map(([k, re]) => [k, re.test(yml)]));
+  const any = Object.values(have).some(Boolean);
+  if (!flagOn && !any) return [];
+  return Object.entries(have).filter(([, v]) => !v).map(([k]) => `${flagOn ? "research_entry is true but" : "the rehearsal is partial:"} no ${k} step`);
+}
+{
+  const full = [
+    "      - run: node test/research-journey-a11y.cjs --expect-off",
+    "      - run: bundle exec jekyll build --config _config.yml,\"$RUNNER_TEMP/flag-on.yml\" --destination \"$RUNNER_TEMP/site-research-on\"",
+    "      - run: SITE_DIR=\"$RUNNER_TEMP/site-research-on\" node test/research-journey-a11y.cjs",
+    "      - run: SITE_DIR=\"$RUNNER_TEMP/site-research-on\" node test/onboarding-a11y.cjs",
+    "      - run: SITE_DIR=\"$RUNNER_TEMP/site-research-on\" node test/access-state-a11y.cjs",
+  ];
+  const without = (i) => full.filter((_, j) => j !== i).join("\n");
+  check("activation guard: flag off and no rehearsal steps is allowed (today's state)", activationProblems("", false).length === 0);
+  check("activation guard: flag on without the steps fails, naming each", activationProblems("", true).length === Object.keys(REHEARSAL_STEPS).length);
+  check("activation guard: flag on with every step passes", activationProblems(full.join("\n"), true).length === 0, activationProblems(full.join("\n"), true));
+  check("activation guard: removing the control fails", activationProblems(without(0), false).some((p) => /no control step/.test(p)));
+  check("activation guard: removing the rehearsal fails", activationProblems(without(2), false).some((p) => /no rehearsal step/.test(p)));
+  check("activation guard: a flag-on build into _site (overwriting the default) is not the rehearsal build",
+    activationProblems(full.join("\n").replace(/--destination \S+/, "--destination _site"), false).some((p) => /separate destination/.test(p)));
+  check("activation guard: removing a neighbour suite fails", activationProblems(without(3), false).some((p) => /onboarding/.test(p)));
+  const yml = read(".github/workflows/tests.yml");
+  const problems = activationProblems(yml, flag === "true");
+  check("activation guard: tests.yml and _config.yml agree (#597)", problems.length === 0, problems);
+  if (!problems.length && !REHEARSAL_STEPS.control.test(yml)) console.log("NOTE  tests.yml has no rehearsal steps yet (S03 applies them, #597); research_entry must stay false until it does");
+  const doc = read("docs/research-journey.md");
+  check("docs/research-journey.md states the activation rule and names the rehearsal step",
+    /only from a commit whose[^.]*rehearsal[^.]*green/i.test(doc) && /--expect-off/.test(doc), null);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

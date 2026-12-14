@@ -8,9 +8,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import {
-  TIE_POLICY, WITHHELD_REASONS, buildSnapshot, persistSnapshot, restateSnapshot, loadSnapshot,
-  currentSnapshot, replaySnapshot, diffSnapshots, assertInvariants, canonicalJson,
+  TIE_POLICY, WITHHELD_REASONS, buildSnapshot, persistSnapshot as persistChecked, restateSnapshot as restateChecked, loadSnapshot,
+  currentSnapshot, replaySnapshot, diffSnapshots, assertInvariants, canonicalJson, loadCitedObservations,
 } from "../worker/lib/rank-snapshot.js";
+import { appendPrice, appendSupply } from "../worker/lib/observations.js";
+// These fixtures publish snapshots built from declared inputs that are not
+// stored as observations, so the publication precondition (#589: ranked rows
+// reconcile with the stored observations they cite) is switched off here,
+// explicitly. test/rank-snapshot.mjs section "publication reconciles" covers it.
+const persistSnapshot = (db, b, o = {}) => persistChecked(db, b, { reconcile: false, ...o });
+const restateSnapshot = (db, id, b, o = {}) => restateChecked(db, id, b, { reconcile: false, ...o });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
@@ -467,14 +474,82 @@ let N1;
   check("validate: bad snapshot time throws", await rejects(buildSnapshot({ ...base, snapshot_at: "yesterday" })));
 }
 
+// ---- 10b. publication reconciles with the stored observations (#589) ---------------------------------
+{
+  const rdb = new D1(path.join(root, "migrations"));
+  const S = Date.parse("2026-12-05T00:00:00.000Z"), at = new Date(S).toISOString();
+  const POL = { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" };
+  const E18 = "000000000000000000";
+  const subj = (n) => ({ subject_type: "asset", subject_id: "ast_" + String(900 + n).padStart(26, "0") });
+  const ev = (k, o = {}) => ({ source_id: "src:fixture", evidence_locator: `fixture:reconcile#${k}`, observed_at: S - 60000, ingested_at: S - 59000, status: "observed", ...o });
+  const store = async (x, price, supply, o = {}) => ({
+    p: await appendPrice(rdb, { subject: x, ...ev("p"), quote_currency: "USD", price, source_kind: "aggregator", ...(o.p || {}) }),
+    s: await appendSupply(rdb, { subject: x, ...ev("s"), definition: "circulating", amount_base: supply + E18, decimals: 18, units: "token", attribution: "third_party_computed", methodology_ref: "fixture", ...(o.s || {}) }),
+  });
+  const mem = (x, price, supply, refs, inputs = {}) => ({ ...x, decision: "eligible",
+    price: { amount: price, currency: "USD", observed_at: new Date(S - 60000).toISOString() },
+    supply: { base: supply + E18, decimals: 18, observed_at: new Date(S - 60000).toISOString() },
+    inputs: { price_obs_id: refs?.p?.obs_id ?? null, supply_obs_id: refs?.s?.obs_id ?? null, ...inputs } });
+  const build = (members, snapshot_at = at, complete = true) => buildSnapshot({ cohort_id: "fungible", snapshot_at, max_observation_age_s: 86400, policies: POL, crawl: complete ? { complete: true } : { complete: false, reason: "crawl timed out" }, members });
+  const counts = () => rdb.db.prepare("SELECT (SELECT COUNT(*) FROM rank_snapshots) AS h, (SELECT COUNT(*) FROM rank_snapshot_rows) AS r").get();
+  const NOWP = "2026-12-05T01:00:00.000Z";
+  const refusedWith = async (p, reason, sid) => {
+    const before = counts(); const r = await p; const after = counts();
+    return r.result === "rejected-unreconciled" && before.h === after.h && before.r === after.r &&
+      r.unreconciled.length === 1 && r.unreconciled[0].reason === reason && (!sid || r.unreconciled[0].subject_id === sid) ? r : null;
+  };
+
+  const [X, Y, Z] = [subj(1), subj(2), subj(3)];
+  const rx = await store(X, "3", "100"), ry = await store(Y, "2", "50"), rz = await store(Z, "5", "10");
+
+  // The study's example: a member declared at price 8 while its inputs cite stored price 3 and supply 100.
+  const p8 = await refusedWith(persistChecked(rdb, await build([mem(X, "8", "100", rx), mem(Y, "2", "50", ry)]), { now: NOWP }), "value-mismatch", X.subject_id);
+  check("publish: a ranked row whose cap does not follow from the cited observations is refused, nothing written", p8 && p8.unreconciled[0].cap_published === "800.000000" && p8.unreconciled[0].cap_recomputed === "300.000000", p8);
+  check("publish: a row citing another subject's price is refused as foreign-subject",
+    !!(await refusedWith(persistChecked(rdb, await build([mem(X, "2", "100", { p: ry.p, s: rx.s }), mem(Y, "2", "50", ry)]), { now: NOWP }), "foreign-subject", X.subject_id)));
+  check("publish: a ranked row that cites nothing is refused as observation-not-found",
+    !!(await refusedWith(persistChecked(rdb, await build([mem(X, "3", "100", null), mem(Y, "2", "50", ry)]), { now: NOWP }), "observation-not-found", X.subject_id)));
+  check("publish: a row citing an id that is not stored is refused as observation-not-found",
+    !!(await refusedWith(persistChecked(rdb, await build([mem(X, "3", "100", { p: { obs_id: "pob_missing" }, s: rx.s }), mem(Y, "2", "50", ry)]), { now: NOWP }), "observation-not-found")));
+  // Netting has no contracted amounts until #164: a netted list excuses nothing.
+  const net = await refusedWith(persistChecked(rdb, await build([mem(X, "3", "60", rx, { netted: [{ chain: "fixture-l2", reason: "bridged-representation" }] }), mem(Y, "2", "50", ry)]), { now: NOWP }), "value-mismatch", X.subject_id);
+  check("publish: a netted row whose cited supply is the gross supply is refused, its netting list reported", net && net.unreconciled[0].netting.length === 1, net);
+
+  const good = await build([mem(X, "3", "100", rx), mem(Y, "2", "50", ry), mem(Z, "5", "10", rz)]);
+  const ok = await persistChecked(rdb, good, { now: NOWP });
+  check("publish: rows that reconcile are published", ok.result === "applied" && ok.status === "published", ok);
+  check("publish: the identical rebuild is still a no-op", (await persistChecked(rdb, await build([mem(X, "3", "100", rx), mem(Y, "2", "50", ry), mem(Z, "5", "10", rz)]), { now: NOWP })).result === "no-op");
+  const inc = await persistChecked(rdb, await build([mem(X, "8", "100", rx)], new Date(S + 2000).toISOString(), false), { now: NOWP });
+  check("publish: an incomplete build is stored as incomplete, never public, and not reconciled", inc.result === "applied" && inc.status === "incomplete", inc);
+  const off = await persistChecked(rdb, await build([mem(X, "8", "100", rx)], new Date(S + 3000).toISOString()), { now: NOWP, reconcile: false });
+  check("publish: reconcile:false is an explicit opt-out (fixtures with unstored inputs)", off.result === "applied", off);
+
+  // Restatement: a corrected value must cite a stored restated observation.
+  const badRestate = await refusedWith(restateChecked(rdb, ok.snapshot_id, await build([mem(X, "3", "120", rx), mem(Y, "2", "50", ry), mem(Z, "5", "10", rz)]), { note: "correction crq_fixture: X supply", now: "2026-12-05T02:00:00.000Z" }), "value-mismatch", X.subject_id);
+  check("restate: a corrected supply that cites the old observation is refused, nothing written", !!badRestate, badRestate);
+  const sx2 = await appendSupply(rdb, { subject: X, ...ev("s2", { ingested_at: S + 3600000 }), definition: "circulating", amount_base: "120" + E18, decimals: 18, units: "token", attribution: "third_party_computed", methodology_ref: "fixture", supersedes: rx.s.obs_id });
+  const goodRestate = await restateChecked(rdb, ok.snapshot_id, await build([mem(X, "3", "120", { p: rx.p, s: sx2 }), mem(Y, "2", "50", ry), mem(Z, "5", "10", rz)]), { note: "correction crq_fixture: X supply", now: "2026-12-05T02:00:00.000Z" });
+  check("restate: a corrected supply citing the stored restated observation is applied", goodRestate.result === "applied" && goodRestate.supersedes === ok.snapshot_id, goodRestate);
+
+  // More cited ids than one statement may bind: loaded in chunks.
+  const many = [];
+  for (let i = 0; i < 120; i++) { const x = subj(100 + i); many.push(mem(x, "1", String(1 + i), await store(x, "1", String(1 + i)))); }
+  const loaded = await loadCitedObservations(rdb, (await build(many, new Date(S + 1000).toISOString())).rows);
+  check("loadCitedObservations: 120 prices and 120 supplies load across statements of at most 90 ids", loaded.price.size === 120 && loaded.supply.size === 120 && loaded.fx.size === 0, [loaded.price.size, loaded.supply.size, loaded.fx.size]);
+  const big = await persistChecked(rdb, await build(many, new Date(S + 1000).toISOString()), { now: NOWP });
+  check("publish: a 120-row snapshot that reconciles is published, every row ranked", big.result === "applied" && big.status === "published" &&
+    rdb.db.prepare("SELECT COUNT(*) AS n FROM rank_snapshot_rows WHERE snapshot_id = ? AND row_status = 'ranked'").get(big.snapshot_id).n === 120, big);
+}
+
 // ---- 11. contract document (#589) --------------------------------------------------------------
 {
   const doc = readFileSync(path.join(root, "docs/data-contracts/capitalization.md"), "utf8");
   check("contract: an undated input is withheld as stale-input, null included", /\*\*Undated inputs \(#589\)\.\*\*/.test(doc) && /missing or `null` `observed_at` on any one of them withholds the row as `stale-input`/.test(doc));
   check("contract: persist and restate refuse a build that no longer matches its hash", /`rejected-integrity` \(#589\)/.test(doc) && doc.includes('`check: "invariants"`') && doc.includes('`check: "content-hash"`') && /writes no header and no rows/.test(doc));
   check("contract: replay compares the rebuild and the stored rows", ["`rebuild_match`", "`rows_consistent`", "`stored_hash`", "`header_missing`", "as JSON text"].every((w) => doc.includes(w)));
-  check("contract: reconciliation reasons and the netting rule are stated, and it is not yet a gate",
-    ["`observation-not-found`", "`foreign-subject`", "`value-mismatch`", "`reconcileSnapshot`"].every((w) => doc.includes(w)) && /\*\*Netted rows\.\*\*/.test(doc) && /\*\*Not a gate yet\.\*\*/.test(doc));
+  check("contract: reconciliation reasons, the netting rule and the publication gate are stated",
+    ["`observation-not-found`", "`foreign-subject`", "`value-mismatch`", "`reconcileSnapshot`"].every((w) => doc.includes(w)) && /\*\*Netted rows\.\*\*/.test(doc) &&
+    /\*\*A condition of publication \(#589\)\.\*\*[^\n]*`rejected-unreconciled`[^\n]*`reconcile: false`/.test(doc));
 }
 
 const failed = results.filter((r) => !r.ok);

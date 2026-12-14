@@ -595,7 +595,7 @@ async function workflowRun(browser, base, vp, steps, done) {
           // The workflow's export step: a download event and parsed content, per format.
           if (BIND.steps.export === v) {
             step(engine, xvp.name, "export", v, parsed.json === true && parsed.csv === true,
-              ["json", "csv"].map((f) => `${f}: ${parsed[f] === true ? `downloaded ${got[f].name}` : got[f] ? "downloaded, content not accepted" : "no download"}`).join("; "));
+              ["json", "csv"].map((f) => `${f}: ${parsed[f] === true ? `downloaded ${got[f].name}, ${f === "json" ? `parsed, snapshot ${got[f].snapshot_id}` : `parsed, ${got[f].rows} row(s) naming the snapshot`}` : got[f] ? "downloaded, content not accepted" : "no download"}`).join("; "));
           }
         }
       }
@@ -617,7 +617,19 @@ async function workflowRun(browser, base, vp, steps, done) {
     for (const u of TABLE.unknown) {
       const { ctx, page } = await newPage(browser, base, VIEWPORTS[1]);
       const resp = await page.goto(base + u.path, { waitUntil: "load" });
-      const st = resp.status(), h = await heading(page);
+      const st = resp.status();
+      // An unknown identifier on a real route is answered by the page itself
+      // (#139): the static page loads (200 until the #86 cutover), then the
+      // page must say plainly that the record does not exist.
+      let h = await heading(page);
+      if (u.expect_heading) {
+        const re = new RegExp(u.expect_heading, "i");
+        for (let i = 0; i < 25 && !re.test(h || ""); i++) { await page.waitForTimeout(200); h = await heading(page); }
+        const said = re.test(h || "");
+        const row = { engine, view: u.path, viewport: VIEWPORTS[1].name, check: `unknown identifier says "${u.expect_heading}"`, ok: said, detail: `h1 ${JSON.stringify(h)}` };
+        if (!said) { if (u.known_deviation) report.known.push({ ...row, issue: u.known_deviation }); else report.failures.push(row); }
+        console.log(`  ${said ? "PASS" : u.known_deviation ? "KNOWN" : "FAIL"}  ${u.path}: ${said ? "says" : "does not say"} ${JSON.stringify(u.expect_heading)} (status ${st}, h1 ${JSON.stringify(h)})${!said && u.known_deviation ? ` → ${u.known_deviation}` : ""}`);
+      }
       report.unknown.push({ engine, path: u.path, status: st, heading: h });
       if (st !== u.expect_status) {
         const row = { engine, view: u.path, viewport: "desktop", check: `unknown path answers ${u.expect_status}`, ok: false, detail: `${st} with h1 ${JSON.stringify(h)} (not_found_handling=${NFH})` };
@@ -631,11 +643,17 @@ async function workflowRun(browser, base, vp, steps, done) {
 
   // A run that tested nothing is a failure, not an empty pass (#564).
   report.failures.push(...E.runProblems(report, { required: RUN.required }));
+  // Every engine asked for and not tested is in the skip register (#140).
+  const SKIPS = JSON.parse(fs.readFileSync(path.resolve(opt("--skips") || path.join(__dirname, "engine-skips.json")), "utf8"));
+  report.failures.push(...E.skipProblems(report, SKIPS));
+  report.skips = (report.engines || []).filter((e) => e.status !== "tested").map((e) => ({ engine: e.engine, reason: e.reason, issue: ((SKIPS.skips || []).find((x) => x.engine === e.engine) || {}).issue || null }));
+  report.support_statement = E.supportStatement(report, { date: new Date().toISOString().slice(0, 10) });
   // Evidence for the #246 "workflows" gate (PR #314), from recorded actions only.
   report.workflows_evidence = E.buildWorkflowsEvidence(report, TABLE);
 
   console.log(`\nengines: ${report.engines.map((e) => `${e.engine} ${e.status}${e.version ? " " + e.version : ""}${e.reason ? " (" + e.reason + ")" : ""}`).join("; ")}`);
   console.log(`not tested: ${report.not_tested.map((n) => n.view).join(", ") || "none"}`);
+  console.log(`support statement: ${report.support_statement}`);
   if (report.known.length) {
     console.log(`known deviations (${report.known.length}, each linked):`);
     const g = {}; for (const k of report.known) (g[`${k.check} → ${k.issue}`] ??= []).push(`${k.engine}:${k.view}`);
