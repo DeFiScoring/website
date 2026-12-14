@@ -245,7 +245,7 @@ environment variable, or into any agent prompt — prompts are stored in history
 improves data quality on paths that already degrade gracefully, whereas A and
 B change what can be deployed and what the database can store.
 
-Then redeploy once (`npm run deploy`) so the worker picks up the secret, and
+Then publish once through `.github/workflows/deploy.yml` (Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled, #548) so the worker picks up the secret, and
 run this checklist top to bottom.
 
 ## Wallet sign-in and linking
