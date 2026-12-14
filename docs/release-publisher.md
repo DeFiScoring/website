@@ -384,11 +384,71 @@ that needs them (or before merging it to `main`):
 no token and runs no environment. It runs `scripts/release-schema-gate.mjs`
 against the candidate's `migrations/` directory and the attestation:
 
-| Condition | Gate result | End state |
+| Condition (slot list, transitional) | Gate result | End state |
 |---|---|---|
-| Every file is at or below the attested one | `ready` | — |
-| A file is above it, or the attestation names no file in the candidate (a renamed or renumbered slot) | `refused`: the job fails, `upload` never starts | `not-published` |
+| Every candidate file is in a listed slot, range or file name, and every range is dense | `ready` | — |
+| A candidate file is not listed, a listed slot or name matches no file (renamed or renumbered), or the list is ambiguous or malformed | `refused`: the job fails, `upload` never starts | `not-published` |
 | No attestation | `unattested`: a warning, not enforced | — |
+
+The slot list cannot see an applied file whose bytes were edited, nor a file
+renamed inside its own slot, nor which database it describes, nor when. It
+stays only for the transition to the evidence manifest below (#550).
+
+### Evidence manifest (#550)
+
+The manifest replaces the slot list. It is written from the same read-only
+dump #391 reads (the two `SELECT`s in `DUMP_SQL`), reviewed, and then
+evaluated against the candidate tree:
+
+```bash
+node scripts/schema-readiness.mjs --dump d1-dump.json --emit-manifest d1-evidence.json --database-id <HEALTH_DB id> --taken-at <time the dump was taken>
+```
+
+```bash
+node scripts/release-schema-gate.mjs --manifest d1-evidence.json --max-age-hours <owner's maximum> --json schema.json --summary
+```
+
+Run the first command from the commit that was migrated: the manifest
+records the sha256 of each applied file as it is in that checkout. It also
+records the database id, the capture time, the `d1_migrations` names in
+order, the column rows and their fingerprint. The gate recomputes
+readiness from the manifest against the candidate, so a manifest claiming
+`ready` is not believed. It reads the database id from the candidate's
+`wrangler.jsonc` (`HEALTH_DB`).
+
+| Condition | State | Exit |
+|---|---|---|
+| No manifest | `missing` | 1 |
+| Not JSON, wrong schema, a recorded name without a sha256, or columns that no longer hash to `columns_sha256` | `malformed` | 1 |
+| No maximum age given (`--max-age-hours` or `D1_EVIDENCE_MAX_AGE_HOURS`) | `unconfigured` | 1 |
+| `database_id` is not `wrangler.jsonc`'s `HEALTH_DB` id | `wrong-database` | 1 |
+| Taken longer ago than the maximum age, or in the future | `stale` | 1 |
+| At the upload re-check, the manifest's sha256 is not the one the candidate job evaluated (`--expect-sha256`) | `evidence-changed` | 1 |
+| A recorded name the candidate lacks, including a rename that keeps the slot number | `renamed` | 1 |
+| A candidate file whose bytes differ from the recorded sha256 | `changed` | 1 |
+| #391 readiness, recomputed, is `drift` | `drift` | 1 |
+| A candidate migration the manifest does not record | `pending` | 1 |
+| None of the above | `ready` | 0 |
+
+`scripts/release-record.mjs finalize --schema-evidence schema.json` writes
+the manifest's sha256, capture time and database id into the release
+record beside the state. Each state has a fixture in
+`test/worker-release-contract.mjs`.
+
+**Not switched on yet.** Wiring this into `deploy.yml` (in `candidate` with
+`--require`, then again at the top of `upload` with `--expect-sha256`, after
+environment approval) stops every deploy until a manifest exists. That is
+intended, but it is the owner's call, together with two decisions:
+
+1. **Evidence source.** Either a manifest committed through a reviewed pull
+   request (CI holds no credential), or a read-only D1 token in the deploy
+   job.
+2. **Maximum age**, and who may approve a release whose evidence is older.
+
+The prepared workflow change is
+`docs/handoffs/2026-12-14/S03-550-deploy.patch`. It assumes a committed
+manifest at `release/d1-evidence.json` and a repository variable
+`D1_EVIDENCE_MAX_AGE_HOURS`. Both names are proposals.
 
 The candidate job also re-checks that the commit is still `main`'s head, so a
 superseded run never enters `production`. Live run 48618902464 showed why
@@ -449,12 +509,12 @@ ledger row, so the next `migrate:remote` runs the file a second time.
 | Check | Where | Holds a credential? | Approves a deploy? |
 |---|---|---|---|
 | Tests, site build, dry-run, browser checks (install retried at most 3 times; the browser check never retried) | `test`, `build` jobs | no | no: a failure stops the run |
-| Head of `main` and D1 schema attestation | `candidate` job | no (`GITHUB_TOKEN` read only) | no: it only refuses |
+| Head of `main` and D1 schema attestation (evidence manifest once switched on, #550) | `candidate` job | no (`GITHUB_TOKEN` read only) | no: it only refuses |
 | Artifact by id with `digest-mismatch: error`, manifest commit = `GITHUB_SHA`, site and bundle digests = build outputs | `upload` job, before `wrangler deploy` | Cloudflare token present but not yet used | no: it only refuses |
 | `/health` and `/release.json` name the commit; www → apex | `verify` job | no | no: it records published-unverified |
 | Merge to `main` | GitHub | owner | **yes** |
 | Required reviewers on the `production` environment (if configured) | GitHub environment | owner | **yes** |
-| `D1_SCHEMA_READY_THROUGH` value | repository variable | owner | **yes**, for releases with new migrations |
+| `D1_SCHEMA_READY_THROUGH` value, or the reviewed evidence manifest and its maximum age (#550) | repository variable / reviewed PR | owner | **yes**, for releases with new migrations |
 | `npm run migrate:remote`, rollback, Workers Builds and Pages settings | owner's machine or dashboard | owner | **yes** |
 
 A green check only ever means "not refused". Every row marked **yes** is an

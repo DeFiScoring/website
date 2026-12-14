@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — D1 evidence manifest for the release gate (#550)
+
+- `scripts/release-schema-gate.mjs --manifest` evaluates a reviewed evidence manifest instead of a slot list. The manifest holds the database id, capture time, `d1_migrations` names, the sha256 of each applied file, and the column rows with their fingerprint. The gate recomputes readiness itself and refuses with a named state:
+  - `missing`, `malformed`, `unconfigured` (no maximum age set) and `wrong-database` (not the `HEALTH_DB` id in `wrangler.jsonc`);
+  - `stale`, and `evidence-changed` (at the upload re-check);
+  - `renamed` (including a rename within the same slot), `changed` (an applied file was edited), `drift` and `pending`.
+- `scripts/schema-readiness.mjs --emit-manifest` writes the manifest from the same read-only dump. A file that does not apply in file order no longer crashes its table-naming pass.
+- `scripts/release-record.mjs finalize --schema-evidence` records the evidence sha256, capture time and database id.
+- `test/worker-release-contract.mjs` has one fixture per state, CLI exit codes, and the two probes from #550: 0012 with edited bytes, and 0020 renamed in its slot. The slot-list gate still returns `ready` for both; the manifest refuses them.
+- Not switched on. The `deploy.yml` change (`--require` in `candidate`, a re-check at the top of `upload`, and evidence in the release record) is prepared as `docs/handoffs/2026-12-14/S03-550-deploy.patch`. Applying it waits for the owner's choice of evidence source and maximum age, because until a manifest exists it stops every deploy.
+
 ## Unreleased — Migrations 0040 and 0041 allocated; index promoted (#200)
 
 - Session 11's two schema proposals are now migrations, in request order:

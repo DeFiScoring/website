@@ -19,7 +19,8 @@ import path from "node:path";
 import { buildManifest, verifyAgainst } from "../scripts/release-assets.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 import { uploadSummary, uploadStage, buildRecord, summaryMarkdown, endState } from "../scripts/release-record.mjs";
-import { evaluateSchemaGate, migrationFiles, suggestFromDump } from "../scripts/release-schema-gate.mjs";
+import { evaluateSchemaGate, migrationFiles, suggestFromDump, evaluateEvidence, healthDbId, columnsSha256, sha256 as sha256Hex } from "../scripts/release-schema-gate.mjs";
+import { evidenceManifest, DUMP_SQL } from "../scripts/schema-readiness.mjs";
 import { releaseConfig } from "../scripts/release-assets.mjs";
 import { parseJsonc, configFacts } from "../scripts/check-dryrun.mjs";
 import { fileURLToPath } from "node:url";
@@ -320,6 +321,140 @@ try {
   const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8"));
   const pinned = { ...pkg.dependencies, ...pkg.devDependencies }.playwright;
   check("retry: playwright is pinned exactly and the lockfile agrees", /^\d+\.\d+\.\d+$/.test(pinned) && lock.packages["node_modules/playwright"]?.version === pinned, pinned);
+}
+
+// ---- D1 evidence manifest (#550) ----
+// Each refusal the issue lists has its own fixture here, built from a copy of
+// the real migrations/ and wrangler.jsonc in a temporary candidate tree. The
+// two probes from the #550 check (edited bytes in 0012, 0020 renamed in its
+// slot) return `ready` from the slot-list gate on main; here they refuse.
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const all = migrationFiles(path.join(repo, "migrations"));
+  const DB_ID = healthDbId(path.join(repo, "wrangler.jsonc"));
+  check("evidence: the HEALTH_DB id is read from wrangler.jsonc", /^[0-9a-f-]{36}$/.test(DB_ID ?? ""), DB_ID);
+  const tree = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "d1-evidence-"));
+    fs.cpSync(path.join(repo, "migrations"), path.join(d, "migrations"), { recursive: true });
+    fs.copyFileSync(path.join(repo, "wrangler.jsonc"), path.join(d, "wrangler.jsonc"));
+    return d;
+  };
+  const dumpOf = (names) => {
+    const db = new DatabaseSync(":memory:");
+    for (const n of names) db.exec(fs.readFileSync(path.join(repo, "migrations", n), "utf8"));
+    const columns = db.prepare(DUMP_SQL.columns).all().map((r) => ({ ...r }));
+    db.close();
+    return { migrations: [...names], columns };
+  };
+  const T0 = "2026-12-14T09:00:00.000Z";
+  const NOW = new Date("2026-12-14T12:00:00.000Z");
+  const text = (m) => JSON.stringify(m, null, 2) + "\n";
+  const cand = tree();
+  const dirs = [cand];
+  try {
+    const full = await evidenceManifest(repo, dumpOf(all), { databaseId: DB_ID, takenAt: T0, state: "ready" });
+    const base = { candidateRoot: cand, databaseId: DB_ID, now: NOW, maxAgeHours: 24 };
+    const ev = (m, extra = {}) => evaluateEvidence({ ...base, manifestText: typeof m === "string" ? m : text(m), ...extra });
+    let e = await ev(full);
+    check("evidence: a manifest recording every candidate file, byte for byte, in the bound database → ready, exit 0",
+      e.ok && e.state === "ready" && e.evidence.sha256 === sha256Hex(text(full)) && e.evidence.taken_at === T0 && e.evidence.age_hours === 3, e);
+    check("evidence: the manifest records columns_sha256 the gate recomputes", full.columns_sha256 === columnsSha256(full.columns) && full.migrations.length === all.length);
+
+    e = await evaluateEvidence({ ...base, manifestText: null });
+    check("evidence: no manifest → missing", !e.ok && e.state === "missing", e);
+    e = await ev(full, { now: new Date("2026-12-15T09:00:01.000Z") });
+    check("evidence: older than the maximum age (24 h) → stale, named with its age", !e.ok && e.state === "stale" && /24 h ago, older than the maximum age of 24 h/.test(e.reason), e);
+    e = await ev(full, { now: new Date("2026-12-14T08:00:00.000Z") });
+    check("evidence: taken_at in the future → stale (refused)", !e.ok && e.state === "stale" && /in the future/.test(e.reason), e);
+    e = await ev(full, { maxAgeHours: null });
+    check("evidence: no maximum age set → unconfigured (the owner's decision), refused", !e.ok && e.state === "unconfigured", e);
+    e = await ev({ ...full, database_id: "00000000-0000-4000-8000-000000000000" });
+    check("evidence: a database id that is not wrangler.jsonc's HEALTH_DB id → wrong-database", !e.ok && e.state === "wrong-database" && e.reason.includes(DB_ID), e);
+    e = await ev(full, { expectSha256: "0".repeat(64) });
+    check("evidence: upload re-check: the manifest changed after the candidate job evaluated it → evidence-changed", !e.ok && e.state === "evidence-changed", e);
+    e = await ev(full, { expectSha256: sha256Hex(text(full)) });
+    check("evidence: upload re-check with the same manifest → ready", e.ok, e);
+
+    // Probe 1 from #550: 0020 renamed in its own slot.
+    const ren = tree(); dirs.push(ren);
+    const r20 = all.find((f) => f.startsWith("0020_"));
+    fs.renameSync(path.join(ren, "migrations", r20), path.join(ren, "migrations", r20.replace(/\.sql$/, "_v2.sql")));
+    e = await ev(full, { candidateRoot: ren });
+    check("evidence: a recorded name the candidate lacks, renamed in the same slot → renamed, naming both names",
+      !e.ok && e.state === "renamed" && e.reason.includes(`${r20} (slot 0020 now holds ${r20.replace(/\.sql$/, "_v2.sql")})`), e);
+    // The transitional slot list, set from the dump before the rename, still says ready: the defect #550 reports.
+    const oldGate = evaluateSchemaGate({ files: migrationFiles(path.join(ren, "migrations")), readyThrough: suggestFromDump({ migrations: all }, all).attestation });
+    check("evidence: (contrast) the transitional slot list cannot see that rename; only the manifest refuses it", oldGate.ok && oldGate.state === "ready", oldGate);
+
+    // Probe 2 from #550: bytes appended to an applied migration.
+    const ed = tree(); dirs.push(ed);
+    const w12 = all.find((f) => f.startsWith("0012_"));
+    fs.appendFileSync(path.join(ed, "migrations", w12), "\nDROP TABLE IF EXISTS watched_wallets;\n");
+    e = await ev(full, { candidateRoot: ed });
+    check("evidence: an applied migration whose bytes differ from the recorded sha256 → changed, named", !e.ok && e.state === "changed" && e.problems.join() === w12, e);
+
+    // The database lacks a table a recorded migration creates: #391 drift.
+    const t = full.columns[0].tbl;
+    const cols = full.columns.filter((c) => c.tbl !== t);
+    e = await ev({ ...full, columns: cols, columns_sha256: columnsSha256(cols) });
+    check("evidence: readiness recomputed from the manifest is drift → drift, naming the table", !e.ok && e.state === "drift" && e.reason.includes(`missing-table: ${t}`), e);
+    e = await ev({ ...full, readiness: "ready", columns: cols, columns_sha256: columnsSha256(cols) });
+    check("evidence: a manifest that claims `ready` is not believed: readiness is recomputed", !e.ok && e.state === "drift", e);
+
+    // The candidate adds a migration the evidence does not record.
+    const last = all[all.length - 1];
+    const partial = await evidenceManifest(repo, dumpOf(all.slice(0, -1)), { databaseId: DB_ID, takenAt: T0, state: "pending" });
+    e = await ev(partial);
+    check("evidence: a candidate migration the manifest does not record → pending, named", !e.ok && e.state === "pending" && e.pending.join() === last, e);
+
+    // Hand edits that the manifest's own hashes expose.
+    e = await ev({ ...full, columns: full.columns.slice(1) });
+    check("evidence: columns edited after capture (columns_sha256 no longer matches) → malformed", !e.ok && e.state === "malformed" && /edited after it was taken/.test(e.reason), e);
+    const { [all[3]]: _drop, ...lessFiles } = full.files;
+    e = await ev({ ...full, files: lessFiles });
+    check("evidence: a recorded name without a sha256 → malformed, named", !e.ok && e.state === "malformed" && e.reason.includes(all[3]), e);
+    e = await ev("{not json");
+    check("evidence: not JSON → malformed", !e.ok && e.state === "malformed", e);
+    e = await ev({ ...full, schema: 2 });
+    check("evidence: an unknown manifest schema → malformed", !e.ok && e.state === "malformed", e);
+
+    // The CLI the workflow calls: exit codes, no credential, no network.
+    const gate = path.join(repo, "scripts/release-schema-gate.mjs");
+    const mpath = path.join(cand, "evidence.json");
+    fs.writeFileSync(mpath, text(full));
+    const cli = (args, env = {}) => spawnSync(process.execPath, [gate, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+    let c = cli(["--manifest", path.join(cand, "absent.json"), "--candidate-root", cand, "--max-age-hours", "24", "--require"]);
+    check("evidence CLI: --require with no manifest → exit 1 (missing)", c.status === 1 && /D1 evidence refused \(missing\)/.test(c.stdout), c.stdout + c.stderr);
+    c = cli(["--manifest", mpath, "--candidate-root", cand, "--max-age-hours", "24", "--now", "2026-12-16T00:00:00Z"]);
+    check("evidence CLI: a stale manifest → exit 1", c.status === 1 && /\(stale\)/.test(c.stdout), c.stdout + c.stderr);
+    const jpath = path.join(cand, "evidence-result.json");
+    c = cli(["--manifest", mpath, "--candidate-root", cand, "--now", "2026-12-14T12:00:00Z", "--json", jpath], { D1_EVIDENCE_MAX_AGE_HOURS: "24" });
+    check("evidence CLI: a current manifest → exit 0; the maximum age can come from D1_EVIDENCE_MAX_AGE_HOURS; the database id from the candidate's wrangler.jsonc",
+      c.status === 0 && JSON.parse(fs.readFileSync(jpath, "utf8")).evidence.sha256 === sha256Hex(text(full)), c.stdout + c.stderr);
+    c = cli(["--manifest", mpath, "--candidate-root", cand, "--now", "2026-12-14T12:00:00Z"]);
+    check("evidence CLI: no maximum age anywhere → exit 1 (unconfigured)", c.status === 1 && /unconfigured/.test(c.stdout), c.stdout);
+
+    // The emitter: same bytes in, the manifest the gate accepts out.
+    const dpath = path.join(cand, "dump.json");
+    fs.writeFileSync(dpath, JSON.stringify(dumpOf(all)));
+    const opath = path.join(cand, "emitted.json");
+    c = spawnSync(process.execPath, [path.join(repo, "scripts/schema-readiness.mjs"), "--dump", dpath, "--emit-manifest", opath, "--database-id", DB_ID, "--taken-at", T0], { encoding: "utf8", env: { PATH: process.env.PATH } });
+    check("emit-manifest: writes the manifest from a read-only dump; it equals the one built in-process", c.status === 0 && fs.readFileSync(opath, "utf8") === text(full), c.stderr);
+    c = spawnSync(process.execPath, [path.join(repo, "scripts/schema-readiness.mjs"), "--dump", dpath, "--emit-manifest", opath + ".x"], { encoding: "utf8", env: { PATH: process.env.PATH } });
+    check("emit-manifest: refused (exit 2) without --database-id; nothing written", c.status === 2 && !fs.existsSync(opath + ".x"), c.stderr);
+
+    // The release record carries the evidence identity, not only the state.
+    const rec = buildRecord({ commit: C, test: "success", build: "success", candidate: "success", schema: "ready", upload: "skipped", verify: "skipped",
+      schemaEvidence: { ...JSON.parse(fs.readFileSync(jpath, "utf8")).evidence, state: "ready" } });
+    check("release record: shows the evidence sha256 and capture time", rec.candidate.schema_evidence?.sha256 === sha256Hex(text(full)) &&
+      rec.candidate.schema_evidence.taken_at === T0 && summaryMarkdown(rec).includes(`sha256:${sha256Hex(text(full)).slice(0, 16)}`), rec.candidate);
+    const refusedRec = buildRecord({ commit: C, test: "success", build: "success", candidate: "failure", schema: "stale", upload: "skipped", verify: "skipped" });
+    check("release record: an evidence refusal in the candidate job → not-published, naming the state",
+      refusedRec.end_state === "not-published" && /D1 evidence refused \(stale\)/.test(summaryMarkdown(refusedRec)), summaryMarkdown(refusedRec));
+  } finally {
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;
