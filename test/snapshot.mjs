@@ -9,7 +9,7 @@ import { registerFamily, registerVersion, transition, paramsHash } from "../work
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
-import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct } from "../worker/lib/snapshot.js";
+import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
@@ -54,6 +54,7 @@ const contextFor = async () => ({ class: "stablecoin", coverage: 1, sources: 2, 
 const job = (as_of, extra = {}) => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin",
   subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor, ...extra });
 const count = (t) => db.db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
+async function refusedCode(fn, code) { try { await fn(); return false; } catch (e) { return e.code === code; } }
 
 check("no snapshot yet before the first run", (await currentSnapshot(db, COHORT, T(0))).status === "no_snapshot_yet");
 
@@ -86,6 +87,14 @@ check("(b) its other assessed dimension is still shown", it3.state === "partiall
 check("(b) counts: 24 rated, 1 partially assessed, reason tallied", snapB.snapshot.coverage.rated === 24 && snapB.snapshot.coverage.partially_assessed === 1 &&
   snapB.snapshot.coverage.reasons.required_dimension_insufficient === 1, snapB.snapshot.coverage);
 check("(b) the new snapshot names its predecessor", snapB.snapshot.predecessor_id === a.snapshot_id);
+{
+  // Audit probe P1: re-running an older as-of used to move the pointer back to the old snapshot.
+  const events = count("risk_snapshot_pointer_events");
+  const again = await job(asOf0);
+  check("re-running day 0 after day 1 returns the day-0 snapshot and leaves day 1 current (no pointer regression)",
+    again.snapshot_id === a.snapshot_id && again.created === false && again.current === false &&
+    (await currentSnapshot(db, COHORT, T(1, 13))).snapshot.snapshot_id === b.snapshot_id && count("risk_snapshot_pointer_events") === events);
+}
 
 // ── (c) validation failure leaves the previous snapshot current, with age ──
 const items = snapB.items.slice(1).map((x) => ({ subject_type: x.subject.type, subject_id: x.subject.id, version_id: x.model_version,
@@ -123,6 +132,8 @@ const rev = await getSnapshot(db, d.snapshot_id);
 const changed = rev.items.find((x) => x.subject.id === SUBJECTS[5].subject_id);
 check("(d) the corrected subject differs in the revision", changed.state !== snapA.items.find((x) => x.subject.id === SUBJECTS[5].subject_id).state || JSON.stringify(changed.dimensions) !== JSON.stringify(snapA.items.find((x) => x.subject.id === SUBJECTS[5].subject_id).dimensions), changed);
 check("(d) the revision states its reason and target", rev.snapshot.revision_of === a.snapshot_id && /restated/.test(rev.snapshot.revision_reason));
+check("(d) a revision of a snapshot that is no longer current is readable but does not become current",
+  d.current === false && (await currentSnapshot(db, COHORT, T(2, 13))).snapshot.snapshot_id === b.snapshot_id);
 
 // ── (e) reconstruct every item ──────────────────────────────────────────────
 for (const [label, snap] of [["A", a], ["B", b], ["revision", d]]) {
@@ -144,6 +155,22 @@ check("(e) reconstruction of a pre-correction item uses the features as they wer
 const allItems = db.db.prepare("SELECT * FROM risk_snapshot_items").all();
 check("100% of published items have evidence links, model version and as-of",
   allItems.length > 0 && allItems.every((r) => JSON.parse(r.evidence_json).length >= 1 && r.version_id && r.as_of), allItems.length);
+{
+  // Evidence links come from the lineage chain: every evaluated item links each input observation (#179, #184).
+  const evaluated = allItems.filter((r) => r.evaluation_id);
+  const bad = evaluated.filter((r) => {
+    const ev = JSON.parse(r.evidence_json);
+    const obs = ev.filter((l) => l.rel === "observation");
+    const chainIds = db.db.prepare("SELECT DISTINCT fi.observation_id FROM evaluation_inputs ei JOIN feature_inputs fi ON fi.feature_id = ei.feature_id WHERE ei.evaluation_id = ? ORDER BY 1")
+      .all(r.evaluation_id).map((x) => x.observation_id);
+    return JSON.stringify(obs.map((l) => l.observation_id).sort()) !== JSON.stringify(chainIds) ||
+      !obs.every((l) => l.source_id && l.observed_at && l.ingested_at && (l.raw_ref ? "evidence_object" in l : l.raw_ref_pending === true));
+  });
+  check("every evaluated item links each of its lineage input observations, with source, times and a raw reference or raw_ref_pending",
+    evaluated.length > 0 && bad.length === 0, bad[0] && JSON.parse(bad[0].evidence_json));
+  const linksA = JSON.parse(db.db.prepare("SELECT evidence_json FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_id LIMIT 1").get(a.snapshot_id).evidence_json);
+  check("…and keeps the reconstruct, evaluation and model links", ["reconstruct", "evaluation", "model"].every((rel) => linksA.some((l) => l.rel === rel)));
+}
 check("the first snapshot's content hash is unchanged after every later operation",
   db.db.prepare("SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?").get(a.snapshot_id).content_hash === hashA &&
   JSON.stringify(db.db.prepare("SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_id").all(a.snapshot_id)) === itemsA);
@@ -206,6 +233,155 @@ const walk = (n, ctx) => {
 };
 responses.forEach((x) => walk(x, {}));
 check("no response returns a rating without snapshot id and as-of", orphan.length === 0, orphan[0]);
+
+// ── payload tags (read time, outside the hashed item) ───────────────────────
+{
+  r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}`);
+  body = await r.json();
+  check("tags: an item's subject carries subject_type and subject_id beside type and id",
+    body.item.subject.type === "asset" && body.item.subject.id === SUBJECTS[0].subject_id && body.item.subject.subject_type === "asset" && body.item.subject.subject_id === SUBJECTS[0].subject_id);
+  check("tags: overall and every dimension carry quantity risk_severity",
+    body.item.overall.quantity === "risk_severity" && body.item.dimensions.length > 0 && body.item.dimensions.every((x) => x.quantity === "risk_severity"));
+  const lib = await getItem(db, b.snapshot_id, "asset", SUBJECTS[0].subject_id);
+  check("tags: the stored item and its hash are unchanged (the tags are not in item_json)",
+    !db.db.prepare("SELECT item_json FROM risk_snapshot_items WHERE snapshot_id = ?").all(b.snapshot_id).some((x) => x.item_json.includes('"quantity":"risk_severity"') || x.item_json.includes('"subject_id"')) &&
+    (await verifySnapshot(db, b.snapshot_id)).ok && lib.item.overall.quantity === undefined);
+  r = await get(`/api/v1/snapshots/${b.snapshot_id}`);
+  body = await r.json();
+  check("tags: a snapshot read tags every item", body.items.every((x) => x.subject.subject_id === x.subject.id && x.dimensions.every((d) => d.quantity === "risk_severity")));
+  r = await get(`/api/v1/snapshots/${b.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[0].subject_id)}/reconstruct`);
+  body = await r.json();
+  check("tags: the reconstruct body tags its subject, published and recomputed values, and still compares equal",
+    body.equal === true && body.subject.subject_id === SUBJECTS[0].subject_id && body.published.overall.quantity === "risk_severity" &&
+    body.recomputed.dimensions.every((x) => x.quantity === "risk_severity"));
+}
+
+// ── reconstruct of an item withheld before evaluation is re-derived, not assumed ──
+{
+  const W = "synthetic-withheld-1";
+  await registerFamily(db, { family_id: "nft-risk", quantity: "risk_severity", description: "synthetic, never activated", outside_gate: 0 }, T(0));
+  await registerVersion(db, { family_id: "nft-risk", version: "0.1.0", class_label: "nft", subject_types: ["asset"], params: PARAMS, author_role: "risk_research" }, T(0));
+  const one = [SUBJECTS[0]];
+  const w = await runPublicationJob(db, { cohort_id: W, family_id: "nft-risk", class_label: "nft", subjects: one, as_of: asOf3, published_at: asOf3,
+    evaluators: { "nft-risk": evaluator }, contextFor: async () => ({ class: "nft", coverage: 1, sources: 2, history_days: 60 }) });
+  const rw = await reconstruct(db, w.snapshot_id, "asset", SUBJECTS[0].subject_id, EVAL);
+  check("withheld before evaluation: reconstruct re-derives the reason from the registry as of the as-of, and only then says equal",
+    rw.equal === true && rw.basis === "registry_as_of" && rw.rederived.reason === "class_model_not_ready" && rw.rederived.active_version_id === null && rw.chain === null, rw);
+}
+
+// ── explicit repoint (rollback) and compare-and-swap ───────────────────────
+{
+  const cur0 = (await currentSnapshot(db, COHORT, T(3, 13))).snapshot.snapshot_id;
+  check("repoint: refused without a reason or an actor role", await refusedCode(() => repointCurrent(db, COHORT, b.snapshot_id, { actor_role: "model_owner", at: T(3, 14) }), "reason_required") &&
+    await refusedCode(() => repointCurrent(db, COHORT, b.snapshot_id, { reason: "x", at: T(3, 14) }), "actor_role_required"));
+  check("repoint: refused for a failed run, an unknown id, another cohort's snapshot and the current one",
+    await refusedCode(() => repointCurrent(db, COHORT, c.snapshot_id, { reason: "x", actor_role: "model_owner", at: T(3, 14) }), "snapshot_not_published") &&
+    await refusedCode(() => repointCurrent(db, COHORT, "9".repeat(64), { reason: "x", actor_role: "model_owner", at: T(3, 14) }), "unknown_snapshot") &&
+    await refusedCode(() => repointCurrent(db, "synthetic-withheld-1", b.snapshot_id, { reason: "x", actor_role: "model_owner", at: T(3, 14) }), "snapshot_of_other_cohort") &&
+    await refusedCode(() => repointCurrent(db, COHORT, cur0, { reason: "x", actor_role: "model_owner", at: T(3, 14) }), "already_current"));
+  const events = count("risk_snapshot_pointer_events");
+  const raced = await refusedCode(() => repointCurrent(db, COHORT, b.snapshot_id, { reason: "rollback", actor_role: "model_owner", at: T(3, 14),
+    commit: async (stmts) => { db.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run(COHORT, a.snapshot_id, T(3, 14)); return db.batch(stmts); } }), "pointer_moved_concurrently");
+  check("repoint: a pointer moved by someone else between read and write is refused (compare-and-swap), nothing written",
+    raced && count("risk_snapshot_pointer_events") === events + 1 && (await currentSnapshot(db, COHORT, T(3, 14))).snapshot.snapshot_id === a.snapshot_id);
+  const rec = await repointCurrent(db, COHORT, b.snapshot_id, { reason: "rollback of a bad publication (synthetic)", actor_role: "model_owner", at: T(3, 15) });
+  check("repoint: with a reason and a role it moves the pointer back and returns the transition record",
+    rec.kind === "repoint" && rec.from_snapshot_id === a.snapshot_id && rec.to_snapshot_id === b.snapshot_id && rec.reason && rec.actor_role === "model_owner" &&
+    (await currentSnapshot(db, COHORT, T(3, 16))).snapshot.snapshot_id === b.snapshot_id);
+  const again = await job(asOf3);
+  check("repoint sticks: re-running the newer job afterwards does not undo the rollback", again.created === false && (await currentSnapshot(db, COHORT, T(3, 16))).snapshot.snapshot_id === b.snapshot_id);
+}
+
+// ── publication compare-and-swap: a concurrent pointer move rolls the whole batch back ──
+{
+  const C2 = "synthetic-cas";
+  const rowsOf = (sid) => db.db.prepare("SELECT subject_type, subject_id, version_id, evaluation_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ?").all(sid)
+    .map((x) => { const it = JSON.parse(x.item_json); return { subject_type: x.subject_type, subject_id: x.subject_id, version_id: x.version_id, evaluation_id: x.evaluation_id,
+      decision: { state: it.state, reasons: it.reasons, overall: it.overall, dimensions: it.dimensions, label: it.label }, decision_inputs: it.decision_inputs }; });
+  const x0 = await publishCohort(db, { cohort_id: C2, as_of: asOf0, published_at: T(4), subjects: SUBJECTS, items: rowsOf(a.snapshot_id) });
+  const x1 = await publishCohort(db, { cohort_id: C2, as_of: asOf1, published_at: T(4, 1), subjects: SUBJECTS, items: rowsOf(b.snapshot_id) });
+  await repointCurrent(db, C2, x0.snapshot_id, { reason: "set up the race", actor_role: "model_owner", at: T(4, 2) });
+  const snaps = count("risk_snapshots"), items = count("risk_snapshot_items");
+  const racing = { prepare: (q) => db.prepare(q), batch: async (stmts) => {
+    db.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run(C2, x1.snapshot_id, T(4, 3));
+    return db.batch(stmts);
+  } };
+  const lost = await refusedCode(() => publishCohort(racing, { cohort_id: C2, as_of: asOf3, published_at: T(4, 3), subjects: SUBJECTS, items: rowsOf(s3.snapshot.snapshot_id) }), "pointer_moved_concurrently");
+  check("publish: a concurrent pointer move between read and batch refuses the publication; snapshot, items and pointer roll back together",
+    lost && count("risk_snapshots") === snaps && count("risk_snapshot_items") === items && (await currentSnapshot(db, C2, T(4, 4))).snapshot.snapshot_id === x1.snapshot_id);
+  check("publish: the snapshot names the pointer it swapped from as predecessor", x1.current === true && (await getSnapshot(db, x1.snapshot_id)).snapshot.predecessor_id === x0.snapshot_id);
+}
+
+// ── integrity on read: rows added behind the library are detected (audit probes P2, P3) ──
+{
+  const C2 = "synthetic-cas";
+  const x1 = (await currentSnapshot(db, C2, T(5))).snapshot.snapshot_id;
+  const sample = db.db.prepare("SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? LIMIT 1").get(x1);
+  db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .run(x1, "asset", "asset:synthetic/intruder", sample.evaluation_id, sample.version_id, sample.as_of, sample.state, sample.item_json, sample.evidence_json, sample.item_hash);
+  check("P2 under 0021: the schema still accepts an item appended to a published snapshot (needs the proposed hardening)", count("risk_snapshot_items") > 0 &&
+    db.db.prepare("SELECT COUNT(*) n FROM risk_snapshot_items WHERE snapshot_id = ?").get(x1).n === 26);
+  const gs = await getSnapshot(db, x1);
+  check("P2: getSnapshot answers integrity_error with the count and content-hash problems and serves no item",
+    gs.status === "integrity_error" && !gs.items && gs.problems.includes("item_count:26!=25") && gs.problems.includes("content_hash"), gs);
+  check("P2: getItem and reconstruct of an untouched subject also answer integrity_error",
+    (await getItem(db, x1, "asset", SUBJECTS[0].subject_id)).status === "integrity_error" && (await reconstruct(db, x1, "asset", SUBJECTS[0].subject_id, EVAL)).status === "integrity_error");
+  check("P2: the current pointer to it reads integrity_error, and it cannot be repointed to",
+    (await currentSnapshot(db, C2, T(5))).status === "integrity_error" &&
+    await refusedCode(() => repointCurrent(db, C2, x1, { reason: "x", actor_role: "model_owner", at: T(5) }), "integrity_error"));
+  const hr = await get(`/api/v1/snapshots/${x1}`);
+  const hl = await get(`/api/v1/snapshots/latest?cohort=${C2}`);
+  check("P2: the handler answers 500 integrity_error, no-store, for the snapshot and for latest",
+    hr.status === 500 && hr.headers.get("cache-control") === "no-store" && (await hr.json()).status === "integrity_error" && hl.status === 500);
+  // P3: a published snapshot with one of 25 items, made current by raw SQL.
+  const pid = "7".repeat(64);
+  db.db.prepare("INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id, revision_of, revision_reason, coverage_json, failure_json) VALUES (?,?,?,?, 'published', '[]', ?, NULL, NULL, NULL, ?, NULL)")
+    .run(pid, "synthetic-partial", T(6), T(6), sample.item_hash, JSON.stringify({ subjects: 25 }));
+  db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .run(pid, sample.subject_type, sample.subject_id, sample.evaluation_id, sample.version_id, T(6), sample.state, sample.item_json, sample.evidence_json, sample.item_hash);
+  db.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run("synthetic-partial", pid, T(6));
+  check("P3 under 0021: a 1-of-25 snapshot made current by raw SQL is never served: latest and by-id read integrity_error",
+    (await currentSnapshot(db, "synthetic-partial", T(6))).status === "integrity_error" && (await getSnapshot(db, pid)).status === "integrity_error");
+}
+
+// ── proposed hardening SQL (slot requested from S03 on #200) ────────────────
+{
+  const sql = fs.readFileSync(path.join(root, "test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql"), "utf8");
+  const h = new D1(path.join(root, "migrations"));
+  h.db.exec(sql);
+  await registerFamily(h, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+  const hv = await registerVersion(h, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+  const mk = (sid, n, cohort = "hc") => {
+    h.db.prepare("INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, coverage_json) VALUES (?,?,?,?, 'published', '[]', ?, ?)")
+      .run(sid, cohort, T(0), T(0), "0".repeat(64), JSON.stringify({ subjects: n }));
+  };
+  const item = (sid, i) => h.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) VALUES (?,?,?,NULL,?,?, 'withheld', '{}', '[{\"rel\":\"model\"}]', ?)")
+    .run(sid, "asset", `s${i}`, hv.version_id, T(0), String(i).repeat(64).slice(0, 64));
+  const raises = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
+  mk("a".repeat(64), 2);
+  item("a".repeat(64), 1); item("a".repeat(64), 2);
+  check("hardening (a): a 3rd item into a complete 2-subject snapshot is refused", raises(() => item("a".repeat(64), 3), /snapshot is complete/));
+  mk("b".repeat(64), 2);
+  item("b".repeat(64), 1);
+  check("hardening (b): a 1-of-2 snapshot cannot become current", raises(() => h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run("hc", "b".repeat(64), T(0)), /only a complete snapshot/));
+  h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run("hc", "a".repeat(64), T(0));
+  check("hardening (b): a complete snapshot becomes current", h.db.prepare("SELECT snapshot_id FROM risk_snapshot_pointer_events WHERE cohort_id = 'hc'").get().snapshot_id === "a".repeat(64));
+  check("hardening (a): once current, no item can be added even below the count", (() => { mk("c".repeat(64), 3, "hc3"); item("c".repeat(64), 1); item("c".repeat(64), 2); item("c".repeat(64), 3);
+    h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at) VALUES (?,?,?)").run("hc3", "c".repeat(64), T(0)); return raises(() => item("c".repeat(64), 4), /snapshot is complete/); })());
+  check("hardening (c): a repoint row needs a reason and an actor role",
+    raises(() => h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at, kind) VALUES (?,?,?, 'repoint')").run("hc", "a".repeat(64), T(1)), /needs a reason/) &&
+    h.db.prepare("INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at, kind, reason, actor_role) VALUES (?,?,?, 'repoint', 'rollback', 'model_owner')").run("hc", "a".repeat(64), T(1)).changes === 1);
+  // The library publishes, re-runs and repoints unchanged on the hardened schema.
+  for (const a2 of ARTIFACTS) await recordArtifact(h, hv.version_id, a2, GATE_ARTIFACTS[a2], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+  for (const st of ["shadow", "canary", "active"]) await transition(h, hv.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(h) });
+  await recordGateEvent(h, "stablecoin", "passed", { version_id: hv.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+  const hjob = (as_of) => runPublicationJob(h, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor });
+  const p0 = await hjob(T(0, 12)), p1 = await hjob(T(1, 12)), p0b = await hjob(T(0, 12));
+  await repointCurrent(h, COHORT, p0.snapshot_id, { reason: "rollback (synthetic)", actor_role: "model_owner", at: T(1, 13) });
+  check("hardening: the library publishes, re-runs and repoints unchanged on the hardened schema (25-subject cohort, no features → withheld)",
+    p0.state === "published" && p1.state === "published" && p0b.created === false && (await currentSnapshot(h, COHORT, T(1, 14))).snapshot.snapshot_id === p0.snapshot_id &&
+    (await getSnapshot(h, p1.snapshot_id)).items.length === 25);
+}
 
 // ── methodology separates request-time and snapshot publication ────────────
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
