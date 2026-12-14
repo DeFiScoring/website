@@ -129,11 +129,14 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ''
       WRANGLER_SEND_METRICS: 'false'
-      # First failure of each browser suite: check, URL, screenshot (#579).
-      BROWSER_FAILURE_DIR: ${{ runner.temp }}/browser-failures
       SITE_BUILDER: jekyll
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # runner.temp is not available in a job-level env. Later steps, including
+      # the failure upload, read this directory (#579).
+      - name: Browser failure directory
+        run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
 
       - uses: ruby/setup-ruby@v1
         with:
