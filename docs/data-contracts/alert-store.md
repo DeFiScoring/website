@@ -97,7 +97,24 @@ A commit that loses the version check therefore writes nothing. The per-statemen
 `changes` count tells new event ids apart from duplicates.
 
 **Claim** is one statement with a count guard, so either every id moves to
-`sending` or none does.
+`sending` or none does. Duplicate ids in a claim are counted once, as in the
+in-memory store.
+
+**Bound parameters (2026-12-14).** D1 refuses a statement with more than 100
+bound parameters, and the node shim (`test/d1.mjs`, #631) now refuses the same.
+Every id or status list (`claim`, `finish`, `getEvents`, `listDeliveries`, the
+cache refresh after `insertDeliveries`) is bound **once**, as a JSON array read
+with `json_each(?)`, so a statement binds a fixed number of parameters
+whatever the list length. Claims are not split into chunks: a chunked claim
+could commit part of a digest and then fail. `insertDeliveries` binds 17 per
+row statement in one batch, and refreshes all inserted rows in one read, so it
+no longer throws after committing. `test/alert-store-d1-limits.mjs` runs
+claims of 47, 48 and 150 ids (plus an unclaimable and an unknown id, which
+leave every row untouched), finish of 150, reads of 101 ids, an insert of 101
+rows, and a 120-event quiet-night digest through `runTick` and `sweep`, on the
+shim and with `--workerd` on local workerd D1, and requires identical results.
+Before the fix both runtimes refused `claim(48 ids)` and every 101-item read,
+and the insert wrote 101 rows and then threw.
 
 **Delivery rows** keep queryable fields in columns and the whole object in
 `row_json`. Updates merge the patch with `json_patch`. Rows written by the
