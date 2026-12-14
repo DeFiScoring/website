@@ -47,6 +47,8 @@ const KNOWN_GAPS = {
   "pages:consent": "#569",                           // no consent re-check before the token steps
   "pages:verify-preview-base": "#569",               // verify-preview runs the PR's verifier
   "pages:not-configured": "#134",                    // a missing preview token is a red job
+  "pages:merged-onto": "#569",                       // the build does not export the commit it merged onto
+  "pages:record-superseded": "#582",                 // the Pages release record is not told a push was superseded
 };
 const gaps = { xfail: 0, xpass: 0 };
 async function knownGap(id, name, fn) {
@@ -176,7 +178,8 @@ await knownGap("pages:consent", "pages.yml preview: the consent re-check (job to
   const npm = steps("pages.yml", "preview").findIndex((s) => /npm (ci|install)/.test(s.run || ""));
   return [!!c && ok && idIdx("pages.yml", "preview", "consent") < npm && c.env?.GH_TOKEN === "${{ github.token }}" && !has(c, "secrets.") &&
     /^node scripts\/preview-consent\.mjs /.test(String(c.run).trim()) && P.preview.permissions?.["pull-requests"] === "read" &&
-    Object.keys(P.preview.permissions).sort().join() === "contents,pull-requests" && steps("pages.yml", "preview")[0].with?.ref === "${{ github.event.pull_request.base.sha }}" &&
+    Object.keys(P.preview.permissions).sort().join() === "contents,pull-requests" && steps("pages.yml", "preview")[0].with?.ref === "${{ needs.build.outputs.merged_onto }}" &&
+    c.env?.BASE_SHA === "${{ needs.build.outputs.merged_onto }}" && !has(c, "github.event.pull_request.base.sha") &&
     has(findStep(W["pages.yml"], "preview", "Report failed phase").env, "steps.consent.outcome"), { ...d, consent: c }];
 });
 await knownGap("pages:triggers", "pages.yml: label removal and closing a PR start a run (cancelling a pending approval); a closed PR is `withdrawn` and builds nothing", async () => {
@@ -315,11 +318,27 @@ const TOKEN = "fake-token-never-printed";
   });
 }
 
+await knownGap("pages:merged-onto", "pages.yml build: exports merged_onto, the first parent of the commit it built (read from the commit object, so a shallow checkout works), and on a PR checks the second parent is the PR head", () => {
+  const b = P.build, rev = steps("pages.yml", "build").find((x) => x.id === "rev");
+  const run = String(rev?.run ?? "");
+  return [b.outputs?.merged_onto === "${{ steps.rev.outputs.merged_onto }}" && /git cat-file -p HEAD/.test(run) && /merged_onto=/.test(run)
+    && /PR_HEAD_SHA/.test(run) && /exit 1/.test(run), { outputs: b.outputs, run: run.slice(0, 400) }];
+});
+await knownGap("pages:record-superseded", "pages.yml pages-release-record: needs current and passes --superseded from current or the late production check; Pages result needs the record job", () => {
+  const j = P["pages-release-record"], st = steps("pages.yml", "pages-release-record").find((x) => /pages-finalize/.test(x.run || ""));
+  const sup = String(st?.env?.SUPERSEDED ?? "");
+  return [!!j && j.needs.includes("current") && /--superseded "\$SUPERSEDED"/.test(st.run) && sup.includes("needs.current.outputs.superseded") && sup.includes("needs.production.outputs.superseded")
+    && (P.result?.needs ?? []).includes("pages-release-record"), { needs: j?.needs, env: st?.env, resultNeeds: P.result?.needs }];
+});
+
 // ---------------------------------------------------------------- 9. preview: consent and not-configured, executed
 {
   const values = { "github.token": "ghs_job", "secrets.CLOUDFLARE_PAGES_API_TOKEN": TOKEN, "needs.build.outputs.revision": A, "needs.build.outputs.head_sha": A,
     "needs.intent.outputs.branch": "pr-467", "runner.temp": path.join(T.dir, "runner-temp"),
-    "github.event.pull_request.number": 467, "github.event.pull_request.base.ref": "main", "github.event.pull_request.base.sha": B };
+    "github.event.pull_request.number": 467, "github.event.pull_request.base.ref": "main",
+    // A stale event base.sha (the base tip when the head last changed): the
+    // consent step must compare against the build's merged_onto instead.
+    "github.event.pull_request.base.sha": "e".repeat(40), "needs.build.outputs.merged_onto": B };
   const env = { GITHUB_REPOSITORY: "DeFiScoring/website", GITHUB_SHA: A };
   // Loopback stand-in for the REST API the consent step reads.
   let pr = null, tip = B;
@@ -360,7 +379,7 @@ const TOKEN = "fake-token-never-printed";
     { r: yes.result, at: yes.failedAt, calls: T.wranglerCalls().length });
   await knownGap("pages:verify-preview-base", "pages.yml verify-preview: checks out the base SHA (the base branch's verifier) and runs only after an upload", () => {
     const vp = P["verify-preview"], v = (state) => ev(vp.if, { "needs.intent.outputs.mode": "requested", "needs.preview.outputs.state": state });
-    return [steps("pages.yml", "verify-preview")[0].with?.ref === "${{ github.event.pull_request.base.sha }}" && v("uploaded") === true && v("not-configured") === false,
+    return [steps("pages.yml", "verify-preview")[0].with?.ref === "${{ needs.build.outputs.merged_onto }}" && v("uploaded") === true && v("not-configured") === false,
       { ref: steps("pages.yml", "verify-preview")[0].with?.ref, if: vp.if }];
   });
   server.close();

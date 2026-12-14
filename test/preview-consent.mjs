@@ -27,6 +27,13 @@ const pr = (o = {}) => ({
 const code = (p, o = {}) => consentProblem(p, { ...OPTS, ...o })?.code ?? null;
 
 // ---- the rule
+// The PR object's own base.sha is never consulted (#569 review): it is the
+// base tip when the head last changed and goes stale with each merge to main.
+// What counts is the commit the build merged onto, passed as baseSha.
+check("a PR whose event base.sha is stale, built onto the current tip: consent holds (base.sha is not read)",
+  consentProblem(pr({ base: { sha: "4".repeat(40), ref: "main", repo: { full_name: REPO } } }), { ...OPTS, baseSha: NEWER, baseTip: NEWER }) === null);
+check("…and passing that stale base.sha instead would wrongly read base-moved, which is why the workflow passes merged_onto",
+  code(pr({ base: { sha: "4".repeat(40), ref: "main", repo: { full_name: REPO } } }), { baseSha: "4".repeat(40), baseTip: NEWER }) === "base-moved");
 check("ok: open, same repository, labelled, same head, same base → consent holds (null)", consentProblem(pr(), OPTS) === null);
 check("closed → closed", code(pr({ state: "closed" })) === "closed");
 check("merged (merged flag) → merged", code(pr({ state: "closed", merged: true })) === "merged");

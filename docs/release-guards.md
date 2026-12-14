@@ -71,8 +71,14 @@ head, which can hide a red "Build site". Retargeting is caught by
 `base-retargeted` instead.
 
 Open decision (#569): `base-moved` is strict. Any merge to main while a
-preview waits withdraws consent, and the PR needs a new run (push, or
-remove and re-add the label). A looser rule, such as accepting a moved base
+preview waits withdraws consent, and the PR needs a new run: push, or
+remove and re-add the label (both build a new merge commit on the current
+main). The comparison is against the commit the build merged onto (the
+merge commit's first parent, `needs.build.outputs.merged_onto`), never the
+event's `pull_request.base.sha`. That field is the base tip when the PR head
+last changed and goes stale with every merge to main, so it would withdraw
+consent for every PR opened before the last merge, and re-adding the label
+would not help. A looser rule, such as accepting a moved base
 when the merge commit's tree is unchanged, is the owner's call.
 
 `verify-preview` checks out the base SHA, so a PR cannot change the script

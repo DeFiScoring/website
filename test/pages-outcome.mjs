@@ -59,6 +59,7 @@ const cases = [
   ["push", push({ production: J("cancelled", { superseded: "", upload: "" }), "verify-production": J("skipped") }), "outcome-uncertain"],
   ["push", push({ "verify-production": J("failure") }), "published-unverified"],
   ["push", push({ "verify-production": J("skipped") }), "published-unverified"],
+  ["push", { ...push(), "pages-release-record": J("failure") }, "record-failed"],
 ];
 for (const [ev, needs, want] of cases) {
   const r = pagesEndState(ev, needs);
@@ -101,6 +102,20 @@ check("CLI never prints job outputs (deployment URLs)", [cli("pull_request", pr(
 for (const [what, needs, ev] of [["not JSON", "{\"build\":", "push"], ["empty", "", "push"], ["missing job", { build: J("success") }, "push"], ["unknown event", push(), "schedule"]]) {
   r = cli(ev, needs);
   check(`CLI malformed (${what}): exit 2, no state output`, r.code === 2 && r.out === "", r);
+}
+// The release record job (#132, #553): listed on a push, it must succeed.
+{
+  let e = pagesEndState("push", { ...push(), "pages-release-record": J("success") });
+  check("push with a successful release record job keeps its end state", e.state === "published-verified" && e.ok, e);
+  e = pagesEndState("push", { ...push(), "pages-release-record": J("failure") });
+  check("push whose release record job failed → record-failed (failing), naming the end state without it",
+    e.state === "record-failed" && !e.ok && FAILING.includes("record-failed") && /published-verified/.test(e.why), e);
+  e = pagesEndState("push", { ...push({ current: J("success", { superseded: "c".repeat(40) }), production: J("skipped"), "verify-production": J("skipped") }), "pages-release-record": J("skipped") });
+  check("a superseded push whose record job was skipped is record-failed too: every push to main leaves a record", e.state === "record-failed" && !e.ok, e);
+  let bad = 0; try { pagesEndState("push", { ...push(), "pages-release-record": { result: "weird" } }); } catch (x) { if (x instanceof MalformedNeeds) bad++; }
+  check("a listed record job with no job result is malformed", bad === 1);
+  e = pagesEndState("push", push({ current: J("failure") }));
+  check("main's head unreadable says so (fails closed), not only not-published", e.state === "not-published" && /could not be read/.test(e.why), e);
 }
 fs.rmSync(TMP, { recursive: true, force: true });
 

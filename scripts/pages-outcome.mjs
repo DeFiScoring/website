@@ -34,7 +34,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const NEUTRAL = ["disabled", "skipped-fork", "withdrawn", "not-configured", "superseded", "verified", "published-verified"];
-export const FAILING = ["failed-checks", "failed-upload", "failed-verify", "uploaded-unverified", "not-published", "outcome-uncertain", "published-unverified"];
+export const FAILING = ["failed-checks", "failed-upload", "failed-verify", "uploaded-unverified", "not-published", "outcome-uncertain", "published-unverified", "record-failed"];
 const RESULTS = new Set(["success", "failure", "cancelled", "skipped"]);
 const JOBS = {
   pull_request: ["build", "parity", "intent", "preview", "verify-preview"],
@@ -44,7 +44,19 @@ const JOBS = {
 export class MalformedNeeds extends Error {}
 
 // needs: `toJSON(needs)` parsed: { <job>: { result, outputs } }.
+// On a push, a `pages-release-record` job that is listed and did not succeed
+// turns any end state into `record-failed`: the ledger has no record of this
+// run (#132, #553), whatever the upload did.
 export function pagesEndState(event, needs) {
+  const r = pagesEndStateOfJobs(event, needs);
+  const rec = event === "push" ? needs?.["pages-release-record"] : null;
+  if (rec != null) {
+    if (typeof rec !== "object" || !RESULTS.has(rec.result)) throw new MalformedNeeds("needs.pages-release-record.result is missing or not a job result");
+    if (rec.result !== "success") return { state: "record-failed", ok: false, why: `${r.why}; the release record job ended ${rec.result}, so the ledger has no record of this run (end state without it: ${r.state})` };
+  }
+  return r;
+}
+function pagesEndStateOfJobs(event, needs) {
   const want = JOBS[event];
   if (!want) throw new MalformedNeeds(`unknown event ${JSON.stringify(event)}`);
   if (!needs || typeof needs !== "object" || Array.isArray(needs)) throw new MalformedNeeds("needs is not an object");

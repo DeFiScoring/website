@@ -23,6 +23,12 @@
 // Exit 2: usage (missing or non-hex argument).
 // It prints no URLs, never prints a token, and sends the token only to the
 // API host it was given.
+//
+// --base-sha is the commit the build merged onto: the first parent of the
+// merge commit that was built (pages.yml `build` output `merged_onto`). It is
+// NOT the event's pull_request.base.sha, which is the base tip when the PR
+// head last changed and goes stale with every merge to main: a PR opened
+// before the last merge would always read as base-moved (#569).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
