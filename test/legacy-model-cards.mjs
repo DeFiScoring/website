@@ -1,8 +1,9 @@
 // #524: model cards for the three live legacy models.
 //
 // Checks:
-//   - Each card passes the class-gate card check: every template heading,
-//     none empty, no refused wording (cardProblems, reused unchanged).
+//   - Each card passes the class-gate card check (cardProblems): every template heading,
+//     none empty, no refused wording. The cards live in docs/models/cards/legacy/,
+//     which the class-gate and class-acceptance card scans do not recurse into.
 //   - Each card states its validation status in the sentence the surfaces
 //     must carry.
 //   - Each card's weight and band tables equal the registry parameter
@@ -76,9 +77,9 @@ const asMap = (rows) => Object.fromEntries((rows || []).map((r) => [r.key, r.las
 const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
 const CARDS = [
-  { file: "docs/models/cards/wallet-credit.md", family: "wallet-credit" },
-  { file: "docs/models/cards/wallet-health-legacy.md", family: "wallet-health-legacy" },
-  { file: "docs/models/cards/protocol-safety.md", family: "protocol-safety" },
+  { file: "docs/models/cards/legacy/wallet-credit.md", family: "wallet-credit" },
+  { file: "docs/models/cards/legacy/wallet-health-legacy.md", family: "wallet-health-legacy" },
+  { file: "docs/models/cards/legacy/protocol-safety.md", family: "protocol-safety" },
 ];
 const reg = (fam) => LEGACY_MODELS.find((m) => m.family.family_id === fam);
 
@@ -95,7 +96,7 @@ for (const c of CARDS) {
 
 // Wallet credit: the card, the registry and the engine agree.
 {
-  const md = read("docs/models/cards/wallet-credit.md");
+  const md = read("docs/models/cards/legacy/wallet-credit.md");
   const m = reg("wallet-credit");
   check("wallet-credit: registry version is the engine's SCORE_MODEL_VERSION", m.version === SCORE_MODEL_VERSION);
   check("wallet-credit: card weights equal PILLAR_WEIGHTS in worker/lib/score.js", same(asMap(table(md, "Dimensions and features", "Pillar")), WALLET_WEIGHTS));
@@ -108,7 +109,7 @@ for (const c of CARDS) {
 }
 // Legacy wallet health: weights and adjustments equal the registry entry.
 {
-  const md = read("docs/models/cards/wallet-health-legacy.md");
+  const md = read("docs/models/cards/legacy/wallet-health-legacy.md");
   const m = reg("wallet-health-legacy");
   check("wallet-health-legacy: card adjustments equal the registry entry", same(asMap(table(md, "Dimensions and features", "Adjustment")), m.params.adjustments),
     asMap(table(md, "Dimensions and features", "Adjustment")));
@@ -116,7 +117,7 @@ for (const c of CARDS) {
 }
 // Protocol safety: the card, the registry and the served model agree.
 {
-  const md = read("docs/models/cards/protocol-safety.md");
+  const md = read("docs/models/cards/legacy/protocol-safety.md");
   const m = reg("protocol-safety");
   check("protocol-safety: card weights equal PILLAR_WEIGHTS in worker/lib/protocol-score.js", same(asMap(table(md, "Dimensions and features", "Pillar")), PROTOCOL_WEIGHTS));
   check("protocol-safety: card component weights equal COMPONENT_WEIGHTS", same(asMap(table(md, "Dimensions and features", "Component")), COMPONENT_WEIGHTS),
@@ -129,7 +130,7 @@ for (const c of CARDS) {
 
 // The issue's three fixtures fail as described.
 {
-  const good = read("docs/models/cards/wallet-credit.md");
+  const good = read("docs/models/cards/legacy/wallet-credit.md");
   const emptyVs = good.replace(/(## Validation status\n)[\s\S]*?(\n## Change history)/, "$1\n$2");
   check("fixture: a legacy card with an empty \"Validation status\" is rejected", cardProblems({ markdown: emptyVs }).includes("card_section_empty:Validation status"), cardProblems({ markdown: emptyVs }));
   const refused = good.replace("## Intended use\n", "## Intended use\nThe score is guaranteed to reflect repayment.\n");
