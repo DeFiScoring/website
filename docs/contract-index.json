@@ -3459,8 +3459,8 @@
       "file": ".github/workflows/tests.yml",
       "entry": "Google sign-in over HTTPS on the Worker (browser, #566)",
       "pr": 648,
-      "status": "main",
-      "note": "requested by session 12 on #200 (7714796682); after the workerd keyboard flow; added by session 03 (#644)"
+      "status": "requested",
+      "note": "requested by session 12 on #200 (7714796682). Added, then held back by session 03 (#644): it fails in CI under chromium-headless-shell (the consent route stub is not hit), passing only with the full chromium build"
     },
     {
       "file": ".github/workflows/tests.yml",

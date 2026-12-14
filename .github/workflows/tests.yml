@@ -216,9 +216,6 @@ jobs:
       - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
         run: node test/workerd-flow.cjs
 
-      - name: 'Google sign-in over HTTPS on the Worker (browser, #566)'
-        run: node test/google-signin-e2e.cjs
-
       - name: Asset watchlists and Watch action (browser, #226)
         run: node test/asset-watchlist-a11y.cjs
 
