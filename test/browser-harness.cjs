@@ -11,7 +11,9 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 
-const SITE = path.resolve(__dirname, "..", "_site");
+// SITE_DIR serves another build (a flag-on rehearsal copy, #597) without
+// touching the default _site/; unset, every suite serves _site/ as before.
+const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, "..", "_site"));
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css",
   ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json",
@@ -30,7 +32,7 @@ function chromiumLaunchOptions() {
 
 function requireBuilt(rel) {
   if (!fs.existsSync(path.join(SITE, rel))) {
-    console.error(`No _site/${rel}: run the Jekyll build first (bundle exec jekyll build).`);
+    console.error(`No ${path.join(SITE, rel)}: run the Jekyll build first (bundle exec jekyll build${process.env.SITE_DIR ? ` --destination ${SITE}` : ""}).`);
     process.exit(1);
   }
 }
@@ -63,16 +65,89 @@ async function newPage(browser, base, { width = 1280, height = 800, api, deviceS
     return route.continue();
   });
   const page = await ctx.newPage();
+  lastPage = page;
   const errors = [];
   page.on("pageerror", (e) => { errors.push(e.message); console.log(`    [pageerror] ${e.message}`); });
   return { ctx, page, errors };
+}
+
+// Which build a run tested (#597): the directory and a digest of every file
+// in it (path and bytes, in path order). Two runs with the same digest
+// served the same files; the default build and a rehearsal copy differ.
+function siteIdentity(dir = SITE) {
+  const crypto = require("node:crypto");
+  const files = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f); else if (e.isFile()) files.push(f);
+    }
+  })(dir);
+  files.sort();
+  const h = crypto.createHash("sha256");
+  for (const f of files) { h.update(path.relative(dir, f)); h.update("\0"); h.update(fs.readFileSync(f)); h.update("\0"); }
+  return { dir, files: files.length, digest: h.digest("hex") };
+}
+
+// The research_entry state a build actually has: the home page links to
+// /research/ only when the flag is on (#376).
+function researchEntryOn(dir = SITE) {
+  const home = path.join(dir, "index.html");
+  return fs.existsSync(home) && /href="\/research\/"/.test(fs.readFileSync(home, "utf8"));
+}
+
+// One line naming what ran: browser and version, Playwright, the builder
+// (SITE_BUILDER, set by the job that built it), the flag and the build.
+// Appended to the GitHub step summary when there is one.
+function runIdentity(browser, extra = {}) {
+  let pw = "unknown";
+  try { pw = require("playwright/package.json").version; } catch {}
+  const site = siteIdentity();
+  const id = {
+    browser: `${browser.browserType().name()} ${browser.version()}`, playwright: pw,
+    builder: process.env.SITE_BUILDER || "unrecorded", research_entry: researchEntryOn() ? "on" : "off",
+    site_dir: site.dir, site_files: site.files, site_digest: site.digest, ...extra,
+  };
+  const line = Object.entries(id).map(([k, v]) => `${k}=${v}`).join(" ");
+  console.log(`run: ${line}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${path.basename(process.argv[1])}: \`${line}\`\n`); } catch {}
+  }
+  return id;
+}
+
+// First failure of a suite (#579): the check, the URL of the page opened
+// last and, while that page is still open, a screenshot, written to
+// $BROWSER_FAILURE_DIR (CI: under $RUNNER_TEMP, uploaded as an artifact;
+// default: the system temp folder, so a local run leaves the checkout clean).
+// The URL file is written at once; the screenshot is best effort. Later
+// failures are only logged. Nothing here changes a result.
+let lastPage = null, captured = false;
+function captureFirstFailure(name, detail) {
+  if (captured) return null;
+  captured = true;
+  const suite = path.basename(process.argv[1] || "suite").replace(/\.[cm]?js$/, "");
+  const dir = path.resolve(process.env.BROWSER_FAILURE_DIR || path.join(require("node:os").tmpdir(), "defi-browser-failures"), suite);
+  let url = null;
+  try { url = lastPage && !lastPage.isClosed() ? lastPage.url() : null; } catch {}
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "first-failure.json"), JSON.stringify({ suite, check: name, detail: detail === undefined ? null : detail, url, at: new Date().toISOString(), site_dir: SITE }, null, 2));
+    if (lastPage && !lastPage.isClosed()) lastPage.screenshot({ path: path.join(dir, "first-failure.png") }).catch(() => {});
+    console.log(`  (first failure captured: ${path.relative(process.cwd(), dir)}/first-failure.json${url ? `, ${url}` : ""})`);
+  } catch {}
+  return dir;
 }
 
 function counter() {
   const c = { passed: 0, failed: 0 };
   c.check = (name, ok, detail) => {
     if (ok) { c.passed++; console.log(`  PASS  ${name}`); }
-    else { c.failed++; console.log(`  FAIL  ${name}${detail !== undefined ? `  (${typeof detail === "string" ? detail : JSON.stringify(detail)})` : ""}`); }
+    else {
+      c.failed++; console.log(`  FAIL  ${name}${detail !== undefined ? `  (${typeof detail === "string" ? detail : JSON.stringify(detail)})` : ""}`);
+      captureFirstFailure(name, detail);
+    }
+    return !!ok;
   };
   return c;
 }
@@ -81,4 +156,5 @@ function counter() {
 const horizontalOverflow = (page) => page.evaluate(() =>
   document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-module.exports = { SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, counter, horizontalOverflow };
+module.exports = {
+  captureFirstFailure, siteIdentity, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, counter, horizontalOverflow };

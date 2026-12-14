@@ -28,7 +28,8 @@ const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
-const SITE = path.resolve(__dirname, "..", "_site");
+// SITE_DIR: serve another build, such as the flag-on rehearsal copy (#597).
+const SITE = path.resolve(process.env.SITE_DIR || path.join(__dirname, "..", "_site"));
 function chromiumLaunchOptions() {
   const explicit = process.env.CHROMIUM_PATH;
   if (explicit) {
@@ -323,12 +324,15 @@ async function caseDrawer(browser, base) {
 
 (async () => {
   if (!fs.existsSync(path.join(SITE, "dashboard", "index.html"))) {
-    console.error("No _site/dashboard/index.html — run the Jekyll build first (see the header of this file).");
+    console.error(`No ${path.join(SITE, "dashboard", "index.html")} — run the Jekyll build first (see the header of this file).`);
     process.exit(1);
   }
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(chromiumLaunchOptions());
+  // Which build and browser this run tested (#597); the harness is not loaded
+  // by this suite, so only the identity helper is borrowed from it.
+  require("./browser-harness.cjs").runIdentity(browser);
   try {
     for (const vp of VIEWPORTS) {
       console.log(`\n${vp.name}`);
