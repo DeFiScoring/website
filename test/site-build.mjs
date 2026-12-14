@@ -166,10 +166,14 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     /href="\/api\/migration\/"/.test(html["api/index.html"]) && !/href="\/docs\//.test(html["api/index.html"]));
   check("a link to an unpublished /docs path would be caught", !pathResolves("/docs/api-migration.md", "api/index.html"));
   {
-    const strip = (t) => t.replace(/^---\n[\s\S]*?\n---\n/, "").replace(/<!--[\s\S]*?-->\n*/, "").replace(/^\s*<div class="legal-page" markdown="1">\s*/, "").replace(/\s*<\/div>\s*$/, "").trim();
+    // Exact layout: front matter and a comment, the wrapper's opening line,
+    // the source byte for byte, then the closing wrapper. Sliced at the
+    // wrapper rather than parsed, so nothing in the body is rewritten.
+    const OPEN = '<div class="legal-page" markdown="1">\n\n', CLOSE = "\n\n</div>\n";
     const pub = fs.readFileSync("api/migration.md", "utf8"), src = fs.readFileSync("docs/api-migration.md", "utf8");
-    check("api/migration.md is the published copy of docs/api-migration.md, word for word", strip(pub) === src.trim(),
-      { pub: strip(pub).length, src: src.trim().length });
+    const at = pub.indexOf(OPEN), body = at < 0 ? null : pub.slice(at + OPEN.length);
+    check("api/migration.md is the published copy of docs/api-migration.md, word for word",
+      pub.startsWith("---\n") && at > 0 && body === src.replace(/\n+$/, "") + CLOSE, { at, body: body?.length, src: src.length });
   }
   check("a dead navigation link would be caught", !resolves("/dashboard/no-such-section/", "index.html") && !resolves("/#no-such-anchor", "index.html"));
 
