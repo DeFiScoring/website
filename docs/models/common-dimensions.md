@@ -7,7 +7,7 @@ Six dimensions are shared by every asset class. Class models (#113) differ only 
 General rules:
 - **States** per dimension per subject are `assessed`, `not_applicable` (with reason), `insufficient` (a required feature is missing), `stale` and `conflicting`. An insufficient dimension never defaults to a mid value.
 - **Parameters, not constants.** Trade-size ladders, windows, `n` for concentration, and staleness limits belong to the model version (#176). Staleness limits are null until baseline measurement (#118).
-- **Observation quality is not severity.** The quality of *our* observations (source count, agreement, age) feeds model confidence and coverage, never severity (#174).
+- **Observation quality is not severity.** The quality of *our* observations (source count, agreement, age) feeds model confidence and coverage, never severity (#174). An observation dated after the evaluation time is not known yet: it is dropped and counted as `future_observations`, never treated as fresh (#621).
 - **Availability tags.** `M1-external` means computable from external sources by Cloudflare-hosted jobs in M1. `M2-external` means external, but later. `later-first-party` needs our own chain reads. No M1 feature needs an owner-operated node.
 
 Out of scope: weights, bands and thresholds (#178, class cards); source licensing (#114); empirical validation (#118).
@@ -83,7 +83,14 @@ Not applicable: never. A subject with too few holders is `insufficient`.
 - Formula: sum of the top `n` balances / total, after stated exclusions.
 - Unit: fraction of non-excluded supply.
 - Window: point in time.
-- Required observations: a holder list with balances, and an exclusion list with reasons.
+- Required observations: a holder list with balances, an exclusion list with reasons, and the holder chain namespace.
+- Address policy (#621, from `docs/data-contracts/identifiers.md`): holders and exclusions are keyed by `holderKey(address, chain_namespace, checksum)`.
+  - `eip155`: lower case. All-lower and all-upper spellings are accepted. A mixed-case spelling must match the EIP-55 checksum given by the caller's `checksum` (`toChecksumAddress` in `worker/lib/ids.js`, injected so this widely imported module adds no hash dependency). Without a checksum speller, or on a mismatch, the address is refused (`address_not_valid_for_chain`).
+  - `bip122`: hex is lower-cased; other spellings are compared exactly.
+  - `solana`: base58 is case-sensitive and never folded.
+  - No namespace stated: exact comparison, for holders and exclusions alike, reported as `address_policy: exact_unspecified_chain`.
+  - Case sensitivity is therefore intentional only where the chain policy says so.
+- Duplicate rows: rows that resolve to one holder collapse when their balances agree (a redelivery) and are refused when they differ (`conflicting_balances_for_one_holder`). One address has one balance, so two spellings are never summed.
 - Sources: indexer.
 - Staleness limit: null (to be measured).
 - Failure mode: an unlabelled exchange or bridge wallet inflates the share. One entity behind many addresses deflates it.

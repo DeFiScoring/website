@@ -11,6 +11,7 @@ import {
   checkRelation, checkPermutationInvariance, checkRedeliveryInvariance,
   checkFutureInvisible, checkScaleInvariance, checkMonotone,
 } from "../../lib/class-robustness.js";
+import { toChecksumAddress } from "../../../worker/lib/ids.js";
 
 export const AS_OF = "2026-11-30T00:00:00.000Z";
 const H = 3600e3, D = 24 * H;
@@ -154,6 +155,7 @@ export function commonCases(m) {
   const cp = (x) => m.exitCostConstantProduct(x.pool, x.ladder);
   const costs = (o) => o.steps.map((s) => [s.state, s.cost_bps ?? null]);
   const balances = [["0xAa01", 500], ["0xbb02", 300], ["0xcc03", 120], ["0xdd04", 50], ["0xee05", 30]].map(([address, amount]) => ({ address, amount }));
+  const evm = [["aa", 500], ["bb", 300], ["cc", 120], ["dd", 50], ["ee", 30]].map(([c, amount]) => ({ address: "0x" + c.repeat(20), amount }));
   const obs = [{ value: 1.001, source: "src_a", as_of: at(-1 * H) }, { value: 0.999, source: "src_b", as_of: at(-2 * H) }];
   const oq = (l) => m.observationQuality(l, { as_of: AS_OF, max_age_seconds: 6 * 3600, max_spread: 0.01, min_sources: 2 });
   const prices = [100, 104, 98, 97, 110, 90, 95];
@@ -173,8 +175,11 @@ export function commonCases(m) {
       scale: (p, k) => p.map((x) => x * k), project: (o) => o.realized_volatility, rel: 1e-9 }),
     "cd.drawdown.unit": checkScaleInvariance(m.maxDrawdown, prices, { scale: (p, k) => p.map((x) => x * k), project: (o) => o.max_drawdown, rel: 1e-12 }),
     "cd.topn.order": checkPermutationInvariance((b) => m.topNShare(b, { n: 2 }), balances, { get: (b) => b, set: (_, l) => l }),
-    "cd.topn.address_case": checkRelation((b) => m.topNShare(b, { n: 2 }), balances, [
-      { label: "one_holder_split_by_case", input: [...balances.slice(1), { address: "0xAa01", amount: 260 }, { address: "0xaa01", amount: 240 }] },
+    // Address policy (docs/data-contracts/identifiers.md): eip155 holders are case-folded and
+    // checksum-verified, so writing a holder in EIP-55 case must change nothing.
+    "cd.topn.address_case": checkRelation((b) => m.topNShare(b, { n: 2, chain_namespace: "eip155", checksum: toChecksumAddress }), evm, [
+      { label: "holder_respelled_eip55", input: evm.map((h, i) => (i === 0 ? { ...h, address: toChecksumAddress(h.address) } : h)) },
+      { label: "holder_redelivered_in_other_case", input: [...evm, { ...evm[0], address: "0x" + evm[0].address.slice(2).toUpperCase() }] },
     ], { project: (o) => ({ state: o.state, share: o.share ?? null, holders: o.holders ?? null }), kind: "address_case_splits_holder" }),
     "cd.governance.order": checkPermutationInvariance((c) => m.governanceFacets({ controls: c }), [
       { facet: "upgrade", holder_type: "multisig", delay_seconds: 86400 }, { facet: "pause", holder_type: "eoa", delay_seconds: 0 },
@@ -185,3 +190,4 @@ export function commonCases(m) {
     ]),
   };
 }
+
