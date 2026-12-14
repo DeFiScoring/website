@@ -2698,7 +2698,7 @@
       "file": "test/run.mjs",
       "entry": "return-series",
       "test": "test/return-series.mjs",
-      "pr": 641,
+      "pr": 643,
       "status": "requested",
       "note": "#512 market-quality flags and return-series builder; offline"
     }
