@@ -1881,6 +1881,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "migration-ledger",
+      "test": "test/migration-ledger.mjs",
+      "pr": 644,
+      "status": "carried",
+      "note": "local D1 ledger: rerun, failed file, unrecorded replay per file (#595)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "model-change",
       "test": "test/model-change.mjs",
       "pr": 331,

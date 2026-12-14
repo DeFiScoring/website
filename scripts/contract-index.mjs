@@ -55,14 +55,26 @@ export function migrationFiles(root) {
 
 // Apply each migration to a fresh in-memory database and record which
 // tables each one leaves behind that did not exist before it.
-export async function tablesByMigration(root, files = migrationFiles(root)) {
+// A file that cannot be applied after its predecessors (a removed or renamed
+// prerequisite, #560) stops the replay: it is reported through `onError`
+// ({ file, message }) and it and every later file get no tables, instead of
+// the whole check crashing before the base comparison can name the cause.
+export async function tablesByMigration(root, files = migrationFiles(root), onError = null) {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
   const names = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name));
   const out = {};
   const owner = new Map();
+  let failed = null;
   for (const f of files) {
-    db.exec(fs.readFileSync(path.join(root, "migrations", f), "utf8"));
+    if (failed) { out[f] = []; continue; }
+    try { db.exec(fs.readFileSync(path.join(root, "migrations", f), "utf8")); }
+    catch (e) {
+      failed = { file: f, message: e.message };
+      if (onError) onError(failed); else { db.close(); throw e; }
+      out[f] = [];
+      continue;
+    }
     const now = names();
     out[f] = [];
     for (const t of now) if (!owner.has(t)) { owner.set(t, f); out[f].push(t); }
@@ -138,10 +150,13 @@ export const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
 export async function readFacts(root) {
   const files = migrationFiles(root);
+  let replayError = null;
+  const tables = await tablesByMigration(root, files, (e) => { replayError = e; });
   return {
     migrationFiles: files,
     checksums: Object.fromEntries(files.map((f) => [f, sha256(fs.readFileSync(path.join(root, "migrations", f)))])),
-    tables: await tablesByMigration(root, files),
+    tables,
+    replayError,
     ...(await routeFacts(root)),
     suites: suitesInRunner(root),
     exists: (p) => fs.existsSync(path.join(root, p)),
@@ -298,8 +313,12 @@ export function checkIndex(index, facts) {
       else if (t.status !== "implemented") add("table-status", `${n} exists on disk but the index says ${t.status}`);
     }
   }
+  if (facts.replayError) {
+    add("migration-unreplayable", `${facts.replayError.file} fails after the files before it (${facts.replayError.message}); a prerequisite was removed, renamed or reordered, so tables from this file on are not compared`);
+  }
   const onDisk = new Set(Object.values(facts.tables).flat());
   for (const t of tables.values()) {
+    if (facts.replayError && !onDisk.has(t.name)) continue; // unknown past the failed file, already reported
     if (t.status === "implemented" && !onDisk.has(t.name)) add("table-missing", `${t.name} is marked implemented but no migration on disk creates it`);
   }
 
