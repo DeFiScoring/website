@@ -12,8 +12,11 @@ import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFea
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, getSnapshot } from "../worker/lib/snapshot.js";
 import { reviewChange, runShadow, startCanary, checkGuardrails, canaryObservations, canaryPlan, promote, rollback } from "../worker/lib/model-change.js";
-import { modelPeriods, coverageRows, revisionRecords } from "../worker/lib/model-history.js";
-import { checkTiling, checkCoverage, checkRevisions, renderHistory, parseTables, PERIOD_STATUS_LABEL } from "../validation/lib/history.js";
+import { modelPeriods, coverageRows, revisionRecords, recordRevisionKind, versionsWithoutPeriod, historyPayload, historyRouteBody, payloadShapeProblems, REVISION_KINDS, HISTORY_ROUTES } from "../worker/lib/model-history.js";
+import { recordVersionReview, PENDING } from "../worker/lib/model-monitoring.js";
+import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
+import fs from "node:fs";
+import { checkTiling, checkCoverage, checkRevisions, renderHistory, parseTables, PERIOD_STATUS_LABEL, REVISION_REASONS, walletHistoryFromMethodology, lintHistoryCopy } from "../validation/lib/history.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -99,7 +102,7 @@ await checkGuardrails(db, { version_id: v2, stage: "canary", observed: canaryObs
 const WHAT = "High band floor lowered from 60 to 55.";
 await promote(db, { version_id: v2, changelog: { what: WHAT, why: "Synthetic fixture change.", expected_effect: "Subjects at 55–59 move from Elevated to High." }, actor_role: "model_owner", at: T(4) });
 const asOf4 = await ingest(4);
-await job(asOf4);
+const s4 = await job(asOf4);
 await rollback(db, { family_id: FAM, class_label: CLASS, actor_role: "model_owner", reason: "rehearsal", at: T(5) });
 const asOf5 = await ingest(5);
 await job(asOf5);
@@ -161,6 +164,92 @@ check("S10 renderHistory renders the real records; HTML rows equal JSON rows",
   back.length === 3 && JSON.stringify(back[0].rows) === JSON.stringify(r.json.model_history.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v)])))) &&
   back[1].rows.length === coverage.length && back[2].rows.length === revisions.length, back[0].rows[0]);
 check("the rendering is deterministic", renderHistory({ periods, coverage, revisions, recording_started: "2026-12-01" }).records_hash === r.records_hash);
+
+// ── #252 residual gaps: revision kinds, report links, canonical payload ─────
+check("REVISION_KINDS are S10's REVISION_REASONS", JSON.stringify(REVISION_KINDS) === JSON.stringify(REVISION_REASONS));
+db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-history/proposed-revision-kinds.sql"), "utf8"));
+db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-monitoring/proposed-model-monitoring.sql"), "utf8"));
+const hashesBefore = JSON.stringify(db.db.prepare("SELECT snapshot_id, content_hash FROM risk_snapshots ORDER BY snapshot_id").all());
+check("with the table present but no kind recorded, the gap is unchanged (no code guessed)", (await revisionRecords(db, { cohort_id: COHORT })).every((r) => r.reason === null && r.reason_status === "not_recorded"));
+await recordRevisionKind(db, { snapshot_id: rev.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(2, 19) });
+// The rollback, as a revision: the day-4 snapshot (served by v2) republished under the restored v1.
+const ROLLBACK_TEXT = "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0";
+const rb = await job(asOf4, { revision_of: s4.snapshot_id, revision_reason: ROLLBACK_TEXT, published_at: T(5, 18) });
+await recordRevisionKind(db, { snapshot_id: rb.snapshot_id, revision_kind: "model_rollback", rolled_back_version_id: v2, actor_role: "model_owner", at: T(5, 19) });
+{
+  let e1 = null, e2 = null, e3 = null;
+  try { await recordRevisionKind(db, { snapshot_id: s1.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(6) }); } catch (x) { e1 = x.code; }
+  try { db.db.prepare("INSERT INTO risk_snapshot_revision_kinds VALUES (?, 'data_correction', NULL, 'data_steward', ?)").run(s1.snapshot_id, T(6)); } catch (x) { e2 = x.message; }
+  try { db.db.exec("UPDATE risk_snapshot_revision_kinds SET revision_kind = 'source_restatement'"); } catch (x) { e3 = x.message; }
+  check("a kind is refused on a snapshot that is not a revision (library and schema), and kinds are append-only",
+    e1 === "not_a_published_revision" && /only a published revision/.test(String(e2)) && /append-only/.test(String(e3)), [e1, e2, e3]);
+  let e4 = null;
+  try { await recordRevisionKind(db, { snapshot_id: rev.snapshot_id, revision_kind: "model_rollback", rolled_back_version_id: v1, actor_role: "model_owner", at: T(6) }); } catch (x) { e4 = x.code; }
+  check("a model_rollback must name a rolled-back version", e4 === "rollback_needs_a_rolled_back_version", e4);
+}
+check("recording kinds changes no snapshot hash", JSON.stringify(db.db.prepare("SELECT snapshot_id, content_hash FROM risk_snapshots WHERE snapshot_id IN (" +
+  JSON.parse(hashesBefore).map(() => "?").join(",") + ") ORDER BY snapshot_id").all(...JSON.parse(hashesBefore).map((r) => r.snapshot_id))) === hashesBefore);
+const periods2 = await modelPeriods(db, { family_id: FAM, class_label: CLASS });
+const revisions2 = await revisionRecords(db, { cohort_id: COHORT });
+const corr = revisions2.filter((r) => r.snapshot_id === rev.snapshot_id), rbr = revisions2.filter((r) => r.snapshot_id === rb.snapshot_id);
+check("the correction's records carry reason data_correction (recorded), superseded value kept", corr.length === revisions.length && corr.every((r) => r.reason === "data_correction" && r.reason_status === "recorded" && r.superseded_value != null), corr[0]);
+check("the rollback revision's records carry model_rollback and name the withdrawn version 1.1.0",
+  rbr.length > 0 && rbr.every((r) => r.reason === "model_rollback" && r.rolled_back_version === "1.1.0" && r.explanation === ROLLBACK_TEXT), rbr[0]);
+check("model_version is among the revised fields (v2 → v1)", rbr.some((r) => r.field === "model_version" && r.superseded_value === v2 && r.new_value === v1));
+const rc2 = checkRevisions(revisions2, periods2);
+check("S10 checkRevisions now passes: every revision has a reason, and the rollback appears in both logs", rc2.ok, rc2.failures.slice(0, 3));
+check("the promoted period carries the recorded expected effect and the card reference",
+  periods2[1].expected_effect === "Subjects at 55–59 move from Elevated to High." && periods2[1].expected_effect_status === "recorded" &&
+  periods2[0].expected_effect === null && periods2[0].expected_effect_status === "not_recorded" && periods2.every((p) => p.card_ref === "docs/models/cards/stablecoin.md"), periods2.map((p) => [p.expected_effect, p.card_ref]));
+check("every version that served a published item has a period", (await versionsWithoutPeriod(db, { family_id: FAM, class_label: CLASS, cohort_id: COHORT, periods: periods2 })).length === 0);
+check("a version that served items but has no period is reported, not filled",
+  JSON.stringify((await versionsWithoutPeriod(db, { family_id: FAM, class_label: CLASS, cohort_id: COHORT, periods: periods2.filter((p) => p.version_id !== v2) })).map((m) => m.version_id)) === JSON.stringify([v2]));
+
+// Report links (S09 report records, injected) and #526 governance fields.
+const REPORT_V1 = { data_range: "2026-06-01..2026-11-30", event_count: 3, model_version: "1.0.0", report_hash: "f".repeat(64), status: "insufficient", metric: null };
+const reportFor = async (id) => (id === v1 ? REPORT_V1 : null);
+await recordVersionReview(db, { version_id: v1, tier: "tier_2", rubric: { published: true, calibrated: false, feeds_alerts: false }, review_by: "2027-06-01",
+  retirement_conditions: ["Retire when a replacement version is promoted."], interval: PENDING, reference_window: null, actor_role: "model_owner" }, { at: T(6) });
+const methodology = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
+const wallet = walletHistoryFromMethodology(methodology, SCORE_MODEL_VERSION);
+const ARGS = { families: [{ family_id: FAM, class_label: CLASS }], cohorts: [{ cohort_id: COHORT, chain: CHAIN }], static_periods: wallet.periods, reportFor, as_of: T(6) };
+const payload = await historyPayload(db, ARGS);
+check("payload shape: every record has every field with an allowed type", payloadShapeProblems(payload).length === 0, payloadShapeProblems(payload).slice(0, 5));
+check("payload: a broken record is caught by the shape check", payloadShapeProblems({ ...payload, revisions: [{ ...payload.revisions[0], superseded_value: null }] }).includes("revisions[0].superseded_value:null"));
+const reg = payload.model_history.filter((p) => p.class === CLASS);
+check("payload: S10 checkTiling passes on the registry periods; checkCoverage and checkRevisions pass",
+  checkTiling(reg).ok && checkCoverage(payload.coverage_history).ok && checkRevisions(payload.revisions, payload.model_history).ok);
+check("payload: the wallet history is carried without loss (undated, not invented)",
+  wallet.lossless && payload.model_history.filter((p) => p.class === "wallet").length === wallet.periods.length &&
+  payload.model_history.filter((p) => p.class === "wallet").every((p, i) => p.summary === wallet.periods[i].summary && p.effective_from === null && p.effective_date_status === "not_recorded") &&
+  payload.checks.undated_periods === wallet.periods.length);
+check("payload: recording began at the first stored date", payload.recording_started === "2026-12-01");
+check("payload: an insufficient validation report stays insufficient, with its data range and event count",
+  payload.model_history.filter((p) => p.version_id === v1).every((p) => p.validation_report.status === "insufficient" && p.validation_report.event_count === 3) &&
+  payload.model_history.filter((p) => p.version_id === v2).every((p) => p.validation_report === null));
+check("payload: governance fields from #526 (tier, review-by, state) on recorded versions, not_recorded otherwise",
+  payload.model_history.filter((p) => p.version_id === v1).every((p) => p.governance.tier === "tier_2" && p.governance.review_by === "2027-06-01" && p.governance.review_state === "current") &&
+  payload.model_history.filter((p) => p.version_id === v2).every((p) => p.governance.governance_status === "not_recorded" && p.governance.review_state === "retired"));
+const rh = renderHistory({ periods: payload.model_history, coverage: payload.coverage_history, revisions: payload.revisions, recording_started: payload.recording_started });
+const back2 = parseTables(rh.html);
+check("page and API render from the same payload: HTML rows equal JSON rows in all three tables",
+  ["model_history", "coverage_history", "revisions"].every((k, i) => JSON.stringify(back2[i].rows) === JSON.stringify(rh.json[k].map((x) => Object.fromEntries(Object.entries(x).map(([a, b]) => [a, String(b)]))))));
+check("the rendered validation column reads Insufficient for v1 and 'No validation report yet' for v2",
+  rh.json.model_history.some((r) => r.version === "1.0.0" && /^Insufficient/.test(r.validation)) && rh.json.model_history.some((r) => r.version === "1.1.0" && r.validation === "No validation report yet"));
+check("copy lint finds no guarantee or forecast wording in the rendered page", lintHistoryCopy(rh.html.replace(/<[^>]+>/g, " ")).length === 0, lintHistoryCopy(rh.html.replace(/<[^>]+>/g, " ")));
+for (const [route, section] of Object.entries(HISTORY_ROUTES)) {
+  const b = historyRouteBody(payload, route);
+  check(`route body ${route}: its section, the payload's hash and version`, b[section] === payload[section] && b.records_hash === payload.records_hash && b.history_payload_version === "1");
+}
+check("the payload is deterministic", JSON.stringify(await historyPayload(db, ARGS)) === JSON.stringify(payload));
+{
+  // The canonical payload handed to S11 is recorded as a fixture.
+  const FIXTURE = path.join(root, "test/fixtures/model-history/payload.json");
+  if (process.env.UPDATE_FIXTURES === "1") fs.writeFileSync(FIXTURE, JSON.stringify(payload, null, 1) + "\n");
+  const fixed = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  check("test/fixtures/model-history/payload.json equals the payload built from stored rows", JSON.stringify(fixed) === JSON.stringify(payload));
+  check("the fixture passes the shape check", payloadShapeProblems(fixed).length === 0);
+}
 
 // ── honest gaps ───────────────────────────────────────────────────────────────
 {
