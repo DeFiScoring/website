@@ -280,7 +280,7 @@ index 8271455c..776d3563 100644
          run: >
            node scripts/release-record.mjs finalize --dir "$RUNNER_TEMP/release"
 diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
-index 01d11972..05a3d53b 100644
+index 01342175..70f47d64 100644
 --- a/.github/workflows/pages.yml
 +++ b/.github/workflows/pages.yml
 @@ -23,7 +23,20 @@ name: Pages
@@ -325,9 +325,9 @@ index 01d11972..05a3d53b 100644
        head_sha: ${{ steps.rev.outputs.head_sha }}
 +      merged_onto: ${{ steps.rev.outputs.merged_onto }}
        digest: ${{ steps.digest.outputs.digest }}
+       artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
      steps:
-       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-@@ -89,8 +104,19 @@ jobs:
+@@ -90,8 +105,19 @@ jobs:
          run: |
            revision=$(git rev-parse HEAD)
            [ "$revision" = "$EVENT_SHA" ] || { echo "::error title=pre-upload::checkout $revision is not the event commit $EVENT_SHA"; exit 1; }
@@ -347,7 +347,7 @@ index 01d11972..05a3d53b 100644
            echo "### Build revision \`$revision\` (PR head \`$PR_HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
        - name: Build dist/
          env:
-@@ -106,6 +132,16 @@ jobs:
+@@ -107,6 +133,16 @@ jobs:
            digest=$(cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
            echo "digest=$digest" >> "$GITHUB_OUTPUT"
            echo "### Artifact \`$digest\` — $(find dist -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
@@ -362,9 +362,9 @@ index 01d11972..05a3d53b 100644
 +          if-no-files-found: error
 +          retention-days: 14
        - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+         id: dist-artifact
          with:
-           name: dist
-@@ -158,12 +194,14 @@ jobs:
+@@ -169,12 +205,14 @@ jobs:
            LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'pages-preview') }}
            ENABLED: ${{ vars.PAGES_PREVIEWS }}
            NUMBER: ${{ github.event.pull_request.number }}
@@ -380,7 +380,7 @@ index 01d11972..05a3d53b 100644
            elif [ "$ENABLED" != "true" ]; then mode=disabled; why="repository variable PAGES_PREVIEWS is not 'true'"
            elif [ "$LABELLED" != "true" ]; then mode=disabled; why="this PR has no 'pages-preview' label"
            else mode=requested; why="label + PAGES_PREVIEWS: upload of $branch awaits the pages-preview environment's reviewers"; fi
-@@ -178,17 +216,35 @@ jobs:
+@@ -189,17 +227,35 @@ jobs:
      runs-on: ubuntu-26.04
      timeout-minutes: 15
      environment: pages-preview
@@ -417,7 +417,7 @@ index 01d11972..05a3d53b 100644
        - run: npm ci --ignore-scripts
        - name: Toolchain preflight (base lockfile Wrangler)
          run: node scripts/toolchain-check.mjs --summary
-@@ -212,14 +268,18 @@ jobs:
+@@ -228,14 +284,18 @@ jobs:
            CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
          run: |
            if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
@@ -438,7 +438,7 @@ index 01d11972..05a3d53b 100644
          working-directory: ${{ runner.temp }}
          env:
            CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
-@@ -241,11 +301,13 @@ jobs:
+@@ -257,11 +317,13 @@ jobs:
        - name: Report failed phase
          if: failure()
          env:
@@ -453,7 +453,7 @@ index 01d11972..05a3d53b 100644
            elif [ "$UPLOAD" != success ]; then phase="upload or post-upload (see the step's annotation)"
            else phase="unknown"; fi
            echo "### ❌ Preview failed at: $phase" >> "$GITHUB_STEP_SUMMARY"
-@@ -253,13 +315,15 @@ jobs:
+@@ -269,13 +331,15 @@ jobs:
    verify-preview:
      name: Verify preview
      needs: [intent, build, preview]
@@ -471,7 +471,7 @@ index 01d11972..05a3d53b 100644
            persist-credentials: false
        - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
          with:
-@@ -278,18 +342,51 @@ jobs:
+@@ -294,18 +358,51 @@ jobs:
            DEPLOY_URL: ${{ steps.meta.outputs.url }}
            REVISION: ${{ needs.build.outputs.revision }}
          run: node scripts/verify-pages.mjs --base "$DEPLOY_URL" --sha "$REVISION" --api unbound --project "$PAGES_PROJECT"
@@ -527,7 +527,7 @@ index 01d11972..05a3d53b 100644
      timeout-minutes: 15
      environment: pages-production
      concurrency:
-@@ -297,6 +394,8 @@ jobs:
+@@ -313,6 +410,8 @@ jobs:
        cancel-in-progress: false
      outputs:
        record: ${{ steps.upload.outputs.record }}
@@ -536,7 +536,7 @@ index 01d11972..05a3d53b 100644
      steps:
        - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
          with:
-@@ -322,7 +421,10 @@ jobs:
+@@ -343,7 +442,10 @@ jobs:
            [ -n "$DIGEST" ] && [ "$got" = "$DIGEST" ] || { echo "::error title=pre-upload::artifact digest $got is not the build's $DIGEST"; exit 1; }
            stamped=$(jq -r .sha "$RUNNER_TEMP/site/release.json")
            [ "$stamped" = "$REVISION" ] || { echo "::error title=pre-upload::release.json says $stamped, build revision is $REVISION"; exit 1; }
@@ -548,7 +548,7 @@ index 01d11972..05a3d53b 100644
        - name: Pre-upload — still the current main
          id: current
          env:
-@@ -330,9 +432,15 @@ jobs:
+@@ -351,9 +453,15 @@ jobs:
            REVISION: ${{ needs.build.outputs.revision }}
          run: |
            tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$PAGES_PRODUCTION_BRANCH" --jq .sha)
@@ -565,7 +565,7 @@ index 01d11972..05a3d53b 100644
          env:
            CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
          run: |
-@@ -342,6 +450,7 @@ jobs:
+@@ -363,6 +471,7 @@ jobs:
            fi
        - name: Upload to Pages (production branch)
          id: upload
@@ -573,7 +573,7 @@ index 01d11972..05a3d53b 100644
          working-directory: ${{ runner.temp }}
          env:
            CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
-@@ -368,10 +477,34 @@ jobs:
+@@ -389,10 +498,34 @@ jobs:
            elif [ "$UPLOAD" != success ]; then phase="upload or post-upload (see the step's annotation)"
            else phase="unknown"; fi
            echo "### ❌ Production failed at: $phase" >> "$GITHUB_STEP_SUMMARY"
@@ -608,7 +608,7 @@ index 01d11972..05a3d53b 100644
      runs-on: ubuntu-26.04
      timeout-minutes: 10
      steps:
-@@ -394,13 +527,107 @@ jobs:
+@@ -415,13 +548,107 @@ jobs:
        # environment (docs/pages-migration.md, step 3). Until then `unbound` is
        # the honest state: a static-only milestone.
        - name: Verification — immutable release URL
@@ -785,11 +785,23 @@ index b40650a3..dc524bae 100644
  
  ## 1. Pages preview states
  
+diff --git a/test/manifest.json b/test/manifest.json
+index c107a554..24ba9352 100644
+--- a/test/manifest.json
++++ b/test/manifest.json
+@@ -272,6 +272,7 @@
+   {"id":"wallet-factor","file":"test/wallet-factor.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"suite-result"},"budget_s":60},
+   {"id":"wallet-score-inputs","file":"test/wallet-score-inputs.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#392","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"watchlist","file":"test/watchlist.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
++  {"id":"worker-internal-paths","file":"test/worker-internal-paths.mjs","lane":"deferred","prerequisites":[],"owner":"#555","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"worker/index.js answers reserved paths with 404 before the assets fallback (16 checks, exit 0, offline); arrives with the S02 integration patch (#671); runner line requested from session 03","issue":"#200"}},
+   {"id":"worker-release-contract","file":"test/worker-release-contract.mjs","lane":"workflow-step","workflows":[".github/workflows/deploy.yml",".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"unassigned","exit":{"code":0,"total":"none"},"budget_s":120},
+   {"id":"workerd-evidence","file":"test/workerd-evidence.mjs","lane":"runner","prerequisites":["node-sqlite","site-build","workerd"],"owner":"#490","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"workerd-flow-util","file":"test/workerd-flow-util.mjs","lane":"runner","prerequisites":["node-sqlite","chromium","workerd"],"owner":"#474","exit":{"code":0,"total":"count"},"budget_s":60},
 diff --git a/test/pages-pipeline.mjs b/test/pages-pipeline.mjs
-index a4640619..4c2c2f55 100644
+index 471a8e92..685db701 100644
 --- a/test/pages-pipeline.mjs
 +++ b/test/pages-pipeline.mjs
-@@ -184,8 +184,9 @@ check("the token never reaches a log or summary", Object.values(ok.ran).every((r
+@@ -185,8 +185,9 @@ check("the token never reaches a log or summary", Object.values(ok.ran).every((r
  
  // ---- 5. must stop
  let r = previewJob({ token: "" });
@@ -802,7 +814,7 @@ index a4640619..4c2c2f55 100644
  check("wrong artifact (bytes changed after the build): stops pre-upload, Wrangler never runs",
    r.failedAt === "artifact" && /artifact digest/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
 diff --git a/test/pages-workflow.mjs b/test/pages-workflow.mjs
-index cd9fa066..7700e967 100644
+index 9d9ba398..757b7536 100644
 --- a/test/pages-workflow.mjs
 +++ b/test/pages-workflow.mjs
 @@ -40,8 +40,8 @@ check("only the Pages token is referenced, never the Worker deploy token",
@@ -816,8 +828,8 @@ index cd9fa066..7700e967 100644
  check("credentialed installs skip install scripts",
    CRED.every((j) => steps(j).filter((s) => /npm (ci|install)/.test(s.run || "")).every((s) => /--ignore-scripts/.test(s.run))));
  for (const j of CRED) {
-@@ -81,7 +81,9 @@ check("parity keeps the Jekyll gate on the downloaded artifact", step("parity",
- check("build exports revision, head_sha and digest", ["revision", "head_sha", "digest"].every((k) => jobs.build.outputs[k]));
+@@ -85,7 +85,9 @@ check("build exports revision, head_sha, digest and the Actions artifact id", ["
+   && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
  check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
  for (const j of ["verify-preview", "verify-production"]) {
 -  check(`${j}: checks out the build revision and runs no install`, steps(j)[0].with?.ref === "${{ needs.build.outputs.revision }}" && !steps(j).some((s) => /npm/.test(s.run || "")));
@@ -827,7 +839,7 @@ index cd9fa066..7700e967 100644
    const v = steps(j).filter((s) => /verify-pages\.mjs/.test(s.run || ""));
    check(`${j}: every verification passes the revision and the project host check`,
      v.length >= 1 && v.every((s) => /--sha "\$REVISION"/.test(s.run) && /--project "\$PAGES_PROJECT"/.test(s.run)));
-@@ -97,6 +99,25 @@ for (const [j, alias] of [["verify-preview", '"$ALIAS_URL"'], ["verify-productio
+@@ -101,6 +103,25 @@ for (const [j, alias] of [["verify-preview", '"$ALIAS_URL"'], ["verify-productio
      JSON.stringify(bases) === JSON.stringify(['"$DEPLOY_URL"', alias]), bases);
  }
  
@@ -853,7 +865,7 @@ index cd9fa066..7700e967 100644
  // ---- the workflow's own shell, executed
  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pages-wf-"));
  function bash(script, env, cwd = tmp) {
-@@ -106,6 +127,14 @@ function bash(script, env, cwd = tmp) {
+@@ -110,6 +131,14 @@ function bash(script, env, cwd = tmp) {
    const outputs = Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
    return { code: r.status, outputs, log: r.stdout + r.stderr, summary: fs.readFileSync(sum, "utf8") };
  }
@@ -868,7 +880,7 @@ index cd9fa066..7700e967 100644
  const intent = step("intent", "Decide").run;
  // STATE: the PR's state, read by the intent step once closed PRs start runs (#569).
  const mode = (env) => bash(intent, { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "86", STATE: "open", ...env });
-@@ -117,6 +146,8 @@ r = mode({ ENABLED: "" });
+@@ -121,6 +150,8 @@ r = mode({ ENABLED: "" });
  check("intent: no PAGES_PREVIEWS variable → disabled, with the reason", r.outputs.mode === "disabled" && /PAGES_PREVIEWS/.test(r.summary), r);
  r = mode({ LABELLED: "false" });
  check("intent: no label → disabled, with the reason", r.outputs.mode === "disabled" && /label/.test(r.summary), r);
@@ -877,9 +889,9 @@ index cd9fa066..7700e967 100644
  r = mode({ NUMBER: "86; echo pwned" });
  check("intent: a non-numeric PR number is refused with no outputs", r.code !== 0 && !r.outputs.mode && !r.outputs.branch, r);
  
-@@ -154,11 +185,16 @@ fs.writeFileSync(path.join(tmp, "site/sub/extra.js"), "x");
- r = bash(recheck, { DIGEST: digest, REVISION: merge });
- check("artifact: one added file changes the digest and is refused", r.code !== 0 && /artifact digest/.test(r.log), r.log);
+@@ -177,11 +208,16 @@ r = bash(same, { REVISION: "" }, repo);
+ check("parity: an empty build revision fails", r.code !== 0, r.log);
+ fs.rmSync(path.join(repo, "dist"), { recursive: true });
  
 -// Missing secret: named, non-printing.
 +// Missing secret: named, non-printing. A preview without a token is
