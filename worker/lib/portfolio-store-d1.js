@@ -2,6 +2,9 @@
  * worker/lib/portfolio-store-d1.js — D1 persistence for portfolios built from
  * read-only sources (#229), and a D1 reader for analyzePortfolio() (#426).
  *
+ * Address and wallet-reference sources are read through
+ * worker/lib/portfolio-sources.js (refreshSource below).
+ *
  * Not wired: no route uses it. The tables are a proposal
  * (test/fixtures/portfolio-d1/proposed-portfolios.sql) until session 03
  * allocates a migration slot on #200.
@@ -25,6 +28,8 @@
  */
 
 import { parseImportFile, validateImport, mergeConfirmedLots, exportCsv } from "./portfolio-import.js";
+import { readAddressSource, resolveWalletRef } from "./portfolio-sources.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export const PORTFOLIO_STORE_VERSION = "1.0.0";
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -82,7 +87,7 @@ export class D1PortfolioStore {
   }
 
   async #ownedSource(userId, sourceId) {
-    return this.db.prepare(`SELECT s.id, s.portfolio_id, s.type FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
+    return this.db.prepare(`SELECT s.id, s.portfolio_id, s.type, s.ref FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
       WHERE s.id = ? AND p.user_id = ?`).bind(sourceId, userId).first();
   }
 
@@ -163,6 +168,71 @@ export class D1PortfolioStore {
     return { ok: true, already_confirmed: false, run_id: runId, ...publicResult(result), replaced: res[1].meta.changes };
   }
 
+  /* ---------- address and wallet-reference refresh (#229) ---------- */
+
+  /**
+   * Read an `address` or `wallet_ref` source and replace its positions.
+   * run_key names the refresh (e.g. the scheduler's tick id): the run id is
+   * derived from source and run_key, so re-running the same key writes
+   * nothing more and returns the stored result. Concurrent refreshes with
+   * one key: one writes, the other writes nothing.
+   *
+   * A chain that fails to read is stored as one `read: "failed"` marker row,
+   * so the source reads as unavailable there; it never becomes a zero
+   * position, and the chain's earlier positions are not carried forward as
+   * if they were still observed.
+   */
+  async refreshSource(userId, sourceId, { run_key, adapter, resolver, chains, walletLookup, as_of = null } = {}) {
+    const src = await this.#ownedSource(userId, sourceId);
+    if (!src) return NOT_FOUND;
+    if (src.type !== "address" && src.type !== "wallet_ref") return fail("invalid_request", 400, { field: "source_type" });
+    if (typeof run_key !== "string" || !run_key) return fail("invalid_request", 400, { field: "run_key" });
+    const runId = "run_" + Array.from(sha256(new TextEncoder().encode(`${sourceId}\u0000${run_key}`)), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 26);
+    const prior = await this.db.prepare("SELECT status, result_json FROM portfolio_import_runs WHERE id = ?").bind(runId).first();
+    if (prior?.status === "confirmed") return { ok: true, already_confirmed: true, run_id: runId, ...JSON.parse(prior.result_json) };
+
+    let address = src.ref;
+    if (src.type === "wallet_ref") {
+      if (typeof walletLookup !== "function") return fail("invalid_request", 400, { field: "walletLookup" });
+      const w = await resolveWalletRef(src.ref, walletLookup);
+      if (!w.ok) return w;
+      address = w.address;
+    }
+    const read = await readAddressSource({ source_id: sourceId, address, chains, adapter, resolver, as_of });
+    if (!read.ok) return read;
+
+    const token = newId("rfs", this.random);
+    const now = this.clock();
+    const result = {
+      refresh_id: token, source_status: read.source_status, chains: read.chains,
+      written: read.positions.map((p) => p.position_id),
+    };
+    const resultJson = JSON.stringify(result);
+    if (this.hooks.beforeRefresh) await this.hooks.beforeRefresh(runId);
+    const guard = "EXISTS (SELECT 1 FROM portfolio_import_runs WHERE id = ? AND status = 'confirmed' AND result_json = ?)";
+    const stmts = [
+      this.db.prepare(`INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, file_sha256, preview_json, result_json, created_at, confirmed_at)
+        VALUES (?, ?, ?, 'confirmed', NULL, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .bind(runId, src.portfolio_id, sourceId, JSON.stringify({ source_status: read.source_status, chains: read.chains }), resultJson, now, now),
+      this.db.prepare(`DELETE FROM portfolio_positions WHERE source_id = ? AND run_id != ? AND ${guard}`)
+        .bind(sourceId, runId, runId, resultJson),
+      ...read.positions.map((p) => this.db.prepare(
+        `INSERT INTO portfolio_positions (position_id, portfolio_id, source_id, run_id, holder_ref, chain, asset_id, raw_ref,
+           quantity, read, label, as_of, provenance_json, created_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ? WHERE ${guard} ON CONFLICT(position_id) DO NOTHING`,
+      ).bind(p.position_id, src.portfolio_id, sourceId, runId, p.holder_ref, p.chain, p.asset_id, p.raw_ref,
+        // A failed read has no quantity; the column stores "" and listPositions returns null.
+        p.read === "failed" ? "" : p.quantity, p.read, p.as_of, JSON.stringify(p.provenance), now, runId, resultJson)),
+    ];
+    const res = await this.db.batch(stmts);
+    if (res[0].meta.changes !== 1) {
+      const cur = await this.db.prepare("SELECT status, result_json FROM portfolio_import_runs WHERE id = ?").bind(runId).first();
+      return cur?.status === "confirmed" ? { ok: true, already_confirmed: true, run_id: runId, ...JSON.parse(cur.result_json) }
+        : fail("invalid_transition", 409, { status: cur?.status ?? null });
+    }
+    return { ok: true, already_confirmed: false, run_id: runId, ...result, replaced: res[1].meta.changes };
+  }
+
   async discardPreview(userId, runId) {
     const r = await this.db.prepare(`UPDATE portfolio_import_runs SET status = 'discarded'
       WHERE id = ? AND status = 'preview' AND portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)`).bind(runId, userId).run();
@@ -176,14 +246,17 @@ export class D1PortfolioStore {
     const { results } = await this.db.prepare(`SELECT * FROM portfolio_positions WHERE portfolio_id = ? ORDER BY position_id`).bind(portfolioId).all();
     return results.map((r) => ({
       position_id: r.position_id, source_id: r.source_id, holder_ref: r.holder_ref, chain: r.chain, asset_id: r.asset_id,
-      raw_ref: r.raw_ref, quantity: r.quantity, read: r.read, label: r.label, as_of: r.as_of,
+      raw_ref: r.raw_ref, quantity: r.read === "failed" ? null : r.quantity, read: r.read, label: r.label, as_of: r.as_of,
       provenance: { ...JSON.parse(r.provenance_json), run_id: r.run_id },
     }));
   }
 
   async exportPositions(userId, portfolioId) {
     const rows = await this.listPositions(userId, portfolioId);
-    return rows == null ? NOT_FOUND : { ok: true, csv: exportCsv(rows) };
+    if (rows == null) return NOT_FOUND;
+    // A failed-read marker is not a holding: it is counted, not exported as a row.
+    const held = rows.filter((r) => r.read !== "failed");
+    return { ok: true, csv: exportCsv(held), unavailable_markers: rows.length - held.length };
   }
 
   /** Removes the portfolio and, by cascade, its sources, runs and positions. */
