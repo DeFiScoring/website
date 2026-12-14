@@ -54,7 +54,7 @@ const { buildSnapshot, persistSnapshot, replaySnapshot, diffSnapshots } = await 
 const { handleV1Directory } = await imp("worker/handlers/v1/assets.js");
 const { handleV1Rankings, MEASURE_KEY } = await imp("worker/handlers/v1/rankings.js");
 const { nettedSupply } = await imp("worker/lib/supply-netting.js");
-const { NETTING_RULES_VERSION } = await imp("worker/lib/supply-netting.js");
+const { NETTING_RULES_VERSION, UNRECONCILED_POLICY } = await imp("worker/lib/supply-netting.js");
 
 const MIG = path.join(root, "migrations");
 const H = 3_600_000, DAY = 24 * H;
@@ -326,12 +326,18 @@ console.log("\n── 7-cross-chain-stablecoin");
   const sum = legs.filter((l) => l.counted).reduce((acc, l) => acc + BigInt(l.supply.base) * 10n ** BigInt(18 - l.supply.decimals), 0n);
   check("fixture-only", "API: per-chain legs in representations_netted sum to the asset's counted supply (leg content written by the fixture assembler)",
     sum === 1375000n * 10n ** 18n, sum.toString());
-  // Unreconciled policy: #164 rules v1 'flag' vs #165 FLAG_REASONS 'withhold'.
+  // Unreconciled policy. The owner decided on withhold (#164 rules 1.1.0, matching
+  // #165 FLAG_REASONS). With an older #164 kernel ('flag') this stays a named gap.
   const short = { ...escrow, base: "30000" + E6 };
   const memU = await member(db, x, T1, { cls: "stablecoin", depSupply: true, nettingRelationships: rels, extraLegObs: [short] });
   const bU = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POLICIES, crawl: { complete: true }, members: [memU] });
-  gap("#164/#165: an unreconciled bridge follows one policy (#164 rules v1: flag and keep the cap; #165: withheld unreconciled-representation)",
-    bU.rows[0].row_status === "ranked", "decision between docs/methodology/capitalization-double-counting.md rule 4 (#164, session 09) and worker/lib/rank-snapshot.js FLAG_REASONS (#165, session 04)", bU.rows[0]);
+  if (UNRECONCILED_POLICY === "withhold") {
+    check("integrated", `unreconciled bridge (escrow 30,000 < minted 40,000): #164 ${NETTING_RULES_VERSION} withholds and #165 withholds as unreconciled-representation — one policy`,
+      memU.inputs.netting_status === "unreconciled" && !memU.supply && bU.rows[0].row_status === "withheld" && bU.rows[0].reason === "unreconciled-representation", { netting: memU.inputs.netting_status, row: bU.rows[0] });
+  } else {
+    gap(`#164/#165: an unreconciled bridge follows one policy (#164 ${NETTING_RULES_VERSION}: ${UNRECONCILED_POLICY}; #165: withheld unreconciled-representation)`,
+      bU.rows[0].row_status === "ranked", "#164 rules 1.1.0 (withhold) not in this tree: worker/lib/supply-netting.js (session 09, PR #420)", bU.rows[0]);
+  }
 }
 
 // ---- 8. rank replay ----------------------------------------------------------------------
