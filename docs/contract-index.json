@@ -1876,7 +1876,8 @@
       "entry": "migrations-order",
       "test": "test/migrations-order.mjs",
       "pr": 299,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line added with the value comparison (#594); prints a countable total"
     },
     {
       "file": "test/run.mjs",

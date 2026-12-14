@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Populated upgrade compares values, not only counts (#594)
+
+- `test/migrations-order.mjs` `checkPopulatedUpgrade()` now snapshots every
+  row of every table before each post-baseline migration and compares it
+  afterwards over its original columns. A changed value is reported with the
+  table, the row's primary key and the column; a dropped or renamed column
+  on a populated table fails. Usage rows are compared per `(key_id, day)`.
+- `REVIEWED_TRANSFORMS` (empty on main) is the only way a migration may
+  change, drop or rename populated values; an entry that matches nothing
+  fails as stale.
+- A third seed stage, `test/fixtures/migrations/populated-0021.sql`, puts
+  rows in job state, registry and lineage tables. Tables that never hold rows
+  are printed as not compared.
+- The script prints a countable total and is registered in `test/run.mjs`.
+  On main's 33 migrations: 68/68 checks pass, with 3,922 row comparisons and
+  no transformation listed. With the comparison switched off, 20 of the new
+  self-test cases fail, including all ten value edits from #594.
+
 ## Unreleased — Load-test base fee and approved ceiling (#203, #193)
 
 - `load-prices.json`: the Workers Paid base fee ($5/month) and the approved
