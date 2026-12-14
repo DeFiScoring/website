@@ -2,6 +2,13 @@
 // Production release attestation, independent of any deploy run (#133).
 //
 //   node scripts/attest.mjs --base https://defiscoring.com --repo owner/name --main <sha> [--json out.json]
+//        [--offset-minutes <n>] [--after-run <run id>]
+//
+// --offset-minutes and --after-run label the observation as a settle check
+// (#548): the attestation made n minutes after deploy run <id> completed, as
+// in the 0/5/30-minute checks after a release (docs/release-evidence.md). They
+// are written to attestation.json as `observation` and shown in the summary;
+// they change nothing in how the state is decided or in the exit code.
 //
 // Reads GET /health (Worker `release`) and GET /release.json (static stamp),
 // asks GitHub how each commit relates to main, and reports one state:
@@ -71,12 +78,13 @@ export function readSite(r) {
 //               | "not-on-main" (diverged, ahead, or unknown to the repository)
 //               | "error" (could not ask)
 export async function attest({ base, mainSha, fetchImpl = fetch, relation, timeoutMs = 10000, retries = 2, retryDelayMs = 2000,
-                               at = new Date().toISOString() }) {
+                               at = new Date().toISOString(), observation = null }) {
   const b = base.replace(/\/+$/, "");
   const opts = { timeoutMs, retries, retryDelayMs };
   const worker = readWorker(await get(fetchImpl, `${b}/health`, opts));
   const site = readSite(await get(fetchImpl, `${b}/release.json`, opts));
   const out = { schema: 1, base: b, main: mainSha, checked_at: at, worker, site, relation: {}, state: null, reason: null };
+  if (observation) out.observation = observation;
 
   // What gave no answer. It is recorded beside a state decided from the part
   // that did answer, never instead of it (#573).
@@ -197,6 +205,19 @@ function missingSection(a) {
   ];
 }
 
+// The settle-check label (#548): { offset_minutes, after_run_id, label }.
+// `offset` must be a whole number of minutes, 0 or more; `afterRun` a run id
+// (digits). Either may be absent; with neither there is no label. Throws a
+// TypeError for a value that is not one, so the CLI can refuse it.
+export function observationLabel({ offset = null, afterRun = null } = {}) {
+  if (offset == null && afterRun == null) return null;
+  if (offset != null && !/^\d{1,4}$/.test(String(offset))) throw new TypeError(`--offset-minutes ${JSON.stringify(offset)} is not a whole number of minutes, 0 or more`);
+  if (afterRun != null && !/^[1-9]\d{0,19}$/.test(String(afterRun))) throw new TypeError(`--after-run ${JSON.stringify(afterRun)} is not a run id`);
+  const offset_minutes = offset == null ? null : Number(offset), after_run_id = afterRun == null ? null : String(afterRun);
+  return { offset_minutes, after_run_id,
+           label: `${offset_minutes == null ? "settle check" : `+${offset_minutes} min check`}${after_run_id ? ` after run ${after_run_id}` : ""}` };
+}
+
 export function summaryMarkdown(a) {
   const icon = { match: "✅", behind: "🟡", "ahead/unknown-commit": "❌", "unknown-release": "❌", mixed: "❌", unreachable: "⚪" }[a.state];
   const show = (x) => (x.sha ? `\`${x.sha.slice(0, 12)}\`` : x.unknown ? `unknown — ${x.unknown}` : `unreachable — ${x.unreachable}`);
@@ -211,6 +232,7 @@ export function summaryMarkdown(a) {
     `| Worker (/health) | ${show(a.worker)} |`,
     `| Static build (/release.json) | ${show(a.site)} |`,
     `| Checked at | ${a.checked_at} |`,
+    ...(a.observation ? [`| Observation | ${a.observation.label} |`] : []),
     "",
     a.state === "unreachable" ? "_Unreachable is not a mismatch; the next scheduled run re-checks._" : "",
     a.partial ? `_Part of this check got no answer (${a.unanswered}). The state comes from the part that answered._` : "",
@@ -225,9 +247,15 @@ export const exitCodeFor = (state) => (state === "match" || state === "unreachab
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (k, d = "") => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
+  const usage = "usage: attest.mjs --base <url> --repo <owner/name> --main <sha> [--json <file>] [--offset-minutes <n>] [--after-run <run id>]";
   const base = arg("--base"), repo = arg("--repo"), mainSha = arg("--main");
-  if (!base || !repo || !mainSha) { console.error("usage: attest.mjs --base <url> --repo <owner/name> --main <sha> [--json <file>]"); process.exit(2); }
-  const a = await attest({ base, mainSha, relation: githubRelation({ repo, mainSha, token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN }) });
+  if (!base || !repo || !mainSha) { console.error(usage); process.exit(2); }
+  // A flag given with no value is refused, not read as "no label".
+  const given = (k) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] ?? "" : null);
+  let observation;
+  try { observation = observationLabel({ offset: given("--offset-minutes"), afterRun: given("--after-run") }); }
+  catch (e) { console.error(`${e.message}\n${usage}`); process.exit(2); }
+  const a = await attest({ base, mainSha, observation, relation: githubRelation({ repo, mainSha, token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN }) });
   const md = summaryMarkdown(a);
   console.log(md);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
