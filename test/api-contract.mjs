@@ -178,6 +178,13 @@ globalThis.fetch = async (input, init) => {
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };
     return J({ coins });
   }
+  if (new URL(u).hostname.endsWith(".reservoir.tools")) {
+    // /api/nfts (#123): the documented holder answers; the empty wallet's
+    // provider is down, which must read as unavailable, not zero.
+    if (u.includes(EMPTY_WALLET)) return J({ error: "down" }, 503);
+    return J({ collections: [{ ownership: { tokenCount: "2" }, collection: {
+      id: "0x" + "c".repeat(40), name: "Example Collection", floorAskPrice: { amount: { decimal: 0.5 } } } }] });
+  }
   if (new URL(u).hostname === "hub.snapshot.org") {
     const voter = String(JSON.parse(init?.body || "{}")?.variables?.voter || "").toLowerCase();
     if (voter === EMPTY_WALLET) return J({ data: { votes: [] } });

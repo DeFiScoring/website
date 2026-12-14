@@ -14,6 +14,8 @@
  */
 (function () {
   if (window.DefiCustodyPoR) return;
+  // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
+  const R = () => window.DefiRwaResearch;
 
   // -------- Curated custody / PoR dossier -------------------------------
   // Each entry mirrors the issuer keys used by legal-compliance.js so the
@@ -152,38 +154,13 @@
     },
   };
 
-  const FALLBACK = {
-    custodian: "Unknown",
-    custodyType: "Not disclosed",
-    porProvider: "None",
-    porStatus: "Unverified",
-    porFrequency: "Unknown",
-    reserveBacking: "Not disclosed",
-    reliabilityScore: 40,
-    scoreBase: 470,
-    metrics: { "Insurance coverage": 35, "Audit frequency": 30, "Cold storage / segregation": 45, "Redemption reliability": 40, "Reserve transparency": 30 },
-    attestationHistory: [430, 440, 450, 458, 462, 466, 470],
-    sources: [],
-  };
-
   let chartMetrics = null;
   let chartHistory = null;
   let activeIssuer = null;
   let inflight = null;
+  let lastResult = null;   // typed result published to DefiRwaReport
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-
-  function matchIssuerKey(issuerLike) {
-    if (!issuerLike) return null;
-    const s = issuerLike.toLowerCase();
-    for (const k of Object.keys(CUSTODY_DATA)) {
-      const ks = k.toLowerCase();
-      const tokens = ks.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => t.length > 3 && s.includes(t))) return k;
-      if (s.split(/[^a-z0-9]+/).some((t) => t.length > 3 && ks.includes(t))) return k;
-    }
-    return null;
-  }
 
   function gradeFor(score) {
     return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
@@ -210,7 +187,7 @@
   }
 
   function calculate(issuerKey) {
-    const data = CUSTODY_DATA[issuerKey] || FALLBACK;
+    const data = CUSTODY_DATA[issuerKey];
     const score = Math.min(850, Math.max(300, Math.floor(data.scoreBase)));
     return Object.assign({}, data, { score, grade: gradeFor(score), tier: tierFor(score) });
   }
@@ -393,15 +370,16 @@
 
     inflight = (async () => {
       try {
-        const candidate = activeIssuer
-          || (window.DefiRWAScore && window.DefiRWAScore.activeIssuer)
-          || "BlackRock / Securitize";
-        const matchedKey = matchIssuerKey(candidate);
-        const issuerKey = matchedKey || candidate;
-        const issuerDisplay = matchedKey || candidate;
-        const result = calculate(matchedKey || "__fallback__");
-
-        container.innerHTML = buildHtml(issuerKey, issuerDisplay, result, !!matchedKey);
+        const g = R().gate({ table: CUSTODY_DATA, chosen: activeIssuer, required: ["scoreBase", "metrics", "attestationHistory"] });
+        if (!g.ok) {
+          container.innerHTML = R().stateHtml("Custody & Proof-of-Reserves", g, CUSTODY_DATA);
+          R().bindChooser(container, setIssuer);
+          lastResult = R().publish("custodyPor", R().result(g, null));
+          return;
+        }
+        const result = calculate(g.key);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.key, result, true);
+        lastResult = R().publish("custodyPor", R().result(g, result.score));
         const btn = document.getElementById("custody-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
         renderMetricsChart(result.metrics);
@@ -426,8 +404,9 @@
     if (!document.getElementById("custody-por-container")) return;
     render(false);
     window.addEventListener("defi:rwa:issuer", (e) => {
-      const newIssuer = e && e.detail && e.detail.issuer;
-      if (newIssuer && newIssuer !== activeIssuer) {
+      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+      const newIssuer = R().issuerFromEvent(e);
+      if (newIssuer !== activeIssuer) {
         activeIssuer = newIssuer;
         render(true);
       }
@@ -437,7 +416,8 @@
     }
   }
 
-  window.DefiCustodyPoR = { render: () => render(false), refresh: () => render(true), setIssuer };
+  window.DefiCustodyPoR = { render: () => render(false), refresh: () => render(true), setIssuer,
+    result: () => lastResult, records: CUSTODY_DATA };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

@@ -176,11 +176,12 @@
     {
       "slot": "0022",
       "file": "0022_routing_revisions.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 258,
       "pr": 307,
       "merged_via": 320,
-      "note": "#320 merged into chain-interface; carried by #307 @5ff18b43"
+      "note": "#320 merged into chain-interface; carried by #307 @5ff18b43",
+      "sha256": "67ffa6259d660529251d4327ff58af489199e331b037156bc613129c20484f2c"
     },
     {
       "slot": "0023",
@@ -329,11 +330,12 @@
     {
       "slot": "0039",
       "file": "0039_chain_checkpoints.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 208,
       "pr": 307,
       "merged_via": 464,
-      "note": "#464 merged into finality; carried by #307 @5ff18b43"
+      "note": "#464 merged into finality; carried by #307 @5ff18b43",
+      "sha256": "1cf5fa56c1897899501c9b5f07513e3e34599989eda6906a1daae6bf1e884f5a"
     }
   ],
   "tables": [

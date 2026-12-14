@@ -99,6 +99,11 @@ async function states(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, no incident content`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$('[data-section="attribution"]')));
   await ctx.close();
+  // N38: signed in without the reviewer role: no incident content and nothing that changes anything.
+  ({ ctx, page } = await open(browser, base, vp, stub({ status: 403, body: { error: "role_required" } })));
+  ok(`${vp.name} denied role: no incident content and no mutation controls`, !(await page.$('[data-section="attribution"]')) &&
+    (await page.$$("#reviewer-incident form, #reviewer-incident textarea, #reviewer-incident select, #reviewer-incident button[type=submit]")).length === 0, await page.textContent("#ri-body"));
+  await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 404, body: P.report_read_not_permitted.body })));
   ok(`${vp.name} not found / not yours: one neutral message`, /Incident not found/.test(await page.textContent("#ri-body")) && !/scope/i.test(await page.textContent("#ri-body")));
   await ctx.close();

@@ -94,6 +94,15 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} signed-out: announced`, /Sign in/.test(await live(page, "asset-watchlists")));
   await ctx.close();
 
+  // N38: signed in but refused (403): says so, no outage wording, nothing that changes a list.
+  st = stub(null, { status: 403, body: { success: false, error: "forbidden" } });
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true));
+  await page.waitForSelector('#aw-body [data-access-reason]', { timeout: 10000 }).catch(() => {});
+  ok(`${vp.name} denied: "Not permitted", not "did not answer", no list controls, no write`,
+    (await page.getAttribute("#aw-body [data-access-reason]", "data-access-reason")) === "not_permitted" && !/did not answer|Try again/.test(await page.textContent("#aw-body")) &&
+    (await page.$$("#aw-body form, #aw-body button, #aw-body input, #aw-body select")).length === 0 && !writes(st).length, await page.textContent("#aw-body"));
+  await ctx.close();
+
   // Unavailable (endpoint absent): no local fallback.
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", null));
   ok(`${vp.name} unavailable: says so, nothing stored in the browser`, !!(await page.$('#aw-body [data-state="unavailable"]')) && /Nothing is stored in this browser/.test(await page.$eval("#aw-body", (b) => b.innerText)) &&

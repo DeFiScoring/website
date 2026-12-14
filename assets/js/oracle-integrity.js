@@ -13,6 +13,8 @@
  */
 (function () {
   if (window.DefiOracleIntegrity) return;
+  // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
+  const R = () => window.DefiRwaResearch;
 
   // -------- Curated oracle dossier --------------------------------------
   // latencyMs: median oracle update latency
@@ -132,36 +134,13 @@
     },
   };
 
-  const FALLBACK = {
-    oracleProvider: "Unknown",
-    navSource: "Not disclosed",
-    riskScoreBase: 480,
-    latencyMs: 3000,
-    redemptionRisk: "High",
-    failurePatterns: [6, 8, 5, 7, 9, 6, 8],
-    freshnessHours: [5, 6, 5.5, 6.2, 5.8],
-    navAccuracy: 92,
-    crossChain: "Unknown",
-  };
-
   let chartFailures = null;
   let chartFreshness = null;
   let activeIssuer = null;
   let inflight = null;
+  let lastResult = null;   // typed result published to DefiRwaReport
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-
-  function matchIssuerKey(issuerLike) {
-    if (!issuerLike) return null;
-    const s = issuerLike.toLowerCase();
-    for (const k of Object.keys(ORACLE_DATA)) {
-      const ks = k.toLowerCase();
-      const tokens = ks.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => t.length > 3 && s.includes(t))) return k;
-      if (s.split(/[^a-z0-9]+/).some((t) => t.length > 3 && ks.includes(t))) return k;
-    }
-    return null;
-  }
 
   function gradeFor(score) {
     return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
@@ -185,7 +164,7 @@
   }
 
   function calculate(issuerKey) {
-    const data = ORACLE_DATA[issuerKey] || FALLBACK;
+    const data = ORACLE_DATA[issuerKey];
     let score = data.riskScoreBase;
     if (data.latencyMs > 1000) score -= 60;
     if (data.latencyMs > 2000) score -= 30; // additional penalty
@@ -372,14 +351,16 @@
 
     inflight = (async () => {
       try {
-        const candidate = activeIssuer
-          || (window.DefiRWAScore && window.DefiRWAScore.activeIssuer)
-          || "BlackRock / Securitize";
-        const matchedKey = matchIssuerKey(candidate);
-        const issuerDisplay = matchedKey || candidate;
-        const result = calculate(matchedKey || "__fallback__");
-
-        container.innerHTML = buildHtml(matchedKey || candidate, issuerDisplay, result, !!matchedKey);
+        const g = R().gate({ table: ORACLE_DATA, chosen: activeIssuer, required: ["riskScoreBase", "latencyMs", "redemptionRisk", "failurePatterns", "freshnessHours"] });
+        if (!g.ok) {
+          container.innerHTML = R().stateHtml("Oracle & Data Integrity", g, ORACLE_DATA);
+          R().bindChooser(container, setIssuer);
+          lastResult = R().publish("oracleIntegrity", R().result(g, null));
+          return;
+        }
+        const result = calculate(g.key);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.key, result, true);
+        lastResult = R().publish("oracleIntegrity", R().result(g, result.score));
         const btn = document.getElementById("oracle-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
         renderFailuresChart(result.failurePatterns);
@@ -404,8 +385,9 @@
     if (!document.getElementById("oracle-integrity-container")) return;
     render(false);
     window.addEventListener("defi:rwa:issuer", (e) => {
-      const newIssuer = e && e.detail && e.detail.issuer;
-      if (newIssuer && newIssuer !== activeIssuer) {
+      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+      const newIssuer = R().issuerFromEvent(e);
+      if (newIssuer !== activeIssuer) {
         activeIssuer = newIssuer;
         render(true);
       }
@@ -415,7 +397,8 @@
     }
   }
 
-  window.DefiOracleIntegrity = { render: () => render(false), refresh: () => render(true), setIssuer };
+  window.DefiOracleIntegrity = { render: () => render(false), refresh: () => render(true), setIssuer,
+    result: () => lastResult, records: ORACLE_DATA };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

@@ -1,0 +1,124 @@
+// #124 — a wallet score computed while its inputs failed is labelled partial
+// and is not stored, so the cron's score_change rule never fires on an outage.
+//
+// Before: with Etherscan and the price feeds down (account age served from its
+// 7-day cache), failed reads became neutral "nothing found" pillars. The wallet
+// scored 593 instead of 543, the row was persisted, and score_change fired
+// (+50), then again on recovery (−50).
+//
+// The real worker; provider HTTP only is stubbed. Synthetic values.
+import { D1 } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { evaluateRule } from "../worker/lib/alerts.js";
+import { failedInputs, markFailedInputs, hasFailedInputs } from "../worker/lib/score-inputs.js";
+import { findVocabularyViolations } from "../worker/lib/data-status.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 400)));
+}
+
+// ---- pure rules -------------------------------------------------------------------------
+{
+  const none = failedInputs({ portfolio: { success: true, chains: [{ chain: "ethereum", errors: null }] },
+    defiByChain: [{ chain: "ethereum", protocols: [{ protocol: "aave-v3" }] }], pillars: { governance: { real: true } } });
+  check("no failures → empty list", none.length === 0, none);
+  const some = failedInputs({
+    portfolio: { success: true, chains: [{ chain: "ethereum", errors: [{ source: "native", message: "https://key.example/secret" }] }] },
+    defiByChain: [{ chain: "base", error: "boom" }, { chain: "ethereum", protocols: [{ protocol: "spark", error: "rpc 503" }, { protocol: "spark", error: "again" }] }],
+    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, rationale: "First-tx lookup failed on every Tier-1 chain — neutral score." } },
+  });
+  check("every recorded failure class is listed once", JSON.stringify(some.map((x) => x.input + ":" + (x.chain || "") + ":" + x.source)) ===
+    JSON.stringify(["portfolio:ethereum:native", "defi:base:scan", "defi:ethereum:spark", "governance::snapshot", "account_age::first_tx"]), some);
+  check("no provider message, URL or key is carried", !/secret|https?:|boom|503/.test(JSON.stringify(some)));
+  const scored = markFailedInputs({ scored: true, score: 600 }, some);
+  const abst = markFailedInputs({ scored: false, reason: "data_unavailable" }, some);
+  const clean = markFailedInputs({ scored: true, score: 600 }, []);
+  check("scored with failures → status partial with inputs_failed", scored.status === "partial" && hasFailedInputs(scored), scored);
+  check("scored, nothing failed → status observed, no inputs_failed", clean.status === "observed" && !("inputs_failed" in clean), clean);
+  check("abstention keeps scored/reason; no status invented", abst.status === undefined && abst.reason === "data_unavailable" && hasFailedInputs(abst), abst);
+  check("an empty governance pillar is not a failure", failedInputs({ pillars: { governance: { real: false, rationale: "No Snapshot votes" } } }).length === 0);
+}
+
+// ---- end to end through /api/wallet-score -----------------------------------------------------
+let clock = Date.parse("2026-12-09T12:00:00Z");
+const realNow = Date.now;
+Date.now = () => clock;
+class TtlKV {
+  constructor() { this.m = new Map(); }
+  async get(k, type) { const e = this.m.get(k); if (!e) return null; if (e.exp != null && clock >= e.exp) { this.m.delete(k); return null; } return type === "json" ? JSON.parse(e.v) : e.v; }
+  async put(k, v, o = {}) { this.m.set(k, { v: String(v), exp: o.expirationTtl ? clock + o.expirationTtl * 1000 : null }); }
+  async delete(k) { this.m.delete(k); }
+  async list() { return { keys: [...this.m.keys()].map((name) => ({ name })) }; }
+}
+const W = "0x00000000000000000000000000000000000000c2";
+const down = new Set();
+const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
+globalThis.fetch = async (input) => {
+  const u = String(input?.url || input);
+  let url; try { url = new URL(u); } catch { return J({}); }
+  const host = url.hostname;
+  if (down.has(host)) return J({ error: "down" }, 503);
+  if (host === "api.etherscan.io") {
+    const q = url.searchParams, a = q.get("action"), addr = (q.get("address") || "").toLowerCase();
+    if (a === "txlist" && addr === W) return J({ status: "1", message: "OK", result: [{ to: "0x" + "1".repeat(40), timeStamp: String(Math.floor(clock / 1000) - 400 * 86400), isError: "0" }] });
+    if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: "1000000000000000000" });
+    if (q.get("module") === "account") return J({ status: "0", message: "No transactions found", result: [] });
+    return J({ status: "0", message: "No records found", result: [] });
+  }
+  if (host === "api.coingecko.com" && url.pathname.endsWith("/simple/price")) {
+    const ids = (url.searchParams.get("ids") || "").split(","), vs = url.searchParams.get("vs_currencies") || "usd";
+    return J(Object.fromEntries(ids.filter((id) => id === "ethereum").map((id) => [id, { [vs]: 3000 }])));
+  }
+  if (host === "hub.snapshot.org") return J({ data: { votes: [] } });
+  return J({});
+};
+const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
+  ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k" };
+let ip = 0;
+async function score() {
+  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 7-day age cache
+  const req = new Request(`https://defiscoring.com/api/wallet-score?wallet=${W}&chains=ethereum`);
+  req.headers.set("CF-Connecting-IP", "192.0.2." + (++ip % 250));
+  const res = await worker.fetch(req, env, { waitUntil() {}, passThroughOnException() {} });
+  return res.json();
+}
+const rows = async () => ((await env.HEALTH_DB.prepare("SELECT score FROM health_scores WHERE wallet = ? ORDER BY computed_at").bind(W).all()).results || []).map((r) => r.score);
+const rule = { kind: "score_change", params: { delta: 50, direction: "either" }, last_value: null };
+async function tick() {   // the cron's input for score rules is the last persisted row
+  const r = await rows();
+  const res = evaluateRule(rule, { score: r.length ? { value: r[r.length - 1] } : null, health: null, prices: {}, approvals: [], protocol_events: [] });
+  rule.last_value = JSON.stringify(res.snapshot || null);
+  return res;
+}
+
+const s0 = await score();
+const a0 = await tick();
+check("healthy: scored, status observed, no failed inputs, one row", s0.scored === true && s0.status === "observed" &&
+  !s0.inputs_failed && (await rows()).length === 1, { scored: s0.scored, status: s0.status, f: s0.inputs_failed, rows: await rows() });
+check("healthy: alert bootstraps without firing", !a0.fire && a0.snapshot.score === s0.score, a0);
+
+clock += 60e3;
+down.add("api.etherscan.io"); down.add("api.coingecko.com"); down.add("coins.llama.fi");
+const s1 = await score();
+const a1 = await tick();
+check("outage: status partial, inputs_failed names the failed scans (classes only)", s1.status === "partial" &&
+  Array.isArray(s1.inputs_failed) && s1.inputs_failed.some((x) => x.input === "portfolio") && !/https?:|ETHERSCAN|stub/.test(JSON.stringify(s1.inputs_failed)),
+  { status: s1.status, scored: s1.scored, f: s1.inputs_failed });
+check("outage: no row persisted (was: a 593 row written over 543)", (await rows()).length === 1, await rows());
+check("outage: score_change does not fire; the last observed score is kept", !a1.fire && a1.snapshot.score === s0.score, a1);
+check("outage payload uses only vocabulary words", findVocabularyViolations(s1).length === 0, findVocabularyViolations(s1));
+
+clock += 60e3;
+down.clear();
+const s2 = await score();
+const a2 = await tick();
+check("recovery: observed again, the same score as before the outage, persisted", s2.status === "observed" && s2.score === s0.score &&
+  (await rows()).length === 2, { s2: s2.score, s0: s0.score, rows: await rows() });
+check("recovery: score_change silent (no −50 back-fire)", !a2.fire, a2);
+
+Date.now = realNow;
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

@@ -353,8 +353,17 @@ fault = null;
 
   clock += 6 * 3600 * 1000 + 1000; // both score caches have expired
   const P2 = await walletPost(w), S2 = await protocol(slug);
-  check("outage, after the cached scores expire: no number from either route",
-    noWalletNumber(P2) && S2.status === 502 && noProtocolNumber(S2), [P2.body, S2.body]);
+  check("outage, after the cached scores expire: no number from the wallet route", noWalletNumber(P2), P2.body);
+  // #124: inside the protocol_catalog budget of the freshness registry the
+  // protocol route serves its last observed score, labelled stale with the
+  // failure reason and its original as_of, never as observed.
+  check("outage, after the cached scores expire: the protocol route serves only its last observed score, labelled stale",
+    S2.status === 200 && S2.body.status === "stale" && S2.body.observed_status === S0.body.status &&
+    S2.body.score === S0.body.score && S2.body.as_of === S0.body.as_of && S2.body.cached === true &&
+    typeof S2.body.reason === "string" && S2.body.reason.length > 0, S2.body);
+  clock += 3 * 86400 * 1000; // past the last observed copy's budget
+  const S3 = await protocol(slug);
+  check("outage, past the stale budget: no number from the protocol route", S3.status === 502 && noProtocolNumber(S3), S3.body);
   const after = JSON.parse(await snap());
   check("outage: the history rows are still byte-identical, and none was added",
     JSON.stringify(after.rows) === JSON.stringify(JSON.parse(before).rows) && (await rowCount()) === count);

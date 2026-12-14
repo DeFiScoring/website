@@ -13,7 +13,8 @@
   "quota_exhausted",
   "rate_limited",
   "subscription_lapsed",
-  "billing_unavailable"
+  "billing_unavailable",
+  "not_permitted"
  ],
  "rows": [
   {

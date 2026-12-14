@@ -156,6 +156,20 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} unavailable: labelled, no rating or figure invented`, !!(await o.page.$('#ra-body [data-state="unavailable"]')) && !(await o.page.$(".ra-rating")) && !/\$\d/.test(await text(o.page, "#ra-body")));
   await o.ctx.close();
 
+  // N39: network failure, then Try again once the source answers.
+  {
+    let down = true;
+    o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, (route) => down ? route.abort("failed") : route.continue());
+    await settled(o.page);
+    const retry = o.page.locator('#ra-body a:has-text("Try again")');
+    ok(`${vp.name} network failure: unavailable with a Try again link`, (await retry.count()) === 1);
+    down = false;
+    await retry.focus(); await o.page.keyboard.press("Enter");
+    await o.page.waitForSelector(".ra-rating", { timeout: 10000 }).catch(() => {});
+    ok(`${vp.name} network failure → Try again: the rating loads`, !!(await o.page.$(".ra-rating")));
+    await o.ctx.close();
+  }
+
   let release;
   const gate = new Promise((r) => { release = r; });
   o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, async (route) => { await gate; return route.continue(); });

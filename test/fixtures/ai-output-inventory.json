@@ -37,7 +37,6 @@
     { "id": "audit_model_score", "file": "worker/index.js", "content": "\"  \\\"safetyScore\\\": 0-100,\\n\" +", "acceptance": "No model-originated number rendered as a score." },
     { "id": "audit_cache_unversioned", "file": "worker/index.js", "content": "const cacheKey = \"audit:v1:\" + chainId + \":\" + address.toLowerCase();", "acceptance": "Cache keys include model id and prompt version." },
     { "id": "auditor_band_from_model", "file": "assets/js/ai-auditor.js", "content": "const score = typeof a.safetyScore === \"number\" ? a.safetyScore : null;", "acceptance": "No band derived from model output." },
-    { "id": "rwa_chatbot_scraper", "file": "assets/js/rwa-chatbot.js", "content": "const m = c.textContent && c.textContent.match(/\\b([3-8]\\d{2})\\b/);", "acceptance": "Module results from typed objects (#120), never scraped." },
     { "id": "rwa_chatbot_ai_score_chip", "file": "assets/js/rwa-chatbot.js", "content": "AI score ${esc(String(report.overallPortfolioScore))}", "acceptance": "No AI score chip." },
     { "id": "explain_cache_no_llm_version", "file": "worker/handlers/explain.js", "content": "const cacheKey = `explain:v1:${wallet}:${row.computed_at}:${src.model || \"unversioned\"}`;", "acceptance": "Cache key carries the language-model id and prompt version." }
   ]

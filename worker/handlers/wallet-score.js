@@ -19,6 +19,7 @@ import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
+import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
 import { walletSubject } from '../lib/subject.js';
 
 // The unit the score is computed in. Not a preference — a property of the
@@ -98,6 +99,7 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   const portfolio = await portfolioRes.json();
 
   const result = await computeWalletScore(env, address, { portfolio, defiByChain });
+  markFailedInputs(result, failedInputs({ portfolio, defiByChain, pillars: result.pillars }));
   result.scoring_currency = SCORING_CURRENCY;
   // What this number is about (#156). Additive: no existing field changes.
   result.subject = walletSubject(address);
@@ -124,6 +126,8 @@ async function persistWalletScore(env, wallet, payload, source = 'wallet-score')
   // number worth charting — persisting them would pollute the trend and the
   // badge with nulls.
   if (payload.scored === false) return false;
+  // A score computed while inputs failed is not stored (#124, worker/lib/score-inputs.js).
+  if (hasFailedInputs(payload)) return false;
   try {
     const p = payload.pillars;
     await env.HEALTH_DB.prepare(

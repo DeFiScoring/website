@@ -6,6 +6,9 @@
 // Two runs per page:
 //   - "chart drawn": a recording stand-in for Chart.js captures the datasets
 //     each chart is given, and the table cells must equal them.
+//   - "init fails": Chart.js is there but constructing the chart throws
+//     (bad context, plugin error). Same outcome as blocked: canvas hidden,
+//     table open, and the error never reaches the page.
 //   - "library blocked": no Chart at all (the CDN is aborted, as everywhere in
 //     these suites). The canvas is hidden and the table is open.
 //
@@ -63,6 +66,7 @@ async function open(browser, base, urlPath, { fakeChart, vp }) {
     window.__charts = [];
     // Records what each chart was asked to plot; draws nothing.
     function Chart(target, cfg) {
+      if (fake === "throw") throw new Error("stand-in: chart init failed");
       const canvas = target && target.canvas ? target.canvas : target;
       window.__charts.push({
         id: canvas && canvas.id,
@@ -151,6 +155,18 @@ async function trend(browser, base, vp) {
   ok(`${vp.name} trend, no Chart.js: canvas hidden, table open with all 5 rows`,
     !t.canvasShown && t.expanded === "true" && !t.panelHidden && t.rows.length === 5, t);
   await ctx.close();
+
+  // Chart init fails (N32).
+  ({ ctx, page, errors } = await open(browser, base, "/dashboard/", { fakeChart: "throw", vp }));
+  await waitTable(page, "score-trend");
+  await page.waitForFunction(() => document.querySelectorAll('[data-chart-table-for="score-trend"] tbody tr').length === 5, null, { timeout: 10000 });
+  await page.waitForTimeout(300);
+  t = await readTable(page, "score-trend");
+  const note = await page.$eval("#score-trend-note", (n) => (n.style.display === "none" ? "" : n.textContent)).catch(() => "");
+  ok(`${vp.name} trend, chart init fails: canvas hidden, table open with all 5 rows, note says why`,
+    !t.canvasShown && t.expanded === "true" && !t.panelHidden && t.rows.length === 5 && /could not be drawn/.test(note), { t, note });
+  ok(`${vp.name} trend, chart init fails: no uncaught page error`, errors.length === 0, errors);
+  await ctx.close();
 }
 
 async function risk(browser, base, vp) {
@@ -186,6 +202,19 @@ async function risk(browser, base, vp) {
   const t1 = await readTable(page, "risk-target-chart"), t2 = await readTable(page, "risk-bars-chart");
   ok(`${vp.name} risk, no Chart.js: both canvases hidden, both tables open with rows`,
     !t1.canvasShown && !t2.canvasShown && t1.expanded === "true" && t2.expanded === "true" && t1.rows.length > 0 && t2.rows.length > 0, { t1, t2 });
+  await ctx.close();
+
+  // Chart init fails (N32).
+  ({ ctx, page, errors } = await open(browser, base, "/dashboard/risk-profiler/", { fakeChart: "throw", vp }));
+  await page.locator("#risk-run-btn").waitFor({ state: "attached", timeout: 10000 });
+  if (!(await page.$('[data-chart-table-for="risk-bars-chart"] table'))) await page.locator("#risk-run-btn").click();
+  await waitTable(page, "risk-bars-chart");
+  await page.waitForTimeout(300);
+  const f1 = await readTable(page, "risk-target-chart"), f2 = await readTable(page, "risk-bars-chart");
+  ok(`${vp.name} risk, chart init fails: both canvases hidden, both tables open with rows`,
+    !f1.canvasShown && !f2.canvasShown && f1.expanded === "true" && f2.expanded === "true" && f1.rows.length > 0 && f2.rows.length > 0, { f1, f2 });
+  ok(`${vp.name} risk, chart init fails: the heatmap (drawn without Chart.js) still renders`, (await page.$$eval("#risk-heatmap *", (n) => n.length)) > 0);
+  ok(`${vp.name} risk, chart init fails: no uncaught page error`, errors.length === 0, errors);
   await ctx.close();
 }
 
