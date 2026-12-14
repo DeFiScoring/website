@@ -106,7 +106,7 @@
   {"id":"flow2","file":"test/flow2.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"freshness","file":"test/freshness.mjs","lane":"runner","prerequisites":[],"owner":"#146","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"fx-status","file":"test/fx-status.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#265","exit":{"code":0,"total":"count"},"budget_s":60},
-  {"id":"google-signin-e2e","file":"test/google-signin-e2e.cjs","lane":"workflow-step","prerequisites":["chromium","site-build","workerd"],"owner":"#566","exit":{"code":0,"total":"count"},"budget_s":300,"workflows":[".github/workflows/tests.yml"]},
+  {"id":"google-signin-e2e","file":"test/google-signin-e2e.cjs","lane":"deferred","prerequisites":["chromium","site-build","workerd"],"owner":"#566","exit":{"code":0,"total":"count"},"budget_s":300,"deferred":{"reason":"fails in CI: under Playwright's default chromium-headless-shell the context.route stub never sees the 303 to accounts.google.com, which then resolves to chrome-error (0 consents); passes 27/27 with the full chromium build. Workflow step held back until fixed","issue":"#566"}},
   {"id":"governance","file":"test/governance.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"ha-controller","file":"test/ha-controller.mjs","lane":"runner","prerequisites":[],"owner":"#425","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"health-baseline","file":"test/health-baseline.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#616","exit":{"code":0,"total":"count"},"budget_s":60},
