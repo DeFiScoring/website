@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased — Unregistered suites registered (#200)
+
+- **100 suites added to `test/run.mjs` SUITES** (integrator batch, session 03).
+  Their test files were already on main, but neither `npm test` nor a
+  workflow step ran them. Each one passed on its own under the net guard
+  before it was added. They are appended after the existing lines in seven
+  commented groups. `NET_GUARD_WARN` stays empty.
+- **`test/admin-health-ui.mjs` (#148) is a new step in the "Site build,
+  deploy dry-run and browser checks" job**, placed after the other browser
+  steps. It needs Playwright and Chromium, which the Worker job does not
+  install, so it is not in SUITES.
+- `docs/contract-index.json`: 64 existing `test/run.mjs` registrations move
+  from requested/carried/unrequested to `main`. 36 suites that had no entry
+  get one at `main`, with the PR that added the test file. The browser step
+  gets a `.github/workflows/tests.yml` entry. No line applied here is listed
+  as stale.
+- Repairs made first, so that these suites pass on main:
+  - `worker/lib/chain/input-trace.js` imported `@noble/hashes/sha256` and
+    `@noble/hashes/utils`, which @noble/hashes 2.x (#478) no longer exports.
+    It now imports `sha2.js` and `utils.js`. Six suites failed on this import:
+    admin-nodes-view, input-trace, node-journey, node-ops-payloads,
+    non-evm-readiness and runtime-acceptance-s08.
+  - `test/causal-outage.mjs` and `test/status-matrix.mjs` (#124, from #265)
+    expected payloads that main changed on purpose. A wallet score whose
+    sources are down abstains with no `status` (#551), and the release-gate
+    evidence now maps it with `fromWalletReason()`. The protocol payload has
+    no `model` key, so the S02-086 replay check now compares methodology,
+    `min_coverage` and `as_of`, and checks that no `model` key appears.
+- Not registered:
+  - `test/migrations-order.mjs`: it passes, but it prints no "n/m passed"
+    total or PASS/FAIL lines, so the runner cannot count its checks.
+  - `test/migration-readiness-scenarios.mjs`: a CLI that requires
+    `--readiness PR@sha or path`. It is not a suite.
+
 ## Unreleased — Load-test base fee and approved ceiling (#203, #193)
 
 - `load-prices.json`: the Workers Paid base fee ($5/month) and the approved
