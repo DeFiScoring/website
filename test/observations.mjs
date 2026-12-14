@@ -250,6 +250,14 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("a row recorded at T cannot use an FX rate ingested at T + 1 h", await refused(computeCap, cap({ price_obs_id: eur.obs_id, fx_obs_id: lateFx.obs_id }), LATE));
   const fxOk = await computeCap(db, cap({ price_obs_id: eur.obs_id, fx_obs_id: lateFx.obs_id, recorded_at: T + H }));
   check("…and recorded at the FX ingestion time it computes", fxOk.status === "computed" && fxOk.value === "30.000000", fxOk);
+  // FX has no subject: its identity is the currency pair, which the arithmetic
+  // checks against the price currency. A wrong pair is stored as withheld
+  // unit-mismatch, never computed.
+  const gbp = await appendFx(db, { base: "GBP", quote: "USD", rate: "1.25", fx_date: "2026-12-01", source_id: "src:ecb", ...at, status: "observed", ...ev });
+  const wrongPair = await computeCap(db, cap({ price_obs_id: eur.obs_id, fx_obs_id: gbp.obs_id }));
+  check("an FX rate for another currency pair (GBP→USD for a EUR price) is withheld unit-mismatch, not computed", wrongPair.status === "withheld" && wrongPair.exclusion_reason === "unit-mismatch", wrongPair);
+  const fxOnUsd = await computeCap(db, cap({ fx_obs_id: gbp.obs_id }));
+  check("an FX rate passed with a USD price is withheld unit-mismatch", fxOnUsd.status === "withheld" && fxOnUsd.exclusion_reason === "unit-mismatch", fxOnUsd);
   const byDefault = await computeCap(db, { subject: D, effective_at: T, price_obs_id: lateP.obs_id, supply_obs_id: lateS.obs_id });
   check("recorded_at defaults to now: late-arriving inputs for a past effective time compute", byDefault.status === "computed" && byDefault.value === "3600.000000", byDefault);
 
