@@ -86,13 +86,14 @@ try { db.db.prepare("INSERT INTO model_change_reviews (version_id, previous_vers
 check("self-approval is also rejected by the database", /reviewer role must differ/.test(rawSelf || ""), rawSelf);
 {
   // An unchanged card, and no card at all, are refused before any review is recorded.
-  const same = await registerVersion(db, { family_id: FAM, version: "1.1.0-samecard", class_label: "stablecoin", subject_types: ["asset"], params: P2,
+  // (Each probe version carries its own hysteresis: byte-identical parameters are refused at registration, #176.)
+  const same = await registerVersion(db, { family_id: FAM, version: "1.1.0-samecard", class_label: "stablecoin", subject_types: ["asset"], params: { ...P2, hysteresis: 7 },
     author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(2));
   const v1Card = JSON.parse(db.db.prepare("SELECT content_json FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' ORDER BY artifact_row_id DESC LIMIT 1").get(v1).content_json);
   await recordArtifact(db, same.version_id, "model_card", v1Card, { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(2) });
   check("review refuses a candidate whose model card is identical to the replaced version's",
     (await throwsCode(() => reviewChange(db, { version_id: same.version_id, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "x", at: T(2) }))) === "card_not_updated");
-  const none = await registerVersion(db, { family_id: FAM, version: "1.1.0-nocard", class_label: "stablecoin", subject_types: ["asset"], params: P2,
+  const none = await registerVersion(db, { family_id: FAM, version: "1.1.0-nocard", class_label: "stablecoin", subject_types: ["asset"], params: { ...P2, hysteresis: 8 },
     author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(2));
   check("review refuses a candidate with a card reference but no card artifact",
     (await throwsCode(() => reviewChange(db, { version_id: none.version_id, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "x", at: T(2) }))) === "card_required");
