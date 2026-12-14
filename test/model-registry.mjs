@@ -183,6 +183,23 @@ check("a gated severity model with an absent onboarding key is refused",
   parameterProblems(classParams({ onboarding: { min_coverage: null } }), { quantity: "risk_severity" }).some((p) => p.startsWith("onboarding_key_missing")));
 check("unset (null) onboarding thresholds are allowed at registration",
   parameterProblems(classParams(), { quantity: "risk_severity" }).length === 0, parameterProblems(classParams(), { quantity: "risk_severity" }));
+{
+  const wm = (agg, dims) => classParams({ aggregation: agg, ...(dims ? { dimensions: dims } : {}) });
+  const req = classParams().dimensions.required;
+  const weights = Object.fromEntries(req.map((k) => [k, 1]));
+  check("#525 wiring: a weighted_mean document without non_compensating is refused at registration",
+    parameterProblems(wm({ method: "weighted_mean", weights }), { quantity: "risk_severity" }).includes("aggregation_non_compensating_undeclared") &&
+    await throwsCode(() => registerVersion(db2, { family_id: "stablecoin-risk", version: "5.0.0", class_label: "stablecoin", subject_types: ["asset"],
+      params: wm({ method: "weighted_mean", weights }), author_role: "risk_research" }), "invalid_parameters"));
+  check("#525 wiring: a weighted_mean document that declares its non-compensating dimensions registers",
+    parameterProblems(wm({ method: "weighted_mean", weights, non_compensating: [req[0]] }), { quantity: "risk_severity" }).length === 0 &&
+    !!(await registerVersion(db2, { family_id: "stablecoin-risk", version: "5.0.1", class_label: "stablecoin", subject_types: ["asset"],
+      params: wm({ method: "weighted_mean", weights, non_compensating: [req[0]] }), author_role: "risk_research" }, T0)).version_id);
+  check("#186 wiring: a standalone dimension that is not declared is refused at registration",
+    parameterProblems(wm(classParams().aggregation, { ...classParams().dimensions, standalone: ["not_a_dimension"] }), { quantity: "risk_severity" }).includes("dimensions_standalone_unknown:not_a_dimension"));
+  check("#525 wiring: legacy (outside-gate) documents are not checked for aggregation",
+    parameterProblems({ quantity: "risk_severity", aggregation: { method: "weighted_mean" } }, { quantity: "risk_severity", outside_gate: 1 }).length === 0);
+}
 check("a wallet-creditworthiness family cannot register an asset version",
   await throwsCode(() => registerVersion(db, { family_id: "wallet-credit", version: "x", class_label: "_wallet", subject_types: ["asset"], params: { quantity: "wallet_creditworthiness" }, author_role: "r" }), "quantity_not_defined_for_subject"));
 check("params quantity must match the family",
