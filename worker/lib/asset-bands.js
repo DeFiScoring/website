@@ -263,7 +263,7 @@ function standaloneView(shown, params, onb, now) {
  * Decide what may be published for one subject under one model version.
  *
  * input = {
- *   subject: { type, class, tombstoned?, excluded_by? },
+ *   subject: { type, class, tombstoned?, excluded_by?, exclusion_reason? },
  *   model:   { subject_types, classes, gate_passed, state },   // registry view (#176/#186)
  *   override: { withhold: true, reason, expires_at } | null,   // #184
  *   now: ISO string,
@@ -294,7 +294,9 @@ export function decide(input, params) {
   }
   if (subj.class && model.classes && !model.classes.includes(subj.class)) reasons.add('subject_model_mismatch');
   if (subj.tombstoned) reasons.add('subject_tombstoned');
-  if (subj.excluded_by) reasons.add('subject_excluded');
+  // An exclusion matched from the version's exclusions artifact (#186) may name
+  // its own hard reason code (e.g. subject_model_mismatch); otherwise subject_excluded.
+  if (subj.excluded_by) reasons.add(HARD_REASONS.includes(subj.exclusion_reason) ? subj.exclusion_reason : 'subject_excluded');
   const ov = input.override;
   if (ov && ov.withhold && Date.parse(ov.expires_at) > now) reasons.add('override_withholding');
 

@@ -213,6 +213,9 @@ check("#186: a version declaring no standalone dimension shows none while not re
 check("#186: the declaration does not change a rated result", eq(decide(base, stDoc), decide(base, params)));
 check("#186: an excluded subject shows nothing, whatever the declaration",
   decide({ ...base, subject: { ...base.subject, excluded_by: "x" } }, stDoc).dimensions.length === 0);
+check("#186: an exclusion may name a hard reason code of its own; a soft code cannot turn an exclusion into a partial result",
+  decide({ ...base, subject: { ...base.subject, excluded_by: "wrapped", exclusion_reason: "subject_model_mismatch" } }, params).reasons[0] === "subject_model_mismatch" &&
+  (() => { const r = decide({ ...base, subject: { ...base.subject, excluded_by: "x", exclusion_reason: "input_stale" } }, params); return r.reasons[0] === "subject_excluded" && r.dimensions.length === 0; })());
 check("#186: other withholding reasons still show every declared dimension",
   decide({ ...base, history_days: 5 }, stDoc).dimensions.length === 4);
 

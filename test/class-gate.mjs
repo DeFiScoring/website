@@ -9,9 +9,9 @@ import { registerFamily, registerVersion, transition, registerLegacyModels } fro
 import {
   ARTIFACTS, CLASS_TRACKS, CARD_HEADINGS, BANNED_CARD_WORDS, NEGATIVE_FIXTURE_KINDS,
   recordArtifact, gateMissing, gateFor, recordGateEvent, classReadiness, gateStatusTable, renderGateStatusTable,
-  cardProblems,
+  cardProblems, exclusionsProblems, matchExclusion, exclusionFor,
 } from "../worker/lib/class-gate.js";
-import { decide, REFERENCE_BANDS } from "../worker/lib/asset-bands.js";
+import { decide, REFERENCE_BANDS, HARD_REASONS } from "../worker/lib/asset-bands.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -154,6 +154,76 @@ check("gate events and artifacts are append-only", evUpd && artDel);
   check("no passed version: 100% of the class's subjects are withheld with class_model_not_ready",
     out.every((x) => x.reasons[0] === "class_model_not_ready" && x.overall === null), out.map((x) => x.reasons));
   check("no passed version: individual dimensions are still shown", out.every((x) => x.state === "partially_assessed" && x.dimensions.length === 2));
+}
+
+// ── 3b. exclusions matched from the stored artifact (#186) ──────────────────
+{
+  const EXCL = { items: [
+    { id: "algorithmic_unbacked", description: "Algorithmic stablecoins with no reserve claim.", reason_code: "subject_excluded",
+      match: { all: [{ field: "backing", equals: "algorithmic" }, { field: "reserve_claim", equals: false }] } },
+    { id: "routed_to_derivative_model", description: "Wrapped or bridged representations; assessed under #191.", reason_code: "subject_model_mismatch",
+      match: { field: "form", in: ["wrapped", "bridged"] } },
+    { id: "descriptive_only", description: "Described for readers; no machine match yet.", reason_code: "subject_excluded" },
+  ] };
+  check("#186: an exclusions artifact with well-formed matches passes its check", exclusionsProblems(EXCL).length === 0, exclusionsProblems(EXCL));
+  check("#186: a malformed match fails the exclusions check, naming the item",
+    exclusionsProblems({ items: [{ ...EXCL.items[0], match: { field: "backing" } }] }).includes("exclusion_match_invalid:algorithmic_unbacked"));
+  const m1 = matchExclusion({ backing: "algorithmic", reserve_claim: false, form: "native" }, EXCL);
+  check("#186: a subject whose facts match is excluded by that item with its reason code",
+    m1?.excluded_by === "algorithmic_unbacked" && m1.exclusion_reason === "subject_excluded" && !m1.undetermined, m1);
+  check("#186: an `in` match carries the item's own reason code", matchExclusion({ backing: "fiat", reserve_claim: true, form: "bridged" }, EXCL)?.exclusion_reason === "subject_model_mismatch");
+  check("#186: facts that match nothing exclude nothing", matchExclusion({ backing: "fiat", reserve_claim: true, form: "native" }, EXCL) === null);
+  const und = matchExclusion({ backing: "algorithmic", form: "native" }, EXCL);
+  check("#186: a missing fact fails closed: excluded, marked undetermined, naming the fact",
+    und?.excluded_by === "algorithmic_unbacked" && und.undetermined && und.missing_facts.join() === "reserve_claim", und);
+
+  const { db: d, vid: vidx } = await freshDb();
+  for (const a of ARTIFACTS) await recordArtifact(d, vidx, a, a === "exclusions" ? EXCL : GOOD[a], signed);
+  check("#186: the stored artifact with matches still passes the gate", (await gateMissing(d, vidx)).length === 0, await gateMissing(d, vidx));
+  const model = { subject_types: ["asset"], classes: ["stablecoin"], gate_passed: true, state: "active" };
+  const decideWith = (ex) => decide({ now: T0, subject: { type: "asset", class: "stablecoin", ...(ex ? { excluded_by: ex.excluded_by, exclusion_reason: ex.exclusion_reason } : {}) },
+    model, dimensions: cohort[0].dims, coverage: 1, sources: 2, history_days: 10 }, params);
+  const facts = [
+    { backing: "algorithmic", reserve_claim: false, form: "native" },
+    { backing: "fiat", reserve_claim: true, form: "wrapped" },
+    { backing: "fiat", reserve_claim: true, form: "native" },
+  ];
+  const outs = [];
+  for (const f of facts) outs.push(decideWith(await exclusionFor(d, vidx, f)));
+  check("#186: publication input from exclusionFor withholds matched subjects with the artifact's reason code and shows nothing",
+    outs[0].reasons[0] === "subject_excluded" && outs[1].reasons[0] === "subject_model_mismatch" && outs.slice(0, 2).every((o) => o.overall === null && o.dimensions.length === 0),
+    outs.map((o) => [o.state, o.reasons]));
+  check("#186: an unmatched subject is rated as before", outs[2].state === "rated", outs[2]);
+  check("#186: without excluded_by, decide() behaves exactly as before (no exclusion_reason read)", JSON.stringify(decideWith(null)) === JSON.stringify(outs[2]));
+
+  // Every class fixture set: each exclusion in every stored class artifacts file withholds with its own reason code
+  // (synthetic match on a fixture fact, since the S09 artifacts carry no machine match yet).
+  const clsDir = path.join(root, "docs/models/classes");
+  const sets = fs.readdirSync(clsDir).flatMap((c) => fs.readdirSync(path.join(clsDir, c)).filter((f) => f.endsWith("artifacts.json")).map((f) => path.join(clsDir, c, f)));
+  const misses = [];
+  let n = 0, withMatch = 0;
+  for (const f of sets) {
+    const ex = JSON.parse(fs.readFileSync(f, "utf8")).exclusions;
+    if (!ex) continue;
+    for (const it of ex.items) {
+      n++;
+      if (it.match !== undefined) withMatch++;
+      const art = { items: ex.items.map((x) => ({ ...x, match: { field: "fixture_exclusion", equals: x.id } })) };
+      const hit = matchExclusion({ fixture_exclusion: it.id }, art);
+      const out = decideWith(hit);
+      if (out.state !== "withheld" || out.reasons[0] !== (HARD_REASONS.includes(it.reason_code) ? it.reason_code : "subject_excluded") || out.dimensions.length) misses.push([path.relative(root, f), it.id, out.reasons]);
+    }
+  }
+  check(`#186: every exclusion in every class artifact set (${sets.length} sets, ${n} exclusions) withholds with its reason code and shows no dimension`, n > 0 && misses.length === 0, misses);
+  console.log(`INFO  class exclusions carrying a machine match today: ${withMatch}/${n} (S09 to add)`);
+
+  // Standalone dimensions while the class is not ready.
+  const stParams = { ...params, dimensions: { ...params.dimensions, standalone: ["liquidity"] } };
+  const r = await classReadiness((await freshDb()).db, "stablecoin");
+  const nr = decide({ now: T0, subject: { type: "asset", class: "stablecoin" }, model: { ...model, gate_passed: r.ready, state: "shadow" },
+    dimensions: cohort[0].dims, coverage: 1, sources: 2, history_days: 10 }, stParams);
+  check("#186: no passed version + standalone declaration: only the declared dimension is shown, overall withheld",
+    nr.reasons[0] === "class_model_not_ready" && nr.overall === null && nr.dimensions.map((x) => x.key).join() === "liquidity", nr);
 }
 
 // ── 4. card template and guarantee language ─────────────────────────────────
