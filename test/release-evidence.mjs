@@ -212,8 +212,9 @@ E = await evidence({ records: [goodA, badM, verifyOnlyRun(M, 3, "2026-12-09T11:0
 check("#584 control: a failed release followed by a passing verify_only run is verified",
   E.verdict === "verified" && E.findings.length === 0 && E.publisher.end_state === "verify-rerun-passed" && E.publisher.last_verify?.ok === true && E.rollback.commit === M, { v: E.verdict, f: E.findings, p: E.publisher });
 
-// A later verify_only run that fails: the serving entry keeps its end state
-// and its place as rollback target (#553's question), and the report says so.
+// A later verify_only run that fails: the serving entry keeps its end state,
+// and the report says so. Expectation change (S02): it is no longer the
+// rollback target, the safe answer to the open #584 question.
 const failedRecheck = verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z", "badge-svg");
 const unreachableRecheck = verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z", "worker-health", "no answer after 4 attempts: fetch failed");
 check("#584 fixtures: a failed verify_only record is published-unverified; the unreachable one says the host gave no answer",
@@ -222,9 +223,9 @@ check("#584 fixtures: a failed verify_only record is published-unverified; the u
 E = await evidence({ records: [goodA, goodM, failedRecheck], fetchReport: listed(R1, R2, R3) });
 check("#584 a verified release whose later verify_only run fails an assertion: attention, not verified",
   E.verdict === "attention" && sev(E, "served-run-reverify-failed") === "attention" && E.publisher.end_state === "published-verified" && E.publisher.last_verify?.ok === false, { v: E.verdict, f: E.findings, p: E.publisher });
-check("#584 …the finding names the verify_only run, the check time and the failing check; the rollback target is unchanged",
+check("#584 …the finding names the verify_only run, the check time and the failing check; the rollback target is the last release whose latest check passed",
   /\brun 3\b/.test(E.findings.find((f) => f.code === "served-run-reverify-failed")?.message ?? "") && /2026-12-09T11:05:00Z/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message)
-  && /badge-svg/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message) && E.rollback.commit === M && E.rollback.basis === "confirmed", { f: E.findings, r: E.rollback });
+  && /badge-svg/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message) && E.rollback.commit === A && E.rollback.basis === "confirmed", { f: E.findings, r: E.rollback });
 E = await evidence({ records: [goodA, goodM, unreachableRecheck], fetchReport: listed(R1, R2, R3) });
 check("#584 …an unreachable re-run is unknown: no answer is not a wrong answer, and not verified either",
   E.verdict === "unknown" && sev(E, "served-run-reverify-failed") === "unknown" && !E.findings.some((f) => f.severity === "attention")

@@ -12,7 +12,10 @@ import {
   parseWranglerOutput, parseUploadLog, uploadSummary, endState, buildRecord, summaryMarkdown,
   readArtifacts, consecutiveUnverified, END_STATES, migrationsSince, uploadStage, STATE_CHECK,
   publicationOrder, verification, unrecordedRerun,
+  rollbackPlan, rollbackExcluded, ledgerEntry, priorEntry, compatibilityDateOf,
+  pagesUploadSummary, pagesVerifySummary, buildPagesRecord, parsePagesDeploy, pagesSummaryMarkdown,
 } from "../scripts/release-record.mjs";
+import { buildLedger, rollbackTargetOf } from "../scripts/release-ledger.mjs";
 import { runSmoke, smokeRecord } from "../scripts/smoke.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -421,6 +424,174 @@ try {
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
+
+// ---- #553: the per-run rollback plan agrees with the ledger ----
+{
+  const PV = "1111aaaa-0000-4000-8000-000000000000", PD = "a".repeat(64);
+  const priorUp = uploadSummary({ commit: PREV, outcome: "success", attempt: 1, runId: "40", artifactId: "6001", artifactDigest: PD, wranglerOutput: "", log: `Current Version ID: ${PV}`, at: "2026-12-08T10:00:00Z" });
+  const priorRec = (over = {}) => buildRecord({ commit: PREV, runId: "40", runAttempt: 1, event: "push", test: "success", build: "success", candidate: "success",
+    artifactId: "6001", artifactDigest: PD, upload: "success", verify: "success", uploadRecord: priorUp, smoke: pass(PREV, "2026-12-08T10:01:00Z"), at: "2026-12-08T10:02:00Z", ...over });
+  const verifiedPrior = priorRec();
+  const plan = (prior) => rollbackPlan({ state: "published-unverified", lastVerified: PREV, prior, priorRunId: "40" });
+  let pl = plan(verifiedPrior);
+  check("#553 rollback plan: a verified prior record with a version id and an artifact digest names version, digest, run and attempt",
+    verifiedPrior.end_state === "published-verified" && pl.target_version_id === PV && pl.target_artifact_digest === PD && pl.target_run_id === "40" && pl.target_run_attempt === 1
+    && pl.target_excluded === null && pl.steps[0].includes(PV), pl);
+  const unverifiedPrior = priorRec({ verify: "failure", smoke: fail(PREV, "2026-12-08T10:01:00Z") });
+  pl = plan(unverifiedPrior);
+  check("#553 rollback plan: a prior record that is published-unverified names no version (gap C probe 10)",
+    unverifiedPrior.end_state === "published-unverified" && pl.target_version_id === null && pl.target_artifact_digest === null
+    && pl.target_excluded === "not verified (published-unverified)" && /not a confirmed rollback target/.test(pl.steps[0]), pl);
+  pl = plan(priorRec({ artifactDigest: null, uploadRecord: { ...priorUp, artifact_digest: null } }));
+  check("#553 rollback plan: a verified prior with no artifact digest names no version", pl.target_version_id === null && pl.target_excluded === "no artifact digest on record", pl);
+  pl = plan(priorRec({ uploadRecord: { ...priorUp, version_id: null }, upload: "success" }));
+  check("#553 rollback plan: a prior with no Worker version id names none", pl.target_version_id === null && /version id|not verified/.test(pl.target_excluded), pl);
+  pl = plan({ ...verifiedPrior, commit: SHA });
+  check("#553 rollback plan: evidence for another commit than the named one does not count", pl.target_version_id === null && /names 0123456789ab, not fedcba987654/.test(pl.target_excluded), pl);
+  pl = plan({ schema: 1, component: "worker", rollback_target: null });
+  check("#553 rollback plan: the ledger naming no target is said as such", pl.target_version_id === null && pl.target_excluded === "the ledger names no rollback target", pl);
+  pl = plan(null);
+  check("#553 rollback plan: with no evidence fetched, the version id is unknown (unchanged)", pl.target_version_id === null && pl.target_excluded === null && /Find the version/.test(pl.steps[0]) && pl.target_run_id === "40", pl);
+  check("#553 rollback plan: a verify-only record is never evidence of a release", priorEntry({ ...verifiedPrior, run: { ...verifiedPrior.run, verify_only: true } }) === null);
+  // The ledger's target, as `release-ledger.mjs rollback-target` prints it, is what the plan names.
+  const later = priorRec({ runId: "41", uploadRecord: { ...priorUp, run_id: "41", finished_at: "2026-12-08T12:00:00Z" }, smoke: pass(PREV, "2026-12-08T12:01:00Z"), at: "2026-12-08T12:02:00Z" });
+  const failedRecheck = buildRecord({ commit: PREV, runId: "45", runAttempt: 1, event: "workflow_dispatch", test: "success", upload: "skipped", verify: "failure", verifyOnly: true,
+    smoke: fail(PREV, "2026-12-08T13:00:00Z"), at: "2026-12-08T13:01:00Z" });
+  const target = rollbackTargetOf([verifiedPrior, later, failedRecheck], { excludeRun: "42" });
+  pl = plan(target);
+  check("#553 rollback plan and ledger agree: the upload whose latest re-check failed is passed over, and both name the earlier verified upload",
+    target.rollback_target?.run_id === "40" && target.passed_over.length === 1 && target.passed_over[0].run_id === "41" && /latest check failed/.test(target.passed_over[0].reason)
+    && pl.target_run_id === "40" && pl.target_version_id === PV && pl.target_artifact_digest === PD, { target, pl });
+  pl = plan(rollbackTargetOf([later, failedRecheck], { excludeRun: "42" }));
+  check("#553 …and with no other verified upload, neither names a version", pl.target_version_id === null && pl.target_excluded === "the ledger names no rollback target", pl);
+  const t2 = rollbackTargetOf([verifiedPrior, later], { excludeRun: "42" });
+  pl = plan(t2);
+  check("#553 …and with the re-check gone, both name run 41's upload: same commit, version, digest and attempt",
+    t2.rollback_target.run_id === "41" && pl.target_run_id === "41" && pl.target_version_id === t2.rollback_target.version_id && pl.target_artifact_digest === PD && pl.target_run_attempt === 1, { t2, pl });
+  check("#553 the asking run's own records are left out of the target", rollbackTargetOf([verifiedPrior, later], { excludeRun: "41" }).rollback_target.run_id === "40");
+  const recWithPlan = buildRecord({ commit: SHA, runId: "42", runAttempt: 1, test: "success", upload: "success", verify: "failure", uploadRecord: upBound, smoke: fail(),
+    lastVerified: PREV, lastVerifiedRecord: t2, lastVerifiedRun: "41" });
+  check("#553 the record's rollback plan carries target_artifact_digest and target_run_attempt, and the summary names the version",
+    recWithPlan.rollback.target_artifact_digest === PD && recWithPlan.rollback.target_run_attempt === 1 && summaryMarkdown(recWithPlan).includes(PV), recWithPlan.rollback);
+  // The CLIs end to end: the ledger prints the target, finalize reads it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "release-target-"));
+  try {
+    fs.mkdirSync(path.join(dir, "records"));
+    fs.writeFileSync(path.join(dir, "records", "40.json"), JSON.stringify(verifiedPrior));
+    fs.writeFileSync(path.join(dir, "records", "41.json"), JSON.stringify(later));
+    const ghOut = path.join(dir, "gh-out"), tgt = path.join(dir, "target.json");
+    const c = spawnSync(process.execPath, [path.join(root, "scripts/release-ledger.mjs"), "rollback-target", "--dir", path.join(dir, "records"), "--exclude-run", "42", "--out", tgt, "--github-output", ghOut], { encoding: "utf8" });
+    const printed = (() => { try { return JSON.parse(c.stdout); } catch { return null; } })();
+    check("CLI rollback-target: prints the ledger's target as JSON, writes it, and sets sha/run outputs",
+      c.status === 0 && printed?.rollback_target?.run_id === "41" && JSON.parse(fs.readFileSync(tgt, "utf8")).rollback_target.commit === PREV
+      && fs.readFileSync(ghOut, "utf8") === `sha=${PREV}\nrun=41\n`, { status: c.status, err: c.stderr });
+    fs.mkdirSync(path.join(dir, "arts"));
+    fs.writeFileSync(path.join(dir, "arts", "upload-1.json"), JSON.stringify(upBound));
+    fs.writeFileSync(path.join(dir, "arts", "verify-1.json"), JSON.stringify(fail()));
+    const out = path.join(dir, "release-record.json");
+    const f = spawnSync(process.execPath, [path.join(root, "scripts/release-record.mjs"), "finalize", "--dir", path.join(dir, "arts"), "--commit", SHA, "--run-id", "42", "--run-attempt", "1",
+      "--test", "success", "--upload", "success", "--verify", "failure", "--last-verified", PREV, "--last-verified-run", "41", "--last-verified-record", tgt, "--out", out],
+      { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    const rec = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
+    check("CLI finalize with --last-verified-record <rollback-target output>: the plan names the ledger's version and digest",
+      f.status === 0 && rec?.rollback?.target_version_id === PV && rec.rollback.target_artifact_digest === PD && rec.rollback.target_run_id === "41", { status: f.status, err: f.stderr, rb: rec?.rollback });
+    const bad = spawnSync(process.execPath, [path.join(root, "scripts/release-ledger.mjs"), "rollback-target"], { encoding: "utf8" });
+    check("CLI rollback-target: no --dir is a usage error (exit 2)", bad.status === 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+// ---- #81/#132: the receipt carries what the upload verified ----
+{
+  const SITE = "c".repeat(64), BUNDLE = "d".repeat(64);
+  const u = uploadSummary({ commit: SHA, outcome: "success", attempt: 1, runId: "42", artifactDigest: DIGEST, siteSha256: SITE, bundleSha256: `sha256:${BUNDLE}`,
+    compatibilityDate: "2025-04-01", validationEvidence: "validate-run-9/1", wranglerOutput: NDJSON, log: LOG, at: "2026-12-09T22:00:00Z" });
+  check("#81 receipt: site and bundle digests, compatibility date and validation evidence id",
+    u.site_sha256 === SITE && u.bundle_sha256 === BUNDLE && u.compatibility_date === "2025-04-01" && u.validation_evidence === "validate-run-9/1", u);
+  const junk = uploadSummary({ commit: SHA, outcome: "success", siteSha256: "not-a-digest", bundleSha256: "", compatibilityDate: "April", wranglerOutput: NDJSON, log: LOG });
+  check("#81 receipt: a value of the wrong shape is recorded as null, never guessed", junk.site_sha256 === null && junk.bundle_sha256 === null && junk.compatibility_date === null && junk.validation_evidence === null, junk);
+  check("#81 receipts written before #81 still read: the fields are null in the ledger entry",
+    ledgerEntry(buildRecord({ commit: SHA, runId: "42", runAttempt: 1, test: "success", upload: "success", verify: "success", uploadRecord: upBound, smoke: pass() })).site_sha256 === null);
+  const rec = buildRecord({ commit: SHA, runId: "42", runAttempt: 1, test: "success", upload: "success", verify: "success", uploadRecord: u, smoke: pass() });
+  const e = buildLedger([rec]).current;
+  check("#81 the record and the ledger entry carry them, as a Worker entry",
+    rec.upload.site_sha256 === SITE && e.component === "worker" && e.site_sha256 === SITE && e.bundle_sha256 === BUNDLE && e.compatibility_date === "2025-04-01" && e.validation_evidence === "validate-run-9/1", e);
+  check("#81 compatibility date read from a wrangler config (JSONC)", compatibilityDateOf('{\n  // c\n  "name": "x",\n  "compatibility_date": "2025-04-01",\n}') === "2025-04-01" && compatibilityDateOf("{}") === null);
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "release-81-"));
+  try {
+    const cfg = path.join(tmp2, "wrangler.release.jsonc"); fs.writeFileSync(cfg, '{ "compatibility_date": "2025-04-01" }');
+    const q = spawnSync(process.execPath, [path.join(root, "scripts/release-record.mjs"), "upload", "--commit", SHA, "--outcome", "success", "--attempt", "1", "--run-id", "42",
+      "--artifact-digest", DIGEST, "--site-sha256", SITE, "--bundle-sha256", BUNDLE, "--wrangler-config", cfg, "--validation-evidence", "ev-1",
+      "--wrangler-output", path.join(tmp2, "none"), "--log", path.join(tmp2, "none"), "--out", path.join(tmp2, "u.json")], { encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "" } });
+    const got = fs.existsSync(path.join(tmp2, "u.json")) ? JSON.parse(fs.readFileSync(path.join(tmp2, "u.json"), "utf8")) : null;
+    check("CLI upload: --site-sha256, --bundle-sha256, --wrangler-config and --validation-evidence reach the receipt",
+      q.status === 0 && got?.site_sha256 === SITE && got.bundle_sha256 === BUNDLE && got.compatibility_date === "2025-04-01" && got.validation_evidence === "ev-1", { status: q.status, err: q.stderr, got });
+  } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
+}
+
+// ---- #81/#132: a Pages release record, a separate identity ----
+{
+  const REV = "2".repeat(40), DIG = "e".repeat(64), DEP = "3f0c7e1a-0000-4000-8000-000000000000", URL = "https://3f0c7e1a.defiscoring.pages.dev";
+  const detailed = (id = DEP, commit = REV) => JSON.stringify({ type: "pages-deploy-detailed", version: 1, pages_project: "defiscoring", deployment_id: id, url: URL,
+    alias: "https://defiscoring.pages.dev", environment: "production", production_branch: "main", deployment_trigger: { metadata: { commit_hash: commit } } });
+  const ndj = [JSON.stringify({ type: "wrangler-session", wrangler_version: "4.172.1" }), detailed()].join("\n");
+  const pu = (over = {}) => ({ ...pagesUploadSummary({ revision: REV, digest: DIG, outcome: "success", attempt: 1, runId: "77", wranglerOutput: ndj, at: "2026-12-10T10:00:00Z" }), ...over });
+  const pv = (over = {}, checks = { "immutable-url": "success", "production-alias": "success" }) =>
+    ({ ...pagesVerifySummary({ revision: REV, deploymentId: DEP, url: URL, checks, attempt: 1, at: "2026-12-10T10:03:00Z" }), ...over });
+  const prec = (over = {}) => buildPagesRecord({ commit: REV, runId: "77", runAttempt: 1, event: "push", build: "success", upload: "success", verify: "success", digest: DIG,
+    uploadRecord: pu(), smoke: pv(), at: "2026-12-10T10:04:00Z", ...over });
+  check("Pages receipt: deployment id, immutable url, environment and deployed commit from wrangler's output; digest and run bound",
+    pu().component === "pages" && pu().deployment_id === DEP && pu().url === URL && pu().environment === "production" && pu().deployed_commit === REV && pu().digest === DIG && pu().run_id === "77"
+    && parsePagesDeploy("x\n" + detailed("other")).deployment_id === "other" && parsePagesDeploy("") === null, pu());
+  check("Pages verify record: a pass needs every check to have succeeded, and at least one", pv().ok === true && pv({}, {}).ok === false && pv({}, { "immutable-url": "success", "production-alias": "failure" }).ok === false);
+  let pr = prec();
+  check("Pages record: uploaded and verified → published-verified, with the same end-state vocabulary as the Worker", pr.end_state === "published-verified" && END_STATES.includes(pr.end_state) && pr.component === "pages", pr);
+  pr = prec({ verify: "failure", smoke: pv({}, { "immutable-url": "success", "production-alias": "failure" }) });
+  check("Pages record: verification failed → published-unverified, naming the failing check", pr.end_state === "published-unverified" && pr.verify.failing_checks.join() === "production-alias", pr.verify);
+  pr = prec({ smoke: pv({ deployment_id: "another-deployment" }) });
+  check("Pages record: a passing check of another deployment of the same revision verifies nothing", pr.end_state === "published-unverified" && /another-deployment, not 3f0c7e1a/.test(pr.verify.not_counted), pr.verify);
+  pr = prec({ smoke: pv({ checked_at: "2026-12-10T09:59:00Z" }) });
+  check("Pages record: a check older than the upload verifies nothing", pr.end_state === "published-unverified" && /older than the upload/.test(pr.verify.not_counted), pr.verify);
+  pr = prec({ upload: "failure", verify: "skipped", smoke: null, uploadRecord: pu({ outcome: "skipped", deployment_id: null, url: null }) });
+  check("Pages record: a pre-upload check failed (upload step skipped) → not-published", pr.end_state === "not-published", pr);
+  pr = prec({ upload: "failure", verify: "skipped", smoke: null, uploadRecord: pu({ outcome: "failure", deployment_id: null, url: null }) });
+  check("Pages record: the upload step failed with no deployment id → outcome-uncertain", pr.end_state === "outcome-uncertain", pr);
+  pr = prec({ upload: "success", verify: "skipped", smoke: null, uploadRecord: null });
+  check("Pages record: an upload job that left no receipt → outcome-uncertain", pr.end_state === "outcome-uncertain" && pr.upload.receipt === false, pr);
+  check("Pages summary names the deployment and the end state", /published-verified/.test(pagesSummaryMarkdown(prec())) && pagesSummaryMarkdown(prec()).includes(DEP));
+  // Separate Worker and Pages identities in one ledger.
+  const wrec = buildRecord({ commit: SHA, runId: "42", runAttempt: 1, test: "success", upload: "success", verify: "success", uploadRecord: upBound, smoke: pass() });
+  const L = buildLedger([prec(), wrec, prec({ runId: "78", uploadRecord: pu({ run_id: "78", finished_at: "2026-12-10T11:00:00Z", deployment_id: "newer" }), verify: "failure",
+    smoke: pv({ deployment_id: "newer", checked_at: "2026-12-10T11:03:00Z" }, { "immutable-url": "failure" }), at: "2026-12-10T11:04:00Z" })]);
+  check("ledger: Worker and Pages entries are separate; each has its own current release and rollback target",
+    L.entries.length === 1 && L.current.commit === SHA && L.rollback_target.commit === SHA && L.pages.entries.length === 2 && L.pages.current.deployment_id === "newer"
+    && L.pages.rollback_target.deployment_id === DEP && L.pages.rollback_target.artifact_digest === DIG && L.pages.rollback_target.component === "pages" && !("version_id" in L.pages.rollback_target), L.pages);
+  check("ledger: a Pages entry with no deployment id is not a rollback target",
+    rollbackExcluded({ ...L.pages.rollback_target, deployment_id: null }) === "no Pages deployment id on record");
+  check("rollback-target --component pages names the Pages target", rollbackTargetOf([prec(), wrec], { component: "pages" }).rollback_target.deployment_id === DEP);
+  // The CLIs as pages.yml calls them.
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "pages-record-"));
+  try {
+    const cli = (...a) => spawnSync(process.execPath, [path.join(root, "scripts/release-record.mjs"), ...a], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", GITHUB_OUTPUT: "" } });
+    fs.writeFileSync(path.join(d, "w.ndjson"), ndj);
+    const a = cli("pages-upload", "--revision", REV, "--digest", DIG, "--outcome", "success", "--attempt", "1", "--run-id", "77", "--wrangler-output", path.join(d, "w.ndjson"), "--out", path.join(d, "pages-upload-1.json"));
+    const b = cli("pages-verify", "--revision", REV, "--deployment-id", DEP, "--url", URL, "--check", "immutable-url=success", "--check", "production-alias=success", "--attempt", "1", "--out", path.join(d, "pages-verify-1.json"));
+    const c = cli("pages-finalize", "--dir", d, "--revision", REV, "--digest", DIG, "--build", "success", "--upload", "success", "--verify", "success", "--run-id", "77", "--run-attempt", "1", "--out", path.join(d, "pages-release-record.json"));
+    const out = fs.existsSync(path.join(d, "pages-release-record.json")) ? JSON.parse(fs.readFileSync(path.join(d, "pages-release-record.json"), "utf8")) : null;
+    check("CLI pages-upload → pages-verify → pages-finalize writes a verified Pages record bound to the deployment",
+      a.status === 0 && b.status === 0 && c.status === 0 && out?.end_state === "published-verified" && out.upload.deployment_id === DEP && out.verify.deployment_id === DEP
+      && buildLedger([out]).pages.rollback_target?.deployment_id === DEP, { a: a.stderr, b: b.stderr, c: c.stderr, out });
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
+
+// ---- consecutive unverified: verify-only checks (decision recorded, #84) ----
+// A failed verify_only check of the live release is one more unverified
+// result, a passing one resets the count, and one that left no smoke record
+// counts as failed: the count never hides a failed or missing check. Whether
+// #84 should count only unverified publications is the owner's call.
+check("consecutive unverified: failed verify_only checks of the live release count (decision recorded)",
+  consecutiveUnverified([r("published-verified", T(10)), r("published-unverified", T(11), { verifyOnly: true }), r("published-unverified", T(12), { verifyOnly: true })]) === 2);
+check("consecutive unverified: a verify_only run that left no smoke record counts as unverified",
+  consecutiveUnverified([r("published-verified", T(10)), { ...r("published-unverified", T(11), { verifyOnly: true }), verify: { checked_at: null } }]) === 1);
 
 // ---- workflow shape ----
 const wf = fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
