@@ -112,6 +112,7 @@ exclude:
   - scripts
   - test
   - validation
+  - tools
   - wrangler.jsonc
   - cloudflare.toml
   - netlify.toml
