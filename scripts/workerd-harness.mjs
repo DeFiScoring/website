@@ -254,6 +254,12 @@ export async function execSqlFile(db, file) {
  * opts: { bundleFile, siteDir, vars, outbound(req) → Response }
  * Returns { mf, fetch(path, init), scheduled(cron, time), d1(binding) → Promise<D1Database>, kv(binding) → Promise<KVNamespace>, outbound: [urls], dispose }.
  */
+// Miniflare otherwise fetches https://workers.cloudflare.com/cf.json at every
+// start (3 s timeout, then a placeholder) to fill request.cf. That is a
+// remote call the "nothing remote" rule forbids; with cf: false it uses its
+// built-in placeholder and makes no request (S07-N49).
+export const OFFLINE_RUNTIME_OPTIONS = Object.freeze({ cf: false });
+
 export async function start(wd, opts = {}) {
   const cfg = wd.cfg;
   // Refuse before starting workerd: a missing binding would otherwise show up
@@ -264,6 +270,7 @@ export async function start(wd, opts = {}) {
   const outbound = [];
   const logs = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
+    ...OFFLINE_RUNTIME_OPTIONS,
     name: "worker",
     modules: true,
     scriptPath: opts.bundleFile,
