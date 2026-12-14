@@ -242,6 +242,20 @@ for (const d of [...DOCS, "docs/publishers.json"]) {
   check(`${d}: no 32-hex account identifier`, !/\b[0-9a-f]{32}\b/.test(t));
 }
 
+// ---- #126 criterion 4: the dated record names every credential, variable and binding ----
+{
+  const recPath = "docs/release-evidence-record-2026-12-14.md";
+  const rec = fs.existsSync(path.join(root, recPath)) ? read(recPath) : "";
+  const names = new Set();
+  for (const f of fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f))) {
+    for (const m of read(`.github/workflows/${f}`).matchAll(/\b(?:secrets|vars)\.([A-Z][A-Z0-9_]*)/g)) if (m[1] !== "GITHUB_TOKEN") names.add(m[1]);
+  }
+  for (const m of read("wrangler.jsonc").matchAll(/"binding"\s*:\s*"([A-Z][A-Z0-9_]*)"/g)) names.add(m[1]);
+  const absent = [...names].filter((n) => !rec.includes("`" + n + "`"));
+  check("#126 record: every secrets.*/vars.* name in the workflows and every wrangler.jsonc binding is in the prerequisites inventory",
+    names.size >= 8 && absent.length === 0, { absent, names: [...names] });
+}
+
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
