@@ -165,7 +165,7 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
   if (!row) return null;
   const stored = JSON.parse(row.item_json);
   const v = await db.prepare('SELECT family_id, version, class_label, params_json, card_ref FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
-  const chain = row.evaluation_id ? await lineageChain(db, row.evaluation_id) : null;
+  const chain = row.evaluation_id ? await lineageChain(db, row.evaluation_id, { published_only: true }) : null;
   const overrides = stored.overrides || [];
   return {
     snapshot_id, subject_type, subject_id,

@@ -191,6 +191,24 @@ const cs = await getSnapshot(db, (await job(asOf2, { canary: can })).snapshot_id
 const canaryItems = cs.items.filter((i) => i.model_role === "canary");
 check("the canary snapshot serves the subset on the candidate and the rest on the active version",
   canaryItems.length === subset.length && canaryItems.every((i) => i.model_version === v2) && cs.items.filter((i) => i.model_role === "active").every((i) => i.model_version === v1));
+{
+  const rows0 = db.db.prepare("SELECT COUNT(*) n FROM risk_snapshots").get().n;
+  const others = SUBJECTS.map((x) => x.subject_id).filter((id) => !subset.includes(id));
+  const codes = [
+    await throwsCode(() => job(asOf2, { canary: { version_id: v2, subject_ids: [...subset, others[0]] } })),
+    await throwsCode(() => job(asOf2, { canary: { version_id: v2, subject_ids: subset.slice(1) } })),
+    await throwsCode(() => job(asOf2, { canary: { version_id: v2, subject_ids: subset }, subjects: SUBJECTS.filter((x) => x.subject_id !== subset[0]) })),
+    await throwsCode(() => job(asOf2, { canary: { version_id: v1, subject_ids: subset } })),
+  ];
+  check("#185 wiring: a canary publication whose subjects differ from the recorded plan (extra, missing, absent from the run, no plan) is refused with canary_plan_mismatch and writes nothing",
+    codes.every((c) => c === "canary_plan_mismatch") && db.db.prepare("SELECT COUNT(*) n FROM risk_snapshots").get().n === rows0, codes);
+  const { lineageChain } = await import("../worker/lib/lineage.js");
+  const shadowId = db.db.prepare("SELECT evaluation_id FROM model_evaluations WHERE version_id = ? AND as_of = ? LIMIT 1").get(v2, asOf0).evaluation_id;
+  const canaryId = db.db.prepare("SELECT evaluation_id FROM risk_snapshot_items WHERE snapshot_id = ? AND version_id = ? LIMIT 1").get(cs.snapshot.snapshot_id, v2).evaluation_id;
+  check("#185 wiring: lineageChain with published_only refuses a shadow evaluation id and serves a published canary evaluation",
+    (await throwsCode(() => lineageChain(db, shadowId, { published_only: true }))) === "evaluation_not_published" &&
+    (await lineageChain(db, canaryId, { published_only: true }))?.evaluation_id === canaryId && (await lineageChain(db, shadowId))?.evaluation_id === shadowId);
+}
 const prevLabels = new Map((await getSnapshot(db, (await currentSnapshot(db, COHORT, T(1, 13))).snapshot.snapshot_id)).items.map((i) => [i.subject.id, i.label]));
 const obs = canaryObservations(cs.items, prevLabels);
 const g = await checkGuardrails(db, { version_id: v2, stage: "canary", observed: obs, snapshot_id: cs.snapshot.snapshot_id, at: T(3, 1) });

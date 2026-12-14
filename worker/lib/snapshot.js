@@ -138,6 +138,16 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     perClass.set(cls, { readiness, previous });
     return perClass.get(cls);
   };
+  // #185: a canary publication evaluates exactly the recorded plan's subjects, all of them in this cohort run.
+  if (canary) {
+    const plan = await db.prepare('SELECT subjects_json FROM model_canary_plans WHERE version_id = ? ORDER BY plan_id DESC LIMIT 1').bind(canary.version_id).first();
+    const planned = plan ? JSON.parse(plan.subjects_json).slice().sort() : null;
+    const given = [...new Set(canary.subject_ids || [])].sort();
+    const inRun = new Set(subjects.map((s) => s.subject_id));
+    if (!planned || canonicalJson(planned) !== canonicalJson(given) || planned.some((id) => !inRun.has(id))) {
+      throw new SnapshotError('canary_plan_mismatch', plan ? `${canary.version_id}: subjects differ from the recorded canary plan` : `${canary.version_id}: no canary plan recorded`);
+    }
+  }
   const canaryIds = new Set(canary ? canary.subject_ids : []);
   // The cohort's latest published snapshot strictly before this as-of (a revision of it wins), for input and
   // coverage attribution (S05-088). Not the current pointer: a re-run at an earlier cutoff must not see later snapshots.
@@ -575,7 +585,7 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
     return { status: 'ok', equal: rederived.consistent && stored.state === 'withheld', reason: 'withheld_before_evaluation', basis: 'registry_as_of',
       published: pub, recomputed: rec, rederived, chain: null };
   }
-  const chain = await lineageChain(db, row.evaluation_id);
+  const chain = await lineageChain(db, row.evaluation_id, { published_only: true });
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
   if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain };

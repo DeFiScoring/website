@@ -1,6 +1,6 @@
 # Model change control (#185)
 
-History: `CHANGE_CONTROL_VERSION` 0.2.0 (2026-12-14): role-only actors and public-text checks, no self-promotion, guarded canary and post-promotion publication cycles, live legacy families under change control, rollback rehearsal record. 0.1.0: first version.
+History: `CHANGE_CONTROL_VERSION` 0.2.0 (2026-12-14): role-only actors and public-text checks, no self-promotion, guarded canary and post-promotion publication cycles, live legacy families under change control, rollback rehearsal record. 2026-12-14: canary publications must match the recorded plan; published-only lineage reads. 0.1.0: first version.
 
 Code: `worker/lib/model-change.js`. Schema: `migrations/0025_model_change_control.sql`. Test: `test/model-change.mjs`.
 
@@ -30,7 +30,7 @@ For a change, the database (not just the code) refuses each transition below unt
    - A review is refused when the candidate has no model-card artifact (`card_required`), or when its latest card is identical to the replaced version's (`card_not_updated`). "Updated card" is checked by content hash, not assumed from the reference.
    - A rejected change is retired.
 2. **Shadow** (`runShadow`). Evaluates the candidate beside the active version on the same stored features for each listed cycle.
-   - Candidate evaluations are recorded in lineage (#175) but never enter a snapshot or any public endpoint.
+   - Candidate evaluations are recorded in lineage (#175) but never enter a snapshot or any public endpoint. `lineageChain(db, id, { published_only: true })` refuses an evaluation id that no published snapshot item names (`evaluation_not_published`); reconstruct and the reviewer export read chains this way.
    - The impact report (`model-impact/1`) lists band changes per subject, abstention changes, coverage changes (assessed-dimension counts), the largest dimension moves and the shares.
    - The report is stored with its SHA-256 and a replay reference. The reference reads `pending` until the archived replay set (#245/#118) exists.
 3. **Canary** (`startCanary`). The subset is `sha256(version_id|subject_id) < fraction`, so it is deterministic. Before the canary starts, the subset, entry criteria, exit criteria and three guardrail limits are written down:
@@ -38,8 +38,10 @@ For a change, the database (not just the code) refuses each transition below unt
    - `max_abstention_rate`
    - `max_evaluation_failures`
 
+   A canary publication (`runPublicationJob` with `canary`) is refused with `canary_plan_mismatch`, before anything is evaluated or written, unless its subject ids equal the version's latest recorded plan and every planned subject is in the run.
+
    The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
-4. **Guarded canary cycle** (`publishCanaryCycle`). Publishes one canary snapshot from the **recorded** plan: the version must be in `canary` (`not_in_canary`), and a caller-supplied subset is refused (`canary_subset_from_plan_only`). It then calls `checkGuardrails` on the canary's excess over the eligible control (basis `excess_over_control`, negative excess read as 0); only when no control is comparable does it use the canary's own shares (basis `canary_only`). The basis is returned and written into any halt reason. `runPublicationJob` itself still accepts any `canary` argument; binding it to the plan inside snapshot.js is requested from the snapshot owner.
+4. **Guarded canary cycle** (`publishCanaryCycle`). Publishes one canary snapshot from the **recorded** plan: the version must be in `canary` (`not_in_canary`), and a caller-supplied subset is refused (`canary_subset_from_plan_only`). It then calls `checkGuardrails` on the canary's excess over the eligible control (basis `excess_over_control`, negative excess read as 0); only when no control is comparable does it use the canary's own shares (basis `canary_only`). The basis is returned and written into any halt reason. `runPublicationJob` itself refuses a `canary` argument that does not match the recorded plan (step 3).
 5. **Guardrails** (`checkGuardrails`). Read the canary against an eligible control (`canaryVsControl`, S05-083): the active-served items of the same snapshot that had a previous label. A market move shifts both groups; only the canary's excess over the control (`excess_band_change_share`, `excess_abstention_rate`) is attributable to the candidate. With no eligible control the comparison is `null`, never 0. `checkGuardrails` compares the observed values it is given with the declared limits; `publishCanaryCycle` passes the excess (step 4), while a direct caller may still pass raw shares. Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
 6. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Then one batch does all of the following:
    - writes the promotion row with its changelog (`what`, `why`, `expected_effect`);
