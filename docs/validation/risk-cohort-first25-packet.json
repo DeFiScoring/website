@@ -1,12 +1,12 @@
 {
   "provenance": {
     "command": "node scripts/risk-cohort-packet.mjs --write",
-    "commit": "7e2c6239711209b35465f1b949cabffd56979560",
-    "generated_at": "2026-12-14T22:09:53.091Z",
+    "commit": "22d420fe3a95711ab951beea7e41b7a42fd33dd8",
+    "generated_at": "2026-12-14T22:17:03.273Z",
     "node": "v22.23.5",
     "note": "provenance is outside the hashed body; `--check` regenerates the body and compares hashes"
   },
-  "body_sha256": "4bf2a5045f27353e1d0f2f5c4682bfc538e73b4705cded63c552ce02639a57e4",
+  "body_sha256": "43bf36d7c3936eaed940e7e3041eac64dda58be038039a6df547215978acdeae",
   "body": {
     "schema": "risk-cohort-packet/1",
     "label": "SYNTHETIC. Every value is invented and describes no real asset. Not a published rating; no validation history; makes no statement about future outcomes.",
@@ -735,8 +735,8 @@
     "runs": {
       "repository_records": {
         "mode": "repository_records",
-        "snapshot_id": "0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef",
-        "content_hash": "d816e4ac8ef85e82f5a297569abb81c055fc972bdc2cd792924fa4e4574454cf",
+        "snapshot_id": "d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4",
+        "content_hash": "efd3dc289f112945e8a8289da4fe767dc42f78f2e496ca305c3fa19c95ba330f",
         "as_of": "2026-12-01T12:00:00.000Z",
         "coverage_summary": {
           "not_applicable": 0,
@@ -813,10 +813,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "fa8904356f0aace4d86597f15c559c51bf690fd2ff63ba0ce99b0b0287254e6b",
+            "item_hash": "3d0a22eee5de3687d5f406c53cca89e0e4f1ec94c28674d493a2e9228c5291f9",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_3gz8gnk3xz002k4pzy32kvt4dy/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_3gz8gnk3xz002k4pzy32kvt4dy/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1078,10 +1078,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "f6e1ec1718c7f64656ede940437d95dfac04d58bfe088980e26b6e7900a8bcf5",
+            "item_hash": "74a7b8469d3fabae21825e1931449b77cd826e90861a1bb70ee270240784c2b8",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_42d79dybv24qe60m06ce9w4s5z/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_42d79dybv24qe60m06ce9w4s5z/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1331,10 +1331,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "a8db4268eb067ab61c6003dfc1bfe0a3398e0195e609668ef3ae56fcf854c9ce",
+            "item_hash": "277869ee643d3ecf146d2c460a512583d63e43581a34bc7cc6cf0b20d5aed597",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_6qm7pmhb2hhqwemct8kpps7hba/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_6qm7pmhb2hhqwemct8kpps7hba/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1595,10 +1595,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "54b1b1abf1538af13405b1ddf8615c3247597ec2a5f6fcb45625a78a2206d184",
+            "item_hash": "df886c55bfd8b82476ba323854c917a0056c2f98ac2a71e247ef02cad2f68c93",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_7w9334jn6dvwqtyddv1b90gbe4/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_7w9334jn6dvwqtyddv1b90gbe4/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1630,10 +1630,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "953f0c3cfc63a4463cdf0047291a51d24775273054c981441496bc5b8fc4b263",
+            "item_hash": "2de246a6b776d795d4d9bebb8a45322b7e1b5cf247cee82e3ed75cca21702d38",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_2wrmdrqsz1fbzngm9z51ynwt2r/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_2wrmdrqsz1fbzngm9z51ynwt2r/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1665,10 +1665,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "2a92c7af75f87062788f503bd3325822ffd94bdcf7de8b06cb6ceb4f3e17ba47",
+            "item_hash": "67e6b1524ad9e4a3ca9e96d1136f62791f1c47d12f786f46fc8e2f5eb1348947",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_1ax3g1p9xaea9qwmpy8pxmq7nc/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1ax3g1p9xaea9qwmpy8pxmq7nc/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1701,10 +1701,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "a0045e726c843e61bcda34cdeda6d5bf6072583df7c99f99d1b99ad3b3d37c81",
+            "item_hash": "1b647906598ae3e47bafe8b92162d30be7cd7ee11090e1295cce1e9f24900818",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_0mx9t2474ndgwvkyj3cyrqkhkb/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0mx9t2474ndgwvkyj3cyrqkhkb/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -1966,10 +1966,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "e8fa22a46285309051e121a04216993254ffac188aba85f273ec4fe7b621e11a",
+            "item_hash": "b1fd9d56255e71f00569de2bc490ee428ec610d196c2f5f01d48991e729302ff",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_1s7vvey456jc7pmaznb8101c0a/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1s7vvey456jc7pmaznb8101c0a/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2219,10 +2219,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "1549553eb8a1984129913d8bb0e580513b4b3ab51cf77c22e9ff067c917ba78b",
+            "item_hash": "c1e32d746d4c1cf4c6787163dc5be331a5464224d20167a8e43123fbb75b1720",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_496hr5gda4e0388zatwdskjqdf/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_496hr5gda4e0388zatwdskjqdf/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2483,10 +2483,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "80fd4e9cfc4db5bf69e5bdff55420b89b77a4d34c6c15b24c9a72fba4c193796",
+            "item_hash": "6b5b5160f1c67bfc360e808026f786e04f6406450fb97cd9e2f5a83a1669bf7d",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_4t8fxqf2ea6xxj6n0zkh1fx4gn/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_4t8fxqf2ea6xxj6n0zkh1fx4gn/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2518,10 +2518,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "2ca5a44493562dc8ce536630222eba485b7820d472280c09fc7d21f9618289d1",
+            "item_hash": "6c7d45b72f7fcfca706cd8710dcdbaa4daf7d2cbc0a87d669b3f1c8ef37d2194",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_0gk384q35bwch5gk0ma5xx63rk/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0gk384q35bwch5gk0ma5xx63rk/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2553,10 +2553,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "f95ad200fe73910d6ecd2fd137a6e4f37233e004b1d7b1a7d44317c87b8f6a0e",
+            "item_hash": "50ae8ea329b321d04180bd46737155a2eda9d386a718b1b5b291b6ec00fcd902",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_0b202df194g9mk83kr13h22svr/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0b202df194g9mk83kr13h22svr/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2589,10 +2589,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "d31cbc880de6261cf2426ca614f75e365584a4dfa6e2dfda6aac12575340ebb7",
+            "item_hash": "5565ab0897e7f7adb28710a8a1c5c0d4db42118049fbd278f9ca4df0e778d10d",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_10nw2g93sjf2t9ts5dpyg5av18/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_10nw2g93sjf2t9ts5dpyg5av18/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -2854,10 +2854,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "db885d481167da4db00d3272764ef92ef2a66df943cb1b5a5024748c6d99a751",
+            "item_hash": "db985c5ab237ef31f26dd408f4cb2ff9c5e74f57415fae4f9d212e6bdebb6b24",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_4qyatkr6f6z900vacn0ha450zf/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_4qyatkr6f6z900vacn0ha450zf/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3107,10 +3107,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "3d1b4365ca421b12eea4a17fb757291f256bd254fb1cabdd0d0b79f55b4ee4e0",
+            "item_hash": "afced547272b52d315a928fef0ecfacb101931b81424340a2181b13c06e194eb",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_3t27pajvv5d1rap8pnx87gq309/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_3t27pajvv5d1rap8pnx87gq309/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3371,10 +3371,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "3b24cc75526c3cffb8b43f647b6a7f1d500d78dfcbe2e5ff2be43f93823c3e17",
+            "item_hash": "e11fde283ca97566bf8bdaa967873f330aa7fc09a4fcdcdb14fcb9d54bd13cab",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_60fq7vqz8cewjfzqc3dmf753ze/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_60fq7vqz8cewjfzqc3dmf753ze/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3406,10 +3406,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "21cbd26a4d24f7ef0cdb8a8ebafce399b5df9bd70633ea972ea9917e85c549f6",
+            "item_hash": "41aaf859162484a90a3d5ffdba5a860bae859ad060ea52a8e024756e2091a685",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_1jnvkta2fa8yww2ay6wtwrw78x/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1jnvkta2fa8yww2ay6wtwrw78x/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3441,10 +3441,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "e0e543daedecf15262a90c9da1a7238bc0019d72d23b71dbdbd4aa25defe38e2",
+            "item_hash": "1d235b26b2a0e7980ccdbc967567e76bf21a2ad3b394290d0289b547221642f0",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_6rwntpt0hxn4nxtvdajewsjgjs/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_6rwntpt0hxn4nxtvdajewsjgjs/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3477,10 +3477,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "3b555da13b7249e370eff5e1b1731864dee0ca2e9d4be1c4d8b4da68758040f0",
+            "item_hash": "bdec5c328179a850018326607276f5c9dc4f4d1111dd6914691e15dfbc1e5c74",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_0s702a6g0avj3bjxejch1fwgwg/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0s702a6g0avj3bjxejch1fwgwg/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3742,10 +3742,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "596d786030384675108a38a93587489db8f1fce27cc842783e74af4b1a92329f",
+            "item_hash": "99accf15a7af6f082a09701075ff51b9dd9a6f20819475c768994b69344618c6",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_3gc3358vvkrnv9r7517tt66qzw/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_3gc3358vvkrnv9r7517tt66qzw/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -3995,10 +3995,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "0fb010c7445df2b5c8a84afe67eb7836e2564015e19456e483a3554bb68a131d",
+            "item_hash": "2b8c657264cc1636a92d921a97dc1f1cc7ece9c077c979bf980e02b99700e356",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_64tnd2bjk9terj4xq1w1ydeg5d/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_64tnd2bjk9terj4xq1w1ydeg5d/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4259,10 +4259,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "3ea02aedd8dffd91bf45969acb830255bce65d29cd1896c3aa30fcca10c511b4",
+            "item_hash": "6035bc300f3f78bf3f04e36221b41d0d07436552a145a1a8600246ffa76fd42c",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_4yy1qqw194smpfn9cvh3trtdad/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_4yy1qqw194smpfn9cvh3trtdad/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4294,10 +4294,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "f5680321997bd9b06342deeccf65e4f3f12e73901d944091ae0ce06fbc5d1625",
+            "item_hash": "6c37656b18c348a13699eacb0dc00596b35ad6ab3616534e374cd0765e4bbde5",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_1jy3yw4eqfgzhbfea0mnv0fake/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1jy3yw4eqfgzhbfea0mnv0fake/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4329,10 +4329,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "c62e12fc0b6193d66cecdf7ba6494cfe9853e64cab8cb63650046e513474f362",
+            "item_hash": "1c7104f62aaf202bc4035e0fec7b38a3c08765e5cf176ad15c7618284a5319a9",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_1hpzcf5s80yxabynsfcschafss/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_1hpzcf5s80yxabynsfcschafss/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4365,10 +4365,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "af49704e5d7be8cd593ed8004065943fcfe1a430050944888409bfc7066c931e",
+            "item_hash": "e64781870433746bd7e357475819c04c83bc6e2f706af35936dfb7821a7b0684",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/0d8a47a96832dce3c2c252790d0d9b4ce6bc04e18bb48f3b66176a7d1c1c7cef/items/asset/ast_0nhcy0sgcj2g3m5g7v7wf46em5/reconstruct",
+                "href": "/api/v1/snapshots/d1a402a2eb6681f3a316e03de5a42ec5c41872ede3f92cec1c03075e4a7655b4/items/asset/ast_0nhcy0sgcj2g3m5g7v7wf46em5/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4628,8 +4628,8 @@
       },
       "synthetic_fixture": {
         "mode": "synthetic_fixture",
-        "snapshot_id": "a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a",
-        "content_hash": "4f27b5d6bc980a4fcb28b62a5fbd7774144d98f06272733e679c2b28f6f8b3a5",
+        "snapshot_id": "10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994",
+        "content_hash": "80d95237ea985fcc7edcd3b6a974b8b69eb599fcb1116d49befa2373d4cf7589",
         "as_of": "2026-12-01T12:00:00.000Z",
         "coverage_summary": {
           "not_applicable": 0,
@@ -4712,10 +4712,10 @@
             "label": "Moderate risk",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "2ebd1a380ab0c637ff6ba07ffaa73984866e9a817c10f5da29245f738b400313",
+            "item_hash": "f1c4a75f8530f07c10889ea2e05b12fcd0a2c23f24a326ad75972b42084158f3",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_3gz8gnk3xz002k4pzy32kvt4dy/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_3gz8gnk3xz002k4pzy32kvt4dy/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -4976,10 +4976,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "75be6c8a6eff27940db9f8df4b48e6d4d798c6c85237bc564652c9e4102090a8",
+            "item_hash": "4d1a1abe6935789dfeaab8424f59e3a6bda23801a002145bf646cdd836535207",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_42d79dybv24qe60m06ce9w4s5z/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_42d79dybv24qe60m06ce9w4s5z/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5230,10 +5230,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "0b01076b429b16fb3c5d3f370d86ec2f7ed46e0c49ec9b42aea55c079a01e054",
+            "item_hash": "0bbb23c510e76ad8478712085ddd717fee530391c6262a66c7d08b14be86c201",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_6qm7pmhb2hhqwemct8kpps7hba/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_6qm7pmhb2hhqwemct8kpps7hba/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5496,10 +5496,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "54b1b1abf1538af13405b1ddf8615c3247597ec2a5f6fcb45625a78a2206d184",
+            "item_hash": "df886c55bfd8b82476ba323854c917a0056c2f98ac2a71e247ef02cad2f68c93",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_7w9334jn6dvwqtyddv1b90gbe4/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_7w9334jn6dvwqtyddv1b90gbe4/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5531,10 +5531,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "953f0c3cfc63a4463cdf0047291a51d24775273054c981441496bc5b8fc4b263",
+            "item_hash": "2de246a6b776d795d4d9bebb8a45322b7e1b5cf247cee82e3ed75cca21702d38",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_2wrmdrqsz1fbzngm9z51ynwt2r/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_2wrmdrqsz1fbzngm9z51ynwt2r/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5566,10 +5566,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "2a92c7af75f87062788f503bd3325822ffd94bdcf7de8b06cb6ceb4f3e17ba47",
+            "item_hash": "67e6b1524ad9e4a3ca9e96d1136f62791f1c47d12f786f46fc8e2f5eb1348947",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_1ax3g1p9xaea9qwmpy8pxmq7nc/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_1ax3g1p9xaea9qwmpy8pxmq7nc/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5605,10 +5605,10 @@
             "label": "Moderate risk",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "98164e7faaf9bcdaf8b20296266de631f60a18613bdda4bc5c607c16465cfc90",
+            "item_hash": "819ea2c4a79dd3319105750807a10aa417fef9fa3e4d06a3e2f5f3db62a886ee",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_0mx9t2474ndgwvkyj3cyrqkhkb/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_0mx9t2474ndgwvkyj3cyrqkhkb/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -5869,10 +5869,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "30492456b58fd412a4a60e69e34733281ad47bfeb1b0403441b2aeb0322d532a",
+            "item_hash": "6cf41c103b0bd04ff383431699cdbcebb866e162c54fe3b1089305f8d1ab1b46",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_1s7vvey456jc7pmaznb8101c0a/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_1s7vvey456jc7pmaznb8101c0a/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -6123,10 +6123,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "a94f57c8fd91fa7060fe6813cf501390289004c58963feb3d6ed32c47f007e2c",
+            "item_hash": "7bbcdb142fbcecba200ab2f1686d2434e63b028e5e4507d09293239ceebf394f",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_496hr5gda4e0388zatwdskjqdf/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_496hr5gda4e0388zatwdskjqdf/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -6389,10 +6389,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "80fd4e9cfc4db5bf69e5bdff55420b89b77a4d34c6c15b24c9a72fba4c193796",
+            "item_hash": "6b5b5160f1c67bfc360e808026f786e04f6406450fb97cd9e2f5a83a1669bf7d",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_4t8fxqf2ea6xxj6n0zkh1fx4gn/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_4t8fxqf2ea6xxj6n0zkh1fx4gn/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -6424,10 +6424,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "2ca5a44493562dc8ce536630222eba485b7820d472280c09fc7d21f9618289d1",
+            "item_hash": "6c7d45b72f7fcfca706cd8710dcdbaa4daf7d2cbc0a87d669b3f1c8ef37d2194",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_0gk384q35bwch5gk0ma5xx63rk/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_0gk384q35bwch5gk0ma5xx63rk/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -6459,10 +6459,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "f95ad200fe73910d6ecd2fd137a6e4f37233e004b1d7b1a7d44317c87b8f6a0e",
+            "item_hash": "50ae8ea329b321d04180bd46737155a2eda9d386a718b1b5b291b6ec00fcd902",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_0b202df194g9mk83kr13h22svr/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_0b202df194g9mk83kr13h22svr/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -6498,10 +6498,10 @@
             "label": "Moderate risk",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "ea91701881a0dc38ca174f9e22a0091c72b055969a4ac7960be69b06a3119b30",
+            "item_hash": "9bb2714745a2c2cac8535d0fa14cdc41d05b44dc5ba6084bfff06cb72f4935b5",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_10nw2g93sjf2t9ts5dpyg5av18/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_10nw2g93sjf2t9ts5dpyg5av18/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -6762,10 +6762,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "6f3159f92cdb6c0b04a75ec736f201d00200669ee98f3a0aca2b0327e6b7f59e",
+            "item_hash": "b1bc0fec08b4bb1b1bc946f67113560e219995b2faa35eda8f7a0b6626d7d441",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_4qyatkr6f6z900vacn0ha450zf/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_4qyatkr6f6z900vacn0ha450zf/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7016,10 +7016,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "ee347c0fd28896f710fbdc512d071e93397a1a41a2ff47a43f745f3819438b58",
+            "item_hash": "d4846ca0c438275e1150c3bfb4e44212f508137c9469edc8578d96da722dbf75",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_3t27pajvv5d1rap8pnx87gq309/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_3t27pajvv5d1rap8pnx87gq309/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7282,10 +7282,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "3b24cc75526c3cffb8b43f647b6a7f1d500d78dfcbe2e5ff2be43f93823c3e17",
+            "item_hash": "e11fde283ca97566bf8bdaa967873f330aa7fc09a4fcdcdb14fcb9d54bd13cab",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_60fq7vqz8cewjfzqc3dmf753ze/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_60fq7vqz8cewjfzqc3dmf753ze/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7317,10 +7317,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "21cbd26a4d24f7ef0cdb8a8ebafce399b5df9bd70633ea972ea9917e85c549f6",
+            "item_hash": "41aaf859162484a90a3d5ffdba5a860bae859ad060ea52a8e024756e2091a685",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_1jnvkta2fa8yww2ay6wtwrw78x/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_1jnvkta2fa8yww2ay6wtwrw78x/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7352,10 +7352,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "e0e543daedecf15262a90c9da1a7238bc0019d72d23b71dbdbd4aa25defe38e2",
+            "item_hash": "1d235b26b2a0e7980ccdbc967567e76bf21a2ad3b394290d0289b547221642f0",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_6rwntpt0hxn4nxtvdajewsjgjs/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_6rwntpt0hxn4nxtvdajewsjgjs/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7391,10 +7391,10 @@
             "label": "Moderate risk",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "513642dc60c183d2b3fb05d4b29e940305bff1a9532f73b24a645a2296073c43",
+            "item_hash": "d38eb306ab7d44362fd31b583546e58cfcd777ff701eb40fe844c29859f50f3f",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_0s702a6g0avj3bjxejch1fwgwg/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_0s702a6g0avj3bjxejch1fwgwg/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7655,10 +7655,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "a6a7da607a23edb0276a3e696a92199e6be1d86ded8d3b35b17c4f4ae856198a",
+            "item_hash": "5ba45151c27e569af8ff5ca66a22aa4989f08e522deb5f2f591a15267544b28f",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_3gc3358vvkrnv9r7517tt66qzw/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_3gc3358vvkrnv9r7517tt66qzw/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -7909,10 +7909,10 @@
             "label": "Not scored",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "373dd5dcc204679bf7c099cd7eaaeed2ed5d77333f3919712b9cb831a94ef62a",
+            "item_hash": "b3a56a02f0f76252e75c502471e73d5576199d4446f2d139133d87eeec798a59",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_64tnd2bjk9terj4xq1w1ydeg5d/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_64tnd2bjk9terj4xq1w1ydeg5d/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -8175,10 +8175,10 @@
             "label": "Not scored",
             "model_version": "native-crypto-risk@0.1.0-draft",
             "model_card": "docs/models/cards/native-crypto.md",
-            "item_hash": "3ea02aedd8dffd91bf45969acb830255bce65d29cd1896c3aa30fcca10c511b4",
+            "item_hash": "6035bc300f3f78bf3f04e36221b41d0d07436552a145a1a8600246ffa76fd42c",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_4yy1qqw194smpfn9cvh3trtdad/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_4yy1qqw194smpfn9cvh3trtdad/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -8210,10 +8210,10 @@
             "label": "Not scored",
             "model_version": "stablecoin-risk@0.1.0-draft",
             "model_card": "docs/models/cards/stablecoin.md",
-            "item_hash": "f5680321997bd9b06342deeccf65e4f3f12e73901d944091ae0ce06fbc5d1625",
+            "item_hash": "6c37656b18c348a13699eacb0dc00596b35ad6ab3616534e374cd0765e4bbde5",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_1jy3yw4eqfgzhbfea0mnv0fake/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_1jy3yw4eqfgzhbfea0mnv0fake/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -8245,10 +8245,10 @@
             "label": "Not scored",
             "model_version": "derivative-risk@0.1.0-draft",
             "model_card": "docs/models/cards/derivative-position.md",
-            "item_hash": "c62e12fc0b6193d66cecdf7ba6494cfe9853e64cab8cb63650046e513474f362",
+            "item_hash": "1c7104f62aaf202bc4035e0fec7b38a3c08765e5cf176ad15c7618284a5319a9",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_1hpzcf5s80yxabynsfcschafss/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_1hpzcf5s80yxabynsfcschafss/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -8284,10 +8284,10 @@
             "label": "Moderate risk",
             "model_version": "protocol-token-risk@0.1.0-draft",
             "model_card": "docs/models/cards/protocol-token.md",
-            "item_hash": "65d412d1318bd26f1722edb46a5428aa62d650e9ce678f020bba5891ca858515",
+            "item_hash": "502f456bb906432bfdde1806f5ccf449991021f78c9ab9bc487c25f3e14ed6ce",
             "evidence_links": [
               {
-                "href": "/api/v1/snapshots/a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a/items/asset/ast_0nhcy0sgcj2g3m5g7v7wf46em5/reconstruct",
+                "href": "/api/v1/snapshots/10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994/items/asset/ast_0nhcy0sgcj2g3m5g7v7wf46em5/reconstruct",
                 "rel": "reconstruct"
               },
               {
@@ -8551,7 +8551,7 @@
       "rated_protocol_token": {
         "subject_id": "ast_3gz8gnk3xz002k4pzy32kvt4dy",
         "export": {
-          "snapshot_id": "a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a",
+          "snapshot_id": "10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994",
           "subject_type": "asset",
           "subject_id": "ast_3gz8gnk3xz002k4pzy32kvt4dy",
           "published": {
@@ -9241,7 +9241,7 @@
       "withheld_missing_input": {
         "subject_id": "ast_42d79dybv24qe60m06ce9w4s5z",
         "export": {
-          "snapshot_id": "a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a",
+          "snapshot_id": "10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994",
           "subject_type": "asset",
           "subject_id": "ast_42d79dybv24qe60m06ce9w4s5z",
           "published": {
@@ -9921,7 +9921,7 @@
       "withheld_stale_input": {
         "subject_id": "ast_6qm7pmhb2hhqwemct8kpps7hba",
         "export": {
-          "snapshot_id": "a2afe978fbb5462748b88f2a22bb0bb2eb530f0b4450efbc74b01af177ed5d3a",
+          "snapshot_id": "10e5504b4c7f08dd12d4571d6e068a9fbd4197794c6f8721339ac0116815f994",
           "subject_type": "asset",
           "subject_id": "ast_6qm7pmhb2hhqwemct8kpps7hba",
           "published": {
