@@ -425,89 +425,6 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-// ---- workflow shape ----
-const wf = fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
-const job = (name) => {
-  const m = wf.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z][\\w-]*:\\n|$)`));
-  return m ? m[1] : "";
-};
-const upload = job("upload"), verify = job("verify"), record = job("release-record"), test = job("test");
-check("deploy.yml: separate test, upload, verify and release-record jobs", !!(test && upload && verify && record));
-check("deploy.yml: only the upload job references the deploy token",
-  /secrets\.CLOUDFLARE_API_TOKEN/.test(upload) && !/secrets\./.test(verify) && !/secrets\./.test(record) && !/secrets\./.test(test));
-check("deploy.yml: verify needs upload and runs on a verify-only dispatch without one",
-  /needs:\s*upload\b/.test(verify) && /needs\.upload\.result == 'success'/.test(verify) && /inputs\.verify_only/.test(verify));
-check("deploy.yml: verify writes the smoke JSON and keeps it as an artifact", /--json "verify-\$GITHUB_RUN_ATTEMPT\.json"/.test(verify) && /upload-artifact/.test(verify));
-check("deploy.yml: upload publishes from main only and never on verify_only",
-  /github\.ref == 'refs\/heads\/main'/.test(upload) && /!inputs\.verify_only/.test(upload));
-check("deploy.yml: upload records its result even when it fails", /Record upload result[\s\S]*?if: always\(\)/.test(upload) && /WRANGLER_OUTPUT_FILE_PATH/.test(upload));
-{
-  const step = (upload.match(/- name: Record upload result\n([\s\S]*?)(?=\n      - |$)/) || [])[1] || "";
-  check("deploy.yml: the upload receipt names its run and the artifact it uploaded (#553)",
-    /--run-id "\$GITHUB_RUN_ID"/.test(step) && /--artifact-id "\$\{\{ needs\.build\.outputs\.artifact_id \}\}"/.test(step) &&
-    /--artifact-digest "\$\{\{ needs\.build\.outputs\.artifact_digest \}\}"/.test(step), step);
-}
-check("deploy.yml: release-record runs always and publishes the record artifact",
-  /if: \$\{\{ always\(\) \}\}/.test(record) && /name: release-record\b/.test(record) && /release-record\.mjs finalize/.test(record));
-check("deploy.yml: a started run is never cancelled (pending runs only are superseded)", /cancel-in-progress: false/.test(wf));
-check("deploy.yml: workflow_dispatch offers verify_only and commit", /verify_only:[\s\S]*type: boolean/.test(wf) && /\n      commit:/.test(wf));
-
-// ---- deploy audit: production controls, one build path, pinning ----
-const build = job("build");
-check("deploy.yml: one production concurrency group for every run that can publish; read-only runs get their own",
-  /group: \$\{\{ \(github\.ref == 'refs\/heads\/main' && !inputs\.verify_only\) && 'deploy-production' \|\| format\('deploy-readonly-\{0\}', github\.run_id\) \}\}/.test(wf));
-check("deploy.yml: upload runs in the production environment", /environment:\s*\n\s+name: production/.test(upload));
-check("deploy.yml: build needs test, upload needs build (the test gate stays blocking)",
-  /needs: test\b/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
-check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
-  !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
-  /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
-check("deploy.yml: the job holding the token runs no build tool (no Ruby, Bundler or Jekyll) and deploys the build-free config",
-  !/setup-ruby|bundle exec|jekyll build/.test(upload.replace(/^\s*#.*$/gm, "")) && /wrangler deploy --config wrangler\.release\.jsonc/.test(upload));
-check("deploy.yml: upload verifies the candidate's _site and bundle against build before deploying",
-  upload.indexOf("release-assets.mjs verify") > -1 && upload.indexOf("release-assets.mjs verify") < upload.indexOf("npx --no-install wrangler deploy"));
-check("deploy.yml: the stale-run guard sits right before the deploy step, which is skipped when superseded",
-  upload.indexOf("commits/main") > upload.indexOf("release-assets.mjs verify") && upload.indexOf("commits/main") < upload.indexOf("npx --no-install wrangler deploy") &&
-  /id: upload\n\s+if: steps\.current\.outputs\.superseded == ''/.test(upload));
-check("deploy.yml: verify does not run for a superseded upload", /needs\.upload\.outputs\.superseded == ''/.test(verify));
-check("deploy.yml: no unconditional 'nothing was published' claim", !/nothing was published/i.test(wf));
-check("deploy.yml: the rollback target requires both upload and verify to have succeeded",
-  /\.name == "upload" or \.name == "verify"/.test(record) && /"\$ok" = "2"/.test(record));
-const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
-check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
-const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
-check("deploy.yml: every checkout drops the Git credential (persist-credentials: false)",
-  checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
-check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
-check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
-check("deploy.yml: the build job runs every PR gate on the candidate — dry-run, its negative fixtures and the browser checks",
-  /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /playwright install/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
-check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
-  build.indexOf("release-assets.mjs verify") > build.indexOf("onboarding-a11y"));
-check("deploy.yml: build exports the digests as job outputs and upload verifies the artifact against them",
-  /site_sha256: \$\{\{ steps\.manifest\.outputs\.site_sha256 \}\}/.test(build) && /needs\.build\.outputs\.site_sha256/.test(upload) &&
-  /needs\.build\.outputs\.bundle_sha256/.test(upload) && /--expect-site "\$EXPECT_SITE" --expect-bundle "\$EXPECT_BUNDLE"/.test(upload));
-check("deploy.yml: upload starts with a production ref guard (main, push or dispatch only)",
-  /Production ref guard\n\s+if: github\.ref != 'refs\/heads\/main'/.test(upload) && upload.indexOf("Production ref guard") < upload.indexOf("secrets.CLOUDFLARE_API_TOKEN"));
-check("deploy.yml: a dispatch's `commit` is honoured only for verify_only, so an upload always verifies its own commit",
-  /RELEASE_COMMIT: \$\{\{ \(inputs\.verify_only && inputs\.commit\) \|\| github\.sha \}\}/.test(wf));
-const candidate = job("candidate");
-check("deploy.yml: the candidate job runs before production with no token and no environment",
-  !/secrets\./.test(candidate) && !/environment:/.test(candidate) && /commits\/main/.test(candidate) && /release-schema-gate\.mjs/.test(candidate));
-check("deploy.yml: a superseded candidate never enters the production environment",
-  /needs\.candidate\.outputs\.superseded == ''/.test(upload.split("\n").find((l) => /^\s+if:/.test(l)) || ""));
-check("deploy.yml: the schema gate reads the owner's attestation variable, never a database credential",
-  /READY_THROUGH: \$\{\{ vars\.D1_SCHEMA_READY_THROUGH \}\}/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
-check("deploy.yml: upload downloads the candidate by immutable artifact id, failing on a digest mismatch",
-  /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/.test(upload) && /digest-mismatch: error/.test(upload) && /artifact_id: \$\{\{ steps\.candidate-artifact\.outputs\.artifact-id \}\}/.test(build));
-check("deploy.yml: only the browser INSTALL is retried, never the browser check",
-  /for i in 1 2 3; do\n\s+npx playwright install/.test(build) && /- name: Onboarding and drawer accessibility \(browser\)\n\s+run: node test\/onboarding-a11y\.cjs\n/.test(build));
-check("deploy.yml: the record carries candidate, schema and artifact evidence",
-  /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
-check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
-check("deploy.yml: the record job fetches the last verified run's record for the rollback version id",
-  /--last-verified-record/.test(record) && /artifacts\/\$id\/zip/.test(record));
-
 // ---- #553: the per-run rollback plan agrees with the ledger ----
 {
   const PV = "1111aaaa-0000-4000-8000-000000000000", PD = "a".repeat(64);
@@ -675,6 +592,89 @@ check("consecutive unverified: failed verify_only checks of the live release cou
   consecutiveUnverified([r("published-verified", T(10)), r("published-unverified", T(11), { verifyOnly: true }), r("published-unverified", T(12), { verifyOnly: true })]) === 2);
 check("consecutive unverified: a verify_only run that left no smoke record counts as unverified",
   consecutiveUnverified([r("published-verified", T(10)), { ...r("published-unverified", T(11), { verifyOnly: true }), verify: { checked_at: null } }]) === 1);
+
+// ---- workflow shape ----
+const wf = fs.readFileSync(path.join(root, ".github/workflows/deploy.yml"), "utf8");
+const job = (name) => {
+  const m = wf.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z][\\w-]*:\\n|$)`));
+  return m ? m[1] : "";
+};
+const upload = job("upload"), verify = job("verify"), record = job("release-record"), test = job("test");
+check("deploy.yml: separate test, upload, verify and release-record jobs", !!(test && upload && verify && record));
+check("deploy.yml: only the upload job references the deploy token",
+  /secrets\.CLOUDFLARE_API_TOKEN/.test(upload) && !/secrets\./.test(verify) && !/secrets\./.test(record) && !/secrets\./.test(test));
+check("deploy.yml: verify needs upload and runs on a verify-only dispatch without one",
+  /needs:\s*upload\b/.test(verify) && /needs\.upload\.result == 'success'/.test(verify) && /inputs\.verify_only/.test(verify));
+check("deploy.yml: verify writes the smoke JSON and keeps it as an artifact", /--json "verify-\$GITHUB_RUN_ATTEMPT\.json"/.test(verify) && /upload-artifact/.test(verify));
+check("deploy.yml: upload publishes from main only and never on verify_only",
+  /github\.ref == 'refs\/heads\/main'/.test(upload) && /!inputs\.verify_only/.test(upload));
+check("deploy.yml: upload records its result even when it fails", /Record upload result[\s\S]*?if: always\(\)/.test(upload) && /WRANGLER_OUTPUT_FILE_PATH/.test(upload));
+{
+  const step = (upload.match(/- name: Record upload result\n([\s\S]*?)(?=\n      - |$)/) || [])[1] || "";
+  check("deploy.yml: the upload receipt names its run and the artifact it uploaded (#553)",
+    /--run-id "\$GITHUB_RUN_ID"/.test(step) && /--artifact-id "\$\{\{ needs\.build\.outputs\.artifact_id \}\}"/.test(step) &&
+    /--artifact-digest "\$\{\{ needs\.build\.outputs\.artifact_digest \}\}"/.test(step), step);
+}
+check("deploy.yml: release-record runs always and publishes the record artifact",
+  /if: \$\{\{ always\(\) \}\}/.test(record) && /name: release-record\b/.test(record) && /release-record\.mjs finalize/.test(record));
+check("deploy.yml: a started run is never cancelled (pending runs only are superseded)", /cancel-in-progress: false/.test(wf));
+check("deploy.yml: workflow_dispatch offers verify_only and commit", /verify_only:[\s\S]*type: boolean/.test(wf) && /\n      commit:/.test(wf));
+
+// ---- deploy audit: production controls, one build path, pinning ----
+const build = job("build");
+check("deploy.yml: one production concurrency group for every run that can publish; read-only runs get their own",
+  /group: \$\{\{ \(github\.ref == 'refs\/heads\/main' && !inputs\.verify_only\) && 'deploy-production' \|\| format\('deploy-readonly-\{0\}', github\.run_id\) \}\}/.test(wf));
+check("deploy.yml: upload runs in the production environment", /environment:\s*\n\s+name: production/.test(upload));
+check("deploy.yml: build needs test, upload needs build (the test gate stays blocking)",
+  /needs: test\b/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
+check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
+  !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
+  /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
+check("deploy.yml: the job holding the token runs no build tool (no Ruby, Bundler or Jekyll) and deploys the build-free config",
+  !/setup-ruby|bundle exec|jekyll build/.test(upload.replace(/^\s*#.*$/gm, "")) && /wrangler deploy --config wrangler\.release\.jsonc/.test(upload));
+check("deploy.yml: upload verifies the candidate's _site and bundle against build before deploying",
+  upload.indexOf("release-assets.mjs verify") > -1 && upload.indexOf("release-assets.mjs verify") < upload.indexOf("npx --no-install wrangler deploy"));
+check("deploy.yml: the stale-run guard sits right before the deploy step, which is skipped when superseded",
+  upload.indexOf("commits/main") > upload.indexOf("release-assets.mjs verify") && upload.indexOf("commits/main") < upload.indexOf("npx --no-install wrangler deploy") &&
+  /id: upload\n\s+if: steps\.current\.outputs\.superseded == ''/.test(upload));
+check("deploy.yml: verify does not run for a superseded upload", /needs\.upload\.outputs\.superseded == ''/.test(verify));
+check("deploy.yml: no unconditional 'nothing was published' claim", !/nothing was published/i.test(wf));
+check("deploy.yml: the rollback target requires both upload and verify to have succeeded",
+  /\.name == "upload" or \.name == "verify"/.test(record) && /"\$ok" = "2"/.test(record));
+const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
+check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
+const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
+check("deploy.yml: every checkout drops the Git credential (persist-credentials: false)",
+  checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
+check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
+check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
+check("deploy.yml: the build job runs every PR gate on the candidate — dry-run, its negative fixtures and the browser checks",
+  /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /playwright install/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
+check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
+  build.indexOf("release-assets.mjs verify") > build.indexOf("onboarding-a11y"));
+check("deploy.yml: build exports the digests as job outputs and upload verifies the artifact against them",
+  /site_sha256: \$\{\{ steps\.manifest\.outputs\.site_sha256 \}\}/.test(build) && /needs\.build\.outputs\.site_sha256/.test(upload) &&
+  /needs\.build\.outputs\.bundle_sha256/.test(upload) && /--expect-site "\$EXPECT_SITE" --expect-bundle "\$EXPECT_BUNDLE"/.test(upload));
+check("deploy.yml: upload starts with a production ref guard (main, push or dispatch only)",
+  /Production ref guard\n\s+if: github\.ref != 'refs\/heads\/main'/.test(upload) && upload.indexOf("Production ref guard") < upload.indexOf("secrets.CLOUDFLARE_API_TOKEN"));
+check("deploy.yml: a dispatch's `commit` is honoured only for verify_only, so an upload always verifies its own commit",
+  /RELEASE_COMMIT: \$\{\{ \(inputs\.verify_only && inputs\.commit\) \|\| github\.sha \}\}/.test(wf));
+const candidate = job("candidate");
+check("deploy.yml: the candidate job runs before production with no token and no environment",
+  !/secrets\./.test(candidate) && !/environment:/.test(candidate) && /commits\/main/.test(candidate) && /release-schema-gate\.mjs/.test(candidate));
+check("deploy.yml: a superseded candidate never enters the production environment",
+  /needs\.candidate\.outputs\.superseded == ''/.test(upload.split("\n").find((l) => /^\s+if:/.test(l)) || ""));
+check("deploy.yml: the schema gate reads the owner's attestation variable, never a database credential",
+  /READY_THROUGH: \$\{\{ vars\.D1_SCHEMA_READY_THROUGH \}\}/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
+check("deploy.yml: upload downloads the candidate by immutable artifact id, failing on a digest mismatch",
+  /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/.test(upload) && /digest-mismatch: error/.test(upload) && /artifact_id: \$\{\{ steps\.candidate-artifact\.outputs\.artifact-id \}\}/.test(build));
+check("deploy.yml: only the browser INSTALL is retried, never the browser check",
+  /for i in 1 2 3; do\n\s+npx playwright install/.test(build) && /- name: Onboarding and drawer accessibility \(browser\)\n\s+run: node test\/onboarding-a11y\.cjs\n/.test(build));
+check("deploy.yml: the record carries candidate, schema and artifact evidence",
+  /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
+check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
+check("deploy.yml: the record job fetches the last verified run's record for the rollback version id",
+  /--last-verified-record/.test(record) && /artifacts\/\$id\/zip/.test(record));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
