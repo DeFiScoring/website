@@ -171,8 +171,8 @@ globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
   }
-  if (new URL(u).hostname === "api.coingecko.com") return J({});
-  if (new URL(u).hostname === "api.llama.fi") {
+  if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) return J({});
+  if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };

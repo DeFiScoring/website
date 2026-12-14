@@ -44,8 +44,8 @@ globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "No records found", result: [] });
   }
-  if (new URL(u).hostname === "api.coingecko.com") return J({ ethereum: { usd: 2500 } });
-  if (new URL(u).hostname === "api.llama.fi") return J({ coins: { "coingecko:ethereum": { price: 2500 } } });
+  if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) return J({ ethereum: { usd: 2500 } });
+  if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) return J({ coins: { "coingecko:ethereum": { price: 2500 } } });
   if (init && typeof init.body === "string" && init.body.includes("jsonrpc")) {
     const body = JSON.parse(init.body);
     const one = (r) => ({ jsonrpc: "2.0", id: r.id, result: "0x" + "0".repeat(64 * 6) });

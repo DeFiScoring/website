@@ -167,7 +167,7 @@ function encodeMimeWord(s) {
 function htmlToPlainText(html) {
   // Remove markup for the text/plain MIME alternative. Consume remaining
   // angle brackets so stripping a tag cannot join fragments into new markup.
-  return html.replace(/<[^>]+>|[<>]/g, "");
+  return (html.match(/<[^>]+>|[^<>]+/g) || []).filter((token) => token[0] !== "<").join("");
 }
 function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

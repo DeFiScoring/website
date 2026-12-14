@@ -2914,11 +2914,11 @@
 			}
 			else {
 				
-				if (typeof wrapper === 'string') {
-					var tag = /^<(div|span|label)\s*\/?>$/i.exec(wrapper.trim());
-					wrapper = document.createElement(tag ? tag[1] : 'span');
-				}
-				wrap.wrap($(wrapper).addClass('rev-cpicker-master-wrap'));
+				var tag = typeof wrapper === 'string' ? wrapper.trim().toLowerCase() : '';
+				var shell = document.createElement(tag === '<div>' ? 'div' : tag === '<label>' ? 'label' : 'span');
+				shell.className = 'rev-cpicker-master-wrap';
+				wrap[0].parentNode.insertBefore(shell, wrap[0]);
+				shell.appendChild(wrap[0]);
 				
 			}
 			

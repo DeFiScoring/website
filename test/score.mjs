@@ -325,8 +325,8 @@ globalThis.fetch = async (input, init) => {
 
   // CoinGecko is "down" (429-style empty) for the whole test — the portfolio
   // must still be priced via the DefiLlama fallback tier.
-  if (new URL(u).hostname === "api.coingecko.com") { calls.coingecko++; return J({}); }
-  if (new URL(u).hostname === "api.llama.fi") {
+  if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) { calls.coingecko++; return J({}); }
+  if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) {

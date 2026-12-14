@@ -47,7 +47,7 @@ const get = (env, path) => worker.fetch(
       if (action === "eth_blockNumber") return jsonRes({ result: "0x112a880" });
       return jsonRes({ status: "1", result: [] });
     }
-    if (new URL(u).hostname === "api.coingecko.com") {
+    if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) {
       return jsonRes({ ethereum: { usd: 3000 }, "matic-network": { usd: 0.5 } });
     }
     return jsonRes({});
@@ -115,7 +115,7 @@ const get = (env, path) => worker.fetch(
   // --- prices failing must not fail the whole read --------------------------
   globalThis.fetch = async (input) => {
     const u = String(input?.url || input);
-    if (new URL(u).hostname === "api.coingecko.com") throw new Error("price feed down");
+    if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) throw new Error("price feed down");
     const p = new URL(u).searchParams;
     const action = p.get("action");
     if (action === "balance") return jsonRes({ status: "1", result: "2000000000000000000" });

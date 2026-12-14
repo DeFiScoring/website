@@ -92,7 +92,7 @@ function siwe({ address, nonce }) {
       if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
       return J({ status: "0", message: "NOTOK", result: "unsupported" });
     }
-    if (new URL(u).hostname === "api.llama.fi") {
+    if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
       const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
       const coins = {};
       for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };

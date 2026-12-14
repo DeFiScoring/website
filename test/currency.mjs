@@ -74,7 +74,7 @@ globalThis.fetch = async (input, init) => {
     return J({ status: "0", message: "No records found", result: [] });
   }
 
-  if (new URL(u).hostname === "api.coingecko.com") {
+  if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) {
     const q = new URL(u).searchParams;
     const vs = (q.get("vs_currencies") || "").toLowerCase();
     seen.vs.add(vs);
@@ -87,7 +87,7 @@ globalThis.fetch = async (input, init) => {
     if (ids.includes("usd-coin")) out["usd-coin"] = { [vs]: rate };
     return J(out);
   }
-  if (new URL(u).hostname === "api.llama.fi") {
+  if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: ETH_USD, symbol: "ETH" };
