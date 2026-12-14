@@ -161,7 +161,10 @@ async function member(db, a, at, { cls = null, decision = "eligible", reason, ne
 async function publish(db, cohort, at, members, { maxAge = DAY } = {}) {
   const input = { cohort_id: cohort, snapshot_at: iso(at), max_observation_age_s: maxAge / 1000, policies: POLICIES, crawl: { complete: true }, members };
   const built = await buildSnapshot(input);
-  await persistSnapshot(db, built, { now: iso(at + H) });
+  // Declared inputs, and netted legs with no contracted amounts yet (#164):
+  // the reconciliation precondition (#589) would refuse the netted row, so it
+  // is switched off here, explicitly. test/rank-snapshot.mjs covers it.
+  await persistSnapshot(db, built, { now: iso(at + H), reconcile: false });
   return { input, built };
 }
 async function api(db, url, handler = handleV1Rankings, now = NOW) {

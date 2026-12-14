@@ -5,7 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { selectCohort } from "../worker/lib/cohort-selection.js";
-import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { buildSnapshot, persistSnapshot as persistChecked } from "../worker/lib/rank-snapshot.js";
+// These fixtures publish snapshots built from declared inputs that are not
+// stored as observations, so the publication precondition (#589: ranked rows
+// reconcile with the stored observations they cite) is switched off here,
+// explicitly. test/rank-snapshot.mjs section "publication reconciles" covers it.
+const persistSnapshot = (db, b, o = {}) => persistChecked(db, b, { reconcile: false, ...o });
 import { computeCoverage, persistCoverage, coverageSeries } from "../worker/lib/coverage.js";
 import { evaluateGates, withheldRate, cohortMarkers, coverageMovement, UNSET_GATES, GATES } from "../worker/lib/cohort-expansion.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
@@ -109,7 +114,10 @@ check("assets it passed are displaced (own inputs unchanged), not market moves",
 check("every other ranked asset pushed down only by the 2 larger entrants carries the cohort-growth marker", mk.cohort_growth.length === 24 - passed.length && mk.cohort_growth.every((g) => g.entrants_above === 2 && g.to - g.from === 2), mk.cohort_growth.slice(0, 3));
 
 const mv = coverageMovement(cov1.metrics, cov2.metrics);
-check("coverage movement per step: entity 25/28 -> 100/103", mv.entity.before.numerator === "25" && mv.entity.before.denominator === "28" && mv.entity.after.numerator === "100" && mv.entity.after.denominator === "103", mv.entity);
+// Owner decision (#169, 2026-12-10): every candidate passes inclusion, so with the size cut counted the
+// eligible denominator is the whole candidate set: 150 at step 1, 152 at step 2.
+check("coverage movement per step: entity 25/150 -> 100/152 (size cut counted)", mv.entity.before.numerator === "25" && mv.entity.before.denominator === "150" && mv.entity.before.ratio === "0.166666" &&
+  mv.entity.after.numerator === "100" && mv.entity.after.denominator === "152" && mv.entity.after.ratio === "0.657894", mv.entity);
 check("cap-weighted stays not-available without a reference at both steps", mv.cap_weighted.before.status === "not-available" && mv.cap_weighted.after.status === "not-available");
 const series = await coverageSeries(db, { cohort: "fungible", metric: "entity" });
 check("coverage series shows both steps", series.length === 2);
@@ -121,6 +129,16 @@ check("coverage series shows both steps", series.length === 2);
   const rolled = JSON.parse((await get("/api/v1/rankings/fungible?limit=500", { currentSnapshotId: { fungible: p1.snapshot_id } })).text);
   check("rollback alias serves the 25 step as current", rolled.data.length === 25 && rolled.meta.coverage.snapshot.snapshot_id === p1.snapshot_id && rolled.meta.coverage.snapshot.current_alias === "pinned");
   const still = await get(`/api/v1/rankings/fungible?snapshot=${encodeURIComponent(p1.snapshot_id)}&include=all&limit=500`, { currentSnapshotId: { fungible: p1.snapshot_id } });
+  // The capitalization read follows the same alias (#170): before the fix it
+  // served the newest snapshot while rankings served the pinned one.
+  const alias = { currentSnapshotId: { fungible: p1.snapshot_id } };
+  const capOf = async (i, o) => JSON.parse((await get(`/api/v1/assets/${ids[i]}/capitalization`, o)).text);
+  const inBoth = rolled.data[rolled.data.length - 1].subject.subject_id, inBothIdx = ids.indexOf(inBoth);
+  const capPinned = await capOf(inBothIdx, alias), capLatest = await capOf(inBothIdx);
+  check("rollback alias: the capitalization read serves the pinned snapshot and its rank", capPinned.data.snapshot_id === p1.snapshot_id && capPinned.data.rank === rolled.data.length &&
+    capLatest.data.snapshot_id !== p1.snapshot_id, [capPinned.data.snapshot_id, capPinned.data.rank, capLatest.data.snapshot_id]);
+  const newcomer = await capOf(150, alias);
+  check("rollback alias: an asset ranked only in the newer step reads as not in the pinned snapshot", newcomer.data.snapshot_id !== cur.meta.coverage.snapshot.snapshot_id && newcomer.data.rank == null, newcomer.data);
   check("rollback alters no published snapshot", still.text === before.text && (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots WHERE status = 'published'").first()).n === 2);
 }
 

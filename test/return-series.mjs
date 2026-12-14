@@ -1,0 +1,178 @@
+// Market-quality flags and the return-series builder (#512). Offline,
+// synthetic series only. Each fixture from the issue is built and its points,
+// flags, gaps and applied ratios are checked exactly.
+import { readFileSync } from "node:fs";
+import {
+  buildReturnSeries, seriesVolatility, seriesDrawdown, seriesLineage, configProblems,
+  RETURN_SERIES_CONFIG, RETURN_SERIES_VERSION, FLAGS, POINT_STATES, FLAG_STATES, SERIES_STATES,
+} from "../worker/lib/return-series.js";
+import { realizedVolatility } from "../worker/lib/common-dimensions.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+
+const H = 3600_000;
+const T0 = Date.UTC(2026, 11, 1, 0, 0, 0);
+const at = (i, m = 0) => new Date(T0 + i * H + m * 60_000).toISOString();
+let seq = 0;
+const ob = (i, value, extra = {}) => ({ observation_id: `o${++seq}`, subject_id: "asset:a", source_id: "src:primary", observed_at: at(i, 5), value_text: String(value), ...extra });
+const deepFreeze = (o) => { Object.values(o).forEach((v) => v && typeof v === "object" && deepFreeze(v)); return Object.freeze(o); };
+
+// Limits for the fixtures only. Shipped limits stay null (see the last checks).
+const FIXTURE_CONFIG = {
+  version: "market-quality-config/fixture", change_ref: "test/return-series.mjs fixture (not a production limit)",
+  limits: { repeated_stale_max_repeats: 2, thin_liquidity_min_volume: 1000, inflated_volume_max_turnover: 50, cross_source_max_deviation: 0.05, cross_source_min_agreeing: 2, min_points: 3 },
+};
+const spec = (n, extra = {}) => ({ subject_id: "asset:a", primary_source: "src:primary", window_start: at(0), window_end: at(n - 1), interval_seconds: 3600, lifecycle_edges: [], config: FIXTURE_CONFIG, ...extra });
+const states = (s) => s.points.map((p) => p.state[0]).join("");
+
+/* ---------- clean series ---------- */
+{
+  const obs = deepFreeze([100, 101, 102, 101, 103, 104].map((v, i) => ob(i, v, { volume_text: "5000" })));
+  const s = buildReturnSeries(spec(6), obs);
+  check("clean: every point used, no flag, no gap, 5 returns, sufficient",
+    states(s) === "uuuuuu" && s.points.every((p) => !p.flags.length) && s.gaps.length === 0 && s.returns.length === 5 && s.state === "sufficient" && s.version === RETURN_SERIES_VERSION, s.points);
+  check("clean: volume-only flags are evaluated when volume is held; inflated volume stays not_evaluated without depth",
+    s.flags.thin_liquidity.state === "evaluated" && s.flags.inflated_volume.state === "not_evaluated" && s.flags.inflated_volume.reason === "input_unavailable:depth", s.flags);
+  const vol = seriesVolatility(s, { periods_per_year: 8760 });
+  const ref = realizedVolatility([100, 101, 102, 101, 103, 104], { periods_per_year: 8760 });
+  check("clean: volatility equals the bare-array function on the same prices", vol.state === "assessed" && Math.abs(vol.realized_volatility - ref.realized_volatility) < 1e-12, { vol, ref });
+}
+
+/* ---------- repeated stale value ---------- */
+{
+  const s = buildReturnSeries(spec(7), [100, 101, 101, 101, 101, 101, 102].map((v, i) => ob(i, v)));
+  check("stale: a value repeated beyond the rule (2 repeats allowed) excludes the 4th and 5th identical prints",
+    states(s) === "uuuueeu" && s.points[4].flags.join() === FLAGS.REPEATED_STALE && s.points[5].flags.join() === FLAGS.REPEATED_STALE && s.excluded_reasons.repeated_stale === 2, s.points.map((p) => [p.state, p.flags]));
+  check("stale: no return is computed across the excluded points (only adjacent usable pairs)",
+    s.returns.map((r) => r.to).join() === [at(1), at(2), at(3)].join(), s.returns);
+}
+
+/* ---------- cross-source outlier ---------- */
+{
+  const obs = [100, 101, 150, 102, 103].map((v, i) => ob(i, v));
+  for (let i = 0; i < 5; i++) for (const [src, d] of [["src:b", 0], ["src:c", 0.5]]) obs.push(ob(i, [100, 101, 101.5, 102, 103][i] + d, { source_id: src }));
+  const s = buildReturnSeries(spec(5), obs);
+  check("outlier: one primary print far from two agreeing sources is excluded; the others are used",
+    states(s) === "uueuu" && s.points[2].flags.join() === FLAGS.CROSS_SOURCE_OUTLIER && s.flags.cross_source_outlier.state === "evaluated" && s.flags.cross_source_outlier.points_checked === 5, s.points.map((p) => [p.state, p.flags]));
+  const one = buildReturnSeries(spec(5), [...[100, 101, 150, 102, 103].map((v, i) => ob(i, v)), ob(2, 101, { source_id: "src:b" })]);
+  check("outlier: with fewer agreeing sources than the rule needs, the print is used and the flag is not_evaluated (never 'clean')",
+    states(one) === "uuuuu" && one.flags.cross_source_outlier.state === "not_evaluated" && one.flags.cross_source_outlier.reason === "no_point_checkable", one.flags.cross_source_outlier);
+}
+
+/* ---------- multi-interval outage ---------- */
+{
+  const vals = [100, 102, null, null, null, 95, 97, 96];
+  const s = buildReturnSeries(spec(8), vals.map((v, i) => (v === null ? null : ob(i, v))).filter(Boolean));
+  check("outage: three missing intervals are one gap run, each a gap point flagged venue_outage_gap, value null",
+    states(s) === "uugggduu".replace("d", "u") && s.gaps.length === 1 && s.gaps[0].intervals === 3 && s.gaps[0].from === at(2) && s.gaps[0].to === at(4) &&
+    s.points.filter((p) => p.state === "gap").every((p) => p.value === null && p.flags.join() === FLAGS.VENUE_OUTAGE_GAP), s.gaps);
+  check("outage: no return bridges the gap (102→95 is not a return)", s.returns.length === 3 && !s.returns.some((r) => r.from === at(1)), s.returns);
+  const vol = seriesVolatility(s, { periods_per_year: 8760 });
+  const dd = seriesDrawdown(s);
+  check("outage: volatility reports the gap in its lineage and uses only the 3 adjacent returns",
+    vol.state === "assessed" && vol.returns === 3 && vol.lineage.gaps.intervals === 3 && vol.lineage.gaps.runs === 1 && vol.lineage.coverage === 5 / 8, vol);
+  check("outage: drawdown uses observed prices only (no carried value), reports that it spans the gap",
+    dd.state === "assessed" && Math.abs(dd.max_drawdown - (102 - 95) / 102) < 1e-12 && dd.peak_at === at(1) && dd.trough_at === at(5) && dd.spans_gap === true && dd.lineage.gaps.intervals === 3, dd);
+}
+
+/* ---------- fixed-ratio redenomination at T ---------- */
+{
+  // 1 old unit = 1000 new units from interval 3. Prices per unit: old ~1000, new ~1.
+  const edge = { id: "edge:redenom", kind: "redenominated_to", from: "asset:a", to: "asset:a2", ratio: "1000", effective_at: at(3) };
+  const obs = deepFreeze([
+    ob(0, "1000"), ob(1, "1010"), ob(2, "1020"),
+    ob(3, "1.03", { subject_id: "asset:a2" }), ob(4, "1.04", { subject_id: "asset:a2" }),
+  ]);
+  const before = JSON.stringify(obs);
+  const s = buildReturnSeries(spec(5, { lifecycle_edges: [edge] }), obs);
+  check("redenomination: points before T are adjusted by the edge ratio, from T used, expressed in the successor",
+    states(s) === "aaauu" && s.expressed_in === "asset:a2" && s.points[0].applied_ratio === "1000" && s.points[0].edge_ids.join() === "edge:redenom" &&
+    Math.abs(s.points[2].value - 1.02) < 1e-12 && s.points[2].stored_value_text === "1020", s.points);
+  const r = s.returns.find((x) => x.to === at(3));
+  check("redenomination: no artificial return at T (1.02 → 1.03 is ~0.98%, not −99.9%)", r && Math.abs(r.log_return - Math.log(1.03 / 1.02)) < 1e-12, s.returns);
+  check("redenomination: stored rows are unchanged (input frozen and byte-identical after the build)", JSON.stringify(obs) === before);
+  check("redenomination: the lifecycle flag is evaluated and names the applied edge", s.flags.lifecycle_break.state === "evaluated" && s.flags.lifecycle_break.edges_applied.join() === "edge:redenom", s.flags.lifecycle_break);
+}
+
+/* ---------- contract migration with an overlap period ---------- */
+{
+  // New deployment priced from interval 2; ownership moves at interval 3.
+  // Old one keeps printing until interval 4. Ratio 1.
+  const edge = { id: "edge:migrate", kind: "migrated_to", from: "asset:a", to: "asset:a-v2", ratio: "1", effective_at: at(3) };
+  const obs = [
+    ob(0, 100), ob(1, 101), ob(2, 102), ob(3, 99), ob(4, 98),
+    ob(2, 102.5, { subject_id: "asset:a-v2" }), ob(3, 103, { subject_id: "asset:a-v2" }), ob(4, 104, { subject_id: "asset:a-v2" }), ob(5, 105, { subject_id: "asset:a-v2" }),
+  ];
+  const s = buildReturnSeries(spec(6, { lifecycle_edges: [edge] }), obs);
+  check("migration: each interval priced by its owner only (old before T, new from T), never averaged",
+    states(s) === "uuuuuu" && s.points.map((p) => p.subject_id).join() === "asset:a,asset:a,asset:a,asset:a-v2,asset:a-v2,asset:a-v2" &&
+    s.points.map((p) => p.value).join() === "100,101,102,103,104,105", s.points.map((p) => [p.subject_id, p.value]));
+  check("migration: the overlap's other-owner prints are excluded as lifecycle_break (3 of them) and listed",
+    s.excluded_reasons.lifecycle_break === 3 && s.points[2].excluded_observations[0].subject_id === "asset:a-v2" && s.points[3].excluded_observations[0].subject_id === "asset:a", s.excluded_reasons);
+  const lin = seriesLineage(s);
+  check("migration: lineage lists the excluded observations with their reasons",
+    lin.excluded_observation_ids.length === 3 && lin.excluded_observation_ids.every((x) => x.reasons.join() === FLAGS.LIFECYCLE_BREAK) && lin.excluded.reasons.lifecycle_break === 3, lin);
+}
+
+/* ---------- no volume data ---------- */
+{
+  const s = buildReturnSeries(spec(4), [100, 1, 101, 102].map((v, i) => ob(i, v)));
+  check("no volume: thin-liquidity and inflated-volume are not_evaluated (input_unavailable:volume), never passed",
+    s.flags.thin_liquidity.state === "not_evaluated" && s.flags.thin_liquidity.reason === "input_unavailable:volume" &&
+    s.flags.inflated_volume.state === "not_evaluated" && s.flags.inflated_volume.reason === "input_unavailable:volume" && s.points.every((p) => !p.flags.includes(FLAGS.THIN_LIQUIDITY)), s.flags);
+  const thin = buildReturnSeries(spec(4), [100, 101, 102, 103].map((v, i) => ob(i, v, { volume_text: i === 2 ? "10" : "5000" })));
+  check("thin liquidity: a print with volume under the rule is excluded", states(thin) === "uueu" && thin.points[2].flags.join() === FLAGS.THIN_LIQUIDITY, thin.points.map((p) => p.flags));
+  const inflated = buildReturnSeries(spec(3), [100, 101, 102].map((v, i) => ob(i, v, { volume_text: "5000", depth_text: i === 1 ? "10" : "1000" })));
+  check("inflated volume: flagged on the volume, the price stays used", states(inflated) === "uuu" && inflated.points[1].volume_flags.join() === FLAGS.INFLATED_VOLUME && inflated.flags.inflated_volume.state === "evaluated", inflated.points.map((p) => p.volume_flags));
+}
+
+/* ---------- registry not read ---------- */
+{
+  const s = buildReturnSeries(spec(3, { lifecycle_edges: undefined }), [100, 101, 102].map((v, i) => ob(i, v)));
+  check("lifecycle: edges not supplied → lifecycle_break not_evaluated (registry_edges), not 'no break'", s.flags.lifecycle_break.state === "not_evaluated" && s.flags.lifecycle_break.reason === "input_unavailable:registry_edges", s.flags.lifecycle_break);
+}
+
+/* ---------- shipped configuration and change control ---------- */
+{
+  check("config: every shipped limit is null (to be set after baseline measurement) and has no change_ref",
+    Object.values(RETURN_SERIES_CONFIG.limits).every((v) => v === null) && RETURN_SERIES_CONFIG.change_ref === null && configProblems(RETURN_SERIES_CONFIG).length === 0);
+  const s = buildReturnSeries(spec(4, { config: undefined }), [100, 101, 101, 102].map((v, i) => ob(i, v, { volume_text: "5", source_id: "src:primary" })));
+  check("config: with shipped limits every limit-driven flag is not_evaluated (limit_unset) and the series is insufficient (min_points_unset)",
+    ["repeated_stale", "thin_liquidity", "inflated_volume", "cross_source_outlier"].every((f) => s.flags[f].state === "not_evaluated" && s.flags[f].reason === "limit_unset") &&
+    s.state === "insufficient" && s.insufficient_reason === "min_points_unset" && states(s) === "uuuu", s.flags);
+  check("config: an insufficient series yields no feature value, with the reason and the lineage",
+    seriesVolatility(s, { periods_per_year: 8760 }).state === "insufficient" && seriesDrawdown(s).reason === "min_points_unset" && seriesDrawdown(s).lineage.used === 4);
+  check("config: limits without a change reference are refused", configProblems({ version: "x", limits: { min_points: 3 } }).includes("limits_set_without_change_ref"));
+  check("config: unknown and malformed limits are refused",
+    configProblems({ version: "x", change_ref: "pr", limits: { max_spread: 1 } }).includes("unknown_limit:max_spread") &&
+    configProblems({ version: "x", change_ref: "pr", limits: { min_points: -1 } }).includes("bad_limit:min_points"));
+  const refused = buildReturnSeries(spec(3, { config: { version: "x", limits: { min_points: 2 } } }), []);
+  check("config: the builder refuses an unreviewed configuration instead of applying it", refused.state === "refused" && refused.reasons.includes("limits_set_without_change_ref"), refused);
+  const src = readFileSync(new URL("../worker/lib/return-series.js", import.meta.url), "utf8");
+  const limitsBlock = src.slice(src.indexOf("limits: Object.freeze({"), src.indexOf("}),", src.indexOf("limits: Object.freeze({")));
+  check("config: no limit is hard-coded in the module (the shipped block holds only null)", /null/.test(limitsBlock) && !/:\s*-?\d/.test(limitsBlock), limitsBlock);
+}
+
+/* ---------- feature functions take only the builder's output ---------- */
+{
+  let threw = 0;
+  for (const bad of [[100, 101, 102], { version: RETURN_SERIES_VERSION, points: [], returns: [] }]) {
+    try { seriesVolatility(bad, { periods_per_year: 1 }); } catch { threw++; }
+    try { seriesDrawdown(bad); } catch { threw++; }
+  }
+  check("features: a bare price array or a hand-made object is refused", threw === 4);
+  check("vocabulary: point, flag and series states as in the contract",
+    POINT_STATES.join() === "used,excluded,gap,adjusted" && FLAG_STATES.join() === "evaluated,not_evaluated" && SERIES_STATES.join() === "sufficient,insufficient" &&
+    Object.values(FLAGS).sort().join() === "cross_source_outlier,inflated_volume,lifecycle_break,repeated_stale,thin_liquidity,venue_outage_gap");
+  const doc = readFileSync(new URL("../docs/data-contracts/market-quality.md", import.meta.url), "utf8");
+  check("contract: every flag is defined in docs/data-contracts/market-quality.md with inputs, failure mode and owner",
+    Object.values(FLAGS).every((f) => new RegExp("\\|\\s*`" + f + "`\\s*\\|[^\\n]*\\|[^\\n]*\\|[^\\n]*\\|[^\\n]*#\\d+").test(doc)), Object.values(FLAGS));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\nreturn-series: ${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);
