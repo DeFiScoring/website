@@ -2698,7 +2698,7 @@
       "file": "test/run.mjs",
       "entry": "control-events",
       "test": "test/control-events.mjs",
-      "pr": 0,
+      "pr": 649,
       "status": "requested",
       "note": "#508 protocol control-event collector; offline synthetic chain"
     }
