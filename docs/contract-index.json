@@ -336,6 +336,24 @@
       "merged_via": 464,
       "note": "#464 merged into finality; carried by #307 @5ff18b43",
       "sha256": "1cf5fa56c1897899501c9b5f07513e3e34599989eda6906a1daae6bf1e884f5a"
+    },
+    {
+      "slot": "0040",
+      "file": "0040_alert_store.sql",
+      "status": "main",
+      "owner_issue": 228,
+      "pr": 623,
+      "note": "proposed by session 11 in #623 (test/fixtures/alert-d1/proposed-alert-store.sql @160c293); slot allocated and file moved by session 03 (#644); statements unchanged, header rewritten",
+      "sha256": "63181ae8299fdbce8bc38e21b526edd5ea6ac4d5c2ebc5d82106a0b60eccedad"
+    },
+    {
+      "slot": "0041",
+      "file": "0041_portfolios.sql",
+      "status": "main",
+      "owner_issue": 229,
+      "pr": 624,
+      "note": "proposed by session 11 in #624 (test/fixtures/portfolio-d1/proposed-portfolios.sql @2d3ad8b); slot allocated and file moved by session 03 (#644); statements unchanged, header rewritten",
+      "sha256": "dfabbd324e0720d8b28f04f074dfbcb295459b0bfa13ea5e1173ae045fc95e47"
     }
   ],
   "tables": [
@@ -711,19 +729,19 @@
       "name": "routing_revisions",
       "owner_issue": 258,
       "migration": "0022",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "routing_active",
       "owner_issue": 258,
       "migration": "0022",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "routing_events",
       "owner_issue": 258,
       "migration": "0022",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "inclusion_decisions",
@@ -927,37 +945,79 @@
       "name": "chain_checkpoints",
       "owner_issue": 208,
       "migration": "0039",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "chain_checkpoint_blocks",
       "owner_issue": 208,
       "migration": "0039",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "chain_observations",
       "owner_issue": 208,
       "migration": "0039",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "chain_observations_applied",
       "owner_issue": 208,
       "migration": "0039",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "chain_observations_orphaned",
       "owner_issue": 208,
       "migration": "0039",
-      "status": "planned"
+      "status": "implemented"
     },
     {
       "name": "chain_checkpoint_events",
       "owner_issue": 208,
       "migration": "0039",
-      "status": "planned"
+      "status": "implemented"
+    },
+    {
+      "name": "alert_rule_state",
+      "owner_issue": 228,
+      "migration": "0040",
+      "status": "implemented"
+    },
+    {
+      "name": "alert_events",
+      "owner_issue": 228,
+      "migration": "0040",
+      "status": "implemented"
+    },
+    {
+      "name": "alert_observations",
+      "owner_issue": 228,
+      "migration": "0040",
+      "status": "implemented"
+    },
+    {
+      "name": "portfolios",
+      "owner_issue": 229,
+      "migration": "0041",
+      "status": "implemented"
+    },
+    {
+      "name": "portfolio_sources",
+      "owner_issue": 229,
+      "migration": "0041",
+      "status": "implemented"
+    },
+    {
+      "name": "portfolio_import_runs",
+      "owner_issue": 229,
+      "migration": "0041",
+      "status": "implemented"
+    },
+    {
+      "name": "portfolio_positions",
+      "owner_issue": 229,
+      "migration": "0041",
+      "status": "implemented"
     }
   ],
   "routes": [
@@ -1510,7 +1570,7 @@
       "entry": "chain-conformance",
       "test": "test/chain-conformance.mjs",
       "pr": 307,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -1524,7 +1584,7 @@
       "entry": "chain-interface",
       "test": "test/chain-interface.mjs",
       "pr": 307,
-      "status": "carried"
+      "status": "main"
     },
     {
       "file": "test/run.mjs",
@@ -2022,7 +2082,7 @@
       "entry": "migration-ledger",
       "test": "test/migration-ledger.mjs",
       "pr": 644,
-      "status": "carried",
+      "status": "main",
       "note": "local D1 ledger: rerun, failed file, unrecorded replay per file (#595)"
     },
     {
@@ -2514,7 +2574,7 @@
       "entry": "routing-revisions",
       "test": "test/routing-revisions.mjs",
       "pr": 320,
-      "status": "carried",
+      "status": "main",
       "also": [
         388
       ]
@@ -3047,6 +3107,22 @@
       "pr": 474,
       "status": "main",
       "note": "test file reached main through #472; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "model-history",
+      "test": "test/model-history.mjs",
+      "pr": 636,
+      "status": "main",
+      "note": "requested by session 05 on #200 (7697240372)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "failover-rehearsal",
+      "test": "test/failover-rehearsal.mjs",
+      "pr": 634,
+      "status": "main",
+      "note": "from #634 (#244); on main but in no runner; registered by session 03 (#644); 4 steps not run until #359 lands"
     }
   ]
 }

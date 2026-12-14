@@ -53,8 +53,22 @@ export const NOT_REPLAY_SAFE = {
     // traffic 0), their seven capabilities, and three endpoint version rows
     // dated valid_from 0, before the chain existed
     writes: { provider_endpoint_capabilities: 7, provider_endpoints: 3, provider_registry_versions: 3 },
+    drops: [],
+  },
+  // 0011 rebuilds alert_deliveries in its own shape. Since 0040 widened that
+  // table (#623, #228), a second execution of 0011 drops 0040's eight columns
+  // and every value in them, with no error and no row lost. Listed so the
+  // retry procedure (release-publisher § 7) never reruns it.
+  "0011_alert_deliveries_audit.sql": {
+    issue: "#595, #623",
+    writes: {},
+    drops: ["alert_deliveries.attempt", "alert_deliveries.claimed_at", "alert_deliveries.event_id", "alert_deliveries.message_id",
+      "alert_deliveries.next_at", "alert_deliveries.reason", "alert_deliveries.row_json", "alert_deliveries.until_at"],
   },
 };
+// "table T: column C was dropped or renamed …" notes → ["T.C", …], sorted.
+const droppedColumns = (notes) => notes.map((n) => /^table (\S+): column (\S+) was dropped or renamed/.exec(n))
+  .filter(Boolean).map((m) => `${m[1]}.${m[2]}`).sort();
 
 let passed = 0, failed = 0;
 function check(cond, msg, detail) {
@@ -140,9 +154,12 @@ function levelTwo() {
     }
     const exc = NOT_REPLAY_SAFE[name];
     if (exc) {
-      check(expected === "replayed" && JSON.stringify(grew) === JSON.stringify(exc.writes) && !changed.length && ledger === 1,
-        `${name}: replayed and writes ${JSON.stringify(grew)} on the evolved registry: listed as not safe to execute twice (${exc.issue})`,
-        `expected writes ${JSON.stringify(exc.writes)}, got ${JSON.stringify(grew)}; changed ${changed.join("; ")}`);
+      const drops = droppedColumns(changed);
+      const other = changed.filter((n) => !/was dropped or renamed/.test(n));
+      check(expected === "replayed" && JSON.stringify(grew) === JSON.stringify(exc.writes)
+        && JSON.stringify(drops) === JSON.stringify([...exc.drops].sort()) && !other.length && ledger === 1,
+        `${name}: replayed without error and ${drops.length ? `drops ${drops.length} column(s) (${drops.join(", ")})` : `writes ${JSON.stringify(grew)}`} on the evolved fixture: listed as not safe to execute twice (${exc.issue})`,
+        `expected writes ${JSON.stringify(exc.writes)} drops ${JSON.stringify(exc.drops)}, got ${JSON.stringify(grew)} ${JSON.stringify(drops)}; other ${other.join("; ")}`);
     } else {
       check(expected === "replayed" && !Object.keys(grew).length && !changed.length && ledger === 1,
         `${name}: replayed with every pre-existing row and count unchanged`,

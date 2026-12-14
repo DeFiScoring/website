@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Migrations 0040 and 0041 allocated; index promoted (#200)
+
+- Session 11's two schema proposals are now migrations, in request order:
+  - `0040_alert_store.sql` (#623): `alert_rule_state`, `alert_events`, `alert_observations`, and the `alert_deliveries` rebuild;
+  - `0041_portfolios.sql` (#624): `portfolios`, `portfolio_sources`, `portfolio_import_runs`, `portfolio_positions`.
+
+  Their statements are byte-identical to the proposals; only the header comments were rewritten. `test/alert-store-d1.mjs` and `test/portfolio-store-d1.mjs` read them from `migrations/`. Like every migration, they reach production only through the owner's `npm run migrate:remote`.
+- `test/migration-ledger.mjs` found that once 0040 exists, a second execution of 0011 (a lost ledger row) drops 0040's eight `alert_deliveries` columns and their values without an error. 0011 is now listed in `NOT_REPLAY_SAFE` next to 0017, and `docs/release-publisher.md` § 7 names both.
+- `docs/contract-index.json`:
+  - adds the two slots and their seven tables;
+  - promotes the 13 entries that had landed (the routing and chain-checkpoint tables, and four runner lines);
+  - registers `model-history` (S05) and `failover-rehearsal` (#634). Both suites are now in `test/run.mjs`.
+
 ## Unreleased — Populated upgrade compares values, not only counts (#594)
 
 - `test/migrations-order.mjs` `checkPopulatedUpgrade()` now snapshots every

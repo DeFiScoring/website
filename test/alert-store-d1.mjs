@@ -21,7 +21,10 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
-const PROPOSAL_PATH = new URL("./fixtures/alert-d1/proposed-alert-store.sql", import.meta.url);
+// The schema is migration 0040 (proposed in #623, slot allocated on #200);
+// D1(MIGRATIONS) applies it with every other file.
+const MIGRATION_NAME = "0040_alert_store.sql";
+const PROPOSAL_PATH = new URL(`../migrations/${MIGRATION_NAME}`, import.meta.url);
 const PROPOSAL = readFileSync(PROPOSAL_PATH, "utf8");
 const T0 = Date.parse("2026-06-01T12:00:00Z");
 const MIN = 60_000, DAY = 86400_000;
@@ -29,7 +32,6 @@ const MIN = 60_000, DAY = 86400_000;
 const RULES = ["r1", "rul_test_hf", "rul_test_dst", "rul_test_ret", "rul_test_fail", "rul_test_unk"];
 async function freshDb() {
   const db = new D1(MIGRATIONS);
-  await db.exec(PROPOSAL);
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_test_1', '0x00000000000000000000000000000000000000a2', 1, 1)`);
   for (const id of RULES) {
     db.db.exec(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, created_at, updated_at)
@@ -161,11 +163,11 @@ async function scenario(store) {
 /* ---------- the proposal on a populated database ---------- */
 {
   const files = [...loadDir(MIGRATIONS)];
-  const last = Number(files[files.length - 1].name.slice(0, 4));
-  const name = String(last + 1).padStart(4, "0") + "_alert_store.sql";
-  const r = checkPopulatedUpgrade([...files, { name, sql: PROPOSAL }]);
+  const name = MIGRATION_NAME;
+  check("the alert store schema is in migrations/ as " + name, files.some((f) => f.name === name));
+  const r = checkPopulatedUpgrade(files);
   const mine = r.steps.find((s) => s.name === name);
-  check("populated upgrade: the proposal applies after every migration on main without losing a row or breaking an old-Worker probe",
+  check("populated upgrade: 0040 applies after every earlier migration without losing a row or breaking an old-Worker probe",
     mine && mine.ok && !r.errors.some((e) => e.startsWith(name)), { mine, errors: r.errors.filter((e) => e.startsWith(name)) });
   check("populated upgrade: the rest of main is unaffected", r.errors.filter((e) => !e.startsWith(name)).length === 0, r.errors);
 }

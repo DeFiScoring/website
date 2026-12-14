@@ -429,10 +429,15 @@ again:
    objects with the file and record the ledger row by hand only when they
    match it exactly. A rerun is refused by six files on `main` (0008, 0009,
    0010, 0015, 0028, 0038: duplicate column or index). It is silently
-   replayed by the rest. `0017_provider_registry.sql` is not safe to execute
-   twice: on a registry that has gained a chain since it first ran, it adds 3
-   endpoints, 7 capabilities and 3 version rows dated before the chain
-   existed. The per-file outcomes are pinned in `test/migration-ledger.mjs`
+   replayed by the rest. Two files are not safe to execute twice:
+   - `0017_provider_registry.sql`: on a registry that has gained a chain
+     since it first ran, it adds 3 endpoints, 7 capabilities and 3 version
+     rows dated before the chain existed.
+   - `0011_alert_deliveries_audit.sql`: it rebuilds `alert_deliveries` in its
+     own shape, so once 0040 has run it silently drops the eight columns 0040
+     added, and their values.
+
+   The per-file outcomes are pinned in `test/migration-ledger.mjs`
    (`REFUSED`, `NOT_REPLAY_SAFE`).
 5. **`ready`**: nothing to do. Record the attestation as in step 3 above.
 
