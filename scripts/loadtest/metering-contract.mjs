@@ -40,8 +40,9 @@ export const METERING_CASES = [
     verify: async (raw, threw, { atomic, error }) => threw && /UNIQUE constraint failed/.test(error || "") &&
       (!atomic || (await raw.prepare(`SELECT COUNT(*) AS n FROM ${T}`).first()).n === 0) },
   // An empty batch asks for no statement and counts 0. workerd's D1 rejects
-  // it ("No SQL statements detected"); the shim returns []. Either way the
-  // meter adds nothing and passes the binding's answer through.
+  // it ("No SQL statements detected"), and so does test/d1.mjs. mayThrow stays:
+  // hosted D1 is strongly indicated, not confirmed, to answer the same. Either
+  // way the meter adds nothing and passes the binding's answer through.
   { id: "empty_batch_counts_zero", expect: 0, mayThrow: true,
     run: (db) => db.batch([]),
     verify: async (_raw, threw, { error }) => !threw || /No SQL statements detected/.test(error || "") },
