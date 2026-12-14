@@ -87,7 +87,7 @@ async function pageStates(browser, base, vp) {
   // Signed-out: explains, sign-in link, nothing created, legacy list untouched.
   let st = stub(null, { status: 401 });
   let { ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true);
-  ok(`${vp.name} signed-out: sign-in refusal with link, public index offered`, (await page.getAttribute('#aw-body [data-access-reason="sign_in_required"] a', "href")) === "/account/" &&
+  ok(`${vp.name} signed-out: sign-in refusal with link, public index offered`, (await page.getAttribute('#aw-body [data-access-reason="sign_in_required"] a', "href")) === "/account/?next=%2Fresearch%2Fwatchlists%2F" &&
     !!(await page.$('#aw-body a[href="/research/"]')));
   ok(`${vp.name} signed-out: legacy banner says to sign in to import; browser list unchanged; no write`, /Sign in to import/.test(await page.$eval('[data-banner="legacy"]', (b) => b.innerText)) &&
     (await page.evaluate((k) => localStorage.getItem(k), F.legacyLocal.key)) === JSON.stringify(F.legacyLocal.items) && !writes(st).length);
@@ -233,7 +233,7 @@ async function watchAction(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, so));
   await page.click(sum);
   await page.waitForSelector(`.defi-watch [data-access-reason="sign_in_required"]`);
-  ok(`${vp.name} Watch signed-out: explains and links to sign-in, nothing written`, !writes(so).length && (await page.getAttribute('.defi-watch [data-access-reason] a', "href")) === "/account/");
+  ok(`${vp.name} Watch signed-out: explains and links to sign-in, nothing written`, !writes(so).length && (await page.getAttribute('.defi-watch [data-access-reason] a', "href")) === "/account/?next=" + encodeURIComponent("/research/asset/?id=" + F.ids.AUR));
   await ctx.close();
 
   // Index rows and compare columns carry Watch.

@@ -90,6 +90,9 @@ async function menu(browser, base, vp) {
   const copied = await page.evaluate(() => (document.querySelector("[data-vw-url]") || {}).value || "clipboard");
   ok(`${vp.name} signed-out: copy link works (clipboard or selected address)`, copied === "clipboard" || /\/research\/\?band=low$/.test(copied), copied);
   ok(`${vp.name} signed-out: nothing written`, !writes(st).length);
+  // N37: the sign-in link returns to this exact filtered page.
+  ok(`${vp.name} signed-out: sign-in link returns to this filtered page`, (await page.getAttribute(".vw-menu__body [data-access-reason] a", "href")) === "/account/?next=" + encodeURIComponent("/research/?band=low"),
+    await page.getAttribute(".vw-menu__body [data-access-reason] a", "href"));
   await ctx.close();
 
   // Save live and pinned; name conflict.
@@ -266,6 +269,12 @@ async function listPage(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 401 })));
   await settledList(page);
   ok(`${vp.name} list signed-out: sign in, and says public links already share filters`, /Sign in to save views/.test(await page.textContent("#sv-body")) && /shareable/.test(await page.textContent("#sv-body")));
+  ok(`${vp.name} list signed-out: sign-in link returns to the views list`, (await page.getAttribute("#sv-body [data-access-reason] a", "href")) === "/account/?next=%2Fresearch%2Fviews%2F");
+  await ctx.close();
+  // N37: a server-given sign-in URL that already names a destination is kept as given.
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/?next=%2Fdashboard%2F" } })));
+  await settledList(page);
+  ok(`${vp.name} list signed-out: a sign-in URL with its own next is used as given`, (await page.getAttribute("#sv-body [data-access-reason] a", "href")) === "/account/?next=%2Fdashboard%2F");
   await ctx.close();
   const empty = clone(F.answer); empty.views = []; empty.quota.used = 0;
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ answer: empty })));

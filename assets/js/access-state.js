@@ -61,6 +61,20 @@
     return isNaN(s) ? null : s;
   }
 
+  // The sign-in link brings the reader back to this page (a saved view, a
+  // filtered list) once signed in. Only this site's /account/ page gets a
+  // next= added, and only when it has none; any other URL is used as given.
+  // The account page decides which destinations it honours.
+  function signInHref(u) {
+    u = u || "/account/";
+    try {
+      var t = new URL(u, location.origin);
+      if (t.origin !== location.origin || !/^\/account\/?$/.test(t.pathname) || t.searchParams.has("next") || /^\/account(\/|$)/.test(location.pathname)) return u;
+      t.searchParams.set("next", location.pathname + location.search + location.hash);
+      return t.pathname + t.search;
+    } catch (_) { return u; }
+  }
+
   // Each reason: label, what happened, what still works, and one next step.
   function parts(r, e, feature) {
     var b = bodyOf(e), f = feature || "This feature";
@@ -68,7 +82,7 @@
       case "sign_in_required":
         return { label: "Sign in to use this", text: f + " keeps a list for you, so it needs an account. A free account is enough.",
           rely: "Every published rating, figure and evidence item stays open without an account.",
-          action: { label: "Sign in or create a free account", href: b.sign_in_url || "/account/" } };
+          action: { label: "Sign in or create a free account", href: signInHref(b.sign_in_url) } };
       case "tier_required":
         return { label: b.required_tier ? tier(b.required_tier) + " plan feature" : "Not on your plan", text: b.required_tier ? f + " is included from the " + tier(b.required_tier) + " plan. Your plan: " + tier(b.current_tier || "free") + "."
             : f + " is not included on your plan." + (b.current_tier ? " Your plan: " + tier(b.current_tier) + "." : ""),
