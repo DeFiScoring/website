@@ -313,6 +313,11 @@ export async function readCheckRuns({ api, repo, sha }) {
   const state = classifyHttp(r);
   if (state !== "ok") return { commit: sha, state: state === "expired" ? "fetch-failed" : state, detail: r.error ?? `HTTP ${r.status}`, check_runs: [] };
   if (!Array.isArray(r.json?.check_runs)) return { commit: sha, state: "fetch-failed", detail: "the answer is not a list of check runs", check_runs: [] };
+  // One page of 100 is read. A commit with more check runs than that could
+  // hold a production build on a later page: not known, never clean.
+  const total = r.json.total_count;
+  if (Number.isInteger(total) && total > r.json.check_runs.length)
+    return { commit: sha, state: "incomplete", detail: `${total} check runs, ${r.json.check_runs.length} read`, check_runs: [] };
   return { commit: sha, state: "ok", detail: null, check_runs: r.json.check_runs };
 }
 const SECOND_PUBLISHER = /^Workers Builds\b/i;
@@ -340,6 +345,10 @@ export function secondPublisherBuilds(checkRuns = [], { uploadFinishedAt = null 
 // that commit from the ledger (its newest published entry).
 export async function readSecondPublisher({ api, repo, commits = [], ledger = null }) {
   const reads = [];
+  // A commit that is not a full SHA cannot be looked up exactly: it is
+  // reported unread (`unknown`), not skipped.
+  for (const c of [...new Set(commits.filter((c) => typeof c === "string" && c !== "" && !/^[0-9a-f]{40}$/i.test(c)))])
+    reads.push({ commit: c, state: "not-a-full-sha", detail: "a full 40-character commit is needed to read its check runs", upload_finished_at: null, builds: [] });
   for (const sha of [...new Set(commits.filter((c) => typeof c === "string" && /^[0-9a-f]{40}$/i.test(c)).map((c) => c.toLowerCase()))]) {
     const r = await readCheckRuns({ api, repo, sha });
     const upload = (ledger?.entries ?? []).filter((e) => String(e.commit).toLowerCase() === sha && isoTimeMs(e.published_at) != null)
@@ -737,6 +746,15 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     // both compared; either one ahead of now by more than the skew budget is
     // `unknown`, never verified.
     const entry = (ledger?.entries ?? []).find((e) => e.run_id != null && String(e.run_id) === String(serving.run_id ?? "")) ?? null;
+    // A check time that is present but not a strict ISO time with a zone
+    // (#586): the ledger orders checks with a lenient parser, so such a time
+    // could still rank as "the latest check" while escaping the future-date
+    // test below. It is `unknown`, never verified.
+    const badTimes = [["the check that verified it", entry?.verified_at], ["the latest check of its upload", recheck?.checked_at]]
+      .filter(([, t]) => t != null && t !== "" && isoTimeMs(t) == null);
+    if (badTimes.length) add("served-run-check-time-invalid", "unknown",
+      `${run} published what production serves, and ${badTimes.map(([what, t]) => `${what} is dated ${JSON.stringify(t)}`).join(" and ")}, `
+      + "which is not an ISO time with a zone: when it was checked is not known");
     if (nowMs != null) {
       const ahead = [["the check that verified it", entry?.verified_at], ["the latest check of its upload", recheck?.checked_at]]
         .filter(([, t]) => isoTimeMs(t) != null && isoTimeMs(t) > nowMs + skewMs);

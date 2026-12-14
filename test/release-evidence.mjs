@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, readZipEntry, collectRecords, recordMismatch, staticIdentity, workerIdentity, probeServed, observeSchedule, legacyPages,
          listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, FETCH_STATES, FAIL_ON,
-         isoTimeMs, scheduleFindings, scheduleCheck, scheduleSummaryMarkdown, SCHEDULE_FAIL_ON, secondPublisherBuilds, readSecondPublisher } from "../scripts/release-evidence.mjs";
+         isoTimeMs, scheduleFindings, scheduleCheck, scheduleSummaryMarkdown, SCHEDULE_FAIL_ON, secondPublisherBuilds, readSecondPublisher, readCheckRuns } from "../scripts/release-evidence.mjs";
 import { buildLedger, identifyPublisher } from "../scripts/release-ledger.mjs";
 import { buildRecord } from "../scripts/release-record.mjs";
 import { smokeRecord } from "../scripts/smoke.mjs";
@@ -1311,6 +1311,15 @@ check("#584 control: a check 4 minutes ahead of the report time is inside the sk
 E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, "2026-12-10T12:04:00Z")], fetchReport: listed(R1, R2, R3), limits: { maxSkewMinutes: 1 } });
 check("#584 …and outside a 1-minute budget", E.verdict === "unknown" && codes(E).join() === "served-run-check-future", { v: E.verdict, f: E.findings });
 
+// A check time that is present but not strict ISO with a zone (#586): the
+// ledger orders checks leniently, so it must not leave the release verified.
+for (const t of ["Thu, 01 Jan 2099 00:00:00 GMT", "2099-01-01T00:00:00", "2099-01-01"]) {
+  E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, t), verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z", "badge-svg")], fetchReport: listed(R1, R2, R3, R4) });
+  check(`#586 a passing check dated ${JSON.stringify(t)}, then a failing check now: never verified; served-run-check-time-invalid (unknown)`,
+    E.verdict === "unknown" && codes(E).includes("served-run-check-time-invalid") && sev(E, "served-run-check-time-invalid") === "unknown"
+    && finding(E, "served-run-check-time-invalid").includes(JSON.stringify(t)), { v: E.verdict, f: E.findings });
+}
+
 // ---------------------------------------------------------------- S02: a listed run's conclusion; version identity stated (#585)
 check("#585 recordMismatch: a run listed failure, cancelled or timed_out whose record ended verified is mismatched on its conclusion",
   ["failure", "cancelled", "timed_out"].every((c) => JSON.stringify(recordMismatch({ id: 2, run_attempt: 1, head_sha: M, event: "push", conclusion: c }, goodM)) === JSON.stringify([{ field: "conclusion", listed: c, record: "published-verified" }]))
@@ -1429,7 +1438,7 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
   const ledgerM = (() => { const L = buildLedger([goodA, deployRun(M, 2, "2026-12-10T11:00:00Z", V2)]); return L; })();
   const answers = { ok: { status: 200, headers: {}, json: { check_runs: [actionsCheck, wbCheck("2026-12-10T11:00:51Z", PROD_SUMMARY(W1))] } }, none: { status: 200, headers: {}, json: { check_runs: [actionsCheck] } },
                     403: { status: 403, headers: {} }, 500: { status: 500, headers: {} }, down: { error: "socket hang up" } };
-  const readWith = async (key) => { const calls = []; const sp = await readSecondPublisher({ api: async (p) => { calls.push(p); return answers[key]; }, repo: "o/n", commits: [M, M.toUpperCase(), "short", null], ledger: ledgerM }); return { sp, calls }; };
+  const readWith = async (key) => { const calls = []; const sp = await readSecondPublisher({ api: async (p) => { calls.push(p); return answers[key]; }, repo: "o/n", commits: [M, M.toUpperCase(), null], ledger: ledgerM }); return { sp, calls }; };
   let { sp, calls } = await readWith("ok");
   check("#548 readSecondPublisher: each full commit once, at the check-runs path, with the ledger's upload of that commit",
     calls.join() === `/repos/o/n/commits/${M}/check-runs?per_page=100` && sp.reads.length === 1 && sp.reads[0].upload_finished_at === "2026-12-10T11:00:00Z" && sp.reads[0].builds[0]?.displaced === true, { sp, calls });
@@ -1451,6 +1460,21 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
     E = await again(sp);
     check(`#548 check runs unread (${key}): second-publisher-unread (unknown), never clean`, E.verdict === "unknown" && codes(E).join() === "second-publisher-unread" && sev(E, "second-publisher-unread") === "unknown"
       && finding(E, "second-publisher-unread").includes(`(${state}`) && /unread: /.test(row(summaryMarkdown(E), "Second publisher")), { f: E.findings });
+  }
+  {
+    const calls = []; const spShort = await readSecondPublisher({ api: async (p) => { calls.push(p); return answers.ok; }, repo: "o/n", commits: [M, "2bef770"], ledger: ledgerM });
+    check("#548 a commit that is not a full SHA is reported unread (not-a-full-sha), not skipped, and not looked up",
+      calls.length === 1 && spShort.reads.length === 2 && spShort.reads[0].commit === "2bef770" && spShort.reads[0].state === "not-a-full-sha", { spShort, calls });
+    E = await again(spShort);
+    check("#548 …which adds second-publisher-unread (unknown) beside the full commit's build (attention outranks it)", E.verdict === "attention" && sev(E, "second-publisher-unread") === "unknown" && codes(E).includes("second-publisher-unread") && /2bef770/.test(finding(E, "second-publisher-unread")), E.findings);
+    const many = { status: 200, headers: {}, json: { total_count: 130, check_runs: [actionsCheck] } };
+    const r = await readCheckRuns({ api: async () => many, repo: "o/n", sha: M });
+    check("#548 readCheckRuns: more check runs than the page holds is incomplete, never a clean 'none'", r.state === "incomplete" && r.check_runs.length === 0 && /130 check runs, 1 read/.test(r.detail), r);
+    const spMany = await readSecondPublisher({ api: async () => many, repo: "o/n", commits: [M], ledger: ledgerM });
+    E = await again(spMany);
+    check("#548 …and the report is second-publisher-unread (unknown)", E.verdict === "unknown" && codes(E).join() === "second-publisher-unread" && finding(E, "second-publisher-unread").includes("(incomplete"), E.findings);
+    const whole = await readCheckRuns({ api: async () => ({ status: 200, headers: {}, json: { total_count: 1, check_runs: [actionsCheck] } }), repo: "o/n", sha: M });
+    check("#548 control: total_count equal to the runs read is ok", whole.state === "ok" && whole.check_runs.length === 1, whole);
   }
   check("#548 control: a report not asked to read check runs says 'not read' and adds nothing", plain.second_publisher === null && row(summaryMarkdown(plain), "Second publisher") === "| Second publisher | not read |" && !codes(plain).some((c) => c.startsWith("second-publisher")));
 }
