@@ -19,6 +19,7 @@ import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import { build } from "../scripts/build-site.mjs";
 import { MATRIX, STAGES, runMatrix, apexProblem, judge, wwwExpectation } from "../scripts/pages-smoke-matrix.mjs";
@@ -110,11 +111,16 @@ check("checkout: build revision = event SHA (merge commit), PR head kept apart",
 const REVISION = rev.outputs.revision;
 
 // ---- 2. build: the real Node build, stamped with the revision
-const OUT = "test-dist-pipeline";
+// Built into this run's own temporary directory, not a fixed path in the
+// checkout: two runs at once (or another suite's build walking the checkout)
+// must not see each other's half-written tree. build() joins `out` to the
+// repository root, so it is given the relative path from there.
+const DIST = path.join(TMP, "dist");
+const OUT = path.relative(path.resolve(fileURLToPath(new URL("..", import.meta.url))), DIST);
 process.env.RELEASE_SHA = REVISION; process.env.RELEASE_HEAD_SHA = HEAD;
-await build({ out: OUT, time: "2026-12-10T00:00:00Z" });
+const built = await build({ out: OUT, time: "2026-12-10T00:00:00Z" });
 delete process.env.RELEASE_SHA; delete process.env.RELEASE_HEAD_SHA;
-const DIST = path.resolve(OUT);
+check("build: written to this run's temporary directory, outside the checkout", built.out === DIST && fs.existsSync(path.join(DIST, "release.json")), { out: built.out, DIST });
 fs.symlinkSync(DIST, path.join(WS, "dist"));
 const rel = JSON.parse(fs.readFileSync(path.join(DIST, "release.json"), "utf8"));
 check("release marker: release.json sha = build revision, head_sha = PR head", rel.sha === REVISION && rel.head_sha === HEAD, rel);
@@ -394,8 +400,8 @@ const marked = (e) => e.type !== "text/html" || (typeof e.contains === "string" 
 const loose = MATRIX.rows.filter((r) => r.owner === "worker" &&
   !(exact(r.pages_bound) && marked(r.pages_bound) && exact(r.worker_today) && (r.method === "HEAD" || marked(r.worker_today))));
 check("smoke matrix: every Worker-owned row states an exact status and content type where the Worker answers, and a body marker where that is a page", loose.length === 0, loose.map((r) => r.id));
-check("smoke matrix: a body marker or an error name is only stated for GET (a HEAD answer has no body)",
-  MATRIX.rows.every((r) => r.method === "GET" || STAGES.every((st) => !("contains" in r[st]) && !("error" in r[st]))),
+check("smoke matrix: a body marker, an error name or a json form is only stated for GET (a HEAD answer has no body)",
+  MATRIX.rows.every((r) => r.method === "GET" || STAGES.every((st) => !("contains" in r[st]) && !("error" in r[st]) && !("json" in r[st]))),
   MATRIX.rows.filter((r) => r.method !== "GET").map((r) => r.id));
 const J = { status: 200, type: "application/json" };
 const verdicts = [
@@ -412,11 +418,42 @@ const verdicts = [
   ["the retired {api: true} form, whatever answers", judge({ api: true }, 200, "application/json", "{}") !== null && judge({ api: true }, 404, "text/html", "") !== null],
 ];
 check("smoke matrix judge: only the stated status and content type pass", verdicts.every(([, ok]) => ok), verdicts.filter(([, ok]) => !ok).map(([n]) => n));
+// Bodies (#552): the right status and content type are not enough where the
+// body can tell the Worker's answer from another one.
+const ROW = Object.fromEntries(MATRIX.rows.map((r) => [r.id, r]));
+const bodyForm = (e) => typeof e.contains === "string" || typeof e.error === "string" || (e.json && Object.keys(e.json).length > 0);
+check("smoke matrix, pages_bound: every Worker-owned GET row states a body form (json, contains or error)",
+  WORKER_ROWS.every((r) => r.method !== "GET" || bodyForm(r.pages_bound)), WORKER_ROWS.filter((r) => r.method === "GET" && !bodyForm(r.pages_bound)).map((r) => r.id));
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="DeFi Score — no scan yet"></svg>';
+const bodyVerdicts = [
+  ["bound health: the Worker's answer", judge(ROW.health.pages_bound, 200, "application/json", JSON.stringify({ ok: true, release: REVISION })) === null],
+  ["bound health: {}", judge(ROW.health.pages_bound, 200, "application/json", "{}") !== null],
+  ["bound health: ok:false", judge(ROW.health.pages_bound, 200, "application/json", '{"ok":false,"release":null}') !== null],
+  ["bound health: ok:true, no release", judge(ROW.health.pages_bound, 200, "application/json", '{"ok":true}') !== null],
+  ["bound health: ok:true, an abbreviated release", judge(ROW.health.pages_bound, 200, "application/json", JSON.stringify({ ok: true, release: REVISION.slice(0, 7) })) !== null],
+  ["bound health: ok:\"true\" (a string)", judge(ROW.health.pages_bound, 200, "application/json", JSON.stringify({ ok: "true", release: REVISION })) !== null],
+  ["bound health: a JSON array", judge(ROW.health.pages_bound, 200, "application/json", "[]") !== null],
+  ["bound health: not JSON", judge(ROW.health.pages_bound, 200, "application/json", "ok") !== null],
+  ["bound auth-methods: the Worker's answer", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"wallet":true,"email":false,"google":false}') === null],
+  ["bound auth-methods: {\"error\"}", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"error":"x"}') !== null],
+  ["bound auth-methods: a key that is not a boolean", judge(ROW["auth-methods"].pages_bound, 200, "application/json", '{"wallet":"yes","email":false,"google":false}') !== null],
+  ["bound badge-svg: an SVG", judge(ROW["badge-svg"].pages_bound, 200, "image/svg+xml", SVG) === null],
+  ["bound badge-svg: an SVG-typed HTML body", judge(ROW["badge-svg"].pages_bound, 200, "image/svg+xml", "<!doctype html><html><title>DeFi Scoring</title></html>") !== null],
+  ["bound card: an SVG-typed HTML body", judge(ROW.card.pages_bound, 400, "image/svg+xml", "<html>bad request</html>") !== null],
+  ["bound card: an empty SVG-typed body", judge(ROW.card.pages_bound, 400, "image/svg+xml", "") !== null],
+  ["unbound health: the router's 503 JSON refusal", judge(ROW.health.pages_unbound, 503, "application/json", '{"error":"api_not_bound"}') === null],
+  ["unbound health: a 503 page (text/html) carrying api_not_bound", judge(ROW.health.pages_unbound, 503, "text/html", '{"error":"api_not_bound"}') !== null],
+  ...WORKER_ROWS.filter((r) => r.method === "GET").map((r) => [`unbound ${r.id}: a 503 text/html refusal body`, judge(r.pages_unbound, 503, "text/html", '{"error":"api_not_bound"}') !== null]),
+  ["an unknown json form fails rather than passing", judge({ status: 200, type: "application/json", json: { ok: { exists: true } } }, 200, "application/json", '{"ok":true}') !== null],
+];
+check("smoke matrix judge: a body the Worker would not answer fails even with the stated status and type",
+  bodyVerdicts.every(([, ok]) => ok), bodyVerdicts.filter(([, ok]) => !ok).map(([n]) => n));
+
 // Unbound, a 503 alone is any edge error. A GET row names the router's
 // api_not_bound; a HEAD row has no body, so it states the router's JSON type.
 const isolated = (r) => r.pages_unbound.status === 503 &&
-  (r.method === "HEAD" ? r.pages_unbound.type === "application/json" : r.pages_unbound.error === "api_not_bound");
-check("smoke matrix: every Worker-owned row is isolated when unbound (503 api_not_bound; 503 application/json for HEAD)",
+  r.pages_unbound.type === "application/json" && (r.method === "HEAD" || r.pages_unbound.error === "api_not_bound");
+check("smoke matrix: every Worker-owned row is isolated when unbound (503 application/json, and api_not_bound for GET)",
   WORKER_ROWS.every(isolated), WORKER_ROWS.filter((r) => !isolated(r)).map((r) => r.id));
 const headRow = WORKER_ROWS.find((r) => r.method === "HEAD");
 check("smoke matrix, pages_unbound: the HEAD row passes on the router's 503 JSON and fails on a 503 page",
