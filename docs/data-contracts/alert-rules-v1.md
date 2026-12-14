@@ -54,3 +54,29 @@ and coverage events unless `notify_coverage_loss` is false), `gaps`,
 `/api/alerts/rules` and its kinds are unchanged. `legacyRuleView(row)` shows a
 0007 `alert_rules` row in the v1 list shape with `legacy: true`, `subject_type:
 wallet` and a read-only reason.
+
+## Service (`alertRulesService(deps)`) and repository
+
+CRUD over an injected repository (`MemoryRuleRepo` here; the D1 repository
+and its table are a request to S03, see the handoff). Each method takes the
+session user and the tier limit the handler resolved (`alerts.rules`, S12).
+
+| Method | Answer |
+|---|---|
+| `metrics(user, subject_type)` | the catalogue above; `400 invalid_subject_type` |
+| `list(user, limit)` | `{ rules (v1, then legacy read-only), channels, quota {key, used, limit} }`; quota counts v1 and legacy rules |
+| `create(user, limit, body)` | `201 { rule, warnings }`; `402 quota_reached`; validation errors as above |
+| `update(user, id, body, ifMatch)` | `If-Match` version → `409 stale_version {current_version}`; subject fixed; a changed metric/comparator/level re-arms (`rearmed: true`); pause does not |
+| `remove(user, id)` | `204`; another user's rule is `404` (same as missing) |
+| `dryRun(user, body)` | the dry run above over `deps.history(subject_type, subject_id)` |
+
+A rule with no verified channel is saved with `warnings: ["no_verified_channel"]`;
+a channel the user does not own is refused (`unknown_channel`).
+
+## Notification content
+
+`notificationContent(rule, event, item, previousItem?)` carries the event,
+value and unit, the item's `as_of`, `snapshot_id`, `model_version` and
+permalink (`url`), and `coincides_with_model_change` (attribution kind
+`model_change`, or a model version different from the previous item) with the
+cause and previous version.

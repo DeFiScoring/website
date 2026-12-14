@@ -185,9 +185,12 @@ export function validateRule(body, { catalogue, channels = [] } = {}) {
   if (!inRange(clear)) fields.clear = "out_of_range";
   else if (Number.isFinite(trigger) && (comparator === "above" ? clear > trigger : clear < trigger)) fields.clear = "unsafe_side";
   const dwell = normDwell(b.dwell, fields);
+  // A rule may be saved without a verified channel (#227 state "no verified
+  // channel"); it then carries a warning that nothing will be delivered.
+  // A channel id the user does not own is refused.
   const chans = Array.isArray(b.channels) ? [...new Set(b.channels)] : [];
   if (chans.length > MAX_CHANNELS) fields.channels = "too_many";
-  else if (chans.some((id) => !channels.some((c) => c.id === id && c.verified))) fields.channels = "unverified_or_unknown";
+  else if (chans.some((id) => !channels.some((c) => c.id === id))) fields.channels = "unknown_channel";
   const status = b.status == null ? "active" : b.status;
   if (!["active", "paused"].includes(status)) fields.status = "invalid";
   if (Object.keys(fields).length) return { ok: false, status: 422, error: "invalid_rule", fields };
@@ -197,7 +200,116 @@ export function validateRule(body, { catalogue, channels = [] } = {}) {
       subject_type: b.subject_type, subject_id: b.subject_id, metric: offered.key, metric_label: offered.label, unit: offered.unit,
       comparator, trigger, clear, dwell, channels: chans, notify_coverage_loss: b.notify_coverage_loss !== false, status,
     },
+    warnings: chans.some((id) => channels.some((c) => c.id === id && c.verified)) ? [] : ["no_verified_channel"],
   };
+}
+
+/* ---------- notification content ---------- */
+
+/**
+ * What an asset-rule notification says (#227): the event, the value with its
+ * unit, the published item's as-of, model version and permalink, and whether
+ * the change coincides with a model version change (attribution kind
+ * `model_change`, or a different model_version than the previous item).
+ */
+export function notificationContent(rule, event, item, previousItem = null) {
+  const attr = item?.attribution || null;
+  const modelChanged = (attr && attr.kind === "model_change") ||
+    (previousItem && item && previousItem.model_version && item.model_version && previousItem.model_version !== item.model_version) || false;
+  return {
+    rule_id: rule.id ?? null, subject_type: rule.subject_type, subject_id: rule.subject_id,
+    metric: rule.metric, metric_label: rule.metric_label, unit: rule.unit, comparator: rule.comparator,
+    trigger: rule.trigger, clear: rule.clear, event: event.type, occurred_at: event.at, value: event.value ?? null,
+    as_of: item?.as_of ?? null, snapshot_id: item?.snapshot_id ?? null, model_version: item?.model_version ?? null,
+    permalink: item?.url ?? null,
+    coincides_with_model_change: !!modelChanged,
+    ...(modelChanged ? { model_change: { cause: attr?.cause ?? null, previous_version: attr?.previous_version_id ?? previousItem?.model_version ?? null } } : {}),
+  };
+}
+
+/* ---------- service (CRUD over an injected repository) ---------- */
+
+/**
+ * deps: {
+ *   repo: { list(user_id), get(user_id, id), insert(rule), update(user_id, id, expected_version, patch) → bool, remove(user_id, id) → bool,
+ *           countForUser(user_id) },
+ *   legacyRules(user_id) → rows of alert_rules (0007), channels(user_id) → [{ id, kind, verified }],
+ *   availability() → availabilityFrom(...), history(subject_type, subject_id) → [{ at, state }],
+ *   newId() → string, now() → ms
+ * }
+ * Every method takes the session user ({ id }) and the tier's rule limit,
+ * already resolved by the handler. Returns { status, body }.
+ */
+export function alertRulesService(deps) {
+  const catalogueFor = async (t) => metricCatalogue(t, await deps.availability());
+  const quota = async (user, limit) => {
+    const used = (await deps.repo.countForUser(user.id)) + (await deps.legacyRules(user.id)).length;
+    return { key: "alerts.rules", used, limit };
+  };
+  const view = (r) => ({ ...r });
+  return {
+    async metrics(user, subjectType) {
+      const c = await catalogueFor(subjectType);
+      return c.error ? { status: 400, body: c } : { status: 200, body: c };
+    },
+    async list(user, limit) {
+      const [rules, legacy, channels] = await Promise.all([deps.repo.list(user.id), deps.legacyRules(user.id), deps.channels(user.id)]);
+      return { status: 200, body: { rules: [...rules.map(view), ...legacy.map(legacyRuleView)], channels, quota: await quota(user, limit) } };
+    },
+    async create(user, limit, body) {
+      const q = await quota(user, limit);
+      if (q.used >= q.limit) return { status: 402, body: { error: "quota_reached", quota: q } };
+      const v = validateRule(body, { catalogue: await catalogueFor(body?.subject_type), channels: await deps.channels(user.id) });
+      if (!v.ok) return { status: v.status, body: v };
+      const now = deps.now();
+      const rule = { id: deps.newId(), user_id: user.id, ...v.rule, version: 1, state: "armed", coverage: "ok", state_since: null,
+        last_value: null, last_observed_at: null, last_tick_at: null, gap_since: null, last_reason: null, created_at: now, updated_at: now };
+      await deps.repo.insert(rule);
+      return { status: 201, body: { rule: view(rule), warnings: v.warnings } };
+    },
+    async update(user, id, body, ifMatch) {
+      const cur = await deps.repo.get(user.id, id);
+      if (!cur) return { status: 404, body: { error: "not_found" } };
+      if (ifMatch != null && Number(ifMatch) !== cur.version) return { status: 409, body: { error: "stale_version", current_version: cur.version } };
+      // The subject is fixed for a rule's life; every other field revalidates.
+      const merged = { ...cur, ...body, subject_type: cur.subject_type, subject_id: cur.subject_id };
+      const v = validateRule(merged, { catalogue: await catalogueFor(cur.subject_type), channels: await deps.channels(user.id) });
+      if (!v.ok) return { status: v.status, body: v };
+      const patch = { ...v.rule, version: cur.version + 1, updated_at: deps.now() };
+      // A changed condition re-arms: the evaluator memory belongs to the old levels.
+      const condChanged = ["metric", "comparator", "trigger", "clear"].some((k) => v.rule[k] !== cur[k]);
+      if (condChanged) Object.assign(patch, { state: "armed", state_since: null });
+      if (!(await deps.repo.update(user.id, id, cur.version, patch))) {
+        const now = await deps.repo.get(user.id, id);
+        return { status: 409, body: { error: "stale_version", current_version: now?.version ?? null } };
+      }
+      return { status: 200, body: { rule: view({ ...cur, ...patch }), warnings: v.warnings, rearmed: condChanged } };
+    },
+    async remove(user, id) {
+      return (await deps.repo.remove(user.id, id)) ? { status: 204, body: null } : { status: 404, body: { error: "not_found" } };
+    },
+    async dryRun(user, body) {
+      const v = validateRule(body, { catalogue: await catalogueFor(body?.subject_type), channels: await deps.channels(user.id) });
+      if (!v.ok) return { status: v.status, body: v };
+      return { status: 200, body: dryRun(v.rule, await deps.history(v.rule.subject_type, v.rule.subject_id, user)) };
+    },
+  };
+}
+
+/** In-memory repository with the same contract as the D1 one; tests and fixtures. */
+export class MemoryRuleRepo {
+  constructor() { this.rows = new Map(); }
+  async list(userId) { return [...this.rows.values()].filter((r) => r.user_id === userId).sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1)).map((r) => structuredClone(r)); }
+  async get(userId, id) { const r = this.rows.get(id); return r && r.user_id === userId ? structuredClone(r) : null; }
+  async insert(rule) { if (this.rows.has(rule.id)) throw new Error("duplicate id"); this.rows.set(rule.id, structuredClone(rule)); }
+  async update(userId, id, expected, patch) {
+    const r = this.rows.get(id);
+    if (!r || r.user_id !== userId || r.version !== expected) return false;
+    this.rows.set(id, { ...r, ...structuredClone(patch) });
+    return true;
+  }
+  async remove(userId, id) { const r = this.rows.get(id); if (!r || r.user_id !== userId) return false; this.rows.delete(id); return true; }
+  async countForUser(userId) { return [...this.rows.values()].filter((r) => r.user_id === userId).length; }
 }
 
 function normDwell(d, fields) {
