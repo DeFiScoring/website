@@ -380,17 +380,19 @@ These parts belong to other issues and are not connected yet:
 
 ## Coverage (#167)
 
-Kernel `worker/lib/coverage.js` (rules `1.0.0`), table `coverage_metrics` (migration `0037`), route `GET /api/v1/coverage` in `worker/handlers/v1/coverage.js`. Tests: `node test/coverage.mjs`.
+Kernel `worker/lib/coverage.js` (rules `1.1.0`), table `coverage_metrics` (migration `0037`), route `GET /api/v1/coverage` in `worker/handlers/v1/coverage.js`. Tests: `node test/coverage.mjs`.
 
 **Metrics.** There is one row per snapshot × chain × metric. Chain `*` is the cohort.
 
 | Metric | Numerator ÷ denominator |
 |---|---|
-| `entity` | ranked ÷ eligible catalogued (`ranked + withheld`) |
+| `entity` | ranked ÷ eligible catalogued (`ranked + withheld + excluded:outside-cohort-size`) |
 | `entity_catalogued` | ranked ÷ every catalogued subject in the snapshot |
 | `cap_weighted` | sum of published caps ÷ a stated reference total |
 
 Numerator and denominator are always stored. A ratio is exact and floored to 6 dp.
+
+**Size cut (rules 1.1.0; owner decision on #169, 2026-12-10).** In a fixed-size cohort, a candidate that passes the inclusion policy but falls outside the size cut counts in the `entity` denominator, so the cut shows in the headline ratio (first 25 of 37 eligible, not 25 of 27). The snapshot is unchanged: such a candidate stays an `excluded` row with reason `outside-cohort-size`, `n_eligible = n_ranked + n_withheld` still holds, and the cohort-expansion withheld-rate gate does not count it. The `entity` remainder lists it as `excluded:outside-cohort-size`. Rules 1.0.0 left it out of the denominator; coverage rows record the rules version they were computed under.
 
 **States.**
 - `computed`.

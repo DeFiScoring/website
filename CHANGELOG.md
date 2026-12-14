@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Size cut counts in the eligible coverage denominator (#169, #167)
+
+- Coverage rules 1.1.0 apply the owner's decision of 2026-12-10: in a
+  fixed-size cohort, candidates that pass the inclusion policy but fall
+  outside the size cut count in the `entity` denominator. First-cohort
+  fixture: 25/37 (was 25/27); expansion fixture: 25/150 -> 100/152 (was
+  25/28 -> 100/103).
+- Snapshots are unchanged: those candidates stay `excluded:outside-cohort-size`
+  rows, `n_eligible = n_ranked + n_withheld` holds, and the withheld-rate
+  gate is unaffected. Coverage rows carry `rules_version` 1.1.0.
+- Pinned `/api/v1/coverage` and rankings payloads regenerated (denominator
+  5 -> 6, rules version, wording, ETags). Tests: coverage 45/45,
+  first-cohort 46/46, cohort-expansion 25/25, cohort-replay-oracle 20/20,
+  v1-payloads 54/54; reverting the rule fails 6 checks across four suites.
+
 ## Unreleased — Rollback alias on the capitalization read; incomplete provider runs change no mapping (#170, #154)
 
 - The capitalization read follows the rollback alias (`currentSnapshotId`)

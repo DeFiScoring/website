@@ -114,7 +114,10 @@ check("assets it passed are displaced (own inputs unchanged), not market moves",
 check("every other ranked asset pushed down only by the 2 larger entrants carries the cohort-growth marker", mk.cohort_growth.length === 24 - passed.length && mk.cohort_growth.every((g) => g.entrants_above === 2 && g.to - g.from === 2), mk.cohort_growth.slice(0, 3));
 
 const mv = coverageMovement(cov1.metrics, cov2.metrics);
-check("coverage movement per step: entity 25/28 -> 100/103", mv.entity.before.numerator === "25" && mv.entity.before.denominator === "28" && mv.entity.after.numerator === "100" && mv.entity.after.denominator === "103", mv.entity);
+// Owner decision (#169, 2026-12-10): every candidate passes inclusion, so with the size cut counted the
+// eligible denominator is the whole candidate set: 150 at step 1, 152 at step 2.
+check("coverage movement per step: entity 25/150 -> 100/152 (size cut counted)", mv.entity.before.numerator === "25" && mv.entity.before.denominator === "150" && mv.entity.before.ratio === "0.166666" &&
+  mv.entity.after.numerator === "100" && mv.entity.after.denominator === "152" && mv.entity.after.ratio === "0.657894", mv.entity);
 check("cap-weighted stays not-available without a reference at both steps", mv.cap_weighted.before.status === "not-available" && mv.cap_weighted.after.status === "not-available");
 const series = await coverageSeries(db, { cohort: "fungible", metric: "entity" });
 check("coverage series shows both steps", series.length === 2);

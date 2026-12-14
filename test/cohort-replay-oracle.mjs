@@ -168,13 +168,14 @@ check("25 → 100 markers: 75 entered, none left, no market move, no rank change
   for (const [b, size] of [[b25, 25], [b100, 100]]) {
     const cov = computeCoverage({ header: b.header, rows: b.rows });
     const e = cov.metrics.find((x) => x.chain === "*" && x.metric === "entity");
-    // Candidates outside the cohort size become excluded rows, so eligible = size + withheld.
-    check(`coverage at ${size}: entity ${size}/${size + withheld} = ${floor6(size, size + withheld)}; catalogued 140; ${included} included`,
-      e.numerator === String(size) && e.denominator === String(size + withheld) && e.ratio === floor6(size, size + withheld) && b.header.n_catalogued === 140, e);
-    // Finding for #167/#169 (not a failure): rankable candidates cut by the
-    // cohort size are `excluded: outside-cohort-size`, so the eligible ratio
-    // does not show them. They must at least be visible in the catalogued
-    // remainder, or the size cut is hidden.
+    // Owner decision (#169, 2026-12-10; coverage rules 1.1.0): candidates that
+    // pass inclusion but fall outside the cohort size count in the eligible
+    // denominator, so eligible = every included candidate (ranked + withheld +
+    // outside-cohort-size) and the size cut shows in the headline ratio.
+    check(`coverage at ${size}: entity ${size}/${included} = ${floor6(size, included)}; catalogued 140; the size cut is in the denominator`,
+      e.numerator === String(size) && e.denominator === String(included) && e.ratio === floor6(size, included) && b.header.n_catalogued === 140 &&
+      e.remainder?.["excluded:outside-cohort-size"] === included - withheld - size, e);
+    // The cut also stays visible in the catalogued remainder.
     const c = cov.metrics.find((x) => x.chain === "*" && x.metric === "entity_catalogued");
     const cut = included - withheld - size;
     check(`coverage at ${size}: the ${cut} rankable candidates cut by size are visible as excluded:outside-cohort-size in the catalogued remainder`,
