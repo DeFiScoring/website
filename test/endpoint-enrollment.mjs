@@ -7,7 +7,7 @@
 // analyst N (no rights), auditor U. Each step must produce an audit entry with
 // actor, reason, before and after, in one batch with the registry change.
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1 } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { loadRegistry, candidates, versionAt } from "../worker/lib/provider-registry.js";

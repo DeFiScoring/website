@@ -10,7 +10,7 @@
 // Real handlers and modules, the D1 shim, fake values generated at runtime.
 // Offline: fetch is replaced and asserted unused.
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { randomBytes } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";

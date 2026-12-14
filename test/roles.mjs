@@ -14,7 +14,7 @@
 //   node test/roles.mjs --write-docs   regenerates the table in docs/permissions.md
 import fs from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { actorRoleOf } from "../worker/lib/roles.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";

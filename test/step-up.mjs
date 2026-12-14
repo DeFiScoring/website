@@ -13,7 +13,7 @@
 // Every key and principal is generated here; nothing is enrolled or granted
 // outside this in-memory database.
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { PERMISSIONS } from "../worker/lib/permissions.js";

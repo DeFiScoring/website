@@ -27,7 +27,7 @@
 // audit row so another method can be added without changing the contract.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { PERMISSIONS } from "./permissions.js";
 import { recoverPersonalSignAddress } from "./auth.js";
 
