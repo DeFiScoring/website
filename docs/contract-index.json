@@ -1321,7 +1321,8 @@
       "entry": "access-classes",
       "test": "test/access-classes.mjs",
       "pr": 418,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1351,14 +1352,24 @@
       "entry": "admin-health-ui",
       "test": "test/admin-health-ui.mjs",
       "pr": 415,
-      "status": "requested"
+      "status": "requested",
+      "note": "Playwright browser test: not a SUITES line (the Worker job installs no browser); applied as a step in the site/browser job instead, see the .github/workflows/tests.yml entry"
     },
     {
       "file": "test/run.mjs",
       "entry": "admin-nodes-view",
       "test": "test/admin-nodes-view.mjs",
       "pr": 438,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "admin-sources-view",
+      "test": "test/admin-sources-view.mjs",
+      "pr": 448,
+      "status": "main",
+      "note": "test file reached main through #430; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1398,6 +1409,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "alert-store-d1",
+      "test": "test/alert-store-d1.mjs",
+      "pr": 623,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "api-legacy-additive",
       "test": "test/api-legacy-additive.mjs",
       "pr": 367,
@@ -1430,7 +1449,8 @@
       "entry": "asset-watchlist",
       "test": "test/asset-watchlist.mjs",
       "pr": 435,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1466,21 +1486,24 @@
       "entry": "cap-scenarios",
       "test": "test/cap-scenarios.mjs",
       "pr": 401,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "cap-scenarios-api",
       "test": "test/cap-scenarios-api.mjs",
       "pr": 410,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "causal-outage",
       "test": "test/causal-outage.mjs",
       "pr": 393,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1505,10 +1528,27 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "checkpoint-store-d1",
+      "test": "test/checkpoint-store-d1.mjs",
+      "pr": 464,
+      "status": "main",
+      "note": "test file reached main through #307; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "class-acceptance",
+      "test": "test/class-acceptance.mjs",
+      "pr": 444,
+      "status": "main",
+      "note": "test file reached main through #331; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "class-derivative",
       "test": "test/class-derivative.mjs",
       "pr": 433,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1519,38 +1559,51 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "class-manifests",
+      "test": "test/class-manifests.mjs",
+      "pr": 444,
+      "status": "main",
+      "note": "test file reached main through #331; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "class-native",
       "test": "test/class-native.mjs",
       "pr": 440,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "class-nft",
       "test": "test/class-nft.mjs",
       "pr": 437,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "class-protocol-token",
       "test": "test/class-protocol-token.mjs",
       "pr": 400,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "class-rwa",
       "test": "test/class-rwa.mjs",
       "pr": 383,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "class-stablecoin",
       "test": "test/class-stablecoin.mjs",
       "pr": 379,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1564,42 +1617,56 @@
       "entry": "cohort-expansion",
       "test": "test/cohort-expansion.mjs",
       "pr": 408,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "cohort-replay-oracle",
       "test": "test/cohort-replay-oracle.mjs",
       "pr": 420,
-      "status": "unrequested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "cohort-transforms",
       "test": "test/cohort-transforms.mjs",
       "pr": 401,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "cohorts",
       "test": "test/cohorts.mjs",
       "pr": 333,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "common-dimensions",
       "test": "test/common-dimensions.mjs",
       "pr": 395,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "connector",
       "test": "test/connector.mjs",
       "pr": 421,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "connector-portability",
+      "test": "test/connector-portability.mjs",
+      "pr": 421,
+      "status": "main",
+      "note": "test file reached main through #307; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1614,35 +1681,40 @@
       "entry": "control-plane-observe",
       "test": "test/control-plane-observe.mjs",
       "pr": 431,
-      "status": "unrequested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "corrections",
       "test": "test/corrections.mjs",
       "pr": 385,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "coverage",
       "test": "test/coverage.mjs",
       "pr": 397,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "coverage-oracle",
       "test": "test/coverage-oracle.mjs",
       "pr": 420,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "crosswalk-apply",
       "test": "test/crosswalk-apply.mjs",
       "pr": 417,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1650,6 +1722,22 @@
       "test": "test/data-plane.mjs",
       "pr": 341,
       "status": "main"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "dependabot-config",
+      "test": "test/dependabot-config.mjs",
+      "pr": 466,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "disabled-no-calls",
+      "test": "test/disabled-no-calls.mjs",
+      "pr": 617,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1663,7 +1751,16 @@
       "entry": "endpoint-health",
       "test": "test/endpoint-health.mjs",
       "pr": 384,
-      "status": "unrequested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "endpoint-hosting",
+      "test": "test/endpoint-hosting.mjs",
+      "pr": 461,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1684,36 +1781,48 @@
       "entry": "evidence-manifest",
       "test": "test/evidence-manifest.mjs",
       "pr": 402,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "evidence-runtime",
       "test": "test/evidence-runtime.mjs",
       "pr": 377,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "evidence-store",
       "test": "test/evidence-store.mjs",
       "pr": 369,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "fake-store-conformance",
+      "test": "test/fake-store-conformance.mjs",
+      "pr": 627,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "finality-checkpoint",
       "test": "test/finality-checkpoint.mjs",
       "pr": 381,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "financial-deps",
       "test": "test/financial-deps.mjs",
       "pr": 386,
-      "status": "requested",
-      "note": "session 03 (integrator); lands with its PR"
+      "status": "main",
+      "note": "session 03 (integrator); lands with its PR; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1727,21 +1836,40 @@
       "entry": "fx-status",
       "test": "test/fx-status.mjs",
       "pr": 265,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "ha-controller",
       "test": "test/ha-controller.mjs",
       "pr": 425,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "health-baseline",
+      "test": "test/health-baseline.mjs",
+      "pr": 616,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "https-rpc-adapter",
       "test": "test/https-rpc-adapter.mjs",
       "pr": 398,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "identity-hygiene",
+      "test": "test/identity-hygiene.mjs",
+      "pr": 441,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1791,17 +1919,27 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "ingest-market-sink",
+      "test": "test/ingest-market-sink.mjs",
+      "pr": 465,
+      "status": "main",
+      "note": "test file reached main through #287; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "ingest-retry",
       "test": "test/ingest-retry.mjs",
       "pr": 351,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "input-trace",
       "test": "test/input-trace.mjs",
       "pr": 388,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1880,6 +2018,14 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "model-attribution",
+      "test": "test/model-attribution.mjs",
+      "pr": 447,
+      "status": "main",
+      "note": "test file reached main through #331; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "model-change",
       "test": "test/model-change.mjs",
       "pr": 331,
@@ -1897,74 +2043,99 @@
       "entry": "nft-status",
       "test": "test/nft-status.mjs",
       "pr": 281,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "nft-status-matrix",
       "test": "test/nft-status-matrix.mjs",
       "pr": 363,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-acceptance",
       "test": "test/node-acceptance.mjs",
       "pr": 312,
-      "status": "requested",
+      "status": "main",
       "also": [
         381,
         434
-      ]
+      ],
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-ha",
       "test": "test/node-ha.mjs",
       "pr": 374,
-      "status": "requested",
+      "status": "main",
       "also": [
         425,
         434
-      ]
+      ],
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-journey",
       "test": "test/node-journey.mjs",
       "pr": 411,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-manifest",
       "test": "test/node-manifest.mjs",
       "pr": 337,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-ops-fixtures",
       "test": "test/node-ops-fixtures.mjs",
       "pr": 375,
-      "status": "requested",
+      "status": "main",
       "also": [
         434
-      ]
+      ],
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-ops-payloads",
       "test": "test/node-ops-payloads.mjs",
       "pr": 427,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "node-restore-credentials",
       "test": "test/node-restore-credentials.mjs",
       "pr": 432,
-      "status": "unrequested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "non-evm-readiness",
+      "test": "test/non-evm-readiness.mjs",
+      "pr": 446,
+      "status": "main",
+      "note": "test file reached main through #307; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "observation-store-d1",
+      "test": "test/observation-store-d1.mjs",
+      "pr": 331,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -1975,6 +2146,14 @@
       "also": [
         394
       ]
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ops-trace",
+      "test": "test/ops-trace.mjs",
+      "pr": 614,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2014,10 +2193,35 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "portfolio-analysis",
+      "test": "test/portfolio-analysis.mjs",
+      "pr": 452,
+      "status": "main",
+      "note": "test file reached main through #267; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "portfolio-import",
+      "test": "test/portfolio-import.mjs",
+      "pr": 267,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "portfolio-rwa-exposure",
       "test": "test/portfolio-rwa-exposure.mjs",
       "pr": 265,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "portfolio-store-d1",
+      "test": "test/portfolio-store-d1.mjs",
+      "pr": 624,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2057,17 +2261,27 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "quota-state",
+      "test": "test/quota-state.mjs",
+      "pr": 462,
+      "status": "main",
+      "note": "test file reached main through #267; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "rating-citation",
       "test": "test/rating-citation.mjs",
       "pr": 403,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "read-api-v1",
       "test": "test/read-api-v1.mjs",
       "pr": 378,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2106,10 +2320,19 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "registry-record",
+      "test": "test/registry-record.mjs",
+      "pr": 451,
+      "status": "main",
+      "note": "test file reached main through #267; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "registry-repoint",
       "test": "test/registry-repoint.mjs",
       "pr": 419,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2180,7 +2403,8 @@
       "entry": "research-compare",
       "test": "test/research-compare.mjs",
       "pr": 323,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2201,7 +2425,8 @@
       "entry": "research-export",
       "test": "test/research-export.mjs",
       "pr": 387,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2230,10 +2455,43 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "reviewer-incident",
+      "test": "test/reviewer-incident.mjs",
+      "pr": 452,
+      "status": "main",
+      "note": "test file reached main through #267; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "reviewer-report",
+      "test": "test/reviewer-report.mjs",
+      "pr": 267,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "risk-cohort",
       "test": "test/risk-cohort.mjs",
       "pr": 409,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "risk-cohort-reconstruction",
+      "test": "test/risk-cohort-reconstruction.mjs",
+      "pr": 447,
+      "status": "main",
+      "note": "test file reached main through #331; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "risk-cohort-s04",
+      "test": "test/risk-cohort-s04.mjs",
+      "pr": 611,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2254,24 +2512,35 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "runtime-acceptance-s08",
+      "test": "test/runtime-acceptance-s08.mjs",
+      "pr": 459,
+      "status": "main",
+      "note": "test file reached main through #307; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "rwa-asset-score",
       "test": "test/rwa-asset-score.mjs",
       "pr": 265,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "rwa-dossier-modules",
       "test": "test/rwa-dossier-modules.mjs",
       "pr": 265,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "rwa-report-snapshot",
       "test": "test/rwa-report-snapshot.mjs",
       "pr": 265,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2300,14 +2569,23 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "security-quality",
+      "test": "test/security-quality.mjs",
+      "pr": 471,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "sim-chain",
       "test": "test/sim-chain.mjs",
       "pr": 312,
-      "status": "requested",
+      "status": "main",
       "also": [
         381,
         434
-      ]
+      ],
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2328,7 +2606,8 @@
       "entry": "source-monitor",
       "test": "test/source-monitor.mjs",
       "pr": 430,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2336,6 +2615,14 @@
       "test": "test/source-policy.mjs",
       "pr": 348,
       "status": "main"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "source-trace",
+      "test": "test/source-trace.mjs",
+      "pr": 628,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2349,7 +2636,8 @@
       "entry": "status-matrix",
       "test": "test/status-matrix.mjs",
       "pr": 362,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2370,21 +2658,40 @@
       "entry": "supply-netting",
       "test": "test/supply-netting.mjs",
       "pr": 401,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "supply-netting-overlap",
       "test": "test/supply-netting-overlap.mjs",
       "pr": 420,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "threshold-rule",
       "test": "test/threshold-rule.mjs",
       "pr": 439,
-      "status": "carried"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "v1-dispatch",
+      "test": "test/v1-dispatch.mjs",
+      "pr": 455,
+      "status": "main",
+      "note": "test file reached main through #266; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "v1-payloads",
+      "test": "test/v1-payloads.mjs",
+      "pr": 458,
+      "status": "main",
+      "note": "test file reached main through #266; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2398,7 +2705,16 @@
       "entry": "validation-baselines",
       "test": "test/validation-baselines.mjs",
       "pr": 399,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-benchmark",
+      "test": "test/validation-benchmark.mjs",
+      "pr": 334,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2413,7 +2729,16 @@
       "entry": "validation-class-robustness",
       "test": "test/validation-class-robustness.mjs",
       "pr": 414,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-history",
+      "test": "test/validation-history.mjs",
+      "pr": 343,
+      "status": "main",
+      "note": "test file on main; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2444,14 +2769,24 @@
       "entry": "validation-runner-bridge",
       "test": "test/validation-runner-bridge.mjs",
       "pr": 407,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
       "entry": "validation-stability",
       "test": "test/validation-stability.mjs",
       "pr": 399,
-      "status": "requested"
+      "status": "main",
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "view-state",
+      "test": "test/view-state.mjs",
+      "pr": 462,
+      "status": "main",
+      "note": "test file reached main through #267; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2465,10 +2800,19 @@
       "entry": "wallet-score-inputs",
       "test": "test/wallet-score-inputs.mjs",
       "pr": 392,
-      "status": "carried",
+      "status": "main",
       "also": [
         393
-      ]
+      ],
+      "note": "runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "workerd-evidence",
+      "test": "test/workerd-evidence.mjs",
+      "pr": 490,
+      "status": "main",
+      "note": "test file reached main through #369; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     },
     {
       "file": "test/run.mjs",
@@ -2628,6 +2972,13 @@
       "note": "added with the test repair (#560); test/contract-index.mjs fails if either part goes. pages.yml and deploy.yml pass no base"
     },
     {
+      "file": ".github/workflows/tests.yml",
+      "entry": "admin-health-ui browser step",
+      "pr": 415,
+      "status": "main",
+      "note": "step added by session 03 in the unregistered-suites batch (2026-12-14): node test/admin-health-ui.mjs in the site/browser job, after npx playwright install"
+    },
+    {
       "file": ".github/workflows/deploy.yml",
       "entry": "release-record job (fetch-depth 0, migrations since last verified)",
       "pr": 284,
@@ -2679,6 +3030,14 @@
       "pr": 266,
       "status": "main",
       "note": "added with the /api/v1 router line by session 03"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "workerd-runtime",
+      "test": "test/workerd-runtime.mjs",
+      "pr": 474,
+      "status": "main",
+      "note": "test file reached main through #472; runner line applied by session 03 in the unregistered-suites batch (2026-12-14)"
     }
   ]
 }
