@@ -15,7 +15,7 @@ diff -ru a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
 +
 +      - name: Browser revision matches the lockfile
 +        run: node scripts/browser-revision.mjs chromium
- 
+
        - name: Onboarding and drawer accessibility (browser)
          run: node test/onboarding-a11y.cjs
 +        env:
@@ -29,7 +29,7 @@ diff -ru a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
 +          path: ${{ runner.temp }}/browser-failures
 +          if-no-files-found: ignore
 +          retention-days: 14
- 
+
        # The candidate is what was tested: the checks above left _site and
        # release.json byte-identical.
 diff -ru a/.github/workflows/tests.yml b/.github/workflows/tests.yml
@@ -55,7 +55,7 @@ diff -ru a/.github/workflows/tests.yml b/.github/workflows/tests.yml
 +      SITE_BUILDER: jekyll
      steps:
        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
- 
+
 @@ -147,8 +152,14 @@
        # Chromium, which is why they run here and not in the worker job.
        # Playwright comes from package-lock.json, so the browser matches the
@@ -69,11 +69,11 @@ diff -ru a/.github/workflows/tests.yml b/.github/workflows/tests.yml
 +      # The installed build must be the lockfile Playwright's (#579).
 +      - name: Browser revision matches the lockfile
 +        run: node scripts/browser-revision.mjs chromium
- 
+
        - name: Onboarding and drawer accessibility (browser)
          run: node test/onboarding-a11y.cjs
 @@ -207,3 +218,33 @@
- 
+
        - name: Registry record panel on the asset page (browser, read API v1)
          run: node test/registry-record-a11y.cjs
 +
