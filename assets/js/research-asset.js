@@ -349,7 +349,8 @@
       S.render(body, ans.reason === "not-found" ? "empty" : "unavailable", { title: "Asset", view: view,
         detail: ans.reason === "not-found" ? ans.message : undefined, missing: ans.reason === "not-found" ? null : ans.message,
         rely: ans.reason === "not-found" ? null : "No rating is shown rather than guessed.",
-        action: ans.snapshots ? { label: "Open the most recent snapshot", href: selfHref({ as_of: null }) } : { label: "Back to the index", href: "/research/" } });
+        action: ans.reason !== "not-found" ? { label: "Try again", href: location.href }
+          : ans.snapshots ? { label: "Open the most recent snapshot", href: selfHref({ as_of: null }) } : { label: "Back to the index", href: "/research/" } });
       return;
     }
     last = ans;

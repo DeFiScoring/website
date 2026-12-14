@@ -163,6 +163,20 @@ async function edges(browser, base, vp) {
   ok(`${vp.name} unavailable: labelled, no table, no figure invented`, !!(await o.page.$('#rc-body [data-state="unavailable"]')) && !(await o.page.$("#rc-table")) && !/\$\d/.test(await text(o.page, "#rc-body")));
   await o.ctx.close();
 
+  // N39: network failure, then Try again once the source answers.
+  {
+    let down = true;
+    o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`, { glob: "**/assets/fixtures/research/assets/*", handler: (r) => down ? r.abort("failed") : r.continue() });
+    await settled(o.page);
+    const retry = o.page.locator('#rc-body a:has-text("Try again")');
+    ok(`${vp.name} network failure: unavailable with a Try again link`, (await retry.count()) === 1);
+    down = false;
+    await retry.focus(); await o.page.keyboard.press("Enter");
+    await o.page.waitForSelector("#rc-table", { timeout: 10000 }).catch(() => {});
+    ok(`${vp.name} network failure → Try again: the comparison loads`, !!(await o.page.$("#rc-table")));
+    await o.ctx.close();
+  }
+
   let release;
   const gate = new Promise((r) => { release = r; });
   o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`, { glob: "**/assets/fixtures/research/assets/*", handler: async (r) => { await gate; return r.continue(); } });

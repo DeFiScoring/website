@@ -242,5 +242,15 @@
     th.setAttribute("aria-sort", dir);
   }
 
-  root.DefiChartTable = { attach: attach, loading: loading, sortable: sortable, sortBy: sortBy, fmtNum: fmtNum, utc: utc };
+  // A chart that could not be drawn (library missing or construction threw):
+  // hide its blank canvas and open the table that carries the same values.
+  function fallback(canvas) {
+    if (!canvas) return;
+    canvas.style.display = "none";
+    var host = document.querySelector('[data-chart-table-for="' + canvas.id + '"]');
+    var btn = host && host.querySelector(".defi-chart-data__toggle");
+    if (btn && btn.getAttribute("aria-expanded") !== "true") btn.click();
+  }
+
+  root.DefiChartTable = { attach: attach, fallback: fallback, loading: loading, sortable: sortable, sortBy: sortBy, fmtNum: fmtNum, utc: utc };
 })(typeof window !== "undefined" ? window : globalThis);

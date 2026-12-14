@@ -147,7 +147,7 @@
     var ans = await SRC.compare(q.ids, q.as_of);
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
-      S.render(body, "unavailable", { title: "Comparison", missing: ans.message, rely: "No values are shown rather than guessed.", view: view, action: { label: "Back to the index", href: "/research/" } });
+      S.render(body, "unavailable", { title: "Comparison", missing: ans.message, rely: "No values are shown rather than guessed.", view: view, action: { label: "Try again", href: location.href } });
       return;
     }
     var shown = ans.subjects.map(function (x) { return x.asset_id; });
