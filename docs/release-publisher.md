@@ -405,6 +405,40 @@ A dedicated `/health` schema-readiness field would make this checkable by the
 canary. That is a Worker change (`worker/index.js` is owned by the router
 lane) and is out of scope here.
 
+### When `migrate:remote` failed, was cancelled or timed out (#595)
+
+Wrangler sends each migration file and its `d1_migrations` INSERT as one
+command, so a file that fails leaves nothing behind and no ledger row. On
+local D1 this is tested by `test/migration-ledger.mjs`. Whether the same
+holds for a remote apply that is cut off mid-request has **not** been
+rehearsed. That needs the owner, an isolated non-production D1 database and
+their credential, and the result belongs in this section. Until then, treat
+an apply whose outcome you did not see as unknown, and do not just run it
+again:
+
+1. Take the read-only dump: the two `DUMP_SQL` queries in
+   `scripts/schema-readiness.mjs`. Use `--remote` and the read-only console
+   or `wrangler d1 execute --json`. This writes nothing.
+2. Run `node scripts/schema-readiness.mjs --dump d1-dump.json`.
+3. **`pending`**: the schema matches the ledger. For each pending file,
+   confirm that none of its tables or columns exists. Then, and only then,
+   rerun `npm run migrate:remote`.
+4. **`drift`**: some objects exist that no recorded migration explains. This
+   is a file that committed without its ledger row, or something applied by
+   hand. **Do not rerun.** Follow `docs/smoke-checklist.md` § B: compare the
+   objects with the file and record the ledger row by hand only when they
+   match it exactly. A rerun is refused by six files on `main` (0008, 0009,
+   0010, 0015, 0028, 0038: duplicate column or index). It is silently
+   replayed by the rest. `0017_provider_registry.sql` is not safe to execute
+   twice: on a registry that has gained a chain since it first ran, it adds 3
+   endpoints, 7 capabilities and 3 version rows dated before the chain
+   existed. The per-file outcomes are pinned in `test/migration-ledger.mjs`
+   (`REFUSED`, `NOT_REPLAY_SAFE`).
+5. **`ready`**: nothing to do. Record the attestation as in step 3 above.
+
+Never apply a migration file with `wrangler d1 execute --file`. It writes no
+ledger row, so the next `migrate:remote` runs the file a second time.
+
 ### What CI proves and what is still an approval
 
 | Check | Where | Holds a credential? | Approves a deploy? |

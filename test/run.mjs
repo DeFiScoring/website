@@ -27,6 +27,7 @@ const SUITES = [
   ["account-migration", "walletless account migration preserves populated dependent tables"],
   ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
   ["migrations-order", "migration ordering and populated upgrade: rows, per-key values and 0014-era queries preserved after every later migration; reviewed transforms only (#82, #594)"],
+  ["migration-ledger", "D1 migration ledger on local D1 (wrangler): exact ledger, rerun changes nothing, failed file leaves nothing, unrecorded replay refused or replayed per file; 0017 listed (#595)"],
   ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
   ["auth-email", "email sign-in, explicit linking and walletless account lifecycle"],
   ["auth-google", "Google authorization code flow, identity verification and callback binding"],

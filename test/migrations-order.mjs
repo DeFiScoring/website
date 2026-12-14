@@ -164,7 +164,7 @@ function health(db) {
 // ── Value comparison (#594) ─────────────────────────────────────────────
 // Every row of every table, over its columns as they are before a migration,
 // so the migration is compared with the state just before it.
-function snapshot(db) {
+export function snapshot(db) {
   const out = {};
   for (const t of userTables(db)) {
     const info = db.prepare("SELECT name, pk FROM pragma_table_info(?) ORDER BY cid").all(t);
