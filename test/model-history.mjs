@@ -77,7 +77,8 @@ const failed = await publishCohort(db, { cohort_id: COHORT, as_of: T(2, 12), pub
   const old = db.db.prepare("SELECT feature_id FROM features WHERE subject_id = ? AND feature_key = 'price_consensus' AND computed_at = ?").get(S.subject_id, T(0, 11));
   const obs = (await observationsAsOf(db, { ...S, metric_key: "price_usd" }, T(0, 12))).filter((o) => o.observed_at === T(0, 11));
   const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD",
-    window_start: T(0, 11), window_end: T(0, 11), computed_at: T(0, 11), required_sources: ["feed_a", "feed_b"], min_sources: 2, tolerance: 0.01 }, obs);
+    window_start: T(0, 11), window_end: T(0, 11), computed_at: T(0, 12), required_sources: ["feed_a", "feed_b"], min_sources: 2, tolerance: 0.01 }, obs);
+  // Computed after the restatement was ingested: lineage refuses a feature that uses an input ingested after computed_at (#175).
   await recordFeature(db, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
 }
 const REASON_TEXT = "feed_b restated its 1 Dec price for stable-06";
