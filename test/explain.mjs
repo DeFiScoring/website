@@ -3,7 +3,7 @@
 // assertions run against the exact facts we would have sent the model.
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { buildExplanationPrompt } from "../worker/handlers/explain.js";
 import worker from "../worker/index.js";

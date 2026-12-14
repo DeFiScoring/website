@@ -7,7 +7,7 @@ Everything here is credential-free and offline:
 - **Config.** A derived, local-only wrangler config is written to a temp directory. It has no `account_id`, routes, AI binding or build command, and uses local binding IDs. The production `wrangler.jsonc` is read but never used as is.
 - **Bundle.** The Worker is bundled by `wrangler deploy --dry-run`, the same offline step as the #131 gate.
 - **Runtime.** The bundle runs in the lockfile's Miniflare, with in-memory or temp-dir D1 and KV. The harness answers every outbound `fetch` with 503 and records it.
-- **Nothing remote.** No remote D1 command is run, nothing is deployed, and no provider is called.
+- **Nothing remote.** No remote D1 command is run, nothing is deployed, and no provider is called. Miniflare's own start-up fetch of `https://workers.cloudflare.com/cf.json` (used to fill `request.cf`) is turned off with `cf: false` (`OFFLINE_RUNTIME_OPTIONS` in `scripts/workerd-harness.mjs`), so `request.cf` is Miniflare's built-in placeholder. Before this, every start made that request, with a 3 s timeout. `test/workerd-evidence.mjs` checks that no such request is made, against a control run that does make it.
 
 ## Commands
 

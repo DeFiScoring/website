@@ -588,12 +588,15 @@
     const m = Math.round(ms / 60000);
     return m < 60 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " d";
   }
+  function optCount(v) { return v == null || !isFinite(Number(v)) ? "—" : String(Number(v)); }
   function jobQueuesHtml(rows) {
     if (!Array.isArray(rows) || !rows.length) {
       return '<h3>Job queues</h3><p>Queue state is unavailable (job tables not migrated).</p>';
     }
     let out = '<h3>Job queues</h3><div class="ds-admin__table-wrap"><table class="ds-admin__table" id="job-queues-table">' +
       "<thead><tr><th>Job</th><th>State</th><th>Due</th><th>Oldest due</th><th>In progress</th><th>Parked</th>" +
+      '<th title="Due items never attempted: not started yet, not given up">Never started</th>' +
+      '<th title="Failed, waiting for a scheduled retry">Retrying</th>' +
       "<th>Last run</th><th>Last success</th><th>Recent runs</th></tr></thead><tbody>";
     rows.forEach((q) => {
       const [color, label] = JOB_STATE[q.state] || ["#9ca3af", String(q.state || "unknown").toUpperCase()];
@@ -604,6 +607,8 @@
         "<td>" + (q.available === false ? "—" : Number(q.depth || 0)) + "</td>" +
         "<td>" + fmtAge(q.oldest_due_age_ms) + "</td>" +
         "<td>" + Number(q.in_progress || 0) + "</td><td>" + Number(q.parked || 0) + "</td>" +
+        // Absent from an older API response → "—", never a made-up 0 (S07-N45).
+        "<td>" + optCount(q.never_attempted) + "</td><td>" + optCount(q.retrying) + "</td>" +
         "<td>" + fmtTs(q.last_invocation_at) + "</td><td>" + fmtTs(q.last_success_at) + "</td>" +
         "<td>" + recent + "</td></tr>";
     });

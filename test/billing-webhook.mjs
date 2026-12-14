@@ -6,8 +6,8 @@
 // is still in flight is told to retry rather than acked; a replay after success
 // is a no-op; and the subscriptions row reflects Stripe's canonical state.
 import { D1, KV } from "./d1.mjs";
-import { hmac } from "@noble/hashes/hmac";
-import { sha256 } from "@noble/hashes/sha256";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import worker from "../worker/index.js";
 
 const ORIGIN = "https://defiscoring.com";

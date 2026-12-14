@@ -24,7 +24,7 @@ const sb = { window: {} };
 vm.createContext(sb);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/portfolio-import.js"), "utf8"), sb);
 const I = sb.window.DefiPortfolioImport;
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ").trim();
 const L = Object.fromEntries(F.assets.map((a) => [a.asset_id, a.label]));
 const none = { choices: {}, merge: {} };
 
@@ -64,7 +64,8 @@ ok("other errors are not mistaken for refusals", I.refusal({ status: 500, body: 
 ok("client limit equals the contract's default", I.MAX_BYTES === C.file_too_large.result.max_bytes);
 
 const x = JSON.parse(JSON.stringify(m)); x.positions[0].label = "<img src=x onerror=1>"; x.needs_choice[0].symbol = '"><script>1</script>';
-ok("escaping", !/<img|<script>/.test(I.preview(x, L, none)));
+const escapedPreview = I.preview(x, L, none);
+ok("escaping", ["<img", "<script"].every((markup) => !escapedPreview.includes(markup)) && escapedPreview.includes("&lt;script&gt;"));
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

@@ -56,7 +56,7 @@ sandbox.window.DefiStatus = { badge: (s, o) => `<b data-state="${s}">${o.text}</
 check("rating older than its snapshot (>24h) is flagged", /Older than snapshot/.test(C.html(old)) && /older than its snapshot/.test(C.text(old)) &&
   !/Older than snapshot/.test(C.html({ ...rated, snapshot_as_of: "2026-12-01T12:00:00Z" })), C.text(old));
 const evil = C.html({ ...rated, asset_id: 'ast_"><img src=x>', model_version: "<script>" }, { name: "<b>N</b>" });
-check("escapes names, ids and model text", !/<img|<script>|<b>N/.test(evil) && /ast_%22%3E%3Cimg/.test(evil), evil);
+check("escapes names, ids and model text", ["<img", "<script", "<b>N"].every((markup) => !evil.includes(markup)) && evil.includes("&lt;script&gt;") && /ast_%22%3E%3Cimg/.test(evil), evil);
 
 // ── Lint: fixtures carry citable ratings ─────────────────────────────────
 const assetFiles = fs.readdirSync(path.join(FIX, "assets")).filter((f) => f.endsWith(".json"));

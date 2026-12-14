@@ -88,7 +88,7 @@ export async function main(argv) {
   }
   const dataset = readDataset(args.dataset || join(here, "fixtures/dryrun-dataset.json"));
   const limits = readLimits(args.limits || join(root, "docs/architecture/data-plane.json"));
-  const results = await runLoadTest({ plan, target, ident, dryRun: args.dryRun, commit: commitSha(), dataset, limits, pricing });
+  const results = await runLoadTest({ plan, target, ident, dryRun: args.dryRun, commit: commitSha(), dataset, limits, pricing, ceiling: pricing.ceiling?.approved_monthly_usd ?? null });
   const text = JSON.stringify(results, null, 2) + "\n";
   if (args.out) writeFileSync(args.out, text); else process.stdout.write(text);
   return results.state === "completed" ? 0 : results.state === "invalid" ? 2 : results.state === "aborted" ? 3 : 1;

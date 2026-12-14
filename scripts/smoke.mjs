@@ -261,7 +261,7 @@ export function summarize({ ok, results }, { base, sha }) {
     "",
     "| Check | Asserts | Result |",
     "|---|---|---|",
-    ...results.map((r) => `| \`${r.name}\` | ${r.what} | ${r.ok ? "✅" : "❌"} ${String(r.detail).replace(/\|/g, "\\|")} |`),
+    ...results.map((r) => `| \`${r.name}\` | ${r.what} | ${r.ok ? "✅" : "❌"} ${String(r.detail).replace(/[\\|\r\n]/g, (character) => ({ "\\": "\\\\", "|": "\\|", "\r": " ", "\n": " " })[character])} |`),
   ];
   return lines.join("\n");
 }
