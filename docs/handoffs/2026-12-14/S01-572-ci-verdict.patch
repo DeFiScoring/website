@@ -1,0 +1,141 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 00000000..265900c8
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,56 @@
++name: CI
++
++# One verdict for pull requests and merge-queue commits (#572). Branch
++# protection requires the single check "CI verdict"; the jobs it reads keep
++# their own names, prefixed by the caller job ("Tests / Worker integration
++# suite"). The rule table is .github/ci-verdict.json; scripts/ci-verdict.mjs
++# applies it, and test/ci-verdict.mjs checks this file against it.
++#
++# The verdict job runs on always(): it reports failure, never "skipped", when
++# a prerequisite failed, was cancelled or was skipped without a rule.
++
++on:
++  pull_request:
++    branches: [main]
++  merge_group:
++    types: [checks_requested]
++
++permissions:
++  contents: read
++
++concurrency:
++  group: ci-${{ github.event.pull_request.number || github.ref }}
++  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
++
++jobs:
++  tests:
++    name: Tests
++    uses: ./.github/workflows/tests.yml
++
++  security:
++    name: Security and quality
++    uses: ./.github/workflows/security-quality.yml
++
++  verdict:
++    name: CI verdict
++    needs: [tests, security]
++    if: always()
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    permissions:
++      contents: read
++      checks: read
++      pull-requests: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version-file: .node-version
++      # scripts/ci-verdict.mjs uses only Node built-ins in this mode: no npm ci.
++      - name: Verdict
++        env:
++          NEEDS_JSON: ${{ toJSON(needs) }}
++          GITHUB_TOKEN: ${{ github.token }}
++        run: node scripts/ci-verdict.mjs
+diff --git a/.github/workflows/security-quality.yml b/.github/workflows/security-quality.yml
+index bb5a4ce3..b02e3554 100644
+--- a/.github/workflows/security-quality.yml
++++ b/.github/workflows/security-quality.yml
+@@ -5,13 +5,12 @@ name: Security and quality
+ # them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
+ # python, ruby, actions); do not add a second CodeQL workflow here.
+ 
++# Pull requests to main and merge-queue commits reach this workflow through
++# ci.yml (#572), whose "CI verdict" job reads its result. On a queue commit the
++# verdict also requires a successful Dependency review on each constituent
++# pull request's head.
+ on:
+-  pull_request:
+-    branches: [main]
+-  # Inert until a merge queue is enabled on main. Both checks then report on
+-  # the queue commit, so required checks never wait on a check that cannot run.
+-  merge_group:
+-    types: [checks_requested]
++  workflow_call:
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index 8ec87d80..ee89da5b 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -1,6 +1,9 @@
+ name: Tests
+ 
+ # Runs the worker integration suite on every PR and on every push to main.
++# Pull requests and merge-queue commits reach it through ci.yml (#572), whose
++# "CI verdict" job reads its result; a pull_request trigger here as well would
++# run it twice.
+ #
+ # The suite boots the real worker/index.js against a node:sqlite-backed D1
+ # shim running the real migrations/, so it exercises actual routing, actual
+@@ -13,7 +16,7 @@ name: Tests
+ # workflow declares its own Node version.
+ 
+ on:
+-  pull_request:
++  workflow_call:
+   push:
+     branches: [main]
+ 
+diff --git a/test/dryrun.mjs b/test/dryrun.mjs
+index dd2bfd9f..800d430e 100644
+--- a/test/dryrun.mjs
++++ b/test/dryrun.mjs
+@@ -80,7 +80,9 @@ check("summary: CLI, Node, bundle size and output digest rows", /wrangler \| `4\
+ 
+ // ---- the workflow: one credential-free job that builds once and dry-runs ----
+ const tests = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
+-check("tests.yml: runs on every pull_request", /^on:\s*\n\s+pull_request:/m.test(tests));
++check("tests.yml: runs on every pull_request (called from ci.yml, #572)", /^on:\s*\n\s+workflow_call:/m.test(tests) &&
++  /^on:\n  pull_request:\n/m.test(fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")) &&
++  /^\s+uses: \.\/\.github\/workflows\/tests\.yml$/m.test(fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")));
+ check("tests.yml: references no secrets", !/secrets\./.test(tests));
+ check("tests.yml: dry-run gate present", /node scripts\/check-dryrun\.mjs --run/.test(tests));
+ const iPre = tests.indexOf("scripts/toolchain-check.mjs"), iDry = tests.indexOf("scripts/check-dryrun.mjs --run"), iA11y = tests.indexOf("test/onboarding-a11y.cjs");
+diff --git a/test/security-quality.mjs b/test/security-quality.mjs
+index 4422d4e2..e633de04 100644
+--- a/test/security-quality.mjs
++++ b/test/security-quality.mjs
+@@ -17,8 +17,11 @@ function check(name, ok, detail) {
+ // ── Static contract ─────────────────────────────────────────────────────────
+ const jobNames = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
+ check("check names are stable: Dependency review, Source quality", JSON.stringify(jobNames) === JSON.stringify(["Dependency review", "Source quality"]), jobNames);
+-check("triggers: pull_request to main and merge_group only", /^on:\n  pull_request:\n    branches: \[main\]\n/m.test(WF) && /^  merge_group:\n    types: \[checks_requested\]$/m.test(WF) &&
+-  !/^  (push|pull_request_target|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
++const CI = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
++check("triggers: workflow_call only, called from ci.yml on pull_request to main and merge_group (#572)", /^on:\n  workflow_call:\n\n/m.test(WF) &&
++  !/^  (push|pull_request|pull_request_target|merge_group|workflow_run|schedule|workflow_dispatch):/m.test(WF) &&
++  /^on:\n  pull_request:\n    branches: \[main\]\n  merge_group:\n    types: \[checks_requested\]\n/m.test(CI) &&
++  /^\s+uses: \.\/\.github\/workflows\/security-quality\.yml$/m.test(CI), null);
+ check("token is read-only: one permissions block, contents: read", (WF.match(/permissions:/g) || []).length === 1 && /^permissions:\n  contents: read\n\n/m.test(WF) && !/: write\b/.test(WF), null);
+ check("checkout does not persist credentials", /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+fetch-depth: 2\n\s+persist-credentials: false/.test(WF), null);
+ const uses = [...WF.matchAll(/^\s+- uses: (\S+)(.*)$/gm)].map((m) => [m[1], m[2].trim()]);
