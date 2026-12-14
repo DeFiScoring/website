@@ -189,6 +189,15 @@ carries the right sha. The script also checks that `www.defiscoring.com`
 answers `301` to the same path on the apex (worker/index.js). A failed check
 exits nonzero, and the deploy run reports `published-unverified`.
 
+The CLI does not run without the full 40-character `--sha` (exit 2): without
+the expected commit the two identity checks would pass any release. In its
+`--json` record a check that got no answer is kind `unreachable`, a wrong
+answer kind `assertion`. A 5xx is retried like a network error; a 5xx on
+every attempt is no answer (`no answer after N attempt(s): HTTP 503`), so an
+edge outage reads `unknown` in the release evidence, never `attention`. A
+5xx after an answer from an older release, within the settle window, still
+fails `worker-release` as an assertion.
+
 In `deploy.yml` both markers come from one build, and the build is the
 candidate that passed every gate:
 

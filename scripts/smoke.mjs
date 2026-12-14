@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Post-deploy production verification.
 //
-//   node scripts/smoke.mjs --base https://defiscoring.com --sha <commit>
+//   node scripts/smoke.mjs --base https://defiscoring.com --sha <40-hex commit>
 //
 // Replaces a four-line shell block that printed itself and `exit 1` without
 // saying which line failed — and whose badge line could never pass: it used
@@ -32,7 +32,10 @@ async function request(fetchImpl, url, { timeoutMs, retries, retryDelayMs, metho
     try {
       const res = await fetchImpl(url, { method, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
       // 5xx is the platform struggling, not the release being wrong: retry.
-      if (res.status >= 500 && attempt < retries) { lastErr = new Error(`HTTP ${res.status}`); }
+      // A 5xx on every attempt is no answer from the release at all, so it
+      // ends as `no answer after N attempt(s): HTTP 5xx` (kind `unreachable`
+      // in smokeRecord), the same as a network error, never as a wrong answer.
+      if (res.status >= 500) { lastErr = new Error(`HTTP ${res.status}`); res.body?.cancel?.().catch(() => {}); }
       else return { res, body: await res.text(), attempts: attempt + 1 };
     } catch (e) {
       lastErr = e;
@@ -287,7 +290,14 @@ export function smokeRecord({ ok, results }, { base, sha, at = new Date().toISOS
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : ""; };
   const base = arg("--base"), sha = arg("--sha");
-  if (!base) { console.error("usage: smoke.mjs --base <url> [--sha <commit>] [--json <file>] [--no-www]"); process.exit(2); }
+  // The identity checks are the point of the canary (#77): without the
+  // expected commit they would pass any release, so the CLI does not run
+  // without one. Only the full 40-hex commit is accepted.
+  if (!base || !/^[0-9a-f]{40}$/.test(sha)) {
+    console.error("usage: smoke.mjs --base <url> --sha <40-hex commit> [--json <file>] [--no-www]" +
+      (base ? `\n--sha must be the full 40-character lowercase commit, got ${JSON.stringify(sha)}` : ""));
+    process.exit(2);
+  }
   const out = await runSmoke({ base, sha, www: process.argv.includes("--no-www") ? false : undefined });
   for (const r of out.results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}: ${r.detail}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summarize(out, { base, sha }) + "\n");

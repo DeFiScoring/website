@@ -12,10 +12,13 @@
 //             <8 hex>.<project>.pages.dev, or a preview alias pr-<n>.<project>.pages.dev.
 // --local     instead of --project: allow http://127.0.0.1 / localhost only
 //             (wrangler pages dev rehearsals and the test suite).
-// --api       `unbound`: every dynamic route answers 503 api_not_bound, the
-//             proof a preview cannot reach production. `bound`: /health is
-//             the API Worker at the expected revision and /api/auth/methods
-//             is its JSON answer, not a page.
+// --api       `unbound`: every dynamic route answers the Pages router's own
+//             refusal (503 application/json, no-store, error api_not_bound),
+//             the proof a preview cannot reach production. `bound`: /health
+//             is the API Worker at the expected revision, /api/auth/methods
+//             is its JSON answer, not a page, and the badge (GET and HEAD),
+//             onchain, card and share routes each give the Worker's own
+//             answer (WORKER_ROUTES), never a page, a redirect or an error.
 // --worker-sha  with `--api bound`: the revision /health must report as
 //             `release`. Defaults to --sha: the site and the Worker are
 //             expected to be the same commit unless the caller says otherwise.
@@ -90,6 +93,28 @@ const INTERNAL = ["/SECRETS.md", "/threat_model.md", "/AUDIT.md", "/CHANGELOG.md
 const DYNAMIC = [["GET", "/health"], ["GET", "/api/auth/methods"], ["GET", "/onchain/verify-pages"],
   ["GET", "/badge/0x0000000000000000000000000000000000000000.svg"], ["HEAD", "/card/verify-pages"], ["GET", "/share/verify-pages"]];
 
+// Bound: what the API Worker itself answers on each read-only route, so a
+// page, a redirect or an error served in its place fails (#552). These are
+// the handlers' own answers (worker/handlers/badge.js, share-card.js, and
+// handleOnchain in worker/index.js), the same as docs/pages-smoke-matrix.json
+// states for pages_bound. A name that is not an address asks the onchain and
+// card handlers for their validation answer: no scan, no third-party call.
+// The share page has no such answer (its refusal is a 404 text/plain), so it
+// is asked for the zero address, one stored-score read like the badge.
+const ZERO = "0x0000000000000000000000000000000000000000";
+const SVG_ROOT = /^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/;
+const WORKER_ROUTES = [
+  ["GET", `/badge/${ZERO}.svg`, 200, "image/svg+xml", (body) =>
+    !SVG_ROOT.test(body) ? "the root element is not <svg>" : !/aria-label="[^"]+"/.test(body) ? "the svg has no aria-label" : null],
+  // The Pages router answers HEAD on the badge as a body-less GET.
+  ["HEAD", `/badge/${ZERO}.svg`, 200, "image/svg+xml", null],
+  ["GET", "/onchain/verify-pages", 400, "application/json", (body) =>
+    json(body)?.error === "Invalid wallet address" ? null : `error is not "Invalid wallet address"`],
+  ["GET", "/card/verify-pages", 400, "image/svg+xml", (body) => SVG_ROOT.test(body) ? null : "the root element is not <svg>"],
+  ["GET", `/share/${ZERO}`, 200, "text/html", (body) =>
+    body.includes(`/card/${ZERO}.svg`) ? null : `the page does not link the card /card/${ZERO}.svg`],
+];
+
 const CHECKS = [
   ["release", "release.json names exactly the build revision", async () => {
     let seen = null;
@@ -123,7 +148,7 @@ const CHECKS = [
   }],
   ["dashboard-noindex", "dashboard pages are noindex", async () => {
     const r = await get("/dashboard/score/");
-    expect(r.res.status === 200, `HTTP ${r.res.status}`);
+    expect(r.res.status === 200 && mime(r) === "text/html", `expected 200 HTML, got ${r.res.status} ${mime(r)}`);
     expect(/<meta name="robots" content="noindex, nofollow">/.test(r.body), "no noindex meta");
     return "noindex";
   }],
@@ -134,8 +159,8 @@ const CHECKS = [
   }],
   ["not-found", "an unknown page is a real 404", async () => {
     const r = await get("/this-page-does-not-exist/");
-    expect(r.res.status === 404, `expected 404, got ${r.res.status}`);
-    return "404";
+    expect(r.res.status === 404 && mime(r) === "text/html", `expected 404 HTML, got ${r.res.status} ${mime(r)}`);
+    return "404 html";
   }],
   ["internal-files", "internal paths answer 404", async () => {
     const wrong = [];
@@ -161,9 +186,15 @@ const CHECKS = [
           const h = await get(p, { method, final: (res) => res.status < 500 || routerRefusal(res) });
           if (!routerRefusal(h.res)) { wrong.push(`HEAD ${p} → ${h.res.status} ${mime(h)}`); continue; }
         }
-        // A 503 that is not api_not_bound is an edge error: transient.
+        // A 503 that is not api_not_bound is an edge error: transient. The
+        // body alone is not the refusal: the router answers it as JSON that
+        // no cache may keep, as for the HEAD row.
         const r = await get(p, { final: (res, body) => res.status < 500 || notBound(res, body) });
         if (!notBound(r.res, r.body)) wrong.push(`GET ${p} → ${r.res.status} ${r.body.slice(0, 60)}`);
+        else if (!routerRefusal(r.res)) {
+          wrong.push(`GET ${p} → 503 api_not_bound as ${mime(r) || "no content-type"}, cache-control: ${r.res.headers.get("cache-control") || "none"} ` +
+            "(the router's refusal is application/json, no-store)");
+        }
       }
       expect(!wrong.length, `this deployment may be reaching an API: ${wrong.join("; ")}`);
       return `${DYNAMIC.length} routes 503 api_not_bound`;
@@ -192,7 +223,25 @@ const CHECKS = [
     const methods = json(m.body), absent = ["wallet", "email", "google"].filter((k) => typeof methods?.[k] !== "boolean");
     expect(!absent.length, `/api/auth/methods has no boolean ${absent.join(", ")}: not the API Worker's answer`);
     expect(noStore(m.res), `/api/auth/methods is not no-store (cache-control: ${m.res.headers.get("cache-control") || "none"})`);
-    return `API Worker ${WORKER_SHA.slice(0, 12)} answers /health and /api/auth/methods`;
+    // The other Worker routes, each on the Worker's own answer. Every one is
+    // read; a wrong one is named with what answered.
+    const wrong = [];
+    for (const [method, p, status, type, body] of WORKER_ROUTES) {
+      let w;
+      try { w = await get(p, { method, final: (res, b) => res.status < 500 || notBound(res, b) }); }
+      catch (e) { wrong.push(e.message); continue; }
+      if (notBound(w.res, w.body)) { wrong.push(`${method} ${p} → 503 api_not_bound`); continue; }
+      if (w.res.status !== status || mime(w) !== type) {
+        wrong.push(`${method} ${p} → ${w.res.status} ${mime(w) || "no content-type"}, expected ${status} ${type}` +
+          (w.res.status >= 300 && w.res.status < 400 ? ` (redirect to ${w.res.headers.get("location") || "nowhere"})` : ""));
+        continue;
+      }
+      const problem = body && body(w.body);
+      if (problem) wrong.push(`${method} ${p} → ${status} ${type}, but ${problem}: ${w.body.replace(/\s+/g, " ").slice(0, 60)}`);
+    }
+    expect(!wrong.length, `not the API Worker's answer: ${wrong.join("; ")}`);
+    return `API Worker ${WORKER_SHA.slice(0, 12)} answers /health and /api/auth/methods, ` +
+      `and ${WORKER_ROUTES.length} badge, onchain, card and share reads`;
   }],
 ];
 
