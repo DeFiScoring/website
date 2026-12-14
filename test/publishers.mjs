@@ -8,7 +8,6 @@
 //   DEFI_NET_GUARD=enforce node --no-warnings --import ./test/lib/net-guard.mjs test/publishers.mjs
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import { legacyPages } from "../scripts/release-evidence.mjs";
@@ -67,6 +66,11 @@ export function publishingSteps(file, doc) {
 /** Repository scripts that publish: shell lines, or spawn argument arrays in .mjs/.js. */
 export function scriptPublishes(file, text) {
   if (/\.sh$/.test(file)) return logicalCommands(text).some(publishes);
+  // A whole command line handed to a shell call, e.g. execSync("npx wrangler deploy").
+  // Only the first argument of exec*/spawn* calls counts: messages that merely
+  // name a command are not executions.
+  const calls = [...text.matchAll(/\b(?:execSync|execFileSync|exec|spawnSync|spawn|execa)\s*\(\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)/g)].map((m) => m[1].slice(1, -1));
+  if (calls.some((l) => logicalCommands(l).some(publishes))) return true;
   const arrays = text.match(/\[\s*"(deploy|rollback|versions|pages|secret)"[^\]]*\]/g) || [];
   return arrays.some((a) => {
     const words = (a.match(/"([^"]*)"/g) || []).map((w) => w.slice(1, -1));
@@ -78,6 +82,9 @@ export function scriptPublishes(file, text) {
 }
 
 // ---- detector fixtures ----
+check("detector: a .mjs that runs execSync(\"npx wrangler deploy\") publishes", scriptPublishes("scripts/zz.mjs", 'import { execSync } from "node:child_process";\nexecSync("npx wrangler deploy");'));
+check("detector: a message naming `wrangler deploy` is not an execution", !scriptPublishes("scripts/zz.mjs", 'console.error("the wrangler deploy step failed");'));
+check("detector: execSync of a --dry-run deploy does not publish", !scriptPublishes("scripts/zz.mjs", 'execSync("npx wrangler deploy --dry-run");'));
 check("detector: `npx --no-install wrangler deploy --config …` publishes", publishes("npx --no-install wrangler deploy --config wrangler.release.jsonc --var X:1"));
 check("detector: quoted binary `\"…/wrangler\" pages deploy site` publishes", publishes(`"$GITHUB_WORKSPACE/node_modules/.bin/wrangler" pages deploy site --project-name p`));
 check("detector: `wrangler versions upload` publishes (a version, even if not activated)", publishes("npx wrangler versions upload"));
@@ -184,13 +191,15 @@ check("package.json: no npm script mentions a bare `wrangler deploy`",
   Object.values(pkg.scripts || {}).every((cmd) => !/\bwrangler\s+deploy\b(?!.*--dry-run)/.test(cmd)));
 const npmRow = rows.find((r) => r.kind === "npm-script" && r.script === "deploy");
 check("inventory: the neutralised `deploy` npm script keeps its row, role disabled", npmRow?.role === "disabled" && npmRow?.state?.status === "disabled", npmRow);
-if (typeof pkg.scripts?.deploy === "string" && /\bwrangler\b/.test(pkg.scripts.deploy)) {
-  // Never execute a script that can reach Wrangler: it could publish for real.
-  check("package.json: `npm run deploy` does not invoke wrangler (not executed)", false, pkg.scripts.deploy);
-} else if (typeof pkg.scripts?.deploy === "string") {
-  const p = spawnSync("sh", ["-c", pkg.scripts.deploy], { cwd: root, encoding: "utf8", timeout: 20000 });
+if (typeof pkg.scripts?.deploy === "string") {
+  // Checked statically, never executed: a script that reaches Wrangler, or
+  // runs another file, could publish for real. The accepted form is a single
+  // `node -e "..."` that prints the deploy.yml path and exits 1.
+  const d = pkg.scripts.deploy;
+  const single = /^node -e "[^"]*"$/.test(d) || /^node -e '[^']*'$/.test(d);
+  check("package.json: `npm run deploy` is one inline `node -e` with no other command (not executed)", single && !/\bwrangler\b|\bnpx\b|child_process|spawn|exec/.test(d), d);
   check("package.json: `npm run deploy` exits 1 and names .github/workflows/deploy.yml",
-    p.status === 1 && /\.github\/workflows\/deploy\.yml/.test(p.stderr + p.stdout), { status: p.status, out: (p.stderr + p.stdout).slice(0, 200) });
+    /process\.exit\(1\)/.test(d) && /\.github\/workflows\/deploy\.yml/.test(d), d);
 } else {
   check("package.json: `deploy` script removed (also acceptable)", true);
 }

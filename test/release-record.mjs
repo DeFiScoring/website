@@ -567,6 +567,16 @@ try {
     && L.pages.rollback_target.deployment_id === DEP && L.pages.rollback_target.artifact_digest === DIG && L.pages.rollback_target.component === "pages" && !("version_id" in L.pages.rollback_target), L.pages);
   check("ledger: a Pages entry with no deployment id is not a rollback target",
     rollbackExcluded({ ...L.pages.rollback_target, deployment_id: null }) === "no Pages deployment id on record");
+  {
+    // A record that calls itself verified on a check of another deployment of
+    // the same revision (one written before the record-level check, or edited):
+    // the ledger checks the deployment id again and keeps it from being a target.
+    const forged = { ...prec(), end_state: "published-verified", verify: { ...prec().verify, deployment_id: "another-deployment" } };
+    const e = ledgerEntry(forged);
+    check("ledger: a 'verified' Pages record whose check names another deployment has a verification gap and is no rollback target",
+      /another-deployment, not 3f0c7e1a/.test(e.verification_gap ?? "") && e.last_verify === null && rollbackExcluded(e) != null
+      && rollbackTargetOf([forged], { component: "pages" }).rollback_target == null, { e, why: rollbackExcluded(e) });
+  }
   check("rollback-target --component pages names the Pages target", rollbackTargetOf([prec(), wrec], { component: "pages" }).rollback_target.deployment_id === DEP);
   // The CLIs as pages.yml calls them.
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "pages-record-"));

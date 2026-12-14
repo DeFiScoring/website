@@ -109,7 +109,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | `CLOUDFLARE_API_TOKEN` | Actions secret | `deploy.yml` `upload` | present (repository-level) | Owner 12-13; upload succeeded 12-14 21:40Z |
 | `CLOUDFLARE_API_TOKEN` in environment `production` only | environment secret | same | **missing** as of 12-13; UNKNOWN since | Owner 12-13: "no environment secrets"; the environments API refuses this session (403) |
 | `CLOUDFLARE_ACCOUNT_ID` | repository secret | none of the workflows | present (owner 12-13), unused | the account id is public configuration in `wrangler.jsonc` |
-| Environment `production` | GitHub environment | `deploy.yml` `upload` | present; branch rule **missing** as of 12-13 | Owner 12-13: no reviewers, no wait timer, "No restriction"; 21 of the last 100 repository deployments used it |
+| Environment `production` | GitHub environment | `deploy.yml` `upload` | present; branch rule **missing** as of 12-13 | Owner 12-13: no reviewers, no wait timer, "No restriction"; 21 of the last 100 repository deployments used it at the first read; 22 counting the 21:39:51Z deployment of df2de95d |
 | Protection of `main` | branch rule / ruleset | merge gate | **missing** | API 2026-12-14: `protected: false`, no rulesets |
 | `D1_SCHEMA_READY_THROUGH` | repository variable | `deploy.yml` `candidate` | **missing** | candidate job 12-14 21:39:46Z: "repository variable D1_SCHEMA_READY_THROUGH is empty", 34 files unchecked |
 | Token scope ("Edit Cloudflare Workers", one account) | token property | upload | UNKNOWN | not readable from a repository; owner confirms in Cloudflare |
@@ -134,11 +134,11 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 
 | Name | Kind | Used by | Status | Evidence / why unknown |
 |---|---|---|---|---|
-| `CLOUDFLARE_PAGES_API_TOKEN` in `pages-preview` | environment secret | `pages.yml` `preview` | present | `pages-preview` deployment succeeded 2026-12-12 18:27Z (run 49009745658) |
-| `CLOUDFLARE_PAGES_API_TOKEN` in `pages-production` | environment secret | `pages.yml` `production` | present | production uploads succeeded 12-14 (runs 49277670514, 49398245492) |
+| `CLOUDFLARE_PAGES_API_TOKEN` for `pages-preview` | secret (environment or repository) | `pages.yml` `preview` | available to the job; **scope UNKNOWN** | the `pages-preview` deployment succeeded 2026-12-12 18:27Z (run 49009745658). A job with `environment:` also resolves repository secrets, so success does not show the token is environment-scoped (#134) |
+| `CLOUDFLARE_PAGES_API_TOKEN` for `pages-production` | secret (environment or repository) | `pages.yml` `production` | available to the job; **scope UNKNOWN** | production uploads succeeded 12-14 (runs 49277670514, 49398245492); scope not shown, as above |
 | Same token at repository level | repository secret | — | UNKNOWN | secrets API refuses this session; owner 12-13 listed only the Worker token and account id |
 | Pages token scope (Pages Edit only) | token property | — | UNKNOWN | #134 rehearsal R134-a not done |
-| `pages-preview` required reviewers | environment rule | preview | present (inferred) | the 12-12 deployment sat in `waiting` from 18:26:11Z to 18:27:23Z |
+| `pages-preview` required reviewers | environment rule | preview | present (inferred) | the 12-12 deployment sat in `waiting` from 18:26:11Z to 18:27:23Z; a wait timer would also explain that, so the rule is not proven |
 | `pages-production` branch rule `main` | environment rule | production | UNKNOWN | environments API refuses this session |
 | `PAGES_PREVIEWS` | repository variable | `pages.yml` `intent` | present (`true`) | owner 12-13 |
 | `PAGES_API_BOUND` | repository variable | production verify | missing (intended until the binding exists) | owner 12-13: only `PAGES_PREVIEWS` exists |
