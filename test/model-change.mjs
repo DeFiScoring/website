@@ -117,6 +117,14 @@ check("shadow → canary without a completed shadow run is refused", /change con
 // shadow run and impact report
 const before = (await currentSnapshot(db, COHORT, T(2))).snapshot.snapshot_id;
 const impact = await runShadow(db, { version_id: v2, cycles: [asOf0, asOf1], subjects: SUBJECTS, contextFor, evaluators: EVAL, at: T(2, 6) });
+{
+  const shadowRows = db.db.prepare("SELECT evaluated_at, resolved_weights_json FROM model_evaluations WHERE version_id = ?").all(v2);
+  const { resolvedWeightsFor } = await import("../worker/lib/lineage.js");
+  const p2 = JSON.parse(db.db.prepare("SELECT params_json FROM model_versions WHERE version_id = ?").get(v2).params_json);
+  check("shadow evaluations record when the shadow run evaluated them and the publication job's resolved weights",
+    shadowRows.length === SUBJECTS.length * 2 && shadowRows.every((r) => r.evaluated_at === T(2, 6) && r.resolved_weights_json === JSON.stringify(resolvedWeightsFor(p2))),
+    shadowRows[0]);
+}
 // Expected band changes, computed independently from the published v1 overall severities on the same features.
 const expected = [];
 for (const [as_of, snap] of [[asOf0, snap0], [asOf1, null]]) {
