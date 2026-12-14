@@ -289,17 +289,19 @@ try {
 }
 
 // ---- Browser tooling retry, run offline (S04-N19) ----
-// The real `run:` block of deploy.yml's install step, executed with stub
+// The real `run:` line of deploy.yml's install step (since #579 the shared
+// scripts/browser-install.sh), executed from the repository root with stub
 // `npx` and `sleep` first on PATH: no network, no browser download, no wait.
 {
-  const wf = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github/workflows/deploy.yml"), "utf8");
-  const block = (wf.match(/\n( +)for i in 1 2 3; do\n[\s\S]*?\n\1exit 1\n/) || [""])[0].replace(/^ +/gm, "");
-  check("retry: the install step's loop is found in deploy.yml", /npx playwright install --with-deps chromium && exit 0/.test(block), block);
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const wf = fs.readFileSync(path.join(repoRoot, ".github/workflows/deploy.yml"), "utf8");
+  const block = ((wf.match(/- name: Install Playwright Chromium\n\s+run: (.+)\n/) || [])[1] || "").trim();
+  check("retry: deploy.yml's install step runs the shared install script", block === "scripts/browser-install.sh chromium", block);
   const run = (failures) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pw-retry-"));
     fs.writeFileSync(path.join(dir, "npx"), `#!/bin/bash\necho "$*" >> "${dir}/calls"\nn=$(wc -l < "${dir}/calls")\n[ "$n" -gt ${failures} ]\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, "sleep"), `#!/bin/bash\necho "$1" >> "${dir}/sleeps"\n`, { mode: 0o755 });
-    const r = spawnSync("bash", ["-c", block], { env: { PATH: `${dir}:/usr/bin:/bin` }, encoding: "utf8" });
+    const r = spawnSync("bash", ["-c", block], { cwd: repoRoot, env: { PATH: `${dir}:/usr/bin:/bin` }, encoding: "utf8" });
     const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n") : []);
     const out = { status: r.status, calls: read("calls"), sleeps: read("sleeps"), stdout: r.stdout };
     fs.rmSync(dir, { recursive: true, force: true });
@@ -309,7 +311,7 @@ try {
   check("retry: a first-time install succeeds with one call and no wait", r.status === 0 && r.calls.length === 1 && r.sleeps.length === 0, r);
   r = run(2);
   check("retry: two transient failures, then success → exit 0 after 3 calls, waits 15 s and 30 s", r.status === 0 && r.calls.length === 3 && r.sleeps.join() === "15,30" &&
-    (r.stdout.match(/::warning::Playwright install attempt/g) || []).length === 2, r);
+    (r.stdout.match(/::warning::browser install attempt/g) || []).length === 2, r);
   r = run(3);
   check("retry: three failures → the step fails (exit 1): the candidate never reaches upload", r.status === 1 && r.calls.length === 3, r);
   const runsOn = [...wf.matchAll(/^\s+runs-on:\s*(\S+)/gm)].map((m) => m[1]);

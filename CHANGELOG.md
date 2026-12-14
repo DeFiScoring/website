@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — #200 queue integrated: ten suites, 0042, browser workflow, slots 0045–0052
+
+- `test/run.mjs` now runs ten suites that were on `main` but in no runner, each requested on #200: `quota-api` (#642), `api-client` and `direct-fetch-baseline` (#646), `alert-missing-data`, `legacy-row-class` and `badge-score-cases` (#650), `derived-row-guards` (#657), `return-series` (#643), `validation-advanced-entry` (#653) and `validation-tail-risk` (#658). It also runs `browser-env` (#660).
+- Migration `0042_derived_row_guards.sql`: #657 merged with the triggers still under `test/fixtures/cap-d1/`. The file is moved to its allocated slot, and only its first two header lines are rewritten. `test/derived-row-guards.mjs` now compares the migrations without 0042 against the migrations with it.
+- `.github/workflows/tests.yml`:
+  - S12's Google sign-in browser step, after the workerd keyboard flow (#648, #566);
+  - S05's workflow patch (#660, #579, #597): a pinned runner, the shared `scripts/browser-install.sh`, a revision check, the `research_entry` control and flag-on rehearsal, and the first-failure artifact. Its last hunk was placed after the admin Health step, which landed after the patch was written.
+- `.github/workflows/deploy.yml`: S05's patch also gives the deploy job the shared browser install. The offline retry checks in `test/worker-release-contract.mjs` and `test/release-record.mjs` now run that script.
+- `docs/contract-index.json`:
+  - 0042 is promoted to main with its sha256;
+  - the new registrations are recorded;
+  - slots 0045–0052 are planned for S08's eight proposals on #670, in its request order with model monitoring first.
+
 ## Unreleased — D1 evidence manifest for the release gate (#550)
 
 - `scripts/release-schema-gate.mjs --manifest` evaluates a reviewed evidence manifest instead of a slot list. The manifest holds the database id, capture time, `d1_migrations` names, the sha256 of each applied file, and the column rows with their fingerprint. The gate recomputes readiness itself and refuses with a named state:
