@@ -1206,6 +1206,20 @@
       "owner_issue": "legacy",
       "status": "merged",
       "doc": "docs/session-contract.md"
+    },
+    {
+      "id": "control-events",
+      "owner_issue": 508,
+      "status": "merged",
+      "doc": "docs/data-contracts/control-events.md",
+      "consumers": [
+        {
+          "issue": 227
+        },
+        {
+          "issue": 228
+        }
+      ]
     }
   ],
   "shared_files": [
@@ -2679,6 +2693,14 @@
       "pr": 266,
       "status": "main",
       "note": "added with the /api/v1 router line by session 03"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "control-events",
+      "test": "test/control-events.mjs",
+      "pr": 0,
+      "status": "requested",
+      "note": "#508 protocol control-event collector; offline synthetic chain"
     }
   ]
 }
