@@ -111,10 +111,17 @@ async function menu(browser, base, vp) {
   await page.click("[data-vw-save] button[type=submit]");
   await page.waitForSelector('[data-vw-open="vw_new6"]');
   ok(`${vp.name} save pinned: as_of is the snapshot on screen`, writes(st).filter((c) => c.method === "POST")[1].body.as_of === "2026-12-01");
+  const prevView = JSON.stringify(st.data.views.find((v) => v.kind === "index" && v.name === "Low risk by name"));
+  const count = st.data.views.length, urlBefore = page.url(), listBefore = await page.$$eval("[data-vw-open]", (b) => b.map((x) => x.textContent));
   await page.fill('input[name="name"]', "Low risk by name");
   await page.click("[data-vw-save] button[type=submit]");
   await page.waitForSelector("[data-vw-msg] [role=alert]");
   ok(`${vp.name} name conflict: said, focus back on the name`, /already have a view called/.test(await page.textContent("[data-vw-msg]")) && (await page.evaluate(() => document.activeElement.name)) === "name");
+  // N26: a duplicate name never overwrites or adds: the earlier view, the list and the screen stay as they were.
+  ok(`${vp.name} name conflict: earlier view unchanged, nothing added or patched`, prevView && JSON.stringify(st.data.views.find((v) => v.kind === "index" && v.name === "Low risk by name")) === prevView &&
+    st.data.views.length === count && !writes(st).some((c) => c.method === "PATCH"), { prevView, count, now: st.data.views.length });
+  ok(`${vp.name} name conflict: list, filters and typed name kept`, JSON.stringify(await page.$$eval("[data-vw-open]", (b) => b.map((x) => x.textContent))) === JSON.stringify(listBefore) &&
+    page.url() === urlBefore && (await page.inputValue('input[name="name"]')) === "Low risk by name");
   await ctx.close();
 
   // Opening a live view gives the same URL and rows as the direct link.
@@ -247,6 +254,13 @@ async function listPage(browser, base, vp) {
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  await ctx.close();
+
+  // N38: signed in but refused (403): "Not permitted", no outage wording, no rename/delete/duplicate controls.
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 403, body: { error: "forbidden" } })));
+  await settledList(page);
+  ok(`${vp.name} list denied: not permitted, no outage wording, no view controls`, (await page.getAttribute("#sv-body [data-access-reason]", "data-access-reason")) === "not_permitted" &&
+    !/did not answer|not available right now|Try again/i.test(await page.textContent("#sv-body")) && (await page.$$("#sv-body button, #sv-body form, #sv-body input")).length === 0, await page.textContent("#sv-body"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 401 })));

@@ -95,6 +95,24 @@
     "error": "billing_unavailable",
     "feature": "feature.threshold-alerts"
    }
+  },
+  {
+   "reason": "not_permitted",
+   "http": 403,
+   "body": {
+    "success": false,
+    "error": "not_permitted",
+    "feature": "feature.asset-watchlist"
+   }
+  },
+  {
+   "reason": "not_permitted",
+   "alias_of_legacy": true,
+   "http": 403,
+   "body": {
+    "success": false,
+    "error": "forbidden"
+   }
   }
  ]
 }
