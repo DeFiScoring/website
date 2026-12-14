@@ -15,8 +15,8 @@
  * registered wallet parameters to PILLAR_WEIGHTS and BANDS.
  */
 
-import { sha256 } from '@noble/hashes/sha256';
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
 import { SCORE_MODEL_VERSION, PILLAR_WEIGHTS, BANDS } from './score.js';
 import { bandTableProblems } from './asset-bands.js';

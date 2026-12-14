@@ -1,7 +1,7 @@
 // Regression coverage for the wallet-backend fixes.
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { toChecksumAddress, eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
 
@@ -221,7 +221,7 @@ function makeCall(env, base = ORIGIN) {
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const u = String(input?.url || input);
-      if (u.startsWith("https://rpc.test.invalid")) {
+      if (new URL(u).origin === "https://rpc.test.invalid") {
         rpcCalls++;
         const body = JSON.parse(init.body);
         const data = body.params[0].data;

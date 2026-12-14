@@ -2330,7 +2330,7 @@ var imgLoaded = function(img,opt,progress) {
 	if (opt.loadqueue)
 		jQuery.each(opt.loadqueue, function(index,queue) {		
 
-			var mqsrc = queue.src.replace(/\.\.\/\.\.\//gi,""),
+			var mqsrc = queue.src.split("/").filter(function(segment) { return segment !== ".."; }).join("/"),
 				fullsrc = self.location.href,
 				origin = document.location.origin,
 				fullsrc_b = fullsrc.substring(0,fullsrc.length-1)+"/"+mqsrc,
@@ -2347,7 +2347,7 @@ var imgLoaded = function(img,opt,progress) {
 				cutParams(fullsrc_b)=== cutParams(decodeURIComponent(img.src)) || 
 				cutParams(queue.src) === cutParams(decodeURIComponent(img.src)) || 
 				cutParams(queue.src).replace(/^.*\/\/[^\/]+/, '') === cutParams(decodeURIComponent(img.src)).replace(/^.*\/\/[^\/]+/, '') || 
-				(window.location.origin==="file://" && cutParams(img.src).match(new RegExp(mqsrc)))) {																	
+				(window.location.origin==="file://" && mqsrc && cutParams(img.src).endsWith(mqsrc))) {
 					queue.progress = progress;
 					queue.width = img.width;
 					queue.height = img.height;
@@ -3276,7 +3276,7 @@ var getUrlVars = function (hashdivider){
 	var hashes = window.location.href.slice(window.location.href.indexOf(hashdivider) + 1).split('_');
 	for(var i = 0; i < hashes.length; i++)
 	{
-		hashes[i] = hashes[i].replace('%3D',"=");
+		hashes[i] = hashes[i].replace(/%3d/gi,"=");
 		hash = hashes[i].split('=');
 		vars.push(hash[0]);
 		vars[hash[0]] = hash[1];

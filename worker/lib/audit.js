@@ -22,7 +22,7 @@
 // occurrences of the same secret can be correlated without storing it.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { newId } from "./auth.js";
 
 const enc = (s) => new TextEncoder().encode(s);

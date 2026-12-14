@@ -24,7 +24,7 @@
 // Tickers, names and provider ids are attributes or mappings, never keys.
 // ----------------------------------------------------------------------------
 
-import { keccak_256 } from '@noble/hashes/sha3';
+import { keccak_256 } from '@noble/hashes/sha3.js';
 
 export const IDS_CONTRACT_VERSION = '1.0.0';
 

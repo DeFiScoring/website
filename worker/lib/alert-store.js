@@ -195,7 +195,7 @@ export async function checkRepositoryContract(makeRepo) {
     }
   };
   const ev = (id) => ({ id, rule_id: "r1", type: "breached", at: 1 });
-  const dl = (id, extra = {}) => ({ id, event_id: "e1", user_id: "u1", status: "queued", attempt: 0, fired_at: 1, ...extra });
+  const dl = (id, extra = {}) => ({ id, event_id: "e1", rule_id: "r1", user_id: "u1", status: "queued", attempt: 0, fired_at: 1, ...extra });
 
   await check("missing rule loads as null", async (repo) => (await repo.loadRule("nope")) === null || "expected null");
 

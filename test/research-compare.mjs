@@ -114,7 +114,7 @@ const page = fs.readFileSync(path.join(root, "assets/js/research-compare.js"), "
 check("research-compare.js reads data only through DefiResearchSource", !/fetch\(/.test(page));
 check("research-compare.js does not sort subjects", !/subjects[^;\n]*\.sort\(/.test(page));
 const copy = fs.readFileSync(path.join(root, "assets/js/research-compare.js"), "utf8") + fs.readFileSync(path.join(root, "research/compare/index.html"), "utf8");
-check("no winner language in the compare copy", !/\b(winner|best|safest|safer|better|wins?)\b/i.test(copy.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/{%-?\s*comment\s*-?%}[\s\S]*?{%-?\s*endcomment\s*-?%}/g, "").replace(/\/\/.*$/gm, "")),
+check("no winner language in the compare copy", !/\b(winner|best|safest|safer|better|wins?)\b/i.test(copy.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/{%-?\s*comment\s*-?%}[\s\S]*?{%-?\s*endcomment\s*-?%}/g, " ").replace(/\/\/.*$/gm, " ")),
   copy.match(/\b(winner|best|safest|safer|better|wins?)\b/gi));
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research compare checks passed");

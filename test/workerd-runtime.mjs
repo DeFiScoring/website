@@ -475,6 +475,14 @@ await group("R", "binding identity: the local config against wrangler.jsonc, and
   { const x = clone(); delete x.vars.ALLOWED_ORIGINS; await refusal("var ALLOWED_ORIGINS removed", x, /missing var binding ALLOWED_ORIGINS/); }
   { const x = clone(); x.d1_databases[0].database_id = prod.d1_databases[0].database_id; await refusal("D1 pointed at the production database id", x, /production database/); }
   { const x = clone(); x.account_id = prod.account_id || "0000"; await refusal("account_id set", x, /account_id is set/); }
+  {
+    // The runtime itself must not reach the network: Miniflare's request.cf
+    // fetch is disabled, and the converted options still carry that.
+    const { convertV4MiniflareOptions } = await import(path.join(H.ROOT, "node_modules/miniflare/dist/src/index.js"));
+    const conv = convertV4MiniflareOptions({ ...H.OFFLINE_RUNTIME_OPTIONS, name: "w", modules: true, script: "export default {}" });
+    check("no request.cf fetch to workers.cloudflare.com at start: cf is false before and after option conversion",
+      H.OFFLINE_RUNTIME_OPTIONS.cf === false && conv.cf === false, { harness: H.OFFLINE_RUNTIME_OPTIONS, converted: conv.cf });
+  }
   findings.push({ group: "R", name: "binding contract", detail: c });
 });
 

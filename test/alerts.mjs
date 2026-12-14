@@ -7,7 +7,7 @@
 import { createHmac } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { validateWebhookUrl, signPayload } from "../worker/lib/webhook.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";

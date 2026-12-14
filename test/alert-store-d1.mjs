@@ -1,0 +1,188 @@
+// D1 alert store (#221, #228): the D1 adapter passes the same repository
+// contract as the in-memory store, behaves identically through the pipeline,
+// writes nothing when it loses a commit, reads pre-#228 cron rows without
+// claiming them, and the proposed schema upgrades a populated database
+// without losing a row.
+//
+// Runs on the node:sqlite D1 shim with every migration on main plus the
+// proposal in test/fixtures/alert-d1/. No network; invented users and rules.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { MemoryAlertStore, checkRepositoryContract } from "../worker/lib/alert-store.js";
+import { D1AlertStore } from "../worker/lib/alert-store-d1.js";
+import { runTick, sweep, verifyReplay, pruneObservations } from "../worker/lib/alert-pipeline.js";
+import { STATUS, REASON, deliveryId } from "../worker/lib/alert-delivery.js";
+import { loadDir, checkPopulatedUpgrade } from "./migrations-order.mjs";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
+const PROPOSAL_PATH = new URL("./fixtures/alert-d1/proposed-alert-store.sql", import.meta.url);
+const PROPOSAL = readFileSync(PROPOSAL_PATH, "utf8");
+const T0 = Date.parse("2026-06-01T12:00:00Z");
+const MIN = 60_000, DAY = 86400_000;
+
+const RULES = ["r1", "rul_test_hf", "rul_test_dst", "rul_test_ret", "rul_test_fail", "rul_test_unk"];
+async function freshDb() {
+  const db = new D1(MIGRATIONS);
+  await db.exec(PROPOSAL);
+  db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_test_1', '0x00000000000000000000000000000000000000a2', 1, 1)`);
+  for (const id of RULES) {
+    db.db.exec(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, created_at, updated_at)
+      VALUES ('${id}', '${id === "r1" ? "u1" : "usr_test_1"}', '0x000000000000000000000000000000000000beef', 'health_factor', '{}', 1, 1)`);
+  }
+  db.db.exec(`INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('chn_mail', 'usr_test_1', 'email', 'nobody@example.invalid', 1, 1)`);
+  return db;
+}
+let tokenN = 0;
+const d1Store = async (hooks) => new D1AlertStore(await freshDb(), { clock: () => T0, token: () => "tok" + (++tokenN), hooks });
+
+/* ---------- the same contract as the memory store ---------- */
+{
+  const res = await checkRepositoryContract(() => d1Store());
+  for (const r of res) check("D1 contract: " + r.name, r.ok, r.detail);
+  check("D1 contract: all 12 checks ran", res.length === 12, res.length);
+}
+
+/* ---------- parity: one scenario, both stores, identical outcomes ---------- */
+class FakeSender {
+  constructor() { this.sent = []; this.failNext = 0; }
+  async send(m) { if (this.failNext > 0) { this.failNext--; throw new Error("fake 503"); } this.sent.push(m.id); }
+}
+const RULE = (id, params = { trigger: 1.5, clear: { pct: 10 }, coverage_grace_secs: 600 }) => ({
+  id, user_id: "usr_test_1", wallet_address: "0x000000000000000000000000000000000000beef",
+  kind: "health_factor", is_active: 1, params_json: JSON.stringify(params),
+});
+const MAIL = [{ id: "chn_mail", kind: "email", verified: true }];
+const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:00" };
+
+async function scenario(store) {
+  const out = [];
+  const s = new FakeSender();
+  const tick = async (rule, at, status, value, extra = {}) =>
+    out.push(await runTick(store, { rule, observation: { at, status, value }, now: at, channels: MAIL, sender: s, ...extra }));
+  const hf = RULE("rul_test_hf");
+  const seq = [[0, "observed", 2], [1, "observed", 1.4], [1, "observed", 1.4], [0, "observed", 2], [2, "unavailable", null],
+    [3, "stale", 3], [4, "unavailable", null], [5, "observed", 2], [6, "observed_zero", null]];
+  for (const [i, st, v] of seq) await tick(hf, T0 + i * 5 * MIN, st, v);
+  // Quiet hours across the spring DST change, then the digest sweep.
+  const dst = RULE("rul_test_dst");
+  const q0 = Date.parse("2026-03-08T04:00:00Z");
+  await tick(dst, q0, "observed", 2, { prefs: NY });
+  await tick(dst, q0 + 60 * MIN, "observed", 1, { prefs: NY });
+  for (const at of ["2026-03-08T10:59:00Z", "2026-03-08T11:00:00Z", "2026-03-08T11:05:00Z"]) {
+    out.push(await sweep(store, { user_id: "usr_test_1", channels: MAIL, prefs: NY, now: Date.parse(at), sender: s }));
+  }
+  // Bounded retries.
+  const fail = RULE("rul_test_fail");
+  await tick(fail, T0 + DAY, "observed", 2);
+  s.failNext = 10;
+  await tick(fail, T0 + DAY + 5 * MIN, "observed", 1);
+  for (let k = 1; k <= 6; k++) out.push(await sweep(store, { user_id: "usr_test_1", channels: MAIL, now: T0 + DAY + k * 2 * 3600_000, sender: s }));
+  // Retention and replay.
+  const ret = RULE("rul_test_ret");
+  for (const [d, st, v] of [[0, "observed", 2], [1, "observed", 1.2], [20, "observed", 1.3], [40, "observed", 2]]) await tick(ret, T0 + 5 * DAY + d * DAY, st, v);
+  out.push(await pruneObservations(store, ret, { now: T0 + 50 * DAY }));
+  out.push(await verifyReplay(store, hf), await verifyReplay(store, ret));
+  const rows = (await store.listDeliveries({ user_id: "usr_test_1" })).map(({ legacy, ...r }) => r);
+  return { out, sent: s.sent, rows };
+}
+{
+  const mem = await scenario(new MemoryAlertStore());
+  const d1 = await scenario(await d1Store());
+  const norm = (x) => JSON.stringify(x, (k, v) => (v === undefined ? null : v));
+  check("parity: every tick and sweep result is identical", norm(mem.out) === norm(d1.out),
+    mem.out.map((o, i) => norm(o) === norm(d1.out[i]) ? null : { i, mem: o, d1: d1.out[i] }).filter(Boolean).slice(0, 2));
+  check("parity: the same messages were sent", norm(mem.sent) === norm(d1.sent), { mem: mem.sent, d1: d1.sent });
+  const key = (r) => [r.id, r.status, r.reason, r.attempt, r.delivered_at].join("|");
+  check("parity: the delivery ledgers match row for row", norm(mem.rows.map(key)) === norm(d1.rows.map(key)),
+    { mem: mem.rows.map(key), d1: d1.rows.map(key) });
+  check("scenario covers breach, gap, digest, retry exhaustion and replay",
+    d1.sent.length >= 3 && d1.rows.some((r) => r.reason === REASON.MAX_ATTEMPTS) && d1.rows.some((r) => r.reason === REASON.DIGEST) &&
+    d1.out.filter((o) => o.consistent === true).length === 2, { sent: d1.sent.length });
+}
+
+/* ---------- a losing commit writes nothing ---------- */
+{
+  const store = await d1Store();
+  const db = store.db.db;
+  const rule = RULE("rul_test_hf");
+  await runTick(store, { rule, observation: { at: T0, status: "observed", value: 2 }, now: T0, channels: [] });
+  let release; const gate = new Promise((r) => { release = r; });
+  let first = true;
+  store.hooks.beforeCommit = async () => { if (first) { first = false; await gate; } };
+  const sender = new FakeSender();
+  const pA = runTick(store, { rule, observation: { at: T0 + 5 * MIN, status: "observed", value: 1 }, now: T0 + 5 * MIN, channels: MAIL, sender });
+  await new Promise((r) => setImmediate(r));
+  const b = await runTick(store, { rule, observation: { at: T0 + 5 * MIN, status: "observed", value: 1 }, now: T0 + 5 * MIN, channels: MAIL, sender });
+  release();
+  const a = await pA;
+  check("overlapping workers on D1: one commit, the other reloads to duplicate", b.committed && a.outcome === "duplicate" && a.attempts === 2, { a, b });
+  check("one event row, one observation row, one send",
+    db.prepare("SELECT COUNT(*) n FROM alert_events").get().n === 1 &&
+    db.prepare("SELECT COUNT(*) n FROM alert_observations WHERE at = ?").get(T0 + 5 * MIN).n === 1 && sender.sent.length === 1);
+
+  // A direct stale commit: the batch runs but its guarded inserts do not.
+  const before = db.prepare("SELECT (SELECT COUNT(*) FROM alert_events) e, (SELECT COUNT(*) FROM alert_observations) o, (SELECT memory_json FROM alert_rule_state WHERE rule_id='rul_test_hf') m").get();
+  const stale = await store.commitTick({ rule_id: "rul_test_hf", expected_version: 1, memory: { tampered: true },
+    events: [{ id: "ast:rul_test_hf:breached:999", rule_id: "rul_test_hf", type: "breached", at: 999 }], observation: { at: 999, status: "observed", value: 0 } });
+  const after = db.prepare("SELECT (SELECT COUNT(*) FROM alert_events) e, (SELECT COUNT(*) FROM alert_observations) o, (SELECT memory_json FROM alert_rule_state WHERE rule_id='rul_test_hf') m").get();
+  check("a stale commit on D1 leaves events, observations and memory untouched",
+    !stale.ok && stale.conflict && stale.version === 2 && JSON.stringify(before) === JSON.stringify(after), { stale, before, after });
+}
+
+/* ---------- pre-#228 cron rows ---------- */
+{
+  const store = await d1Store();
+  const db = store.db.db;
+  db.exec(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at)
+           VALUES ('dlv_legacy1', 'rul_test_hf', 'chn_mail', 'usr_test_1', ${T0}, 'queued', '{"kind":"legacy"}', NULL, NULL)`);
+  const [row] = await store.listDeliveries({ user_id: "usr_test_1" });
+  check("a row the current cron wrote reads back with its payload, marked legacy",
+    row.id === "dlv_legacy1" && row.legacy === true && row.payload.kind === "legacy" && row.attempt === 0, row);
+  const s = await sweep(store, { user_id: "usr_test_1", channels: MAIL, now: T0 + DAY, sender: new FakeSender() });
+  check("sweep does not pick up or resend a legacy row", s.retried.length === 0 && s.digest.length === 0 && store.get("dlv_legacy1").status === "queued", s);
+  // The current cron's own writes still satisfy the widened CHECK.
+  let ok = true;
+  try {
+    db.exec(`UPDATE alert_deliveries SET status = 'sent', delivered_at = ${T0} WHERE id = 'dlv_legacy1'`);
+    db.exec(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('dlv_legacy2', 'rul_test_hf', NULL, 'usr_test_1', ${T0}, 'suppressed', '{}')`);
+  } catch { ok = false; }
+  check("the current cron's inserts and updates still pass the widened status CHECK", ok);
+  let refused = false;
+  try { db.exec(`UPDATE alert_deliveries SET status = 'bogus' WHERE id = 'dlv_legacy1'`); } catch { refused = true; }
+  check("an unknown status is still refused", refused);
+}
+
+/* ---------- the proposal on a populated database ---------- */
+{
+  const files = [...loadDir(MIGRATIONS)];
+  const last = Number(files[files.length - 1].name.slice(0, 4));
+  const name = String(last + 1).padStart(4, "0") + "_alert_store.sql";
+  const r = checkPopulatedUpgrade([...files, { name, sql: PROPOSAL }]);
+  const mine = r.steps.find((s) => s.name === name);
+  check("populated upgrade: the proposal applies after every migration on main without losing a row or breaking an old-Worker probe",
+    mine && mine.ok && !r.errors.some((e) => e.startsWith(name)), { mine, errors: r.errors.filter((e) => e.startsWith(name)) });
+  check("populated upgrade: the rest of main is unaffected", r.errors.filter((e) => !e.startsWith(name)).length === 0, r.errors);
+}
+
+/* ---------- get() reflects this instance's latest view ---------- */
+{
+  const store = await d1Store();
+  await store.insertDeliveries([{ id: "dlv_x", event_id: "e", rule_id: "rul_test_hf", user_id: "usr_test_1", status: "queued", attempt: 0, fired_at: 1, payload: { a: 1 }, note: "kept" }]);
+  check("non-column fields round-trip through row_json", store.get("dlv_x").note === "kept" && store.get("dlv_x").payload.a === 1);
+  await store.claim(["dlv_x"], 5);
+  await store.finish(["dlv_x"], { status: STATUS.RETRY_SCHEDULED, attempt: 1, next_at: 100, reason: REASON.SEND_ERROR, error: "fake 503" });
+  const g = store.get("dlv_x");
+  check("after claim and finish, get() shows the stored row", g.status === STATUS.RETRY_SCHEDULED && g.attempt === 1 && g.next_at === 100 && g.error === "fake 503" && g.note === "kept", g);
+  const id = deliveryId("ast:x:breached:1", "chn_mail");
+  check("delivery ids are the contract's dlv_ ids", /^dlv_[0-9a-f]{32}$/.test(id));
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

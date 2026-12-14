@@ -117,8 +117,8 @@ export async function handleScoreExplanation(request, env) {
       ],
       max_tokens: 256,
     });
-  } catch (e) {
-    return json({ success: false, error: "ai_failed", detail: String((e && e.message) || e) }, 502);
+  } catch {
+    return json({ success: false, error: "ai_failed" }, 502);
   }
 
   const explanation = String(aiResponse?.response || "").trim().slice(0, MAX_EXPLANATION_CHARS);

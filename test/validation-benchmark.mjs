@@ -111,6 +111,9 @@ check("every assessed cell cites an evidence reference",
     "Scores are recomputed daily.",
   ];
   check("lint flags each unlinked comparative claim", bad.every((s) => lintComparativeClaims(s).length === 1), bad.map((s) => lintComparativeClaims(s).length));
+  const commented = "<p>Plain copy.</p>\n{%- comment -%}\n  beside the only score on this page\n{%- endcomment -%}\n<!-- unlike competitors -->\n<p>Unlike competitors we never sleep.</p>";
+  const hc = lintComparativeClaims(commented);
+  check("lint ignores Liquid and HTML comments (they never render) and keeps line numbers", hc.length === 1 && hc[0].line === 6, hc);
   check("lint accepts linked comparisons and non-comparative sentences", good.every((s) => lintComparativeClaims(s).length === 0), good.map((s) => lintComparativeClaims(s)));
   // Published site copy: every page the site build would publish.
   const SKIP = new Set(["node_modules", "test", "validation", "worker", "migrations", "scripts", "docs", "_site", ".git", ".github", "vendor", "_audits", "audits"]);

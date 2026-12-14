@@ -3,7 +3,7 @@
 // a rescored wallet's score_change alert can finally fire.
 import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { runScheduledRescore } from "../worker/handlers/rescore.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
@@ -81,7 +81,7 @@ function siwe({ address, nonce }) {
     fetches++;
     const u = String(input?.url || input);
     const J = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
-    if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
       const q = new URL(u).searchParams;
       const action = q.get("action");
       if (action === "balance") return J({ status: "1", message: "OK", result: "2000000000000000000" });
@@ -92,13 +92,13 @@ function siwe({ address, nonce }) {
       if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
       return J({ status: "0", message: "NOTOK", result: "unsupported" });
     }
-    if (u.includes("llama.fi")) {
+    if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
       const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
       const coins = {};
       for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };
       return J({ coins });
     }
-    if (u.includes("snapshot.org")) return J({ data: { votes: [] } });
+    if (new URL(u).hostname === "hub.snapshot.org") return J({ data: { votes: [] } });
     return J({});
   };
 

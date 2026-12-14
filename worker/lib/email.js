@@ -145,7 +145,7 @@ function buildMime({ from, to, subject, html, text }) {
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: 7bit",
     "",
-    text || stripHtml(html || ""),
+    text || htmlToPlainText(html || ""),
     "",
     `--${boundary}`,
     "Content-Type: text/html; charset=UTF-8",
@@ -164,7 +164,11 @@ function encodeMimeWord(s) {
   if (/^[\x20-\x7e]*$/.test(s)) return s;
   return `=?UTF-8?B?${base64url(utf8(s)).replace(/-/g, "+").replace(/_/g, "/")}?=`;
 }
-function stripHtml(s) { return s.replace(/<[^>]+>/g, ""); }
+function htmlToPlainText(html) {
+  // Remove markup for the text/plain MIME alternative. Consume remaining
+  // angle brackets so stripping a tag cannot join fragments into new markup.
+  return (html.match(/<[^>]+>|[^<>]+/g) || []).filter((token) => token[0] !== "<").join("");
+}
 function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

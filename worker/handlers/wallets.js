@@ -25,8 +25,7 @@ function allowedDomains(env) {
     .split(/[\s,]+/).filter(Boolean)
     .map((o) => { try { return new URL(o).host; } catch { return null; } })
     .filter(Boolean);
-  if (!list.includes("defiscoring.com")) list.push("defiscoring.com");
-  return list;
+  return [...new Set([...list, "defiscoring.com"])];
 }
 
 export async function handleWalletsList(request, env) {

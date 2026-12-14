@@ -99,7 +99,7 @@ globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
   const J = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
 
-  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+  if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
     calls.etherscan++;
     const q = new URL(u).searchParams;
     const action = q.get("action");
@@ -271,7 +271,7 @@ globalThis.fetch = async (input, init) => {
     return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
   }
   // ---- Alchemy JSON-RPC (single + batch) ---------------------------------
-  if (u.includes(".g.alchemy.com")) {
+  if (new URL(u).hostname.endsWith(".g.alchemy.com")) {
     const body = JSON.parse((init && init.body) || "{}");
     const batched = Array.isArray(body);
     const reqs = batched ? body : [body];
@@ -325,8 +325,8 @@ globalThis.fetch = async (input, init) => {
 
   // CoinGecko is "down" (429-style empty) for the whole test — the portfolio
   // must still be priced via the DefiLlama fallback tier.
-  if (u.includes("coingecko.com")) { calls.coingecko++; return J({}); }
-  if (u.includes("llama.fi")) {
+  if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) { calls.coingecko++; return J({}); }
+  if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) {
@@ -339,7 +339,7 @@ globalThis.fetch = async (input, init) => {
     }
     return J({ coins });
   }
-  if (u.includes("snapshot.org")) { calls.snapshot++; return J({ data: { votes: [] } }); }
+  if (new URL(u).hostname === "hub.snapshot.org") { calls.snapshot++; return J({ data: { votes: [] } }); }
   calls.other.push(u);
   return J({});
 };

@@ -42,6 +42,7 @@ const { Miniflare, convertV4MiniflareOptions } = await import(path.join(H.ROOT, 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "workerd-evidence-"));
 async function boot() {
   const mf = new Miniflare(convertV4MiniflareOptions({
+    ...H.OFFLINE_RUNTIME_OPTIONS,
     name: "evidence",
     modules: true,
     script: "export default { fetch() { return new Response('evidence test worker'); } };",
@@ -57,6 +58,38 @@ async function boot() {
   const db = await mf.getD1Database("HEALTH_DB");
   const r2 = await mf.getR2Bucket(EVIDENCE_BUCKET_BINDING);
   return { mf, db, r2 };
+}
+
+/* ---------- the runtime itself makes no remote call at start (S07-N49) ---------- */
+{
+  // Miniflare fetches https://workers.cloudflare.com/cf.json at start unless
+  // told not to. Record that fetch on Miniflare's own undici (answered
+  // locally with 503, so nothing leaves the machine), then restore.
+  const { createRequire } = await import("node:module");
+  const undici = createRequire(path.join(H.ROOT, "node_modules/miniflare/dist/src/index.js"))("undici");
+  const before = undici.getGlobalDispatcher();
+  const mock = new undici.MockAgent();
+  mock.enableNetConnect();
+  let cfFetches = 0;
+  mock.get("https://workers.cloudflare.com").intercept({ path: "/cf.json" }).reply(() => { cfFetches++; return { statusCode: 503, data: "" }; }).persist();
+  undici.setGlobalDispatcher(mock);
+  const startCount = async (extra) => {
+    cfFetches = 0;
+    const mf = new Miniflare(convertV4MiniflareOptions({ ...extra, name: "probe", modules: true, script: "export default { fetch() { return new Response('probe'); } };" }));
+    await mf.ready; await mf.dispose();
+    return cfFetches;
+  };
+  try {
+    const control = await startCount({});
+    const harness = await startCount(H.OFFLINE_RUNTIME_OPTIONS);
+    check("control: Miniflare with default options fetches workers.cloudflare.com/cf.json at start (1), so the probe can see it",
+      control === 1, { control });
+    check("harness options: no request.cf fetch at start (0), so workerd runs here make no remote call",
+      harness === 0, { harness });
+  } finally {
+    undici.setGlobalDispatcher(before);
+    await mock.close();
+  }
 }
 
 // Counts the adapter's object writes without changing what they do.

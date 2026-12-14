@@ -26,7 +26,7 @@ const sb = { window: {} };
 vm.createContext(sb);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/reviewer-report.js"), "utf8"), sb);
 const V = sb.window.DefiReviewerReport;
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ").trim();
 
 const own = P.report_read_owner.body;
 const h = V.view(own), t = text(h);
@@ -85,7 +85,8 @@ ok("verify input: id and hash formats", Object.keys(V.checkVerify("rpt_43m2yxnxr
 ok("money: exact", V.money("1500") === "$1,500.00" && V.money("1234567.005") === "$1,234,567.01");
 
 const x = clone(own); x.report.snapshot.holdings.rows[0].asset = "<img src=x onerror=1>"; x.report.id = '"><script>1</script>';
-ok("escaping", !/<img|<script>/.test(V.view(x)));
+const escapedReport = V.view(x);
+ok("escaping", !escapedReport.includes("<img") && !escapedReport.includes("<script") && escapedReport.includes("&lt;img"));
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

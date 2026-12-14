@@ -68,7 +68,7 @@ A gap is reported as a gap. It is excluded from aggregates and is never counted 
 
 The suite fails if any real network call is made.
 
-**Known limitation (reported on #247, not changed here):** `worker/lib/protocols.js` stores an upstream answer without `tvl` as `tvlUsd: 0` (`Number(j.tvl ?? 0)`). The adapter cannot tell this from a real zero.
+**Known limitation (owner decision, 2026-12-13: record it, no handler change):** `worker/lib/protocols.js` stores an upstream answer without `tvl` as `tvlUsd: 0` (`Number(j.tvl ?? 0)`). The adapter cannot tell this from a real zero. `test/validation-ops-adapter.mjs` pins the behaviour, so a later fix will show up as a failing check that should then be updated.
 
 ## Calibration worksheet (#254)
 
