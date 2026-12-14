@@ -5,7 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { selectCohort } from "../worker/lib/cohort-selection.js";
-import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { buildSnapshot, persistSnapshot as persistChecked } from "../worker/lib/rank-snapshot.js";
+// These fixtures publish snapshots built from declared inputs that are not
+// stored as observations, so the publication precondition (#589: ranked rows
+// reconcile with the stored observations they cite) is switched off here,
+// explicitly. test/rank-snapshot.mjs section "publication reconciles" covers it.
+const persistSnapshot = (db, b, o = {}) => persistChecked(db, b, { reconcile: false, ...o });
 import { computeCoverage, persistCoverage, coverageSeries } from "../worker/lib/coverage.js";
 import { evaluateGates, withheldRate, cohortMarkers, coverageMovement, UNSET_GATES, GATES } from "../worker/lib/cohort-expansion.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";

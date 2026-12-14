@@ -369,14 +369,13 @@ The script rebuilds the snapshot from its archived input and policy versions. It
 Rules:
 - **Netted rows.** The cited supply observation is the supply the cap is expected to come from. The `netted` list in `inputs` is carried into the report and adjusts nothing: its entries have no contracted amounts until #164 defines them. A netted row reconciles only when its cited supply observation already is the supply after netting. Otherwise it is a `value-mismatch`.
 - **Not compared.** The observation times of the cited rows are not compared with the times the member declared. The worksheet reports each cited observation's age.
-- **Not a gate yet.** Nothing calls the helper. The publishing job is to refuse publication unless `ok` is true (see Not yet wired).
+- **A condition of publication (#589).** `persistSnapshot` and `restateSnapshot` load the observations that a complete build's ranked rows cite (`loadCitedObservations`, at most 90 ids per statement) and run `reconcileSnapshot` before writing. Any unreconciled row refuses the whole build as `rejected-unreconciled`, with the report's `unreconciled` entries, and writes no header and no rows. An incomplete build is never public and is not checked. A restatement that corrects a value must cite a stored restated observation. `reconcile: false` switches the check off; it exists for fixtures and archive replays built from declared inputs that were never stored, and the publishing job must not pass it.
 
 ### Not yet wired
 
 These parts belong to other issues and are not connected yet:
 - Input selection (#161), netting (#164), ingestion (#160/#162) and the inclusion evaluator (#153). The builder takes their outputs as declared member inputs.
 - The scheduled job in `worker/index.js` (#109).
-- Reconciliation as a condition of publication (#589). `reconcileSnapshot` exists and is tested, but `persistSnapshot` does not call it: it needs the observation rows, which the publishing job (#165, #169) will load.
 - The content-addressed immutable copy (#114).
 
 ## Coverage (#167)

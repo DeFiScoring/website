@@ -9,7 +9,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { handleV1Rankings, MEASURE_KEY } from "../worker/handlers/v1/rankings.js";
-import { buildSnapshot, persistSnapshot, restateSnapshot } from "../worker/lib/rank-snapshot.js";
+import { buildSnapshot, persistSnapshot, restateSnapshot as restateChecked } from "../worker/lib/rank-snapshot.js";
+// The restatement fixtures declare a corrected value without storing a
+// restated observation for it, so the #589 reconciliation precondition is
+// switched off for them, explicitly. Publications stay checked.
+const restateSnapshot = (db, id, b, o = {}) => restateChecked(db, id, b, { reconcile: false, ...o });
 import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker/lib/observations.js";
 // The fixtures simulate time: an FDV "recorded at R" is derived with the
 // writer's clock at R (#587: the stored recorded_at is the writer's clock).
@@ -515,7 +519,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
     const fwd = [...ids.keys()], rev = [...fwd].reverse(), shuf = [...fwd].sort((a, b) => ((a * 7919) % n) - ((b * 7919) % n));
     const builds = await Promise.all([fwd, rev, shuf].map((o) => buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: mk(o) })));
     measured[n] = { same_hash_across_input_orders: new Set(builds.map((b) => b.header.content_hash)).size === 1 };
-    await persistSnapshot(mdb, builds[0], { now: iso(T1 + H) });
+    await persistSnapshot(mdb, builds[0], { now: iso(T1 + H), reconcile: false }); // rows cite no stored observations (#589 precondition off)
     let statements = 0;
     const env = { HEALTH_DB: { prepare(sql) { statements++; return mdb.prepare(sql); }, batch: (x) => mdb.batch(x) } };
     const t0 = performance.now();

@@ -26,6 +26,7 @@ const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
 const { selectCohort } = await imp("worker/lib/cohort-selection.js");
 const { evaluateGates, cohortMarkers, UNSET_GATES, GATES } = await imp("worker/lib/cohort-expansion.js");
 const RS = await imp("worker/lib/rank-snapshot.js");
+// Declared, unstored inputs: the #589 reconciliation precondition is switched off explicitly on each persist below.
 const { computeCoverage } = await imp("worker/lib/coverage.js");
 const { D1 } = await import("./d1.mjs");
 
@@ -112,7 +113,7 @@ check("independent top 100, including the tie straddling 100/101", same(sel100.s
 /* ---------------------------------------------------------------- frozen snapshot + replay */
 const db = new D1(path.join(root, "migrations"));
 const b25 = await RS.buildSnapshot(input(sel25));
-const p25 = await RS.persistSnapshot(db, b25, { now: T });
+const p25 = await RS.persistSnapshot(db, b25, { now: T, reconcile: false });
 const frozen = await RS.loadSnapshot(db, p25.snapshot_id);
 check("frozen snapshot: published, stored hash verifies, 25 ranked in the selected order",
   p25.result === "applied" && frozen.hash_verified && frozen.header.status === "published"
@@ -128,8 +129,8 @@ check("replay from the archived inputs reproduces the frozen hash", rp.match, { 
     !bad.match && JSON.stringify(bad.diff).includes(sel25.selected[24]), bad.diff && Object.keys(bad.diff));
 }
 check("rebuilding the same snapshot is a no-op; a different build for the same time is refused",
-  (await RS.persistSnapshot(db, b25, { now: T })).result === "no-op"
-  && (await RS.persistSnapshot(db, await RS.buildSnapshot(input(sel100)), { now: T })).result === "rejected-conflict");
+  (await RS.persistSnapshot(db, b25, { now: T, reconcile: false })).result === "no-op"
+  && (await RS.persistSnapshot(db, await RS.buildSnapshot(input(sel100)), { now: T, reconcile: false })).result === "rejected-conflict");
 
 /* ---------------------------------------------------------------- 25 → 100 from the same inputs */
 // A day later with the same observations: the age budget covers the gap, as in #408.

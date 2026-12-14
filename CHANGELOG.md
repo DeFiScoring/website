@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Publication requires reconciled rows (#589)
+
+- `persistSnapshot` and `restateSnapshot` now reconcile a complete build
+  against the stored observations its ranked rows cite
+  (`loadCitedObservations` + `reconcileSnapshot`) before writing. Any
+  unreconciled row (`observation-not-found`, `foreign-subject`,
+  `value-mismatch`) refuses the build as `rejected-unreconciled`, writing
+  nothing. Incomplete builds are never public and are not checked.
+- Netted rows stay explicit: a `netted` list adjusts nothing until #164
+  contracts leg amounts, so a netted row whose cited supply is the gross
+  supply is refused.
+- `reconcile: false` is an explicit opt-out for fixtures and archive
+  replays built from declared, never-stored inputs. The fixtures that use it
+  say so where they call it.
+- Tests: `test/rank-snapshot.mjs` 134/134 (13 new); removing the check
+  fails 9 of them.
+
 ## Unreleased — Derived rows record at the writer's clock (#587)
 
 - `computeCap` and `computeFdv` store the writer's clock as `recorded_at`
