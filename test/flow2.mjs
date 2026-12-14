@@ -221,7 +221,7 @@ function makeCall(env, base = ORIGIN) {
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const u = String(input?.url || input);
-      if (u.startsWith("https://rpc.test.invalid")) {
+      if (new URL(u).origin === "https://rpc.test.invalid") {
         rpcCalls++;
         const body = JSON.parse(init.body);
         const data = body.params[0].data;

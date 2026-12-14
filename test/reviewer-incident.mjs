@@ -29,7 +29,7 @@ const sb = { window: {} };
 vm.createContext(sb);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/reviewer-incident.js"), "utf8"), sb);
 const V = sb.window.DefiReviewerIncident;
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ").trim();
 const M = "−";
 
 const inc = P.incident_dispositioned.body.incident;
@@ -82,7 +82,7 @@ ok("form errors: summary with links to the fields, fields marked, entries kept",
 
 ok("header: subject links to its public asset page, status and version", /href="\/research\/asset\/\?id=ast_stab1"/.test(V.header(inc)) && /Dispositioned \(version 3\)/.test(text(V.header(inc))));
 const x = clone(inc); x.attribution.method = "<img src=x onerror=1>"; x.subject = '"><script>1</script>';
-ok("escaping: method and subject", !/<img|<script>/.test(V.attribution(x.attribution) + V.header(x)));
+ok("escaping: method and subject", !V.attribution(x.attribution).includes("<img") && !V.header(x).includes("<script") && V.header(x).includes("&lt;script&gt;"));
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

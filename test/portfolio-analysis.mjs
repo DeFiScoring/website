@@ -50,7 +50,7 @@ ok("round: exact beyond float precision", P.round("90071992547409931.5", 0) === 
 // ---- render ----
 const html = P.render(G);
 ok("render is pure: same payload, same output", html === P.render(clone(G)));
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ");
 const T = text(html);
 ok("summary: priced subtotal, not a portfolio total", /\$1,760\.25 priced subtotal, not a portfolio total/.test(T), T.slice(0, 200));
 ok("summary: never says 'portfolio total' or 'total value' on its own", !/(?<!not a )portfolio total|total value/i.test(T));
