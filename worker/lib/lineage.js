@@ -70,6 +70,19 @@ export async function recordObservation(db, o) {
   if (v.result === 'rejected') throw new LineageError('invalid_envelope', v.reasons.join(','));
   const items = [{ envelope }];
   const key = observationKey(envelope);
+  const hash0 = await contentHash(envelope);
+  // Order guard (#175, root cause in #197): the contract numbers revisions in
+  // processing order, so a delivery older than the stored latest revision
+  // would become the newest revision and read as current. Refuse it unless
+  // it is a fact already stored (then it is a no-op, like any duplicate).
+  const { results: revs } = await db.prepare('SELECT observation_id, content_hash, ingested_at FROM observations WHERE obs_key = ? ORDER BY revision')
+    .bind(key).all();
+  const latest = revs[revs.length - 1];
+  if (latest && o.ingested_at < latest.ingested_at) {
+    const known = revs.filter((r) => r.content_hash === hash0).pop();
+    if (!known) throw new LineageError('out_of_order_restatement', `${key} ingested_at ${o.ingested_at} < ${latest.ingested_at}`);
+    return { observation_id: known.observation_id, inserted: false, supersedes_id: null, out_of_order: true };
+  }
   const store = d1ObservationStore(db);
   const res = await applyBatch(store, items, {
     run_id: o.job_run_id || 'lineage', ingested_at: o.ingested_at,
@@ -78,11 +91,13 @@ export async function recordObservation(db, o) {
   if (res.status === BATCH_STATUS.FAILED || res.status === BATCH_STATUS.REFUSED) {
     throw new LineageError(res.status === BATCH_STATUS.REFUSED ? res.reason : 'ambiguous_restatement', key);
   }
-  const hash = await contentHash(envelope);
-  const row = await db.prepare('SELECT observation_id, supersedes_id FROM observations WHERE obs_key = ? AND content_hash = ? ORDER BY revision DESC LIMIT 1')
-    .bind(key, hash).first();
+  const row = await db.prepare('SELECT observation_id, supersedes_id, ingested_at FROM observations WHERE obs_key = ? AND content_hash = ? ORDER BY revision DESC LIMIT 1')
+    .bind(key, hash0).first();
   const inserted = !res.replayed_attempt && (res.counts.new + res.counts.revision) === 1;
-  return { observation_id: row.observation_id, inserted, supersedes_id: inserted ? row.supersedes_id : null };
+  // A redelivery processed after a later-stamped delivery of the same fact keeps the later
+  // ingested_at (the contract keeps the first processed); say so instead of hiding it.
+  return { observation_id: row.observation_id, inserted, supersedes_id: inserted ? row.supersedes_id : null,
+    ...(!inserted && o.ingested_at < row.ingested_at ? { out_of_order: true } : {}) };
 }
 
 /** Envelope fields lineage sets itself; `evidence` may not carry them. */
@@ -92,15 +107,20 @@ function envelopeSubject({ subject_type, subject_id }) { return `${subject_type}
 
 /**
  * Observations of one metric as known at `as_of` (ingestion time): for each
- * (source, observed_at) the latest row ingested at or before as_of. Orphaned
- * (reorged) rows are never returned.
+ * observation key (source, subject, evidence type, sub-kind, metric, observed
+ * or effective time) the row with the greatest ingested_at at or before
+ * as_of, ties broken by content_hash. The choice depends only on stored
+ * ingestion times, never on revision numbers or the supersedes chain, so it
+ * does not depend on the order rows were processed in. Orphaned (reorged)
+ * rows are never returned, and an orphaned later row still hides an earlier one.
  */
 export async function observationsAsOf(db, { subject_type, subject_id, metric_key }, as_of) {
   const { results } = await db.prepare(
     `SELECT * FROM observations o
      WHERE subject_type = ? AND subject_id = ? AND metric_key = ? AND ingested_at <= ? AND state <> 'orphaned'
-       AND NOT EXISTS (SELECT 1 FROM observations n WHERE n.supersedes_id = o.observation_id AND n.ingested_at <= ?)
-     ORDER BY source_id, observed_at`,
+       AND NOT EXISTS (SELECT 1 FROM observations n WHERE n.obs_key = o.obs_key AND n.ingested_at <= ?
+                         AND (n.ingested_at > o.ingested_at OR (n.ingested_at = o.ingested_at AND n.content_hash > o.content_hash)))
+     ORDER BY source_id, observed_at, obs_key`,
   ).bind(subject_type, envelopeSubject({ subject_type, subject_id }), metric_key, as_of, as_of).all();
   return results;
 }
@@ -182,10 +202,34 @@ export function buildCrossSourceFeature(spec, observations) {
   return { feature, input_observation_ids: ids };
 }
 
+/**
+ * Record a feature and its input links. Every input must be a stored
+ * observation of the same subject, ingested at or before computed_at (no
+ * look-ahead); a superseded feature must exist and be the same subject and
+ * feature key.
+ */
 export async function recordFeature(db, f, input_observation_ids) {
+  for (const k of ['subject_type', 'subject_id', 'feature_key', 'computed_at']) if (!f[k]) throw new LineageError('field_missing', k);
   if ((['observed', 'stale', 'partial'].includes(f.status)) !== (f.value_text != null)) throw new LineageError('feature_value_status_mismatch', f.status);
   if (f.value_text != null && !isDecimalString(f.value_text)) throw new LineageError('value_not_decimal_string');
   if (!Array.isArray(f.missingness)) throw new LineageError('missingness_required');
+  const ids = [...new Set(input_observation_ids)];
+  if (ids.length) {
+    const { results } = await db.prepare(`SELECT observation_id, subject_type, subject_id, ingested_at FROM observations WHERE observation_id IN (${ids.map(() => '?').join(',')})`)
+      .bind(...ids).all();
+    const byId = new Map(results.map((r) => [r.observation_id, r]));
+    for (const id of ids.sort()) {
+      const r = byId.get(id);
+      if (!r) throw new LineageError('input_observation_missing', id);
+      if (r.subject_type !== f.subject_type || r.subject_id !== envelopeSubject(f)) throw new LineageError('input_subject_mismatch', id);
+      if (r.ingested_at > f.computed_at) throw new LineageError('input_after_computation', `${id} ingested ${r.ingested_at} > computed ${f.computed_at}`);
+    }
+  }
+  if (f.supersedes_id) {
+    const prev = await db.prepare('SELECT subject_type, subject_id, feature_key FROM features WHERE feature_id = ?').bind(f.supersedes_id).first();
+    if (!prev) throw new LineageError('superseded_feature_missing', f.supersedes_id);
+    if (prev.subject_type !== f.subject_type || prev.subject_id !== f.subject_id || prev.feature_key !== f.feature_key) throw new LineageError('superseded_feature_mismatch', f.supersedes_id);
+  }
   const content = { ...f, inputs: [...input_observation_ids].sort() };
   const feature_id = hashOf(content);
   await db.batch([
@@ -205,6 +249,56 @@ export async function recordFeature(db, f, input_observation_ids) {
 
 // ── evaluations and dimension values ────────────────────────────────────────
 
+/** Dimension keys a parameter document registers: dimensions.required ∪ dimensions.optional. */
+export function registeredDimensions(params) {
+  const d = params?.dimensions;
+  if (Array.isArray(d)) return [...d];
+  if (d && typeof d === 'object') return [...(d.required || []), ...(d.optional || [])];
+  return [];
+}
+
+/**
+ * The resolved weights a publication records for a parameter document: the
+ * registered per-dimension weights when the aggregation has them, otherwise
+ * the aggregation method itself ({ method }), which uses no weights.
+ */
+export function resolvedWeightsFor(params) {
+  return params?.aggregation?.weights || { method: params?.aggregation?.method || 'worst_of' };
+}
+
+/**
+ * resolved_weights must be what the registered version can apply: either
+ * per-dimension weights whose keys are registered dimensions with a
+ * registered weight (a subset, after dropping unassessed dimensions), or
+ * { method } naming the registered weightless method (optionally with the
+ * `dimensions` it combined, all registered). A complete evaluation needs a
+ * non-empty value. The version row is read here; an unregistered version is
+ * left to the schema trigger, which refuses it.
+ */
+async function checkResolvedWeights(db, e) {
+  const w = e.resolved_weights;
+  if (!w || typeof w !== 'object' || Array.isArray(w)) throw new LineageError('resolved_weights_required');
+  const empty = Object.keys(w).length === 0;
+  if (empty) {
+    if (e.status === 'complete') throw new LineageError('resolved_weights_required', 'complete');
+    return;
+  }
+  const v = await db.prepare('SELECT params_json FROM model_versions WHERE version_id = ?').bind(e.version_id).first();
+  if (!v) return;
+  const params = JSON.parse(v.params_json);
+  const dims = new Set(registeredDimensions(params));
+  const agg = params.aggregation || {};
+  if ('method' in w) {
+    const extra = Object.keys(w).filter((k) => k !== 'method' && k !== 'dimensions');
+    if (extra.length || agg.weights || w.method !== (agg.method || 'worst_of')) throw new LineageError('resolved_weights_not_registered', canonicalJson(w));
+    if (w.dimensions !== undefined && (!Array.isArray(w.dimensions) || w.dimensions.some((k) => !dims.has(k)))) throw new LineageError('resolved_weights_not_registered', canonicalJson(w));
+    return;
+  }
+  const reg = agg.weights || {};
+  const bad = Object.entries(w).filter(([k, x]) => !dims.has(k) || !(k in reg) || !(typeof x === 'number' ? Number.isFinite(x) : isDecimalString(x)));
+  if (bad.length) throw new LineageError('resolved_weights_not_registered', bad.map(([k]) => k).join(','));
+}
+
 /**
  * Record a model evaluation and its dimension values. The id is a hash of
  * (subject, version, params hash, as_of, input feature ids); a replay with the
@@ -213,12 +307,26 @@ export async function recordFeature(db, f, input_observation_ids) {
  */
 export async function recordEvaluation(db, e) {
   if (!EVALUATION_STATUSES.includes(e.status)) throw new LineageError('bad_status', e.status);
+  for (const k of ['subject_type', 'subject_id', 'version_id', 'params_hash', 'as_of']) if (!e[k]) throw new LineageError('field_missing', k);
   if ((e.status === 'abstained') !== !!e.abstention_reason) throw new LineageError('abstention_reason_mismatch');
   for (const d of e.dimensions || []) {
     if (d.direction !== 'higher_is_more_risk' || !isHorizon(d.horizon)) throw new LineageError('dimension_needs_direction_and_horizon', d.key);
     if ((d.state === 'assessed') !== Number.isInteger(d.severity)) throw new LineageError('dimension_value_state_mismatch', d.key);
   }
-  const feature_ids = [...e.feature_ids].sort();
+  if (e.status === 'complete' && !(e.dimensions || []).length) throw new LineageError('complete_without_dimensions');
+  await checkResolvedWeights(db, e);
+  const feature_ids = [...new Set(e.feature_ids || [])].sort();
+  if (feature_ids.length) {
+    const { results } = await db.prepare(`SELECT feature_id, subject_type, subject_id, computed_at FROM features WHERE feature_id IN (${feature_ids.map(() => '?').join(',')})`)
+      .bind(...feature_ids).all();
+    const byId = new Map(results.map((r) => [r.feature_id, r]));
+    for (const id of feature_ids) {
+      const r = byId.get(id);
+      if (!r) throw new LineageError('input_feature_missing', id);
+      if (r.subject_type !== e.subject_type || r.subject_id !== e.subject_id) throw new LineageError('input_subject_mismatch', id);
+      if (r.computed_at > e.as_of) throw new LineageError('input_after_as_of', `${id} computed ${r.computed_at} > as_of ${e.as_of}`);
+    }
+  }
   const evaluation_id = hashOf({ subject_type: e.subject_type, subject_id: e.subject_id, version_id: e.version_id, params_hash: e.params_hash, as_of: e.as_of, feature_ids });
   const output = { status: e.status, abstention_reason: e.abstention_reason || null, confidence_level: e.confidence_level || null,
     coverage: e.coverage, resolved_weights: e.resolved_weights, dimensions: e.dimensions || [], overall: e.overall || null };
