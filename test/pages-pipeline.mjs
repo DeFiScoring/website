@@ -133,14 +133,17 @@ const SITE = path.join(RUNNER_TEMP, "site");
 const handOff = () => { fs.rmSync(SITE, { recursive: true, force: true }); fs.cpSync(DIST, SITE, { recursive: true }); };
 
 // ---- 3. intent
-const intent = (env) => runStep(step("intent", "Decide"), { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "467", ...env }).outputs;
+const intent = (env) => runStep(step("intent", "Decide"), { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "467", STATE: "open", ...env }).outputs;
 const req = intent({});
 check("intent: same-repo PR + label + PAGES_PREVIEWS → requested, branch pr-467", req.mode === "requested" && req.branch === "pr-467", req);
 const fork = intent({ SAME_REPO: "false" }), off = intent({ LABELLED: "false" });
 check("intent: fork → `fork`, unlabelled → `disabled` (the preview job's `if` admits only `requested`)",
   fork.mode === "fork" && off.mode === "disabled" && wf.jobs.preview.if === "needs.intent.outputs.mode == 'requested'", { fork, off });
 
-// The preview job, step by step, as the runner would run it: stop at the first failure.
+// The preview job, step by step, as the runner would run it: stop at the
+// first failure, and skip a step whose `if:` is false (steps.<id>.outputs.*).
+const { stepRuns } = await import("./lib/workflow-step.mjs");
+const stepIf = (id) => wf.jobs.preview.steps.find((x) => x.id === id)?.if;
 const TOKEN = "fake-token-never-printed";
 function previewJob({ token = TOKEN, digest = DIGEST, revision = REVISION, branch = req.branch, mutate, wranglerCommit } = {}) {
   handOff(); if (mutate) mutate(SITE);
@@ -153,10 +156,13 @@ function previewJob({ token = TOKEN, digest = DIGEST, revision = REVISION, branc
   ];
   const ran = {};
   for (const [id, script, env] of seq) {
+    const lookup = (p) => { const m = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(p); if (!m) throw new Error(`pages-pipeline: no value for ${p}`); return ran[m[1]]?.outputs[m[2]] ?? ""; };
+    if (!stepRuns(stepIf(id), { failed: false, lookup })) { ran[id] = { skipped: true, outputs: {}, log: "", summary: "" }; continue; }
     const r = runStep(script, env, id === "upload" ? RUNNER_TEMP : WS);
     ran[id] = r;
     if (r.code !== 0) return { failedAt: id, ran, calls: calls() };
   }
+  if (ran.upload.skipped) return { failedAt: null, ran, calls: calls(), uploaded: false };
   // verify-preview: the record check (a secretless job, PR code)
   const meta = runStep(step("verify-preview", "meta"), { DEPLOY_RECORD: ran.upload.outputs.record, BRANCH: branch, REVISION: revision },
     path.resolve("."));
