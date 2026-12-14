@@ -215,4 +215,3 @@ Nothing here signs, approves or connects a wallet:
 Not done yet: routes, the scheduler tick that calls `refreshSource` (#109),
 the providers-backed adapter, pricing of `native:<chain>` rows by the price
 owner, and the migration slot for the proposed tables (session 03, #200).
-
