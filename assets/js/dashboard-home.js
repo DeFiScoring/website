@@ -380,36 +380,48 @@
     };
 
     const ctx = canvas.getContext("2d");
-    window._trendChart = new Chart(ctx, {
-      type: "line",
-      plugins: [modelChangePlugin],
-      data: {
-        labels: labels,
-        datasets: [{
-          label: "Score", data: history.map((p) => p.score),
-          borderColor: "#00f5ff", backgroundColor: "rgba(0,245,255,0.15)",
-          fill: true, tension: 0.35, pointRadius: 3,
-        }],
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              afterLabel: function (item) {
-                const m = history[item.dataIndex] && history[item.dataIndex].model;
-                return m ? "Model " + m : "";
+    try {
+      window._trendChart = new Chart(ctx, {
+        type: "line",
+        plugins: [modelChangePlugin],
+        data: {
+          labels: labels,
+          datasets: [{
+            label: "Score", data: history.map((p) => p.score),
+            borderColor: "#00f5ff", backgroundColor: "rgba(0,245,255,0.15)",
+            fill: true, tension: 0.35, pointRadius: 3,
+          }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterLabel: function (item) {
+                  const m = history[item.dataIndex] && history[item.dataIndex].model;
+                  return m ? "Model " + m : "";
+                },
               },
             },
           },
+          scales: {
+            x: { ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
+            y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
+          },
         },
-        scales: {
-          x: { ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
-          y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
-        },
-      },
-    });
+      });
+    } catch (e) {
+      // Chart.js loaded but could not draw (bad context, plugin error): never
+      // leave a blank canvas; the table has the same values.
+      console.warn("[dashboard] score trend chart failed:", e);
+      window._trendChart = null;
+      if (window.DefiChartTable && window.DefiChartTable.fallback) window.DefiChartTable.fallback(canvas);
+      if (note) {
+        note.style.display = "";
+        note.textContent = "The chart could not be drawn. The table below has the same values.";
+      }
+    }
   }
 
   async function refresh() {

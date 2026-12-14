@@ -300,7 +300,7 @@
       $("rs-strip").hidden = true;
       $("rs-banners").innerHTML = "";
       var action = ans.lastGood ? { label: "Open the last complete snapshot (" + ans.lastGood + ")", href: hrefWith({ as_of: ans.lastGood, page: null }) }
-        : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: location.pathname } : null;
+        : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: location.pathname } : { label: "Try again", href: location.href };
       // The source answered: a date with no snapshot is "nothing here", not an outage.
       if (ans.reason === "not-found") {
         S.render(results, "empty", { title: "Asset index", detail: ans.message, view: view, action: action });
@@ -309,6 +309,13 @@
       S.render(results, "unavailable", { title: "Asset index", missing: ans.message, view: view,
         rely: ans.lastGood ? "The last complete snapshot is still available, labelled with its date." : "No ranks or ratings are shown rather than guessed.",
         action: action });
+      // The block takes one action; an outage always also offers a retry.
+      var blk = results.querySelector('[data-state="unavailable"]');
+      if (ans.lastGood && blk) {
+        var p = document.createElement("p"), a = document.createElement("a");
+        p.className = "defi-state__action"; a.href = location.href; a.textContent = "Try again";
+        p.appendChild(a); blk.appendChild(p);
+      }
       return;
     }
     fillControls(ans, q);

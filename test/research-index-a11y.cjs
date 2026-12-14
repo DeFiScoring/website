@@ -207,6 +207,18 @@ async function states(browser, base, vp) {
   ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));
   await o.ctx.close();
 
+  // N39: an outage offers "Try again", and it recovers once the source answers.
+  let down = true;
+  o = await open(browser, base, vp, "/research/", { route: { fixture: (route) => down ? route.abort("failed") : route.continue() } });
+  await settled(o.page);
+  const retry = o.page.locator('#rs-results a:has-text("Try again")');
+  ok(`${vp.name} network failure: unavailable with a Try again link`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && (await retry.count()) === 1);
+  down = false;
+  await retry.focus(); await o.page.keyboard.press("Enter");
+  await o.page.waitForSelector("#rs-table", { timeout: 10000 }).catch(() => {});
+  ok(`${vp.name} network failure → Try again: the table loads`, (await rowIds(o.page)).length === 25);
+  await o.ctx.close();
+
   // NFT cohort switch.
   o = await open(browser, base, vp, "/research/");
   await settled(o.page);
