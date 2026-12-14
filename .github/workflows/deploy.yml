@@ -181,15 +181,24 @@ jobs:
       # passed in Tests on the same commit). Up to three attempts; the
       # browser CHECK below is never retried.
       - name: Install Playwright Chromium
-        run: |
-          for i in 1 2 3; do
-            npx playwright install --with-deps chromium && exit 0
-            echo "::warning::Playwright install attempt $i failed"; sleep $((i * 15))
-          done
-          exit 1
+        run: scripts/browser-install.sh chromium
+
+      - name: Browser revision matches the lockfile
+        run: node scripts/browser-revision.mjs chromium
 
       - name: Onboarding and drawer accessibility (browser)
         run: node test/onboarding-a11y.cjs
+        env:
+          BROWSER_FAILURE_DIR: ${{ runner.temp }}/browser-failures
+
+      - name: Upload first browser failure (#579)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-first-failure
+          path: ${{ runner.temp }}/browser-failures
+          if-no-files-found: ignore
+          retention-days: 14
 
       # The candidate is what was tested: the checks above left _site and
       # release.json byte-identical.

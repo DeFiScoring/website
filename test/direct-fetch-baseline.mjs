@@ -46,9 +46,11 @@ if (process.argv.includes("--update")) {
 }
 
 const total = (o) => Object.values(o).reduce((a, b) => a + b, 0);
-let failed = 0;
-const check = (name, ok, detail) => { console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "\n  " + detail.join("\n  "))); if (!ok) failed++; };
+let failed = 0, ran = 0;
+const check = (name, ok, detail) => { ran++; console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "\n  " + detail.join("\n  "))); if (!ok) failed++; };
 check("no new or increased direct fetch() call sites", grew.length === 0, grew);
 check("baseline is current (lower it with --update after a migration)", shrank.length === 0, shrank);
 console.log(`\ndirect fetch() sites: ${total(now)} in ${Object.keys(now).length} files (baseline ${total(base.files)})`);
+// The total line test/run.mjs's result contract (#661) reads.
+console.log(`${ran - failed}/${ran} passed`);
 if (failed) process.exit(1);

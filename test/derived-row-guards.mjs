@@ -1,9 +1,10 @@
-// Proposed database guards for derived cap and FDV rows (#588, #587).
-// Applies test/fixtures/cap-d1/proposed-derived-row-guards.sql on top of the
-// real migrations and checks that raw SQL inserts the helpers would refuse
+// Database guards for derived cap and FDV rows (#588, #587), migration
+// 0042_derived_row_guards.sql. Compares the real migrations without it and
+// with it, and checks that raw SQL inserts the helpers would refuse
 // are refused by the database too, while helper writes still succeed.
 // Synthetic values only.
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
@@ -16,7 +17,11 @@ function check(name, cond, detail) {
   results.push({ ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
-const PROPOSED = readFileSync(path.join(here, "fixtures/cap-d1/proposed-derived-row-guards.sql"), "utf8");
+const MIGRATION = "0042_derived_row_guards.sql";
+// main's schema before the guards: every migration except 0042.
+const before = mkdtempSync(path.join(os.tmpdir(), "derived-guards-"));
+process.on("exit", () => rmSync(before, { recursive: true, force: true }));
+cpSync(path.join(root, "migrations"), before, { recursive: true, filter: (src) => path.basename(src) !== MIGRATION });
 
 const T = Date.UTC(2026, 11, 1, 12), H = 3600000;
 const A = { subject_type: "asset", subject_id: "ast_" + "a".repeat(26) };
@@ -24,8 +29,7 @@ const B = { subject_type: "asset", subject_id: "ast_" + "b".repeat(26) };
 const ev = { evidence_locator: "fixture:guards", evidence_hash: "c".repeat(64), source_id: "src:fixture", status: "observed" };
 
 async function setup(withGuards) {
-  const db = new D1(path.join(root, "migrations"));
-  if (withGuards) db.db.exec(PROPOSED);
+  const db = new D1(withGuards ? path.join(root, "migrations") : before);
   const at = { observed_at: T - H, ingested_at: T - H };
   const sup = (subject, definition, amount, o = {}) => appendSupply(db, { subject, definition, amount_base: amount, decimals: 0, units: "token", attribution: "issuer_reported", methodology_ref: "fixture", ...ev, ...at, ...o });
   return {
@@ -51,7 +55,7 @@ const rawCap = (db, table, o) => {
 
 for (const guarded of [false, true]) {
   const f = await setup(guarded);
-  const tag = guarded ? "with the proposed guards" : "on main's schema";
+  const tag = guarded ? `with ${MIGRATION}` : "on the schema before it";
   const foreignPrice = rawCap(f.db, "cap_observations", { id: "c1", subject: A, price: f.pb.obs_id, supply: f.sa.obs_id });
   const foreignSupply = rawCap(f.db, "cap_observations", { id: "c2", subject: A, price: f.pa.obs_id, supply: f.sb.obs_id });
   const foreignFdv = rawCap(f.db, "fdv_observations", { id: "f1", subject: B, price: f.pb.obs_id, supply: f.ma.obs_id });
@@ -61,7 +65,7 @@ for (const guarded of [false, true]) {
   const okRaw = rawCap(f.db, "cap_observations", { id: "c5", subject: A, price: f.pa.obs_id, supply: f.sa.obs_id, recorded_at: T });
   const okLater = rawCap(f.db, "cap_observations", { id: "c6", subject: A, price: f.pLate.obs_id, supply: f.sa.obs_id, recorded_at: T + H });
   if (!guarded) {
-    // Baseline: main's schema accepts these, which is why the guards are proposed.
+    // Baseline: the schema before 0042 accepts these, which is why it exists.
     check(`${tag}: a raw row with another subject's price is accepted (gap)`, foreignPrice);
     check(`${tag}: a raw row using a price ingested after recorded_at is accepted (gap)`, latePrice);
   } else {
@@ -80,9 +84,9 @@ for (const guarded of [false, true]) {
   }
 }
 {
-  const sql = PROPOSED;
-  check("proposal is additive: only CREATE TRIGGER statements, no table change", !/\b(ALTER|DROP|CREATE TABLE|DELETE|UPDATE\s+\w+\s+SET)\b/i.test(sql.replace(/--.*$/gm, "")) && (sql.match(/CREATE TRIGGER/g) || []).length === 4);
-  check("proposal states why no database-clock trigger is included", /database\s+clock/.test(sql) && /owner decision/.test(sql));
+  const sql = readFileSync(path.join(root, "migrations", MIGRATION), "utf8");
+  check("migration is additive: only CREATE TRIGGER statements, no table change", !/\b(ALTER|DROP|CREATE TABLE|DELETE|UPDATE\s+\w+\s+SET)\b/i.test(sql.replace(/--.*$/gm, "")) && (sql.match(/CREATE TRIGGER/g) || []).length === 4);
+  check("migration states why no database-clock trigger is included", /database\s+clock/.test(sql) && /owner decision/.test(sql));
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -358,10 +358,11 @@
     {
       "slot": "0042",
       "file": "0042_derived_row_guards.sql",
-      "status": "planned",
+      "status": "main",
       "owner_issue": 160,
       "pr": 657,
-      "note": "allocated by session 03 on #200 for session 07's request 7715103876 (first after #623/#624); the PR moves test/fixtures/cap-d1/proposed-derived-row-guards.sql here unchanged"
+      "note": "allocated by session 03 on #200 for session 07's request 7715103876 (first after #623/#624); #657 merged with the file under test/fixtures/cap-d1/; session 03 moved it here (#644), only the first two header lines rewritten",
+      "sha256": "b8ab03b6c6ac3e16a38bb5f1cfc8b1c726a7c1bb4d42385d3dafb28d5d9a3e4f"
     },
     {
       "slot": "0043",
@@ -378,6 +379,70 @@
       "owner_issue": 529,
       "pr": 663,
       "note": "allocated by session 03 on #200 for session 09's request 7715343738; DDL in docs/data-contracts/compute-run.md, the PR adds the file under this name"
+    },
+    {
+      "slot": "0045",
+      "file": "0045_model_monitoring.sql",
+      "status": "planned",
+      "owner_issue": 526,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-monitoring/proposed-model-monitoring.sql here unchanged; first of the eight: S08 marked it the priority (#526 activation rule needs it)"
+    },
+    {
+      "slot": "0046",
+      "file": "0046_model_transition_guards.sql",
+      "status": "planned",
+      "owner_issue": 176,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/models/proposed-transition-guards.sql here unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)"
+    },
+    {
+      "slot": "0047",
+      "file": "0047_risk_snapshot_integrity.sql",
+      "status": "planned",
+      "owner_issue": 179,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql here unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events"
+    },
+    {
+      "slot": "0048",
+      "file": "0048_override_conditions.sql",
+      "status": "planned",
+      "owner_issue": 525,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/overrides/proposed-override-conditions.sql here unchanged; condition columns on risk_overrides and trigger risk_overrides_condition_complete"
+    },
+    {
+      "slot": "0049",
+      "file": "0049_evidence_items.sql",
+      "status": "planned",
+      "owner_issue": 184,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/evidence-items/proposed-evidence-items.sql here unchanged"
+    },
+    {
+      "slot": "0050",
+      "file": "0050_revision_kinds.sql",
+      "status": "planned",
+      "owner_issue": 252,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-history/proposed-revision-kinds.sql here unchanged"
+    },
+    {
+      "slot": "0051",
+      "file": "0051_deployment_evidence.sql",
+      "status": "planned",
+      "owner_issue": 506,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/deployment-evidence/proposed-deployment-evidence.sql here unchanged"
+    },
+    {
+      "slot": "0052",
+      "file": "0052_loss_events.sql",
+      "status": "planned",
+      "owner_issue": 507,
+      "pr": 670,
+      "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
     }
   ],
   "tables": [
@@ -1065,6 +1130,90 @@
       "name": "compute_run_rejections",
       "owner_issue": 529,
       "migration": "0044",
+      "status": "planned"
+    },
+    {
+      "name": "model_version_reviews",
+      "owner_issue": 526,
+      "migration": "0045",
+      "status": "planned"
+    },
+    {
+      "name": "model_monitoring_indicators",
+      "owner_issue": 526,
+      "migration": "0045",
+      "status": "planned"
+    },
+    {
+      "name": "model_governance_cutover",
+      "owner_issue": 526,
+      "migration": "0045",
+      "status": "planned"
+    },
+    {
+      "name": "evidence_items",
+      "owner_issue": 184,
+      "migration": "0049",
+      "status": "planned"
+    },
+    {
+      "name": "evidence_item_reviews",
+      "owner_issue": 184,
+      "migration": "0049",
+      "status": "planned"
+    },
+    {
+      "name": "risk_snapshot_revision_kinds",
+      "owner_issue": 252,
+      "migration": "0050",
+      "status": "planned"
+    },
+    {
+      "name": "protocol_deployments",
+      "owner_issue": 506,
+      "migration": "0051",
+      "status": "planned"
+    },
+    {
+      "name": "protocol_control_observations",
+      "owner_issue": 506,
+      "migration": "0051",
+      "status": "planned"
+    },
+    {
+      "name": "protocol_audit_records",
+      "owner_issue": 506,
+      "migration": "0051",
+      "status": "planned"
+    },
+    {
+      "name": "external_loss_event_taxonomy",
+      "owner_issue": 507,
+      "migration": "0052",
+      "status": "planned"
+    },
+    {
+      "name": "external_loss_events",
+      "owner_issue": 507,
+      "migration": "0052",
+      "status": "planned"
+    },
+    {
+      "name": "external_loss_event_subjects",
+      "owner_issue": 507,
+      "migration": "0052",
+      "status": "planned"
+    },
+    {
+      "name": "external_loss_event_sources",
+      "owner_issue": 507,
+      "migration": "0052",
+      "status": "planned"
+    },
+    {
+      "name": "external_loss_event_reviews",
+      "owner_issue": 507,
+      "migration": "0052",
       "status": "planned"
     }
   ],
@@ -3205,8 +3354,8 @@
       "entry": "return-series",
       "test": "test/return-series.mjs",
       "pr": 643,
-      "status": "requested",
-      "note": "#512 market-quality flags and return-series builder; offline"
+      "status": "main",
+      "note": "#512 market-quality flags and return-series builder; offline; registered by session 03 (#644)"
     },
     {
       "file": "test/run.mjs",
@@ -3223,6 +3372,107 @@
       "pr": 649,
       "status": "requested",
       "note": "#508 D1 control-event store: conformance with the memory store; schema applied over the real migrations; offline"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "quota-api",
+      "test": "test/quota-api.mjs",
+      "pr": 642,
+      "status": "main",
+      "note": "requested by session 12 on #200 (7714595969); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "api-client",
+      "test": "test/api-client.mjs",
+      "pr": 646,
+      "status": "main",
+      "note": "requested by session 11 on #200 (7714747612); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "direct-fetch-baseline",
+      "test": "test/direct-fetch-baseline.mjs",
+      "pr": 646,
+      "status": "main",
+      "note": "requested by session 11 on #200 (7714747612); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "alert-missing-data",
+      "test": "test/alert-missing-data.mjs",
+      "pr": 650,
+      "status": "main",
+      "note": "requested by session 04 on #200 (7714825331); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "legacy-row-class",
+      "test": "test/legacy-row-class.mjs",
+      "pr": 650,
+      "status": "main",
+      "note": "requested by session 04 on #200 (7714825331); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "badge-score-cases",
+      "test": "test/badge-score-cases.mjs",
+      "pr": 650,
+      "status": "main",
+      "note": "requested by session 04 on #200 (7714825331); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "derived-row-guards",
+      "test": "test/derived-row-guards.mjs",
+      "pr": 657,
+      "status": "main",
+      "note": "requested by session 07 on #200 (7715103876); reads migrations/0042_derived_row_guards.sql; registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-advanced-entry",
+      "test": "test/validation-advanced-entry.mjs",
+      "pr": 653,
+      "status": "main",
+      "note": "requested by session 09 on #200 (7715116092); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-tail-risk",
+      "test": "test/validation-tail-risk.mjs",
+      "pr": 658,
+      "status": "main",
+      "note": "requested by session 09 on #200 (7715116092); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "browser-env",
+      "test": "test/browser-env.mjs",
+      "pr": 660,
+      "status": "main",
+      "note": "requested by session 05 on #200 (7715272759) in S05-s03-workflow.patch; registered by session 03 (#644)"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "Google sign-in over HTTPS on the Worker (browser, #566)",
+      "pr": 648,
+      "status": "main",
+      "note": "requested by session 12 on #200 (7714796682); after the workerd keyboard flow; added by session 03 (#644)"
+    },
+    {
+      "file": ".github/workflows/tests.yml",
+      "entry": "shared browser install, revision check, research_entry control and rehearsal, first-failure artifact (#579, #597)",
+      "pr": 660,
+      "status": "main",
+      "note": "S05-s03-workflow.patch; the tail hunk placed after the admin Health step by session 03 (#644)"
+    },
+    {
+      "file": ".github/workflows/deploy.yml",
+      "entry": "shared browser install, revision check, first-failure artifact (#579)",
+      "pr": 660,
+      "status": "main",
+      "note": "S05-s03-workflow.patch, applied by session 03 (#644); test/worker-release-contract.mjs and test/release-record.mjs now check the shared install script"
     }
   ]
 }
