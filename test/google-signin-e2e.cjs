@@ -218,15 +218,17 @@ async function linkingAndLogout(browser) {
   await page.waitForSelector("#account-email-start:not([disabled])", { timeout: 15_000 });
   const mailsBefore = google.mails.length;
   await page.fill("#account-email", "link@example.test");
-  await page.click("#account-email-start");
+  // Click the submit control. A click on the form hits its center, which is the
+  // address field when the button wraps onto the next line.
+  await page.locator("#account-email-start button[type=submit]").click();
   const deadline = Date.now() + 15_000;
   while (google.mails.length === mailsBefore && Date.now() < deadline) await page.waitForTimeout(100);
   const mail = google.mails[google.mails.length - 1] || "";
   const code = (/Enter (\d{8}) /.exec(mail) || [])[1];
-  ok("email sign-in: the code arrives through the stubbed Gmail send only", !!code && /To: link@example\.test/.test(mail), mail.slice(0, 120));
+  ok("email sign-in: the code arrives through the stubbed Gmail send only", !!code && /To: link@example\.test/.test(mail), code ? mail.slice(0, 120) : await page.locator("#account-error, #account-status").allTextContents());
   await page.waitForSelector("#account-code:not([hidden])", { timeout: 10_000 }).catch(() => {});
   await page.fill("#account-code", code || "00000000");
-  await page.click("#account-email-verify");
+  await page.locator("#account-email-verify button[type=submit]").click();
   await page.waitForFunction(() => /signed in/i.test(document.getElementById("account-status").textContent), null, { timeout: 15_000 }).catch(() => {});
   const userBefore = await meUser(page);
   ok("signed in by email (another method) before linking", !!userBefore, userBefore);
