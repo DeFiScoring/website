@@ -12,6 +12,8 @@ import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFea
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
+import { overrideExpiryRequests } from "../worker/lib/review-queue.js";
+import { RISK_OVERRIDE_AUDIT, composeAudit, toReviewQueueOverrides, storedEvidence } from "../worker/lib/overrides.js";
 import { createOverride, revokeOverride, overrideProblems, listOverrides, overrideHistory, activeOverrides, applyOverrides, OVERRIDE_KINDS,
   CONDITION_CODES, CRITICAL_CONDITIONS, CONDITIONS_VERSION, CONDITION_STATES, conditionSummary, conditionState, conditionAbsentText, overrideExportFields } from "../worker/lib/overrides.js";
 import { TYPE_NAMES } from "../worker/lib/evidence.js";
@@ -30,7 +32,16 @@ const DAY = 86400;
 const MAX = 30 * DAY; // fixture bound; the governance maximum is set under #117
 const db = new D1(path.join(root, "migrations"));
 
+// Synthetic stored evidence the overrides cite (evidence store manifest, 0032).
+const EV = "sha256:" + "a1".repeat(32), EV_EXPIRED = "sha256:" + "b2".repeat(32);
+async function seedEvidence(db) {
+  for (const [ref, state] of [[EV, "stored"], [EV_EXPIRED, "expired"]]) {
+    await db.prepare(`INSERT INTO evidence_objects (ref, key, cls, size, state, evidence_type, ingested_at, tombstone_rule, tombstone_reason, expired_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .bind(ref, "evidence/" + ref, "evidence", 10, state, "issuer_disclosure", T(0), state === "expired" ? "retention" : null, state === "expired" ? "synthetic" : null, state === "expired" ? T(0) : null).run();
+  }
+}
 async function setupModel(db) {
+  await seedEvidence(db);
   await registerFamily(db, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
   const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
     params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
@@ -62,7 +73,7 @@ const publish = async (day, d = db, ctxFor = contextFor) => getSnapshot(d, (awai
 const item = (snap, i) => snap.items.find((x) => x.subject.id === SUBJECTS[i].subject_id);
 
 const base = (over = {}) => ({ ...SUBJECTS[2], kind: "withhold", reason_code: "material_incident", reason_text: "Issuer paused redemptions (synthetic).",
-  evidence_refs: ["evidence:synthetic/incident-001"], actor_role: "risk_reviewer", approval_ref: "review-log#synthetic-1",
+  evidence_refs: [EV], actor_role: "risk_reviewer", approval_ref: "review-log#synthetic-1",
   starts_at: T(0), expires_at: T(1, 18), review_by: T(1), ...over });
 const err = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
 
@@ -170,6 +181,68 @@ for (const sql of ["DELETE FROM risk_overrides", "DELETE FROM risk_override_audi
 check("overrides, their audit rows and events are append-only", mut === 3);
 
 
+
+// ── #184: missing evidence, audit-atomic writes, swappable audit store ─────
+const rowsFor = async (d, subj) => (await d.prepare("SELECT COUNT(*) AS n FROM risk_overrides WHERE subject_id = ?").bind(subj.subject_id).first()).n;
+const missingEv = await err(() => createOverride(db, base({ ...SUBJECTS[21], evidence_refs: [EV, "sha256:" + "c3".repeat(32)] }), { max_seconds: MAX, at: T(0) }));
+check("#184: an override citing evidence that is not in the evidence store is refused, naming the ref, and nothing is written",
+  missingEv?.code === "evidence_unresolved" && /evidence_not_found:sha256:c3/.test(missingEv.message) && (await rowsFor(db, SUBJECTS[21])) === 0, missingEv?.message);
+const expiredEv = await err(() => createOverride(db, base({ ...SUBJECTS[21], evidence_refs: [EV_EXPIRED] }), { max_seconds: MAX, at: T(0) }));
+check("#184: an override citing expired (tombstoned) evidence is refused", expiredEv?.code === "evidence_unresolved" && /evidence_expired/.test(expiredEv.message), expiredEv?.message);
+check("#184: free-text evidence strings no longer pass", (await err(() => createOverride(db, base({ ...SUBJECTS[21], evidence_refs: ["see the forum"] }), { max_seconds: MAX, at: T(0) })))?.code === "evidence_unresolved");
+check("#184: the evidence check cannot be switched off", (await err(() => createOverride(db, base({ ...SUBJECTS[21] }), { max_seconds: MAX, at: T(0), evidence: null })))?.code === "evidence_check_required");
+check("#184: the evidence resolver is swappable (e.g. reviewed evidence item ids)",
+  !!(await createOverride(db, base({ ...SUBJECTS[22], evidence_refs: ["evi_synthetic_1"], reason_text: "cites an evidence item (synthetic)" }), { max_seconds: MAX, at: T(5, 1),
+    evidence: async (_d, refs) => refs.filter((r) => !r.startsWith("evi_")).map((r) => `evidence_not_found:${r}`) })).override_id);
+check("#184: storedEvidence reports an unavailable store instead of passing", (await storedEvidence({ prepare: () => { throw new Error("no such table"); } }, [EV])).join() === "evidence_store_unavailable");
+
+// Real batch, real rollback: the audit statement fails inside the same transaction.
+const badHash = { name: "bad", statements: (d, e) => [d.prepare("INSERT INTO risk_override_audit (override_id, record_hash, actor_role, at) VALUES (?,?,?,?)").bind(e.override_id, "short", e.actor_role, e.at)] };
+const atomic1 = await err(() => createOverride(db, base({ ...SUBJECTS[23], reason_text: "audit insert violates its CHECK" }), { max_seconds: MAX, at: T(0), audit: badHash }));
+check("#184: when the audit write fails inside the batch, the write reports failure and no override row exists",
+  atomic1?.code === "override_not_recorded" && (await rowsFor(db, SUBJECTS[23])) === 0, atomic1?.message);
+const goneStore = { name: "gone", statements: (d, e) => [d.prepare("INSERT INTO durable_audit_missing (override_id) VALUES (?)").bind(e.override_id)] };
+const atomic2 = await err(() => createOverride(db, base({ ...SUBJECTS[23], reason_text: "durable store unavailable" }), { max_seconds: MAX, at: T(0), audit: composeAudit(RISK_OVERRIDE_AUDIT, goneStore) }));
+check("#184: when a composed durable store is unavailable, neither the override nor the default audit row is written",
+  atomic2?.code === "override_not_recorded" && (await rowsFor(db, SUBJECTS[23])) === 0 &&
+  (await db.prepare("SELECT COUNT(*) AS n FROM risk_override_audit a JOIN risk_overrides o USING (override_id) WHERE o.subject_id = ?").bind(SUBJECTS[23].subject_id).first()).n === 0);
+const throwing = { name: "throws", statements: () => { throw new Error("chain head unavailable"); } };
+const atomic3 = await err(() => createOverride(db, base({ ...SUBJECTS[23], reason_text: "store throws while preparing" }), { max_seconds: MAX, at: T(0), audit: throwing }));
+check("#184: a store that fails while preparing its record writes nothing", atomic3?.code === "override_not_recorded" && (await rowsFor(db, SUBJECTS[23])) === 0, atomic3?.message);
+check("#184: an override without an audit store is refused", (await err(() => createOverride(db, base({ ...SUBJECTS[23] }), { max_seconds: MAX, at: T(0), audit: null })))?.code === "override_invalid");
+
+// Swappable store: a stand-in durable table receives create and revoke records in the same batch.
+db.db.exec("CREATE TABLE test_durable_audit (action TEXT NOT NULL, override_id TEXT NOT NULL, actor_role TEXT NOT NULL, at TEXT NOT NULL)");
+const durable = { name: "durable_stand_in", statements: (d, e) => [d.prepare("INSERT INTO test_durable_audit (action, override_id, actor_role, at) VALUES (?,?,?,?)").bind(e.action, e.override_id, e.actor_role, e.at)] };
+const composed = composeAudit(RISK_OVERRIDE_AUDIT, durable);
+const sw = await createOverride(db, base({ ...SUBJECTS[23], reason_text: "audited twice (synthetic)", starts_at: T(5, 2), expires_at: T(8), review_by: T(7) }), { max_seconds: MAX, at: T(5, 2), audit: composed });
+check("#184: a composed store writes the default and the durable record with the override", sw.audit_store === "risk_override_audit+durable_stand_in" &&
+  (await db.prepare("SELECT COUNT(*) AS n FROM test_durable_audit WHERE override_id = ? AND action = 'create'").bind(sw.override_id).first()).n === 1 &&
+  (await activeOverrides(db, SUBJECTS[23], T(5, 3))).some((o) => o.override_id === sw.override_id));
+const revFail = await err(() => revokeOverride(db, sw.override_id, { actor_role: "risk_reviewer", reason: "synthetic", at: T(5, 4), audit: composeAudit(RISK_OVERRIDE_AUDIT, goneStore) }));
+check("#184: a revocation whose audit write fails is not recorded, and the override stays in force",
+  revFail?.code === "revocation_not_recorded" && (await activeOverrides(db, SUBJECTS[23], T(5, 5))).some((o) => o.override_id === sw.override_id), revFail?.message);
+await revokeOverride(db, sw.override_id, { actor_role: "risk_reviewer", reason: "resolved (synthetic)", at: T(5, 6), audit: composed });
+check("#184: a revocation through the composed store writes its durable record and stops the override",
+  (await db.prepare("SELECT COUNT(*) AS n FROM test_durable_audit WHERE override_id = ? AND action = 'revoke'").bind(sw.override_id).first()).n === 1 &&
+  !(await activeOverrides(db, SUBJECTS[23], T(5, 7))).some((o) => o.override_id === sw.override_id));
+
+// Export rows carry the marker for 100% of affected items (JSON and CSV share overrideExportFields).
+const rows = [s0, s1, s2].flatMap((sn) => sn.items.map((i) => ({ i, r: overrideExportFields(i) })));
+const affected = rows.filter((x) => x.i.overrides.length);
+const csvLine = (r) => Object.values(r).map((v) => JSON.stringify(String(v))).join(",");
+check("#184: 100% of affected items' export rows carry override id, kind, reason code and expiry; unaffected rows carry none",
+  affected.length === all.length && affected.every(({ i, r }) => r.overridden && r.override_ids === i.overrides.map((m) => m.override_id).join(";") &&
+    r.override_reason_codes && r.override_expires_at && csvLine(r).includes(i.overrides[0].override_id)) &&
+  rows.filter((x) => !x.i.overrides.length).every(({ r }) => !r.overridden && r.override_ids === ""));
+
+// Review queue (S14) reads the console list through the adapter.
+const now5 = Date.parse(T(4, 0));
+const rq = overrideExpiryRequests(toReviewQueueOverrides(await listOverrides(db, { now: T(4, 0), soon_seconds: 2 * DAY })), now5, 2 * DAY * 1000);
+check("#184: the review-queue adapter yields one request per expiring or expired override, none for revoked or unaudited ones",
+  rq.some((x) => x.links.override_id === low.override_id && /within the notice/.test(x.reason)) && rq.some((x) => x.links.override_id === w.override_id && /has expired/.test(x.reason)) &&
+  !rq.some((x) => x.links.override_id === cap.override_id) && !rq.some((x) => x.subject_id === SUBJECTS[7].subject_id), rq.map((x) => [x.subject_id, x.reason]));
+
 // ── #525: critical conditions on reviewed overrides ────────────────────────
 const PROPOSED = fs.readFileSync(path.join(root, "test/fixtures/overrides/proposed-override-conditions.sql"), "utf8");
 const withConditions = () => { const d = new D1(path.join(root, "migrations")); d.db.exec(PROPOSED); return d; };
@@ -185,7 +258,7 @@ check("#525: docs/models/critical-conditions.md lists every code with its confir
   CONDITION_STATES.every((st) => ccDoc.includes("`" + st + "`")));
 check("#525: absence reads 'no critical condition recorded as of <date>'", conditionAbsentText("2026-12-01T12:00:00.000Z") === "no critical condition recorded as of 2026-12-01");
 
-const cond = (over = {}) => ({ condition_code: "impaired_redemption", condition_evidence_type: "issuer_disclosure", condition_evidence_ref: "evidence:synthetic/incident-001", ...over });
+const cond = (over = {}) => ({ condition_code: "impaired_redemption", condition_evidence_type: "issuer_disclosure", condition_evidence_ref: EV, ...over });
 check("#525: a code outside the vocabulary cannot be stored (library)", overrideProblems(base(cond({ condition_code: "rug_pull" })), { max_seconds: MAX }).includes("condition_code_unknown:rug_pull"));
 check("#525: an evidence type that cannot confirm the condition is refused", overrideProblems(base(cond({ condition_evidence_type: "derived" })), { max_seconds: MAX }).includes("condition_evidence_type_cannot_confirm"));
 check("#525: the confirming evidence must be one of the override's cited references", overrideProblems(base(cond({ condition_evidence_ref: "evidence:other" })), { max_seconds: MAX }).includes("condition_evidence_ref_not_cited"));

@@ -130,13 +130,66 @@ export function overrideProblems(o, { max_seconds }) {
   return p;
 }
 
+// ── audit store (swappable) ─────────────────────────────────────────────────
+//
+// The override row and its audit record are written in ONE db.batch, so a
+// failed audit write leaves no override (D1 runs a batch as one transaction).
+// The store only contributes prepared statements to that batch, so a durable
+// audit chain (S12) can replace the default without changing this module:
+//
+//   { name, statements(db, entry) -> D1PreparedStatement[] }
+//   entry = { action: 'create' | 'revoke', override_id, record_hash, actor_role, reason?, at }
+//
+// Application joins on risk_override_audit, so a replacement store is composed
+// with the default (composeAudit) until application reads the durable chain.
+// The default writes risk_override_audit (migration 0034). That table holds
+// one row per override, so it has no revocation record: revocations are
+// audited only by a store that supplies one (see docs/models/overrides.md).
+export const RISK_OVERRIDE_AUDIT = Object.freeze({
+  name: 'risk_override_audit',
+  statements(db, e) {
+    if (e.action === 'create') return [db.prepare('INSERT INTO risk_override_audit (override_id, record_hash, actor_role, at) VALUES (?,?,?,?)').bind(e.override_id, e.record_hash, e.actor_role, e.at)];
+    return [];
+  },
+});
+
+/** Several stores contributing to the same batch, e.g. the default plus a durable chain. */
+export function composeAudit(...stores) {
+  return Object.freeze({ name: stores.map((x) => x.name).join('+'), statements: (db, e) => stores.flatMap((x) => x.statements(db, e)) });
+}
+
+// ── evidence check ──────────────────────────────────────────────────────────
+//
+// Every evidence reference must resolve before an override is stored. The
+// resolver is swappable (evidence items, #184 relationships, may add their
+// own ids); the default resolves against the evidence store manifest
+// (evidence_objects, migration 0032, read only): a ref must exist and be in
+// state 'stored'. Returns a list of problems, empty when every ref resolves.
+export async function storedEvidence(db, refs) {
+  const p = [];
+  for (const ref of refs) {
+    let row = null;
+    try { row = await db.prepare('SELECT state FROM evidence_objects WHERE ref = ?').bind(ref).first(); } catch { return ['evidence_store_unavailable']; }
+    if (!row) p.push(`evidence_not_found:${ref}`);
+    else if (row.state !== 'stored') p.push(`evidence_expired:${ref}`);
+  }
+  return p;
+}
+
 /**
- * Store an override and its audit row in one batch. If the audit row cannot
- * be written, the override is not applied (application joins on the audit).
+ * Store an override and its audit record in one batch. A failed audit write
+ * rolls the override back, and application additionally joins on the audit
+ * row (fail closed twice).
+ *
+ * opts: { max_seconds, at, audit = RISK_OVERRIDE_AUDIT, evidence = storedEvidence }
  */
-export async function createOverride(db, o, { max_seconds, at = new Date().toISOString() }) {
+export async function createOverride(db, o, { max_seconds, at = new Date().toISOString(), audit = RISK_OVERRIDE_AUDIT, evidence = storedEvidence }) {
   const problems = overrideProblems(o, { max_seconds });
+  if (!audit || typeof audit.statements !== 'function') problems.push('audit_store_required');
   if (problems.length) throw new OverrideError('override_invalid', problems.join(', '));
+  if (typeof evidence !== 'function') throw new OverrideError('evidence_check_required');
+  const missing = await evidence(db, o.evidence_refs);
+  if (missing.length) throw new OverrideError('evidence_unresolved', missing.join(', '));
   const record = { subject_type: o.subject_type, subject_id: o.subject_id, kind: o.kind, dimension_key: o.dimension_key ?? null, min_severity: o.min_severity ?? null,
     reason_code: o.reason_code, reason_text: o.reason_text, evidence_refs: o.evidence_refs, actor_role: o.actor_role, approval_ref: o.approval_ref,
     starts_at: o.starts_at, expires_at: o.expires_at, review_by: o.review_by, created_at: at };
@@ -157,16 +210,24 @@ export async function createOverride(db, o, { max_seconds, at = new Date().toISO
   try {
     await db.batch([
       db.prepare(`INSERT INTO risk_overrides (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...vals),
-      db.prepare('INSERT INTO risk_override_audit (override_id, record_hash, actor_role, at) VALUES (?,?,?,?)').bind(override_id, record_hash, record.actor_role, at),
+      ...audit.statements(db, { action: 'create', override_id, record_hash, actor_role: record.actor_role, at }),
     ]);
   } catch (e) {
     throw new OverrideError('override_not_recorded', e.message);
   }
-  return { override_id, record_hash };
+  return { override_id, record_hash, audit_store: audit.name };
 }
 
-export async function revokeOverride(db, override_id, { actor_role, reason, at = new Date().toISOString() }) {
-  await db.prepare("INSERT INTO risk_override_events (override_id, event, actor_role, reason, at) VALUES (?, 'revoked', ?, ?, ?)").bind(override_id, actor_role, reason, at).run();
+/** Revoke: the event and any audit record the store supplies are one batch; a failed audit write leaves no revocation. */
+export async function revokeOverride(db, override_id, { actor_role, reason, at = new Date().toISOString(), audit = RISK_OVERRIDE_AUDIT }) {
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO risk_override_events (override_id, event, actor_role, reason, at) VALUES (?, 'revoked', ?, ?, ?)").bind(override_id, actor_role, reason, at),
+      ...audit.statements(db, { action: 'revoke', override_id, record_hash: null, actor_role, reason, at }),
+    ]);
+  } catch (e) {
+    throw new OverrideError('revocation_not_recorded', e.message);
+  }
 }
 
 function rowToPublic(r) {
@@ -261,4 +322,16 @@ export function overrideExportFields(item) {
     critical_condition_codes: c.codes.join(';'),
     critical_condition_text: c.text,
   };
+}
+
+/**
+ * Adapter for the review queue (S14, worker/lib/review-queue.js
+ * overrideExpiryRequests), which reads { id, subject_id, active, expires_at:
+ * epoch ms }. Input: listOverrides() output.
+ */
+export function toReviewQueueOverrides(list) {
+  // `active` here means "recorded and not revoked": an expired override stays
+  // in the feed so the queue can report that it expired without renewal.
+  return list.map((o) => ({ id: o.override_id, subject_id: o.subject.id, subject_type: o.subject.type,
+    active: ['active', 'expiring_soon', 'expired'].includes(o.state), expires_at: ms(o.expires_at), state: o.state }));
 }
