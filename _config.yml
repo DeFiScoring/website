@@ -102,6 +102,7 @@ exclude:
   - README.md
   - SECURITY.md
   - docs/release-publisher.md
+  - docs/handoffs
   - Gemfile
   - Gemfile.lock
   - vendor
