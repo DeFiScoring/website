@@ -99,6 +99,20 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.goto(base + "/account/");
     await page.getByRole("button", { name: "Continue with Google" }).click();
     await page.waitForURL(base + "/dashboard/");
+    // #255: a signed-out refusal on a research page returns there (same origin,
+    // path only); look-alike and non-page paths still fall back to /dashboard/.
+    for (const [next, landing] of [
+      ["/research/views/?view=fixture-view", "/research/views/?view=fixture-view"],
+      ["/research/?band=low", "/research/?band=low"],
+      ["/researcher/", "/dashboard/"],
+      ["/api/auth/logout", "/dashboard/"],
+      ["https://external.example/research/", "/dashboard/"],
+    ]) {
+      signedIn = false;
+      await page.goto(base + "/account/?next=" + encodeURIComponent(next));
+      await page.getByRole("button", { name: "Continue with Google" }).click();
+      await page.waitForURL(base + landing);
+    }
     method = "wallet";
     await page.goto(base + "/account/");
     await page.getByRole("button", { name: "Link a Google account" }).click();
@@ -125,7 +139,7 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.getByRole("button", { name: /Fixture Wallet Detected/ }).click();
     await page.getByText("Linked sign-in methods: crypto wallet.").waitFor();
     assert.deepEqual(errors, []);
-    console.log("  PASS  Email retry, walletless session, logout, Google return, blocked external return, unavailable providers and provider-selected wallet sign-in");
+    console.log("  PASS  Email retry, walletless session, logout, Google return, research return, blocked external and look-alike returns, unavailable providers and provider-selected wallet sign-in");
   } finally {
     await context.close();
   }

@@ -124,8 +124,11 @@ const nextAttempt = () => "att_" + Date.now().toString(36) + "_" + (++attemptSeq
  *   const adapter = defineAdapter({ id: "alchemy:ethereum", operations: {
  *     async getHead(req, ctx) { return { value: { number, hash }, block: { number, hash }, finality: "latest" }; },
  *   }});
+ *
+ * `clock` and `attemptId` are injectable so that a replay with a controlled
+ * clock and a seeded id source gives byte-identical results (#206).
  */
-export function defineAdapter({ id, operations, clock = () => Date.now() }) {
+export function defineAdapter({ id, operations, clock = () => Date.now(), attemptId = nextAttempt }) {
   if (!isStr(id)) throw new TypeError("adapter id required");
   const unknown = Object.keys(operations || {}).filter((k) => !OPERATIONS[k]);
   if (unknown.length) throw new TypeError("adapter " + id + " declares operations outside the read-only set: " + unknown.join(", "));
@@ -133,7 +136,7 @@ export function defineAdapter({ id, operations, clock = () => Date.now() }) {
   for (const op of Object.keys(OPERATIONS)) {
     const impl = operations[op];
     wrapped[op] = async (request = {}, ctx = {}) => {
-      const base = { endpointId: id, attemptId: ctx.attemptId || nextAttempt() };
+      const base = { endpointId: id, attemptId: ctx.attemptId || attemptId() };
       const fail = (code, detail) => ({ ok: false, error: { code, detail: detail == null ? undefined : String(detail).slice(0, 200) }, ...base, observedAt: clock() });
       if (!OPERATIONS[op].request(request)) return fail("malformed", "invalid request for " + op);
       if (!impl) return fail("unsupported", op);

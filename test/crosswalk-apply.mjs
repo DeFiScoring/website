@@ -76,6 +76,31 @@ check("acceptance needs a steward actor, never a job", threw);
   check("a proposal for a blocked subject is rejected", blk[0].status === "rejected-blocked");
 }
 
+/* --- a failed or partial provider run changes no mapping (#154) --- */
+{
+  const snap = async () => JSON.stringify((await db.prepare("SELECT * FROM registry_identifier_mappings ORDER BY id").all()).results);
+  const events = async () => (await db.prepare("SELECT COUNT(*) AS n FROM registry_events").first()).n;
+  const D = mintId("asset");
+  await createAsset(db, { id: D, validFrom: T0 }, prov(T0, "aD"), { reason: "fixture", eventKey: "xwt:aD" });
+  const KD = "eip155:990003/erc20:0x" + "d".repeat(40);
+  const fresh = { proposals: [{ provider: "provider-c", provider_id_kind: "asset", provider_id: "pc-1", subject_id: D, method: "contract-exact", evidence: [KD] }], blocked_subjects: [] };
+  const item = [{ providerId: "pc-1", providerIdKind: "asset", deployments: [dep(KD)] }];
+  const bad = {
+    partial: { provider: "provider-c", observedAt: T0 + 4 * DAY, run: { ok: true, pagesExpected: 3, pagesReceived: 1 }, items: item },
+    timeout: { provider: "provider-c", observedAt: T0 + 4 * DAY, run: { ok: true, timedOut: true }, items: item },
+    failed: { provider: "provider-c", observedAt: T0 + 4 * DAY, run: { ok: false }, items: item },
+    empty: { provider: "provider-c", observedAt: T0 + 4 * DAY, run, items: [] },
+  };
+  for (const [name, listing] of Object.entries(bad)) {
+    const before = await snap(), ev0 = await events();
+    const r = await applyAcceptedProposals(db, fresh, [listing], { accepted: new Set([proposalKey(fresh.proposals[0])]), steward: "steward:alice", recordedAt: T0 + 5 * DAY });
+    check(`a ${name} run: an accepted proposal is refused and the mapping table is byte-identical, no event`,
+      r[0].status === "rejected-incomplete-run" && (await snap()) === before && (await events()) === ev0, r);
+  }
+  const good = await applyAcceptedProposals(db, fresh, [{ ...bad.partial, run }], { accepted: new Set([proposalKey(fresh.proposals[0])]), steward: "steward:alice", recordedAt: T0 + 5 * DAY });
+  check("the same proposal from a complete run applies", good[0].status === "applied", good);
+}
+
 /* --- attribution of observations (#161 input) --- */
 {
   const at = T0 + 2 * DAY;

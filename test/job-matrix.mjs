@@ -11,9 +11,11 @@
 //   (f) re-score only: the tick counts its own subrequests correctly and
 //       stays within its configured budget (RESCORE_SUBREQUEST_BUDGET)
 //
-// A case that fails today is listed in EXPECTED with the issue that tracks
-// the fix. The listing is strict: an expected failure that starts passing
-// fails this suite, so the table cannot drift from the code. Ingestion and
+// A case that fails today is registered in test/known-failures.json with its
+// observed failure signature and the issue that tracks the fix. The register
+// is strict: a different failure, an expired entry or an expected failure that
+// starts passing fails this suite. KNOWN_FAILURES_DUMP=1 prints each failing
+// case's observed signature, for registering or reviewing one. Ingestion and
 // backfill have their own matrices in test/ingest.mjs and test/backfill.mjs
 // (#144, #145) and are not on main yet.
 //
@@ -25,11 +27,9 @@ import { D1, KV } from "./d1.mjs";
 import { installProviderHarness, FAULT_KINDS } from "./lib/provider-faults.mjs";
 import * as rescoreModule from "../worker/handlers/rescore.js";
 const { runScheduledRescore } = rescoreModule;
-// The #143 queue (#330: claimDue/completeItem, attempt tracking, backoff)
-// exports rescoreConfig. Its presence changes which findings still hold.
-const RESCORE_QUEUED = typeof rescoreModule.rescoreConfig === "function";
 import { scanAlertRules } from "../worker/handlers/cron.js";
 import { refreshSanctionsList, _resetSanctionsCache } from "../worker/lib/sanctions.js";
+import { createRegister } from "./lib/known-failures.mjs";
 
 const results = [];
 const report = { pass: 0, xfail: 0, fail: 0, xpass: 0 };
@@ -57,52 +57,26 @@ console.log(`subrequest limit per invocation: ${SUBREQUEST_BUDGET} (${PLATFORM.s
 
 const KINDS = [...FAULT_KINDS, "empty"];
 
-// job:kind:assertion → tracking issue. "*" matches any kind.
-const EXPECTED = {
-  // An outage on every wallet-level read is still reported as a successful
-  // score by the tick (#106). The score itself is no longer persisted (#124),
-  // so (b) holds. The failed wallet then stays stalest and blocks the healthy
-  // one until the #143 queue defers it, which is (c) and (d).
-  "rescore:*:a": "#106",
-  "rescore:*:c": RESCORE_QUEUED ? null : "#143",
-  // One wallet per tick, stalest first, no failure memory: a wallet that keeps
-  // failing blocks the rest until #143 records the failure and backs off.
-  "rescore:*:d": "#143",
-  // Before the Workers Paid limit was confirmed (#193), (e) compared against
-  // the Free-plan 50 and failed. On Paid (10,000) a tick fits; (e) only fails
-  // again if the limits table reverts to an unconfirmed cell.
-  "rescore:*:e": SUBREQUEST_BUDGET < 100 ? "#143" : null,
-  "rescore:healthy:e": SUBREQUEST_BUDGET < 100 ? "#143" : null,
-  // A single wallet scan costs more subrequests than the default scan cost
-  // and budget (45) assume, so the first claim overruns the configured
-  // budget. Both are configuration until a recorded baseline sets them
-  // (#143, #203); a synthetic harness count is not that baseline.
-  "rescore:*:f": "#143",
-  "rescore:healthy:f": "#143",
-  // A verified-empty wallet needs far fewer reads and fits the budget, and is
-  // honestly unscored — but it is never persisted, so it stays the stalest
-  // wallet and is picked on every tick: head-of-line blocking in practice.
-  "rescore:empty:a": null,
-  "rescore:empty:b": null,
-  "rescore:empty:e": null,
-  "rescore:empty:f": null,
-  // Fixed by the #143 queue (#330): a withheld wallet backs off, so the next
-  // wallet gets the following tick. Expected to fail only without it.
-  "rescore:empty:c": RESCORE_QUEUED ? null : "#143",
-};
+// Expected failures live in test/known-failures.json (#568), one entry per
+// exact case ("rescore:timeout:a"), with the failure's observed signature, the
+// owning issue, a cause group, a reviewer role and an expiry. A failing case is
+// expected only when its signature matches; a different failure, an expired
+// entry or a registered case that now passes fails this suite.
+const KF = createRegister("job-matrix");
+const kfProblems = [];
 
-function expectedFor(job, kind, a) {
-  const exact = `${job}:${kind}:${a}`;
-  if (exact in EXPECTED) return EXPECTED[exact];
-  return EXPECTED[`${job}:*:${a}`] || null;
-}
-
-function assertCase(job, kind, a, label, cond, detail) {
-  const issue = kind === "healthy" ? EXPECTED[`${job}:healthy:${a}`] || null : expectedFor(job, kind, a);
+function assertCase(job, kind, a, label, cond, detail, observed = {}) {
+  const key = `${job}:${kind}:${a}`;
   const name = `${job} × ${kind} (${a}) ${label}`;
-  if (issue) {
-    if (cond) { report.xpass++; check(name + ` — listed as expected failure ${issue} but now passes; remove it from EXPECTED`, false, detail); }
-    else { report.xfail++; console.log(`XFAIL ${name}  [${issue}]`); }
+  if (!cond && process.env.KNOWN_FAILURES_DUMP) console.log(`known-failure-observed ${JSON.stringify({ suite: "job-matrix", case: key, observed })}`);
+  if (KF.has(key)) {
+    const e = KF.entry(key);
+    if (cond) { report.xpass++; check(name + ` — registered as an expected failure (${e.issue}) but now passes; retire the entry with a check of the fixed behaviour`, false, detail); return; }
+    const al = KF.allowance(key, observed);
+    if (al.status === "allowed") { report.xfail++; console.log(`XFAIL ${name}  [${e.issue}, ${e.cause}]`); return; }
+    report.fail++;
+    kfProblems.push(al.message);
+    check(name + ` — ${al.status}`, false, al.message);
     return;
   }
   if (cond) report.pass++; else report.fail++;
@@ -171,11 +145,14 @@ async function rescoreCase(kind) {
 
   if (faulted) {
     assertCase("rescore", kind, "a", "the failed wallet's tick reports a failure or an unscored result",
-      !!w1Tick && (w1Tick.r.ok === false || w1Tick.r.scored === false), w1Tick?.r);
+      !!w1Tick && (w1Tick.r.ok === false || w1Tick.r.scored === false), w1Tick?.r,
+      { ok: w1Tick?.r.ok ?? null, scored: w1Tick?.r.scored ?? null });
     assertCase("rescore", kind, "b", "no score is persisted for a wallet whose reads all failed",
-      !rows.some((x) => x.wallet === W1 && x.score != null), rows);
+      !rows.some((x) => x.wallet === W1 && x.score != null), rows,
+      { faultedRows: rows.filter((x) => x.wallet === W1).length });
     assertCase("rescore", kind, "d", "the failed wallet is deferred so it does not stay stalest",
-      ticks.filter((t) => t.r.wallet === W1 && !t.r.skipped).length <= 1 && rows.every((x) => x.wallet !== W1), ticks.map((t) => t.r));
+      ticks.filter((t) => t.r.wallet === W1 && !t.r.skipped).length <= 1 && rows.every((x) => x.wallet !== W1), ticks.map((t) => t.r),
+      { faultedTicks: ticks.filter((t) => t.r.wallet === W1 && !t.r.skipped).length, faultedRows: rows.filter((x) => x.wallet === W1).length });
   }
   if (kind === "empty") {
     // Both wallets are verified empty: unscorable, honestly reported.
@@ -191,14 +168,16 @@ async function rescoreCase(kind) {
       rows.some((x) => x.wallet === W2 && x.score != null), rows);
   }
   const maxCalls = Math.max(...ticks.map((t) => t.calls));
-  assertCase("rescore", kind, "e", `subrequests per tick ≤ ${SUBREQUEST_BUDGET}`, maxCalls <= SUBREQUEST_BUDGET, { maxCalls });
+  assertCase("rescore", kind, "e", `subrequests per tick ≤ ${SUBREQUEST_BUDGET}`, maxCalls <= SUBREQUEST_BUDGET, { maxCalls }, { maxCalls });
   // The tick's own count is what its budget loop relies on, so it must match
   // what actually left the worker. A skipped tick reports 0 or omits it.
   const attempted = ticks.filter((t) => !t.r.skipped);
   check(`rescore × ${kind}: the tick's reported subrequests equal the requests that left it`,
     attempted.every((t) => t.r.subrequests === t.calls), attempted.map((t) => ({ reported: t.r.subrequests, counted: t.calls })));
   assertCase("rescore", kind, "f", "a tick stays within its configured subrequest budget",
-    attempted.every((t) => Number.isFinite(t.r.budget) && t.calls <= t.r.budget), attempted.map((t) => ({ calls: t.calls, budget: t.r.budget })));
+    attempted.every((t) => Number.isFinite(t.r.budget) && t.calls <= t.r.budget),
+    attempted.map((t) => ({ calls: t.calls, budget: t.r.budget })),
+    { calls: attempted.map((t) => t.calls), budget: attempted.map((t) => t.r.budget) });
   check(`rescore × ${kind}: no request left the harness`, ticks.every((t) => t.unmatched.length === 0), ticks.map((t) => t.unmatched));
 }
 
@@ -285,6 +264,8 @@ for (const kind of ["healthy", ...KINDS]) {
 }
 
 check("matrix covers every fault kind from the harness", FAULT_KINDS.every((k) => KINDS.includes(k)));
+check("every job-matrix entry in test/known-failures.json was reached as a failing case (none is stale)", KF.unused().length === 0 || kfProblems.length > 0, KF.unused());
+console.log(KF.line());
 console.log(`\nmatrix: ${report.pass} pass, ${report.xfail} expected failures (linked), ${report.xpass} unexpected passes, ${report.fail} failures`);
 const failed = results.filter((r) => !r.ok);
 console.log(`${results.length - failed.length}/${results.length} checks passed`);

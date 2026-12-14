@@ -1,5 +1,76 @@
 # Changelog
 
+## Unreleased — Re-score subrequests use the confirmed platform limit (#143)
+
+- `test/job-matrix.mjs` compares a re-score tick with the confirmed Workers
+  Paid subrequest limit (10,000). A tick of 64 fits, so the Free-plan
+  allowances for assertion (e) are retired. The same tick still overruns its
+  configured budget of 45; those assertion (f) cases are registered in
+  `test/known-failures.json` until a recorded baseline sets the scan cost
+  (#143, #203).
+
+## Unreleased — Size cut counts in the eligible coverage denominator (#169, #167)
+
+- Coverage rules 1.1.0 apply the owner's decision of 2026-12-10: in a
+  fixed-size cohort, candidates that pass the inclusion policy but fall
+  outside the size cut count in the `entity` denominator. First-cohort
+  fixture: 25/37 (was 25/27); expansion fixture: 25/150 -> 100/152 (was
+  25/28 -> 100/103).
+- Snapshots are unchanged: those candidates stay `excluded:outside-cohort-size`
+  rows, `n_eligible = n_ranked + n_withheld` holds, and the withheld-rate
+  gate is unaffected. Coverage rows carry `rules_version` 1.1.0.
+- Pinned `/api/v1/coverage` and rankings payloads regenerated (denominator
+  5 -> 6, rules version, wording, ETags). Tests: coverage 45/45,
+  first-cohort 46/46, cohort-expansion 25/25, cohort-replay-oracle 20/20,
+  v1-payloads 54/54; reverting the rule fails 6 checks across four suites.
+
+## Unreleased — Rollback alias on the capitalization read; incomplete provider runs change no mapping (#170, #154)
+
+- The capitalization read follows the rollback alias (`currentSnapshotId`)
+  like the rankings read. Before, with the alias set, rankings served the
+  pinned snapshot and capitalization the newest one. A subject outside the
+  pinned cohort now reads as not in that snapshot. `test/cohort-expansion.mjs`
+  25/25 (2 new; both fail without the change).
+- `applyAcceptedProposals` refuses a proposal whose listing comes from a
+  partial, failed, timed-out or empty provider run
+  (`rejected-incomplete-run`); the mapping table and the event ledger stay
+  byte-identical. `test/crosswalk-apply.mjs` 29/29 (5 new; all fail without
+  the change).
+
+## Unreleased — Publication requires reconciled rows (#589)
+
+- `persistSnapshot` and `restateSnapshot` now reconcile a complete build
+  against the stored observations its ranked rows cite
+  (`loadCitedObservations` + `reconcileSnapshot`) before writing. Any
+  unreconciled row (`observation-not-found`, `foreign-subject`,
+  `value-mismatch`) refuses the build as `rejected-unreconciled`, writing
+  nothing. Incomplete builds are never public and are not checked.
+- Netted rows stay explicit: a `netted` list adjusts nothing until #164
+  contracts leg amounts, so a netted row whose cited supply is the gross
+  supply is refused.
+- `reconcile: false` is an explicit opt-out for fixtures and archive
+  replays built from declared, never-stored inputs. The fixtures that use it
+  say so where they call it.
+- Tests: `test/rank-snapshot.mjs` 134/134 (13 new); removing the check
+  fails 9 of them.
+
+## Unreleased — Derived rows record at the writer's clock (#587)
+
+- `computeCap` and `computeFdv` store the writer's clock as `recorded_at`
+  (`clock.now`, default `Date.now()`). A caller's `recorded_at` is only
+  checked; more than `RECORDED_AT_SKEW_MS` (60 s) away from the clock is a
+  `TypeError` and nothing is stored. This closes the back-dated-write gap
+  left open by #602: an FDV written after a snapshot's publication but
+  stamped before it no longer changes that snapshot's pinned
+  capitalization read.
+- Historical imports and licensed backfills record when they run, with the
+  past date in `effective_at`; they appear from the next publication on.
+  Observation times and existing snapshots are not rewritten.
+- Tests: `test/observations.mjs` 95/95 (8 new), `test/read-api-v1-caps.mjs`
+  156/156 (7 new). With the check removed, 5 and 4 of them fail.
+- Not covered: rows inserted with SQL outside the helpers. A trigger
+  comparing `recorded_at` with the database clock needs a migration slot
+  (#200).
 ## Unreleased — Unregistered suites registered (#200)
 
 - **100 suites added to `test/run.mjs` SUITES** (integrator batch, session 03).
