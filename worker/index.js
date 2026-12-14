@@ -2419,8 +2419,8 @@ async function handleAccountDelete(request, env) {
     try {
       const r = await env.HEALTH_DB.prepare(sql).bind(...binds).run();
       deleted[label] = (deleted[label] || 0) + ((r && r.meta && r.meta.changes) || 0);
-    } catch (e) {
-      errors[label] = e && e.message ? e.message : String(e);
+    } catch {
+      errors[label] = "delete_query_failed";
     }
   };
 
@@ -2456,8 +2456,8 @@ async function handleAccountDelete(request, env) {
         const hashed = Array.from(new Uint8Array(sig))
           .map((b) => b.toString(16).padStart(2, "0")).join("");
         await run("intel_events", "DELETE FROM intel_events WHERE hashed_wallet = ?", [hashed]);
-      } catch (e) {
-        errors.intel_events = e && e.message ? e.message : String(e);
+      } catch {
+        errors.intel_events = "delete_query_failed";
       }
     }
   } else {
@@ -2505,9 +2505,9 @@ async function runRetentionPrune(env) {
       .bind(cutoffMs)
       .run();
     summary.deleted.intel_events = (r && r.meta && r.meta.changes) || 0;
-  } catch (e) {
+  } catch {
     summary.ok = false;
-    summary.intel_events_error = e && e.message ? e.message : String(e);
+    summary.intel_events_error = "retention_query_failed";
   }
   // health_scores — raw per-computation snapshots. Keep aggregates path open
   // for a future rollup table; for now, prune raw history past the window.
@@ -2517,17 +2517,17 @@ async function runRetentionPrune(env) {
       .bind(cutoffMs)
       .run();
     summary.deleted.health_scores = (r && r.meta && r.meta.changes) || 0;
-  } catch (e) {
+  } catch {
     summary.ok = false;
-    summary.health_scores_error = e && e.message ? e.message : String(e);
+    summary.health_scores_error = "retention_query_failed";
   }
   // job_runs (#142): keeps each job's latest success whatever its age.
   try {
     const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
     if (r.available) summary.deleted.job_runs = r.deleted || 0;
-  } catch (e) {
+  } catch {
     summary.ok = false;
-    summary.job_runs_error = e && e.message ? e.message : String(e);
+    summary.job_runs_error = "retention_query_failed";
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row
@@ -2543,9 +2543,9 @@ async function runRetentionPrune(env) {
       .bind(nowMs)
       .run();
     summary.deleted.siwe_nonces = (r && r.meta && r.meta.changes) || 0;
-  } catch (e) {
+  } catch {
     summary.ok = false;
-    summary.siwe_nonces_error = e && e.message ? e.message : String(e);
+    summary.siwe_nonces_error = "retention_query_failed";
   }
   try {
     const r = await env.HEALTH_DB
@@ -2553,9 +2553,9 @@ async function runRetentionPrune(env) {
       .bind(nowMs)
       .run();
     summary.deleted.sessions = (r && r.meta && r.meta.changes) || 0;
-  } catch (e) {
+  } catch {
     summary.ok = false;
-    summary.sessions_error = e && e.message ? e.message : String(e);
+    summary.sessions_error = "retention_query_failed";
   }
   // Authentication codes, OAuth challenges and their rate-limit buckets are ephemeral.
   for (const table of ["auth_email_challenges", "auth_email_throttles", "auth_google_states"]) {
@@ -2578,9 +2578,9 @@ async function runRetentionPrune(env) {
       .bind(nowMs - 90 * 24 * 60 * 60 * 1000)
       .run();
     summary.deleted.stripe_events = (r && r.meta && r.meta.changes) || 0;
-  } catch (e) {
+  } catch {
     summary.ok = false;
-    summary.stripe_events_error = e && e.message ? e.message : String(e);
+    summary.stripe_events_error = "retention_query_failed";
   }
   return summary;
 }

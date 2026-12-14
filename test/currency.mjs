@@ -56,7 +56,7 @@ globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
   const J = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
 
-  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+  if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
     const q = new URL(u).searchParams;
     const action = q.get("action");
     const chainid = q.get("chainid");
@@ -74,7 +74,7 @@ globalThis.fetch = async (input, init) => {
     return J({ status: "0", message: "No records found", result: [] });
   }
 
-  if (u.includes("coingecko.com")) {
+  if (new URL(u).hostname === "api.coingecko.com") {
     const q = new URL(u).searchParams;
     const vs = (q.get("vs_currencies") || "").toLowerCase();
     seen.vs.add(vs);
@@ -87,13 +87,13 @@ globalThis.fetch = async (input, init) => {
     if (ids.includes("usd-coin")) out["usd-coin"] = { [vs]: rate };
     return J(out);
   }
-  if (u.includes("llama.fi")) {
+  if (new URL(u).hostname === "api.llama.fi") {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: ETH_USD, symbol: "ETH" };
     return J({ coins });
   }
-  if (u.includes("snapshot.org")) return J({ data: { votes: [] } });
+  if (new URL(u).hostname === "hub.snapshot.org") return J({ data: { votes: [] } });
   // Any JSON-RPC call (DeFi position reads): an empty but well-formed answer.
   if (init && typeof init.body === "string" && init.body.includes("jsonrpc")) {
     const body = JSON.parse(init.body);

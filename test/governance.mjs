@@ -34,8 +34,8 @@ let snapshot = () => J({ data: { votes: [] } });
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
-  if (u.includes("snapshot.org")) return snapshot();
-  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+  if (new URL(u).hostname === "hub.snapshot.org") return snapshot();
+  if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
     const q = new URL(u).searchParams;
     const action = q.get("action");
     if (action === "balance") return J({ status: "1", message: "OK", result: q.get("chainid") === "1" ? "400000000000000000" : "0" });
@@ -44,8 +44,8 @@ globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "No records found", result: [] });
   }
-  if (u.includes("coingecko.com")) return J({ ethereum: { usd: 2500 } });
-  if (u.includes("llama.fi")) return J({ coins: { "coingecko:ethereum": { price: 2500 } } });
+  if (new URL(u).hostname === "api.coingecko.com") return J({ ethereum: { usd: 2500 } });
+  if (new URL(u).hostname === "api.llama.fi") return J({ coins: { "coingecko:ethereum": { price: 2500 } } });
   if (init && typeof init.body === "string" && init.body.includes("jsonrpc")) {
     const body = JSON.parse(init.body);
     const one = (r) => ({ jsonrpc: "2.0", id: r.id, result: "0x" + "0".repeat(64 * 6) });

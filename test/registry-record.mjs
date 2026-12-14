@@ -22,7 +22,7 @@ const sb = { window: {} };
 vm.createContext(sb);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/registry-record.js"), "utf8"), sb);
 const G = sb.window.DefiRegistry;
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ");
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 ok("fixture: the eight recorded responses are present with their statuses",
@@ -78,7 +78,8 @@ ok("money: exact decimal string, rounding, separators", G.money("1234567.005", "
 const x = clone(R.record_populated.body); x.data.ticker = "<img src=x onerror=alert(1)>";
 ok("record: values are escaped", !/<img/.test(G.recordView(x, "")));
 const y = clone(R.record_tombstoned.body); y.data.tombstone.successors = ['"><script>alert(1)</script>'];
-ok("tombstone: successor id is escaped and encoded", !/<script>/.test(G.recordView(y, "")));
+const escapedTombstone = G.recordView(y, "");
+ok("tombstone: successor id is escaped and encoded", !escapedTombstone.includes("<script") && escapedTombstone.includes("&lt;script&gt;"));
 ok("unknown null reason is shown in words, not dropped", G.why("some-new-reason") === "some new reason");
 
 console.log(`\n${passed}/${passed + failed} passed`);

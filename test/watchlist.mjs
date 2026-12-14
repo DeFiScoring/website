@@ -147,7 +147,7 @@ function makeCall(env, jar) {
   globalThis.fetch = async (input) => {
     const u = String(input?.url || input);
     const J = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
-    if (u.startsWith("https://api.etherscan.io/v2/api")) {
+    if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
       const q = new URL(u).searchParams;
       const action = q.get("action");
       if (action === "balance") return J({ status: "1", message: "OK", result: "1000000000000000000" });
@@ -156,13 +156,13 @@ function makeCall(env, jar) {
       if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
       return J({ status: "0", message: "NOTOK", result: "unsupported" });
     }
-    if (u.includes("llama.fi")) {
+    if (new URL(u).hostname === "api.llama.fi") {
       const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
       const coins = {};
       for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };
       return J({ coins });
     }
-    if (u.includes("snapshot.org")) return J({ data: { votes: [] } });
+    if (new URL(u).hostname === "hub.snapshot.org") return J({ data: { votes: [] } });
     return J({});
   };
   // The cap-filler wallets are watched too and never scored, so they rank

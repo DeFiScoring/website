@@ -37,7 +37,7 @@ const get = (env, path) => worker.fetch(
     const u = String(input?.url || input);
     seen.calls++;
     try { seen.rpcHosts.add(new URL(u).host); } catch { /* ignore */ }
-    if (u.includes("api.etherscan.io")) {
+    if (new URL(u).hostname === "api.etherscan.io") {
       const p = new URL(u).searchParams;
       const action = p.get("action");
       // getNativeBalance's Etherscan tier uses module=account&action=balance
@@ -47,7 +47,7 @@ const get = (env, path) => worker.fetch(
       if (action === "eth_blockNumber") return jsonRes({ result: "0x112a880" });
       return jsonRes({ status: "1", result: [] });
     }
-    if (u.includes("coingecko")) {
+    if (new URL(u).hostname === "api.coingecko.com") {
       return jsonRes({ ethereum: { usd: 3000 }, "matic-network": { usd: 0.5 } });
     }
     return jsonRes({});
@@ -115,7 +115,7 @@ const get = (env, path) => worker.fetch(
   // --- prices failing must not fail the whole read --------------------------
   globalThis.fetch = async (input) => {
     const u = String(input?.url || input);
-    if (u.includes("coingecko")) throw new Error("price feed down");
+    if (new URL(u).hostname === "api.coingecko.com") throw new Error("price feed down");
     const p = new URL(u).searchParams;
     const action = p.get("action");
     if (action === "balance") return jsonRes({ status: "1", result: "2000000000000000000" });

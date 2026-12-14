@@ -873,14 +873,13 @@
 			
 			}
 			
-			var shell = '<span class="rev-cpicker-color tptip' + cls + '" data-title="' + titl + '" data-color="' + val + '">' + 
-					    '<span class="rev-cpicker-preset-tile"></span>' + 
-					    '<span class="rev-cpicker-preset-bg" style="background: ' + val + '"></span>';
-			
-			if(!core) shell += '<span class="rev-cpicker-delete"><span class="rev-cpicker-delete-icon"></span></span>';
-			shell += '</span>';
-			
-			el = $(shell);
+			el = $('<span class="rev-cpicker-color tptip"></span>').addClass(cls)
+			    .attr('data-title', String(titl).replace(/&deg;/g, '°')).attr('data-color', val)
+			    .append('<span class="rev-cpicker-preset-tile"></span>');
+			var background = $('<span class="rev-cpicker-preset-bg"></span>');
+			background[0].style.background = val;
+			el.append(background);
+			if(!core) el.append('<span class="rev-cpicker-delete"><span class="rev-cpicker-delete-icon"></span></span>');
 			if(obj) el.data('gradient', obj);
 			return el[0];
 				   
@@ -1229,8 +1228,7 @@
 	function getDegree(val) {
 		
 		if(!val || val === 'radial') val = '0';
-		textareas.innerHTML = val + '&deg;';
-		return textareas.value;
+		return val + '°';
 		
 	}
 	
@@ -2905,7 +2903,7 @@
 			
 			if(colorValue !== 'transparent') box[0].style.background = colorValue;
 			
-			btn[0].innerHTML = txt || langColor || lang.color;
+			btn[0].textContent = txt || langColor || lang.color;
 			$this.attr({type: 'hidden', 'data-color': val}).data('tpcp', box).addClass('rev-cpicker-component');
 			
 			if(skin) wrap.addClass(skin);
@@ -2916,8 +2914,11 @@
 			}
 			else {
 				
-				wrapper = $(wrapper).addClass('rev-cpicker-master-wrap');
-				wrap.wrap(wrapper);
+				if (typeof wrapper === 'string') {
+					var tag = /^<(div|span|label)\s*\/?>$/i.exec(wrapper.trim());
+					wrapper = document.createElement(tag ? tag[1] : 'span');
+				}
+				wrap.wrap($(wrapper).addClass('rev-cpicker-master-wrap'));
 				
 			}
 			

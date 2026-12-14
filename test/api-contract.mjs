@@ -141,10 +141,10 @@ const unexpected = [];
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-  if (u.startsWith("https://api.llama.fi/protocol/")) {
+  if (new URL(u).origin === "https://api.llama.fi" && new URL(u).pathname.startsWith("/protocol/")) {
     return u.endsWith("/aave-v3") ? J(llamaProtocol) : J({ message: "Protocol not found" }, 404);
   }
-  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+  if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
     const q = new URL(u).searchParams;
     const action = q.get("action");
     const address = (q.get("address") || "").toLowerCase();
@@ -171,14 +171,14 @@ globalThis.fetch = async (input, init) => {
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
   }
-  if (u.includes("coingecko.com")) return J({});
-  if (u.includes("llama.fi")) {
+  if (new URL(u).hostname === "api.coingecko.com") return J({});
+  if (new URL(u).hostname === "api.llama.fi") {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) if (k === "coingecko:ethereum") coins[k] = { price: 3000, symbol: "ETH" };
     return J({ coins });
   }
-  if (u.includes("snapshot.org")) {
+  if (new URL(u).hostname === "hub.snapshot.org") {
     const voter = String(JSON.parse(init?.body || "{}")?.variables?.voter || "").toLowerCase();
     if (voter === EMPTY_WALLET) return J({ data: { votes: [] } });
     return J({ data: { votes: [

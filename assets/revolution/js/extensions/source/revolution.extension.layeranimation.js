@@ -1832,11 +1832,11 @@ var getAnimDatas = function(frm,data,reversed,$split,$splitamount) {
 			if (reversed && reversed!=="none" && v!=undefined && v.length>0 && v.match(/\(R\)/)) {							
 				v = v.replace("(R)","");
 				v = v==="right" ? "left" : v==="left" ? "right" : v==="top" ? "bottom" : v==="bottom" ? "top" : v;	
-				if (v[0]==="[" && v[1]==="-") v = v.replace("[-","[");
+				if (v[0]==="[" && v[1]==="-") v = "[" + v.slice(2);
 				else
-				if (v[0]==="[" && v[1]!=="-") v = v.replace("[","[-");	
+				if (v[0]==="[" && v[1]!=="-") v = "[-" + v.slice(1);	
 				else
-				if (v[0]==="-") v = v.replace("-","");
+				if (v[0]==="-") v = v.slice(1);
 				else
 				if (v[0].match(/[1-9]/)) v="-"+v;											
 			}

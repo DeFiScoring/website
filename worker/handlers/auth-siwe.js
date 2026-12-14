@@ -30,8 +30,7 @@ function allowedDomains(env) {
     })
     .filter(Boolean);
   // Always accept the canonical production domain even if ALLOWED_ORIGINS is misconfigured.
-  if (!list.includes("defiscoring.com")) list.push("defiscoring.com");
-  return list;
+  return [...new Set([...list, "defiscoring.com"])];
 }
 
 export async function handleAuthNonce(request, env) {
@@ -59,8 +58,8 @@ export async function handleAuthNonce(request, env) {
     let addressChecksum = null;
     if (rawAddr) addressChecksum = toChecksumAddress(rawAddr);
     return json({ success: true, nonce, expires_at: expiresAt, address_checksum: addressChecksum }, 200, { "cache-control": "no-store" });
-  } catch (e) {
-    return json({ success: false, error: "nonce_mint_failed", detail: e.message }, 500);
+  } catch {
+    return json({ success: false, error: "nonce_mint_failed" }, 500);
   }
 }
 

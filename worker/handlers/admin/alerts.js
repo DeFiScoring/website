@@ -111,8 +111,8 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
     } else {
       throw new Error("unsupported_channel_kind:" + orig.channel_kind);
     }
-  } catch (e) {
-    errorMsg = e.message || String(e);
+  } catch {
+    errorMsg = "delivery_failed";
   }
 
   // Append a new delivery row tagged as a replay.
