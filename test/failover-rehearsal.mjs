@@ -29,7 +29,7 @@
 // Offline: fetch is refused; simulated nodes and generated test keys only.
 import fs from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import * as iface from "../worker/lib/chain/interface.js";
 import { D1 } from "./d1.mjs";
 import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
