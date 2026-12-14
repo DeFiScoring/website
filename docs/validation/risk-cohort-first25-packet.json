@@ -1,12 +1,12 @@
 {
   "provenance": {
     "command": "node scripts/risk-cohort-packet.mjs --write",
-    "commit": "22d420fe3a95711ab951beea7e41b7a42fd33dd8",
-    "generated_at": "2026-12-14T22:17:03.273Z",
+    "commit": "1b3fd5e3c71493617f6b32ec7fe988ad70b7e118",
+    "generated_at": "2026-12-14T22:24:23.446Z",
     "node": "v22.23.5",
     "note": "provenance is outside the hashed body; `--check` regenerates the body and compares hashes"
   },
-  "body_sha256": "43bf36d7c3936eaed940e7e3041eac64dda58be038039a6df547215978acdeae",
+  "body_sha256": "c544d5f8e907322b5efaf97945fbe454aa6885fd5b3ab669c60c1a7d2b422482",
   "body": {
     "schema": "risk-cohort-packet/1",
     "label": "SYNTHETIC. Every value is invented and describes no real asset. Not a published rating; no validation history; makes no statement about future outcomes.",
@@ -8667,6 +8667,15 @@
               "type": "asset"
             }
           },
+          "overrides": [],
+          "overridden": false,
+          "override_ids": "",
+          "override_kinds": "",
+          "override_reason_codes": "",
+          "override_expires_at": "",
+          "critical_condition_state": "none_recorded",
+          "critical_condition_codes": "",
+          "critical_condition_text": "no critical condition recorded as of 2026-12-01",
           "model": {
             "family_id": "protocol-token-risk",
             "version": "0.1.0-draft",
@@ -9353,6 +9362,15 @@
               "type": "asset"
             }
           },
+          "overrides": [],
+          "overridden": false,
+          "override_ids": "",
+          "override_kinds": "",
+          "override_reason_codes": "",
+          "override_expires_at": "",
+          "critical_condition_state": "none_recorded",
+          "critical_condition_codes": "",
+          "critical_condition_text": "no critical condition recorded as of 2026-12-01",
           "model": {
             "family_id": "protocol-token-risk",
             "version": "0.1.0-draft",
@@ -10033,6 +10051,15 @@
               "type": "asset"
             }
           },
+          "overrides": [],
+          "overridden": false,
+          "override_ids": "",
+          "override_kinds": "",
+          "override_reason_codes": "",
+          "override_expires_at": "",
+          "critical_condition_state": "none_recorded",
+          "critical_condition_codes": "",
+          "critical_condition_text": "no critical condition recorded as of 2026-12-01",
           "model": {
             "family_id": "protocol-token-risk",
             "version": "0.1.0-draft",
