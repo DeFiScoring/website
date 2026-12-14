@@ -9,20 +9,23 @@
  * set after baseline measurement (#118/#247). Roles are role names, never
  * people; role and step-up enforcement is #117.
  */
-import { canonicalJson, paramsHash, transition, LIFECYCLE } from './model-registry.js';
+import { canonicalJson, paramsHash, transition, LIFECYCLE, assertRole, assertPublicReason } from './model-registry.js';
 import { gateMissing, gateFor } from './class-gate.js';
-import { featuresAsOf, decideFor } from './snapshot.js';
+import { featuresAsOf, decideFor, runPublicationJob, getSnapshot } from './snapshot.js';
 import { recordEvaluation } from './lineage.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-export const CHANGE_CONTROL_VERSION = '0.1.0';
+export const CHANGE_CONTROL_VERSION = '0.2.0';
 export const CANDIDATE_STATES = Object.freeze(['draft', 'in_review', 'rejected', 'shadow', 'canary', 'halted_by_guardrail', 'promoted', 'rolled_back', 'retired']);
 
 export class ChangeControlError extends Error {
   constructor(code, detail) { super(`${code}${detail ? `: ${detail}` : ''}`); this.code = code; this.detail = detail; }
 }
 const nowIso = () => new Date().toISOString();
+// Role names only (never people), and public text without contact details: registry errors become typed change-control errors.
+function role(r, field) { try { return assertRole(r, field); } catch (e) { throw new ChangeControlError(e.code, e.message); } }
+function publicText(t) { try { return assertPublicReason(t); } catch (e) { throw new ChangeControlError(e.code, e.message); } }
 const hex = (s) => bytesToHex(sha256(new TextEncoder().encode(s)));
 
 async function version(db, version_id) {
@@ -66,6 +69,8 @@ export async function candidateState(db, version_id) {
 
 /** Record the review of a candidate against the version it would replace. Self-approval is rejected (also by the database). */
 export async function reviewChange(db, { version_id, previous_version_id, fixtures, decision, reviewer_role, reason, at = nowIso() }) {
+  role(reviewer_role, 'reviewer_role');
+  publicText(reason);
   const v = await version(db, version_id);
   const prev = await version(db, previous_version_id);
   if (v.family_id !== prev.family_id || v.class_label !== prev.class_label) throw new ChangeControlError('different_family_or_class');
@@ -172,6 +177,7 @@ const GUARDRAIL_METRICS = ['max_band_change_share', 'max_abstention_rate', 'max_
 
 /** Write the canary plan (subset, criteria, guardrails) before the canary starts, then transition shadow → canary. */
 export async function startCanary(db, { version_id, subjects, fraction, entry_criteria, exit_criteria, guardrails, actor_role, at = nowIso() }) {
+  role(actor_role, 'actor_role');
   const v = await version(db, version_id);
   for (const k of GUARDRAIL_METRICS) if (!Number.isFinite(guardrails?.[k])) throw new ChangeControlError('guardrail_undeclared', k);
   if (!entry_criteria || !exit_criteria) throw new ChangeControlError('criteria_required');
@@ -194,7 +200,8 @@ export async function canaryPlan(db, version_id) {
  * Check declared limits against observed values; any breach records a
  * guardrail event and halts (canary → rolled_back). Returns { halted, breaches }.
  */
-export async function checkGuardrails(db, { version_id, stage, observed, snapshot_id = null, actor_role = 'guardrail', at = nowIso() }) {
+export async function checkGuardrails(db, { version_id, stage, observed, snapshot_id = null, actor_role = 'guardrail', basis = 'declared', at = nowIso() }) {
+  role(actor_role, 'actor_role');
   const plan = await canaryPlan(db, version_id);
   if (!plan) throw new ChangeControlError('no_canary_plan', version_id);
   const breaches = [];
@@ -209,7 +216,7 @@ export async function checkGuardrails(db, { version_id, stage, observed, snapsho
   }
   if (breaches.length) {
     const v = await version(db, version_id);
-    if (v.state === 'canary') await transition(db, version_id, 'rolled_back', { actor_role, reason: `halted by guardrail: ${breaches.map((b) => `${b.metric} ${b.observed} > ${b.limit}`).join('; ')}`, at });
+    if (v.state === 'canary') await transition(db, version_id, 'rolled_back', { actor_role, reason: `halted by guardrail (${basis}): ${breaches.map((b) => `${b.metric} ${b.observed} > ${b.limit}`).join('; ')}`, at });
   }
   return { halted: breaches.length > 0, breaches };
 }
@@ -255,9 +262,13 @@ export function canaryVsControl(items, previousLabels, { class_label = null } = 
  * one batch, with a changelog row and a class-gate event naming the new version.
  */
 export async function promote(db, { version_id, changelog, actor_role, at = nowIso() }) {
+  role(actor_role, 'actor_role');
   const v = await version(db, version_id);
   if (v.state !== 'canary') throw new ChangeControlError('not_in_canary', v.state);
   for (const k of ['what', 'why', 'expected_effect']) if (!changelog?.[k]) throw new ChangeControlError('changelog_incomplete', k);
+  for (const k of ['what', 'why', 'expected_effect']) publicText(changelog[k]);
+  // The role that authored the parameters does not promote them (the reviewer check covers review; this covers the switch).
+  if (actor_role === v.author_role) throw new ChangeControlError('self_promotion', actor_role);
   const halted = await db.prepare('SELECT 1 FROM model_guardrail_events WHERE version_id = ? LIMIT 1').bind(version_id).first();
   if (halted) throw new ChangeControlError('halted_by_guardrail');
   const missing = await gateMissing(db, version_id);
@@ -294,6 +305,8 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
 
 /** Restore the version the active one replaced. One recorded rollback; no code deploy. */
 export async function rollback(db, { family_id, class_label, actor_role, reason, at = nowIso() }) {
+  role(actor_role, 'actor_role');
+  publicText(reason);
   const cur = await activeFor(db, family_id, class_label);
   if (!cur) throw new ChangeControlError('no_active_version');
   const p = await db.prepare('SELECT previous_version_id FROM model_promotions WHERE version_id = ?').bind(cur.version_id).first();
@@ -313,6 +326,87 @@ export async function rollback(db, { family_id, class_label, actor_role, reason,
       .bind(class_label, p.previous_version_id, actor_role, `restored by rollback of ${cur.version_id}`, at),
   ]);
   return { withdrawn_version_id: cur.version_id, restored_version_id: p.previous_version_id };
+}
+
+// ── 6. guarded publication cycles ─────────────────────────────────────────
+
+async function priorLabels(db, cohort_id, as_of) {
+  const prior = await db.prepare("SELECT snapshot_id FROM risk_snapshots WHERE cohort_id = ? AND state = 'published' AND as_of < ? ORDER BY as_of DESC, published_at DESC, rowid DESC LIMIT 1")
+    .bind(cohort_id, as_of).first();
+  const out = new Map();
+  if (!prior) return out;
+  const { results } = await db.prepare('SELECT subject_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ?').bind(prior.snapshot_id).all();
+  for (const r of results) out.set(r.subject_id, JSON.parse(r.item_json).label);
+  return out;
+}
+
+/**
+ * One canary publication from the recorded plan, then the guardrail check.
+ * The subset is the plan's (never the caller's), the version must be in canary,
+ * and guardrails are judged on the canary's excess over the eligible control
+ * (S05-083). Only when no control is comparable does it fall back to the canary's
+ * own shares; the basis used is returned and written into any halt reason.
+ * `publish` holds the runPublicationJob arguments other than `canary`.
+ */
+export async function publishCanaryCycle(db, { version_id, publish, actor_role = 'guardrail', at = nowIso() }) {
+  role(actor_role, 'actor_role');
+  const v = await version(db, version_id);
+  if (v.state !== 'canary') throw new ChangeControlError('not_in_canary', v.state);
+  const plan = await canaryPlan(db, version_id);
+  if (!plan) throw new ChangeControlError('no_canary_plan', version_id);
+  if ('canary' in (publish || {})) throw new ChangeControlError('canary_subset_from_plan_only');
+  const previous = await priorLabels(db, publish.cohort_id, publish.as_of);
+  const { snapshot_id } = await runPublicationJob(db, { ...publish, canary: { version_id, subject_ids: plan.subject_ids } });
+  const snap = await getSnapshot(db, snapshot_id);
+  const comparison = canaryVsControl(snap.items, previous, { class_label: v.class_label });
+  const raw = canaryObservations(snap.items, previous);
+  const basis = comparison.comparable ? 'excess_over_control' : 'canary_only';
+  const observed = comparison.comparable
+    ? { band_change_share: Math.max(0, comparison.excess_band_change_share), abstention_rate: Math.max(0, comparison.excess_abstention_rate), evaluation_failures: raw.evaluation_failures }
+    : raw;
+  const g = await checkGuardrails(db, { version_id, stage: 'canary', observed, snapshot_id, actor_role, basis, at });
+  return { snapshot_id, basis, observed, raw, comparison, ...g };
+}
+
+/**
+ * Model-caused shares in a publication served by a promoted version: an item
+ * counts only if it carries model_change attribution (the previous version on
+ * the same features gives another label), so a market move does not count.
+ */
+export function promotionObservations(items) {
+  const n = items.length || 1;
+  const model = items.filter((i) => i.attribution?.kind === 'model_change');
+  return {
+    band_change_share: model.filter((i) => i.attribution.comparable).length / n,
+    abstention_rate: model.filter((i) => !i.attribution.comparable && i.state !== 'rated').length / n,
+    evaluation_failures: items.filter((i) => i.state === 'withheld' && (i.reasons || []).includes('class_model_not_ready')).length,
+  };
+}
+
+/**
+ * A publication under a freshly promoted version, then the promotion-stage
+ * guardrail with the limits declared in its canary plan. A breach records a
+ * guardrail event and rolls back in the same step (no deploy); the published
+ * snapshot stays readable and is marked withdrawn, and the next publication
+ * uses the restored version.
+ */
+export async function publishAfterPromotion(db, { version_id, publish, actor_role = 'guardrail', at = nowIso() }) {
+  role(actor_role, 'actor_role');
+  const v = await version(db, version_id);
+  if (v.state !== 'active') throw new ChangeControlError('not_active', v.state);
+  const promo = await db.prepare('SELECT previous_version_id FROM model_promotions WHERE version_id = ?').bind(version_id).first();
+  if (!promo?.previous_version_id) throw new ChangeControlError('no_promotion_record', version_id);
+  if ('canary' in (publish || {})) throw new ChangeControlError('canary_subset_from_plan_only');
+  const { snapshot_id } = await runPublicationJob(db, publish);
+  const snap = await getSnapshot(db, snapshot_id);
+  const observed = promotionObservations(snap.items);
+  const g = await checkGuardrails(db, { version_id, stage: 'promotion', observed, snapshot_id, actor_role, basis: 'model_attributed', at });
+  let rolled_back = null;
+  if (g.halted) {
+    rolled_back = await rollback(db, { family_id: v.family_id, class_label: v.class_label, actor_role,
+      reason: `promotion-stage guardrail: ${g.breaches.map((b) => `${b.metric} ${b.observed} > ${b.limit}`).join('; ')}`, at });
+  }
+  return { snapshot_id, observed, ...g, rolled_back };
 }
 
 // ── public reads ───────────────────────────────────────────────────────────

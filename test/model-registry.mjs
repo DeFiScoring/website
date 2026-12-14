@@ -9,8 +9,10 @@ import { D1 } from "./d1.mjs";
 import {
   canonicalJson, paramsHash, parameterProblems, LEGACY_MODELS, registerFamily, registerVersion,
   transition, registerLegacyModels, resolveForEvaluation, listModelsPublic, getModelPublic,
-  RegistryError, LOOKUP_TO_REASON,
+  RegistryError, LOOKUP_TO_REASON, ROLE_PATTERN, LIVE_LEGACY_FAMILIES,
 } from "../worker/lib/model-registry.js";
+import { LEGACY_PROTOCOL_MODEL } from "../worker/lib/legacy-additive.js";
+import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { SCORE_MODEL_VERSION, PILLAR_WEIGHTS, BANDS } from "../worker/lib/score.js";
 import { REFERENCE_BANDS, REASON_CODES } from "../worker/lib/asset-bands.js";
 
@@ -200,6 +202,149 @@ check("public wallet entry shows state, hash, legacy flag and effective-from",
 const detail = await getModelPublic(db, walletActive.version_id);
 check("model detail carries its params and its transition history",
   detail.params.pillar_weights && detail.transitions.length === 1 && detail.transitions[0].to_state === "active");
+
+// ── 7. wallet parity, non-circular (#176) ───────────────────────────────────
+// Three independent copies: this frozen literal, the registry's literal document
+// (model-registry.js does not import score.js), and the constants score.js exports.
+// A change to any one of them fails here; a deliberate model change bumps
+// SCORE_MODEL_VERSION and registers a new version instead of editing these.
+const FROZEN_WALLET_2026_11 = Object.freeze({
+  version: "2026.11",
+  pillar_weights: { loan_reliability: 0.35, portfolio_health: 0.25, liquidity_provision: 0.15, governance: 0.10, account_age: 0.15 },
+  floors: { excellent: 720, good: 660, fair: 580, poor: 300 },
+  params_hash: "c38944bfc3347b662b7fbda91893d0bfdb828e412a2976beb02436a0bf07e96e",
+});
+const regSrc = fs.readFileSync(path.join(root, "worker/lib/model-registry.js"), "utf8");
+check("parity is non-circular: the registry module does not import score.js", !/from\s+['"]\.\/score\.js['"]/.test(regSrc));
+const floorsOf = (bands) => Object.fromEntries(bands.map((b) => [b.key, b.floor]));
+check("registry wallet document = frozen literal (weights)", canonicalJson(wallet.params.pillar_weights) === canonicalJson(FROZEN_WALLET_2026_11.pillar_weights), wallet.params.pillar_weights);
+check("registry wallet document = frozen literal (band floors, in order)", canonicalJson(wallet.params.bands) === canonicalJson(Object.entries(FROZEN_WALLET_2026_11.floors).map(([key, floor]) => ({ key, floor }))), wallet.params.bands);
+check("score.js PILLAR_WEIGHTS = frozen literal (S04 constants, read-only)", canonicalJson(PILLAR_WEIGHTS) === canonicalJson(FROZEN_WALLET_2026_11.pillar_weights), PILLAR_WEIGHTS);
+check("score.js BANDS floors = frozen literal, same order", canonicalJson(BANDS.map((b) => [b.key, b.floor])) === canonicalJson(Object.entries(FROZEN_WALLET_2026_11.floors)), BANDS);
+check("weights sum to 1 in both copies", Math.abs(Object.values(PILLAR_WEIGHTS).reduce((a, b) => a + b, 0) - 1) < 1e-12 && Math.abs(Object.values(wallet.params.pillar_weights).reduce((a, b) => a + b, 0) - 1) < 1e-12);
+check("registry wallet version = frozen version = SCORE_MODEL_VERSION", wallet.version === FROZEN_WALLET_2026_11.version && SCORE_MODEL_VERSION === FROZEN_WALLET_2026_11.version, [wallet.version, SCORE_MODEL_VERSION]);
+check("registered wallet parameter hash is pinned", paramsHash(wallet.params) === FROZEN_WALLET_2026_11.params_hash && walletActive.params_hash === FROZEN_WALLET_2026_11.params_hash, paramsHash(wallet.params));
+{
+  // The comparison is sensitive: a one-step change on either side is caught.
+  const bumped = { ...PILLAR_WEIGHTS, governance: 0.11 };
+  check("a changed weight on either side would fail the parity comparison",
+    canonicalJson(bumped) !== canonicalJson(FROZEN_WALLET_2026_11.pillar_weights) && paramsHash({ ...wallet.params, pillar_weights: bumped }) !== FROZEN_WALLET_2026_11.params_hash);
+}
+// Protocol legacy model: the S04 additive adapter names a registered version, and the
+// router's inline composite states the registered weights (read as text, no edit).
+const protocol = LEGACY_MODELS.find((m) => m.family.family_id === "protocol-safety");
+check("LEGACY_PROTOCOL_MODEL (legacy-additive.js) names a version registerLegacyModels registers, active",
+  ids.includes(`${LEGACY_PROTOCOL_MODEL.family_id}@${LEGACY_PROTOCOL_MODEL.version}`) &&
+  (await resolveForEvaluation(db, { family_id: LEGACY_PROTOCOL_MODEL.family_id, class_label: "_protocol", subject_type: "protocol" })).version_id === `${LEGACY_PROTOCOL_MODEL.family_id}@${LEGACY_PROTOCOL_MODEL.version}`, LEGACY_PROTOCOL_MODEL);
+const pw = protocol.params.pillar_weights;
+const routerSrc = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
+check("worker/index.js states the registered protocol composite weights", routerSrc.includes(`S = ${pw.trust}*Trust + ${pw.liveness}*Liveness + ${pw.security}*Security`), pw);
+
+// ── 8. version uniqueness and format ───────────────────────────────────────
+const db3 = new D1(path.join(root, "migrations"));
+await registerLegacyModels(db3, T0);
+await registerFamily(db3, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T0);
+const s1 = await registerVersion(db3, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams(), author_role: "risk_research" }, T0);
+check("a duplicate (family, version) is refused by the library (version_exists)",
+  await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 5 }), author_role: "risk_research" }, T0), "version_exists"));
+let uniq = null;
+try {
+  db3.db.prepare("INSERT INTO model_versions (version_id,family_id,version,class_label,subject_types,quantity,params_json,params_hash,author_role,state,created_at) VALUES (?,?,?,?,?,?,?,?,?,'draft',?)")
+    .run(s1.version_id, "stablecoin-risk", "1.0.0", "stablecoin", '["asset"]', "risk_severity", "{}", "0".repeat(64), "risk_research", T0);
+} catch (e) { uniq = e.message; }
+check("…and by the schema (UNIQUE), bypassing the library", /UNIQUE constraint failed/.test(uniq || ""), uniq);
+check("a gated version must be a semantic version", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "v2", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 5 }), author_role: "risk_research" }, T0), "bad_version"));
+check("a legacy label with '@' or spaces is refused", await throwsCode(() => registerVersion(db3, { family_id: "wallet-credit", version: "2027 01", class_label: "_wallet", subject_types: ["wallet"], params: { ...wallet.params, note: "x" }, author_role: "maintainer" }, T0), "bad_version"));
+check("a gated version with byte-identical parameters is refused (duplicate_parameters)",
+  await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "1.0.1", class_label: "stablecoin", subject_types: ["asset"], params: classParams(), author_role: "risk_research" }, T0), "duplicate_parameters"));
+check("a live legacy version repeating the wallet document without a code revision is refused (probe: wallet-credit@2026.12)",
+  await throwsCode(() => registerVersion(db3, { family_id: "wallet-credit", version: "2026.12", class_label: "_wallet", subject_types: ["wallet"], params: wallet.params, author_role: "maintainer" }, T0), "duplicate_parameters"));
+const sameDocNewCode = await registerVersion(db3, { family_id: "wallet-credit", version: "2026.12", class_label: "_wallet", subject_types: ["wallet"], params: wallet.params, author_role: "maintainer", code_revision: "fixture-rev-2" }, T0);
+check("…but allowed when it names a different code revision (legacy documents describe code)", sameDocNewCode.params_hash === FROZEN_WALLET_2026_11.params_hash);
+
+// ── 9. attributable, role-only actors ─────────────────────────────────────
+check("a personal name and email as actor is refused (bad_role)",
+  await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "Jane Doe jane@example.com", reason: "probe", at: T0 }), "bad_role"));
+check("a personal name as author is refused", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "3.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 6 }), author_role: "Jane Doe" }, T0), "bad_role"));
+check("a reviewer role must also be a role name", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "3.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 6 }), author_role: "risk_research", reviewer_role: "jane@example.com" }, T0), "bad_role"));
+check("a public reason with an email is refused", await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: "ask jane@example.com", at: T0 }), "reason_contains_contact"));
+check("a public reason with a link is refused", await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: "see https://internal.example/x", at: T0 }), "reason_contains_contact"));
+check("a reason naming a version id is not mistaken for an email", (await transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: `fixture; replaces nothing (${s1.version_id})`, at: T0 })).to === "shadow");
+check("no transition row was written by a refused attempt", db3.db.prepare("SELECT COUNT(*) n FROM model_transitions WHERE version_id = ?").get(s1.version_id).n === 1);
+const allTr = [...(await listModelsPublic(db3))];
+let rolesOk = true;
+for (const m of allTr) for (const t of (await getModelPublic(db3, m.version_id)).transitions) if (!ROLE_PATTERN.test(t.actor_role) || /@|\s/.test(t.actor_role)) rolesOk = false;
+check("every public transition names a role (lowercase slug, no '@', no spaces)", rolesOk);
+
+// ── 10. a live legacy family cannot skip change control (#185 probe) ────────
+check("the live legacy families are the active legacy entries", JSON.stringify([...LIVE_LEGACY_FAMILIES].sort()) === JSON.stringify(["protocol-safety", "wallet-credit", "wallet-health-legacy"]), LIVE_LEGACY_FAMILIES);
+const w27 = await registerVersion(db3, { family_id: "wallet-credit", version: "2027.01", class_label: "_wallet", subject_types: ["wallet"], params: { ...wallet.params, source: "fixture change" }, author_role: "maintainer" }, T0);
+await transition(db3, `wallet-credit@${SCORE_MODEL_VERSION}`, "retired", { actor_role: "model_owner", reason: "probe: make room", at: T0 });
+check("probe case: wallet-credit@2027.01 cannot go draft → active after 2026.11 was active (change_control_required)",
+  await throwsCode(() => transition(db3, w27.version_id, "active", { actor_role: "model_owner", reason: "probe", at: T0 }), "change_control_required"));
+check("…nor draft → shadow without an approved review",
+  await throwsCode(() => transition(db3, w27.version_id, "shadow", { actor_role: "model_owner", reason: "probe", at: T0 }), "change_control_required"));
+check("the refused legacy change left the family with no active wallet version (abstain, not a silent switch)",
+  (await resolveForEvaluation(db3, { family_id: "wallet-credit", class_label: "_wallet", subject_type: "wallet" })).status === "no_active_version");
+{
+  // Same probe against the proposed schema guard (test/fixtures/models/proposed-transition-guards.sql), raw SQL.
+  const sql = fs.readFileSync(path.join(root, "test/fixtures/models/proposed-transition-guards.sql"), "utf8");
+  let before = null, after = null;
+  const raw = (d) => { try { d.db.prepare("INSERT INTO model_transitions (version_id,from_state,to_state,actor_role,reason,at) VALUES (?,?,?,?,?,?)").run(w27.version_id, "draft", "active", "migration", "raw bypass", T0); return "accepted"; } catch (e) { return e.message; } };
+  const d4 = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(d4, T0);
+  await registerVersion(d4, { family_id: "wallet-credit", version: "2027.01", class_label: "_wallet", subject_types: ["wallet"], params: { ...wallet.params, source: "fixture change" }, author_role: "maintainer" }, T0);
+  d4.db.exec(`INSERT INTO model_transitions (version_id,from_state,to_state,actor_role,reason,at) VALUES ('wallet-credit@2026.11','active','retired','model_owner','probe','${T0}'); UPDATE model_versions SET state='retired' WHERE version_id='wallet-credit@2026.11';`);
+  before = raw(d4);
+  const d5 = new D1(path.join(root, "migrations"));
+  d5.db.exec(sql);
+  await registerLegacyModels(d5, T0);
+  check("proposed schema guard: the first legacy registration still goes draft → active", (await resolveForEvaluation(d5, { family_id: "wallet-credit", class_label: "_wallet", subject_type: "wallet" })).status === "found");
+  await registerVersion(d5, { family_id: "wallet-credit", version: "2027.01", class_label: "_wallet", subject_types: ["wallet"], params: { ...wallet.params, source: "fixture change" }, author_role: "maintainer" }, T0);
+  d5.db.exec(`INSERT INTO model_transitions (version_id,from_state,to_state,actor_role,reason,at) VALUES ('wallet-credit@2026.11','active','retired','model_owner','probe','${T0}'); UPDATE model_versions SET state='retired' WHERE version_id='wallet-credit@2026.11';`);
+  after = raw(d5);
+  check("on main's schema a raw legacy draft → active is accepted (the gap the proposed migration closes)", before === "accepted", before);
+  check("with the proposed migration the same raw insert is refused by the database", /not an allowed transition/.test(after || ""), after);
+}
+
+// ── 11. GET /api/v1/models handler (module only; V1_ROUTES entry requested from S03) ──
+const NOW = Date.parse("2026-12-10T00:00:00.000Z");
+const call = async (url, env = { HEALTH_DB: db }) => {
+  const res = await handleV1Models(new Request("https://defiscoring.test" + url), env, { now: () => NOW });
+  if (!res) return null;
+  const text = await res.text();
+  return { status: res.status, headers: Object.fromEntries(["content-type", "cache-control", "etag"].map((h) => [h, res.headers.get(h)])), text, body: JSON.parse(text) };
+};
+const wid = encodeURIComponent(walletActive.version_id);
+const pages = {
+  "models-list": await call("/api/v1/models"),
+  "model-detail": await call(`/api/v1/models/${wid}`),
+  "model-transitions": await call(`/api/v1/models/${wid}/transitions`),
+  "model-changelog-empty": await call("/api/v1/models/changelog?family=wallet-credit"),
+  "model-unknown": await call("/api/v1/models/nope%401.0.0"),
+  "model-bad-id": await call("/api/v1/models/not-an-id"),
+  "models-unavailable": await call("/api/v1/models", {}),
+};
+check("the handler leaves other paths alone (null)", (await call("/api/v1/modelsx")) === null && (await call("/api/v1/assets")) === null);
+check("list: typed envelope with every registered version", pages["models-list"].status === 200 && pages["models-list"].body.data.length === pub.length && pages["models-list"].body.status === "populated");
+check("detail: version, state, hash, card link and effective dates", (() => { const d = pages["model-detail"].body.data;
+  return pages["model-detail"].status === 200 && d.version_id === walletActive.version_id && d.state === "active" && d.params_hash === FROZEN_WALLET_2026_11.params_hash && "card_ref" in d && d.effective.from === T0; })(), pages["model-detail"].body);
+check("transitions: roles, reasons and times", pages["model-transitions"].status === 200 && pages["model-transitions"].body.data.every((t) => ROLE_PATTERN.test(t.actor_role) && t.reason && t.at));
+check("changelog without promotions is none-yet, not an error", pages["model-changelog-empty"].status === 200 && pages["model-changelog-empty"].body.status === "none-yet");
+check("typed errors: unknown id 404, malformed id 400, no database 503",
+  pages["model-unknown"].status === 404 && pages["model-unknown"].body.data.error.code === "not_found" &&
+  pages["model-bad-id"].status === 400 && pages["model-bad-id"].body.data.error.code === "invalid_id" &&
+  pages["models-unavailable"].status === 503 && pages["models-unavailable"].headers["cache-control"] === "no-store");
+check("writes are refused", (await handleV1Models(new Request("https://defiscoring.test/api/v1/models", { method: "POST" }), { HEALTH_DB: db })).status === 405);
+const routeText = Object.values(pages).map((p) => p.text).join("\n").replace(/"version_id":"[^"]+"|"previous_version_id":"[^"]+"|\/api\/v1\/models\/[^"]+/g, "");
+check("route output carries no emails, URLs with hosts, hostnames, secrets, author/reviewer fields or code revisions",
+  !/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}|https?:\/\/|\.internal|localhost|api[_-]?key|secret|password|author_role|reviewer_role|code_revision/i.test(routeText),
+  routeText.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}|https?:\/\/|\.internal|localhost|api[_-]?key|secret|password|author_role|reviewer_role|code_revision/i)?.[0]);
+// Pinned payloads (for S03's v1-payloads once routed). UPDATE_MODEL_PAYLOADS=1 rewrites the file.
+const PAY = path.join(root, "test/fixtures/models/v1-models-payloads.json");
+const pinnedNow = Object.fromEntries(Object.entries(pages).map(([k, p]) => [k, { status: p.status, headers: p.headers, body: p.body }]));
+if (process.env.UPDATE_MODEL_PAYLOADS) fs.writeFileSync(PAY, JSON.stringify(pinnedNow, null, 2) + "\n");
+check("pinned /api/v1/models payloads are unchanged", fs.existsSync(PAY) && JSON.stringify(JSON.parse(fs.readFileSync(PAY, "utf8"))) === JSON.stringify(pinnedNow));
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
