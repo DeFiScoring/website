@@ -13,7 +13,7 @@
 // Money is exact decimal strings (worker/lib/decimal.js). No floats.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
 
 export const SCENARIOS_CONTRACT_VERSION = "1.0.0";

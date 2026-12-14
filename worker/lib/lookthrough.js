@@ -18,7 +18,7 @@
 // copied into a result.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
 
 export const LOOKTHROUGH_CONTRACT_VERSION = "1.0.0";
