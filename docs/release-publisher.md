@@ -40,6 +40,73 @@ unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
 > - Until Workers Builds stops publishing (§9), every Actions release can be
 >   displaced the same way.
 
+> **Inventory.** Every publishing path, with its role, dated state, retirement
+> gate and rollback owner, is in [`docs/publishers.json`](publishers.json)
+> (#583; `test/publishers.mjs` fails when a publishing workflow job, npm
+> script or repository script is missing from it). The consolidated dated
+> record for 2026-12-14 is
+> [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
+
+### The displacement repeated: 12, 13 and 14 December
+
+Workers Builds was not turned off after 10 December, and each verified Actions
+release stayed live only until the Workers Builds production build of the same
+commit finished. All times UTC, from job logs, check runs and the deployments
+API (read-only), plus one outside observer on 12-13 (#548).
+
+**12 December, `39e1c61`** (#548):
+
+| Time | Event |
+|---|---|
+| 16:46:02 | Deploy run 48998961450 `upload`: version `5a171e36` |
+| 16:46:14 | `verify`: `PASS worker-release`, `PASS site-release` for `39e1c61` |
+| 16:48:17 | "Workers Builds: defiscoring" production build of the same commit (version `0cdb8a50`, no preview URL) |
+| 22:30:23 | Scheduled attestation 49034659891: `unknown-release` (`/health` `release` null, `/release.json` the HTML fallback) |
+
+**13 December, `78727bc`** (#126, #548):
+
+| Time | Event |
+|---|---|
+| 22:56:38 | Deploy run 49174813457 rolls out `78727bc` |
+| 22:56:47–58 | its `verify` passes: both markers name `78727bc` |
+| 22:57:19 | outside observer: `/release.json` = `{"sha":"78727bc…"}` |
+| 22:57:28 | Workers Builds build of `78727bc` becomes the active version at 100 % (owner read of the dashboard) |
+| 22:57:51 | outside observer: `/release.json` answers the HTML fallback |
+| 23:09:12–55 | outside observer: `/health` `release: null` three times |
+
+The same happened that evening for `75ef177` and `00a7e53` (owner read of the
+dashboard, #126 2026-12-13T23:06Z), and a scheduled attestation on 12-14 at
+02:02Z again found `unknown-release` (main `99b052b1`).
+
+**14 December, main merges** (check-run `completed_at` vs the Actions ledger
+receipt; which finished last is a heuristic, not proof: on `75ef177` the
+check finished first and the dashboard still showed Workers Builds active):
+
+| main commit | Workers Builds production build | Actions upload | Later by these timestamps |
+|---|---|---|---|
+| `99b052b1` | 00:35:46 | 00:33:47.905 | Workers Builds +119 s |
+| `e17a887c` | 10:29:20 | 10:27:49.885 | Workers Builds +91 s |
+| `0d62fc2b` | 10:43:48 | 10:42:43.875 | Workers Builds +65 s |
+| `2bef7707` | 11:46:24 | 11:46:38.033 | **Actions +14 s** |
+| `df2de95d` | 21:41:30 | 21:40:41.7 (`Current Version ID` in the upload log) | Workers Builds +49 s |
+
+Superseded commits that Actions skipped on purpose (`0fe1600e`, `96153c4a`,
+`2d0c3ac7`, `b98db5e8`, `bd5c9de5`) each still got a Workers Builds production
+build. Pull-request heads still get preview builds with production bindings.
+
+- `2bef7707`: deploy run 49277670545 verified at 11:46:59Z, and the scheduled
+  attestation 49351321624 at 17:43:57Z read `match` on both markers with
+  publisher `github-actions`, version `0ede4a2d`. That is the first scheduled
+  `match`, and it most likely exists because Actions finished last.
+- `df2de95d`: deploy run 49398245653 uploaded version `e965f02b` at 21:40:41Z
+  and verified both markers at 21:40:55Z; the Workers Builds production build
+  (version `ecce8e6e`) completed at 21:41:30Z. No attestation has run since, so
+  what production serves after 21:41:30Z is **unobserved**; by the pattern
+  above it is expected to be `unknown-release`.
+
+So the 17:43Z `match` held only until the next merge to `main`. It is not
+evidence that Workers Builds stopped publishing; §3 step 6 is still open.
+
 The same Worker, `defiscoring`, is published by two independent systems:
 
 | Publisher | Gate | Stamps a release identity? |
@@ -191,10 +258,43 @@ each one is safe on its own.
    and variables → Actions → Repository secrets), and revoke the old token in
    Cloudflare. From then on, only a job running in `production` on `main` can
    read the token.
-6. **Turn Workers Builds off as a publisher.** Settings → Builds: disconnect
-   the repository, or disable automatic production deploys **and**
-   non-production branch builds (the previews run with production bindings).
-   Do this after step 4, so that production is never left with no publisher.
+6. **Turn Workers Builds off as a publisher (#548): record, remove, then
+   check at 0, 5 and 30 minutes.** Do this after step 4, so that production is
+   never left with no publisher. Card A1 in
+   `docs/release-evidence-record-2026-12-14.md` has the paste-ready form.
+   1. **Record first (read-only).** Workers & Pages → `defiscoring` →
+      Settings → Builds: connected repository, production branch, build
+      command, deploy command, whether non-production branch builds are on and
+      their command, and the build variable **names** (no values). Deployments:
+      the active version id and its percentage. Paste these on #548 before
+      changing anything; they are what "undo" restores.
+   2. **Note the rollback reference:** the latest `published-verified` entry
+      in the ledger (attestation summary or `release-record` artifact).
+   3. **Remove the production deployment**, one of:
+      - Settings → Builds → **Disconnect** (this also ends branch previews); or
+      - keep the connection and set the production deploy command to
+        `npx wrangler versions upload` (builds a version without activating
+        it), **and** turn off non-production branch builds, or record why they
+        stay on (they are versions of the production Worker with production
+        bindings, #80).
+      Record which on #548 (its acceptance item on previews).
+   4. **Release through Actions:** merge the next change to `main`, or
+      Actions → "Deploy to Cloudflare" → Run workflow on `main`. The end state
+      must be `published-verified`.
+   5. **Check three times**, with Actions → "Deploy to Cloudflare" → Run
+      workflow → `verify_only` (and `commit` = the release commit): right after
+      the run ends (0 min), at **5 min** and at **30 min**. Each must pass
+      `worker-release` and `site-release` with the full commit. Then confirm in
+      Deployments that one version serves 100 % and its message starts with
+      `deploy.yml <sha>`. Paste the three run links and times on #548.
+   6. **Repeat step 5 after the following push to `main`.** A version you do
+      not recognise is a finding even when its commit matches.
+   7. **Observe:** no "Workers Builds: defiscoring" check without a preview
+      URL on the next 5 `main` commits, and 24 h of scheduled attestation
+      `match` with publisher `github-actions`. Both windows start at step 4;
+      neither has started (2026-12-14).
+
+   To undo: reconnect the repository, or restore the recorded deploy command.
 7. **First deploy:** push (or merge) to `main`, then watch the `Deploy to
    Cloudflare` run. The end state must be `published-verified`, with both
    markers showing the merge commit.
@@ -458,11 +558,11 @@ them one by one; the order is in §3.
 
 | Where | Change | Why |
 |---|---|---|
-| Cloudflare → Workers & Pages → defiscoring → Settings → Builds | Disconnect the Git repository, **or** turn off automatic production deploys **and** non-production branch builds | Ends the second publisher (§1). Previews run with production bindings. |
+| Cloudflare → Workers & Pages → defiscoring → Settings → Builds | First record the settings on #548 (§3 step 6.1). Then **either** Disconnect the Git repository, **or** set the production deploy command to `npx wrangler versions upload` (uploads a version without activating it) **and** decide branch previews: turn off non-production branch builds, or record why they stay | Ends the second publisher (§1, `workers-builds` in `docs/publishers.json`). `versions upload` keeps build feedback on commits without ever changing what production serves; previews run with production bindings either way, hence the separate decision |
 | Cloudflare → My Profile → API Tokens | Issue a new token (Edit Workers, defiscoring account only); revoke the old one after cutover | The environment-scoped secret replaces the repository-wide one |
 | GitHub → Settings → Environments → `production` | Deployment branches: `main` only; optional required reviewers; secret `CLOUDFLARE_API_TOKEN` | The environment's branch policy backs the in-workflow ref guard |
 | GitHub → Settings → Secrets and variables → Actions | Delete the repository-level `CLOUDFLARE_API_TOKEN` | Only `production` jobs on `main` can read the token |
 | GitHub → Settings → Rules (main) | Require "Worker integration suite" and "Site build, deploy dry-run and browser checks", with branches up to date or a merge queue | `main` is unprotected today |
-| GitHub → Settings → Pages | Confirm GitHub Pages serves no production hostname; disable it ("None" source) if unused | It deploys every `main` push to `github-pages` (§1 update) |
-| GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` (applied slot list, e.g. `0001-0017,0023,0028,0038`) after each confirmed `migrate:remote` | Enforces the D1 readiness gate (§7) |
+| GitHub → Settings → Pages | Record on #583 whether GitHub Pages is unused or a fallback. If unused: confirm DNS has no `github.io` record for apex and `www` and Pages has no custom domain, then set the source to None | It deploys every `main` push to `github-pages` (§1 update). Gate and closure windows: the `github-pages-legacy` row of `docs/publishers.json` |
+| GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` (applied slot list, e.g. `0001-0017,0023,0028,0038`) after each confirmed `migrate:remote`. For `main` at `df2de95d`, after a full migration: `0001-0028,0032,0034,0036-0039` (20 files pending on the 12-13 record) | Enforces the D1 readiness gate (§7) |
 | (After the #86 cutover) Pages project settings | Production branch `main`; no Git-integration builds alongside `pages.yml` | One Pages publisher (#81) |
