@@ -12,7 +12,10 @@ import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFea
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, reconstruct } from "../worker/lib/snapshot.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
-import { createOverride, revokeOverride, overrideProblems, listOverrides, overrideHistory, activeOverrides, applyOverrides, OVERRIDE_KINDS } from "../worker/lib/overrides.js";
+import { createOverride, revokeOverride, overrideProblems, listOverrides, overrideHistory, activeOverrides, applyOverrides, OVERRIDE_KINDS,
+  CONDITION_CODES, CRITICAL_CONDITIONS, CONDITIONS_VERSION, CONDITION_STATES, conditionSummary, conditionState, conditionAbsentText, overrideExportFields } from "../worker/lib/overrides.js";
+import { TYPE_NAMES } from "../worker/lib/evidence.js";
+import { canonicalJson } from "../worker/lib/model-registry.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,32 +30,35 @@ const DAY = 86400;
 const MAX = 30 * DAY; // fixture bound; the governance maximum is set under #117
 const db = new D1(path.join(root, "migrations"));
 
-await registerFamily(db, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
-const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
-  params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
-for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
-for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
-await recordGateEvent(db, "stablecoin", "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+async function setupModel(db) {
+  await registerFamily(db, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+  const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
+    params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+  for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
+  await recordGateEvent(db, "stablecoin", "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+}
+await setupModel(db);
 
-async function ingest(day) {
+async function ingest(day, d = db) {
   for (let i = 0; i < SUBJECTS.length; i++) {
     const S = SUBJECTS[i], inp = inputsFor(i, { day });
-    for (const [src, val] of inp.price) await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
+    for (const [src, val] of inp.price) await recordObservation(d, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
       value_text: val, status: "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
-    await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
+    await recordObservation(d, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
       value_text: inp.share, status: "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
     for (const [metric, feature_key, sources, min_sources] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2], ["top10_share", "top10_share", ["indexer_a"], 1]]) {
-      const obs = (await observationsAsOf(db, { ...S, metric_key: metric }, T(day, 12))).filter((o) => o.observed_at === T(day, 11));
+      const obs = (await observationsAsOf(d, { ...S, metric_key: metric }, T(day, 12))).filter((o) => o.observed_at === T(day, 11));
       const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key, definition_version: "1", unit: metric === "price_usd" ? "USD" : "ratio",
         window_start: T(day, 11), window_end: T(day, 11), computed_at: T(day, 11), required_sources: sources, min_sources, tolerance: 0.01 }, obs);
-      await recordFeature(db, feature, input_observation_ids);
+      await recordFeature(d, feature, input_observation_ids);
     }
   }
   return T(day, 12);
 }
 const contextFor = async () => ({ class: "stablecoin", coverage: 1, sources: 2, history_days: 60 });
-const publish = async (day) => getSnapshot(db, (await runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin",
-  subjects: SUBJECTS, as_of: await ingest(day), published_at: T(day, 12), evaluators: EVAL, contextFor })).snapshot_id);
+const publish = async (day, d = db, ctxFor = contextFor) => getSnapshot(d, (await runPublicationJob(d, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin",
+  subjects: SUBJECTS, as_of: await ingest(day, d), published_at: T(day, 12), evaluators: EVAL, contextFor: ctxFor })).snapshot_id);
 const item = (snap, i) => snap.items.find((x) => x.subject.id === SUBJECTS[i].subject_id);
 
 const base = (over = {}) => ({ ...SUBJECTS[2], kind: "withhold", reason_code: "material_incident", reason_text: "Issuer paused redemptions (synthetic).",
@@ -162,6 +168,106 @@ check("renewal is a new record: the original is immutable", /append-only/.test((
 let mut = 0;
 for (const sql of ["DELETE FROM risk_overrides", "DELETE FROM risk_override_audit", "UPDATE risk_override_events SET reason = 'x'"]) { try { db.db.exec(sql); } catch { mut++; } }
 check("overrides, their audit rows and events are append-only", mut === 3);
+
+
+// ── #525: critical conditions on reviewed overrides ────────────────────────
+const PROPOSED = fs.readFileSync(path.join(root, "test/fixtures/overrides/proposed-override-conditions.sql"), "utf8");
+const withConditions = () => { const d = new D1(path.join(root, "migrations")); d.db.exec(PROPOSED); return d; };
+const sqlCodes = PROPOSED.match(/condition_code IN \(([^)]*)\)/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1));
+check("#525: the proposed column's code list equals the library vocabulary", JSON.stringify(sqlCodes) === JSON.stringify([...CONDITION_CODES]), sqlCodes);
+const sqlTypes = PROPOSED.match(/condition_evidence_type IN \(([^)]*)\)/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1)).sort();
+const libTypes = [...new Set(CRITICAL_CONDITIONS.flatMap((c) => c.confirming_evidence))].sort();
+check("#525: every confirming evidence type is a #194 type, the schema allows exactly those, and none is a computation or vendor feed",
+  libTypes.every((t) => TYPE_NAMES.includes(t)) && JSON.stringify(sqlTypes) === JSON.stringify(libTypes) && !libTypes.some((t) => ["derived", "market_feed", "protocol_aggregate"].includes(t)), { libTypes, sqlTypes });
+const ccDoc = fs.readFileSync(path.join(root, "docs/models/critical-conditions.md"), "utf8");
+check("#525: docs/models/critical-conditions.md lists every code with its confirming evidence and the vocabulary version",
+  ccDoc.includes("`" + CONDITIONS_VERSION + "`") && CRITICAL_CONDITIONS.every((c) => new RegExp("`" + c.code + "`[^\\n]*" + c.confirming_evidence.map((t) => "`" + t + "`").join("[^\\n]*")).test(ccDoc)) &&
+  CONDITION_STATES.every((st) => ccDoc.includes("`" + st + "`")));
+check("#525: absence reads 'no critical condition recorded as of <date>'", conditionAbsentText("2026-12-01T12:00:00.000Z") === "no critical condition recorded as of 2026-12-01");
+
+const cond = (over = {}) => ({ condition_code: "impaired_redemption", condition_evidence_type: "issuer_disclosure", condition_evidence_ref: "evidence:synthetic/incident-001", ...over });
+check("#525: a code outside the vocabulary cannot be stored (library)", overrideProblems(base(cond({ condition_code: "rug_pull" })), { max_seconds: MAX }).includes("condition_code_unknown:rug_pull"));
+check("#525: an evidence type that cannot confirm the condition is refused", overrideProblems(base(cond({ condition_evidence_type: "derived" })), { max_seconds: MAX }).includes("condition_evidence_type_cannot_confirm"));
+check("#525: the confirming evidence must be one of the override's cited references", overrideProblems(base(cond({ condition_evidence_ref: "evidence:other" })), { max_seconds: MAX }).includes("condition_evidence_ref_not_cited"));
+
+// Without the proposed columns a condition is refused, never silently dropped.
+const noCol = await err(() => createOverride(db, base({ ...SUBJECTS[20], ...cond() }), { max_seconds: MAX, at: T(0) }));
+check("#525: on today's schema a condition is refused (condition_storage_unavailable) and nothing is written",
+  noCol?.code === "condition_storage_unavailable" && !(await db.prepare("SELECT 1 FROM risk_overrides WHERE subject_id = ?").bind(SUBJECTS[20].subject_id).first()), noCol?.message);
+
+const dA = withConditions(), dB = withConditions();
+await setupModel(dA); await setupModel(dB);
+const rawC = (d, cols) => { try { d.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at, condition_code, condition_evidence_type, condition_evidence_ref, conditions_version)
+  VALUES (@override_id,'asset','x','withhold','material_incident','r',@refs,'a','p',@s,@e,@s,@s,@condition_code,@condition_evidence_type,@condition_evidence_ref,@conditions_version)`).run(
+  { override_id: "ovr_rawc", refs: '["e1"]', s: T(0), e: T(1), condition_code: "insolvency", condition_evidence_type: "issuer_disclosure", condition_evidence_ref: "e1", conditions_version: CONDITIONS_VERSION, ...cols }); return null; } catch (e) { return e.message; } };
+check("#525: the schema refuses a code outside the vocabulary", /CHECK/.test(rawC(dA, { condition_code: "rug_pull" }) || ""));
+check("#525: the schema refuses an evidence type outside the confirming list", /CHECK/.test(rawC(dA, { condition_evidence_type: "derived" }) || ""));
+check("#525: the schema refuses a condition whose evidence reference is not cited, or a partial condition",
+  /condition needs/.test(rawC(dA, { condition_evidence_ref: "e2" }) || "") && /condition needs/.test(rawC(dA, { conditions_version: null }) || ""));
+check("#525: the schema accepts a complete condition", rawC(dA, { override_id: "ovr_rawc_ok" }) === null);
+
+// Same overrides in dA (no condition) and dB (with condition): rated, partial and withheld subjects.
+const R = 0, P = 1, Wd = 3;
+const ctxPartial = async (s) => ({ class: "stablecoin", coverage: 1, sources: 2, history_days: s.subject_id === SUBJECTS[P].subject_id ? 5 : 60 });
+const plan = [
+  base({ ...SUBJECTS[R], kind: "cap_dimension", dimension_key: "peg", min_severity: 0, reason_code: "material_incident", reason_text: "Redemptions gated (synthetic)." }),
+  base({ ...SUBJECTS[P], kind: "cap_dimension", dimension_key: "concentration", min_severity: 0, reason_code: "material_incident", reason_text: "Backing shortfall (synthetic)." }),
+  base({ ...SUBJECTS[Wd], reason_text: "Exploit under review (synthetic)." }),
+];
+const codes = ["impaired_redemption", "broken_backing", "confirmed_exploit"];
+const types = ["issuer_disclosure", "issuer_disclosure", "chain_state"];
+const idsA = [], idsB = [];
+for (let i = 0; i < plan.length; i++) {
+  idsA.push((await createOverride(dA, plan[i], { max_seconds: MAX, at: T(0) })).override_id);
+  idsB.push((await createOverride(dB, { ...plan[i], ...cond({ condition_code: codes[i], condition_evidence_type: types[i] }) }, { max_seconds: MAX, at: T(0) })).override_id);
+}
+const recordNoCond = { subject_type: plan[0].subject_type, subject_id: plan[0].subject_id, kind: plan[0].kind, dimension_key: "peg", min_severity: 0, reason_code: plan[0].reason_code,
+  reason_text: plan[0].reason_text, evidence_refs: plan[0].evidence_refs, actor_role: plan[0].actor_role, approval_ref: plan[0].approval_ref, starts_at: plan[0].starts_at,
+  expires_at: plan[0].expires_at, review_by: plan[0].review_by, created_at: T(0) };
+const { sha256 } = await import("@noble/hashes/sha2.js");
+const { bytesToHex } = await import("@noble/hashes/utils.js");
+check("#525: an override without a condition keeps the id and hash it had before conditions existed",
+  idsA[0] === "ovr_" + bytesToHex(sha256(new TextEncoder().encode(canonicalJson(recordNoCond)))).slice(0, 24), idsA[0]);
+check("#525: naming a condition changes the record hash (it is part of the audited record)", idsA.every((id, i) => id !== idsB[i]));
+
+const pubA = [], pubB = [];
+for (const day of [0, 1, 2]) { pubA.push(await publish(day, dA, ctxPartial)); pubB.push(await publish(day, dB, ctxPartial)); }
+const st = (snap, i) => item(snap, i).state;
+check("#525: the fixture covers rated, partial and withheld items with an active condition",
+  st(pubB[0], R) === "rated" && st(pubB[0], P) === "partially_assessed" && st(pubB[0], Wd) === "withheld", [R, P, Wd].map((i) => st(pubB[0], i)));
+const core = (snap) => snap.items.map((i) => canonicalJson({ s: i.subject, state: i.state, overall: i.overall, dimensions: i.dimensions, reasons: i.reasons, label: i.label }));
+check("#525: recording a condition alone changes no state, severity, band, label or reason in any item of any publication",
+  [0, 1, 2].every((k) => JSON.stringify(core(pubA[k])) === JSON.stringify(core(pubB[k]))));
+const stripCond = (m) => { const { condition_code, conditions_version, review_by, ...rest } = m; return rest; };
+check("#525: markers differ only by the condition keys",
+  [R, P, Wd].every((i) => JSON.stringify(item(pubA[0], i).overrides.map((m) => ({ ...m, override_id: "x" }))) === JSON.stringify(item(pubB[0], i).overrides.map((m) => ({ ...stripCond(m), override_id: "x" })))));
+
+// 100% of items with an active condition carry the code: snapshot, item API and export, for each state.
+const day0 = [R, P, Wd].map((i) => item(pubB[0], i));
+const apiB = await (await handleSnapshots(new Request(`https://x/api/v1/snapshots/${pubB[0].snapshot.snapshot_id}`), { DB: dB })).json();
+const apiItems = [R, P, Wd].map((i) => apiB.items.find((x) => x.subject.id === SUBJECTS[i].subject_id));
+const exportRows = day0.map((i) => overrideExportFields(i));
+const carried = [R, P, Wd].map((_, k) => day0[k].overrides[0].condition_code === codes[k] && apiItems[k].overrides[0].condition_code === codes[k] &&
+  exportRows[k].critical_condition_codes === codes[k] && exportRows[k].critical_condition_state === "active" && exportRows[k].override_ids === idsB[k]);
+check("#525: 100% of items with an active condition carry its code in the snapshot, the item API and the export row (rated, partial, withheld)", carried.every(Boolean), carried);
+const others = pubB[0].items.filter((i) => !i.overrides.length).map((i) => overrideExportFields(i));
+check("#525: every other item reads 'no critical condition recorded as of <date>'", others.length === 22 &&
+  others.every((r) => r.critical_condition_state === "none_recorded" && r.critical_condition_text === "no critical condition recorded as of 2026-12-01"), others[0]);
+const allText = JSON.stringify([...exportRows, ...others, ...pubB.flatMap((s) => s.items.map((i) => conditionSummary(i.overrides, i.as_of)))]);
+check("#525: no output presents the absence of a condition as safety", !/\bsafe\b|"none"|no risk/i.test(allText));
+check("#525: past its review-by date an unexpired condition reads review_overdue", conditionSummary(item(pubB[1], R).overrides, item(pubB[1], R).as_of).state === "review_overdue");
+
+// Older snapshots keep the condition as published; the condition has ended by day 2.
+check("#525: after expiry the next publication reads none_recorded", conditionSummary(item(pubB[2], R).overrides, item(pubB[2], R).as_of).state === "none_recorded");
+const again = await getSnapshot(dB, pubB[0].snapshot.snapshot_id);
+check("#525: the older snapshot still shows the condition as published", item(again, R).overrides[0].condition_code === codes[0] && JSON.stringify(again.items) === JSON.stringify(pubB[0].items));
+const reconB = [];
+for (const sn of pubB) for (const i of sn.items) reconB.push((await reconstruct(dB, sn.snapshot.snapshot_id, i.subject.type, i.subject.id, EVAL)).equal);
+check("#525: every item of every publication with conditions reconstructs to the published value", reconB.length === 75 && reconB.every(Boolean));
+const histB = await overrideHistory(dB, SUBJECTS[R], T(2, 13));
+const lB = (await listOverrides(dB, { now: T(2, 13), soon_seconds: 0 })).find((o) => o.override_id === idsB[0]);
+check("#525: history names the condition when it started and ended; its state is ended",
+  histB.length === 2 && histB.every((h) => h.condition_code === codes[0]) && conditionState(lB, T(2, 13)) === "ended" && conditionState(lB, T(0, 12)) === "active", histB);
 
 // ── public output and wallet ───────────────────────────────────────────────
 check("public override output names roles, not people", list.every((o) => !Object.keys(o).some((k) => /name|email|user/i.test(k)) && o.actor_role === "risk_reviewer"));

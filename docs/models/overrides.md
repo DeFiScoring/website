@@ -34,6 +34,9 @@ Every item an override touches carries `overrides: [{ override_id, kind, reason_
 
 `overrideHistory` lists `override_started`, `override_revoked` and `override_expired` entries per subject.
 
+## Critical conditions (#525)
+An override may also name a critical condition (`condition_code`, with its confirming evidence type and a cited evidence reference). The marker then carries `condition_code`, `conditions_version` and `review_by`; markers of overrides without a condition are unchanged. A condition changes no severity, band or legacy value. Vocabulary, states and storage: [critical-conditions.md](critical-conditions.md).
+
 ## Not in this slice
 - Source documentation and `/api/v1/sources`, and evidence items with stance and counterevidence (#184 items 1–3). These build on the evidence envelope (#194, session 12) and the evidence route (#222).
 - Excluding an observation or a source.

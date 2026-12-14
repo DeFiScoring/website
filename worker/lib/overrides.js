@@ -6,6 +6,13 @@
  * expires, and applies only when its audit row exists (fail closed). Who may
  * create or approve is #117; until then writes run as a reviewed, logged
  * script. The wallet score is not subject to overrides.
+ *
+ * Critical conditions (#525): an override may name what happened, as a code
+ * from CRITICAL_CONDITIONS, confirmed by a stated evidence type and one of its
+ * evidence references. The code travels on the override marker; recording it
+ * changes no severity, band or legacy value. Storage needs the additive
+ * columns in test/fixtures/overrides/proposed-override-conditions.sql (slot
+ * requested on #200): without them a condition is refused, never dropped.
  */
 import { canonicalJson } from './model-registry.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -17,6 +24,83 @@ export const OVERRIDE_REASON_CODES = Object.freeze([
   'legal_or_regulatory_action', 'data_defect_under_review', 'model_defect_under_review',
 ]);
 export const OVERRIDE_STATES = Object.freeze(['proposed', 'active', 'expiring_soon', 'expired', 'revoked']);
+
+// ── critical conditions (#525) ──────────────────────────────────────────────
+// Draft vocabulary, pending review against the class cards' failure modes.
+// Spec: docs/models/critical-conditions.md. Confirming evidence types are the
+// #194 taxonomy (worker/lib/evidence.js). `derived` (a computation, including
+// any model output) and vendor feeds never confirm a condition.
+export const CONDITIONS_VERSION = '1-draft';
+export const CRITICAL_CONDITIONS = Object.freeze([
+  { code: 'confirmed_exploit', definition: 'Funds or positions of the subject were taken or locked through an unintended use of its code or keys.',
+    confirming_evidence: ['chain_state', 'curated_research'] },
+  { code: 'compromised_oracle', definition: 'A price or data feed the subject depends on reported values that were manipulated or wrong, and the subject acted on them.',
+    confirming_evidence: ['chain_state', 'curated_research'] },
+  { code: 'broken_backing', definition: 'Assets claimed to back the subject are missing, encumbered or worth materially less than claimed.',
+    confirming_evidence: ['issuer_disclosure', 'chain_state'] },
+  { code: 'impaired_redemption', definition: 'Holders cannot redeem or withdraw on the stated terms (paused, gated, delayed beyond terms or refused).',
+    confirming_evidence: ['issuer_disclosure', 'chain_state'] },
+  { code: 'compromised_admin_control', definition: 'Upgrade, mint, pause or treasury authority is held or used by a party outside the stated governance.',
+    confirming_evidence: ['chain_state', 'curated_research'] },
+  { code: 'bridge_failure', definition: 'A bridge the subject depends on stopped honouring transfers or lost the assets it holds.',
+    confirming_evidence: ['chain_state', 'curated_research'] },
+  { code: 'settlement_failure', definition: 'Trades, transfers or claims on the subject did not settle on the stated terms.',
+    confirming_evidence: ['chain_state', 'issuer_disclosure'] },
+  { code: 'insolvency', definition: 'The issuer or operator is in a formal insolvency process, or has stated it cannot meet its obligations.',
+    confirming_evidence: ['issuer_disclosure', 'curated_research'] },
+].map(Object.freeze));
+export const CONDITION_CODES = Object.freeze(CRITICAL_CONDITIONS.map((c) => c.code));
+export const CONDITION_STATES = Object.freeze(['none_recorded', 'active', 'review_overdue', 'ended']);
+/** Columns the proposed additive migration adds to risk_overrides. */
+export const CONDITION_COLUMNS = Object.freeze(['condition_code', 'condition_evidence_type', 'condition_evidence_ref', 'conditions_version']);
+
+/** The only wording for absence: never "none" or "safe". */
+export function conditionAbsentText(as_of) {
+  return `no critical condition recorded as of ${String(as_of).slice(0, 10)}`;
+}
+
+/** Problems with the condition part of an override (empty when it names no condition). */
+export function conditionProblems(o) {
+  const p = [];
+  const any = o.condition_code != null || o.condition_evidence_type != null || o.condition_evidence_ref != null;
+  if (!any) return p;
+  const c = CRITICAL_CONDITIONS.find((x) => x.code === o.condition_code);
+  if (!c) { p.push(`condition_code_unknown:${o.condition_code}`); return p; }
+  if (!c.confirming_evidence.includes(o.condition_evidence_type)) p.push('condition_evidence_type_cannot_confirm');
+  if (!o.condition_evidence_ref || !Array.isArray(o.evidence_refs) || !o.evidence_refs.includes(o.condition_evidence_ref)) p.push('condition_evidence_ref_not_cited');
+  return p;
+}
+
+/** State of the condition an override records, at `now`; null when it records none. */
+export function conditionState(o, now) {
+  if (!o.condition_code) return null;
+  const st = overrideState(o, now);
+  if (st === 'expired' || st === 'revoked') return 'ended';
+  if (st === 'proposed') return null;
+  return o.review_by && ms(now) > ms(o.review_by) ? 'review_overdue' : 'active';
+}
+
+/**
+ * The critical-condition field for one published item, from its override
+ * markers (as stored in the snapshot) and its as-of. Absence is stated with
+ * the date, never as safety.
+ */
+export function conditionSummary(markers, as_of) {
+  const withCode = (markers || []).filter((m) => m.condition_code);
+  if (!withCode.length) return { state: 'none_recorded', codes: [], as_of, text: conditionAbsentText(as_of) };
+  const overdue = withCode.some((m) => m.review_by && ms(as_of) > ms(m.review_by));
+  const codes = [...new Set(withCode.map((m) => m.condition_code))];
+  return { state: overdue ? 'review_overdue' : 'active', codes, as_of, conditions_version: withCode[0].conditions_version || null,
+    override_ids: withCode.map((m) => m.override_id), text: `critical condition recorded: ${codes.join(', ')}` };
+}
+
+async function conditionColumnsPresent(db) {
+  try {
+    const { results } = await db.prepare("SELECT name FROM pragma_table_info('risk_overrides')").all();
+    const names = new Set(results.map((r) => r.name));
+    return CONDITION_COLUMNS.every((c) => names.has(c));
+  } catch { return false; }
+}
 
 export class OverrideError extends Error {
   constructor(code, detail) { super(`${code}${detail ? `: ${detail}` : ''}`); this.code = code; this.detail = detail; }
@@ -42,6 +126,7 @@ export function overrideProblems(o, { max_seconds }) {
   else if (ms(o.expires_at) <= ms(o.starts_at)) p.push('expiry_not_after_start');
   else if (Number.isFinite(max_seconds) && ms(o.expires_at) - ms(o.starts_at) > max_seconds * 1000) p.push('expiry_beyond_maximum');
   if (!o.review_by || ms(o.review_by) < ms(o.starts_at) || ms(o.review_by) > ms(o.expires_at)) p.push('review_by_within_term');
+  p.push(...conditionProblems(o));
   return p;
 }
 
@@ -55,14 +140,23 @@ export async function createOverride(db, o, { max_seconds, at = new Date().toISO
   const record = { subject_type: o.subject_type, subject_id: o.subject_id, kind: o.kind, dimension_key: o.dimension_key ?? null, min_severity: o.min_severity ?? null,
     reason_code: o.reason_code, reason_text: o.reason_text, evidence_refs: o.evidence_refs, actor_role: o.actor_role, approval_ref: o.approval_ref,
     starts_at: o.starts_at, expires_at: o.expires_at, review_by: o.review_by, created_at: at };
+  // A condition joins the hashed record only when named, so ids and hashes of
+  // overrides without one are exactly what they were before #525.
+  const condition = o.condition_code != null;
+  if (condition) {
+    if (!(await conditionColumnsPresent(db))) throw new OverrideError('condition_storage_unavailable', 'risk_overrides has no condition columns yet (proposed migration not applied)');
+    Object.assign(record, { condition_code: o.condition_code, condition_evidence_type: o.condition_evidence_type, condition_evidence_ref: o.condition_evidence_ref, conditions_version: CONDITIONS_VERSION });
+  }
   const record_hash = hex(canonicalJson(record));
   const override_id = `ovr_${record_hash.slice(0, 24)}`;
+  const cols = ['override_id', 'subject_type', 'subject_id', 'kind', 'dimension_key', 'min_severity', 'reason_code', 'reason_text', 'evidence_refs_json',
+    'actor_role', 'approval_ref', 'starts_at', 'expires_at', 'review_by', 'created_at', ...(condition ? CONDITION_COLUMNS : [])];
+  const vals = [override_id, record.subject_type, record.subject_id, record.kind, record.dimension_key, record.min_severity, record.reason_code, record.reason_text,
+    canonicalJson(record.evidence_refs), record.actor_role, record.approval_ref, record.starts_at, record.expires_at, record.review_by, at,
+    ...(condition ? CONDITION_COLUMNS.map((c) => record[c]) : [])];
   try {
     await db.batch([
-      db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, dimension_key, min_severity, reason_code, reason_text, evidence_refs_json,
-        actor_role, approval_ref, starts_at, expires_at, review_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .bind(override_id, record.subject_type, record.subject_id, record.kind, record.dimension_key, record.min_severity, record.reason_code, record.reason_text,
-          canonicalJson(record.evidence_refs), record.actor_role, record.approval_ref, record.starts_at, record.expires_at, record.review_by, at),
+      db.prepare(`INSERT INTO risk_overrides (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...vals),
       db.prepare('INSERT INTO risk_override_audit (override_id, record_hash, actor_role, at) VALUES (?,?,?,?)').bind(override_id, record_hash, record.actor_role, at),
     ]);
   } catch (e) {
@@ -78,7 +172,9 @@ export async function revokeOverride(db, override_id, { actor_role, reason, at =
 function rowToPublic(r) {
   return { override_id: r.override_id, subject: { type: r.subject_type, id: r.subject_id }, kind: r.kind, dimension_key: r.dimension_key, min_severity: r.min_severity,
     reason_code: r.reason_code, reason: r.reason_text, evidence_refs: JSON.parse(r.evidence_refs_json), approval_ref: r.approval_ref, actor_role: r.actor_role,
-    starts_at: r.starts_at, expires_at: r.expires_at, review_by: r.review_by, audited: !!r.audited, recorded_at: r.recorded_at || null, revoked_at: r.revoked_at || null };
+    starts_at: r.starts_at, expires_at: r.expires_at, review_by: r.review_by, audited: !!r.audited, recorded_at: r.recorded_at || null, revoked_at: r.revoked_at || null,
+    ...(r.condition_code ? { condition_code: r.condition_code, condition_evidence_type: r.condition_evidence_type, condition_evidence_ref: r.condition_evidence_ref,
+      conditions_version: r.conditions_version } : {}) };
 }
 
 export function overrideState(o, now, soon_seconds = 0) {
@@ -116,9 +212,11 @@ export async function overrideHistory(db, { subject_type, subject_id }, now) {
   const out = [];
   for (const o of results.map(rowToPublic)) {
     if (!o.audited) continue;
-    out.push({ at: o.starts_at, entry: 'override_started', override_id: o.override_id, kind: o.kind, reason_code: o.reason_code, expires_at: o.expires_at });
-    if (o.revoked_at && ms(o.revoked_at) <= ms(now)) out.push({ at: o.revoked_at, entry: 'override_revoked', override_id: o.override_id });
-    else if (ms(o.expires_at) <= ms(now)) out.push({ at: o.expires_at, entry: 'override_expired', override_id: o.override_id });
+    out.push({ at: o.starts_at, entry: 'override_started', override_id: o.override_id, kind: o.kind, reason_code: o.reason_code, expires_at: o.expires_at,
+      ...(o.condition_code ? { condition_code: o.condition_code } : {}) });
+    const cond = o.condition_code ? { condition_code: o.condition_code } : {};
+    if (o.revoked_at && ms(o.revoked_at) <= ms(now)) out.push({ at: o.revoked_at, entry: 'override_revoked', override_id: o.override_id, ...cond });
+    else if (ms(o.expires_at) <= ms(now)) out.push({ at: o.expires_at, entry: 'override_expired', override_id: o.override_id, ...cond });
   }
   return out.sort((a, b) => ms(a.at) - ms(b.at) || (a.override_id < b.override_id ? -1 : 1));
 }
@@ -129,8 +227,11 @@ export async function overrideHistory(db, { subject_type, subject_id }, now) {
  * (less favourable); withholding is passed to decide() as its override input.
  */
 export function applyOverrides(dims, overrides) {
+  // A marker gains condition keys only when the override names a condition, so
+  // items touched by overrides without one hash exactly as before (#525).
   const markers = overrides.map((o) => ({ override_id: o.override_id, kind: o.kind, reason_code: o.reason_code, expires_at: o.expires_at,
-    ...(o.kind === 'cap_dimension' ? { dimension_key: o.dimension_key, min_severity: o.min_severity } : {}) }));
+    ...(o.kind === 'cap_dimension' ? { dimension_key: o.dimension_key, min_severity: o.min_severity } : {}),
+    ...(o.condition_code ? { condition_code: o.condition_code, conditions_version: o.conditions_version, review_by: o.review_by } : {}) }));
   const out = dims.map((d) => {
     const caps = overrides.filter((o) => o.kind === 'cap_dimension' && o.dimension_key === d.key);
     if (!caps.length || d.state !== 'assessed') return d;
@@ -139,4 +240,25 @@ export function applyOverrides(dims, overrides) {
   });
   const w = overrides.filter((o) => o.kind === 'withhold').sort((a, b) => ms(b.expires_at) - ms(a.expires_at))[0];
   return { dims: out, decisionOverride: w ? { withhold: true, reason: w.reason_code, expires_at: w.expires_at } : null, markers };
+}
+
+/**
+ * Override and condition fields for one published item in an export row (JSON
+ * or CSV), from the item as the snapshot stores or serves it ({ as_of,
+ * overrides }). Exports call this so every affected row carries the marker,
+ * reason code, expiry and condition the item API shows (#184, #525).
+ */
+export function overrideExportFields(item) {
+  const m = item?.overrides || [];
+  const c = conditionSummary(m, item?.as_of);
+  return {
+    overridden: m.length > 0,
+    override_ids: m.map((x) => x.override_id).join(';'),
+    override_kinds: m.map((x) => x.kind).join(';'),
+    override_reason_codes: m.map((x) => x.reason_code).join(';'),
+    override_expires_at: m.map((x) => x.expires_at).join(';'),
+    critical_condition_state: c.state,
+    critical_condition_codes: c.codes.join(';'),
+    critical_condition_text: c.text,
+  };
 }
