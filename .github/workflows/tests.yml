@@ -207,3 +207,6 @@ jobs:
 
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
+
+      - name: Admin Health tab job queues (browser, #148)
+        run: node test/admin-health-ui.mjs
