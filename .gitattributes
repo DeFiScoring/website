@@ -1,0 +1,3 @@
+# A patch file's blank context lines are a single space by format; the
+# whitespace check (security-quality.yml) must not reject them.
+docs/handoffs/**/*.patch -whitespace
