@@ -330,6 +330,13 @@ const allText = JSON.stringify([...exportRows, ...others, ...pubB.flatMap((s) =>
 check("#525: no output presents the absence of a condition as safety", !/\bsafe\b|"none"|no risk/i.test(allText));
 check("#525: past its review-by date an unexpired condition reads review_overdue", conditionSummary(item(pubB[1], R).overrides, item(pubB[1], R).as_of).state === "review_overdue");
 
+check("#525 wiring: every public snapshot item (library and item API) carries critical_condition at read time, outside item_json",
+  [R, P, Wd].every((i, k) => item(pubB[0], i).critical_condition.state === "active" && item(pubB[0], i).critical_condition.codes[0] === codes[k] &&
+    apiItems[k].critical_condition.state === "active") &&
+  pubB[0].items.filter((i) => !i.overrides.length).every((i) => i.critical_condition.state === "none_recorded" && i.critical_condition.text === "no critical condition recorded as of 2026-12-01") &&
+  item(pubB[1], R).critical_condition.state === "review_overdue" &&
+  !dB.db.prepare("SELECT item_json FROM risk_snapshot_items").all().some((x) => x.item_json.includes("critical_condition")));
+
 // Older snapshots keep the condition as published; the condition has ended by day 2.
 check("#525: after expiry the next publication reads none_recorded", conditionSummary(item(pubB[2], R).overrides, item(pubB[2], R).as_of).state === "none_recorded");
 const again = await getSnapshot(dB, pubB[0].snapshot.snapshot_id);

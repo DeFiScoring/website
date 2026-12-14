@@ -36,7 +36,7 @@ import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_RE
 import { classReadiness } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
-import { activeOverrides, applyOverrides } from './overrides.js';
+import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
 
 export class SnapshotError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
@@ -530,6 +530,9 @@ function publicItem(snap, r, withdrawn = null) {
     overall: item.overall, dimensions: item.dimensions, reasons: item.reasons, label: item.label,
     evidence: JSON.parse(r.evidence_json), url: itemPath(r.snapshot_id, r), item_hash: r.item_hash,
     model_role: item.model_role || 'active', attribution: item.attribution || null, overrides: item.overrides || [],
+    // #525: the critical-condition summary, derived at read time from the stored override markers (not hashed).
+    // An item without markers reads 'no critical condition recorded as of <date>', never "none" or "safe".
+    critical_condition: conditionSummary(item.overrides || [], r.as_of),
     // S05-068: class, model and coverage stay visible on every public item, rated or withheld.
     class_label: item.class_label ?? item.decision_inputs?.subject?.class ?? null,
     coverage: item.decision_inputs ? { value: item.decision_inputs.coverage ?? null, sources: item.decision_inputs.sources ?? null, history_days: item.decision_inputs.history_days ?? null } : null,
