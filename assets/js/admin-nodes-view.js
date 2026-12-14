@@ -140,6 +140,7 @@ export const NEXT_BY_STATE = Object.freeze({
 });
 const DENIED_TEXT = {
   approver_is_registrant: ["The registrant cannot approve this endpoint", "Next: ask another approver who holds traffic allocation."],
+  approver_started_verification: ["Whoever restarted verification cannot approve the failback", "Next: ask another approver who holds traffic allocation."],
   at_top_of_ladder: ["The endpoint already has its full allocation", "Next: nothing to increase."],
   not_routable: ["The endpoint is not routable for its capability", "Next: check verification and declared capabilities below."],
   no_shadow_report: ["No shadow comparison has run", "Next: run a shadow comparison against the reference source."],
@@ -357,6 +358,51 @@ export function fromEnrollmentList(json, { role = null } = {}) {
     fallback_state: null,
   }));
   return { screen: "fleet", role, read_only: true, rows };
+}
+
+// #244 failover rehearsal: the enrollment mappers above carry no health data,
+// so health, fallback state and connection read "Unknown". withHealth() merges
+// #209 adminHealthView rows (worker/lib/chain/health.js) into a fleet or
+// node-detail payload. It copies only fields #209 reports: the health state,
+// its reasons in plain words, the fallback state and the last verified block.
+// A row with no health record is left unchanged ("Unknown").
+const HEALTH_REASONS = {
+  probe_failed: "Last health probe failed",
+  quarantined: "Quarantined: takes no traffic",
+  stale_or_never_probed: "Not probed recently",
+  head_lag: "Behind the chain head",
+  finalized_lag: "Behind the finalized block",
+  error_rate: "Error rate above its limit",
+  divergence: "Disagreed with the reference at a finalized block",
+  reorg_depth: "Reorganisation deeper than allowed",
+};
+function healthReason(r) {
+  const [k, d] = String(r).split(":");
+  const base = HEALTH_REASONS[k] || word(k);
+  return d ? `${base} (${word(d)})` : base;
+}
+export function withHealth(payload, healthRows) {
+  const by = new Map((healthRows || []).map((h) => [h && h.endpoint_id, h]));
+  const merge = (r) => {
+    const h = by.get(r.endpoint_id);
+    if (!h) return r;
+    const m = h.metrics || {};
+    const reasons = Array.isArray(h.reasons) ? h.reasons : [];
+    const probeFailed = reasons.some((x) => String(x).startsWith("probe_failed"));
+    const lv = m.last_verified || null;
+    return {
+      ...r,
+      health: h.health || null,
+      health_text: reasons.length ? reasons.map(healthReason) : [word(h.health)],
+      fallback_state: m.fallback ? m.fallback.state : null,
+      last_verified_block: lv ? lv.number : r.last_verified_block,
+      last_verified_hash: lv && lv.hash ? lv.hash : r.last_verified_hash,
+      last_verified_text: lv ? `Block ${lv.number}` : r.last_verified_text,
+      dimensions: { ...(r.dimensions || {}), transport: probeFailed ? "disconnected" : lv ? "connected" : (r.dimensions || {}).transport ?? null },
+    };
+  };
+  if (!payload) return payload;
+  return Array.isArray(payload.rows) ? { ...payload, rows: payload.rows.map(merge) } : merge(payload);
 }
 
 /** Map the #359 GET /api/admin/nodes/{id} response into the node-detail shape. */

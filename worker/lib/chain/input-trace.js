@@ -21,8 +21,8 @@
 // raw request bodies beyond the typed read request.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 export class TraceError extends Error {
   constructor(code, detail) { super(code); this.code = code; this.detail = detail; }
