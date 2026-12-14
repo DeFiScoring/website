@@ -27,8 +27,8 @@ Nothing about a price or a supply is stored today. This section is new.
   - A missing row reads as status `none`, never as zero.
 - **Separate measures.** Fully diluted valuation (`fdv_observations`, from a `max` or `total` supply) and protocol TVL (`tvl_observations`) have their own tables. `cap_observations` has no column for either. A trigger refuses a cap whose supply observation is not `circulating`. The helper accepts observation IDs only, so no TVL or FDV figure can be passed in.
 - **Same subject.** `computeCap` and `computeFdv` take a subject and observation IDs. The price observation and the supply observation must carry that subject's `subject_type` and `subject_id`. An equal id string under another subject type is another subject. An FX row is keyed by its currency pair, not by the subject; the arithmetic matches the pair against the price currency.
-- **Inputs known when recorded.** Every input (price, supply, FX) must have `ingested_at` no later than the derived row's `recorded_at`. This is the rule the as-of readers apply (`ingested_at <= T`). The comparison is with `recorded_at`, not `effective_at`: a row recorded now for a past effective time may use an observation that arrived late, and a row stamped with an earlier `recorded_at` (a backfill or a replay) may not use one ingested after that time.
-- **`recorded_at` is the writer's stamp.** The helpers take `recorded_at` from the caller and default it to the write time; nothing records separately when a derived row was written. A read that asks what was known at a time compares that stamp. The snapshot-addressed capitalization read does so for FDV (`recorded_at <= published_at`, `read-api-v1.md`). A derived row written after a snapshot's publication but stamped before it therefore changes that snapshot's pinned read. Whether such a row is refused, or the read is bounded by a write time the caller cannot set, is an open decision (#587).
+- **Inputs known when recorded.** Every input (price, supply, FX) must have `ingested_at` no later than the derived row's `recorded_at`. This is the rule the as-of readers apply (`ingested_at <= T`). The comparison is with `recorded_at`, not `effective_at`: a row recorded now for a past effective time may use an observation that arrived late, and, since `recorded_at` is the write time, a row cannot claim an earlier time to use or exclude an observation.
+- **`recorded_at` is the writer's clock (#587).** The helpers store the writer's clock (`clock.now`, default `Date.now()`; injected by the job runner and by tests, never read from input data). A `recorded_at` given by the caller is only checked: more than `RECORDED_AT_SKEW_MS` (60 s) away from the clock is a `TypeError`, nothing stored. A derived row can therefore not be back-dated past a publication, and the snapshot-addressed FDV read (`recorded_at <= published_at`, `read-api-v1.md`) cannot be changed by a later write. Historical imports and licensed backfills record at the time they run, with the past date in `effective_at`: they are new knowledge, shown from the next publication on. Observation times (`observed_at`, `ingested_at`) of the inputs are not rewritten. A database trigger backing the rule for rows inserted outside the helpers is optional and needs a migration slot (#200).
 - **Refusal form.** A derivation that breaks either rule throws a `TypeError` and stores nothing, as a wrong supply definition does. No `withheld` row is written: these tables are append-only, and such a row would itself tie the subject to another subject's observation, or to an input that was not yet ingested. A caller that wants a trace of refused derivations records the error itself. Neither rule is backed by a trigger yet; that needs a later migration (#588).
 - **Superseded inputs: undecided.** An observation that had already been restated when the derived row is recorded is still accepted when passed by ID, although `latestPrice` and `latestSupply` would no longer return it. Whether the helper should refuse it is an open decision (#588). `test/observations.mjs` pins the present behaviour, so deciding otherwise is a visible change there and here.
 
@@ -369,29 +369,30 @@ The script rebuilds the snapshot from its archived input and policy versions. It
 Rules:
 - **Netted rows.** The cited supply observation is the supply the cap is expected to come from. The `netted` list in `inputs` is carried into the report and adjusts nothing: its entries have no contracted amounts until #164 defines them. A netted row reconciles only when its cited supply observation already is the supply after netting. Otherwise it is a `value-mismatch`.
 - **Not compared.** The observation times of the cited rows are not compared with the times the member declared. The worksheet reports each cited observation's age.
-- **Not a gate yet.** Nothing calls the helper. The publishing job is to refuse publication unless `ok` is true (see Not yet wired).
+- **A condition of publication (#589).** `persistSnapshot` and `restateSnapshot` load the observations that a complete build's ranked rows cite (`loadCitedObservations`, at most 90 ids per statement) and run `reconcileSnapshot` before writing. Any unreconciled row refuses the whole build as `rejected-unreconciled`, with the report's `unreconciled` entries, and writes no header and no rows. An incomplete build is never public and is not checked. A restatement that corrects a value must cite a stored restated observation. `reconcile: false` switches the check off; it exists for fixtures and archive replays built from declared inputs that were never stored, and the publishing job must not pass it.
 
 ### Not yet wired
 
 These parts belong to other issues and are not connected yet:
 - Input selection (#161), netting (#164), ingestion (#160/#162) and the inclusion evaluator (#153). The builder takes their outputs as declared member inputs.
 - The scheduled job in `worker/index.js` (#109).
-- Reconciliation as a condition of publication (#589). `reconcileSnapshot` exists and is tested, but `persistSnapshot` does not call it: it needs the observation rows, which the publishing job (#165, #169) will load.
 - The content-addressed immutable copy (#114).
 
 ## Coverage (#167)
 
-Kernel `worker/lib/coverage.js` (rules `1.0.0`), table `coverage_metrics` (migration `0037`), route `GET /api/v1/coverage` in `worker/handlers/v1/coverage.js`. Tests: `node test/coverage.mjs`.
+Kernel `worker/lib/coverage.js` (rules `1.1.0`), table `coverage_metrics` (migration `0037`), route `GET /api/v1/coverage` in `worker/handlers/v1/coverage.js`. Tests: `node test/coverage.mjs`.
 
 **Metrics.** There is one row per snapshot × chain × metric. Chain `*` is the cohort.
 
 | Metric | Numerator ÷ denominator |
 |---|---|
-| `entity` | ranked ÷ eligible catalogued (`ranked + withheld`) |
+| `entity` | ranked ÷ eligible catalogued (`ranked + withheld + excluded:outside-cohort-size`) |
 | `entity_catalogued` | ranked ÷ every catalogued subject in the snapshot |
 | `cap_weighted` | sum of published caps ÷ a stated reference total |
 
 Numerator and denominator are always stored. A ratio is exact and floored to 6 dp.
+
+**Size cut (rules 1.1.0; owner decision on #169, 2026-12-10).** In a fixed-size cohort, a candidate that passes the inclusion policy but falls outside the size cut counts in the `entity` denominator, so the cut shows in the headline ratio (first 25 of 37 eligible, not 25 of 27). The snapshot is unchanged: such a candidate stays an `excluded` row with reason `outside-cohort-size`, `n_eligible = n_ranked + n_withheld` still holds, and the cohort-expansion withheld-rate gate does not count it. The `entity` remainder lists it as `excluded:outside-cohort-size`. Rules 1.0.0 left it out of the denominator; coverage rows record the rules version they were computed under.
 
 **States.**
 - `computed`.
