@@ -259,7 +259,7 @@ v = await verify(bound, "unbound");
 check("a preview that has an API binding fails the isolation check", v.code === 1 && /may be reaching an API/.test(v.out), v.out);
 v = await verify(bound, "bound");
 check("with the service binding, `bound` verification passes (the production target state)",
-  v.code === 0 && /PASS  api: API Worker [0-9a-f]{12} answers \/health and \/api\/auth\/methods/.test(v.out), v.out);
+  v.code === 0 && /PASS  api: API Worker [0-9a-f]{12} answers \/health and \/api\/auth\/methods, and 5 badge, onchain, card and share reads/.test(v.out), v.out);
 m = await runMatrix(boundBase, "pages_bound", { tries: 1 });
 check("smoke matrix, pages_bound: every row as expected with the service binding", m.every((x) => x.ok), m.filter((x) => !x.ok));
 let c = await cli("scripts/pages-smoke-matrix.mjs", ["--stage", "pages_bound", "--base", boundBase, "--local"]);
@@ -326,6 +326,16 @@ apiFault = async (req) => (new URL(req.url).pathname === "/api/auth/methods" ? w
 v = await verify(bound, "bound");
 check("bound verification fails when the API probe is answered by the Worker's static fallback",
   v.code === 1 && /FAIL  api: expected \/api\/auth\/methods 200 JSON, got 200 text\/html/.test(v.out), v.out);
+// The same for the other Worker routes the bound verifier reads (#552): the
+// real Worker, with its static fallback answering the badge, or a 500 page
+// answering the share page.
+apiFault = async (req) => (new URL(req.url).pathname.startsWith("/badge/") ? workerAssets.fetch(req) : workerFetch(req));
+v = await verify(bound, "bound");
+check("bound verification fails when the badge is answered by the Worker's static fallback (GET and HEAD named)",
+  v.code === 1 && /FAIL  api: not the API Worker's answer: GET \/badge\/0x0{40}\.svg → 200 text\/html, expected 200 image\/svg\+xml; HEAD \/badge\/0x0{40}\.svg → 200 text\/html/.test(v.out), v.out);
+apiFault = async (req) => (new URL(req.url).pathname.startsWith("/share/") ? page(500)() : workerFetch(req));
+v = await cli("scripts/verify-pages.mjs", ["--base", boundBase, "--sha", REVISION, "--api", "bound", "--local", "--deadline", "3"]);
+check("bound verification fails when the share page answers a 500 page", v.code === 1 && /FAIL  api: .*GET \/share\/0x0{40}: no settled answer .*HTTP 500 text\/html/.test(v.out), v.out);
 apiFault = null;
 workerRelease = HEAD;
 v = await cli("scripts/verify-pages.mjs", ["--base", boundBase, "--sha", REVISION, "--api", "bound", "--local", "--deadline", "2"]);
