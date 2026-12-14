@@ -13,6 +13,8 @@
  */
 (function () {
   if (window.DefiLiquidityRedemption) return;
+  // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
+  const R = () => window.DefiRwaResearch;
 
   // -------- Curated liquidity dossier -----------------------------------
   // secondaryMarketVolume: trailing 30-day USD volume across DEX + OTC desks
@@ -113,34 +115,13 @@
     },
   };
 
-  const FALLBACK = {
-    liquidityScoreBase: 500,
-    secondaryMarketVolume: 25_000_000,
-    redemptionTimeline: "Unknown",
-    fireSaleRisk: "High",
-    onChainLiquidity: [25, 28, 26, 24, 27, 25, 26],
-    redemptionHistory: [14, 13, 14, 15, 13, 14, 14],
-    venues: "Not disclosed",
-  };
-
   let chartLiquidity = null;
   let chartRedemption = null;
   let activeIssuer = null;
   let inflight = null;
+  let lastResult = null;   // typed result published to DefiRwaReport
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-
-  function matchIssuerKey(issuerLike) {
-    if (!issuerLike) return null;
-    const s = issuerLike.toLowerCase();
-    for (const k of Object.keys(LIQUIDITY_DATA)) {
-      const ks = k.toLowerCase();
-      const tokens = ks.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => t.length > 3 && s.includes(t))) return k;
-      if (s.split(/[^a-z0-9]+/).some((t) => t.length > 3 && ks.includes(t))) return k;
-    }
-    return null;
-  }
 
   function gradeFor(score) {
     return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
@@ -170,7 +151,7 @@
   }
 
   function calculate(issuerKey) {
-    const data = LIQUIDITY_DATA[issuerKey] || FALLBACK;
+    const data = LIQUIDITY_DATA[issuerKey];
     let score = data.liquidityScoreBase;
     if (data.fireSaleRisk === "Medium") score -= 50;
     if (data.fireSaleRisk === "High")   score -= 120;
@@ -355,14 +336,16 @@
 
     inflight = (async () => {
       try {
-        const candidate = activeIssuer
-          || (window.DefiRWAScore && window.DefiRWAScore.activeIssuer)
-          || "BlackRock / Securitize";
-        const matchedKey = matchIssuerKey(candidate);
-        const issuerDisplay = matchedKey || candidate;
-        const result = calculate(matchedKey || "__fallback__");
-
-        container.innerHTML = buildHtml(issuerDisplay, result, !!matchedKey);
+        const g = R().gate({ table: LIQUIDITY_DATA, chosen: activeIssuer, required: ["liquidityScoreBase", "fireSaleRisk", "redemptionTimeline", "secondaryMarketVolume", "onChainLiquidity", "redemptionHistory"] });
+        if (!g.ok) {
+          container.innerHTML = R().stateHtml("Liquidity & Redemption", g, LIQUIDITY_DATA);
+          R().bindChooser(container, setIssuer);
+          lastResult = R().publish("liquidityRedemption", R().result(g, null));
+          return;
+        }
+        const result = calculate(g.key);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
+        lastResult = R().publish("liquidityRedemption", R().result(g, result.score));
         const btn = document.getElementById("liquidity-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
         renderOnchainChart(result.onChainLiquidity);
@@ -387,8 +370,9 @@
     if (!document.getElementById("liquidity-redemption-container")) return;
     render(false);
     window.addEventListener("defi:rwa:issuer", (e) => {
-      const newIssuer = e && e.detail && e.detail.issuer;
-      if (newIssuer && newIssuer !== activeIssuer) {
+      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+      const newIssuer = R().issuerFromEvent(e);
+      if (newIssuer !== activeIssuer) {
         activeIssuer = newIssuer;
         render(true);
       }
@@ -398,7 +382,8 @@
     }
   }
 
-  window.DefiLiquidityRedemption = { render: () => render(false), refresh: () => render(true), setIssuer };
+  window.DefiLiquidityRedemption = { render: () => render(false), refresh: () => render(true), setIssuer,
+    result: () => lastResult, records: LIQUIDITY_DATA };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
