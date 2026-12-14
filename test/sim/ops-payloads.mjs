@@ -142,7 +142,7 @@ export function allowed(role, permission) {
 
 /** Fleet screen. `width` "desktop" | "390". */
 export function fleetPayload(w, { role = "infra_operator", width = "desktop", at = null } = {}) {
-  const canSee = allowed(role, READ_PERMISSIONS.fleet);
+  const canSee = canRead(role);
   if (canSee === false) return { screen: "fleet", role, width, denied: true, reason: "missing_permission:" + READ_PERMISSIONS.fleet, rows: [] };
   const eff = resolveEffective({ revision: w.active, registry: w.registry, revocation: { asOf: w.T }, now: w.T });
   const rows = adminHealthView(w.recorder, w.registry.endpoints.filter((e) => e.chain_id === "jx-evm"), () => ({ max_head_lag_blocks: 2 }), at ?? w.nowMs()).map((h) => {
@@ -159,36 +159,68 @@ export function fleetPayload(w, { role = "infra_operator", width = "desktop", at
       actions: [],   // owner decision 2026-12-09: Fleet is read-only for every role
     };
   });
-  return { screen: "fleet", role, width, read_only: true, design: glossary.design_refs.fleet, effective_status: eff.status, rows };
+  return { screen: "fleet", role, width, read_only: true, design: glossary.design_refs.fleet, server_allows_read: allowed(role, READ_PERMISSIONS.fleet), effective_status: eff.status, rows };
 }
 
-/** Node detail: the same row plus the actions this role may take here (none at 390px). */
+// ---- design role map (#214 Readiness frame): authoritative, owner decision 2026-12-10 ----------
+export const designMap = JSON.parse(fs.readFileSync(new URL("../fixtures/node-ops/design-role-map.json", import.meta.url), "utf8"));
+/** The design's verdict for a role on a node action: "step_up" | "yes" | "read_only" | "no". Roles the frame does not list get "no". */
+export function designVerdict(role, action) {
+  const row = designMap.actions.find((a) => (a.node_actions || []).includes(action));
+  return row && row.design[role] ? row.design[role] : "no";
+}
+
+/**
+ * May this role open the node screens? For the roles the frame lists, the
+ * design's "Read evidence" row decides (owner decision 2026-12-10); any other
+ * role falls back to #292's registry.read (null without #292).
+ */
+export function canRead(role) {
+  const row = designMap.actions.find((a) => a.permission === READ_PERMISSIONS.fleet);
+  if (Object.values(designMap.roles).includes(role)) return row.design[role] !== "no";
+  return allowed(role, READ_PERMISSIONS.fleet);
+}
+
+/**
+ * Node detail: the same row plus the actions this role may take here (none at 390px).
+ * The list follows the design map; `server_allows` is what #292 would answer today
+ * (null without #292 on the base), so a screen/server mismatch is visible, not hidden.
+ */
 export function nodeDetailPayload(w, endpointId, { role = "infra_operator", width = "desktop" } = {}) {
   const f = fleetPayload(w, { role, width });
   if (f.denied) return { ...f, screen: "node_detail", endpoint_id: endpointId };
   const row = f.rows.find((r) => r.endpoint_id === endpointId);
-  // Without #292 on the base the role filter cannot run: the list is unfiltered and the test reports role checks as not applicable.
-  const actions = width === "390" ? [] : Object.entries(nodeActions()).filter(([, perm]) => allowed(role, perm) !== false).map(([a, perm]) => ({ action: a, permission: perm }));
+  const actions = width === "390" ? [] : Object.entries(nodeActions())
+    .filter(([a]) => designVerdict(role, a) !== "no")
+    .map(([a, perm]) => ({ action: a, permission: perm, step_up: designVerdict(role, a) === "step_up", server_allows: allowed(role, perm) }));
   return { screen: "node_detail", role, width, design: glossary.design_refs.node, ...row, actions,
     note: actions.length === 0 && width !== "390" ? glossary.auditor_note : null };
 }
 
-/** Design role map (#214 Readiness frame) vs #292's decisions, row by row. */
+/**
+ * Design role map vs #292, row by row. Each disagreement is either one the
+ * owner's decision already resolved (pending_292_changes: #292 is to change)
+ * or new drift.
+ */
 export function roleMapComparison() {
-  const map = JSON.parse(fs.readFileSync(new URL("../fixtures/node-ops/design-role-map.json", import.meta.url), "utf8"));
   if (!optional.permissions) return { ran: false, rows: [] };
+  const pending = new Set((designMap.pending_292_changes.pairs || []).map(([r, a]) => r + "|" + a));
   const rows = [];
-  for (const a of map.actions) for (const [role, d] of Object.entries(a.design)) {
+  for (const a of designMap.actions) for (const [role, d] of Object.entries(a.design)) {
     const code = allowed(role, a.permission);
     const designAllows = d !== "no";
-    rows.push({ action: a.action, permission: a.permission, role, design: d, code: code ? "allow" : "deny", agrees: designAllows === !!code || (d === "read_only" && !!code) });
+    const agrees = designAllows === !!code || (d === "read_only" && !!code);
+    rows.push({ action: a.action, permission: a.permission, role, design: d, code: code ? "allow" : "deny", agrees,
+      status: agrees ? "agrees" : pending.has(role + "|" + a.action) ? "pending_292_change" : "new_drift" });
   }
-  return { ran: true, rows, disagreements: rows.filter((r) => !r.agrees) };
+  const pendingRows = rows.filter((r) => r.status === "pending_292_change");
+  const resolved = [...pending].filter((k) => !pendingRows.some((r) => r.role + "|" + r.action === k));
+  return { ran: true, rows, disagreements: rows.filter((r) => !r.agrees), pending: pendingRows, new_drift: rows.filter((r) => r.status === "new_drift"), resolved };
 }
 
 /** Routing screen: the provider-chain choice that would serve now, and why the others don't. */
 export async function routingPayload(w, { role = "infra_operator" } = {}) {
-  if (allowed(role, READ_PERMISSIONS.fleet) === false) return { screen: "routing", role, denied: true, reason: "missing_permission:" + READ_PERMISSIONS.fleet };
+  if (canRead(role) === false) return { screen: "routing", role, denied: true, reason: "missing_permission:" + READ_PERMISSIONS.fleet };
   const eff = resolveEffective({ revision: w.active, registry: w.registry, revocation: { asOf: w.T }, now: w.T });
   const read = await w.router.read("getBalanceAt", { address: PAYEE, block: FINALIZED_AT }, { routingKey: "wallet:ops" });
   const provider = (id) => { const ep = w.registry.endpoints.find((e) => e.id === id); return ep ? w.registry.providers.find((p) => p.id === ep.provider_id) : null; };
@@ -206,17 +238,18 @@ export async function routingPayload(w, { role = "infra_operator" } = {}) {
 }
 
 /** Maintenance preview for draining one endpoint: independent spares by failure domain. */
-export function maintenancePayload(w, endpointId, { role = "infra_operator" } = {}) {
+export function maintenancePayload(w, endpointId, { role = "owner" } = {}) {
   const eff = resolveEffective({ revision: w.active, registry: w.registry, revocation: { asOf: w.T }, now: w.T });
   const all = [...eff.primaries, ...eff.standbys];
   const me = all.find((a) => a.endpoint_id === endpointId) || w.active.content.allocations.find((a) => a.endpoint_id === endpointId);
   const spares = all.filter((a) => a.endpoint_id !== endpointId).map((a) => ({ endpoint_id: a.endpoint_id, failure_domain: a.failure_domain, independent: a.failure_domain !== (me && me.failure_domain) }));
   const independent = spares.filter((s) => s.independent);
-  const may = allowed(role, nodeActions().drain);
+  const may = designVerdict(role, "drain") !== "no";
   return {
     screen: "maintenance", role, design: glossary.design_refs.maintenance, endpoint_id: endpointId,
     spares, no_spare: independent.length === 0, coverage_loss: independent.length === 0,
-    drain: may === false ? "not_permitted" : independent.length ? "allowed" : "blocked_without_force",
+    drain: !may ? "not_permitted" : independent.length ? "allowed" : "blocked_without_force",
+    drain_step_up: designVerdict(role, "drain") === "step_up", drain_server_allows: allowed(role, nodeActions().drain),
     text: independent.length ? null : glossary.no_spare,
   };
 }
