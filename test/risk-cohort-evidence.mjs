@@ -118,6 +118,7 @@ check("the only recorded licence is the synthetic fixture licence, class synthet
   const f429 = cf.features.find((f) => f.feature_key === "pt.circulating_supply"), fsrc = cf.features.find((f) => f.feature_key === "pt.circulating_sources");
   check("a provider failure gives an unavailable feature: never a zero and never a carried-forward value",
     f429.status === "unavailable" && f429.value_text === null && fsrc.status === "unavailable" && fsrc.value_text === null, [f429, fsrc]);
+  check("…and the feature names the recorded failure (collector_failure:http_429)", f429.missingness[0].reason === "collector_failure:http_429", f429.missingness);
   check("an unavailable feature removes its factor from the dossier (no assessment from what remains)",
     uncoveredFactors(cf.features).includes("supply_unlocks") && uncoveredFactors(cf.features).includes("realizable_liquidity"));
 

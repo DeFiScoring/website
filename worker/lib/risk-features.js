@@ -114,16 +114,17 @@ export function contractProblems(manifest) {
 export async function collectRiskPage(db, page, { source_id, source_class, evidence, subject_type = 'asset', ingested_at, run_id, expected = [], units = {}, curated = null, cpuClock = defaultCpuClock }) {
   const t0 = cpuClock();
   const out = { subrequests: page.subrequests ?? 0, page_status: page.status, written: 0, replayed: 0, revisions: 0, unavailable: 0, rejected: [] };
-  const write = async (o) => {
+  const write = async (o, note = null) => {
     try {
-      const r = await recordObservation(db, { ...o, subject_type, source_id, source_class, evidence: { ...evidence, ...(curated ? curatedEvidence(curated) : {}) }, ingested_at, job_run_id: run_id });
+      const r = await recordObservation(db, { ...o, subject_type, source_id, source_class, evidence: { ...evidence, ...(curated ? curatedEvidence(curated) : {}), ...(note ? { note } : {}) }, ingested_at, job_run_id: run_id });
       if (!r.inserted) out.replayed++; else if (r.supersedes_id) out.revisions++; else out.written++;
       if (o.status === 'unavailable') out.unavailable++;
     } catch (e) { out.rejected.push({ subject_id: o.subject_id, metric_key: o.metric_key, reason: e.code || e.message }); }
   };
   if (page.status === 'unavailable') {
-    for (const x of expected) await write({ subject_id: x.subject_id, metric_key: x.metric_key, unit: units[x.metric_key] || 'unknown', value_text: null, status: 'unavailable', observed_at: ingested_at });
     out.failure_reason = page.reason || 'unavailable';
+    // The failure reason travels in the envelope's non-fact `note`, so the feature can name it.
+    for (const x of expected) await write({ subject_id: x.subject_id, metric_key: x.metric_key, unit: units[x.metric_key] || 'unknown', value_text: null, status: 'unavailable', observed_at: ingested_at }, `collector_failure:${out.failure_reason}`);
   } else {
     for (const o of page.observations || []) {
       const valued = o.value != null;
@@ -173,7 +174,7 @@ function gateView(row) {
   return {
     state: row.status === 'unavailable' ? 'unavailable' : undefined,
     value: row.value_text == null ? null : Number(row.value_text),
-    as_of: row.observed_at, source_class: row.source_class, review_by: env.review_by || null, licence_id: env.licence_id || null,
+    as_of: row.observed_at, source_class: row.source_class, review_by: env.review_by || null, licence_id: env.licence_id || null, note: env.note || null,
   };
 }
 
@@ -210,7 +211,10 @@ export function computeFeature(feature_key, rows, { subject_type, subject_id, as
     return { r, state: inputState(e, o, { as_of, budget: budgets[e.id], grant, chain_family, published_reads }) };
   });
   const counted = judged.filter((j) => COUNTED.includes(j.state));
-  const missingness = judged.filter((j) => !COUNTED.includes(j.state)).map((j) => ({ source_id: j.r.source_id, metric_key: k.metric_key, status: j.state }));
+  const missingness = judged.filter((j) => !COUNTED.includes(j.state)).map((j) => {
+    const note = j.state === 'unavailable' ? gateView(j.r).note : null;
+    return { source_id: j.r.source_id, metric_key: k.metric_key, status: j.state, ...(note ? { reason: note } : {}) };
+  });
   if (!considered.length) missingness.push({ metric_key: k.metric_key, status: 'missing' });
   const times = (counted.length ? counted : judged).map((j) => j.r.observed_at).sort();
   const window_start = times[0] || as_of, window_end = times[times.length - 1] || as_of;
