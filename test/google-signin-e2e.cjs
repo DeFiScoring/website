@@ -8,8 +8,10 @@
 // by the test.
 //
 // Only Google is stubbed:
-//   consent page   accounts.google.com, in the browser (page.route): redirects
-//                  back to the callback with a code, or with error=access_denied
+//   consent page   accounts.google.com, on the local HTTPS listener. Chromium
+//                  reaches it by the Worker's 303, and Playwright 1.65 does not
+//                  hand a redirect hop to context.route (it continues the hop).
+//                  The listener redirects back with a code, or error=access_denied.
 //   token, keys    oauth2.googleapis.com/token, www.googleapis.com/oauth2/v3/certs,
 //                  through the harness's outbound hook: a locally generated RSA
 //                  key signs the id_token; the PKCE verifier is checked against
@@ -97,13 +99,28 @@ async function outbound(req) {
 function certificate(dir) {
   const key = path.join(dir, "key.pem"), cert = path.join(dir, "cert.pem");
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1",
-    "-subj", "/CN=defiscoring.test", "-addext", "subjectAltName=DNS:defiscoring.test"], { stdio: "ignore" });
+    "-subj", "/CN=defiscoring.test", "-addext", "subjectAltName=DNS:defiscoring.test,DNS:accounts.google.com"], { stdio: "ignore" });
   return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
 }
 let dropSessionCookie = false;   // the "browser does not keep the cookie" case
+let consentMode = "allow";      // the denial case answers the consent page with access_denied
 function listen(rt, tls) {
   const server = https.createServer(tls, async (req, res) => {
     try {
+      const host = String(req.headers.host || "").replace(/:\d+$/, "");
+      if (host === "accounts.google.com") {
+        const u = new URL(req.url, CONSENT);
+        if (u.pathname !== "/o/oauth2/v2/auth") { res.writeHead(404); res.end("not the consent page"); return; }
+        const params = Object.fromEntries(u.searchParams);
+        google.consent.push({ params });
+        const back = new URL(params.redirect_uri);
+        back.searchParams.set("state", params.state);
+        if (consentMode === "deny") back.searchParams.set("error", "access_denied");
+        else back.searchParams.set("code", "fixture-code");
+        res.writeHead(303, { location: back.href, "cache-control": "no-store" });
+        res.end();
+        return;
+      }
       const chunks = []; for await (const c of req) chunks.push(c);
       const headers = { ...req.headers }; delete headers.host;
       const r = await rt.fetch(req.url, { method: req.method, headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks), redirect: "manual" });
@@ -121,19 +138,8 @@ function listen(rt, tls) {
 
 // ---- browser helpers --------------------------------------------------------------------------
 async function newContext(browser) {
+  consentMode = "allow";
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
-  // The consent page is Google's: stub it, and nothing else.
-  context.consentMode = "allow";
-  await context.route(CONSENT + "**", async (route) => {
-    const u = new URL(route.request().url());
-    const params = Object.fromEntries(u.searchParams);
-    google.consent.push({ params });
-    const back = new URL(params.redirect_uri);
-    back.searchParams.set("state", params.state);
-    if (context.consentMode === "deny") back.searchParams.set("error", "access_denied");
-    else back.searchParams.set("code", "fixture-code");
-    await route.fulfill({ status: 303, headers: { location: back.href } });
-  });
   await context.addInitScript(() => {
     try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 })); } catch (_) {}
   });
@@ -250,7 +256,7 @@ async function linkingAndLogout(browser) {
 async function denial(browser) {
   console.log("\ndenial at the provider");
   const context = await newContext(browser);
-  context.consentMode = "deny";
+  consentMode = "deny";
   const page = await context.newPage();
   const chain = documentChain(page);
   const before = google.exchanges.length;
@@ -321,7 +327,7 @@ async function main() {
     const port = server.address().port;
     browser = await chromium.launch({
       ...BH.chromiumLaunchOptions(),
-      args: ["--no-proxy-server", `--host-resolver-rules=MAP defiscoring.test 127.0.0.1:${port}, MAP * ~NOTFOUND`],
+      args: ["--no-proxy-server", `--host-resolver-rules=MAP defiscoring.test 127.0.0.1:${port}, MAP accounts.google.com 127.0.0.1:${port}, MAP * ~NOTFOUND`],
     });
     console.log(`workerd + HTTPS on 127.0.0.1:${port} as ${APP}; ${m.applied.length} migrations`);
     await success(browser);
