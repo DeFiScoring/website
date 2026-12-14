@@ -22,6 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEED = {
@@ -369,4 +370,6 @@ const failed = results.filter((r) => !r.ok).length;
 console.log(`\nModes: integrated ${tally.integrated}, fixture-only ${tally["fixture-only"]}, gap ${tally.gap} (${gaps.filter((g) => !g.holds).length} open)`);
 for (const g of gaps.filter((x) => !x.holds)) console.log(`  open gap: ${g.name}\n            owner: ${g.owner}`);
 console.log(`${results.length - failed}/${results.length} passed`);
+// One result line (#593): a gap that now holds prints a PASS line, so it counts as a passed check.
+suiteResult(results.length - failed + gaps.filter((g) => g.holds).length, failed);
 process.exit(failed ? 1 : 0);

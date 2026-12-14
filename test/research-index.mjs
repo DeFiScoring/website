@@ -9,11 +9,13 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "assets/fixtures/research");
-let failed = 0;
+let failed = 0, checked = 0;
 function check(name, cond, detail) {
+  checked++;
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
@@ -158,4 +160,5 @@ check("research page is noindex and out of the sitemap while data is demo",
   /^noindex: true$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")) && /^sitemap: false$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")));
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research index checks passed");
+suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

@@ -129,6 +129,26 @@ check("route: a query value the view does not state is ignored", E.sameRoute("/r
   check("complete run: each step names the view the table bound it to",
     ev.runs.every((r) => r.steps.every((s) => s.view === bound[s.name].path)));
   check("complete run: the run names its engine", ev.runs.every((r) => r.engine === "chromium"));
+  check("complete run: each run carries the version of every engine it names",
+    ev.runs.every((r) => JSON.stringify(r.engine_versions) === JSON.stringify({ chromium: "1" })), ev.runs.map((r) => r.engine_versions));
+  check("complete run: each reached step keeps what its action observed, per engine",
+    ev.runs.every((r) => r.steps.every((s) => s.evidence && s.evidence.length === 1 && s.evidence[0].engine === "chromium" && s.evidence[0].detail === "ok")));
+}
+{
+  // Two engines, two versions; an engine that was not tested names no version.
+  const rep = fullRun(["chromium", "webkit"]);
+  rep.engines[1].version = "26.0";
+  rep.engines.push(NOT_INSTALLED("firefox"));
+  const ev = E.buildWorkflowsEvidence(rep, RESEARCH);
+  check("versions: each tested engine's own version, an untested one is absent",
+    ev.runs.every((r) => JSON.stringify(r.engine_versions) === JSON.stringify({ chromium: "1", webkit: "26.0" })), ev.runs.map((r) => r.engine_versions));
+  // A step that did not complete carries no evidence of completion.
+  const part = fullRun();
+  part.workflow.steps.find((x) => x.viewport === "390" && x.step === "export").completed = false;
+  const pev = E.buildWorkflowsEvidence(part, RESEARCH);
+  const ex = pev.runs.find((r) => r.viewport === "390").steps.find((s) => s.name === "export");
+  check("versions: a step that did not complete has no evidence entry", ex.reached === false && !ex.evidence, ex);
+  check("versions: no engine gives no versions", E.buildWorkflowsEvidence(noEngine(), RESEARCH).runs.every((r) => Object.keys(r.engine_versions).length === 0));
 }
 
 // ---- no engine ----
@@ -343,6 +363,23 @@ check("route: a query value the view does not state is ignored", E.sameRoute("/r
   check("runner: a required engine that is not installed fails the run and is named",
     p.status === 1 && /✗ \[webkit\] \(run\) @-: required engine was tested \(.+\)/.test(p.stdout), { status: p.status, stdout: p.stdout });
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// ---- skip register and support statement (#140) ----
+{
+  const REG = read("test/acceptance/engine-skips.json");
+  const rep = fullRun(["chromium"]);
+  rep.engines.push(NOT_INSTALLED("firefox"), NOT_INSTALLED("webkit"));
+  check("skips: engines listed with an issue are reported, not failed", E.skipProblems(rep, REG).length === 0, E.skipProblems(rep, REG));
+  check("skips: an unlisted skipped engine fails", E.skipProblems(rep, { skips: [REG.skips[0]] }).some((r) => r.engine === "webkit" && /skip register/.test(r.check)));
+  check("skips: a listed skip without an issue fails", E.skipProblems(rep, { skips: [{ engine: "firefox" }, REG.skips[1]] }).some((r) => r.engine === "firefox" && /links an issue/.test(r.check)));
+  check("skips: every register entry links an issue", REG.skips.every((x) => /^#\d+$/.test(x.issue)));
+  const st = E.supportStatement(rep, { date: "2026-12-14" });
+  check("support: names the tested engine with its version", /Chromium 1\b/.test(st), st);
+  check("support: names each skipped engine as not tested", /Not tested: Firefox/.test(st) && /Not tested: WebKit/.test(st), st);
+  check("support: no conformance or certification wording", !/\b(conforms?|conformant|compliant|certified|fully supports?)\b/i.test(st.replace(/not a conformance or certification claim/, "")), st);
+  const none = E.supportStatement(noEngine());
+  check("support: with no engine it states that nothing ran and names no engine as tested", /No browser engine ran/.test(none) && !/ran at 1280/.test(none), none);
 }
 
 const failed = results.filter((x) => !x.ok).length;
