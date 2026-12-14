@@ -31,7 +31,8 @@ after the cutover: #570.
 | Publish once, verify, keep bytes identical | `.github/workflows/pages.yml` | `test/pages-workflow.mjs` (structure + the workflow's shell on fixtures) |
 | One identity end to end: event SHA = release marker = upload commit; build digest = upload subject | same | `test/pages-pipeline.mjs`: the workflow's steps in order, fake Wrangler, uploaded `_worker.js` serving the uploaded bytes |
 | Stop cases: fork, disabled, missing credential, wrong artifact, wrong commit, unexpected binding | same | `test/pages-pipeline.mjs`, `test/pages-workflow.mjs` |
-| Nothing unlisted is published | `scripts/publish-manifest.json` | `test/site-build.mjs` |
+| Nothing unlisted is published, by either build: one allowlist for `dist/` (Pages) and `_site/` (the Worker's assets), whose only reviewed difference is `_worker.js` (`only_pages`); each build records every published file's name and sha256 | `scripts/publish-manifest.json`, `scripts/publish-manifest.mjs`; `_site` via `scripts/release-assets.mjs check-publish` and its manifest's `files` list | `test/site-build.mjs`, `test/release-assets.mjs`; `scripts/parity.mjs` fails on any other file-list difference |
+| The Worker answers internal paths (`/SECRETS.md`, `/docs/*`, `/package.json`, source-type extensions, dot-files) with a real 404, not the home page | `worker/lib/internal-paths.js` | `test/internal-paths.mjs` |
 | Read-only public smoke matrix | `docs/pages-smoke-matrix.json`, `scripts/pages-smoke-matrix.mjs` | `test/pages-pipeline.mjs` (unbound and bound stages) |
 
 ## Publishers and ownership today (main `df2de95d`, 2026-12-14)
@@ -253,12 +254,18 @@ fail the row.
 | `GET /badge/` | **400 SVG** — the badge handler claims all of `/badge/`, so the embed page was unreachable | the embed page |
 | unknown page | home page, **200** (SPA fallback) | `404.html`, **404** |
 | `HEAD /badge/<addr>.svg`, `/card/*`, `/share/*` | HTML fallback (why the old smoke test failed) | GET's status and headers, empty body |
-| `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | **published** | not published |
+| `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | not published (`_config.yml` excludes them and `release-assets.mjs check-publish` refuses a `_site` holding them); the Worker answers **404** `text/plain`, not the home page, once its `isInternalPath()` guard is deployed (#555) | not published, `404.html` |
 | dashboard pages | no `noindex` meta (fixed in the templates, so both builds now carry it) | `noindex, nofollow` |
 
 Unknown `/api/` paths are *routed* to the API Worker on Pages but answered
 identically today, because the Worker still has its own copy of the site. Once
 that copy is removed (below) they become the API's 404.
+
+`HEAD` on a JSON `GET` endpoint (`HEAD /api/auth/methods`) is the same case:
+the Worker routes only `GET` there, so on both paths it answers with its
+static fallback (the home page's headers, `200 text/html`, no body). Identical
+today and pinned by `test/pages-router.mjs`; it too becomes the API's 404 once
+the Worker's copy of the site is removed.
 
 ## Staging rehearsal — owner, before the cutover (not yet done)
 

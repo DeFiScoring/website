@@ -74,6 +74,66 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("canonical/titles render (home page has a <title>)", /<title>[^<]+<\/title>/.test(read("index.html")));
   check("release.json carries the commit", JSON.parse(read("release.json")).sha === process.env.GITHUB_SHA);
 
+  // ---- every built page (#79): title, canonical, structured data, navigation
+  const PAGES = fs.readdirSync(DIST, { recursive: true }).map((f) => f.split(path.sep).join("/"))
+    .filter((f) => /(^|\/)index\.html$/.test(f) || f === "404.html").sort();
+  const urlOf = (f) => "/" + f.replace(/index\.html$/, "");
+  const html = Object.fromEntries(PAGES.map((f) => [f, read(f)]));
+  check("every route in the route manifest is a built page, plus 404.html",
+    PAGES.length === DASHBOARD.length + PUBLIC.length + AUDITS.length + 1, PAGES.length);
+  const noTitle = PAGES.filter((f) => { const m = html[f].match(/<title>([^<]*)<\/title>/g); return !m || m.length !== 1 || !/<title>\s*\S/.test(m[0]); });
+  check("every built page has exactly one non-empty <title>", noTitle.length === 0, noTitle);
+  const indexable = PAGES.filter((f) => !/<meta name="robots" content="noindex/.test(html[f]));
+  // Known gap, recorded rather than hidden: the audit reports use the
+  // dashboard layout, which writes no canonical link, yet they are indexable
+  // and in the sitemap. Fixing _layouts/dashboard.html empties this list,
+  // and the check below then fails until it is emptied here too.
+  const NO_CANONICAL_YET = ["audits/index.html", ...AUDITS.map((a) => `audits/${a}/index.html`)];
+  const canonical = (f) => html[f].match(/<link rel="canonical" href="([^"]*)">/)?.[1];
+  const badCanonical = indexable.filter((f) => !NO_CANONICAL_YET.includes(f) && canonical(f) !== `https://defiscoring.com${urlOf(f)}`);
+  check("every indexable page has a canonical link to its own URL on the apex", badCanonical.length === 0,
+    badCanonical.map((f) => [f, canonical(f)]));
+  check("the pages without a canonical are exactly the recorded gap (audit reports), all indexable",
+    JSON.stringify(indexable.filter((f) => !canonical(f)).sort()) === JSON.stringify([...NO_CANONICAL_YET].sort()),
+    indexable.filter((f) => !canonical(f)));
+  const wrongCanonical = PAGES.filter((f) => canonical(f) && canonical(f) !== `https://defiscoring.com${urlOf(f)}`);
+  check("no page (noindex included) names another page as its canonical", wrongCanonical.length === 0, wrongCanonical.map((f) => [f, canonical(f)]));
+  check("indexable pages include the home, pricing, methodology and API pages",
+    ["index.html", "pricing/index.html", "methodology/index.html", "api/index.html"].every((f) => indexable.includes(f)));
+  const ldBad = [];
+  let ldCount = 0;
+  for (const f of PAGES) for (const m of html[f].matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    ldCount++;
+    try { const j = JSON.parse(m[1]); if (!j || typeof j !== "object" || !j["@context"] && !j["@graph"]) ldBad.push([f, "no @context"]); }
+    catch (e) { ldBad.push([f, e.message]); }
+  }
+  check("every JSON-LD block on every page parses and has an @context", ldBad.length === 0 && ldCount > 0, { ldCount, ldBad: ldBad.slice(0, 5) });
+  check("every indexable page with a canonical carries JSON-LD",
+    indexable.filter((f) => canonical(f) && !/application\/ld\+json/.test(html[f])).length === 0,
+    indexable.filter((f) => canonical(f) && !/application\/ld\+json/.test(html[f])));
+  // Navigation: every link in a <nav> or the dashboard sidebar, on every page.
+  const navLinks = new Map();
+  for (const f of PAGES) {
+    const blocks = [...html[f].matchAll(/<nav\b[\s\S]*?<\/nav>/g)].map((m) => m[0]);
+    const side = html[f].match(/<aside[^>]*id="defi-sidebar"[\s\S]*?<\/aside>/);
+    if (side) blocks.push(side[0]);
+    for (const b of blocks) for (const m of b.matchAll(/href="([^"]*)"/g)) if (!navLinks.has(m[1])) navLinks.set(m[1], f);
+  }
+  const resolves = (href, from) => {
+    if (/^(https?:|mailto:)/.test(href)) return true;   // off-site: not the build's to resolve
+    const [p, frag] = href.split("#");
+    const target = p === "" ? from : (p.startsWith("/") ? p.slice(1) : path.posix.join(path.posix.dirname(from), p));
+    const file = target === "" || target.endsWith("/") ? target + "index.html" : target;
+    if (!exists(file)) return false;
+    return !frag || read(file).includes(`id="${frag}"`);
+  };
+  const deadNav = [...navLinks].filter(([h, f]) => !resolves(h, f));
+  check("every navigation link on every page resolves to a built page (and its #anchor)", deadNav.length === 0 && navLinks.size >= 20,
+    { links: navLinks.size, dead: deadNav });
+  check("the dashboard sidebar links every dashboard section that is in the nav",
+    ["/dashboard/", "/dashboard/score/", "/dashboard/portfolio/", "/account/"].every((h) => navLinks.has(h)), [...navLinks.keys()]);
+  check("a dead navigation link would be caught", !resolves("/dashboard/no-such-section/", "index.html") && !resolves("/#no-such-anchor", "index.html"));
+
   // ---- release identity: one revision, the exact checkout (pull_request runs
   // build GitHub's merge commit, whose SHA differs from the PR head)
   const MERGE = "abd0927" + "0".repeat(33), HEAD = "b6a874a" + "f".repeat(33);
@@ -169,7 +229,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   r = compare(A, B);
   check("parity fails when only the new tree is empty", !r.ok && r.problems.some((p) => /the new tree .* is empty/.test(p)), brief(r));
   fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
-  mk(A, { "docs/notes.md": "x" }); mk(B, { "release.json": "{}" });   // each side's only file is on an explained list
+  mk(A, { "docs/notes.md": "x" }); mk(B, { "release.json": "{}" });   // no shared file (and docs/ is not an explained drop any more)
   r = compare(A, B);
   check("parity fails when the trees have no file in common", !r.ok && r.compared === 0 && r.problems.includes("the two trees have no file in common"), brief(r));
   const notNamed = [];
@@ -181,6 +241,18 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     }
   }
   check("parity fails, naming the route, when a required route is missing from either tree or from both", notNamed.length === 0, notNamed.slice(0, 3));
+  // #555: the two file lists are equal except the reviewed set (the publish
+  // manifest's only_pages / only_worker, release.json, Pages platform files).
+  // An internal file reappearing in the Jekyll baseline is a failure.
+  for (const f of ["docs/x.md", "SECRETS.md", "threat_model.md", "CHANGELOG.md", "package.json"]) {
+    r = trees({ [f]: "internal" }, {});
+    check(`parity fails when the old tree holds ${f} that the new one does not (no file is dropped on purpose)`,
+      !r.ok && JSON.stringify(r.onlyOld) === JSON.stringify([f]) && !r.droppedOk.length, { ok: r.ok, onlyOld: r.onlyOld, droppedOk: r.droppedOk });
+  }
+  r = trees({}, { "_worker.js": "export default {}", "release.json": "{}" });
+  check("parity accepts _worker.js (only_pages) and release.json on the new side only", r.ok && r.addedOk.join() === "_worker.js,release.json", brief(r));
+  r = trees({}, { "docs/x.md": "internal" });
+  check("parity fails on an internal file only the new tree holds", !r.ok && r.onlyNew.join() === "docs/x.md", r.onlyNew);
   r = trees({ "index.html": "" });
   check("parity fails when a required route is empty on both sides", !r.ok && r.problems.length === 2 && r.problems.every((p) => /required route index\.html is empty/.test(p)), brief(r));
 
