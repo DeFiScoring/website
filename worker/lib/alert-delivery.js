@@ -20,7 +20,7 @@
 // tick produces the same event id and therefore the same delivery id.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export const DELIVERY_CONTRACT_VERSION = "1.0.0";
 

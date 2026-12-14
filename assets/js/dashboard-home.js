@@ -53,6 +53,12 @@
   // P2 — render the per-chain scan status table when the portfolio total
   // is $0, so users understand whether the scan ran and what it found
   // instead of staring at $0 with no context.
+  // #73: the currency the worker actually priced in (it falls back to USD when
+  // the requested rate is unavailable). Never the local preference alone.
+  function ccyOf(portfolio) {
+    return ((portfolio && portfolio.fiat) || fiatPref() || "USD").toUpperCase();
+  }
+
   function renderPortfolioStatus(portfolio) {
     const card = document.getElementById("defi-portfolio-status");
     const rowsEl = document.getElementById("defi-portfolio-status-rows");
@@ -86,7 +92,7 @@
       const err = c.error || (c.errors && c.errors[0] && (c.errors[0].source + ": " + c.errors[0].message)) || null;
       let dot, label;
       if (err) { dot = "#ff5d6c"; label = "Error"; }
-      else if (v > 0 || tokenCount > 0) { dot = "#2bd4a4"; label = fmtFiat(v) + " · " + tokenCount + " tok"; }
+      else if (v > 0 || tokenCount > 0) { dot = "#2bd4a4"; label = fmtFiat(v, ccyOf(portfolio)) + " · " + tokenCount + " tok"; }
       else { dot = "#8b8b99"; label = "Empty"; }
       return '<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;font-size:12px"' +
         (err ? ' title="' + escapeHtml(err) + '"' : "") + '>' +
@@ -142,8 +148,8 @@
       const items = g.items.slice().sort((a, b) => (b.value_usd || 0) - (a.value_usd || 0)).map((p) => {
         const sym = escapeHtml(p.symbol || p.name || "Token");
         const qty = fmtAmount(Number(p.amount || 0));
-        const px = p.price_usd > 0 ? fmtFiat(p.price_usd) : "—";
-        const val = p.value_usd > 0 ? fmtFiat(p.value_usd) : "—";
+        const px = p.price_usd > 0 ? fmtFiat(p.price_usd, ccyOf(portfolio)) : "—";
+        const val = p.value_usd > 0 ? fmtFiat(p.value_usd, ccyOf(portfolio)) : "—";
         const isNative = p.contract === "native" || /^Native\s/i.test(p.name || "");
         const explorerHref = explorerBase
           ? (isNative
@@ -164,7 +170,7 @@
       return '<div style="margin-bottom:14px">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;font-size:12px;color:var(--defi-text-dim);text-transform:uppercase;letter-spacing:0.5px">' +
           '<span>' + escapeHtml(g.name) + '</span>' +
-          '<span>' + (g.fiat > 0 ? fmtFiat(g.fiat) : "—") + '</span>' +
+          '<span>' + (g.fiat > 0 ? fmtFiat(g.fiat, ccyOf(portfolio)) : "—") + '</span>' +
         '</div>' +
         '<div style="display:grid;gap:4px">' + items + '</div>' +
       '</div>';
@@ -250,11 +256,52 @@
     } catch (e) { /* the tile just stays at its placeholder */ }
   }
 
+  // Text and table equivalent of the trend (#137), built from the same
+  // history array the chart plots. It is written before Chart.js is touched,
+  // so a blocked chart library still leaves the values readable.
+  function pointTime(p) {
+    const raw = p && (p.computed_at || p.date || p.captured_at);
+    if (raw == null) return null;
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function trendTable(canvas, history, expanded) {
+    if (!window.DefiChartTable) return;
+    const rows = (history || []).map((p) => {
+      const t = pointTime(p);
+      return { date: t ? t.toISOString().slice(0, 10) : (p.month || null), score: typeof p.score === "number" ? p.score : null, model: p.model || null };
+    });
+    const vals = rows.map((r) => r.score).filter((v) => typeof v === "number");
+    const last = (history || []).length ? pointTime(history[history.length - 1]) : null;
+    let summary;
+    if (!rows.length) summary = "No score snapshots yet for this wallet.";
+    else if (!vals.length) summary = rows.length + " snapshots, none with a score value.";
+    else {
+      summary = rows.length + " snapshot" + (rows.length === 1 ? "" : "s") +
+        (rows[0].date ? " from " + rows[0].date + " to " + rows[rows.length - 1].date : "") +
+        ". Latest score " + (rows[rows.length - 1].score == null ? "unavailable" : rows[rows.length - 1].score) +
+        "; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + " on a 300–850 scale." +
+        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "");
+    }
+    window.DefiChartTable.attach(canvas, {
+      title: "Score trend", unit: "score, 300–850", asOf: last, summary: summary, expanded: expanded,
+      empty: "No snapshots yet.",
+      columns: [
+        { key: "date", label: "Date (UTC)", rowHeader: true },
+        { key: "score", label: "Score", numeric: true },
+        { key: "model", label: "Model version", format: (v) => v },
+      ],
+      rows: rows.map((r) => Object.assign({}, r, { model: r.model || "not recorded" })),
+    });
+  }
+
   function renderTrend(history, meta) {
     const canvas = document.getElementById("score-trend");
     const note = document.getElementById("score-trend-note");
     if (!canvas) return;
     if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
+    const hasChart = typeof Chart !== "undefined";
+    trendTable(canvas, history, !hasChart && !!(history && history.length));
     // Chart.js is a CDN script. When it does not load, this used to fall
     // through to the "no snapshots yet" message below — telling the user their
     // history is empty when the truth is that we could not draw it. Same rule
@@ -339,36 +386,48 @@
     };
 
     const ctx = canvas.getContext("2d");
-    window._trendChart = new Chart(ctx, {
-      type: "line",
-      plugins: [modelChangePlugin],
-      data: {
-        labels: labels,
-        datasets: [{
-          label: "Score", data: history.map((p) => p.score),
-          borderColor: "#00f5ff", backgroundColor: "rgba(0,245,255,0.15)",
-          fill: true, tension: 0.35, pointRadius: 3,
-        }],
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              afterLabel: function (item) {
-                const m = history[item.dataIndex] && history[item.dataIndex].model;
-                return m ? "Model " + m : "";
+    try {
+      window._trendChart = new Chart(ctx, {
+        type: "line",
+        plugins: [modelChangePlugin],
+        data: {
+          labels: labels,
+          datasets: [{
+            label: "Score", data: history.map((p) => p.score),
+            borderColor: "#00f5ff", backgroundColor: "rgba(0,245,255,0.15)",
+            fill: true, tension: 0.35, pointRadius: 3,
+          }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterLabel: function (item) {
+                  const m = history[item.dataIndex] && history[item.dataIndex].model;
+                  return m ? "Model " + m : "";
+                },
               },
             },
           },
+          scales: {
+            x: { ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
+            y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
+          },
         },
-        scales: {
-          x: { ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
-          y: { suggestedMin: 300, suggestedMax: 850, ticks: { color: "#8b8b99" }, grid: { color: "rgba(255,255,255,0.08)" } },
-        },
-      },
-    });
+      });
+    } catch (e) {
+      // Chart.js loaded but could not draw (bad context, plugin error): never
+      // leave a blank canvas; the table has the same values.
+      console.warn("[dashboard] score trend chart failed:", e);
+      window._trendChart = null;
+      if (window.DefiChartTable && window.DefiChartTable.fallback) window.DefiChartTable.fallback(canvas);
+      if (note) {
+        note.style.display = "";
+        note.textContent = "The chart could not be drawn. The table below has the same values.";
+      }
+    }
   }
 
   async function refresh() {
@@ -404,7 +463,10 @@
         const totalTokens = Number(portfolio.totalTokens != null ? portfolio.totalTokens
                                   : (portfolio.positions || []).length);
         metaEl.textContent = "across " + activeChains + " chain" + (activeChains === 1 ? "" : "s") +
-                              " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s");
+                              " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s") +
+                              // #73: shown in USD when the requested currency's rate is unavailable.
+                              (portfolio.requested_fiat && portfolio.requested_fiat !== fiat
+                                ? " · in " + fiat + " (" + portfolio.requested_fiat + " rate unavailable)" : "");
       }
       // Both reads are defensive: a payload missing `positions` or `items`
       // used to throw here and blank the entire page with "Unable to load

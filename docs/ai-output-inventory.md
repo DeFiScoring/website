@@ -32,7 +32,6 @@ None of the four responses carries a prompt version today. The audit, profile an
 | audit_model_score | `worker/index.js` | The prompt asks the model for `safetyScore` 0–100 |
 | audit_cache_unversioned | `worker/index.js` | The audit cache key omits model and prompt version (30-day TTL) |
 | auditor_band_from_model | `assets/js/ai-auditor.js` | Bands are derived from a model number |
-| rwa_chatbot_scraper | `assets/js/rwa-chatbot.js` | Module numbers are scraped from page text |
 | rwa_chatbot_ai_score_chip | `assets/js/rwa-chatbot.js` | An "AI score" chip is rendered |
 | explain_cache_no_llm_version | `worker/handlers/explain.js` | The cache key omits the language-model id and prompt version |
 

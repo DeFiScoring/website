@@ -27,7 +27,7 @@ The resolver is read-only: `byId`, `byContract(chain, contract)` and `bySymbol(s
 | only unsupported-chain errors | `422 unsupported_chain` |
 | JSON quantity that is a number | row error `must_be_string`, because `JSON.parse` has already rounded it |
 | contract does not resolve | position kept with `asset_id: null`; warning `unknown_asset` |
-| symbol only, any number of matches | `needs_choice[{ row, candidates[] }]`; **never auto-resolved** (#260) |
+| symbol only, any number of matches | `needs_choice[{ row, candidates[] }]`; **never auto-resolved**, even with one match (#260; owner decision 2026-12-10) |
 | two rows for the same asset | both kept, warning `duplicate_asset`, `requires_confirmation: true`; after confirmation `mergeConfirmedLots` sums exactly and lists every row |
 
 Quantities are kept byte for byte. `exportCsv` → `parseImportFile` →
@@ -112,3 +112,45 @@ covers these states:
 - the disclaimer.
 
 The fields are stable at contract version 1.0.0.
+
+## D1 persistence: `worker/lib/portfolio-store-d1.js` (#229)
+
+Status: **fixture-only.** The tables are a proposal in
+`test/fixtures/portfolio-d1/proposed-portfolios.sql`, not a migration. They
+move to `migrations/NNNN_portfolios.sql` unchanged once session 03 assigns a
+slot. No route uses the store yet.
+
+Tables (all `ON DELETE CASCADE` from `users`):
+
+| table | holds |
+|---|---|
+| `portfolios` | owner, name, base currency |
+| `portfolio_sources` | `address` (watch-only, lowercased), `wallet_ref` or `file` |
+| `portfolio_import_runs` | one per preview: `preview` → `confirmed` or `discarded`, file sha256, the preview and the confirm result |
+| `portfolio_positions` | confirmed rows only; quantity is an exact decimal `TEXT` |
+
+Every method takes the caller's `userId`. A row owned by someone else gives
+the same 404 as a missing one.
+
+Import is two steps:
+
+1. `previewImport(userId, sourceId, {text, format, resolver, chains})`
+   stores a `preview` run. It **writes no position**. An invalid file gives
+   400 `invalid_row` and stores nothing.
+2. `confirmImport(userId, runId, {choices})`:
+   - Every ticker-only row needs a choice: one of its candidates' `asset_id`,
+     or `null` to skip it. Otherwise it returns 422 `choices_incomplete`,
+     with `choice_required` or `invalid_choice` for each row.
+   - Lots of the same asset are merged with an exact sum
+     (`mergeConfirmedLots`).
+   - The run update, the removal of that source's earlier rows and the
+     inserts run in one batch. Every insert and delete is guarded on the run
+     holding this confirm's own result, so a confirm that loses a race, or
+     whose run was discarded in between, writes and deletes nothing.
+   - Confirming again returns the first result with `already_confirmed: true`.
+
+`reader(userId, {prices, graph})` returns the reader that `analyzePortfolio`
+takes, so analysis over D1 rows gives the same output as the in-memory
+fixtures. `test/portfolio-store-d1.mjs` checks this against the golden total.
+`exportPositions` gives CSV that re-imports to the same quantities.
+`deletePortfolio` removes sources, runs and positions.

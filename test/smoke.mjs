@@ -8,7 +8,8 @@
 // and any METHOD it does not route — falls back to the home page HTML.
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
-import { runSmoke, summarize, CHECKS } from "../scripts/smoke.mjs";
+import router from "../functions-src/pages-router.js";
+import { runSmoke, summarize, CHECKS, WWW_PROBES } from "../scripts/smoke.mjs";
 
 const BASE = "https://defiscoring.com";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -41,6 +42,36 @@ const through = (env, mutate) => async (url, init) => {
 };
 const fast = { timeoutMs: 2000, retries: 1, retryDelayMs: 1, settle: 2, settleDelayMs: 1 };
 const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
+const badgeCheck = (o) => o.results.find((r) => r.name === "badge-svg");
+const STATUS_HEADER = "x-defiscoring-data-status";
+// What the badge route answers, read the way a monitor would read it.
+async function badgeOf(env) {
+  const res = await worker.fetch(new Request(`${BASE}/badge/${ADDR}.svg`), env, { waitUntil() {} });
+  const body = await res.text();
+  return { svg: (res.headers.get("content-type") || "").startsWith("image/svg+xml"), cache: res.headers.get("cache-control"),
+    marker: res.headers.get(STATUS_HEADER), label: (body.match(/aria-label="([^"]*)"/) || [])[1], body };
+}
+// A badge answer with a given accessible label, in place of the router's.
+const withLabel = (label, headers = {}) => (p, res) => p.startsWith("/badge/")
+  ? new Response(`<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}"><title>${label}</title></svg>`,
+      { headers: { "content-type": "image/svg+xml; charset=utf-8", ...headers } })
+  : res;
+// The score history read fails; every other statement reaches the database.
+// `times` bounds the fault to the first reads; `reads` counts every attempt.
+const faultyDb = (db, how, times = Infinity) => {
+  const f = {
+    reads: 0,
+    prepare(sql) {
+      if (!/FROM health_scores/i.test(sql)) return db.prepare(sql);
+      if (++f.reads > times) return db.prepare(sql);
+      if (how === "throws") throw new Error("synthetic D1 read failure");
+      return { bind: () => ({ first: async () => { throw new Error("synthetic D1 rejection"); } }) };
+    },
+    batch: (stmts) => db.batch(stmts),
+    exec: (sql) => db.exec(sql),
+  };
+  return f;
+};
 
 (async () => {
   // ---- the defect itself, pinned: HEAD on the badge is the HTML fallback
@@ -64,6 +95,114 @@ const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
   check("it also passes once the wallet is scored", out.ok, out.results);
   check("and the badge check reads the score back", /712/.test(out.results.find((r) => r.name === "badge-svg").detail), out.results);
+  check("the seeded 712 reads back as 712 through the real router, with the five-minute cache",
+    (await badgeOf(env)).label === "DeFi Score 712 Good · 90% data" && (await badgeOf(env)).cache === "public, max-age=300, s-maxage=300",
+    await badgeOf(env));
+
+  // ---- the score token is read whole (#591). The old check looked for a
+  // three-digit run anywhere in the label, so the 712 inside "-712" and the
+  // 850 inside "850.5" satisfied it.
+  for (const [token, band] of [["-712", "Poor"], ["850.5", "Excellent"], ["712.9", "Good"], ["0.712", "Poor"],
+    ["299", "Poor"], ["851", "Excellent"], ["7120", "Excellent"], ["0712", "Good"], ["+712", "Good"], ["712.0", "Good"], ["7.12e2", "Good"]]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(`DeFi Score ${token} ${band}`)), ...fast });
+    const b = badgeCheck(out);
+    check(`a badge labelled ${token} fails badge-svg, and only that, quoting the token`,
+      failedNames(out).join() === "badge-svg" && b.detail.includes(`"${token}"`), { failed: failedNames(out), detail: b.detail });
+  }
+  for (const rest of ["300 Poor", "712 Good", "850 Excellent", "712 Good · 65% data", "— no scan yet"]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(`DeFi Score ${rest}`)), ...fast });
+    check(`a badge labelled "${rest}" passes`, out.ok, failedNames(out));
+  }
+  for (const label of ["DeFi Score — 712", "DeFi Score — no scan yet 712", "712 Good", "DeFi Score"]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label)), ...fast });
+    check(`a label that is neither a score nor the unscored state ("${label}") fails badge-svg, and only that`,
+      failedNames(out).join() === "badge-svg", { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
+
+  // The same values as stored rows, through the real router. Both writers
+  // clamp to an integer in 300-850, so these rows are synthetic; what the
+  // badge shows for one is an open decision (#591), and the check must fail
+  // whichever way it goes.
+  for (const [stored, ok] of [[-712, false], [850.5, false], [712.9, false], [0.712, false], [299, false], [851, false], [7120, false],
+    [300, true], [712, true], [850, true]]) {
+    const e = makeEnv();
+    await e.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+      .bind(ADDR, stored, "{}", Date.now()).run();
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(e), ...fast });
+    check(`a stored ${stored} ${ok ? "passes every check" : "fails badge-svg, and only that"}`,
+      ok ? out.ok : failedNames(out).join() === "badge-svg", { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
+
+  // ---- a read that could not be made is not an empty history (#591).
+  // `env` holds the 712 from above; only the read is broken.
+  const realDb = env.HEALTH_DB;
+  for (const [name, db] of [
+    ["the read throws", faultyDb(realDb, "throws")],
+    ["the read rejects", faultyDb(realDb, "rejects")],
+    ["the database is not bound", undefined],
+  ]) {
+    env.HEALTH_DB = db;
+    const b = await badgeOf(env);
+    check(`${name}: the badge does not say "no scan yet", and shows no number`,
+      b.svg && !/no scan yet/i.test(b.body) && !/\d{3}/.test(b.label), b.label);
+    check(`${name}: the answer may not be stored by any cache`, b.cache === "no-store", b.cache);
+    check(`${name}: the answer carries the machine-readable status`, b.marker === "unavailable", b.marker);
+    const readsBefore = db ? db.reads : 0;
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
+    check(`${name}: the smoke run fails badge-svg, and only that, saying the score could not be read and how often it asked`,
+      failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail) &&
+      badgeCheck(out).detail.endsWith(`after ${fast.settle} re-check(s)`), { failed: failedNames(out), detail: badgeCheck(out).detail });
+    if (db) check(`${name}: a fault that persists is asked once plus the settle window, no more`, db.reads - readsBefore === 1 + fast.settle, db.reads - readsBefore);
+  }
+
+  // One failed read is not an unreachable database. The worker answers it
+  // with HTTP 200 and the marker, which the 5xx retry never sees, so before
+  // the re-check a single dropped query during verification ended a good
+  // release as published-unverified.
+  for (const how of ["throws", "rejects"]) {
+    const once = faultyDb(realDb, how, 1);
+    env.HEALTH_DB = once;
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast, retries: 0 });
+    check(`the read ${how} once, then works: the smoke run passes, reading 712 on the re-check`,
+      out.ok && once.reads === 2 && /712/.test(badgeCheck(out).detail) && /readable after 1 re-check\(s\)/.test(badgeCheck(out).detail),
+      { failed: failedNames(out), reads: once.reads, detail: badgeCheck(out).detail });
+  }
+  {
+    // …and the window is a bound: a read still failing at its end fails the check.
+    const long = faultyDb(realDb, "throws", 1 + fast.settle);
+    env.HEALTH_DB = long;
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
+    check("the read fails for the whole settle window and would work on the next ask: badge-svg still fails",
+      failedNames(out).join() === "badge-svg" && long.reads === 1 + fast.settle, { failed: failedNames(out), reads: long.reads });
+  }
+  env.HEALTH_DB = realDb;
+  let after = await badgeOf(env);
+  check("once the fault is gone the next read shows 712 with the normal cache header and no status marker",
+    after.label === "DeFi Score 712 Good · 90% data" && after.cache === "public, max-age=300, s-maxage=300" && after.marker === null, after);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(env), ...fast });
+  check("…and the smoke run passes again", out.ok, failedNames(out));
+  after = await badgeOf(makeEnv());
+  check("a successful read with no row still says \"no scan yet\" with the 60-second cache and no status marker",
+    after.label === "DeFi Score — no scan yet" && after.cache === "public, max-age=60, s-maxage=60" && after.marker === null, after);
+
+  // The check reads the marker as well as the label: either one alone fails it.
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score — no scan yet", { [STATUS_HEADER]: "unavailable" })), ...fast });
+  check("an unavailable marker on a badge that still says \"no scan yet\" fails badge-svg, and only that",
+    failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score 712 Good", { [STATUS_HEADER]: "unavailable" })), ...fast });
+  check("an unavailable marker on a badge that shows a number fails badge-svg too",
+    failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score — unavailable")), ...fast });
+  // The message is matched, not the word: the label is quoted in every
+  // error, so /unavailable/ would also match a failure of the token parse.
+  check("an unavailable label without the marker fails badge-svg, and only that, as a score that could not be read",
+    failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  // A label the token parse accepts: only the label clause can fail this one.
+  for (const label of ["DeFi Score 712 Good · unavailable", "DeFi Score — no scan yet · Unavailable"]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label)), ...fast });
+    check(`a label that parses and also says unavailable ("${label}") fails badge-svg, as a score that could not be read`,
+      failedNames(out).join() === "badge-svg" && /could not be read/.test(badgeCheck(out).detail), { failed: failedNames(out), detail: badgeCheck(out).detail });
+  }
 
   // ---- each way a release can be wrong fails the check that names it
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv({ workerSha: "f".repeat(40) })), ...fast });
@@ -83,11 +222,12 @@ const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
     !sr.ok && /HTML fallback/.test(sr.detail), sr);
 
   // The badge route answering HTML — what the old check saw on every run.
+  let htmlBadgeCalls = 0;
   const htmlBadge = (p, res) => p.startsWith("/badge/")
-    ? new Response(HOME, { headers: { "content-type": "text/html" } }) : res;
+    ? (htmlBadgeCalls++, new Response(HOME, { headers: { "content-type": "text/html" } })) : res;
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), htmlBadge), ...fast });
-  check("the HTML fallback answering for the badge fails badge-svg, and only that",
-    JSON.stringify(failedNames(out)) === '["badge-svg"]', failedNames(out));
+  check("the HTML fallback answering for the badge fails badge-svg, and only that, at once: a wrong answer is not asked again",
+    JSON.stringify(failedNames(out)) === '["badge-svg"]' && htmlBadgeCalls === 1, { failed: failedNames(out), htmlBadgeCalls });
 
   const ghPages = (p, res) => {
     if (p !== "/") return res;
@@ -218,6 +358,8 @@ const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv()), ...fast });
   const wr = out.results.find((r) => r.name === "www-redirect");
   check("www-redirect: the real router answers 301 to the same path on the apex", wr?.ok && /301 → https:\/\/defiscoring\.com\/\?canary=www/.test(wr.detail), wr);
+  check("www-redirect: it asks for the root and for a deep path with two query parameters, and names both targets",
+    WWW_PROBES.length === 2 && WWW_PROBES.some((p) => /^\/[^?]+\/\?[^&]+&[^&]+$/.test(p)) && WWW_PROBES.every((p) => wr.detail.includes(BASE + p)), wr);
   const wwwServes = async (url, init) => new URL(url).hostname.startsWith("www.")
     ? new Response(HOME, { headers: { "content-type": "text/html" } }) : through(makeEnv())(url, init);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwServes, ...fast });
@@ -227,6 +369,45 @@ const failedNames = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
     ? new Response(null, { status: 301, headers: { location: "https://example.com/" } }) : through(makeEnv())(url, init);
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwElsewhere, ...fast });
   check("www-redirect: a redirect to anywhere but the same apex path fails", failedNames(out).join() === "www-redirect", failedNames(out));
+  const wwwDetail = (o) => o.results.find((r) => r.name === "www-redirect").detail;
+  // Path lost, query kept: the root probe cannot see this, the deep one does.
+  const wwwToHome = async (url, init) => new URL(url).hostname.startsWith("www.")
+    ? new Response(null, { status: 301, headers: { location: BASE + "/" + new URL(url).search } }) : through(makeEnv())(url, init);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwToHome, ...fast });
+  check("www-redirect: a redirect that keeps the query but sends every path to the home page fails on the deep path",
+    failedNames(out).join() === "www-redirect" && /^\/pricing\/\?canary=www&x=1: Location is "https:\/\/defiscoring\.com\/\?canary=www&x=1"/.test(wwwDetail(out)), out.results);
+  const wwwDropsQuery = async (url, init) => new URL(url).hostname.startsWith("www.")
+    ? new Response(null, { status: 301, headers: { location: BASE + new URL(url).pathname } }) : through(makeEnv())(url, init);
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: wwwDropsQuery, ...fast });
+  check("www-redirect: a redirect that drops the query fails", failedNames(out).join() === "www-redirect" && /Location is "https:\/\/defiscoring\.com\/", expected/.test(wwwDetail(out)), out.results);
+  // The right Location, but the apex answers it with another redirect.
+  const secondHop = async (url, init) => {
+    const u = new URL(url);
+    if (u.hostname.startsWith("www.")) return new Response(null, { status: 301, headers: { location: BASE + u.pathname + u.search } });
+    if (u.pathname === "/pricing/") return new Response(null, { status: 302, headers: { location: BASE + "/pricing" + u.search } });
+    return through(makeEnv())(url, init);
+  };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: secondHop, ...fast });
+  check("www-redirect: a Location that itself redirects (a second hop) fails",
+    failedNames(out).join() === "www-redirect" && /answers a second redirect \(HTTP 302 /.test(wwwDetail(out)), out.results);
+
+  // ---- after the cutover: apex and www both land on the Pages router, with
+  // the API Worker behind its service binding. The canary must still pass,
+  // so the router has to answer www itself; the Worker's route is gone.
+  const pagesAssets = { fetch: async (req) => {
+    const p = new URL(req.url).pathname;
+    if (p === "/release.json") return new Response(JSON.stringify({ sha: SHA }), { headers: { "content-type": "application/json" } });
+    return ["/", "/pricing/"].includes(p) ? new Response(HOME, { headers: { "content-type": "text/html; charset=utf-8" } })
+      : new Response("<!doctype html><title>Not found</title>", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
+  } };
+  const apiEnv = makeEnv();
+  let wwwSeenByWorker = 0;
+  const api = { fetch: (req) => { if (new URL(req.url).hostname.startsWith("www.")) wwwSeenByWorker++; return worker.fetch(req, apiEnv, { waitUntil() {} }); } };
+  const throughPages = (url, init) => router.fetch(new Request(url, { method: init?.method || "GET" }), { ASSETS: pagesAssets, API: api });
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: throughPages, ...fast });
+  check("Pages router + API Worker on apex and www: a healthy release passes every check, www-redirect included", out.ok, out.results);
+  check("…and the redirect is the router's own answer: no www request reaches the Worker", wwwSeenByWorker === 0, wwwSeenByWorker);
+
   out = await runSmoke({ base: "https://staging.example.workers.dev", sha: SHA, fetchImpl: through(makeEnv()), ...fast, www: false });
   check("www-redirect: not checked for a non-apex base or with www:false", /not checked/.test(out.results.find((r) => r.name === "www-redirect").detail));
 

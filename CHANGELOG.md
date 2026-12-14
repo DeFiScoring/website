@@ -1,5 +1,815 @@
 # Changelog
 
+## Unreleased — Load-test base fee and approved ceiling (#203, #193)
+
+- `load-prices.json`: the Workers Paid base fee ($5/month) and the approved
+  monthly ceiling ($50), both set by the project owner on 2026-12-13.
+  `scripts/loadtest/run.mjs` passes the ceiling to the driver, so reports
+  carry it. The comparison is computed once usage is measured and a monthly
+  volume is given.
+
+## Unreleased — Real outputs through the release-contract evaluator (#83, #106)
+
+- **The evidence adapter passes the asset module's own `score` (S02-089).**
+  `test/causal-outage.mjs` used to send `score: null` to the
+  `no_fabrication` gate for the RWA asset module, whatever the module
+  produced. A withheld module that also emitted a number in `score`
+  therefore passed (75/75 under that mutation). The three asset entries
+  now pass `module.score ?? null`, and the same mutation fails the gate
+  with "asset/empty: score 640 beside insufficient".
+- `test/causal-outage.mjs` now builds a `release-evidence/1` bundle from the
+  payloads it really receives from the worker and the browser modules, and
+  judges it with `scripts/release-gates.mjs` (#314). Covered: the
+  `no_fabrication` gate over all five paths (wallet, protocol, asset, NFT,
+  export) and the `data_status`, `genuine_zero`, `freshness`, `withheld` and
+  `export_reproducible` contracts. Freshness is judged at each value's own
+  time against the `worker/lib/freshness.js` budgets. 11 new checks,
+  including a negative control: putting back a zero for an outage and a
+  carried-over row makes the same bundle block.
+- Gates other sessions own (`control_plane` #236; flag-gated provenance,
+  top-25, workflows, restore) get no evidence here and are checked not to
+  pass. `CAUSAL_EVIDENCE_OUT=<file>` writes the bundle so the release job
+  (#107, Session 03) can evaluate it; nothing is wired into CI here.
+- The first run found four #119 gaps in real outputs, fixed in their own
+  PRs: #362, #281 and #390.
+
+## Unreleased — One outage followed end to end (#124)
+
+- **Regression fixtures added to the same scenario (64 checks):**
+  - An RWA token held while its issuer has no evidence record.
+  - The evidence file absent (404). In both cases the asset score is
+    withheld (no value or grade, excluded from the composite), and the
+    holding stays listed with its contract and exact base-unit quantity,
+    unpriced.
+  - A partial scan exports its own source, ISO `as_of`, reason and reported
+    coverage.
+  - Day 4 (T2) pins the registry's 3-day protocol budget.
+- New `test/causal-outage.mjs`, 57 checks. A single wallet and a single
+  clock. DeFiLlama, Reservoir and the wallet RPC fail by timeout, by HTTP
+  error and with a malformed body; then Etherscan and the price feeds fail.
+  It checks:
+  - the protocol score cache and its last-good copy;
+  - `/api/score`, the exposure row and the risk badge;
+  - `/api/nfts`;
+  - `/api/wallet-score`, the stored row and the `score_change` alert;
+  - the RWA asset score and its report snapshot in JSON, CSV, PDF and HTML.
+
+  It also covers the stale budget, recovery, partial reads, a garbage RPC
+  answer, verified-empty (`observed_zero`) sources and conflicting sources.
+  Stale data keeps its own time and source, and never introduces holdings.
+- It found two defects, each fixed in its own PR: a partial wallet scan was
+  exported as complete or as `$0`, and a wallet score alert fired on an
+  outage. Without those fixes, 5 checks fail.
+## Unreleased — Status-matrix: recovery chronology and the withhold edge (#124)
+
+- Tests only. A valid read after an outage is `observed` and dated by that read, and the next outage replays
+  the newer observation, aged from it (S02-N22). One second inside the 3-day budget, the last-good score is
+  still served as `stale` with its original `as_of`. One second past it, the score is withheld (S02-N27).
+- `test/provider-scenarios.mjs` (#396) reads the `{ status: "unavailable" }` NFT result the same way
+  `provider-matrix` does (10/10 on main and on this branch). Without this, it failed once #487 registered it.
+
+## Unreleased — NFT status matrix; stored entries must be labelled (#124, slice 2)
+
+- **A late valid answer after an outage keeps its own time (S02-21).** In
+  `test/status-matrix.mjs`, a slow refresh reads the feed at tA. The feed
+  then goes down and a read at tB is `unavailable`. When the slow refresh
+  finishes, it is `observed` and dated tA, before the outage report. The
+  score cache and last-good copy are dated tA, a later read while the feed
+  is down is a cache hit dated tA, and the stale replay's age is measured
+  from tA. Dating by finish time fails three checks.
+- **The stale badge names its source (S02-23).** A stale protocol badge's
+  aria-label now says where the score came from ("last observed score from
+  defillama+etherscan, 7h old (as of …); current read failed: …"), not only
+  its age and `as_of`. Checked in `test/status-matrix.mjs` row 4.
+- **A name-only protocol through the legacy consumers (S02-16).**
+  `test/status-matrix.mjs` adds a DeFiLlama body that knows the protocol only
+  by name. `/api/score` withholds it (`insufficient`, with a reason). The
+  `/api/exposure` row has no score and no band, keeps the reason and is not
+  high-risk; the summary counts it as unscored. The badge reads "Not
+  scored". A mutation that gives a withheld exposure row a default band
+  fails the new check.
+- **`provider-matrix` follows the #123 NFT reader (integration with #329).**
+  The two NFT `error-envelope` entries in KNOWN_DEFECTS are removed, as the
+  suite asks once a fix lands: a 200 error body is now `unavailable` and the
+  next tier is tried. The NFT invoker compares an observed answer by its
+  collections, and `classify()` reads an outage as `status-unavailable`,
+  the result the inventory documents. 15/15; before this, 12/17 on the
+  merged tree.
+- **NFT: a genuine zero after a nonzero reading (S02-084).** Following the
+  documented `observed_zero` rule, a verified-empty answer after a cached
+  count of 3 is `observed_zero` with totals 0 and a new `as_of`, and it
+  replaces the stored entry, even in a store that ignores TTL. An outage at
+  the same point is `unavailable`, never zero.
+- **NFT: a repeated failure does not extend the replay (S02-069).** In row 4
+  of `test/nft-status-matrix.mjs`, a second failure inside the 300 s window
+  replays the same `as_of` and leaves the stored entry unchanged. A mutation
+  that re-stamps the cached entry on replay fails the check.
+- A stored NFT entry is replayed only when it is labelled: an observed
+  status that matches its list, a known source tier, and an `as_of` inside
+  the 300 s window (`isReplayableNftEntry`). An unlabelled, hand-written or
+  expired entry used to be replayed as a confirmed "no NFTs" whenever the
+  store ignored the TTL. Now the providers are asked again, and an outage
+  reads `unavailable`.
+- `as_of` follows the worker clock (`Date.now()`).
+- New `test/nft-status-matrix.mjs`. It covers the six #124 conditions for
+  the NFT surface (verified empty, timeout, malformed, stale, partial,
+  conflicting) and seven unlabelled-entry fixtures. It also records that no
+  alert rule or export reads NFT data yet.
+
+## Unreleased — NFT reader: an outage is not an empty wallet (#123)
+
+- **Unreadable counts (S02-066).** A provider count was parsed as
+  `Number(x || 0)` and collections with a non-finite or zero count were then
+  dropped. So a collection whose count was missing or unreadable silently
+  vanished, and a wallet whose only collection had such a count read as
+  `observed_zero`, "no NFTs". Such a collection is now listed with
+  `count: null` and kept out of every total. `count_excluded` states how many
+  were left out, and the response is `partial` with
+  `reason: some_counts_unreadable` and a reduced `coverage`. An explicit
+  count of 0 is still dropped.
+- **Response-level labels.** The `/api/nfts` response also carries
+  `coverage` (answering chains / requested), `as_of` (oldest answering
+  chain), `source`, and `reason` when `partial` (`some_chains_unavailable`)
+  or `unavailable`. Before this, only the chain rows had them, so the
+  response failed the #119 value-object contract checked by the #314
+  release-contract evaluator.
+- **Contract change — `GET /api/nfts`:** each chain row and the response
+  carry `status` (`observed`, `observed_zero`, `partial`, `unavailable`),
+  `status_version`, `as_of` and `source`. When every provider fails for a
+  chain, `collections`, `totalCount` and `totalFloorEth` are `null` with a
+  `reason` and per-provider reason classes (no URLs or credentials). Top-level
+  totals cover only answering chains (`chains_observed` / `chains_requested`)
+  and are `null` when none answered. They used to be `[]` / `0`, identical to
+  a wallet with no NFTs.
+- A malformed provider body (missing list, wrong types, non-JSON) is a failure
+  of that tier and the next tier is tried; each tier has an 8 s timeout.
+- An unknown floor price is `null` (it was `0`) and is excluded from
+  `totalFloorEth`, counted in `floor_excluded`.
+- Failures are never cached; the cache key moved to `nft:v2:` so cached empty
+  answers from before are not served. `partial` and `unavailable` responses
+  are `Cache-Control: no-store`.
+
+## Unreleased — Data status carried through cache, exposure, badge and alerts (#124, slice 1)
+
+- **Repeated failures do not extend last-good (S02-069).** Pinned in
+  `test/status-matrix.mjs` row 4. Across failures on day 1 and day 2 the
+  stale replay keeps the original `as_of`, its age keeps growing, and the
+  stored last-good stays byte-identical. The score is withheld one second
+  after the 3-day `protocol_catalog` budget, counted from the original
+  observation. No handler change: the failure path never writes.
+- **Overlapping refreshes (S02-028).** A protocol score's `as_of` is now the
+  time DeFiLlama answered, not the time the handler finished after its
+  Etherscan reads. An older observation never replaces a newer stored score
+  or last-good copy (`newerStored`). Before, a slow refresh that read the
+  feed first but finished last was stamped with its finish time and
+  overwrote the newer copy. Tests in `test/status-matrix.mjs` also cover a
+  cache hit keeping its source and `as_of` (S02-024) and a stale replay
+  keeping its model (S02-086).
+- `reconcile()` keeps each source's reading in `observations` (the #119
+  ruling on `conflicting`).
+- **Stored copies carry their labels.** Protocol-score cache entries now
+  include `status`, `as_of`, `source` and `coverage`. An entry missing any of
+  them is never replayed as a value; the score is recomputed.
+- **Stale fallback.** Each score is also kept as the last observed copy for
+  the `protocol_catalog` withhold budget of the freshness registry
+  (`worker/lib/freshness.js`, #146; currently 3 days, read through the new
+  `withholdSeconds()`). When DeFiLlama fails, that copy is served as `stale`
+  with its original `as_of`, `age_seconds` and the failure reason. Beyond the
+  budget, or with a future `as_of`, the answer is `unavailable`. An earlier
+  draft used its own 7-day `SCORE_STALE_MAX_SECONDS`, which would have served
+  scores the registry withholds.
+- **Exposure index.** `POST /api/exposure` rows carry `status`, `reason`,
+  `coverage`, `as_of`, `source` and `age_seconds`. A withheld or failed score is
+  `score: null, band: null` with its reason, never a default band.
+  `summary.by_status` is new. The cache key is bumped to `exposure:v2:`.
+- **Risk badge.** Not found, unavailable (with reason), not scored, stale
+  (with age), partial and "sources disagree" are now distinct, each with an
+  `aria-label`. A score with no band shows a neutral "Score" pill, no longer
+  "Medium".
+- **Alerts.** A tick whose input is unavailable now keeps the rule's last
+  observed snapshot. Previously the snapshot became `null`, so on recovery a
+  `price` or `health_factor` rule re-fired a breach it had already reported,
+  and `score_change` silently re-bootstrapped and missed a real change.
+- **Conflicting values.** New `reconcile(observations, { tolerance })` in
+  `worker/lib/data-status.js`. When sources disagree beyond the tolerance it
+  returns `conflicting` and abstains. The tolerance must be measured; there is
+  no default.
+- Test: `test/status-matrix.mjs` (36 checks; 21 fail before this change). It
+  covers six feed conditions (verified empty, timeout, malformed, stale,
+  partial, conflicting) and checks the cache, API, exposure, badge and alert
+  outcome for each. `test/protocol-score-status.mjs` now expects `stale`
+  within the budget and `unavailable` beyond it.
+
+## Unreleased — RWA copy states the actual provenance (#129)
+
+- **AI advisor "live" claims.** Several places called the curated module
+  scores "live": the chatbot page subtitle, its card, its opening message,
+  and its PDF headings ("LIVE COMPOSITE PORTFOLIO SCORE", "Live Module
+  Scores") and methodology. They now say the module results are curated
+  records with their own dates, and that only TVL is read from DeFiLlama. The
+  opening message no longer promises an "institutional report". A new check
+  in `test/rwa-provenance.mjs` scans all 14 RWA pages and scripts. "live" may
+  appear only beside a DeFiLlama or wallet read, or in a "not live"
+  disclaimer.
+- **Asset score.** The asset-score subtitle, provenance banner and dashboard
+  tile no longer call it "FICO for tokenized real-world assets" or attribute
+  scores to "issuer reputation" and "redemption pathways". Instead, factors
+  are scored only from dated research records, and TVL is a live read from
+  DeFiLlama. The banner no longer says nothing on the page is read live. The
+  page now shows the fetch time beside the live read.
+- **Export.** The export is renamed "RWA Research Export" on the page, card,
+  tile, PDF title, CSV header and filenames. It is no longer called an audit,
+  an "institutional" report, or a revenue feature. Every surface now says
+  that nothing is sent when you export, and a test fails if anything ever
+  defines the `logMarketEvent` hook.
+- **Exposure.** The banner matches #122: the sample appears only without a
+  wallet, and unpriced holdings are excluded.
+- **Manifest.** `rwa-provenance.json` gains a `provenance` list (figure,
+  kind, source) for the asset-score, exposure and export entries.
+- **Tests.** `test/rwa-provenance.mjs` (+21 checks) asserts that the three
+  surfaces name the same sources and that "live" appears only beside a named
+  live source. `test/claims.mjs` (+12 checks) bars FICO, audit, resale and
+  guarantee wording on these pages. 15 + 2 of the new checks fail on the
+  previous copy.
+- **Chatbot PDF methodology.** It claimed that AI recommendations come "from
+  a curated 10-issuer registry"; the model's prompt has no such registry. It
+  also gave a fixed module list "(1, 3–8)" for the composite. The text now
+  says the recommendations are written by a language model and are not
+  DeFi Scoring ratings. It states the snapshot's own composite rule: the
+  mean of the modules that reported an observed score.
+## Unreleased — RWA evidence and export checks (#120, #121, #128)
+
+- Tests only; no behaviour change. New fixture checks pin rules that held but were not asserted:
+  - Custody evidence alone gives no oracle rating, points or diagnostics, in the asset score and in the
+    Oracle Integrity module, which exports `insufficient`.
+  - A known issuer whose evidence is all expired, future-dated or undated gets no score, grade or tier.
+  - A redemption restriction keeps its own `as_of` and source, not the issuer factor's.
+  - A partial portfolio aggregate stays `partial`, with its coverage, in the CSV, JSON and HTML exports.
+  - Portfolio exposure scores by issuer: ticker case and spacing do not matter, and a ticker alone or under an
+    unknown issuer is not scored as the known issuer.
+  - An expired redemption review is `stale` (`review_expired`) and withholds the score. An active, dated
+    restriction is `observed` at its own rating. A known issuer with no NAV evidence gets no score. A holding
+    observed at $0 is listed as `$0` and counted as priced, not unpriced.
+- The AI-output inventory (#389) no longer lists `rwa_chatbot_scraper`. This branch removes the page-text score
+  scraping, and the inventory says to drop an entry once it is fixed (`test/ai-narrative.mjs` 63/63).
+
+## Unreleased — An outage no longer fires a wallet score alert (#124)
+
+- **Bug.** During a provider outage, failed reads were scored as empty
+  ("No positions found", a neutral pillar). With the account age still
+  cached, the wallet got a number different from its real score (593
+  instead of 543 in the fixture). That row was persisted, so `score_change`
+  fired on the outage (+50) and again on recovery (−50).
+- **Fix.** `GET /api/wallet-score` now adds `status`: `observed`, or
+  `partial` together with `inputs_failed`, which lists failure classes only.
+  A `partial` score is not persisted, so history, the badge and the cron's
+  `score_change` input only compare complete observations. Existing fields
+  are unchanged. This is interim until a stored row can carry its own
+  status, which needs a migration slot via #200.
+- New `worker/lib/score-inputs.js`. Tests: `test/wallet-score-inputs.mjs`,
+  15 checks; 6 of them fail against the old handler.
+
+## Unreleased — RWA export keeps a partial or stale wallet scan (#120, #124)
+
+- **Bug.** A wallet scan where some token reads failed, and none of the
+  answered reads found a balance, was exported as `observed_zero`: a total of
+  `$0`, with the text "Wallet scanned: no RWA holdings found." A partial scan
+  with rows was exported as complete.
+- **Fix.** The snapshot now keeps the scan's own status (`partial` or
+  `stale`) with its reason and `as_of`. The total is a floor marked
+  `partial` (or `stale`) in JSON, CSV, PDF and HTML, and the report is not
+  marked complete.
+- The snapshot is now deeply frozen, so every format of one export renders
+  the same record and no consumer can change it in between. The renderers
+  were already pure; a test now checks it.
+- **Found by** the #124 causal outage fixture. Tests:
+  `test/rwa-report-snapshot.mjs`, 5 new checks; 4 of them fail before the fix.
+- **#119 value-object fields.** A partial scan states its `coverage` (share
+  of tracked-token reads that answered, computed by the wallet scan in
+  `rwa-asset-score.js`); a complete one is `coverage: 1`; a partial scan that
+  did not report coverage stays `null`. A module dated by day
+  (`"2026-10-01"`) is exported with the ISO `as_of`
+  `"2026-10-01T00:00:00.000Z"`. Both gaps were found by running the causal
+  fixture's real outputs through the #314 release-contract evaluator.
+  **Changed assertion:** `test/rwa-dossier-modules.mjs` now expects that exact
+  ISO value instead of the bare date. It is the same day and just as strict.
+- **#416 findings (Session 14).** A partial scan that did not report its
+  coverage is exported with `coverage: 0` and
+  `coverage_basis: "lower_bound_not_reported"`, not `null`. That follows the
+  #119 ruling that `partial` carries a coverage. A total that is partial
+  because some holdings are unpriced now states `total_coverage`: the scan's
+  coverage times the priced share of listed holdings. It appears in JSON and
+  CSV, so unpriced rows are counted, never valued. **Changed assertion (this
+  PR's own):** "unstated coverage stays null" is now "lower bound 0, marked".
+- **Holding identity and native quantity (S02-042, S02-048).** Export rows
+  now carry `chain`, `contract` and `quantity_raw`. `quantity_raw` is an exact
+  integer in base units, read from the scan's `eth_call` balance; decimals are
+  not in the registry, so none are assumed. Two tokens that share a symbol
+  stay distinct rows, and an unpriced holding keeps its amount with no USD
+  value. An unreadable quantity or contract is `null`, never 0. CSV gains
+  three trailing columns, and PDF and HTML gain Contract and Quantity columns.
+  **Changed assertions:** the parity tests now also compare `contract` and
+  `quantity_raw` across JSON, CSV, PDF and HTML (stricter). The toolkit PDF
+  text pattern includes the two new columns.
+
+## Unreleased — An outage no longer fires a wallet score alert (#124)
+
+- **Bug.** During a provider outage, failed reads were scored as empty
+  ("No positions found", a neutral pillar). With the account age still
+  cached, the wallet got a number different from its real score (593
+  instead of 543 in the fixture). That row was persisted, so `score_change`
+  fired on the outage (+50) and again on recovery (−50).
+- **Fix.** `GET /api/wallet-score` now adds `status`: `observed`, or
+  `partial` together with `inputs_failed`, which lists failure classes only.
+  A `partial` score is not persisted, so history, the badge and the cron's
+  `score_change` input only compare complete observations. Existing fields
+  are unchanged. This is interim until a stored row can carry its own
+  status, which needs a migration slot via #200.
+- New `worker/lib/score-inputs.js`. Tests: `test/wallet-score-inputs.mjs`,
+  15 checks; 6 of them fail against the old handler.
+
+## Unreleased — A missing FX rate no longer relabels USD (#73)
+
+- `/api/portfolio?fiat=XXX`: when the USD→XXX rate is unavailable the
+  portfolio is priced in USD and labelled so (`fiat: "USD"`,
+  `requested_fiat`, `fx.status: "unavailable"` with a `reason`). It used to
+  multiply USD prices by a made-up rate of 1 and label them XXX. New fields on
+  every response: `requested_fiat` and `fx` (`status`, `rate`, `as_of`,
+  `source`). A malformed `?fiat=` prices in USD.
+- The FX rate is cached with its `as_of` under `px:fx:v2:usd:*`; the old
+  `px:fx:usd:*` entries are not read.
+- Dashboards format portfolio figures in the response's currency and show a
+  note when it fell back to USD; the snapshot fallback declares `fiat: "USD"`.
+- **Bug (S02-N26).** A cached FX rate was replayed whatever its `as_of`, so a cache that returned an entry late,
+  or with no date, still converted. Now a rate older than its 600 s budget, or with no `as_of`, is `unavailable`,
+  and the portfolio stays in USD. Test: `test/fx-status.mjs` (22/22; the two new expiry checks fail on the old code).
+
+## Unreleased — RWA research modules: no default issuer, no generic profile (#128)
+
+- The six research modules (issuer due diligence, custody & PoR, legal &
+  compliance, liquidity & redemption, oracle integrity, risk-adjusted yield)
+  used to fall back twice: first to a hard-coded issuer when none was set,
+  then to a generic `FALLBACK` profile when the issuer was not in their table.
+  The generic profile was scored and rendered as if observed — e.g.
+  "300 · D · High Risk", "Oracle incidents (7-day) 49".
+- **Unassigned and unknown issuers.** With no issuer selected, a module shows
+  "No issuer selected" and a chooser. An issuer with no record shows "No
+  research record". Neither state shows a score, grade, tier or metric.
+  `FALLBACK` and `calculate("__fallback__")` are removed.
+- **Exact matching.** Issuers resolve by exact (case- and space-insensitive)
+  match on the key or the record's `aliases`. Substring matching is gone.
+- **Dated records only.** A curated record is used only when it carries
+  `as_of`, `review_by` and `source`. It then renders under a
+  `curated_research` banner showing the date and source. Past `review_by`, it
+  is flagged `stale`. A record missing a scoring field is `partial`: the score
+  is withheld and the field listed. The shipped records carry no dates, so
+  they are withdrawn ("record not dated") until research dates them. That is
+  the intended interim state.
+- **Typed results.** Each module now publishes a typed result to the RWA
+  report snapshot (#120): `status`, `issuer_id`, `value`, `as_of`, `source`,
+  `label`, `reason`.
+- **Null issuer propagates.** A `defi:rwa:issuer` event with a null issuer
+  clears the modules.
+- **Legal wording.** The legal module's headline now reads "Regulatory
+  research review" and says it is not a compliance determination and not
+  legal advice.
+- Shared gate: `assets/js/rwa-research-record.js`, loaded before the modules
+  on all eight pages that use them.
+- Test: `test/rwa-dossier-modules.mjs` (94 checks; the unknown-issuer case
+  fails on the old modules).
+
+## Unreleased — RWA Asset Risk Score needs dated evidence (#121)
+
+- An empty DeFiLlama answer used to render 720 · A- under a hard-coded issuer.
+  Unknown issuers in an unknown category were scored as tokenized treasuries.
+  Oracle points came from issuer reputation and redemption points from the
+  category. A wallet scan in which every read failed showed "Wallet scanned,
+  no RWA tokens".
+- **Evidence-only scoring.** Each of the five evidence factors (issuer, NAV,
+  redemption, custody, oracle) is now scored only from its own dated, sourced
+  record in `assets/data/rwa-evidence.json`. A factor without a record earns
+  no points. A record past its review date is `stale`: it is flagged and not
+  counted. The overall score, grade and tier are published only when all six
+  factors are observed; otherwise the score is withheld and the missing
+  evidence is listed. Model `rwa-asset-2`; rule in `docs/rwa-asset-score.md`.
+- **No default issuer.** `activeIssuer` is `null` unless a held token or an
+  evidence record names the issuer. `defi:rwa:issuer` fires with `issuer: null`.
+- **Table.** Rows without evidence say "not rated". Missing TVL says
+  "unavailable", not `$0.00`, and sorts last; the ordering basis is stated.
+- **Wallet scan.** `walletScan` now carries a status: `unavailable` (with a
+  reason), `partial`, `observed_zero` or `observed`.
+- **Report.** `assetRisk` and the holdings are published to the RWA report
+  snapshot (#120).
+- The evidence dataset ships empty: every asset is "not rated" until risk
+  research enters records.
+- Test: `test/rwa-asset-score.mjs` (42 checks; fixture A fails on the old code).
+
+## Unreleased — Portfolio RWA exposure: no invented values (#122)
+
+- A detected RWA holding with no observed value is now **unpriced**: listed,
+  counted ("unpriced: N"), and excluded from the total, weights, HHI and the
+  score. It used to be given a value of up to $100,000 by its position in the
+  list and scored under a "Live wallet" chip.
+- A connected wallet with no RWA holdings shows an empty state with no score
+  (it used to be shown the sample portfolio at 850 / A+); an empty list never
+  scores (the 650 / B default is gone); a scan that could not run is shown as
+  unavailable, distinct from empty.
+- An issuer with no curated profile is unassigned and not rated (the 540 /
+  0.45 fallback profile is gone). The score is computed only over holdings
+  that are priced and assigned, is marked partial with the basis stated, and
+  is withheld below 50% coverage by count (placeholder threshold).
+- The sample portfolio appears only with no wallet connected, is marked on
+  every card, and is published to the report snapshot as `demo`.
+
+## Unreleased — RWA export from a typed snapshot (#120)
+
+- New `assets/js/rwa-report-snapshot.js`: modules publish results to
+  `window.DefiRwaReport`; the audit toolkit and the RWA chatbot read one typed
+  snapshot (`schema_version: "rwa-report/1"`, schema in
+  `docs/rwa-report-snapshot.md`). No export code reads module markup.
+- **JSON export shape changed**: it is now the snapshot (adds
+  `schema_version`, `status_version`, per-module `status`, `as_of`, `source`,
+  `model_version`, `coverage`; `composite.included` / `of`; holdings
+  `total_status`, `unpriced_count`). CSV gains status/source columns.
+- A connected wallet whose scan found nothing exports an empty report (it used
+  to export five invented holdings worth $346,000 under the wallet's label); an
+  unpriced holding is listed as unpriced and excluded from totals (it used to
+  be given a value of $100,000 or less by position); a module that did not
+  report is `unavailable` (numbers in prose or error text used to be read as
+  scores). With no wallet the report is a watermarked sample and is never
+  logged as an export event.
+- Until modules publish (#121, #122, #128), every module is reported as
+  `unavailable` and the composite is withheld.
+
+## Unreleased — Data-status contract; protocol score abstains (#119)
+
+- **Owner rulings on #416's findings.** A `partial` value object must carry
+  a `coverage` in [0, 1): `statusValue()` now accepts `coverage` and refuses
+  a `partial` without one. For `conflicting`, the value object's own `value`
+  is `null`, and the per-source readings are kept in `observations`. The docs
+  said "both values kept", which was ambiguous; the #314 gate's
+  null-value rule is the intended one.
+- New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`):
+  `observed`, `observed_zero`, `stale`, `partial`, `unavailable`,
+  `insufficient`, `unpriced`, `demo`, `conflicting`. Contract in
+  `docs/data-status.md`.
+- **Contract change — `GET /api/score/{slug}`:** `score` and `band` are now
+  nullable. Every pillar and component reports a `status`; an unobserved
+  component earns no points (an unknown 7-day TVL change used to earn the full
+  50 stability points, so a name-only DeFiLlama body scored 15/100 "red").
+  Below 50% `coverage` the score is withheld (`status: insufficient`). New
+  fields: `status`, `reason`, `status_version`, `coverage`, `min_coverage`,
+  `model` (`protocol-2`), `inputs`, `pillars.*.status`, `pillars.*.components`.
+  Legacy breakdown fields are kept and are `null` when unobserved.
+- A JSON `null`, array or string body from DeFiLlama now answers 502
+  `unavailable` like other unreadable upstream answers (a `null` body used to
+  be an HTTP 500). Nothing unreadable is cached.
+- Cache key bumped `score:v1:` → `score:v2:` so cached v1 payloads (no status)
+  are never replayed. Withheld scores are cached for 5 minutes
+  (`SCORE_ABSTAIN_TTL_SECONDS`), scores for 6 hours as before.
+- The risk badge renders a withheld score as "Not scored" instead of a band.
+
+## Unreleased — Replay datasets (#199)
+
+- The replay harness on main is the one this branch keeps: `test/lib/replay.mjs`
+  (`createReplay`, `loadDataset`), datasets under `test/datasets/<id>/`,
+  generator `scripts/gen-dataset.mjs` and recorder `scripts/record-dataset.mjs`.
+  Layout notes are in `test/datasets/README.md`.
+- Requests are matched by the credential-free identity from #194
+  (`safeLocator` plus a body digest). An unmatched request throws
+  `ReplayUnmatchedError` and still fails the suite if the caller catches it.
+
+## Unreleased — Load-test guard refuses trailing-dot production hosts (#203)
+
+- `scripts/loadtest/guard.mjs` strips a trailing dot before comparing hosts,
+  so `https://defiscoring.com./`, which resolves to production, is refused.
+
+## Unreleased — Load-test cost on Workers Paid prices (#203, #193)
+
+- `docs/architecture/load-prices.json` names the plan (Workers Paid, owner's
+  decision) and fills each unit's overage price, included allowance and read
+  date (2026-12-11, official Cloudflare pages). Adds `kv_writes`, which the
+  driver now passes to the cost model.
+- With a plan named, `computeCost` keeps per-run figures at the overage rate
+  and projects the month as usage above each allowance plus the base fee.
+  The base fee was not read, so the projection and the ceiling comparison
+  stay uncomputed (`plan_base_fee_unread`). The dry run stays `unpriced`,
+  because D1 rows are not measurable offline.
+
+## Unreleased — Integration evidence: packages resolve, crashes named (#436 follow-up)
+
+- `scripts/integration-evidence.mjs` links the checkout's `node_modules`
+  into its temporary worktree, so suites that import `@noble/*` run. A suite
+  that dies before printing a count is reported as `crashed`, with its first
+  error line. Session 08's portability note on #436.
+
+## Unreleased — Data-status vocabulary counts as enabled release evidence
+
+- `worker/lib/data-status.js` is on main, and the release-candidate harness
+  runs its producer. `data-status-vocabulary` in
+  `test/fixtures/release-candidates/required.json` is enabled so that run
+  is required evidence instead of a failure for a module the tree already has.
+
+## Unreleased — Cohorts and as-of cache envelope (#198)
+
+- New `worker/lib/cohorts.js` (pure). A crawl writes a staging cohort, and
+  only a complete cohort (every expected subject observed or carrying an
+  explicit #119 exception) is promoted, by compare-and-swap on the dataset's
+  pointer. `selectServed()` keeps serving the last complete cohort, byte for
+  byte and with its original `as_of`, after a failed crawl. Past the
+  freshness budget (#146, injected) it is labelled stale; past the withhold
+  budget it is shown but not usable. Every answer carries a reason code.
+- New `worker/lib/asof-cache.js`, an envelope variant of the cache. Reads
+  return hit, soft_expired, miss or error. It refuses to store `[]`, `{}` or
+  `0` unless the source affirmatively answered `observed_zero`, and caps
+  explicit failure markers at 300 s. `worker/lib/cache.js` is unchanged.
+- Contract in `docs/data-contracts/cohorts.md`. No migration and no endpoint
+  change yet.
+- A crawl in which nothing was observed (for example, every read timed out)
+  is abandoned as `no_observations` whatever the policy, so a total outage
+  can never replace the last complete cohort. `observed_zero` still counts.
+- `test/cohorts.mjs` also runs the selector over #332 replay datasets
+  (clean-cohort-25, provider-timeout, partial, verified-empty, stale, and an
+  interrupted crawl). This is fixture-only: no network and no worker boot.
+
+## Unreleased — Release evidence is enforced (CI audit)
+
+- The release-candidate harness (`test/release-candidates.mjs`, part of `npm test`) now fails instead of reporting (#554). Until now it printed seven findings and exited 0. `test/fixtures/release-candidates/required.json` lists each feature, whether it is enabled on main and the producers it requires; the run fails when a required producer is absent, not tested, errored or ran zero cases, when a feature marked not enabled is present after all, and when a contract or gate section is neither evaluated nor listed as waiting for a named pull request.
+- A finding fails the run unless `test/fixtures/release-candidates/exceptions.json` holds an entry for exactly that finding with a role, an owning issue, a reason, an audit reference and an expiry of at most 90 days. The seven research-export findings on main (two headline values under `conflicting`, five rating statuses outside the v1 vocabulary; owner #222) are recorded there and expire on 12 January 2027: from that date `npm test` fails until the export is fixed or the entries are renewed by a reviewed change. A new or changed finding, an expired entry and an entry whose finding is gone all fail. The export itself is unchanged.
+- For 14 days before an entry expires every run prints a warning, as an annotation on the run under GitHub Actions. `npm test` is also the test job the deploy workflow builds after, so a lapsed entry stops deploys as well as pull requests; whether deploys should depend on that date is for the owner to confirm and is not changed here.
+- A feature marked not enabled must be set to enabled in the pull request that lands its module, or `npm test` fails on main afterwards. This applies to the data-status vocabulary as soon as `worker/lib/data-status.js` lands (PR #265, or the change for #551 if it is first).
+- The browser acceptance matrix (`test/acceptance/browser-matrix.cjs`, run by hand, not part of `npm test`) no longer passes a run that tested nothing (#564). With neither requested engine installed it used to exit 0 and write eight workflow steps as reached with engine `none`. It now exits 1 when no engine was tested, when an engine named by the new `--require-engines` was not tested, and when a tested engine opened no view; an unknown engine name is a usage error (exit 2).
+- Workflow evidence for the #246 `workflows` gate is built from recorded actions. Each step (discover, inspect, compare, export) is bound to its view by `workflow_steps` in the view table instead of by position, and a table that leaves a step unnamed is refused. At 1280×800 and 390×844 the runner now reaches the asset by Tab and Enter, picks the assets and opens the compare route by keyboard, downloads both export formats, and loads the index's no-match answer; a step is reached, and a state listed, only at the size where that happened. A state is listed only when every workflow view asked for it showed it, and a workflow view whose loading or failed state is in the page but not visible fails the run. `test/matrix-evidence.mjs` (part of `npm test`) checks these rules offline.
+- `scripts/release-gates.mjs` fails the `workflows` gate when a run's engine is `none` or any name other than chromium, firefox or webkit.
+
+## Unreleased — API: legacy score endpoints are frozen (#180)
+
+- The legacy score endpoints are frozen: the wallet credit score (300–850), the Protocol Safety Score (0–100), the badge, the share card, the health-score history and the `alert.fired` webhook body keep their paths, field names, types, scales, band keys and status codes. Only additive fields may appear. A golden-shape test (`test/api-legacy-shapes.mjs`) fails on any removal, rename or retype.
+- Asset risk ratings will be served only under `/api/v1`, never on an unversioned path, and with no conversion to or from either legacy score. Per-field notes and the versioning rules are in `docs/api-migration.md`, linked from the API page.
+
+## Unreleased — Dated valuations stay reproducible (CI audit)
+
+- `computeCap` and `computeFdv` refuse a price or supply observation that
+  belongs to another subject (another `subject_id`, or the same id string
+  under another `subject_type`), and any price, supply or FX input ingested
+  after the derived row's `recorded_at`. Both are a `TypeError` with nothing
+  stored. The same inputs recorded at or after their ingestion still compute.
+  No caller in the Worker derives rows yet, so no stored data changes. Rules
+  and the refusal form are in `docs/data-contracts/capitalization.md`;
+  whether an already superseded input is accepted stays an open decision,
+  pinned by a test (#588).
+- The rank snapshot builder withholds a member as `stale-input` when its
+  price, its supply or a given FX input has no observation time (missing or
+  `null`), instead of ranking it on the strength of the inputs that are
+  dated. `persistSnapshot` and `restateSnapshot` re-check the invariants and
+  re-hash the header and rows first, and refuse a build that no longer
+  matches its `content_hash` as `rejected-integrity`, writing nothing.
+  `replaySnapshot` and `scripts/replay-rank-snapshot.mjs` no longer report a
+  match for an archive whose stored row was changed while its inputs were
+  not; the row is named and the script exits 1. Archived rows may be in
+  builder shape or as stored (`inputs` as JSON text). When the rebuild fails
+  and the archived header is partial, the stored rows are not judged
+  (`rows_consistent` is `null`) instead of being blamed. New `reconcileSnapshot`
+  helper reports ranked rows that do not reconcile with the observations
+  they cite (not found, another subject's, or a different value); it is not
+  yet a publication gate, and a netting list does not excuse a difference
+  until #164 defines its amounts. No job builds or publishes snapshots yet,
+  so no stored data changes; `builder_version` stays `1.0.0` (#589).
+- `GET /api/v1/assets/{id}/capitalization` addressed to a snapshot id, or to
+  an explicit `as_of` and `known_at`, returns the fully diluted valuation
+  recorded by that snapshot's `published_at`: the FDV row and any row
+  superseding it must both have been recorded by then. A correction recorded
+  later no longer changes or hides the value, and a first FDV recorded later
+  stays `null` there; the later value is read from the next publication on.
+  These reads are now stamped with the publication time and cached for a day
+  like the rankings read, for a subject in the snapshot and for one that is
+  not, so the same request returns the same bytes and ETag. An `as_of` or
+  `known_at` after the request clock is read as now and no longer counts as
+  an address, on the rankings route as well: what it selects moves with the
+  next publication, so it is a current read with the 60 s cache (the rankings
+  route cached it for a day before). Reads that name
+  no snapshot and no (`as_of`, `known_at`) pair are unchanged and still show
+  the latest recorded FDV; whether they should, and whether the requested
+  `known_at` rather than the revision's publication time should be the
+  cutoff, are open decisions written in
+  `docs/data-contracts/read-api-v1.md` and pinned by tests. Also open and
+  written there: the cutoff trusts `recorded_at`, which the writer supplies,
+  so an FDV row back-dated to before a publication still changes that
+  snapshot's pinned read. A licence restriction (`withheldFields`) changes
+  the pinned capitalization bytes and needs a cache purge to reach cached
+  copies. `/api/v1` is not registered in the Worker yet, so no served
+  response changes (#587).
+- `test/read-api-v1-caps.mjs` and `test/first-cohort.mjs` now run in
+  `npm test` (registered in `test/run.mjs` after `rank-snapshot`), so the
+  checks for #587 and for `reconcileSnapshot` (#589) run in CI.
+
+## Unreleased — Evidence store interface (#196)
+
+- New `worker/lib/evidence-store.js`: a content-addressed, create-only object store behind injected `bucket` and `manifest` interfaces.
+  - It redacts before writing. The request is stored as #305's `safeLocator`; a body or envelope that `containsCredential` matches is refused; wallet-scoped responses are refused in M1.
+  - Reads are verified, and a mismatch is reported as `tampered`.
+  - Expiry leaves a tombstone, and `publishWithEvidence` publishes nothing without its evidence.
+- New `worker/lib/licence-class.js`: the five provisional licence classes (pending #195) that the #245 archive maps to `storage_class`.
+- Fakes in `test/lib/fake-r2.mjs` and `test/lib/fake-evidence-manifest.mjs`. Contract in `docs/data-contracts/evidence-store.md` and `docs/data-contracts/licence-classes.md`. No binding or migration; the runtime is #377.
+- `putObject` verifies bytes already present at a content key. Mismatched
+  bytes fail as `object_mismatch` with no row (session 07, #490).
+
+## Unreleased — Credential-free request identity (#194)
+
+- New `worker/lib/request-identity.js`: a credential-free, normalized request
+  identity for evidence locators and the #199 replay datasets. It redacts
+  secret query parameters, Alchemy path keys and userinfo, and drops JSON-RPC
+  ids. `test/evidence.mjs` pins redaction, stability, and the identity hash.
+- New `worker/lib/licence-class.js` and `docs/data-contracts/licence-classes.md`:
+  the five provisional licence classes (pending #195) that replay datasets
+  (#199) and the evidence store (#196) enforce, and that the #245 archive maps
+  to `storage_class`. `test/evidence.mjs` checks the archive mapping covers
+  exactly these classes and never stores values for restricted ones.
+
+## Unreleased — Served-site verification (CI audit)
+
+- The Pages verifier and the smoke matrix no longer pass unsuitable answers
+  (#552). `scripts/verify-pages.mjs`: the `headers` check requires `/pricing/`
+  to be the pricing page (200 HTML) before reading its headers; `--api bound`
+  compares `/health` `release` with the expected Worker revision
+  (`--worker-sha`, default `--sha`) and reads `GET /api/auth/methods` (200
+  JSON, `no-store`, boolean `wallet`/`email`/`google`) in place of
+  `/api/v1/status`, a path the Worker does not route; `--api unbound` accepts
+  a HEAD 503 only with the router's headers and a matching GET
+  `api_not_bound`. `docs/pages-smoke-matrix.json`: Worker-owned rows state an
+  exact status and content type; the `{ "api": true }` form is gone and the
+  `api-v1` row is now `auth-methods`. The `share` row asks for the zero
+  address and a body marker (`contains`), so it still tells the route from
+  the Worker's unrouted 404 once the assets binding is retired; the unbound
+  HEAD row states the router's JSON type. Still open for the owner: whether the
+  site and the Worker must be the same commit once `PAGES_API_BOUND` is set
+  (`docs/pages-migration.md`, Verifying).
+
+- The Jekyll parity check no longer passes on two empty trees or hides a
+  changed timestamp (#563). `scripts/parity.mjs` fails when either tree is
+  missing or empty, when the trees share no file, or when a route in
+  `REQUIRED_ROUTES` is absent or empty on either side, and prints the count of
+  files compared. Copied JSON and the web manifest are compared byte for byte,
+  as bytes: a file that is not valid UTF-8 is never compared as decoded text.
+  Timestamps are normalised only where a build writes its own time: the "Page
+  rendered" footer and `?v=` cache-buster in pages, `<updated>` in `feed.xml`
+  and `<lastmod>` in `sitemap.xml` when equal to that tree's build time, and
+  `generated_at` in `assets/data/protocols.json`. Real builds of this branch:
+  2,320 files compared, 0 differing.
+
+- The Pages router redirects the `www` host to the apex (#570). After the
+  cutover `www` lands on the router, which had no host check: static paths
+  were served there as a second copy of the site, and the Worker canary's
+  `www-redirect` check would have failed after every deploy. The router and
+  the Worker now share `canonicalRedirect()` (`worker/lib/edge-headers.js`):
+  any request on `www.defiscoring.com` is one 301 to the same path and query
+  on the apex; pages.dev hosts are never redirected. The Worker's own answers
+  are unchanged. `docs/pages-smoke-matrix.json` gains a `www` rule that
+  `scripts/pages-smoke-matrix.mjs` applies to every row on the `www` host,
+  whatever the stage. `scripts/smoke.mjs` `www-redirect` also asks for a deep
+  path with a query and fetches each `Location` once. Still open for the
+  owner: whether `www` is attached to Pages or stays on the Worker's route,
+  and the staging and rollback rehearsals (`docs/pages-migration.md`).
+
+## Unreleased — Read-only feed monitor logic (#201)
+
+- New `worker/lib/source-monitor.js` (pure, injected fetch). Probes record
+  reachability, latency, attempts, schema conformance, value and the data's
+  own timestamp, and store the #194 `safeLocator` identity, never a URL.
+  Data staleness is judged only by the injected #146 `freshness()`.
+- `aggregate()` keeps four questions apart. Source state is ok, degraded,
+  rate-limited, failing, misconfigured, schema-drift, diverging,
+  not-configured or unknown. `data_status` is observed, observed_zero, stale
+  or none. `licence` is reported, and an unknown licence is never an outage.
+  A retry that recovers is not a failure.
+- An upstream error envelope (HTTP 200 with `status: "0"`) is classified as
+  `rate_limited` or `upstream_error`, never as schema drift. A verified
+  empty answer and stale data from a healthy source open no incident.
+- `incidentUpdates()` notifies once per incident, and
+  `probeRequestsPerDay()` checks worst-case probe volume (counting retries)
+  against each budget. The suite runs on #332 replay datasets only.
+- Persistence, admin health, cron and notification wiring are separate.
+  Contract in `docs/data-contracts/source-monitor.md`.
+
+## Unreleased — Release ledger and evidence verdict (CI audit)
+
+- **Rollback targets follow publication, not record regeneration (#553).**
+  `scripts/release-ledger.mjs` ordered releases by each record's
+  `generated_at`, so re-running an older run's `release-record` job made that
+  run the current release and the rollback target. Entries are now ordered by
+  when the upload finished (the upload receipt's `finished_at`); an entry with
+  no receipt is placed by run id and is never a rollback target.
+- A published state needs an upload receipt and a verified state needs a smoke
+  record about that upload: the same commit, checked no earlier than the
+  upload finished, from an attempt no older than the upload's. An upload job
+  that ran and left no receipt is `outcome-uncertain`, including one that
+  failed (it was `not-published`). The record says why a green verify job
+  does not count (`verify.not_counted`).
+- A later attempt that uploads nothing (a full re-run of a superseded run)
+  keeps the run's earlier upload, end state and ledger position.
+- Ledger entries carry run id, attempt, artifact id and digest, commit and
+  Worker version id, and state whether they can be a rollback target and why
+  not. A target needs a version id and an artifact digest. The upload receipt
+  now names its run and the artifact it uploaded (`deploy.yml`, step "Record
+  upload result").
+- A `verify_only` record marks the upload that had finished when it checked
+  and never reorders entries; one dated before the upload changes nothing.
+  An entry with no receipt is settled by a passing check made after its
+  record was written; it stops reading as uncertain and is still not a
+  rollback target (no version id).
+- The missing-receipt rule also holds from the second attempt on: an upload
+  job that ran again after a verified attempt, ended failed or cancelled and
+  left no receipt is `outcome-uncertain`, not the earlier attempt's
+  `published-verified`. The summary heading for a missing receipt no longer
+  says the upload failed, and "uploaded nothing" is only said when the record
+  supports it.
+- The same order is used by `consecutiveUnverified`, the uncertain-upload
+  finding in `scripts/release-evidence.mjs` and `last_verified` in
+  `scripts/ci-baseline.mjs`.
+- **The evidence verdict needs the serving release itself verified (#584).**
+  `scripts/release-evidence.mjs` reported `verified` for a release that failed
+  verification whenever an earlier release, or an earlier version of the same
+  commit, had passed: the earlier release supplied a confirmed rollback
+  target, and nothing read the serving run's end state. `verified` now
+  requires that the run that published what production serves ended
+  `published-verified` or `verify-rerun-passed`; otherwise the report adds
+  `served-run-unverified` (`attention`, or `unknown` with no end state on
+  record). The rollback target is unchanged. Reports that were `verified` in
+  these cases become `attention`; the report stays advisory.
+- Ledger entries carry the latest check of their upload (`last_verify`), so a
+  `verify_only` run that fails after a release was verified is visible:
+  `served-run-reverify-failed`, `attention` for a failed assertion and
+  `unknown` when the host gave no answer. The entry's end state and rollback
+  eligibility do not change. `attest.yml`'s fixtures job also runs when
+  `scripts/smoke.mjs` changes, because the evidence fixtures build their smoke
+  records with it.
+- **The evidence verdict no longer survives a lost second read or an
+  attestation without a usable time (#586).** The report reads `/health` and
+  `/release.json` again after the attestation. A stamp that is missing on that
+  read (`worker-stamp-missing`, `static-stamp-missing`: `attention`) or gets
+  no answer (`worker-stamp-unreachable`, `static-stamp-unreachable`:
+  `unknown`) blocks `verified`, and so does a Worker commit that changed
+  (`worker-identity-changed`). `/health` was read once only before.
+- An attestation whose `checked_at` is absent or not a time is
+  `attestation-time-invalid`, and one more than 5 minutes ahead of the
+  report's clock is `attestation-time-future`; both are `unknown`. They were
+  `fresh`. `--max-age-hours` and the new `--max-skew-minutes` must be numbers
+  (more than 0, and 0 or more), otherwise the CLI prints usage and exits 2:
+  `--max-age-hours abc` used to make any attestation fresh. The severity of a
+  lost stamp and the two limits are listed for review in
+  `docs/release-evidence.md`.
+- **A release record must be its run's own, and the report says when it
+  cannot tell which version serves (#585).** The collector accepted any
+  schema-1 record a run handed back. A record that names another run id,
+  attempt or commit than the run it was listed under is now `mismatched`: a
+  read failure, left out of the ledger, with the field named
+  (`records-mismatched`). The reachable case is a later attempt that never
+  wrote a record.
+- `verified` also requires that the serving run was verified against the
+  attested host (`served-run-other-host`), that every run for the served
+  commit still active after the serving upload left a record
+  (`served-commit-run-unrecorded`), and that no unverified version of the
+  served commit is on record beside the serving one
+  (`served-version-unverified`). Reports that were `verified` in
+  these cases become `unknown` or `attention`; the report stays advisory.
+- The report has a "Serving version" row (`serving_version` in
+  `evidence.json`): the version the ledger has for the served commit, stated
+  as known by commit, or "identity unverified" with every candidate when the
+  commit has more than one published version. No version id is read from
+  production. How the report should learn one is an open owner decision, in
+  `docs/release-evidence.md`; no Worker response and no credential changed.
+- A served commit whose run is listed but whose record could not be read
+  (mismatched, rate-limited, not fetched) is no longer called "never
+  published by the deploy workflow". The ledger step is given the fetch
+  report (`release-ledger.mjs --fetch-report`), reports the publisher as
+  `unknown` with the unread runs and prints no error line for it; the
+  evidence report adds `publisher-unknown` (`unknown`) in place of
+  `publisher-unidentified`. This is what a re-run of the serving run looks
+  like while it is in progress.
+- **Gaps in the scheduled attestation are findings (#573).** The evidence
+  report printed "2/24 in 24 h" and raised nothing. It now reports
+  `schedule-gap` (runs missing from the last 24 h, with the longest gap;
+  slots are expected only since the first scheduled run), `schedule-overdue`
+  (the last completed run before this one is more than three intervals old)
+  and `schedule-unknown` (the run list could not be read).
+- The report reads what earlier scheduled runs left in their `attestation`
+  artifact. `evidence.json` has `observations`: the last attempt and,
+  apart from it, the last observation that got an answer. Three unreachable
+  attestations in a row are `attestation-unreachable-repeated`; a previous
+  run that left no `attestation.json` or `evidence.json` is
+  `evidence-missing`.
+- `scripts/attest.mjs` no longer answers `unreachable` (exit 0) when one
+  endpoint already stated a mismatch and the other check got no answer.
+  `release: null` with a timed-out `/release.json` is `unknown-release`, and
+  two different commits with a failed compare request are `mixed`; both exit
+  1 and record what gave no answer (`partial`, `unanswered`).
+- The report can fail its step on the schedule findings (`--fail-on`);
+  `--fail-on` with no code (no value, or an empty one) is a usage error
+  (exit 2), like a code it does not know. `attest.yml` does not pass it. An
+  alert that does not depend on this workflow's own schedule is an open
+  owner decision, in `docs/release-evidence.md`; no schedule, alert channel
+  or secret was added.
+
 ## Unreleased — Reproducible integration evidence (#200)
 
 - New `scripts/integration-evidence.mjs`. It merges given local refs onto a
@@ -8,6 +818,121 @@
   listed files only, such as stacked CHANGELOG sections. Recorded runs and
   commands are in `docs/architecture/integration-evidence.md`. The new
   `test/integration-evidence.mjs` is standalone, with no `test/run.mjs` edit.
+
+## Unreleased — Repaired test scripts (CI audit)
+
+- `test/workerd-evidence.mjs` follows the store's current mismatch rule
+  (#558). Different bytes at a content key: the write is `write_failed` /
+  `object_mismatch`, the object is unchanged, no manifest row exists, the
+  read is `missing` and the publication is `unavailable`. A separate case
+  overwrites a stored object through the raw R2 binding and expects
+  `tampered` with no bytes. The check that pinned the old unverified write
+  is removed. Test and `docs/workerd-runtime.md` only; the store is unchanged.
+- `test/schema-readiness.mjs` no longer replays a migration order no
+  database can have (#559). Out-of-order histories are generated from the
+  prerequisites the migrations show when applied, and each is applied to an
+  empty database before use. One throwing case is that case's failure; the
+  rest and the summary still run. `scripts/schema-readiness.mjs` reports a
+  recorded order it cannot replay (0025 before 0019) as drift of kind
+  `unreplayable-history`, naming the migration and the SQLite error, and
+  exits 1 without a stack trace; tables and columns are then not compared.
+  New cases cover a missing, a removed and a renamed migration in the 0018+
+  range. The suite now runs in `npm test`.
+- `test/api-legacy-additive.mjs` runs to its summary again (#562). The
+  adapter in `worker/lib/legacy-additive.js` no longer adds a `subject`:
+  the wallet response already carries `{ subject_type, subject_id }` (#156)
+  and the adapter was refusing to overwrite it with a `{ type, id }` one.
+  It now adds `quantity` and `scale` (and `model` on the protocol payload)
+  and leaves the served subject as it is; a protocol subject waits for the
+  slug mapping (#159). The refusal to overwrite an existing key is unchanged
+  and is checked per key. A throw in one case is that case's failure. The
+  golden shapes list `subject` for the wallet cases, so removing or
+  reshaping it fails `test/api-legacy-shapes.mjs`. `docs/api-migration.md`
+  says which additive fields are served. The adapter is still not wired
+  into the router; the suite now runs in `npm test`.
+- `test/migration-d1-limits.mjs` no longer reads the old 0017 from git
+  history (#575). In a one-commit checkout it printed a SKIP line for the
+  equivalence comparison and reported `1/1 passed`. The pre-amendment bytes
+  are now `test/fixtures/migrations/0017_provider_registry.pre-amend.sql`,
+  accepted only when their sha256 is the `previous_sha256` recorded for
+  0017 in `docs/contract-index.json`. A missing or altered fixture fails
+  both equivalence checks by name. The summary prints required and skipped
+  counts, and a required check with no result fails the run. The self-test
+  shows each of these failing, plus a changed and a dropped seed row. It
+  builds the baseline for those two rows itself and runs the default mode
+  in a copy of the tree with the fixture missing and altered, so the run
+  `npm test` starts reaches the required checks, names the fixture in its
+  first FAIL line and prints the 3-check summary; a throw in the self-test
+  is one failed check. The suite now runs in `npm test`; no migration
+  changed.
+- `test/workerd-runtime.mjs` runs to the end again (#557). Group D read
+  the two directories under `worker/lib` as files and threw `EISDIR`, which
+  lost the summary, the `--json` file and all of group M. The static TTL
+  scan now walks `worker/index.js`, `worker/lib` and `worker/handlers`
+  at every depth, reads regular `.js` files only and checks each low
+  literal TTL's own binding. Each group runs inside a wrapper: a throw
+  is that group `crashed`, the later groups still run, the JSON is written
+  after every group and the summary is always printed. A run passes only
+  when every requested group passed; an unknown or empty `--only` value
+  exits 2 instead of reporting `0/0 passed`. Group C compares `job_runs`
+  with a stated expectation per cron before the first tick, after it and
+  after the replay, and fails on a missing, extra or open run or another
+  outcome. The re-score job's `failed` then `skipped` is pinned as today's
+  behaviour; the owner's confirmation is still open. The tick's scheduled
+  time follows the clock (the latest 03:17 UTC), where a fixed December
+  2026 date would have failed the group from June 2027, once the score it
+  inserts fell outside the 180-day prune. Test and
+  `docs/workerd-runtime.md` only; the harness is still not in `npm test`
+  or a workflow (#200).
+- `test/contract-index.mjs` passes again and now runs in `npm test`
+  (#560); it was 44 of 47. `docs/contract-index.json` is brought up to the
+  tree: the twelve migrations that had landed as `planned` (0018–0021,
+  0024–0027, 0032, 0034, 0036, 0037) are `main` with their sha256, their 44
+  tables are `implemented`, 52 runner lines are `main`, and
+  `observation_attempts` and `observation_dead_letters` are listed under
+  #175, whose migration creates them (#197 writes them; the open
+  "observation identity" overlap says so). `scripts/contract-index.mjs`
+  changes in three ways. A migration file whose entry is still `planned`, or
+  `main` without a sha256, is now a failure (`migration-not-promoted`,
+  `migration-no-checksum`), not a note, so a one-line edit is caught for
+  every file on disk; landed tables, routes and runner lines are still only
+  listed, and the test prints that list as a NOTE instead of failing on it
+  (whether they should fail is left to the owner). `--base <ref>` (or `CONTRACT_INDEX_BASE`) compares `migrations/`
+  with a base commit: a file the base has must keep its bytes, name and
+  slot, which also catches an edit made together with its recorded sha256;
+  a ref that does not resolve is `base-unresolved`, never a skip. Route
+  facts come from `V1_ROUTES`, from what `handleV1` answers for each entry
+  and from whether `worker/index.js` reaches `handleV1`; string literals
+  such as `'/api/v1/'` are no longer read as endpoints. The 14 declared
+  routes stay `planned` and are reported as not served: `worker/index.js`
+  does not call `handleV1`, so the Worker answers every `/api/v1` path with
+  its plain 404. No migration, route or Worker code changed. `tests.yml`
+  now fetches a pull request's base commit by SHA and passes it to
+  `npm test` as `CONTRACT_INDEX_BASE`, and the test fails if that wiring is
+  removed; this step has not yet run on GitHub. An empty value (a push) is
+  no base, and git is asked about the checkout whatever `GIT_DIR` says.
+  `pages.yml` and `deploy.yml` pass no base: there, and on a push, a
+  one-commit checkout prints a NOTE for the comparison of the repository
+  itself.
+- `test/workerd-flow.cjs` passes again (#565); it was 17 of 19 on every
+  run from 12 December 2026, because the export check accepted only dates
+  matching a fixed early-December pattern while the row is seeded two days
+  before the run. The check now parses the downloaded CSV: the header is
+  the handler's nine columns, exactly one row has the seeded day and chain,
+  and that row carries the seeded totals and average. "Now" is read once
+  and the day comes from one helper that takes the clock as an argument
+  (`test/lib/workerd-flow-util.cjs`); `--now <UTC instant>` replaces it.
+  A new offline suite in `npm test`, `test/workerd-flow-util.mjs`, runs
+  the helper and the real export handler under a stubbed clock at year
+  ends, 28/29 February, month ends and either side of midnight UTC, and
+  pins the handler's inclusive `?days=` cutoff, which had no test. The
+  compare step is implemented by keyboard at both sizes (pick two assets
+  on `/research/`, follow the tray to `/research/compare/`) and is no
+  longer reported as missing. The script uses the shared browser launcher
+  (`CHROMIUM_PATH`) and prints one line when there is no browser. It now
+  runs in the browser job of `tests.yml`. The account export download by
+  keyboard is still listed as unimplemented, with #566 for the browser
+  session it needs. No Worker or site code changed.
 
 ## Unreleased — Ingestion idempotency contract (#197)
 
@@ -18,6 +943,127 @@
 - A reused `attempt_id` whose facts differ (`batchDigest`) is refused as
   `attempt_id_reused` instead of being replayed; `attemptIdFor()` builds
   page identity plus digest. Found by session 07 with #351's scheduler.
+
+## Unreleased — Scoring boundary tests (CI audit)
+
+- New `test/score-boundaries.mjs` (#592): every ladder of the wallet score is evaluated just below, at and just above each threshold, and the composite score at the boundaries of its adjustments and of the 300 to 850 clamp. Before this, 29 of 37 one-comparison changes (for example `<` to `<=`) passed the existing suites, including one that moves the loan pillar from 20 to 0 at a health factor of exactly 1.
+- Expected values live in `test/fixtures/score-boundaries.json`, keyed by `SCORE_MODEL_VERSION` (and by the freshness-registry and alert-state versions). A version with no table fails the suite, and a moved threshold fails it until the table changes; the rule for the table is a version bump and a new table in the same reviewed change.
+- New `scripts/score-mutants.mjs`, run by hand when a threshold changes: it applies each change to a temporary copy and reports detected, survived and setup error separately. `test/score-mutants.mjs` keeps the runner working. See `docs/models/change-control.md`.
+- Also pinned: that the account age is rounded down to whole days; the freshness budgets of `price_observation`, `wallet_score` and `governance_votes`; one alert rule in each direction and the default `score_change` delta. The other freshness budgets and the default alert triggers are not pinned; `docs/models/change-control.md` lists the limits.
+- Each table records its row counts, so a boundary row removed from a ladder fails `npm test`. The mutation script exits 2, not 1, when its copy cannot be made, and its self-test no longer depends on wording in `worker/lib/score.js` other than the listed threshold line it changes.
+- No scoring behaviour changes. The 80% concentration boundary is pinned as it is today and noted for the model owner.
+
+## Unreleased — Token prices come from the token's own contract (#155)
+
+- Some long-tail tokens now show as **unpriced** instead of an approximate
+  price. When a token's contract was missing from the price providers'
+  per-chain indexes, the portfolio used to look the token up by its ticker and
+  take the first match, so an unrelated or worthless token calling itself, say,
+  `ABC` (or one whose symbol was unknown) was valued at another asset's price
+  and inflated the portfolio total. That ticker lookup is removed. Every price
+  now comes from a source keyed by the token's contract (CoinGecko by contract,
+  then DefiLlama by chain and contract).
+- `GET /api/portfolio` marks each holding `priceStatus: "priced" | "unpriced"`
+  with an `unpricedReason`, adds `unpricedCount` per chain and for the whole
+  response, and a `pricingStatus` of `complete` or `partial`. Unpriced holdings
+  add nothing to `portfolioFiat`. Legacy `positions[]` rows gain `price_status`.
+
+## Unreleased — Legacy health-score route uses the abstaining engine (#173)
+
+- `POST /api/health-score` ran its own four-pillar model with no abstention
+  gate: an address with no activity got 520 · Poor, a scan with every source
+  down got 575 · Poor from neutral placeholders, a Snapshot GraphQL error read
+  as zero votes, and each result was persisted with no model id — which the
+  public badge then displayed. The route now calls the same engine as
+  `GET /api/wallet-score` (`scoreAndPersistWallet`), so the same input gets the
+  same `scored` / `reason`, abstentions write no row, and every row carries
+  `model` and `source: "health-score"` in `source_json`. Legacy response fields
+  (`wallet`, `score_band`, `pillars`, `adjustments`, `persisted`, `history`,
+  `cached`) are kept.
+- Cache key bumped `health:v1:` → `health:v2:` so numbers cached before the fix
+  are never replayed. Abstentions cache for `HEALTH_ABSTAIN_TTL_SECONDS`
+  (default 120), scores for 30 minutes.
+- `dashboard.js` no longer falls back to the legacy route; `health-score.js`
+  and `onboarding.js` show a "not scored" notice instead of a number when
+  `scored` is false. `health-score.js` share link no longer references an
+  undefined `band`.
+- Test: `test/legacy-health-score.mjs` (28 checks; 5 pass on main).
+- Test: an unscored legacy answer keeps the legacy fields, reads `score_band: "unscored"`, and has the
+  same pillars as `/api/wallet-score`. With every source down, no pillar is marked `real` (S02-N15).
+- Test: on both routes, every number is finite. A score is an integer from 300 to 850, or null. Coverage and
+  pillar weights are in [0, 1], and the weights sum to 1 (S02-N44).
+
+## Unreleased — Unavailable inputs never produce a score (CI audit)
+
+- **Contract change, `GET /api/score/{slug}` (#551, #119):** `score` and `band`
+  are nullable. A component that was not observed earns no points (an unknown
+  7-day TVL change used to earn 50, so an empty upstream body was a cached
+  15 · red). Below `min_coverage` the score is withheld with
+  `status: "insufficient"`; above it and below full coverage it is labelled
+  `partial` with its `coverage`. New fields: `status`, `reason`,
+  `status_version`, `coverage`, `min_coverage`, `inputs`, `pillars.*.status`
+  and `pillars.*.components`. Legacy breakdown fields are kept and are `null`
+  when unobserved.
+- A JSON `null`, array or string body, and a null `currentChainTvls`, no longer
+  answer HTTP 500: an unreadable body is 502 `unavailable` with a `reason`.
+- Cache key `score:v1:` → `score:v2:`, so numbers cached before the fix are
+  never replayed. Only a score is cached; a withheld score is not written.
+- New shared vocabulary `worker/lib/data-status.js` (`status_version: "1"`),
+  contract in `docs/data-status.md`; the model moved to
+  `worker/lib/protocol-score.js`. The risk badge shows "Not scored" for a
+  withheld score.
+- Wallet score: a first-transaction date remembered from an earlier scan no
+  longer turns a total outage into a score. A wallet scanned in the last week
+  used to come out of an outage with a number at 15% coverage, stored and shown
+  on its badge; it is now unscored (`data_unavailable`) and no row is written.
+- Tests: `test/unavailable-inputs.mjs` drives one failure table through
+  `GET /api/wallet-score`, `POST /api/health-score` and `GET /api/score/{slug}`
+  (no number, no row, no cached number, prior state untouched, recovery on a
+  clock-aware cache); `test/protocol-score-status.mjs` covers the vocabulary
+  and the protocol model.
+- Not decided here, recorded in `docs/data-status.md`: whether abstentions may
+  be cached briefly, the 0.5 coverage threshold, and registering the abstaining
+  protocol model as a new version.
+- Badge, share card and share page (#591): a stored score that could not be
+  read (no database binding, or the query failed) used to render as "no scan
+  yet" / "Not scored" with a shared-cache lifetime, the same picture as a
+  wallet nobody had scanned. It now says "unavailable", answers
+  `cache-control: no-store` and carries `x-defiscoring-data-status:
+  unavailable`. A stored score and a successful empty read are unchanged, byte
+  for byte. The HTTP status stays 200.
+- `scripts/smoke.mjs` `badge-svg` reads the score token whole: an integer from
+  300 through 850 or the unscored state. A label showing -712 or 850.5 used to
+  pass on the three digits inside it. An unavailable badge fails the check, so
+  a release deployed without its score database is no longer verified.
+- Not decided here, recorded in `docs/data-status.md`: 503 or 200 for an
+  unreadable badge, what the badge shows for a stored value outside 300-850,
+  and a production canary row for the smoke check.
+- Review fixes (#551): a TVL history point whose date no Date can hold (for
+  example microseconds) answered HTTP 500 on `GET /api/score/{slug}`; the
+  7-day change is now dated to the reading instead, as it already was for a
+  non-numeric date. `test/unavailable-inputs.mjs` also drives
+  `POST /api/exposure`, the second reader of the protocol score cache: a
+  `score:v1:` number is not replayed into an exposure row, and a withheld
+  score reaches the row as unscored.
+- Not decided here, recorded in `docs/data-status.md` (decision 8) and pinned
+  in the suite: with only the explorer down the protocol route still returns
+  a number, labelled `partial` at coverage 0.5, and caches it for six hours.
+- Review fix (#591): `scripts/smoke.mjs` `badge-svg` asks again, within the
+  settle window, when the badge is marked unavailable, and fails only if it
+  still is. One failed read of the score history during verification used to
+  end a good release as published-unverified.
+- Test only (#590): `test/legacy-row-carryover.mjs` starts from state stored
+  before the fix, the 575 outage row with no model id and its `health:v1:`
+  cache entry (`test/fixtures/legacy-outage-row.json`, captured from main). In
+  an outage neither wallet route returns a number, the old entry is not
+  served, no row is written and the stored row is byte-identical; history
+  lists it with `model: null`; a later scan adds a versioned row that the
+  badge then shows.
+- Known gap, unchanged (#590): until that later scan the badge, share card
+  and share page still present the stored 575. The suite records the three
+  readers as strict expected failures. Which stored rows to hold back and what
+  to show in their place is the owner's decision, recorded in
+  `docs/data-status.md`.
 
 ## Unreleased — Wallet backend fixes
 

@@ -9,14 +9,20 @@
 //                         verification failed: wrangler never ran with the
 //                         token, so publication never started
 //   outcome-uncertain     the wrangler deploy step ran and failed (or was
-//                         cancelled) without reporting a version id: Cloudflare
-//                         may or may not have accepted it. Check the deployment
-//                         state read-only before doing anything else
+//                         cancelled) without reporting a version id, or the
+//                         upload job ran and left no upload receipt (#553) —
+//                         in this attempt, or in a later attempt than the
+//                         receipts on file: Cloudflare may or may not have
+//                         accepted it. Check the deployment state read-only
+//                         before doing anything else
 //   superseded            this run's commit is no longer the head of main (a
 //                         newer push, or a re-run of an old run): the upload
 //                         was skipped on purpose so production never moves
 //                         backwards. Rollback is a separate, owner-run path
-//   published-verified    uploaded, then every smoke check passed
+//   published-verified    uploaded, then every smoke check passed. The smoke
+//                         record must be about that upload (#553): the same
+//                         commit, checked no earlier than the upload finished,
+//                         by a verify attempt no older than the upload's
 //   published-unverified  uploaded (or possibly uploaded), and verification
 //                         failed or did not run: the release IS live; the
 //                         summary names the failing checks and the rollback
@@ -28,6 +34,7 @@
 // record; concurrency in deploy.yml never cancels a run that has started.)
 //
 //   node scripts/release-record.mjs upload --commit <sha> --outcome <deploy step outcome> --attempt <n> \
+//        [--run-id <id>] [--artifact-id <id>] [--artifact-digest <sha256 hex>] \
 //        [--superseded <main head sha>] --wrangler-output <ndjson> --log <file> --out upload-<n>.json
 //   node scripts/release-record.mjs finalize --dir <artifacts> --commit <sha> \
 //        --test <result> --upload <result> --verify <result> [--verify-only] \
@@ -84,12 +91,16 @@ export function parseUploadLog(log) {
 // `outcome` is the wrangler deploy STEP's outcome (success | failure |
 // cancelled | skipped), not the job's: "skipped" means wrangler never ran
 // with the token. `superseded` is the newer main head when the run was stale.
+// `runId`, `artifactId` and `artifactDigest` bind the receipt to the run that
+// wrote it and to the candidate artifact that run uploaded (#553).
 export function uploadSummary({ commit, outcome, wranglerOutput, log, attempt = 1, superseded = null,
+                                runId = null, artifactId = null, artifactDigest = null,
                                 node = process.versions.node, at = new Date().toISOString() }) {
   const w = parseWranglerOutput(wranglerOutput);
   const l = parseUploadLog(log);
   return {
     commit, outcome, attempt, finished_at: at, node, superseded_by: superseded || null,
+    run_id: runId || null, artifact_id: artifactId || null, artifact_digest: artifactDigest || null,
     cli: w.cli, version_id: w.version_id || l.version_id, targets: w.targets, bundle: w.bundle,
     assets: { read: l.assets_read, uploaded: l.assets_uploaded, already_uploaded: l.assets_already, unchanged: l.no_asset_changes },
   };
@@ -105,22 +116,87 @@ export function uploadStage(u) {
   return "## ⏹️ Publication never started\n\nA step before the wrangler deploy (preflight, asset verification) failed, so wrangler never ran with the token. Production still serves the previous release.";
 }
 
+// An ISO time as milliseconds, or null when there is none or it does not parse.
+export const timeMs = (t) => { const n = typeof t === "string" ? Date.parse(t) : NaN; return Number.isFinite(n) ? n : null; };
+
+// Is a smoke record evidence about this upload (#553)? It is when it names
+// the same commit, was checked no earlier than the upload finished, and comes
+// from a verify attempt no older than the upload's. Returns why it is not, or
+// null. `upload` is the upload receipt (`finished_at`, `attempt`); pass null
+// for a verify-only dispatch, which has no upload of its own.
+export function bindingGap({ commit, sha, checkedAt, verifyAttempt = 1, upload = null }) {
+  if (!sha && !checkedAt) return "no smoke record";
+  if (!commit || sha !== commit) return `the smoke record is for ${sha ? String(sha).slice(0, 12) : "no commit"}, not this commit`;
+  const checked = timeMs(checkedAt);
+  if (checked == null) return "the smoke record has no check time";
+  if (!upload) return null;
+  const published = timeMs(upload.finished_at);
+  if (published == null) return "the upload has no finish time on record";
+  if (checked < published) return `the smoke check (${checkedAt}) is older than the upload (${upload.finished_at})`;
+  if (verifyAttempt < (upload.attempt ?? 1)) return `the smoke record is from attempt ${verifyAttempt}, older than upload attempt ${upload.attempt}`;
+  return null;
+}
+
+// Did the upload job run again after every receipt on file, and leave none
+// (#553)? The verify job starts only after a green upload job, so a smoke
+// record of attempt k means the upload job had succeeded by attempt k. A
+// result of `failure` or `cancelled` is therefore that of a later attempt; with
+// no receipt newer than the smoke record, nothing says what that attempt did,
+// and the earlier receipt and its verification are not about it.
+// `latestReceiptAttempt` is the newest attempt that left a receipt of any kind
+// (readArtifacts). Job results carry no attempt, so without a smoke record a
+// failed upload job that ran again cannot be told from one whose result is
+// carried over from the attempt that wrote the receipt: that case keeps the
+// receipt, and is never reported verified.
+export function unrecordedRerun({ upload, verifyOnly = false, verifyAttempt = 1, uploadRecord = null, smoke = null, latestReceiptAttempt = null }) {
+  if (verifyOnly || !uploadRecord || !smoke || !["failure", "cancelled"].includes(upload)) return false;
+  return Math.max(latestReceiptAttempt ?? 0, uploadRecord.attempt ?? 1) <= verifyAttempt;
+}
+
+// Whether this run's upload is verified, and — when a green verify job does
+// not count — why (`gap`). `verify` is the verify job's result in this attempt.
+export function verification({ commit = null, verify, verifyOnly = false, verifyAttempt = 1, uploadRecord = null, smoke = null }) {
+  // A verify job that ran in this attempt and did not pass settles it, whatever
+  // an older smoke record says. "skipped" on a deploy run means this attempt
+  // verified nothing new: a smoke record of an earlier attempt still stands
+  // when it is about the upload on record (a full re-run of a superseded run).
+  if (verify !== "success" && (verifyOnly || verify !== "skipped")) return { verified: false, gap: null };
+  if (!smoke) return { verified: false, gap: verify === "success" ? "the verify job succeeded but left no smoke record" : null };
+  if (smoke.ok !== true) return { verified: false, gap: null };
+  const gap = !verifyOnly && !uploadRecord ? "there is no upload receipt for it to verify"
+    : bindingGap({ commit, sha: smoke.sha, checkedAt: smoke.checked_at, verifyAttempt, upload: verifyOnly ? null : uploadRecord });
+  return { verified: !gap, gap: gap && verify === "success" ? gap : null };
+}
+
 // The end state. `upload` is the upload job's result (success | failure |
 // cancelled | skipped); `uploadRecord` is what that job wrote, if anything.
-export function endState({ test, upload, verify, verifyOnly = false, verifyAttempt = 1, uploadRecord = null, smoke = null }) {
-  const verified = verify === "success" && (!smoke || smoke.ok === true);
+// `commit` is the commit this run releases: a smoke record for any other
+// commit verifies nothing here.
+export function endState({ commit = null, test, upload, verify, verifyOnly = false, verifyAttempt = 1, uploadRecord = null, smoke = null,
+                           candidateSuperseded = null, latestReceiptAttempt = null }) {
+  // A receipt older than the upload job's latest run says nothing about that
+  // run: the job ran and left no receipt, as below.
+  if (unrecordedRerun({ upload, verifyOnly, verifyAttempt, uploadRecord, smoke, latestReceiptAttempt })) uploadRecord = null;
+  const { verified } = verification({ commit, verify, verifyOnly, verifyAttempt, uploadRecord, smoke });
   if (verifyOnly) return verified ? "verify-rerun-passed" : "published-unverified";
+  // Whether wrangler ran with the token, by the receipt's deploy-step outcome.
+  const deployRan = ["success", "failure", "cancelled"].includes(uploadRecord?.outcome);
+  // Superseded before the production lane (deploy.yml `candidate` job): the
+  // upload job never started. A receipt of an earlier attempt whose deploy
+  // step ran still counts: superseding a re-run does not undo that upload.
+  if (candidateSuperseded && !uploadRecord?.version_id && !deployRan) return "superseded";
+  if (uploadRecord?.superseded_by && !uploadRecord?.version_id) return "superseded";
   // Something reached production if the upload job succeeded, or if wrangler
   // reported a version id before a later step failed or the job was cancelled.
-  if (uploadRecord?.superseded_by && !uploadRecord?.version_id) return "superseded";
-  // The upload job is green only when the deploy step itself succeeded.
-  const deployRan = ["success", "failure", "cancelled"].includes(uploadRecord?.outcome);
-  const published = (upload === "success" && (!uploadRecord || uploadRecord.outcome === "success")) || Boolean(uploadRecord?.version_id);
+  // Either way it takes the receipt (#553): a green upload job with no
+  // receipt is not evidence of what, if anything, was uploaded.
+  const published = (upload === "success" && uploadRecord?.outcome === "success") || Boolean(uploadRecord?.version_id);
   if (!published) {
     // A wrangler deploy that ran and failed, or was killed, without a version
     // id is not proof that nothing was published: Cloudflare may have accepted
-    // the version before the CLI died. Same for a job cancelled with no record.
-    if (deployRan || (upload === "cancelled" && !uploadRecord)) return "outcome-uncertain";
+    // the version before the CLI died. Same for an upload job that ran
+    // (succeeded, failed or was cancelled) and left no receipt at all.
+    if (deployRan || (!uploadRecord && ["success", "failure", "cancelled"].includes(upload))) return "outcome-uncertain";
     return "not-published";
   }
   if (!verified) return "published-unverified";
@@ -154,22 +230,50 @@ export function rollbackPlan({ state, lastVerified, prior = null, priorRunId = n
   };
 }
 
-export function buildRecord({ commit, runId, runAttempt, event, test, build = null, upload, verify, verifyOnly = false,
-                              uploadRecord = null, smoke = null, verifyAttempt = 1, lastVerified = null,
+export function buildRecord({ commit, runId, runAttempt, event, test, build = null, candidate = null, candidateSuperseded = null,
+                              schema = null, artifactId = null, artifactDigest = null, upload, verify, verifyOnly = false,
+                              uploadRecord = null, smoke = null, verifyAttempt = 1, latestReceiptAttempt = null, lastVerified = null,
                               lastVerifiedRecord = null, lastVerifiedRun = null,
                               migrations = null, at = new Date().toISOString() }) {
-  const state = endState({ test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke });
+  // The upload job ran again after the receipt on file and left none: the
+  // record keeps that receipt only as `upload.earlier_receipt`, not as what
+  // the upload job did.
+  const earlier = unrecordedRerun({ upload, verifyOnly, verifyAttempt, uploadRecord, smoke, latestReceiptAttempt }) ? uploadRecord : null;
+  if (earlier) uploadRecord = null;
+  const state = endState({ commit, test, upload, verify, verifyOnly, verifyAttempt, uploadRecord, smoke, candidateSuperseded, latestReceiptAttempt });
+  const gap = earlier ? "the upload job ran again after this smoke record and left no receipt"
+    : verification({ commit, verify, verifyOnly, verifyAttempt, uploadRecord, smoke }).gap;
   const failing = smoke ? smoke.results.filter((r) => !r.ok).map((r) => r.name) : [];
   return {
     schema: 1,
     commit,
     run: { id: runId ?? null, attempt: runAttempt ?? null, event: event ?? null, verify_only: verifyOnly },
     end_state: state,
-    jobs: { test, build: build ?? null, upload, verify },
-    upload: verifyOnly ? { outcome: "not-run (verify-only dispatch)" } : { outcome: upload, ...(uploadRecord || {}) },
+    jobs: { test, build: build ?? null, candidate: candidate ?? null, upload, verify },
+    // The build job's candidate artifact, by immutable id and zip digest,
+    // plus the pre-production-lane checks it passed or failed.
+    candidate: {
+      artifact_id: artifactId || null,
+      artifact_digest: artifactDigest || null,
+      superseded_by: candidateSuperseded || uploadRecord?.superseded_by || null,
+      schema_readiness: schema || null,
+    },
+    // `receipt`: whether an upload-<n>.json about the upload job's latest run
+    // was read. Without one, nothing below says what the upload job did.
+    // `latest_receipt_attempt`: the newest attempt that left a receipt of any
+    // kind. `earlier_receipt`: what an earlier attempt uploaded, when the job
+    // ran again after it and left no receipt.
+    upload: verifyOnly ? { outcome: "not-run (verify-only dispatch)" } : {
+      outcome: upload, receipt: Boolean(uploadRecord), ...(uploadRecord || {}),
+      ...(latestReceiptAttempt != null ? { latest_receipt_attempt: latestReceiptAttempt } : {}),
+      ...(earlier ? { earlier_receipt: { attempt: earlier.attempt ?? null, outcome: earlier.outcome ?? null, version_id: earlier.version_id ?? null, finished_at: earlier.finished_at ?? null } } : {}),
+    },
     verify: {
       outcome: verify,
       attempt: verifyAttempt,
+      // Why a green verify job, or an earlier attempt's passing smoke record,
+      // does not count for this upload (#553); null otherwise.
+      not_counted: gap,
       base: smoke?.base ?? null,
       expected_release: smoke?.sha ?? null,
       checked_at: smoke?.checked_at ?? null,
@@ -195,6 +299,8 @@ export function buildRecord({ commit, runId, runAttempt, event, test, build = nu
 const HEAD = {
   "not-published": "## ⏹️ not-published — publication never started",
   "outcome-uncertain": "## ⚠️ outcome-uncertain — the upload failed part-way; production may or may not have changed",
+  // The same state when no receipt says what the upload job did (it may have ended green).
+  "outcome-uncertain/no-receipt": "## ⚠️ outcome-uncertain — what the upload did is not on record; production may or may not have changed",
   "superseded": "## ⏭️ superseded — not uploaded: a newer commit is the head of main",
   "published-verified": "## ✅ published-verified",
   "published-unverified": "## ❌ published-unverified — this release is live and NOT verified",
@@ -223,7 +329,7 @@ export function migrationsSince(cwd, from, to, run = execFileSync) {
 export function summaryMarkdown(rec) {
   const s = rec.end_state;
   const short = (x) => (x ? `\`${String(x).slice(0, 12)}\`` : "—");
-  const lines = [HEAD[s], ""];
+  const lines = [HEAD[s === "outcome-uncertain" && rec.upload?.receipt === false ? "outcome-uncertain/no-receipt" : s], ""];
   const stateCheck = [
     "Check what production serves, read-only, before acting:",
     `- Cloudflare deployments: ${STATE_CHECK.dashboard}`,
@@ -232,19 +338,28 @@ export function summaryMarkdown(rec) {
   ];
   if (s === "not-published") {
     const why = rec.jobs.test !== "success" ? `tests ${rec.jobs.test}` : rec.jobs.build && rec.jobs.build !== "success" ? `build ${rec.jobs.build}`
+      : rec.candidate?.schema_readiness === "refused" ? "D1 schema readiness refused: a migration above the owner's attestation is not confirmed applied"
+      : rec.jobs.candidate && rec.jobs.candidate !== "success" ? `pre-production checks ${rec.jobs.candidate}`
       : `upload job ${rec.jobs.upload} before the wrangler deploy step ran`;
     lines.push(`Publication never started for ${short(rec.commit)} (${why}): wrangler did not run with the deploy token, so production still serves the previous release. Fix the cause and re-run; there is nothing to roll back.`);
   } else if (s === "outcome-uncertain") {
-    lines.push(`The wrangler deploy step for ${short(rec.commit)} ran and ended \`${rec.upload?.outcome ?? rec.jobs.upload}\` without reporting a version id. ` +
-      "Cloudflare may have accepted the version before the CLI failed, so do not assume production is unchanged.",
+    const e = rec.upload?.earlier_receipt;
+    lines.push(e
+      ? `The upload job for ${short(rec.commit)} ended \`${rec.jobs.upload}\` in a later attempt than the receipt on file (attempt ${e.attempt ?? "?"}: deploy step \`${e.outcome}\`${e.version_id ? `, version \`${e.version_id}\`` : ""}) and left no receipt of its own, ` +
+        "so nothing on record says whether wrangler ran again or what it published. Do not assume production still serves that version."
+      : rec.upload?.receipt === false
+      ? `The upload job for ${short(rec.commit)} ended \`${rec.jobs.upload}\` and left no upload receipt, so nothing on record says whether wrangler ran or what it published. Do not assume production is unchanged.`
+      : `The wrangler deploy step for ${short(rec.commit)} ran and ended \`${rec.upload?.outcome ?? rec.jobs.upload}\` without reporting a version id. ` +
+        "Cloudflare may have accepted the version before the CLI failed, so do not assume production is unchanged.",
       "", ...stateCheck, "",
       `If a version for this commit is live, treat it as published-unverified (run \`verify_only\`). Owner-run rollback target (last verified release): ${short(rec.rollback_target)}.`);
   } else if (s === "superseded") {
-    lines.push(`${short(rec.commit)} is not the head of main (head: ${short(rec.upload?.superseded_by)}), so the upload was skipped: re-running an old deploy never moves production backwards. ` +
+    lines.push(`${short(rec.commit)} is not the head of main (head: ${short(rec.candidate?.superseded_by ?? rec.upload?.superseded_by)}), so the upload was skipped: re-running an old deploy never moves production backwards. ` +
       "The newer commit's own run publishes it. To return production to an older release, use the owner-run rollback path (docs/release-publisher.md), not a re-run.");
   } else if (s === "published-unverified") {
     const why = rec.verify.failing_checks.length
       ? `failing checks: ${rec.verify.failing_checks.map((c) => `\`${c}\``).join(", ")}${rec.verify.unreachable ? " (host unreachable — no answer, not a wrong answer)" : ""}`
+      : rec.verify.not_counted ? `verification ${rec.jobs.verify}, but it does not count for this upload: ${rec.verify.not_counted}`
       : `verification ${rec.jobs.verify}${rec.jobs.upload === "cancelled" ? " — upload was interrupted, so publication is unknown" : ""}`;
     lines.push(`${short(rec.commit)} is live; ${why}.`,
       "",
@@ -255,9 +370,21 @@ export function summaryMarkdown(rec) {
   } else {
     lines.push(`${short(rec.commit)} uploaded and every smoke check passed.`);
   }
+  // A later attempt that uploaded nothing (a re-run that was superseded or
+  // stopped before wrangler) reports the run's earlier upload, not a new one.
+  // "Uploaded nothing" is only said when the record supports it: a failed or
+  // cancelled upload job with no receipt of this attempt may have run again.
+  if ((s === "published-verified" || s === "published-unverified") && rec.upload?.attempt && rec.run?.attempt > rec.upload.attempt) {
+    const ranAgain = ["failure", "cancelled"].includes(rec.jobs.upload) && rec.upload.latest_receipt_attempt !== rec.run.attempt;
+    lines.push("", ranAgain
+      ? `The upload on record is attempt ${rec.upload.attempt}'s. The upload job's result is \`${rec.jobs.upload}\` and there is no receipt of attempt ${rec.run.attempt}: if that job ran again, what it did is not on record.`
+      : `The upload on record is attempt ${rec.upload.attempt}'s; attempt ${rec.run.attempt} of this run uploaded nothing.`);
+  }
   lines.push("", "| | |", "|---|---|",
     `| Commit | ${short(rec.commit)} |`,
-    `| Jobs (test / build / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
+    `| Jobs (test / build / candidate / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.candidate ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
+    `| Candidate artifact | ${rec.candidate?.artifact_id ? `id \`${rec.candidate.artifact_id}\` · \`${String(rec.candidate.artifact_digest ?? "").slice(0, 23)}…\`` : "—"} |`,
+    `| D1 schema readiness | ${rec.candidate?.schema_readiness ?? "—"} |`,
     `| Worker version id | ${rec.upload?.version_id ? `\`${rec.upload.version_id}\`` : "—"} |`,
     ...(rec.rollback ? [`| Rollback (owner-only) | ${rec.rollback.target_commit ? `${short(rec.rollback.target_commit)}${rec.rollback.target_version_id ? ` · version \`${rec.rollback.target_version_id}\`` : " · version id not on record"}` : "no verified release on record"} |`] : []),
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
@@ -270,13 +397,40 @@ export function summaryMarkdown(rec) {
   return lines.join("\n");
 }
 
+// When a record's release happened: the time its upload finished, from the
+// upload receipt. A verify-only dispatch uploads nothing; its time is that of
+// its smoke check.
+export const recordKey = (r) => ({ at: r?.run?.verify_only ? r?.verify?.checked_at : r?.upload?.finished_at, run: r?.run?.id, attempt: r?.run?.attempt });
+
+// Publication order, oldest first (#553). Releases are ordered by when their
+// upload finished, never by `generated_at`: re-running the record job writes a
+// new `generated_at` for the same upload. `key(item)` gives `{ at, run,
+// attempt }`. An item with no publication time (no receipt) is placed by its
+// run id, after every item of an earlier or the same run; with no run id
+// either, last.
+export function publicationOrder(items, key = recordKey) {
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  const keyed = items.map((item) => {
+    const k = key(item) ?? {};
+    const run = k.run == null || k.run === "" ? NaN : Number(k.run);
+    return { item, at: timeMs(k.at), run: Number.isFinite(run) ? run : Infinity, attempt: Number(k.attempt) || 0 };
+  });
+  const byRun = (a, b) => cmp(a.run, b.run) || cmp(a.attempt, b.attempt);
+  const out = keyed.filter((k) => k.at != null).sort((a, b) => cmp(a.at, b.at) || byRun(a, b));
+  for (const k of keyed.filter((x) => x.at == null).sort(byRun)) {
+    let i = k.run === Infinity ? out.length : 0;
+    if (k.run !== Infinity) out.forEach((o, j) => { if (o.run <= k.run) i = j + 1; });
+    out.splice(i, 0, k);
+  }
+  return out.map((k) => k.item);
+}
+
 // Consecutive published-unverified releases, newest first, stopping at the
 // first verified one (hand-off to #84's "consecutive smoke failures").
-// `records` in any order; ordered by generated_at.
+// `records` in any order; counted in publication order.
 export function consecutiveUnverified(records) {
-  const sorted = [...records].sort((x, y) => String(y.generated_at).localeCompare(String(x.generated_at)));
   let n = 0;
-  for (const r of sorted) {
+  for (const r of publicationOrder(records).reverse()) {
     if (r.end_state === "published-unverified") n++;
     else if (r.end_state === "published-verified" || r.end_state === "verify-rerun-passed") break;
     // not-published changes nothing in production: neither counts nor resets.
@@ -285,15 +439,24 @@ export function consecutiveUnverified(records) {
 }
 
 // Artifacts are downloaded into one directory: upload-<n>.json and verify-<n>.json
-// (n = the run attempt that wrote them). The latest of each wins.
-export function readArtifacts(dir) {
+// (n = the run attempt that wrote them). The latest verify record wins. The
+// upload receipt is that of the latest attempt whose wrangler step ran: a
+// later attempt that uploaded nothing (superseded, or stopped before wrangler)
+// does not replace the receipt of the upload the run made (#553). A receipt
+// that names another run is not this run's evidence and is ignored.
+// `latestReceiptAttempt` is the newest attempt that left a receipt of any
+// kind, so the end state can tell when the upload job ran again without one.
+export function readArtifacts(dir, { runId = null } = {}) {
   const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { return null; } };
   const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-  const latest = (prefix) => files.map((f) => f.match(new RegExp(`^${prefix}-(\\d+)\\.json$`))).filter(Boolean)
+  const all = (prefix) => files.map((f) => f.match(new RegExp(`^${prefix}-(\\d+)\\.json$`))).filter(Boolean)
     .map((m) => ({ attempt: Number(m[1]), data: read(m[0]) })).filter((v) => v.data)
-    .sort((a, b) => b.attempt - a.attempt)[0] || null;
-  const u = latest("upload"), v = latest("verify");
-  return { uploadRecord: u ? { attempt: u.attempt, ...u.data } : null, smoke: v?.data ?? null, verifyAttempt: v?.attempt ?? 1 };
+    .sort((a, b) => b.attempt - a.attempt);
+  const uploads = all("upload").filter((x) => !runId || x.data.run_id == null || String(x.data.run_id) === String(runId));
+  const ran = (x) => ["success", "failure", "cancelled"].includes(x.data.outcome) || Boolean(x.data.version_id);
+  const u = uploads.find(ran) ?? uploads[0] ?? null, v = all("verify")[0] ?? null;
+  return { uploadRecord: u ? { attempt: u.attempt, ...u.data } : null, smoke: v?.data ?? null, verifyAttempt: v?.attempt ?? 1,
+           latestReceiptAttempt: uploads[0]?.attempt ?? null };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -305,6 +468,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (cmd === "upload") {
     const u = uploadSummary({ commit: arg("--commit"), outcome: arg("--outcome"), attempt: Number(arg("--attempt", "1")),
       superseded: arg("--superseded") || null,
+      runId: arg("--run-id") || null, artifactId: arg("--artifact-id") || null, artifactDigest: arg("--artifact-digest") || null,
       wranglerOutput: readMaybe(arg("--wrangler-output")), log: readMaybe(arg("--log")) });
     const stage = uploadStage(u);
     if (stage) appendSummary(stage);
@@ -314,10 +478,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_id=${u.version_id ?? ""}\ncli=${u.cli ?? ""}\n`);
     }
   } else if (cmd === "finalize") {
-    const a = readArtifacts(arg("--dir", "."));
+    const a = readArtifacts(arg("--dir", "."), { runId: arg("--run-id") });
     const rec = buildRecord({
       commit: arg("--commit"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
-      test: arg("--test"), build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), verifyOnly: has("--verify-only"),
+      test: arg("--test"), build: arg("--build"), upload: arg("--upload"),
+      candidate: arg("--candidate") || null, candidateSuperseded: arg("--candidate-superseded") || null,
+      schema: arg("--schema") || null, artifactId: arg("--artifact-id") || null, artifactDigest: arg("--artifact-digest") || null, verify: arg("--verify"), verifyOnly: has("--verify-only"),
       lastVerified: arg("--last-verified") || null, ...a,
       lastVerifiedRun: arg("--last-verified-run") || null,
       lastVerifiedRecord: (() => { try { return JSON.parse(readMaybe(arg("--last-verified-record"))); } catch { return null; } })(),

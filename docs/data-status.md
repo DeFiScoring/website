@@ -1,0 +1,280 @@
+# Data-status contract
+
+`status_version: "1"` · owner: #119 · module: `worker/lib/data-status.js`
+
+One vocabulary for "what do we actually know about this value", used by every
+integrity fix under #106 (protocol score #119, RWA export #120, RWA asset score
+#121, portfolio RWA exposure #122, NFT reader #123, consumers #124, FX #73) and
+extended — never redefined — by the class models in #112.
+
+The rule behind it: **a failed lookup is never presented as an observation.**
+No neutral defaults, no zero-fill presented as data, no sample values in real
+totals.
+
+## Words
+
+| status | meaning | usable in a score or total? |
+|---|---|---|
+| `observed` | Read from a source, with `as_of` and `source`. | yes |
+| `observed_zero` | The source affirmatively reported zero / empty. A real answer, distinct from a gap. | yes (as 0) |
+| `stale` | Last good observation is older than its freshness budget; shown with its age. | yes, labelled |
+| `partial` | Some required inputs observed, others not (or a documented fallback rule applied); `coverage` in [0, 1) is required (`statusValue` refuses a partial without it). | yes, labelled |
+| `unavailable` | The source could not be read: timeout, HTTP error, malformed body, quota. | **no** |
+| `insufficient` | Sources answered, but the evidence is too thin to score; score withheld. | **no** |
+| `unpriced` | A holding was observed but no value could be attached. Listed and counted; excluded from every total and share. | **no** |
+| `demo` | Illustrative data. Never mixed into real totals; never labelled with a real wallet or issuer. | **no** |
+| `conflicting` | Sources disagree beyond tolerance. The value object's own `value` is `null`; each source's reading is kept, labelled, in `observations` (`[{ value, source, as_of }]`) and is not itself a published value. The consuming rule treats it as `partial` or `insufficient`. | **no** (readings kept) |
+
+The display states built on these words (labels, symbols, what may be printed)
+are in `docs/state-vocabulary.md`.
+
+The list is frozen at `status_version: "1"`. Adding or renaming a word is a
+contract change: bump `STATUS_VERSION`, note it in `CHANGELOG.md` and `api.md`.
+`findVocabularyViolations()` fails a test when any `status` / `*_status`
+field in a payload holds a word outside this list.
+
+## Value object
+
+```json
+{ "status": "observed", "value": 1500000000, "as_of": "2026-12-09T12:00:00.000Z", "source": "defillama" }
+{ "status": "unavailable", "value": null, "as_of": null, "source": "defillama", "reason": "tvl_missing" }
+```
+
+- `value` is `null` for every status that is not usable.
+- `reason` is a machine-readable string, required for every status other than
+  `observed` and `observed_zero`.
+- `as_of` is the time the value describes (not the time it was served). The
+  protocol score's 7-day TVL change takes it from the last history point when
+  that point's date reads as a seconds timestamp no later than a day after the
+  reading; any other date (a string, milliseconds, a value no date can hold)
+  falls back to the time of the reading and never fails the request.
+
+A scored object adds `coverage` (share of weight backed by usable inputs,
+0–1, rounded to 4 places as in `coverageOf`) and, when it abstains,
+`score: null` with `status` `insufficient` or `unavailable` and a `reason`.
+
+## Request errors are not data statuses
+
+Invalid input (HTTP 400) and "not found upstream" (HTTP 404) keep their codes
+and carry no `status`. An upstream that cannot be read answers 502 with
+`status: "unavailable"` and a `reason`, and is not cached.
+
+## Mapping of existing fields
+
+| existing field | status |
+|---|---|
+| `real: true` (wallet and protocol pillars) | `observed` |
+| `real: false` | `unavailable` |
+| wallet score `scored: false`, `reason: "data_unavailable"` | `unavailable` |
+| wallet score `scored: false`, `reason: "no_onchain_history"` | `insufficient` |
+| wallet score `coverage < 1` | `partial` |
+| protocol score `score: null` | `insufficient` (thin evidence) or `unavailable` (upstream unreadable) |
+
+The wallet score keeps its existing `scored` / `reason` fields;
+`fromWalletReason()` maps them.
+
+## Consumers (to adopt this in their own issues)
+
+- **Exports (#120):** one typed snapshot per report; every row and module
+  carries a status; `unpriced` rows excluded from totals with the count shown;
+  `demo` only without a wallet, watermarked.
+- **Exposure / RWA (#121, #122, #128):** unknown issuer → `insufficient`, no
+  grade; no invented holding values.
+- **NFT (#123, #124):** provider exhaustion → `unavailable`, never `observed_zero`,
+  never cached as holdings. A stored entry is replayed only when it is labelled
+  (`isReplayableNftEntry`: observed status, matching list, known source tier,
+  `as_of` inside the 300 s window); otherwise the providers are asked again.
+  There is no stale fallback: past the window an outage is `unavailable`.
+  Conflicting: NFT tiers are fallbacks read in order, so the first answering
+  tier is the observation and no reconcile step applies. No alert rule or
+  export reads NFT data yet (`test/nft-status-matrix.mjs` asserts this).
+- **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
+  stay in USD and say so; never relabelled 1:1.
+- **Cache, badge, alerts, storage (#124):** carry `status` through; an alert
+  never fires on `unavailable`.
+
+Nothing in a status, label or this document states or implies a guarantee of
+accuracy: a status describes what was read, not whether it is right.
+
+## Propagation (#124)
+
+**Stored copies.** Cache entries and any persisted copy of a protocol score
+carry `status`, `as_of`, `source` and `coverage`. Use `isLabelledEntry()` in
+`worker/lib/data-status.js` to check. A reader that finds an entry without
+these labels treats it as `unavailable`: it skips the entry and recomputes,
+and never reads it as a number.
+
+**Stale.** A failed read may serve the last observed value as `stale` within
+a stated budget. A stale response carries its original `as_of`, `age_seconds`
+and the failure `reason`. Beyond the budget the value is `unavailable`. The
+protocol score's budget is the `protocol_catalog` withhold budget in the
+freshness registry (`worker/lib/freshness.js`, #146), currently 3 days; an
+`as_of` that is unreadable or in the future is `unavailable`.
+
+**Exposure index.** The wallet exposure scanner (`handleExposure` in
+`worker/index.js`) gives each row the protocol's `status`, `reason`,
+`coverage`, `as_of`, `source` and `age_seconds` next to `score` and `band`. A withheld
+or unavailable score is `score: null, band: null` with its reason, never a
+default band. `summary.by_status` counts rows per status.
+
+**Conflicting.** When two or more sources report the same quantity, call
+`reconcile(observations, { tolerance })`:
+
+- If the relative spread is at or below the tolerance, the result is
+  `observed` with the median value.
+- If the spread is above the tolerance, the result is `conflicting` with
+  `value: null` and reason `sources_disagree`. The system abstains: no source
+  wins.
+
+The tolerance has no default. It is set per quantity after baseline
+measurement, and `reconcile` throws without one. No surface has a second
+source for the same quantity today, so nothing emits `conflicting` yet. The
+badge already renders the state as "Sources disagree", with no number.
+
+**Alerts.** A rule whose input is `unavailable`, `stale` or withheld is "not
+ready", which is not a threshold breach. The rule keeps its last observed
+snapshot, so the next real reading is compared against that value, never
+against null or zero. Recovering from an outage therefore neither re-fires a
+known breach nor misses a real change. This covers `health_factor`, `price`,
+`score_change` and `liquidation_risk`; `test/status-matrix.mjs` proves each.
+
+**Badge states.** Each state has its own text and an `aria-label`:
+
+- not found
+- `unavailable` (with reason)
+- `insufficient` ("Not scored", with reason and coverage)
+- `stale` ("Stale · 7h", with as-of date and failure)
+- `partial` (in the tooltip)
+- `conflicting` ("Sources disagree")
+
+A score with no band renders as a neutral "Score". It is never "Medium".
+
+## Unavailable inputs and the cache
+
+What the two score routes do today when their inputs cannot be read:
+
+| route | answer | history row | cache write |
+|---|---|---|---|
+| `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | none |
+| `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | none |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for the normal six hours (open decision 8) |
+| `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
+| `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s) |
+
+Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`:
+
+- No cache entry written for an unavailable or withheld answer holds a number.
+- A number cached, or a history row written, before an outage is left byte for
+  byte as it was by a request made during the outage.
+- Entries under the old key prefixes (`score:v1:`, `health:v1:`) carry no
+  status and are never read, by the score routes or by the exposure scanner
+  (`POST /api/exposure`), which takes `score` and `band` from the protocol
+  score's cache entry and leaves a row unscored when there is no number.
+- Every history row carries the model that produced it.
+
+## A stored score that cannot be read
+
+The badge, the share card and the share page do not compute anything: they
+read the latest stored wallet row. That read has three outcomes, and they are
+kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
+
+| read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |
+|---|---|---|---|---|
+| a row | the score and its band | the score card | `public`, 300 s | absent |
+| succeeded, no row | "no scan yet" | "Not scored"; "has not been scored yet" | `public`, 60 s (badge) or 300 s | absent |
+| could not be made: no database binding, or the query failed | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
+
+The header is the machine-readable form of the third row. `scripts/smoke.mjs`
+fails its `badge-svg` check on the header or on the word in the label, so a
+release that cannot reach its score history is not reported as verified. The
+answer is HTTP 200, which the script's 5xx retry does not see, so an
+unavailable badge is asked again within the settle window (six re-checks five
+seconds apart by default) and fails the check only if it is still unavailable
+at the end: one dropped query does not leave a good release unverified. The
+same check reads the score token whole: it must be an integer from 300
+through 850, or the unscored state.
+
+## A score stored before the fix
+
+The rules so far cover what is written from now on. A row written earlier is
+still there. `test/legacy-row-carryover.mjs` starts from one: the row and the
+`health:v1:` cache entry that the legacy route produced during a total outage
+(575, four pillars at 50, the legacy signals blob with every signal
+`real: false`, no model id), kept in `test/fixtures/legacy-outage-row.json`.
+
+| with that row and cache entry already present | today |
+|---|---|
+| `POST /api/health-score`, `GET /api/wallet-score` during an outage | no number; the `health:v1:` entry is not served; no row is written |
+| the stored row | byte-identical afterwards; nothing edits or deletes history |
+| `GET /api/health-score/{wallet}/history` | lists the row with `model: null` |
+| after a later successful scan | a second, versioned row; the badge shows that one |
+| `/badge/{wallet}.svg`, `/card/{wallet}.svg`, `/share/{wallet}` until then | **still present the 575** as the wallet's score (#590) |
+
+The last line is a known gap, not a rule. The suite lists the three readers
+as strict expected failures against #590: it passes while they show the
+number and fails, asking for the entry to be removed, once one stops. What
+they should show is open decision 7. How many stored rows have this shape is
+not known; counting them needs read access to the production database.
+
+## Open decisions
+
+Recorded here so that the code does not take them silently.
+
+1. **Abstention cache.** The 13 December 2026 audit asked for no cache write
+   at all when inputs are unavailable; #119 allows a brief, labelled
+   abstention entry, with the duration to be set after baseline measurement.
+   Today the protocol route writes nothing and the legacy wallet route keeps a
+   labelled abstention for 120 seconds. Writing nothing means every request
+   for a thin protocol reads the upstream again. One rule for both routes
+   (none, or brief and labelled with a stated duration) is the owner's call.
+2. **Protocol abstention threshold.** `MIN_COVERAGE` (0.5) and the choice not
+   to rescale a partial score to the observed weight are provisional, pending
+   the risk-research review named in #119. Both are named constants in
+   `worker/lib/protocol-score.js`.
+3. **Model registration.** `docs/models/registry.md` says the abstaining
+   protocol score is registered as a new version when it lands. That lifecycle
+   step is not done here: the registry still lists `protocol-safety@legacy-2026`
+   and `wallet-health-legacy@legacy` as active, and the protocol payload
+   carries no model identifier.
+4. **HTTP status of an unreadable badge (#591).** A badge, card or share page
+   whose score could not be read still answers HTTP 200, as those routes did
+   before; only the wording, `no-store` and the status header changed. The
+   alternative is HTTP 503: monitors see an error status without reading the
+   label, and embeds on other sites may show a broken image during an outage.
+5. **A stored score outside the scale (#591).** Both writers clamp to an
+   integer from 300 through 850, and the column does not enforce it. A row
+   holding anything else that is a finite number is still rendered as stored;
+   the smoke check fails on it. Whether the badge should show the unavailable
+   state instead is not decided.
+6. **Production canary row (#591).** The smoke check's address may have no row
+   in production, in which case the check proves "not unavailable" and cannot
+   prove "reads a real score". Seeding a known row is a production data change.
+7. **Rows stored before the fix (#590).** The badge, share card and share page
+   show the newest stored row whatever produced it. Not decided: which rows
+   are held back (only legacy rows whose own signals say nothing was observed;
+   also legacy rows where every source answered "nothing found"; or every row
+   without a model id, which would change what existing tests require of
+   pre-coverage and malformed rows); whether a held-back row shows the
+   unscored state or its number with an explicit unverified label; whether an
+   older versioned row is shown in its place; whether the class is computed
+   on read or stored in a new column; and whether such rows are exempt from
+   the retention prune (180 days by default). The explanation endpoint, the
+   watched-wallet list and the alert scan read the newest row too: each needs
+   the same rule or a stated reason for its exemption. No option edits or
+   deletes a row.
+8. **A score computed while the explorer was down.** When DeFiLlama answers
+   and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
+   the protocol route returns a number without contract age or source
+   verification: `partial`, coverage 0.5, which is exactly the threshold of
+   decision 2. It is cached for the full six hours like any score, so it is
+   still served, labelled `partial` and `cached: true`, after the explorer is
+   back. The number and its lifetime are what the route did before; only the
+   label is new. The exposure scanner reads `score` and `band` from that
+   entry without the status and flags the row `high_risk` below 60 (carrying
+   the status through consumers is #124). Not decided: cache such a score
+   for the full lifetime, briefly, or not at all. Not caching it means every
+   request during an explorer outage reads DeFiLlama and the explorer again.
+   The helpers also return the same "nothing" for a failed read and for an
+   explorer that answered with no transactions or no source record, so the
+   two cannot be told apart yet. `test/unavailable-inputs.mjs` pins today's
+   behaviour under this number.

@@ -1,0 +1,8 @@
+{
+  "note": "Pinned descriptor hashes. A changed descriptor needs a new version entry; existing entries are never edited.",
+  "descriptors": {
+    "baseline.liquidity@1": "sha256:86db64745ce3361751f30e2a7fb0306244b6f55a3caa5709edd67eed92a17d8f",
+    "baseline.volatility@1": "sha256:f0b0e0d95388265c5fcc78733d5d471dd48e010a77f6b6a49458a42afc397973",
+    "baseline.market_cap@1": "sha256:abc7d830be89f9ea7c48b66ac872ce871ae9917617f2bbdc83e5b70f696fb2b3"
+  }
+}

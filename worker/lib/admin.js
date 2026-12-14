@@ -14,8 +14,8 @@
 
 import { requireSession } from "./auth.js";
 import { ACTIONS, buildAuditRow, commitAudited, requireReason } from "./audit.js";
-import { hmac } from "@noble/hashes/hmac";
-import { sha256 } from "@noble/hashes/sha256";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 function utf8(s) { return new TextEncoder().encode(s); }
 function bytesToHex(arr) {

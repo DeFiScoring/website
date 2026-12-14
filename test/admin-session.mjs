@@ -21,7 +21,7 @@
 import fs from "node:fs";
 import vm from "node:vm";
 import { secp256k1 } from "@noble/curves/secp256k1";
-import { keccak_256 } from "@noble/hashes/sha3";
+import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";

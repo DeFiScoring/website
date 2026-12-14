@@ -1,0 +1,58 @@
+{
+  "$comment": "What main requires of test/release-candidates.mjs (#554). The no-argument run, which is what test/run.mjs executes, fails when a required producer of an enabled feature is absent, not tested, errored or ran zero cases; when a finding has no valid entry in exceptions.json; when a feature marked not enabled is in fact present at the root; and when a section is neither evaluated nor listed under a not-enabled feature. 'sections' are the release-evidence sections the feature's producers feed. Set a feature to enabled in the pull request that lands its module on main; the harness fails until that is done.",
+  "schema": "release-candidates-required/1",
+  "features": [
+    {
+      "key": "freshness-budgets",
+      "enabled": true,
+      "owner_issue": "#146",
+      "reason": "worker/lib/freshness.js is on main",
+      "producers": ["freshness-boundaries"],
+      "sections": ["contracts.freshness"]
+    },
+    {
+      "key": "research-export",
+      "enabled": true,
+      "owner_issue": "#222",
+      "reason": "assets/js/research-export.js and the research fixtures are on main",
+      "producers": ["research-export"],
+      "sections": ["contracts.export_reproducible", "contracts.withheld"]
+    },
+    {
+      "key": "data-status-vocabulary",
+      "enabled": true,
+      "owner_issue": "#119",
+      "reason": "worker/lib/data-status.js is on main and its vocabulary producer runs",
+      "enables_with": "PR #265, or the change for #551 if it lands worker/lib/data-status.js first",
+      "producers": ["data-status-vocabulary"],
+      "sections": ["contracts.data_status"]
+    },
+    {
+      "key": "wallet-score-outage",
+      "enabled": true,
+      "owner_issue": "#124",
+      "reason": "worker/lib/score-inputs.js is on main (PR #265)",
+      "enables_with": "PR #265",
+      "producers": ["wallet-score-outage"],
+      "sections": ["gates.no_fabrication", "contracts.withheld"]
+    },
+    {
+      "key": "nft-outage-and-replay",
+      "enabled": true,
+      "owner_issue": "#123",
+      "reason": "worker/lib/nft.js on main exports isReplayableNftEntry (PR #265)",
+      "enables_with": "PR #265",
+      "producers": ["nft-outage-and-replay"],
+      "sections": ["gates.no_fabrication", "contracts.genuine_zero"]
+    },
+    {
+      "key": "rwa-report-partial-scan",
+      "enabled": true,
+      "owner_issue": "#120",
+      "reason": "assets/js/rwa-report-snapshot.js is on main (PR #265)",
+      "enables_with": "PR #265",
+      "producers": ["rwa-report-partial-scan"],
+      "sections": ["gates.no_fabrication", "contracts.export_reproducible"]
+    }
+  ]
+}

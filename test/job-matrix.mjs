@@ -43,13 +43,14 @@ const KINDS = [...FAULT_KINDS, "empty"];
 
 // job:kind:assertion → tracking issue. "*" matches any kind.
 const EXPECTED = {
-  // An outage on every wallet-level read is scored and persisted as if the
-  // wallet had been read: the score is built from the failure defaults.
+  // An outage on every wallet-level read is still reported as a successful
+  // score by the tick (#106). The score itself is no longer persisted (#124),
+  // so (b) holds. The failed wallet then stays stalest and blocks the healthy
+  // one until the #143 queue defers it, which is (c) and (d).
   "rescore:*:a": "#106",
-  "rescore:*:b": "#106",
+  "rescore:*:c": RESCORE_QUEUED ? null : "#143",
   // One wallet per tick, stalest first, no failure memory: a wallet that keeps
-  // failing would block the rest. Today the outage is persisted as a score
-  // (b above), which hides it; (d) has no state to update.
+  // failing blocks the rest until #143 records the failure and backs off.
   "rescore:*:d": "#143",
   // A single re-score tick issues more subrequests than the budget even when
   // every provider is healthy (wallet-score fans out across chains).

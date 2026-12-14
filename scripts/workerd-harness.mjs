@@ -34,7 +34,10 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BIN = path.join(ROOT, "node_modules/.bin/wrangler");
 const MF = path.join(ROOT, "node_modules/miniflare/dist/src/index.js");
 // Quiet, offline wrangler: no metrics, no update check, no interactive prompts.
-const WR_ENV = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1", NO_UPDATE_NOTIFIER: "1", FORCE_COLOR: "0" };
+// CLOUDFLARE_CF_FETCH_ENABLED=false: wrangler's local D1 commands start their
+// own Miniflare, which otherwise fetches https://workers.cloudflare.com/cf.json
+// on every invocation (S07-N49; OFFLINE_RUNTIME_OPTIONS covers our own start()).
+export const WR_ENV = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1", NO_UPDATE_NOTIFIER: "1", FORCE_COLOR: "0", CLOUDFLARE_CF_FETCH_ENABLED: "false" };
 
 /** Strip // and /* *\/ comments from JSONC (strings are respected). */
 export function parseJsonc(text) {
@@ -73,6 +76,65 @@ export function localConfig(prod, { siteDir, migrationsDir }) {
   };
 }
 
+/**
+ * The binding contract between production's wrangler.jsonc and the local
+ * test config: every binding the Worker gets in production must exist
+ * locally under the same name, except the ones that are remote-only by
+ * design (listed with a reason), and nothing local may carry a production
+ * identity (account, route, KV or D1 id). Returns
+ * { status: "ready" | "blocked", missing, identity, absent_by_design, extra }.
+ */
+export const ABSENT_BY_DESIGN = {
+  AI: "Workers AI runs only remotely; the Worker's no-AI path is what runs locally",
+};
+export function bindingContract(prod, cfg) {
+  const want = [
+    ...(prod.assets?.binding ? [["assets", prod.assets.binding]] : []),
+    ...(prod.ai?.binding ? [["ai", prod.ai.binding]] : []),
+    ...(prod.kv_namespaces || []).map((k) => ["kv", k.binding]),
+    ...(prod.d1_databases || []).map((d) => ["d1", d.binding]),
+    ...Object.keys(prod.vars || {}).map((v) => ["var", v]),
+  ];
+  const have = new Set([
+    ...(cfg.assets?.binding ? [`assets:${cfg.assets.binding}`] : []),
+    ...(cfg.ai?.binding ? [`ai:${cfg.ai.binding}`] : []),
+    ...(cfg.kv_namespaces || []).map((k) => `kv:${k.binding}`),
+    ...(cfg.d1_databases || []).map((d) => `d1:${d.binding}`),
+    ...Object.keys(cfg.vars || {}).map((v) => `var:${v}`),
+  ]);
+  const absent_by_design = [], missing = [];
+  for (const [kind, name] of want) {
+    if (have.has(`${kind}:${name}`)) continue;
+    if (ABSENT_BY_DESIGN[name]) absent_by_design.push({ kind, binding: name, reason: ABSENT_BY_DESIGN[name] });
+    else missing.push({ kind, binding: name });
+  }
+  const wanted = new Set(want.map(([k, n]) => `${k}:${n}`));
+  const extra = [...have].filter((x) => !wanted.has(x));
+  const prodIds = new Set([
+    ...(prod.kv_namespaces || []).flatMap((k) => [k.id, k.preview_id]),
+    ...(prod.d1_databases || []).flatMap((d) => [d.database_id, d.database_name, d.preview_database_id]),
+  ].filter(Boolean));
+  const identity = [];
+  if (cfg.account_id) identity.push("account_id is set");
+  if (cfg.routes?.length) identity.push("routes are set");
+  if (cfg.workers_dev) identity.push("workers_dev is on");
+  for (const k of cfg.kv_namespaces || []) if (prodIds.has(k.id)) identity.push(`KV ${k.binding} uses a production id`);
+  for (const d of cfg.d1_databases || []) if (prodIds.has(d.database_id) || prodIds.has(d.database_name)) identity.push(`D1 ${d.binding} uses a production database`);
+  const status = missing.length || identity.length ? "blocked" : "ready";
+  return { status, missing, identity, absent_by_design, extra };
+}
+
+/** Thrown by start() before anything runs when the contract is not met. */
+export class HarnessBlocked extends Error {
+  constructor(contract) {
+    const why = [...contract.missing.map((m) => `missing ${m.kind} binding ${m.binding}`), ...contract.identity];
+    super(`workerd-harness: blocked: ${why.join("; ")}`);
+    this.name = "HarnessBlocked";
+    this.status = "blocked";
+    this.contract = contract;
+  }
+}
+
 export function readProdConfig() {
   return parseJsonc(fs.readFileSync(path.join(ROOT, "wrangler.jsonc"), "utf8"));
 }
@@ -87,9 +149,9 @@ export function workdir({ siteDir, migrationsDir = path.join(ROOT, "migrations")
   return { dir, cfg, config: path.join(dir, "wrangler.jsonc") };
 }
 
-function wrangler(args, cwd) {
+function wrangler(args, cwd, env = {}) {
   const t = Date.now();
-  const r = spawnSync(BIN, args, { cwd, env: WR_ENV, encoding: "utf8", timeout: 180_000 });
+  const r = spawnSync(BIN, args, { cwd, env: { ...WR_ENV, ...env }, encoding: "utf8", timeout: 180_000 });
   return { status: r.status, out: (r.stdout || "") + (r.stderr || ""), ms: Date.now() - t };
 }
 
@@ -108,10 +170,10 @@ export function stagedMigrations(wd, upTo) {
 }
 
 /** `wrangler d1 execute --local` with --file or --command; --json results. */
-export function d1ExecuteCli(wd, { file, command }) {
+export function d1ExecuteCli(wd, { file, command, env }) {
   const db = wd.cfg.d1_databases[0].database_name;
   const r = wrangler(["d1", "execute", db, "--local", "--persist-to", path.join(wd.dir, "state"), "--config", wd.config, "--json",
-    ...(file ? ["--file", file] : ["--command", command])], wd.dir);
+    ...(file ? ["--file", file] : ["--command", command])], wd.dir, env);
   const plain = r.out.replace(/\x1b\[[0-9;]*m/g, "");
   // The JSON array is the block from a line that is "[" to a line that is "]";
   // wrangler prints warnings such as "▲ [WARNING] …" around it.
@@ -195,12 +257,23 @@ export async function execSqlFile(db, file) {
  * opts: { bundleFile, siteDir, vars, outbound(req) → Response }
  * Returns { mf, fetch(path, init), scheduled(cron, time), d1(binding) → Promise<D1Database>, kv(binding) → Promise<KVNamespace>, outbound: [urls], dispose }.
  */
+// Miniflare otherwise fetches https://workers.cloudflare.com/cf.json at every
+// start (3 s timeout, then a placeholder) to fill request.cf. That is a
+// remote call the "nothing remote" rule forbids; with cf: false it uses its
+// built-in placeholder and makes no request (S07-N49).
+export const OFFLINE_RUNTIME_OPTIONS = Object.freeze({ cf: false });
+
 export async function start(wd, opts = {}) {
-  const { Miniflare, convertV4MiniflareOptions } = await import(MF);
   const cfg = wd.cfg;
+  // Refuse before starting workerd: a missing binding would otherwise show up
+  // later as a TypeError deep inside a handler, or as a silently skipped path.
+  const contract = bindingContract(opts.prod || readProdConfig(), cfg);
+  if (contract.status !== "ready") throw new HarnessBlocked(contract);
+  const { Miniflare, convertV4MiniflareOptions } = await import(MF);
   const outbound = [];
   const logs = [];
   const mf = new Miniflare(convertV4MiniflareOptions({
+    ...OFFLINE_RUNTIME_OPTIONS,
     name: "worker",
     modules: true,
     scriptPath: opts.bundleFile,
@@ -225,7 +298,7 @@ export async function start(wd, opts = {}) {
   await mf.ready;
   const worker = await mf.getWorker();
   return {
-    mf, outbound, logs,
+    mf, outbound, logs, contract,
     fetch: (p, init) => mf.dispatchFetch(new URL(p, "https://defiscoring.test").toString(), init),
     scheduled: (cron, time = Date.now()) => worker.scheduled({ cron, scheduledTime: new Date(time) }),
     d1: (b = "HEALTH_DB") => mf.getD1Database(b),

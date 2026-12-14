@@ -1,0 +1,443 @@
+{
+  "note": "Synthetic fixture for the #222 evidence view. Every value is invented; not a rating of any real asset.",
+  "status": "ok",
+  "item": {
+    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "as_of": "2026-12-01T12:00:00.000Z",
+    "published_at": "2026-12-01T12:00:00.000Z",
+    "model_version": "protocol-token-risk@0.1.0-draft",
+    "subject": {
+      "type": "asset",
+      "id": "tok_ref"
+    },
+    "state": "rated",
+    "overall": {
+      "band": "moderate",
+      "direction": "higher_is_more_risk",
+      "horizon": "P180D",
+      "label": "Moderate risk",
+      "severity": 20
+    },
+    "dimensions": [
+      {
+        "as_of": "2026-12-01T11:00:00.000Z",
+        "band": "low",
+        "key": "supply_unlocks",
+        "label": "Low risk",
+        "required": true,
+        "severity": 5,
+        "state": "assessed"
+      },
+      {
+        "as_of": "2026-12-01T11:00:00.000Z",
+        "band": "moderate",
+        "key": "governance_controls",
+        "label": "Moderate risk",
+        "required": true,
+        "severity": 20,
+        "state": "assessed"
+      },
+      {
+        "as_of": "2026-12-01T11:00:00.000Z",
+        "band": "moderate",
+        "key": "treasury",
+        "label": "Moderate risk",
+        "required": true,
+        "severity": 20,
+        "state": "assessed"
+      },
+      {
+        "as_of": "2026-12-01T11:00:00.000Z",
+        "band": "low",
+        "key": "exploit_history",
+        "label": "Low risk",
+        "required": true,
+        "severity": 10,
+        "state": "assessed"
+      },
+      {
+        "as_of": "2026-12-01T11:00:00.000Z",
+        "band": "low",
+        "key": "realizable_liquidity",
+        "label": "Low risk",
+        "required": true,
+        "severity": 4,
+        "state": "assessed"
+      }
+    ],
+    "reasons": [],
+    "label": "Moderate risk",
+    "evidence": [
+      {
+        "href": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_ref/reconstruct",
+        "rel": "reconstruct"
+      },
+      {
+        "id": "6b81bb31d819d3313f81bd964ca0e3aca85a9495eae55b0021c89ccfe7d03d1e",
+        "rel": "evaluation"
+      },
+      {
+        "href": "/api/v1/models/protocol-token-risk@0.1.0-draft",
+        "rel": "model"
+      }
+    ],
+    "url": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_ref",
+    "item_hash": "ac67f99bd07f5e19914afe137bb51adcd569d4fb78766d5ba8f46f6da60088f4",
+    "model_role": "active",
+    "attribution": null,
+    "overrides": [],
+    "class_label": "protocol_token",
+    "coverage": {
+      "value": 1,
+      "sources": 3,
+      "history_days": 60
+    }
+  },
+  "export": {
+    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "subject_type": "asset",
+    "subject_id": "tok_ref",
+    "published": {
+      "state": "rated",
+      "reasons": [],
+      "overall": {
+        "band": "moderate",
+        "direction": "higher_is_more_risk",
+        "horizon": "P180D",
+        "label": "Moderate risk",
+        "severity": 20
+      },
+      "dimensions": [
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "band": "low",
+          "key": "supply_unlocks",
+          "label": "Low risk",
+          "required": true,
+          "severity": 5,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "band": "moderate",
+          "key": "governance_controls",
+          "label": "Moderate risk",
+          "required": true,
+          "severity": 20,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "band": "moderate",
+          "key": "treasury",
+          "label": "Moderate risk",
+          "required": true,
+          "severity": 20,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "band": "low",
+          "key": "exploit_history",
+          "label": "Low risk",
+          "required": true,
+          "severity": 10,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "band": "low",
+          "key": "realizable_liquidity",
+          "label": "Low risk",
+          "required": true,
+          "severity": 4,
+          "state": "assessed"
+        }
+      ]
+    },
+    "decision_inputs": {
+      "coverage": 1,
+      "dimensions": [
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "key": "supply_unlocks",
+          "severity": 5,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "key": "governance_controls",
+          "severity": 20,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "key": "treasury",
+          "severity": 20,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "key": "exploit_history",
+          "severity": 10,
+          "state": "assessed"
+        },
+        {
+          "as_of": "2026-12-01T11:00:00.000Z",
+          "key": "realizable_liquidity",
+          "severity": 4,
+          "state": "assessed"
+        }
+      ],
+      "history_days": 60,
+      "model": {
+        "classes": [
+          "protocol_token"
+        ],
+        "gate_passed": true,
+        "state": "active",
+        "subject_types": [
+          "asset"
+        ]
+      },
+      "now": "2026-12-01T12:00:00.000Z",
+      "override": null,
+      "sources": 3,
+      "subject": {
+        "class": "protocol_token",
+        "excluded_by": null,
+        "tombstoned": false,
+        "type": "asset"
+      }
+    },
+    "model": {
+      "family_id": "protocol-token-risk",
+      "version": "0.1.0-draft",
+      "class_label": "protocol_token",
+      "card_ref": "docs/models/cards/protocol-token.md",
+      "params": {
+        "aggregation": {
+          "method": "worst_of"
+        },
+        "bands": [
+          {
+            "floor": 80,
+            "key": "severe"
+          },
+          {
+            "floor": 60,
+            "key": "high"
+          },
+          {
+            "floor": 40,
+            "key": "elevated"
+          },
+          {
+            "floor": 20,
+            "key": "moderate"
+          },
+          {
+            "floor": 0,
+            "key": "low"
+          }
+        ],
+        "class_params": {
+          "controls": {
+            "below_timelock_severity": 70,
+            "eoa_upgrade_severity": 90,
+            "immutable_severity": 5,
+            "timelock_min_seconds": 86400,
+            "timelocked_severity": 20
+          },
+          "horizon": {
+            "days": 180
+          },
+          "incidents": {
+            "lookback_days": 730,
+            "none_recorded_severity": 10,
+            "remediated_severity": 40,
+            "review_max_age_days": 90,
+            "unremediated_severity": 90
+          },
+          "liquidity": {
+            "full_severity_bps": 500,
+            "high_min_venues": 3,
+            "pol_severity": 60,
+            "pol_share_limit": 0.5,
+            "reference_notional": 100000
+          },
+          "supply": {
+            "full_severity_unlock_share": 0.25,
+            "max_source_disagreement": 0.02,
+            "mint_severity": {
+              "capped": 15,
+              "none": 5,
+              "uncapped": 70
+            },
+            "observed_none_severity": 5
+          },
+          "treasury": {
+            "own_token_scale": 100
+          }
+        },
+        "dimensions": {
+          "optional": [],
+          "required": [
+            "supply_unlocks",
+            "governance_controls",
+            "treasury",
+            "exploit_history",
+            "realizable_liquidity"
+          ]
+        },
+        "direction": "higher_is_more_risk",
+        "horizon": "P180D",
+        "hysteresis": 0,
+        "onboarding": {
+          "effective_from": "2026-01-01",
+          "max_input_age_days": 7,
+          "min_coverage": 0.5,
+          "min_history_days": 30,
+          "min_required_assessed": 5,
+          "min_sources": 2
+        },
+        "quantity": "risk_severity",
+        "severity_scale": {
+          "max": 100,
+          "min": 0
+        }
+      }
+    },
+    "features": [
+      {
+        "feature_key": "pt.circulating_sources",
+        "value_text": "2",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.circulating_spread",
+        "value_text": "0.005",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.circulating_supply",
+        "value_text": "1000000",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.controls_eoa_upgrade",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.controls_immutable",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.controls_min_delay_seconds",
+        "value_text": "172800",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.incident_review_age_days",
+        "value_text": "10",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.incidents_in_lookback",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.incidents_unremediated",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.liq_pol_share",
+        "value_text": "0.1",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.liq_ref_cost_bps",
+        "value_text": "20",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.liq_ref_insufficient_depth",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.liq_venue_coverage",
+        "value_text": "3",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.mint_authority",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.treasury_own_share",
+        "value_text": "0.2",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      },
+      {
+        "feature_key": "pt.unlock_share_in_horizon",
+        "value_text": "0",
+        "status": "observed",
+        "computed_at": "2026-12-01T11:00:00.000Z",
+        "window_end": "2026-12-01T11:00:00.000Z",
+        "subject_id": "tok_ref"
+      }
+    ]
+  },
+  "input_digest": "e22c88ab2f50542ac25276bae27932e7dd486b703c885d928bc09a96f6628b05"
+}

@@ -99,7 +99,7 @@ globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
   const J = (o) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
 
-  if (u.startsWith("https://api.etherscan.io/v2/api")) {
+  if (new URL(u).origin === "https://api.etherscan.io" && new URL(u).pathname === "/v2/api") {
     calls.etherscan++;
     const q = new URL(u).searchParams;
     const action = q.get("action");
@@ -271,7 +271,7 @@ globalThis.fetch = async (input, init) => {
     return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
   }
   // ---- Alchemy JSON-RPC (single + batch) ---------------------------------
-  if (u.includes(".g.alchemy.com")) {
+  if (new URL(u).hostname.endsWith(".g.alchemy.com")) {
     const body = JSON.parse((init && init.body) || "{}");
     const batched = Array.isArray(body);
     const reqs = batched ? body : [body];
@@ -325,8 +325,8 @@ globalThis.fetch = async (input, init) => {
 
   // CoinGecko is "down" (429-style empty) for the whole test — the portfolio
   // must still be priced via the DefiLlama fallback tier.
-  if (u.includes("coingecko.com")) { calls.coingecko++; return J({}); }
-  if (u.includes("llama.fi")) {
+  if (new Set(["api.coingecko.com", "pro-api.coingecko.com"]).has(new URL(u).hostname)) { calls.coingecko++; return J({}); }
+  if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
     const keys = decodeURIComponent(u.split("/current/")[1] || "").split(",");
     const coins = {};
     for (const k of keys) {
@@ -339,7 +339,7 @@ globalThis.fetch = async (input, init) => {
     }
     return J({ coins });
   }
-  if (u.includes("snapshot.org")) { calls.snapshot++; return J({ data: { votes: [] } }); }
+  if (new URL(u).hostname === "hub.snapshot.org") { calls.snapshot++; return J({ data: { votes: [] } }); }
   calls.other.push(u);
   return J({});
 };
@@ -500,6 +500,59 @@ async function call(path) {
   }
   check("latestScoreFor returns null for a wallet with no row",
     (await latestScoreFor(env, "0x000000000000000000000000000000000000eeee")) === null, null);
+
+  // ---- a read that could not be made is not an empty history (#591) --------
+  //
+  // The badge used to turn three different facts into one picture: no row, no
+  // database binding and a failed query all rendered "no scan yet" with a
+  // 60-second shared cache lifetime. `null` now means only "read succeeded, no
+  // row"; anything else is reported as unavailable and never cached.
+  const { readLatestScore } = await import("../worker/handlers/badge.js");
+  const NOROW = "0x000000000000000000000000000000000000eeee";
+  const STATUS_HEADER = "x-defiscoring-data-status";
+  const badgeFor = async (e, w) => {
+    const res = await worker.fetch(new Request(ORIGIN + "/badge/" + w + ".svg"), e, { waitUntil() {} });
+    const text = await res.text();
+    return { status: res.status, type: res.headers.get("content-type"), cache: res.headers.get("cache-control"),
+      marker: res.headers.get(STATUS_HEADER), label: (text.match(/aria-label="([^"]*)"/) || [])[1],
+      title: (text.match(/<title>([^<]*)<\/title>/) || [])[1] };
+  };
+  const faultyDb = (how) => ({
+    prepare(sql) {
+      if (!/FROM health_scores/i.test(sql)) return env.HEALTH_DB.prepare(sql);
+      if (how === "throws") throw new Error("synthetic D1 read failure");
+      return { bind: () => ({ first: async () => { throw new Error("synthetic D1 rejection"); } }) };
+    },
+  });
+  const emptyRead = await badgeFor(env, NOROW);
+  check("badge: a successful read with no row says \"no scan yet\" with the 60-second cache",
+    emptyRead.label === "DeFi Score — no scan yet" && emptyRead.cache === "public, max-age=60, s-maxage=60" && emptyRead.marker === null, emptyRead);
+  const storedRead = await badgeFor(env, LEGACY);
+  check("badge: a stored 700 reads back with the five-minute cache",
+    storedRead.label === "DeFi Score 700 Good" && storedRead.cache === "public, max-age=300, s-maxage=300" && storedRead.marker === null, storedRead);
+  for (const [name, db] of [["the read throws", faultyDb("throws")], ["the read rejects", faultyDb("rejects")], ["the database is not bound", undefined]]) {
+    const broken = { ...env, HEALTH_DB: db };
+    for (const [which, w] of [["a scored wallet", LEGACY], ["a wallet with no row", NOROW]]) {
+      const got = await badgeFor(broken, w);
+      check("badge: " + name + " for " + which + " — an SVG that says unavailable, not \"no scan yet\", in the label and the title alike",
+        /^image\/svg\+xml/.test(got.type) && got.label === "DeFi Score — unavailable" && got.title === got.label, got);
+      check("badge: " + name + " for " + which + " — not cacheable, and marked for a monitor",
+        got.cache === "no-store" && got.marker === "unavailable", got);
+    }
+    const read = await readLatestScore(broken, LEGACY);
+    check("readLatestScore: " + name + " — reported as unavailable, with no row", read.unavailable === true && read.row === null, read);
+  }
+  check("latestScoreFor: a missing binding is an error, not the null that means \"no row\"",
+    await latestScoreFor({}, LEGACY).then(() => false, (e) => /HEALTH_DB/.test(e.message)), null);
+  const okRead = await readLatestScore(env, LEGACY);
+  check("readLatestScore: a working read returns the row and is not unavailable",
+    okRead.unavailable === false && okRead.row && okRead.row.score === 700, okRead);
+  const okEmpty = await readLatestScore(env, NOROW);
+  check("readLatestScore: a working read with no row is null and is not unavailable",
+    okEmpty.unavailable === false && okEmpty.row === null, okEmpty);
+  const recovered = await badgeFor(env, LEGACY);
+  check("badge: after the fault the same wallet reads 700 again with the normal cache header",
+    recovered.label === "DeFi Score 700 Good" && recovered.cache === "public, max-age=300, s-maxage=300" && recovered.marker === null, recovered);
 
   /* ---- the ledger identity ------------------------------------------------
    *

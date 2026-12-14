@@ -133,6 +133,7 @@ function classifyResult(threw, v) {
   if (v === 0) return "zero";
   if (Array.isArray(v) && v.length === 0) return "empty-array";
   if (v && typeof v === "object" && v.ok === false) return "ok-false";
+  if (v && typeof v === "object" && v.status === "unavailable") return "status-unavailable";
   if (v && typeof v === "object" && Object.keys(v).length === 0) return "empty-object";
   return `value:${JSON.stringify(v)}`;
 }
@@ -220,7 +221,7 @@ check("docs/coverage-inventory.md is rendered from the JSON (node scripts/covera
 /* ---------- cron comments list every trigger ---------- */
 
 const crons = JSON.parse((wranglerVars.match(/"crons"\s*:\s*(\[[^\]]*\])/) || [])[1] || "[]");
-check("wrangler.jsonc configures three cron triggers", crons.length === 3, crons);
+check("wrangler.jsonc configures four cron triggers (ingestion added in #144)", crons.length === 4, crons);
 const wranglerHeader = wranglerVars.slice(wranglerVars.indexOf("// Cron Triggers"), wranglerVars.indexOf('"triggers"'));
 const indexHeader = indexSrc.slice(indexSrc.indexOf("// Cron Trigger handler"), indexSrc.indexOf("async scheduled("));
 for (const c of crons) {

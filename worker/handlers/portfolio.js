@@ -21,9 +21,36 @@
 import { CHAINS, CHAINS_BY_ID, TIER1_IDS } from '../lib/chains.js';
 import { getNativeBalance, getErc20Balances } from '../lib/providers.js';
 import { priceTokensWithFallback, priceMultipleNatives } from '../lib/prices.js';
+import { getUsdFxRate, FIAT_RE } from '../lib/fx.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
+
+// ---------------------------------------------------------------------------
+// Price status per holding (#155). A holding is `priced` only when a
+// contract-keyed source returned a positive price; otherwise it is `unpriced`
+// with a reason and contributes nothing to any total. `priceFiat`/`valueFiat`
+// stay numeric (0) for the current dashboard, so read `priceStatus` — not a
+// zero — to tell "worth nothing" from "not priced".
+// ---------------------------------------------------------------------------
+export const UNPRICED_NO_CONTRACT_PRICE = 'no_contract_keyed_price';
+export const UNPRICED_NO_NATIVE_PRICE = 'native_price_unavailable';
+
+export function pricingFields(priced, reason) {
+  return priced
+    ? { priceStatus: 'priced', unpricedReason: null }
+    : { priceStatus: 'unpriced', unpricedReason: reason };
+}
+
+export function countUnpriced(rows) {
+  return (rows || []).filter((t) => t && t.priceStatus === 'unpriced').length;
+}
+
+// `complete` when every holding is priced, `partial` otherwise.
+export function pricingSummary(chainRows) {
+  const unpricedCount = (chainRows || []).reduce((n, c) => n + (c.unpricedCount ?? countUnpriced(c.tokens)), 0);
+  return { unpricedCount, pricingStatus: unpricedCount ? 'partial' : 'complete' };
+}
 
 async function scanChain(chain, env, address, fiat, nativePxMap) {
   // Capture per-source errors so we can surface "Polygon: rate limited" in
@@ -40,15 +67,17 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
     }),
   ]);
 
-  // 3-tier pricing: CoinGecko by-contract → CoinGecko by-symbol → DefiLlama.
-  // The new pricer needs the full token objects (it uses .symbol for tier 2).
+  // Contract-keyed pricing only: CoinGecko by contract → DefiLlama by
+  // chain:contract. A symbol never prices a contract (#155).
   const tokenPxs = tokens.length
     ? await priceTokensWithFallback(chain, env, tokens, fiat).catch(() => ({}))
     : {};
 
   const fiatLow = fiat.toLowerCase();
   const tokenRows = tokens.map((t) => {
-    const px = tokenPxs[t.contract.toLowerCase()]?.[fiatLow] ?? 0;
+    const raw = Number(tokenPxs[t.contract.toLowerCase()]?.[fiatLow]);
+    const priced = Number.isFinite(raw) && raw > 0;
+    const px = priced ? raw : 0;
     return {
       contract: t.contract,
       symbol: t.symbol,
@@ -59,6 +88,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
       amount: t.amount,
       priceFiat: px,
       valueFiat: px * t.amount,
+      ...pricingFields(priced, UNPRICED_NO_CONTRACT_PRICE),
       source: t.source,
     };
   });
@@ -74,6 +104,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
     amount: native,
     priceFiat: nativePx,
     valueFiat: nativePx * native,
+    ...pricingFields(Number(nativePx) > 0, UNPRICED_NO_NATIVE_PRICE),
     source: 'native',
   }] : [];
 
@@ -89,6 +120,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
     tier: chain.tier,
     tokens: allTokens.sort((a, b) => (b.valueFiat || 0) - (a.valueFiat || 0)),
     totalFiat: allTokens.reduce((s, t) => s + (t.valueFiat || 0), 0),
+    unpricedCount: countUnpriced(allTokens),
     sources: Array.from(sources),
     errors: errors.length ? errors : null,
   };
@@ -98,7 +130,12 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   const url = new URL(request.url);
   // Accept both `wallet` (legacy front-end) and `address` (new SPA + plan).
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
-  const fiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  // #73: `fiat` is the currency the figures are actually in. If the USD→fiat
+  // rate is unavailable the whole portfolio is priced in USD and says so
+  // (requested_fiat, fx.status) instead of relabelling dollars.
+  const rawFiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
+  const requestedFiat = FIAT_RE.test(rawFiat) ? rawFiat : 'USD';
+  let fiat = requestedFiat;
   const chainFilter = url.searchParams.get('chains'); // optional CSV
   // Default to Tier 1 chains (Ethereum, OP, Arb, Base, Polygon — 5 chains).
   // Cloudflare Workers free tier caps a single invocation at 50 subrequests;
@@ -118,6 +155,11 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   } else if (tier1Only) {
     chainsToScan = CHAINS.filter((c) => c.tier === 1);
   }
+
+  const fxProbe = await getUsdFxRate(env, requestedFiat);
+  if (fxProbe.status !== 'observed') fiat = 'USD';
+  const fx = { status: fxProbe.status, requested_fiat: requestedFiat, rate: fxProbe.rate,
+    as_of: fxProbe.as_of, source: fxProbe.source, ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
 
   // Batch every native price into one CoinGecko call. The per-chain scan reads
   // out of this map so we never fan out 11 separate /simple/price requests.
@@ -146,6 +188,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   const portfolioFiat = perChain.reduce((s, c) => s + (c.totalFiat || 0), 0);
   const activeChains = perChain.filter((c) => (c.totalFiat || 0) > 0).length;
   const totalTokens = perChain.reduce((s, c) => s + (c.tokens?.length || 0), 0);
+  const { unpricedCount, pricingStatus } = pricingSummary(perChain);
 
   // ----- Legacy shape (for current dashboard.js) ---------------------------
   const positions = [];
@@ -173,6 +216,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
         symbol: t.symbol,
         price_usd: t.priceFiat,        // legacy field name is `_usd` regardless of fiat
         value_usd: t.valueFiat,
+        price_status: t.priceStatus,
         contract: t.contract,
         source: t.source,
       });
@@ -189,6 +233,10 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     portfolioFiat,
     activeChains,
     totalTokens,
+    // Holdings no contract-keyed source priced. They are listed with
+    // priceStatus 'unpriced' and excluded from portfolioFiat.
+    unpricedCount,
+    pricingStatus,
     chains: perChain,
     providerHealth, // { alchemy: 5, etherscan: 6, native: 1, ... }
 
@@ -199,6 +247,8 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     chainSummaries: legacyChains,
 
     updatedAt: new Date().toISOString(),
+    requested_fiat: requestedFiat,
+    fx,
   }, 200, baseHeaders);
 }
 

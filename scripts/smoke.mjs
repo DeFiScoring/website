@@ -11,7 +11,9 @@
 //
 // Each check is named, bounded, and reports what it expected and what it got.
 // Transient failures (network errors, timeouts, 5xx) are retried; a wrong
-// answer is not, because retrying cannot make a wrong answer right.
+// answer is not, because retrying cannot make a wrong answer right. An answer
+// that describes a moment (an older release still propagating, a score read
+// that failed) is asked again within the settle window.
 //
 // The checks assert identity, not just liveness: an older release, or the
 // HTML fallback answering for a route that should be dynamic, must fail.
@@ -19,6 +21,10 @@
 import fs from "node:fs";
 
 const BADGE_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+// What www-redirect asks the www host for.
+export const WWW_PROBES = ["/?canary=www", "/pricing/?canary=www&x=1"];
+// Set by the worker when a stored score could not be read (worker/handlers/badge.js).
+const STATUS_HEADER = "x-defiscoring-data-status";
 
 async function request(fetchImpl, url, { timeoutMs, retries, retryDelayMs, method = "GET" }) {
   let lastErr;
@@ -148,33 +154,69 @@ export const CHECKS = [
     name: "badge-svg",
     what: `GET /badge/<addr>.svg is an SVG stating a score or an explicit unscored state`,
     async run(ctx) {
-      const r = await ctx.get(`/badge/${BADGE_ADDR}.svg`);
-      expectStatusAndMime(r, 200, "image/svg+xml");
-      // An optional XML declaration, then the root element must be <svg>.
-      if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/.test(r.body)) throw new Error(`root element is not <svg>: ${short(r.body)}`);
-      const label = (r.body.match(/aria-label="([^"]*)"/) || [])[1];
-      if (!label) throw new Error("svg has no aria-label, so it states nothing accessibly");
-      const scored = label.match(/\b([3-8]\d\d)\b/);
-      if (scored) {
-        const n = Number(scored[1]);
-        if (n < 300 || n > 850) throw new Error(`score ${n} is outside 300–850`);
-        return `scored: "${label}"`;
+      // A wrong shape (status, type, root element, no label) fails at once.
+      const read = async () => {
+        const r = await ctx.get(`/badge/${BADGE_ADDR}.svg`);
+        expectStatusAndMime(r, 200, "image/svg+xml");
+        // An optional XML declaration, then the root element must be <svg>.
+        if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/.test(r.body)) throw new Error(`root element is not <svg>: ${short(r.body)}`);
+        const label = (r.body.match(/aria-label="([^"]*)"/) || [])[1];
+        if (!label) throw new Error("svg has no aria-label, so it states nothing accessibly");
+        const status = (r.res.headers.get(STATUS_HEADER) || "").trim().toLowerCase();
+        return { label, status, unavailable: status === "unavailable" || /unavailable/i.test(label) };
+      };
+      // A score that could not be read is not an unscored wallet (#591). The
+      // worker marks it in a header and in the label; either one fails here,
+      // so a release that cannot reach its score history is not reported green.
+      // The worker says so with HTTP 200, which request() does not retry, and
+      // one failed read is not an unreachable database: it is asked again
+      // within the settle window and fails only if it is still unavailable.
+      let got = await read(), i = 0;
+      for (; got.unavailable && i < ctx.settle; i++) { await ctx.wait(); got = await read(); }
+      const { label, status } = got;
+      if (got.unavailable) {
+        throw new Error(`the score could not be read: the badge is marked unavailable ("${label}"` +
+          (status ? `, ${STATUS_HEADER}: ${status}` : "") + `) after ${i} re-check(s)`);
       }
-      if (/no scan yet/i.test(label)) return `unscored: "${label}"`;
-      throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
+      const settledNote = i ? ` (readable after ${i} re-check(s))` : "";
+      // The label is "DeFi Score <token> <rest>" and the token is read whole.
+      // Looking for a three-digit run anywhere in the label accepted the 712
+      // inside "-712" and the 850 inside "850.5".
+      const m = label.match(/^DeFi Score (\S+)(?: (.*))?$/);
+      if (!m) throw new Error(`aria-label is not "DeFi Score <score> <state>": "${label}"`);
+      const [, token, rest = ""] = m;
+      if (token === "—") {
+        if (rest === "no scan yet") return `unscored: "${label}"` + settledNote;
+        throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
+      }
+      if (!/^[1-9]\d{2}$/.test(token) || Number(token) < 300 || Number(token) > 850) {
+        throw new Error(`score token "${token}" is not an integer from 300 through 850: "${label}"`);
+      }
+      return `scored: "${label}"` + settledNote;
     },
   },
   {
     name: "www-redirect",
-    what: "www. answers a 301 to the same path on the apex (worker/index.js), not a second copy of the site",
+    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), not a second copy of the site",
     async run(ctx) {
       if (!ctx.wwwBase) return "no www host for this base; not checked";
-      const r = await ctx.getAbs(ctx.wwwBase + "/?canary=www");
-      const want = ctx.base + "/?canary=www";
-      if (r.res.status !== 301) throw new Error(`expected HTTP 301, got ${r.res.status}`);
-      const loc = r.res.headers.get("location");
-      if (loc !== want) throw new Error(`Location is ${JSON.stringify(loc)}, expected ${want}`);
-      return `301 → ${want}`;
+      // The root alone cannot tell a redirect to the home page, or one that
+      // drops the query, from the right one; the deep path can. Each Location
+      // is then fetched once: it must be an answer, not another redirect.
+      const wants = [];
+      for (const probe of WWW_PROBES) {
+        const r = await ctx.getAbs(ctx.wwwBase + probe);
+        const want = ctx.base + probe;
+        if (r.res.status !== 301) throw new Error(`${probe}: expected HTTP 301, got ${r.res.status}`);
+        const loc = r.res.headers.get("location");
+        if (loc !== want) throw new Error(`${probe}: Location is ${JSON.stringify(loc)}, expected ${want}`);
+        const next = await ctx.getAbs(want);
+        if (next.res.status >= 300 && next.res.status < 400) {
+          throw new Error(`${probe}: ${want} answers a second redirect (HTTP ${next.res.status} to ${JSON.stringify(next.res.headers.get("location"))})`);
+        }
+        wants.push(want);
+      }
+      return `301 → ${wants.join(" and ")}, each answered without a second redirect`;
     },
   },
 ];
@@ -219,7 +261,7 @@ export function summarize({ ok, results }, { base, sha }) {
     "",
     "| Check | Asserts | Result |",
     "|---|---|---|",
-    ...results.map((r) => `| \`${r.name}\` | ${r.what} | ${r.ok ? "✅" : "❌"} ${String(r.detail).replace(/\|/g, "\\|")} |`),
+    ...results.map((r) => `| \`${r.name}\` | ${r.what} | ${r.ok ? "✅" : "❌"} ${String(r.detail).replace(/[\\|\r\n]/g, (character) => ({ "\\": "\\\\", "|": "\\|", "\r": " ", "\n": " " })[character])} |`),
   ];
   return lines.join("\n");
 }

@@ -12,7 +12,7 @@ Builds on:
 
 This branch carries both until they land.
 
-## Repository contract (`AlertRepository`, v1.0.0)
+## Repository contract (`AlertRepository`, v1.1.0)
 
 | Method | Rule |
 |---|---|
@@ -26,8 +26,10 @@ This branch carries both until they land.
 | `claim(ids, now)` | All-or-nothing: each row is `queued`, or `retry_scheduled` with `next_at <= now`, and becomes `sending` with `claimed_at = now`. |
 | `finish(ids, patch)` | Changes only rows still `sending`; throws if none was. |
 | `get(id)` | Synchronous read used by `dispatch()`. |
+| `getReplaySeed(rule_id)` | `{ at, memory }` written by compaction, or `null`. |
+| `compactObservations(rule_id, cutoff_at, seed_memory)` | Atomic: delete observations older than `cutoff_at` and set the seed. A cutoff not later than the current seed changes nothing. Events and deliveries are never deleted here. |
 
-`checkRepositoryContract(makeRepo)` runs 11 conformance checks. A D1 adapter
+`checkRepositoryContract(makeRepo)` runs 12 conformance checks. A D1 adapter
 must pass the same checks unchanged before it is wired.
 
 ## Tick (`runTick`)
@@ -63,41 +65,59 @@ whether every replayed event id is stored.
 
 ## Proposed tables (not a migration; slot to be allocated on #200)
 
-```sql
-CREATE TABLE alert_rule_state (
-  rule_id     TEXT PRIMARY KEY REFERENCES alert_rules(id) ON DELETE CASCADE,
-  version     INTEGER NOT NULL,
-  memory_json TEXT NOT NULL,
-  updated_at  INTEGER NOT NULL
-);
--- CAS: UPDATE … SET version = version + 1 … WHERE rule_id = ? AND version = ?
--- (or INSERT … ON CONFLICT DO NOTHING for version 0), then the two inserts
--- below, as one D1 batch.
+The exact SQL is `test/fixtures/alert-d1/proposed-alert-store.sql`. When session
+03 allocates a slot, that file moves unchanged to `migrations/NNNN_alert_store.sql`.
+The proposal:
+- `alert_rule_state`: memory with a version for compare-and-set, the commit's `write_token`, and the 30-day replay seed;
+- `alert_events`: unique by `ast:` id;
+- `alert_observations`: primary key `(rule_id, at)`;
+- a rebuild of `alert_deliveries`, following 0011's create/copy/drop/rename pattern. It keeps every 0011 column and row. Its status CHECK becomes a superset of today's, and every #228 column it adds is nullable or defaulted, so the current cron's inserts and updates are unchanged.
 
-CREATE TABLE alert_events (
-  id         TEXT PRIMARY KEY,           -- ast:<rule>:<type>:<at>
-  rule_id    TEXT NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
-  type       TEXT NOT NULL,
-  at         INTEGER NOT NULL,
-  detail_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
+`test/alert-store-d1.mjs` applies the proposal after every migration on
+`main`, and runs it through `checkPopulatedUpgrade()` from
+`test/migrations-order.mjs`. No table loses a row and no old-Worker probe changes.
 
-CREATE TABLE alert_observations (
-  rule_id TEXT NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
-  at      INTEGER NOT NULL,
-  status  TEXT NOT NULL,
-  value   REAL,
-  reason  TEXT,
-  PRIMARY KEY (rule_id, at)
-);
-```
+## D1 adapter (`worker/lib/alert-store-d1.js`)
 
-`alert_deliveries` would need these columns to hold the #228 rows: `event_id`,
-`status` widened to the #228 set, `reason`, `attempt`, `next_at`, `claimed_at`,
-`until`, `message_id`, `duplicates`, `replayed_from`. Because of the
-`status` CHECK, that is a table rebuild like 0011. It is listed here for session
-03 to slot. It is not written.
+`new D1AlertStore(env.HEALTH_DB, { clock?, token?, hooks? })`. It passes
+`checkRepositoryContract()` unchanged (12/12). It also gives **the same results
+as the in-memory store** through one scenario that covers:
+- breach, duplicate and out-of-order ticks;
+- gap, stale value and coverage loss;
+- verified zero;
+- quiet hours across DST, with the digest;
+- retry exhaustion;
+- retention and replay.
 
-Retention of `alert_observations` is open. The replay guarantee holds only
-over the retained window.
+**Atomic commit.** A D1 batch is one transaction but cannot branch. Each commit:
+1. writes a fresh random `write_token` with its version compare-and-set (or the version-0 insert);
+2. inserts each event and the observation only `WHERE EXISTS (… write_token = <token>)`.
+
+A commit that loses the version check therefore writes nothing. The per-statement
+`changes` count tells new event ids apart from duplicates.
+
+**Claim** is one statement with a count guard, so either every id moves to
+`sending` or none does.
+
+**Delivery rows** keep queryable fields in columns and the whole object in
+`row_json`. Updates merge the patch with `json_patch`. Rows written by the
+current cron have no `row_json`; they read back with `legacy: true` and are
+never claimed or resent by `sweep`.
+
+**`get(id)`** must be synchronous for `dispatch()`. It reads a per-instance cache
+that every delivery read and write refreshes.
+
+**Not wired.** No cron or route uses the adapter yet. Wiring it into the scan
+loop belongs to session 07 (#293) once the migration lands.
+
+## Retention (decided 2026-12-10)
+
+Raw observations are kept for **30 days** (`OBSERVATION_RETENTION_DAYS`).
+`pruneObservations(repo, rule, { now })` first replays the observations past
+the cutoff onto the previous seed, then compacts them. `verifyReplay` starts
+from that seed, so replay still verifies the retained window, and it reports
+`window_start`. Events and delivery rows are not pruned by this; their
+retention follows the existing retention prune.
+
+The D1 adapter keeps the seed in `alert_rule_state.replay_seed_at` and
+`replay_seed_json`.

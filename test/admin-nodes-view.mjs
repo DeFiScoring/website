@@ -2,6 +2,7 @@
 // (built from the real modules) and the #359 read responses.
 // Offline: no network, no DOM; the renderers return strings.
 import fs from "node:fs";
+import crypto from "node:crypto";
 import {
   escapeHtml, redact, renderGate, renderAuditReceipts, errorCode, renderFleet, renderNodeDetail, renderScoreSource, renderHistory,
   fromEnrollmentList, withHealth, fromEnrollmentDetail, hostingLabel, servingFacts, traceFacts, renderTransitionDenied, NEXT_BY_STATE, STATE_LABELS, stateLabel,
@@ -75,7 +76,7 @@ for (const s of [403, 404]) check(`HTTP ${s} with no known code renders "Not fou
 check("403 step_up_required/expired renders the step-up state", ["step_up_required", "step_up_expired"].every((c) => renderGate(403, { error: c }).includes('data-gate="step_up_expired"')));
 check("403 identity_* renders the identity state", ["identity_unverified", "identity_link_required", "identity_link_expired"].every((c) => renderGate(403, { error: c }).includes('data-gate="identity_unverified"')));
 check("a step-up code on 404 or 500 does not change the gate", renderGate(404, { error: "step_up_required" }).includes("Not found") && renderGate(500, { error: "identity_unverified" }).includes('data-gate="unavailable"'));
-const LEAK = "fx-" + Math.random().toString(36).slice(2);
+const LEAK = "fx-" + crypto.randomBytes(8).toString("hex");
 const leaky = [renderGate(403, { error: LEAK, message: LEAK, detail: LEAK }), renderGate(500, { error: "internal", message: LEAK, stack: LEAK }), renderGate(401, { message: LEAK }), renderGate(403, { error: "step_up_required", message: LEAK })];
 check("server error text and unknown codes are never echoed", leaky.every((h) => !h.includes(LEAK)) && errorCode({ error: LEAK }) === null && errorCode({ error: "step_up_required" }) === "step_up_required" && errorCode(null) === null && errorCode({ error: { x: 1 } }) === null);
 check("a denied payload renders Not found, not an empty fleet", renderFleet({ screen: "fleet", denied: true, rows: [] }).includes("Not found") && renderNodeDetail({ denied: true }).includes("Not found"));
@@ -87,7 +88,7 @@ const evilFleet = { screen: "fleet", role: "owner", rows: [{ endpoint_id: hostil
 const evilHtml = renderFleet(evilFleet) + renderNodeDetail({ ...evilFleet.rows[0], note: hostile, actions: [{ action: hostile, permission: hostile }] }) + renderScoreSource({ status: hostile, value: hostile, text: hostile, freshness: { status: hostile, fallback_note: hostile } }) + renderHistory([{ kind: hostile, reason: hostile, actor_id: hostile, evidence_ref: hostile }]);
 check("payload text is escaped everywhere (no tag or handler from data reaches the markup)", !/<img|<script/i.test(evilHtml) && !/<[^>]*\sonerror=/i.test(evilHtml.replace(/"[^"]*"/g, '""')));
 check("a pill class from data cannot break out of the attribute", !/onmouseover="/.test(renderFleet({ rows: [{ endpoint_id: "a", dimensions: { transport: 'x" onmouseover="y' } }] })));
-const FAKE = "fx-" + Math.random().toString(36).slice(2);
+const FAKE = "fx-" + crypto.randomBytes(8).toString("hex");
 const secretRow = { endpoint_id: "E1", provider_id: "p", rpc_url: `https://node.example/${FAKE}`, api_key: FAKE, auth_token: FAKE, credential_ref: "cred:fixture/1", nested: { password: FAKE } };
 const red = redact(secretRow);
 check("redact drops secret-shaped and URL fields and keeps *_ref", !JSON.stringify(red).includes(FAKE) && red.credential_ref === "cred:fixture/1");

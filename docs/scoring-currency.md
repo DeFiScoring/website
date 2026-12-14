@@ -100,12 +100,15 @@ If a specific wallet's history is disputed, rescan it and compare the new,
 denominated score against its last undenominated one. A difference larger than
 ordinary price movement between those two dates would point to a non-USD row.
 
-## Found while fixing this, not fixed here
+## Display currency when the rate is unavailable (#73, fixed)
 
-`worker/lib/prices.js` `usdToFiatRate()` returns **1** when the USD→currency
-rate cannot be fetched. On the display path (`/api/portfolio`) that relabels a
-USD price as the requested currency at 1:1: with the rate down, a JPY user sees
-¥500 for $500 of ETH, 150× too low, with no error. It does not affect the score
-— scoring never asks for a non-USD price any more — and fixing it is a display
-decision (fall back to clearly-labelled USD, or mark tokens unpriced), so it is
-tracked as its own issue.
+`usdToFiatRate()` used to return **1** when the USD→currency rate could not be
+fetched, so on the display path (`/api/portfolio`) a JPY user saw ¥500 for $500
+of ETH, 150× too low, with no error. The rate is now a data-status value
+(`worker/lib/fx.js`): when it is unavailable the whole portfolio is priced in
+USD and the response says so — `fiat: "USD"`, `requested_fiat: "JPY"`,
+`fx: { status: "unavailable", reason, … }`. When it is available, `fx` carries
+the `rate`, its `as_of` and `source`. The dashboards format figures in the
+response's `fiat`, never in the local preference alone, and note the fallback.
+It never affected the score. The rate is still read from a USD-stablecoin quote
+(a depeg would skew it); sourcing it from a fiat FX observation is #168.

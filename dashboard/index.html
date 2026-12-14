@@ -17,8 +17,18 @@ sitemap: false
   <span class="defi-btn defi-btn--primary" style="white-space:nowrap">Open Profiler →</span>
 </a>
 
+{%- comment -%}
+  Signed-out landing (#136). dashboard-home.js hides this block once a wallet
+  is present, so the research link is offered only to visitors without one.
+  It renders only when _config.yml sets research_entry.
+{%- endcomment %}
 <div id="defi-home-empty" class="defi-empty">
   Connect a wallet to load your overview.
+  {%- if site.research_entry %}
+  <p style="margin:12px 0 0">
+    <a href="/research/" class="defi-btn defi-btn--ghost" style="text-decoration:none">Browse the asset index (no wallet needed)</a>
+  </p>
+  {%- endif %}
 </div>
 
 <div id="defi-home-grid" style="display:none">
@@ -122,7 +132,7 @@ sitemap: false
   <a href="/dashboard/rwa-asset-score/" class="defi-tile">
     <span class="defi-tile__emoji">🏦</span>
     <span class="defi-tile__name">RWA Asset Risk Score</span>
-    <span class="defi-tile__desc">FICO for tokenized treasuries, stablecoins &amp; private credit</span>
+    <span class="defi-tile__desc">Scored only from dated research records; TVL read live from DeFiLlama</span>
   </a>
   <a href="/dashboard/issuer-due-diligence/" class="defi-tile">
     <span class="defi-tile__emoji">🔍</span>
@@ -161,8 +171,8 @@ sitemap: false
   </a>
   <a href="/dashboard/audit-toolkit/" class="defi-tile">
     <span class="defi-tile__emoji">📤</span>
-    <span class="defi-tile__name">Audit &amp; Export</span>
-    <span class="defi-tile__desc">PDF / CSV / JSON institutional reports</span>
+    <span class="defi-tile__name">Research Export</span>
+    <span class="defi-tile__desc">PDF / CSV / JSON of what each module reported</span>
   </a>
   <a href="/dashboard/rwa-chatbot/" class="defi-tile">
     <span class="defi-tile__emoji">🤖</span>
@@ -179,3 +189,7 @@ sitemap: false
   <div id="data-aggregation-container"></div>
 </div>
 <script src="{{ '/assets/js/data-aggregation.js' | relative_url }}" defer></script>
+{%- comment -%} Chart text/table equivalents (#137) and data states (#138). Deferred, so they run before the layout's dashboard-home.js. {%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/chart-table.js' | relative_url }}" defer></script>

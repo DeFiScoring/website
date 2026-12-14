@@ -1,0 +1,145 @@
+{
+  "_note": "Synthetic replayable event log for #152; describes no real asset.",
+  "name": "05-multichain-issuance",
+  "description": "Three deployments at T0, a fourth on a new chain at T0+2d.",
+  "times": {
+    "T0": 1700000000000,
+    "DAY": 86400000
+  },
+  "ids": {
+    "A": "ast_6hpksm3bdz16vbnpvn134q0ynb",
+    "D": [
+      "dep_0pwyrd8yn9gnt2e1b6mp31skjg",
+      "dep_7ry9bytw9q7a57xp76rc8qe6ej",
+      "dep_5ybya419t48689bm9kv5amax77",
+      "dep_098q4sxh4c88m2k3khks5xykhx"
+    ]
+  },
+  "events": [
+    {
+      "eventKey": "05-multichain-issuance#1",
+      "op": "create-asset",
+      "reason": "list",
+      "args": {
+        "id": "ast_6hpksm3bdz16vbnpvn134q0ynb",
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000060000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:05-multichain-issuance#1",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "05-multichain-issuance#2",
+      "op": "add-deployment",
+      "reason": "chain 990001",
+      "args": {
+        "deployment": {
+          "id": "dep_0pwyrd8yn9gnt2e1b6mp31skjg",
+          "assetId": "ast_6hpksm3bdz16vbnpvn134q0ynb",
+          "chainNamespace": "eip155",
+          "chainReference": "990001",
+          "assetNamespace": "erc20",
+          "assetReference": "0x4444444444444444444444444444444444444444",
+          "decimals": 18,
+          "firstSeenRef": "block:990001:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000120000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:05-multichain-issuance#2",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "05-multichain-issuance#3",
+      "op": "add-deployment",
+      "reason": "chain 990002",
+      "args": {
+        "deployment": {
+          "id": "dep_7ry9bytw9q7a57xp76rc8qe6ej",
+          "assetId": "ast_6hpksm3bdz16vbnpvn134q0ynb",
+          "chainNamespace": "eip155",
+          "chainReference": "990002",
+          "assetNamespace": "erc20",
+          "assetReference": "0x4444444444444444444444444444444444444444",
+          "decimals": 18,
+          "firstSeenRef": "block:990002:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000180000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:05-multichain-issuance#3",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "05-multichain-issuance#4",
+      "op": "add-deployment",
+      "reason": "chain 990003",
+      "args": {
+        "deployment": {
+          "id": "dep_5ybya419t48689bm9kv5amax77",
+          "assetId": "ast_6hpksm3bdz16vbnpvn134q0ynb",
+          "chainNamespace": "eip155",
+          "chainReference": "990003",
+          "assetNamespace": "erc20",
+          "assetReference": "0x4444444444444444444444444444444444444444",
+          "decimals": 18,
+          "firstSeenRef": "block:990003:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700000000000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700000000000,
+        "recordedAt": 1700000240000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:05-multichain-issuance#4",
+        "evidenceHash": null
+      }
+    },
+    {
+      "eventKey": "05-multichain-issuance#5",
+      "op": "add-deployment",
+      "reason": "native issuance on a fourth chain",
+      "args": {
+        "deployment": {
+          "id": "dep_098q4sxh4c88m2k3khks5xykhx",
+          "assetId": "ast_6hpksm3bdz16vbnpvn134q0ynb",
+          "chainNamespace": "eip155",
+          "chainReference": "990004",
+          "assetNamespace": "erc20",
+          "assetReference": "0x4444444444444444444444444444444444444444",
+          "decimals": 18,
+          "firstSeenRef": "block:990004:1",
+          "finalized": true
+        },
+        "effectiveAt": 1700172800000
+      },
+      "prov": {
+        "sourceRef": "steward",
+        "observedAt": 1700172800000,
+        "recordedAt": 1700172860000,
+        "recordedBy": "steward:fixture",
+        "evidenceLocator": "fixture:05-multichain-issuance#5",
+        "evidenceHash": null
+      }
+    }
+  ]
+}

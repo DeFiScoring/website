@@ -1,0 +1,101 @@
+{
+  "class_label": "stablecoin",
+  "peer_group": "fiat_backed",
+  "exclusions": {
+    "items": [
+      {
+        "id": "yield_bearing_wrapper",
+        "description": "Yield-bearing or rebasing wrappers of a stablecoin; assessed as positions under #191.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "identity_not_verified",
+        "description": "A token whose contract identity is not verified in the registry (#110), including symbol lookalikes.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "bridged_representation",
+        "description": "Bridged representations of a stablecoin on another chain; routed to #191 look-through.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "hybrid_without_rule",
+        "description": "Hybrid designs with no published rule assigning them to a peer group are withheld, not guessed.",
+        "reason_code": "class_model_not_ready"
+      },
+      {
+        "id": "tokenized_fund_share",
+        "description": "Tokenized money-market or treasury fund shares; covered by the RWA class (#190).",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "no_reserve_evidence",
+        "description": "Fiat-backed tokens with no dated reserve attestation or audit at all cannot be rated.",
+        "reason_code": "required_dimension_insufficient"
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "peg_stress",
+        "sources": [
+          "market_feed",
+          "indexer"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "cross-venue median; a venue more than the spread limit from the others makes the point conflicting",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "reserve_evidence",
+        "sources": [
+          "attestation",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "independent attestor report outranks issuer statement; the latest dated report wins",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "redemption",
+        "sources": [
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "issuer filing outranks curated research; most recent dated document wins",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "freeze_controls",
+        "sources": [
+          "node_rpc",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain capability read outranks documentation",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "source_count",
+      "input_age",
+      "source_agreement",
+      "counterevidence"
+    ],
+    "derivation": "Fewer venues than the corroboration minimum is Low. Reserve evidence older than the confidence age, or fewer venues than the high-confidence venue count, is Medium. Otherwise High. Counterevidence on reserves (#184) lowers one step.",
+    "min_for_overall": "Medium confidence"
+  }
+}

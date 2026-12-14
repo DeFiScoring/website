@@ -22,7 +22,7 @@
 // occurrences of the same secret can be correlated without storing it.
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha256";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { newId } from "./auth.js";
 
 const enc = (s) => new TextEncoder().encode(s);
@@ -47,6 +47,13 @@ export const ACTIONS = Object.freeze({
   // Control plane (#204/#214): registry changes are versioned in
   // provider_registry_versions and also audited here once routes exist.
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },
+  // Backfill controls (#145, worker/handlers/admin/backfill.js): operator
+  // state changes on an offline-planned job; no external effect.
+  "backfill.plan":     { criticality: "routine",  resource: "backfill",       fields: ["status", "dry_run"] },
+  "backfill.start":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.pause":    { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.resume":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
+  "backfill.cancel":   { criticality: "routine",  resource: "backfill",       fields: ["status"] },
 });
 
 export const REASON_MAX = 500;

@@ -1,0 +1,12 @@
+{
+  "_comment": "Allowlist for dist/ (scripts/build-site.mjs checkPublishManifest). Every top-level entry the Pages build publishes; adding one is a reviewed change. Files at any depth with a forbidden extension, or a dot-file/directory, fail the build.",
+  "top_level": [
+    "404.html", "_worker.js", "account", "admin", "api", "assets", "audits", "badge", "dashboard",
+    "disclaimer", "feed.xml", "index.html", "methodology", "pricing", "privacy", "release.json",
+    "research", "robots.txt", "sitemap.xml", "terms"
+  ],
+  "forbidden_extensions": [
+    "md", "markdown", "mjs", "cjs", "ts", "py", "rb", "sh", "sql", "ya?ml", "toml", "jsonc", "lock",
+    "env", "pem", "key", "crt", "log", "bak", "orig", "swp", "map", "heapsnapshot", "db", "sqlite"
+  ]
+}

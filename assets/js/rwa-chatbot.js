@@ -3,7 +3,7 @@
  * Module 10 — AI RWA Chatbot + Personalized PDF Report (flagship).
  *
  * Gated, consent-first conversational advisor that combines:
- *   • Live RWA portfolio context from Modules 1–8 (auto-injected)
+ *   • RWA portfolio context from Modules 1–8 as shown on the page (auto-injected)
  *   • The unified Worker chatbot endpoint (/api/chatbot/consent + /message)
  *   • A premium personalised PDF report (jsPDF + autotable) blending the
  *     AI's narrative with the real composite + per-module breakdown
@@ -74,31 +74,29 @@
     wrap.scrollTop = wrap.scrollHeight;
   }
 
-  // -------- Pull live context from Modules 1–8 ---------------------------
-  function readScoreFromContainer(id) {
-    const c = document.getElementById(id);
-    if (!c) return null;
-    const m = c.textContent && c.textContent.match(/\b([3-8]\d{2})\b/);
-    return m ? parseInt(m[1], 10) : null;
-  }
+  // -------- Context from the report snapshot (#120) ---------------------
+  // Same typed snapshot the audit export uses (assets/js/rwa-report-snapshot.js):
+  // module scores only where the module reported an observed value, holdings
+  // only from a connected wallet (never the sample), unpriced kept unpriced.
   function gatherPortfolioContext() {
-    const wallet = (window.DefiWallet && window.DefiWallet.address) || window.userWallet || null;
+    const snap = window.DefiRwaReport ? window.DefiRwaReport.snapshot() : null;
+    const wallet = snap && snap.subject.kind === "wallet" ? snap.subject.wallet : null;
     const issuer = (window.DefiRWAScore && window.DefiRWAScore.activeIssuer) || "n/a";
-    const walletAssets = (window.DefiRWAScore && window.DefiRWAScore.walletAssets) || [];
-    const moduleScores = {
-      assetRisk:           readScoreFromContainer("rwa-score-container"),
-      issuerDueDiligence:  readScoreFromContainer("issuer-diligence-container"),
-      legalCompliance:     readScoreFromContainer("legal-compliance-container"),
-      custodyPor:          readScoreFromContainer("custody-por-container"),
-      oracleIntegrity:     readScoreFromContainer("oracle-integrity-container"),
-      liquidityRedemption: readScoreFromContainer("liquidity-redemption-container"),
-      yieldRiskAdjusted:   readScoreFromContainer("yield-risk-adjusted-container"),
-      portfolioAggregate:  readScoreFromContainer("portfolio-rwa-exposure-container"),
-    };
-    const present = Object.values(moduleScores).filter((v) => typeof v === "number");
-    const composite = present.length ? Math.floor(present.reduce((s, v) => s + v, 0) / present.length) : 0;
-    const totalValue = walletAssets.reduce((s, h) => s + (h.value || 0), 0);
-    return { wallet, issuer, walletAssets, moduleScores, composite, totalValue };
+    const moduleScores = {};
+    const moduleStatus = {};
+    if (snap) {
+      Object.keys(snap.modules).forEach((k) => {
+        const m = snap.modules[k];
+        moduleScores[k] = m.status === "observed" ? m.value : null;
+        moduleStatus[k] = m.status;
+      });
+    }
+    const walletAssets = wallet ? snap.holdings.rows.map((r) => ({
+      symbol: r.asset, issuer: r.issuer || "—", value: r.value_usd, status: r.status,
+    })) : [];
+    const composite = snap && snap.composite.value != null ? snap.composite.value : null;
+    const totalValue = wallet ? snap.holdings.total_usd : null;
+    return { wallet, issuer, walletAssets, moduleScores, moduleStatus, composite, totalValue, snapshot: snap };
   }
   function buildContextMessage(ctx) {
     const lines = [];
@@ -108,10 +106,14 @@
     if (ctx.walletAssets.length) {
       lines.push("- Detected RWA holdings: " + ctx.walletAssets.map((a) => (a.symbol || a.name) + " (" + a.issuer + ")").join(", "));
     }
-    lines.push("- Module scores so far:");
+    lines.push("- Module scores so far (only modules that reported an observed score):");
     Object.entries(ctx.moduleScores).forEach(([k, v]) => {
       if (v != null) lines.push("    • " + k + ": " + v + " (" + gradeFor(v) + ")");
+      else lines.push("    • " + k + ": no score (" + (ctx.moduleStatus[k] || "unavailable") + ")");
     });
+    if (ctx.walletAssets.some((a) => a.value == null)) {
+      lines.push("- Some holdings are unpriced and are excluded from totals.");
+    }
     if (ctx.composite) lines.push("- Composite score: " + ctx.composite + " (" + gradeFor(ctx.composite) + " · " + tierFor(ctx.composite) + ")");
     lines.push("");
     lines.push("Use this context to ask sharper, more targeted questions about my holdings, time horizon, and risk tolerance. Begin.");
@@ -165,7 +167,7 @@
     appendMessage("assistant",
       "Hi! I'm your dedicated RWA Risk Advisor. I'll ask 6–8 targeted questions about your tokenized-Treasury, " +
       "stablecoin, and private-credit holdings, your time horizon, and your risk tolerance — then build a full " +
-      "institutional report combining the live module scores already on this page with your personal goals. " +
+      "personalised report combining the module results already on this page with your personal goals. " +
       "Ready when you are. Say anything to begin (or type 'report' at any time to finalise)."
     );
     STATE.busy = false;
@@ -265,7 +267,7 @@
     doc.roundedRect(M, y, PAGE_W - M * 2, 80, 6, 6, "F");
     doc.setTextColor(100, 116, 139);
     doc.setFontSize(10);
-    doc.text("LIVE COMPOSITE PORTFOLIO SCORE", M + 16, y + 22);
+    doc.text("COMPOSITE PORTFOLIO SCORE (AS SHOWN ON THE PAGE)", M + 16, y + 22);
     doc.setFontSize(28);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(40, 40, 40);
@@ -313,12 +315,12 @@
       }
     }
 
-    // Live module scores table
+    // Module scores table
     if (y > PAGE_H - 180) { doc.addPage(); y = 60; }
     doc.setFontSize(13);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(40, 40, 40);
-    doc.text("Live Module Scores", M, y);
+    doc.text("Module Scores (curated records, with their own dates)", M, y);
     const moduleLabels = {
       assetRisk:           "Module 1 · Asset & Protocol Risk",
       issuerDueDiligence:  "Module 2 · Issuer & Protocol Due Diligence",
@@ -357,7 +359,7 @@
       const holdRows = ctx.walletAssets.map((a) => [
         a.symbol || a.name || "RWA",
         a.issuer || "—",
-        fmtUsd(a.value || 0),
+        a.value == null ? "unpriced" : fmtUsd(a.value),
       ]);
       if (typeof doc.autoTable === "function") {
         doc.autoTable({
@@ -382,11 +384,12 @@
     doc.setFontSize(9);
     doc.setTextColor(80, 80, 80);
     const methodology = doc.splitTextToSize(
-      "This personalised report combines a generative AI risk-advisor conversation with the live, deterministic module " +
+      "This personalised report combines a generative AI risk-advisor conversation with the deterministic module " +
       "scores rendered on the DeFi Scoring dashboard at the time of generation. Composite score is the unweighted mean " +
-      "of available modules (1, 3–8). Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. " +
-      "AI recommendations are produced from a curated 10-issuer registry covering BlackRock/Securitize, Ondo, Circle, " +
-      "Paxos, Tether, Franklin, WisdomTree, MakerDAO/Sky, Centrifuge, and Maple. " +
+      "of the modules that reported an observed score; modules without one are excluded and shown as not scored. " +
+      "Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · <550 High Risk. " +
+      "AI recommendations are written by a language model from this conversation and the module statuses above. " +
+      "They are not DeFi Scoring ratings, and no issuer is rated without a dated research record. " +
       "This report is for informational purposes only and is not investment, legal, or tax advice. " +
       "Full methodology at /methodology/.",
       PAGE_W - M * 2
@@ -430,8 +433,8 @@
           <div style="font-size:11px;letter-spacing:.12em;color:#a78bfa;text-transform:uppercase;margin-bottom:6px">🤖 Flagship Module 10</div>
           <h3 style="font-size:22px;font-weight:700;margin:0 0 6px">AI RWA Risk Advisor + Personalised PDF</h3>
           <p style="margin:0;color:var(--defi-text-dim);font-size:13px;line-height:1.6">
-            Conversational, gated deep-dive that reads your live module scores and produces a premium personalised PDF
-            blending AI analysis with the deterministic dashboard data above.
+            Conversational, gated deep-dive that reads the module results above (curated research records with their own
+            dates) and produces a personalised PDF that keeps the language-model text separate from those results.
           </p>
         </div>
 

@@ -30,9 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: 'npm'
@@ -40,6 +40,22 @@ jobs:
       - name: Install dependencies
         id: install
         run: npm ci
+
+      # The checkout holds one commit. test/contract-index.mjs compares
+      # migrations/ with the pull request's base commit (#560): a file the
+      # base has must keep its bytes, name and slot, also when its recorded
+      # sha256 is edited in the same change. The commit is fetched by SHA from
+      # this repository with the checkout's own read access. If the fetch
+      # fails, the suite fails on a base it cannot resolve. A push has no base
+      # in its event: the variable is then empty and the suite says the
+      # comparison was not run.
+      - name: Fetch the pull request base commit (migration comparison)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          [ -n "$BASE_SHA" ] || { echo "::error title=contract-index::the pull_request event names no base commit"; exit 1; }
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
 
       # The runner's own guarantees: every suite under the enforcing net
       # guard, failed suites named with counts. A separate step for the same
@@ -54,6 +70,8 @@ jobs:
       # table to the job summary (test/lib/run-summary.mjs).
       - name: Run test suites
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
         run: npm test
 
       # Separate step rather than a test/run.mjs entry while open PRs edit
@@ -92,14 +110,14 @@ jobs:
       CLOUDFLARE_API_TOKEN: ''
       WRANGLER_SEND_METRICS: 'false'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: 'npm'
@@ -134,3 +152,58 @@ jobs:
 
       - name: Onboarding and drawer accessibility (browser)
         run: node test/onboarding-a11y.cjs
+
+      - name: Shared data states (browser, #138)
+        run: node test/states-a11y.cjs
+
+      - name: Chart table equivalents (browser, #137)
+        run: node test/chart-tables-a11y.cjs
+
+      - name: Public asset index (browser, #217)
+        run: node test/research-index-a11y.cjs
+
+      - name: Public asset detail (browser, #218)
+        run: node test/research-asset-a11y.cjs
+
+      - name: Peer comparison (browser, #219)
+        run: node test/research-compare-a11y.cjs
+
+      - name: Evidence export (browser, #222)
+        run: node test/research-export-a11y.cjs
+
+      - name: Rating permalink and changelog pages (browser, #220)
+        run: node test/research-rating-a11y.cjs
+
+      - name: Signed-out journey and access refusals (browser, #223)
+        run: node test/access-state-a11y.cjs
+
+      # The _site/ built above, served by the real Worker in workerd and driven
+      # by keyboard at 1280 and 390 px: discover, inspect, compare, export.
+      # Its dates are covered offline by test/workerd-flow-util.mjs (npm test).
+      # The name is quoted: unquoted, YAML reads " #565)" as a comment.
+      - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
+        run: node test/workerd-flow.cjs
+
+      - name: Asset watchlists and Watch action (browser, #226)
+        run: node test/asset-watchlist-a11y.cjs
+
+      - name: Threshold-rule setup (browser, #227)
+        run: node test/threshold-rule-a11y.cjs
+
+      - name: Saved views menu and list (browser, #233)
+        run: node test/saved-views-a11y.cjs
+
+      - name: Portfolio exposure view (browser, #224)
+        run: node test/portfolio-analysis-a11y.cjs
+
+      - name: Portfolio import preview (browser, #224)
+        run: node test/portfolio-import-a11y.cjs
+
+      - name: Reviewer incident view (browser, #225)
+        run: node test/reviewer-incident-a11y.cjs
+
+      - name: Report record and public verify (browser, #225)
+        run: node test/reviewer-report-a11y.cjs
+
+      - name: Registry record panel on the asset page (browser, read API v1)
+        run: node test/registry-record-a11y.cjs

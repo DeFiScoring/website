@@ -1,0 +1,92 @@
+{
+  "schema": "node-control-plane-manifest/1",
+  "_fixture": "synthetic redacted effective observation of staging",
+  "environment": "staging",
+  "activation": "shadow",
+  "service_identity": "svc:staging/defiscoring-control",
+  "bindings": [
+    {
+      "name": "HEALTH_DB",
+      "type": "d1",
+      "ref": "d1:staging/health",
+      "scope": [
+        "read:registry",
+        "write:registry",
+        "write:observations",
+        "write:audit"
+      ]
+    },
+    {
+      "name": "NODE_CACHE",
+      "type": "kv",
+      "ref": "kv:staging/node-cache",
+      "scope": [
+        "read:cache",
+        "write:cache"
+      ]
+    },
+    {
+      "name": "NODE_TELEMETRY",
+      "type": "analytics",
+      "ref": "ae:staging/node-telemetry",
+      "scope": [
+        "write:telemetry"
+      ]
+    },
+    {
+      "name": "NODE_DISPATCH",
+      "type": "queue_producer",
+      "ref": "queue:staging/node-dispatch",
+      "scope": [
+        "dispatch:node-read"
+      ]
+    },
+    {
+      "name": "NODE_RELAY",
+      "type": "service",
+      "ref": "svc:staging/node-relay",
+      "scope": [
+        "read:chain"
+      ]
+    }
+  ],
+  "consumers": [
+    {
+      "queue": "queue:staging/node-dispatch",
+      "service": "svc:staging/node-reader"
+    }
+  ],
+  "triggers": [
+    {
+      "cron": "*/5 * * * *",
+      "job": "node-probe"
+    }
+  ],
+  "migrations": {
+    "latest": "0017"
+  },
+  "credential_refs": [
+    {
+      "ref": "cred:STAGING_CONNECTOR_A",
+      "state": "active"
+    },
+    {
+      "ref": "cred:STAGING_RELAY_B",
+      "state": "active"
+    },
+    {
+      "ref": "cred:STAGING_CONNECTOR_OLD",
+      "state": "retired"
+    }
+  ],
+  "network_targets": [
+    {
+      "endpoint": "ep:staging/node-a",
+      "via": "connector"
+    },
+    {
+      "endpoint": "ep:staging/node-b",
+      "via": "https_relay"
+    }
+  ]
+}

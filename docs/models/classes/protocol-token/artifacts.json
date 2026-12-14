@@ -1,0 +1,119 @@
+{
+  "class_label": "protocol_token",
+  "exclusions": {
+    "items": [
+      {
+        "id": "identity_not_verified",
+        "description": "Token contract identity not verified in the registry (#110), including ticker lookalikes.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "routed_to_derivative_model",
+        "description": "Wrapped or bridged representations of a token; assessed by look-through under #191.",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "routed_to_stablecoin_model",
+        "description": "Stablecoins; assessed by the stablecoin class (#189).",
+        "reason_code": "subject_model_mismatch"
+      },
+      {
+        "id": "design_outside_model",
+        "description": "Rebasing or reflexive designs whose supply or value mechanics this model does not cover.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "issuer_protocol_unresolved",
+        "description": "Tokens without a resolvable issuer protocol subject.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "subject_ids_not_distinct",
+        "description": "Token and protocol given the same subject id; they must resolve to different ids.",
+        "reason_code": "subject_excluded"
+      },
+      {
+        "id": "supply_unverifiable",
+        "description": "Tokens whose supply cannot be verified on-chain or from a sourced record.",
+        "reason_code": "subject_excluded"
+      }
+    ]
+  },
+  "source_hierarchy": {
+    "features": [
+      {
+        "feature": "supply_unlocks",
+        "sources": [
+          "node_rpc",
+          "indexer",
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 2,
+        "tie_break": "on-chain supply read outranks an indexer; a published vesting schedule outranks a research summary",
+        "max_age_days": null,
+        "on_disagreement": "withhold"
+      },
+      {
+        "feature": "governance_controls",
+        "sources": [
+          "node_rpc",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain role read outranks documentation",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "treasury",
+        "sources": [
+          "indexer",
+          "issuer_filing",
+          "curated_research"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "on-chain treasury balances outrank a disclosure; undisclosed is missing",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "exploit_history",
+        "sources": [
+          "curated_research",
+          "issuer_filing"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "reviewed incident dataset with sources and review date; post-mortem outranks press",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      },
+      {
+        "feature": "realizable_liquidity",
+        "sources": [
+          "market_feed",
+          "indexer"
+        ],
+        "corroboration_min": 1,
+        "tie_break": "best venue per ladder size from depth or pool state (#177); capitalization never used",
+        "max_age_days": null,
+        "on_disagreement": "flag_and_use_higher_rank"
+      }
+    ]
+  },
+  "confidence_rules": {
+    "labels": [
+      "Low confidence",
+      "Medium confidence",
+      "High confidence"
+    ],
+    "factors": [
+      "source_count",
+      "coverage",
+      "source_agreement",
+      "input_age"
+    ],
+    "derivation": "Start at High. One step lower each for a single circulating-supply source and for fewer liquidity venues than the high-confidence count. Supply sources disagreeing beyond the limit is conflicting and withholds.",
+    "min_for_overall": "Medium confidence"
+  }
+}

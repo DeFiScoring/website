@@ -4,9 +4,19 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+// Limits D1 enforces that node:sqlite does not (test/workerd-runtime.mjs
+// group M compares both against workerd).
+export const D1_MAX_BOUND_PARAMS = 100;
+
 class Stmt {
   constructor(db, sql) { this.db = db; this.sql = sql; this.binds = []; }
-  bind(...args) { const s = new Stmt(this.db, this.sql); s.binds = args.map(norm); return s; }
+  bind(...args) {
+    // D1 refuses more than 100 bound parameters per statement (workerd:
+    // "too many SQL variables"); node:sqlite allows ~32k. Refuse here too, so
+    // an unbounded IN (?, ?, …) list fails in tests, not first in production.
+    if (args.length > D1_MAX_BOUND_PARAMS) throw new Error(`D1_ERROR: too many SQL variables (${args.length} bound, D1 allows ${D1_MAX_BOUND_PARAMS})`);
+    const s = new Stmt(this.db, this.sql); s.binds = args.map(norm); return s;
+  }
   async first(col) {
     const st = this.db.prepare(this.sql);
     const row = st.get(...this.binds);
@@ -44,6 +54,8 @@ export class D1 {
   // Runs synchronously between BEGIN and COMMIT so concurrent batches cannot
   // interleave inside one transaction.
   async batch(stmts) {
+    // workerd rejects an empty batch; so does the shim.
+    if (!stmts.length) throw new Error("D1_ERROR: No SQL statements detected.");
     this.db.exec("BEGIN");
     try {
       const out = [];
