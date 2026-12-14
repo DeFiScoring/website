@@ -1477,6 +1477,20 @@
           "issue": 175
         }
       ]
+    },
+    {
+      "id": "control-events",
+      "owner_issue": 508,
+      "status": "merged",
+      "doc": "docs/data-contracts/control-events.md",
+      "consumers": [
+        {
+          "issue": 227
+        },
+        {
+          "issue": 228
+        }
+      ]
     }
   ],
   "shared_files": [
@@ -3443,6 +3457,22 @@
       "pr": 660,
       "status": "main",
       "note": "S05-s03-workflow.patch, applied by session 03 (#644); test/worker-release-contract.mjs and test/release-record.mjs now check the shared install script"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "control-events",
+      "test": "test/control-events.mjs",
+      "pr": 649,
+      "status": "requested",
+      "note": "#508 protocol control-event collector; offline synthetic chain"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "control-events-d1",
+      "test": "test/control-events-d1.mjs",
+      "pr": 649,
+      "status": "requested",
+      "note": "#508 D1 control-event store: conformance with the memory store; schema applied over the real migrations; offline"
     }
   ]
 }
