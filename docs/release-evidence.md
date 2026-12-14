@@ -102,6 +102,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
 - **`scripts/ci-baseline.mjs`**, which reports:
   - per workflow: runs, with failed, skipped and cancelled counted apart; failure, cancellation and skip rates over completed runs, plus a failure rate over runs that actually ran (skipped and cancelled excluded); elapsed time (median, p90 and max, from `run_started_at`, so queue time is excluded; skipped runs excluded);
   - deploy-publish outcomes: `skipped` with the failed gate, `ran-*`, `no-jobs` (cancelled before any job started), and `jobs-unread`;
+  - Pages push runs (`pages.yml`, read by default): `published` (upload and verify green), `superseded` (early or late head check, or a legacy run that failed at "Pre-upload — still the current main"), `not-published` (nothing was sent) and `failed` (the upload failed, was interrupted, or did not verify). See docs/release-guards.md;
   - failing-suite frequency, from the "── suite" and "FAIL" lines of `test/run.mjs` in failed job logs;
   - verified releases from release records. With no records, the count is *unknown*, not zero.
 
@@ -213,6 +214,6 @@ The same `_site`/`dist` gives different digests, so the two cannot be compared. 
 node test/attest.mjs                  # offline; 49 checks
 node test/release-evidence.mjs        # offline; 304 checks
 node test/release-ledger.mjs          # offline; 93 checks
-node test/ci-baseline.mjs             # offline; 22 checks
+node test/ci-baseline.mjs             # offline; 38 checks
 node scripts/ci-baseline.mjs --repo <owner/name> --logs 10 --out baseline.json   # read-only, needs GH_TOKEN
 ```
