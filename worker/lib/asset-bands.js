@@ -27,8 +27,6 @@
 
 import { QUANTITIES, isHorizon } from './quantity.js';
 import { UNKNOWN_BAND } from './bands.js';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
 export const SEVERITY_LEVELS = QUANTITIES.risk_severity.labels; // lowest first
 
@@ -93,18 +91,21 @@ export const HARD_REASONS = Object.freeze(['subject_tombstoned', 'subject_exclud
  * reordering a reason code, state or the absent label changes the hash, and
  * test/asset-bands.mjs pins it, so such a change cannot land without a new
  * version and an updated table in docs/models/bands-and-abstention.md §5.
+ * The hash is a literal so this module imports no package (the score path is
+ * copied without node_modules by scripts/score-mutants.mjs); the test
+ * recomputes it from ABSTENTION_CONTRACT_BODY.
  */
 export const ABSTENTION_CONTRACT_VERSION = '1';
-const contractBody = {
+export const ABSTENTION_CONTRACT_BODY = Object.freeze({
   version: ABSTENTION_CONTRACT_VERSION,
   reasons: REASONS.map((r) => ({ code: r.code, text: r.text, shows_dimensions: !HARD_REASONS.includes(r.code) })),
   states: [...STATES],
   dimension_states: [...DIMENSION_STATES],
   absent_label: ABSENT_LABEL,
-};
+});
 export const ABSTENTION_CONTRACT = Object.freeze({
-  ...contractBody,
-  hash: bytesToHex(sha256(utf8ToBytes(JSON.stringify(contractBody)))),
+  ...ABSTENTION_CONTRACT_BODY,
+  hash: 'df3d40cd9f247584a0f061208519bc79728605f2159de6b04b416bb209f63a60',
 });
 
 // ── band lookup ─────────────────────────────────────────────────────────────

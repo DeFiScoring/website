@@ -61,7 +61,9 @@ check("card section: present and filled → no problems", M.monitoringSectionPro
 const db = fresh();
 await registerFamily(db, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
 async function newVersion(version, at, { card = MON_CARD } = {}) {
-  const v = await registerVersion(db, { family_id: FAM, version, class_label: CLASS, subject_types: ["asset"], params: PARAMS,
+  const v = await registerVersion(db, { family_id: FAM, version, class_label: CLASS, subject_types: ["asset"],
+    // Each version needs its own parameter hash (the registry refuses duplicates), so later versions vary hysteresis.
+    params: version === "1.0.0" ? PARAMS : { ...PARAMS, hysteresis: Number(version.split(".")[0]) },
     author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
   const md = { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n${card}\nVersion ${version}: synthetic fixture.\n` };
   for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "model_card" ? md : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });

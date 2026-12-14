@@ -6,12 +6,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   REFERENCE_BANDS, BAND_KEYS, BAND_LABELS, REASON_CODES, ABSENT_LABEL, STATES, DIMENSION_STATES, HARD_REASONS,
-  ABSTENTION_CONTRACT, ABSTENTION_CONTRACT_VERSION,
+  ABSTENTION_CONTRACT, ABSTENTION_CONTRACT_BODY, ABSTENTION_CONTRACT_VERSION,
   bandFor, bandRanges, bandWithHysteresis, bandTableProblems, unsetThresholds, decide, aggregationProblems,
 } from "../worker/lib/asset-bands.js";
 import { applyOverrides } from "../worker/lib/overrides.js";
 import { QUANTITIES } from "../worker/lib/quantity.js";
 import { UNKNOWN_BAND, BAND_META } from "../worker/lib/bands.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -101,6 +103,8 @@ check("the contract carries every reason code in precedence order, the states an
   eq(ABSTENTION_CONTRACT.reasons.map((r) => r.code), [...REASON_CODES]) && eq(ABSTENTION_CONTRACT.states, [...STATES]) &&
   eq(ABSTENTION_CONTRACT.dimension_states, [...DIMENSION_STATES]) && ABSTENTION_CONTRACT.absent_label === ABSENT_LABEL);
 check("the contract says which reasons hide dimensions", ABSTENTION_CONTRACT.reasons.filter((r) => !r.shows_dimensions).map((r) => r.code).join() === HARD_REASONS.join());
+check("the stored hash is the SHA-256 of the canonical contract body", ABSTENTION_CONTRACT.hash === bytesToHex(sha256(utf8ToBytes(JSON.stringify(ABSTENTION_CONTRACT_BODY))))
+  && JSON.stringify({ ...ABSTENTION_CONTRACT, hash: undefined }) === JSON.stringify(ABSTENTION_CONTRACT_BODY));
 check("the contract is frozen", Object.isFrozen(ABSTENTION_CONTRACT) && (() => { try { ABSTENTION_CONTRACT.version = "2"; } catch {} return ABSTENTION_CONTRACT.version === "1"; })());
 check("browser mirror names the same contract version", A.CONTRACT_VERSION === ABSTENTION_CONTRACT_VERSION);
 

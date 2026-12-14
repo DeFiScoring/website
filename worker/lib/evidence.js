@@ -13,8 +13,6 @@
 // (test/evidence-types.mjs enforces both).
 // ----------------------------------------------------------------------------
 
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 
 export const EVIDENCE_TAXONOMY_VERSION = "1";
 
@@ -473,10 +471,15 @@ export class EvidenceItemError extends Error {
 }
 
 const ITEM_ID_FIELDS = ["subject_type", "subject_id", "dimension", "stance", "storage_ref", "source_id", "published_at", "contradicts_item_id", "supersedes_id"];
-/** Item id from identifying fields only, so the same submission cannot be stored twice. */
-export function evidenceItemId(it) {
+/**
+ * Item id from identifying fields only, so the same submission cannot be stored twice.
+ * Web Crypto, not a package: test/lib/net-guard.mjs imports this module, and
+ * scripts/score-mutants.mjs runs suites in a copy without node_modules.
+ */
+export async function evidenceItemId(it) {
   const key = ITEM_ID_FIELDS.map((k) => `${k}=${it[k] ?? ""}`).join("\u0000");
-  return "evi_" + bytesToHex(sha256(new TextEncoder().encode(key))).slice(0, 24);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+  return "evi_" + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
 }
 
 /** Store one item (state: submitted). Refuses invalid items, a target that does not exist, or a storage ref with no stored object. */
@@ -491,7 +494,7 @@ export async function recordEvidenceItem(db, it, { at }) {
     if (!t) throw new EvidenceItemError(`${k}_not_found`, it[k]);
     if (t.subject_type !== it.subject_type || t.subject_id !== it.subject_id || t.dimension !== it.dimension) throw new EvidenceItemError(`${k}_other_subject_or_dimension`, it[k]);
   }
-  const item_id = evidenceItemId(it);
+  const item_id = await evidenceItemId(it);
   await db.prepare(`INSERT INTO evidence_items (item_id, subject_type, subject_id, dimension, evidence_type, document_kind, source_id, stance, material,
       contradicts_item_id, published_at, retrieved_at, content_hash, storage_ref, reviewer_role, summary, doc_url, supersedes_id, recorded_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
