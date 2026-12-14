@@ -76,6 +76,7 @@ export function createMemoryControlEventStore() {
       return out.map((e) => ({ ...e }));
     },
     get runs() { return runs.map((r) => ({ ...r })); },
+    async listRuns() { return runs.map((r) => ({ ...r })); },
   };
 }
 

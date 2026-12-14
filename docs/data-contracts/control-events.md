@@ -72,6 +72,14 @@ Every run stores:
 
 Alert-latency and precision targets are **to be set after baseline measurement** (#203, #254). This feed must not be described as real-time in any interface or copy until a measured delay and its coverage are published. `test/control-events.mjs` fails on such wording in this contract and the module. `test/claims.mjs` already covers the alert surfaces.
 
+## Store interface
+
+`getCursor`, `setCursor`, `hasEvent`, `putEvent`, `supersedeAbove`, `putCoverage`, `getCoverage`, `putRun`, `listEvents`, `listRuns` and `takeNew`. There are two implementations: `createMemoryControlEventStore` (tests) and `d1ControlEventStore` (D1). `test/control-events-d1.mjs` runs one scenario against both, covering collect, replay, reorg, fault and two consumers, and requires identical results.
+
+- **Events are create-only.** `putEvent` is `INSERT OR IGNORE` on the event key, so a second write with that key returns `false` and changes nothing. A reorg sets `superseded_by_reorg`; no row is deleted.
+- **Hand-off is claimed by compare-and-set.** `takeNew(consumer)` moves the consumer's high-water mark on the insertion sequence before it reads. Two runs racing for one consumer deliver each event once in total.
+- **Cursor and coverage.** Each is one row per deployment, replaced whole.
+
 ## Alert integration (#227, #228, S14)
 
 `protocolEventsForAlerts(store, consumer)` returns new observed events in the shape `evalProtocolEvent` in `worker/lib/alerts.js` reads: `{ protocol, kind, class, severity, evidence_ref, chain_id, block_number, tx_hash, observed_at }`.
@@ -82,7 +90,7 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 
 ## Not in this version
 
-- **Storage.** The memory store fixes the shape: cursors, events, coverage, runs, and the record of what each consumer has taken. A D1 store needs a migration slot allocated through #200.
+- **Migration.** `worker/lib/control-events-d1.js` (`d1ControlEventStore`) implements the same store on D1. Its tables are in `CONTROL_EVENTS_SCHEMA`: `control_event_cursors`, `control_events`, `control_event_coverage`, `control_event_runs` and `control_event_consumers`. No migration file carries them yet; session 03 allocates the slot through #200, and the schema becomes that migration unchanged. Until then nothing in the worker constructs the D1 store.
 - **Scheduling.** A cron line, or a share of an existing tick, is a `worker/index.js` and `wrangler.jsonc` change for S03.
 - **Catalogue.** The list of deployments to watch, and which chains have a registered log source, still need to be chosen. The primary-source evidence on #508 found no single source for every catalogued protocol.
 - **Control facts.** Closing and reopening the matching control fact in the deployment-evidence contract is left to that contract's owner. The event's `evidence_ref` is the input it needs.
