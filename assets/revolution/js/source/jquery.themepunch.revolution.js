@@ -2347,7 +2347,7 @@ var imgLoaded = function(img,opt,progress) {
 				cutParams(fullsrc_b)=== cutParams(decodeURIComponent(img.src)) || 
 				cutParams(queue.src) === cutParams(decodeURIComponent(img.src)) || 
 				cutParams(queue.src).replace(/^.*\/\/[^\/]+/, '') === cutParams(decodeURIComponent(img.src)).replace(/^.*\/\/[^\/]+/, '') || 
-				(window.location.origin==="file://" && mqsrc && cutParams(img.src).endsWith(mqsrc))) {																	
+				(window.location.origin==="file://" && mqsrc && cutParams(img.src).endsWith(mqsrc))) {
 					queue.progress = progress;
 					queue.width = img.width;
 					queue.height = img.height;

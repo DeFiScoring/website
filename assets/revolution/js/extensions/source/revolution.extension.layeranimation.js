@@ -1834,7 +1834,7 @@ var getAnimDatas = function(frm,data,reversed,$split,$splitamount) {
 				v = v==="right" ? "left" : v==="left" ? "right" : v==="top" ? "bottom" : v==="bottom" ? "top" : v;	
 				if (v[0]==="[" && v[1]==="-") v = "[" + v.slice(2);
 				else
-				if (v[0]==="[" && v[1]!=="-") v = "[-" + v.slice(1);	
+				if (v[0]==="[" && v[1]!=="-") v = "[-" + v.slice(1);
 				else
 				if (v[0]==="-") v = v.slice(1);
 				else
