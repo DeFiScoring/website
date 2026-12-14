@@ -65,7 +65,15 @@ const smokeOf = async (prod) => {
 const failing = (o) => o.results.filter((r) => !r.ok).map((r) => r.name);
 const okUpload = uploadSummary({ commit: C, outcome: "success", attempt: 1,
   wranglerOutput: JSON.stringify({ type: "deploy", version_id: VID, targets: ["defiscoring.com/*"] }), log: "" });
-const prior = { commit: PREV, run: { id: "4242" }, upload: { version_id: PREV_VID }, end_state: "published-verified" };
+// The last verified release's own record. Since #553 the rollback plan names a
+// version only from evidence the ledger would accept: a schema-1 record whose
+// smoke check is about its upload, with a version id and an artifact digest
+// (fixture change, S02: this used to be a bare {commit, version_id} stub).
+const prior = buildRecord({ commit: PREV, runId: "4242", runAttempt: 1, event: "push", test: "success", upload: "success", verify: "success",
+  artifactDigest: "a".repeat(64),
+  uploadRecord: { ...uploadSummary({ commit: PREV, outcome: "success", attempt: 1, runId: "4242", artifactDigest: "a".repeat(64),
+    wranglerOutput: JSON.stringify({ type: "deploy", version_id: PREV_VID }), log: "", at: "2026-12-08T10:00:00Z" }) },
+  smoke: { ok: true, base: BASE, sha: PREV, checked_at: "2026-12-08T10:01:00Z", results: [{ name: "worker-release", ok: true }] }, at: "2026-12-08T10:02:00Z" });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "release-contract-"));
 const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } return dir; };
@@ -168,7 +176,11 @@ try {
   rec = buildRecord({ commit: C, test: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: s.rec,
     lastVerified: PREV, lastVerifiedRecord: { ...prior, commit: NEWER } });
   check("rollback record: a fetched record for a different commit is not trusted for the version id",
-    rec.rollback.target_commit === PREV && rec.rollback.target_version_id === null && /Find the version/.test(rec.rollback.steps[0]), rec.rollback);
+    rec.rollback.target_commit === PREV && rec.rollback.target_version_id === null && /not a confirmed rollback target/.test(rec.rollback.steps[0]) && /names 111111111111/.test(rec.rollback.target_excluded), rec.rollback);
+  rec = buildRecord({ commit: C, test: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: null,
+    lastVerified: PREV, lastVerifiedRecord: { commit: PREV, run: { id: "4242" }, upload: { version_id: PREV_VID }, end_state: "published-verified" } });
+  check("rollback record: a bare stub with a version id but no verified upload or artifact digest names no version (#553)",
+    rec.rollback.target_commit === PREV && rec.rollback.target_version_id === null && rec.rollback.target_excluded, rec.rollback);
   rec = buildRecord({ commit: C, test: "success", upload: "success", verify: "failure", uploadRecord: okUpload, smoke: s.rec, lastVerified: null });
   check("rollback record: with no verified release on record, it says so instead of inventing a target",
     rec.rollback.target_commit === null && /No verified release/.test(rec.rollback.steps[0]), rec.rollback);
