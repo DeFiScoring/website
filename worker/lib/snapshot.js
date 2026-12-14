@@ -34,7 +34,7 @@
 
 import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON } from './model-registry.js';
 import { classReadiness } from './class-gate.js';
-import { decide, REASON_CODES, ABSENT_LABEL } from './asset-bands.js';
+import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
 import { activeOverrides, applyOverrides } from './overrides.js';
 
@@ -232,6 +232,9 @@ function buildItem(it) {
     ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
     ...(it.attribution ? { attribution: it.attribution } : {}),
     ...(it.overrides && it.overrides.length ? { overrides: it.overrides } : {}),
+    // #178: the abstention vocabulary this item was decided under. Recorded on
+    // newly built items only; stored items keep their item_json and item_hash.
+    abstention_contract: ABSTENTION_CONTRACT_VERSION,
   };
 }
 

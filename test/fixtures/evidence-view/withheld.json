@@ -2,7 +2,7 @@
   "note": "Synthetic fixture for the #222 evidence view. Every value is invented; not a rating of any real asset.",
   "status": "item_withheld",
   "item": {
-    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "snapshot_id": "6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178",
     "as_of": "2026-12-01T12:00:00.000Z",
     "published_at": "2026-12-01T12:00:00.000Z",
     "model_version": "protocol-token-risk@0.1.0-draft",
@@ -67,7 +67,7 @@
     "label": "Not scored",
     "evidence": [
       {
-        "href": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_unavailable_treasury/reconstruct",
+        "href": "/api/v1/snapshots/6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178/items/asset/tok_unavailable_treasury/reconstruct",
         "rel": "reconstruct"
       },
       {
@@ -271,8 +271,8 @@
         "source_id": "synthetic_collector"
       }
     ],
-    "url": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_unavailable_treasury",
-    "item_hash": "4e6db8e801c705d5ce6bd6b18178ffa8c86b8010f4bf7a214b0774bc0cc881b6",
+    "url": "/api/v1/snapshots/6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178/items/asset/tok_unavailable_treasury",
+    "item_hash": "9bb676a4203137c484225f28f913d3de7ddbcd86b7c643c440f994927acc8aa7",
     "model_role": "active",
     "attribution": null,
     "overrides": [],
@@ -284,7 +284,7 @@
     }
   },
   "export": {
-    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "snapshot_id": "6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178",
     "subject_type": "asset",
     "subject_id": "tok_unavailable_treasury",
     "published": {

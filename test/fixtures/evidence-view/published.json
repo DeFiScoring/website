@@ -2,7 +2,7 @@
   "note": "Synthetic fixture for the #222 evidence view. Every value is invented; not a rating of any real asset.",
   "status": "ok",
   "item": {
-    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "snapshot_id": "6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178",
     "as_of": "2026-12-01T12:00:00.000Z",
     "published_at": "2026-12-01T12:00:00.000Z",
     "model_version": "protocol-token-risk@0.1.0-draft",
@@ -71,7 +71,7 @@
     "label": "Moderate risk",
     "evidence": [
       {
-        "href": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_ref/reconstruct",
+        "href": "/api/v1/snapshots/6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178/items/asset/tok_ref/reconstruct",
         "rel": "reconstruct"
       },
       {
@@ -275,8 +275,8 @@
         "source_id": "synthetic_collector"
       }
     ],
-    "url": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_ref",
-    "item_hash": "ac67f99bd07f5e19914afe137bb51adcd569d4fb78766d5ba8f46f6da60088f4",
+    "url": "/api/v1/snapshots/6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178/items/asset/tok_ref",
+    "item_hash": "023811366ca2c487d40241f66018e265c40b8c40f51dca892251ab75750e3f2e",
     "model_role": "active",
     "attribution": null,
     "overrides": [],
@@ -288,7 +288,7 @@
     }
   },
   "export": {
-    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "snapshot_id": "6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178",
     "subject_type": "asset",
     "subject_id": "tok_ref",
     "published": {
