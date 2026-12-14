@@ -2,6 +2,8 @@
 
 ## Unreleased — #200 queue integrated: ten suites, 0042, browser workflow, slots 0045–0052
 
+- After #649, #663 and #664 landed: `control-events` and `control-events-d1` (#649), `compute-run` (#663) and `validation-toolchain-spike` (#664) are registered. S09's `compute-run`, `advanced-model-entry` and `market-tail-risk` contracts are indexed as draft. Slots 0043 and 0044 stay planned: both PRs merged without a migration file.
+- `test/validation-advanced-entry.mjs` reads `docs/models/cards/` recursively. #667 (#524) moved the legacy cards into `cards/legacy/`, which crashed the suite (EISDIR) once it ran. The legacy cards are checked as before, and the suite is 22/22.
 - `test/run.mjs` now runs ten suites that were on `main` but in no runner, each requested on #200: `quota-api` (#642), `api-client` and `direct-fetch-baseline` (#646), `alert-missing-data`, `legacy-row-class` and `badge-score-cases` (#650), `derived-row-guards` (#657), `return-series` (#643), `validation-advanced-entry` (#653) and `validation-tail-risk` (#658). It also runs `browser-env` (#660).
 - Migration `0042_derived_row_guards.sql`: #657 merged with the triggers still under `test/fixtures/cap-d1/`. The file is moved to its allocated slot, and only its first two header lines are rewritten. `test/derived-row-guards.mjs` now compares the migrations without 0042 against the migrations with it.
 - `.github/workflows/tests.yml`:

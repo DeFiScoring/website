@@ -1491,6 +1491,24 @@
           "issue": 228
         }
       ]
+    },
+    {
+      "id": "compute-run",
+      "owner_issue": 529,
+      "status": "draft",
+      "doc": "docs/data-contracts/compute-run.md"
+    },
+    {
+      "id": "advanced-model-entry",
+      "owner_issue": 516,
+      "status": "draft",
+      "doc": "docs/models/advanced-model-entry.md"
+    },
+    {
+      "id": "market-tail-risk",
+      "owner_issue": 511,
+      "status": "draft",
+      "doc": "docs/models/market-tail-risk.md"
     }
   ],
   "shared_files": [
@@ -3463,16 +3481,32 @@
       "entry": "control-events",
       "test": "test/control-events.mjs",
       "pr": 649,
-      "status": "requested",
-      "note": "#508 protocol control-event collector; offline synthetic chain"
+      "status": "main",
+      "note": "#508 protocol control-event collector; offline synthetic chain; registered by session 03 (#644)"
     },
     {
       "file": "test/run.mjs",
       "entry": "control-events-d1",
       "test": "test/control-events-d1.mjs",
       "pr": 649,
-      "status": "requested",
-      "note": "#508 D1 control-event store: conformance with the memory store; schema applied over the real migrations; offline"
+      "status": "main",
+      "note": "#508 D1 control-event store: conformance with the memory store; schema applied over the real migrations; offline; registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "compute-run",
+      "test": "test/compute-run.mjs",
+      "pr": 663,
+      "status": "main",
+      "note": "requested by session 09 on #200 (7715343738); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "validation-toolchain-spike",
+      "test": "test/validation-toolchain-spike.mjs",
+      "pr": 664,
+      "status": "main",
+      "note": "requested by session 09 on #200 (7715571349); registered by session 03 (#644)"
     }
   ]
 }

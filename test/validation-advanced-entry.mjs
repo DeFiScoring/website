@@ -72,7 +72,11 @@ function check(name, cond, detail) {
 // --- cards, class parameters and registry against the table ---------------------
 {
   const docs = [];
-  for (const f of fs.readdirSync(path.join(root, "docs/models/cards"))) docs.push({ path: `docs/models/cards/${f}`, text: read(`docs/models/cards/${f}`) });
+  // Recursive: #524 (#667) moved the legacy cards into docs/models/cards/legacy/;
+  // they are checked as before.
+  for (const f of fs.readdirSync(path.join(root, "docs/models/cards"), { recursive: true })) {
+    if (fs.statSync(path.join(root, "docs/models/cards", f)).isFile()) docs.push({ path: `docs/models/cards/${f}`, text: read(`docs/models/cards/${f}`) });
+  }
   for (const d of fs.readdirSync(path.join(root, "docs/models/classes"))) {
     for (const f of fs.readdirSync(path.join(root, "docs/models/classes", d))) docs.push({ path: `docs/models/classes/${d}/${f}`, text: read(`docs/models/classes/${d}/${f}`) });
   }
