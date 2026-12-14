@@ -265,11 +265,17 @@
     h += scroll("Assumptions", at + "</tbody></table>");
     var rt = '<table class="pf-table"><caption>Results</caption><thead><tr><th scope="col">Result</th><th scope="col" class="pf-num">Value</th><th scope="col">Range and basis</th></tr></thead><tbody>';
     (s.results || []).forEach(function (r) {
+      // A share over a zero total has no value (scenarios contract 2.0.0, #567):
+      // say so, never show 0%. One undefined bound is named in place of a number.
+      var bound = function (v) { return v == null ? "not defined" : fmtUnit(v, r.unit, ccy); };
       var range = r.status === "range_not_available"
         ? '<span data-range="none">Range not available: ' + esc(r.reason || "no reason given") + "</span>"
-        : '<span data-range="' + esc(r.low) + ".." + esc(r.high) + '">' + esc(fmtUnit(r.low, r.unit, ccy)) + " to " + esc(fmtUnit(r.high, r.unit, ccy)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>";
+        : r.status === "not_defined"
+        ? '<span data-range="none">Not defined: ' + esc(r.reason || "no reason given") + "</span>"
+        : '<span data-range="' + esc(r.low == null ? "none" : r.low) + ".." + esc(r.high == null ? "none" : r.high) + '">' + esc(bound(r.low)) + " to " + esc(bound(r.high)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>" +
+          ((r.undefined_bounds || []).length ? '<span data-undefined-bounds="' + esc(r.undefined_bounds.join(" ")) + '"> (' + esc(r.reason || "a bound is not defined") + ")</span>" : "");
       rt += '<tr data-metric="' + esc(r.metric) + '"><th scope="row">' + esc(METRIC[r.metric] || r.metric.replace(/_/g, " ")) + '</th><td class="pf-num">' +
-        esc(fmtUnit(r.value, r.unit, ccy)) + "</td><td>" + range + "</td></tr>";
+        esc(r.status === "not_defined" ? "not defined" : fmtUnit(r.value, r.unit, ccy)) + "</td><td>" + range + "</td></tr>";
     });
     h += scroll("Scenario results", rt + "</tbody></table>");
     if ((s.excluded || []).length) {
