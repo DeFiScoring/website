@@ -264,8 +264,12 @@ upload receipt has no publication time; it is placed by run id and is never a
 rollback target. Each entry carries commit, Worker version id, run id and
 attempt, and artifact digest, and says whether it can be a rollback target
 (`rollback_eligible`) or why not (`rollback_excluded`). The ledger's rollback
-target is the last entry that is verified as above and names both a version
-id and an artifact digest. A `verify_only` record marks the latest upload of
+target is the last entry that is verified as above, names both a version
+id and an artifact digest, and whose latest check did not fail. A receipt
+written before #553 names no artifact digest; the record's candidate digest
+stands in only when the record was written by the attempt that uploaded,
+because a later attempt may have rebuilt the candidate (otherwise
+`rollback_excluded` is "artifact digest not bound to the uploading attempt"). A `verify_only` record marks the latest upload of
 its commit that had finished when it checked, and never reorders entries. An
 upload with no receipt has no finish time; it had finished when its record
 was written, so a passing `verify_only` check made after that settles the
@@ -275,14 +279,38 @@ time, and a check older than it no longer counts.
 
 Each entry also carries the latest check of its upload as `last_verify`
 (#584): the run's own smoke check, or a later `verify_only` check bound to it
-by the same rule, passed or failed. A failed `verify_only` check verifies
-nothing and takes nothing back: the entry keeps its end state, its
-verified-at and its place as rollback target. It is carried so that the
+by the same rule, passed or failed. A `verify_only` run that left no smoke
+record at all (timed out, cancelled, crashed) checked nothing, which is not a
+pass: it is carried as `last_verify { ok: false, no_result: true }` at the
+time its record was written. A failed `verify_only` check verifies nothing:
+the entry keeps its end state and its verified-at. It is carried so that the
 hourly evidence report (`docs/release-evidence.md`) does not call the serving
 release `verified` after its latest check failed: a failed assertion is
 `attention`, a host that gave no answer is `unknown`, and a later passing
-check clears both. Whether such an entry should stop being a rollback target
-is not decided here.
+check clears both. Whether such an entry may still be a rollback target is an
+open owner decision (#584); until it is made the safe answer applies: an
+entry whose latest check failed, got no answer or left no result is not a
+rollback target (`rollback_excluded: "latest check failed (…)"`), and a later
+passing check makes it one again.
+
+`consecutiveUnverified` (the hand-off to #84) counts back from the newest
+result to the last verified one. A failed `verify_only` check of the live
+release counts as one more unverified result, one that left no smoke record
+counts too, and a passing one resets the count: the count never hides a
+failed or missing check. Whether #84 should count only unverified
+publications is the owner's call.
+
+**Separate Worker and Pages identities (#81).** Worker records (deploy.yml)
+and Pages production records (pages.yml, `component: "pages"`) are separate
+ledgers: the top-level `entries`, `current` and `rollback_target` are the
+Worker's, and `pages` holds the Pages ones. A Pages entry names the Pages
+deployment id, the immutable deployment URL and the tree digest; its smoke
+record counts only when it names the same revision and the same deployment
+id, was checked no earlier than the upload finished, and comes from an
+attempt no older than the upload's. `release-record.mjs pages-upload`,
+`pages-verify` and `pages-finalize` write the Pages receipt, smoke record
+and record (artifacts `pages-release-upload-<n>`, `pages-release-verify-<n>`
+and `pages-release-record`).
 
 Each verified entry also names the host its verifying check was made against
 (`verified_base`, #585): the run's own smoke check, or the latest passing
@@ -293,9 +321,18 @@ time. It is a reading of the commit: production reports no version id, so two
 versions of one commit are not told apart (the open decision in #585).
 
 The record (artifact `release-record`) holds the Cloudflare **version id**
-from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, and the
-rollback target: the last run whose `upload` **and** `verify` jobs both
-succeeded. Each version is also uploaded with the message
+from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, what the
+upload verified before deploying (`site_sha256`, `bundle_sha256`, the
+compatibility date and, once #571 lands, the validation evidence id), and
+the rollback target. The workflow names that target with
+`node scripts/release-ledger.mjs rollback-target --dir <records> --exclude-run <this run>`,
+which prints the ledger's rollback target as JSON; until deploy.yml uses it,
+the target is the last run whose `upload` **and** `verify` jobs both
+succeeded. Either way the rollback plan names a version only when the
+evidence passed in agrees with the ledger's rule: the same commit, verified,
+with a Worker version id and an artifact digest, and a latest check that did
+not fail. Otherwise `target_version_id` is null and `target_excluded` says
+why. Each version is also uploaded with the message
 `deploy.yml <sha> run <id>/<attempt>`, so the Cloudflare deployment list
 names the commit.
 
@@ -312,12 +349,13 @@ upload. To return production to a known-good version:
 
 1. Pick the target from the run's **rollback record** (`rollback` in
    `release-record.json`, also shown in the summary). It holds:
-   - `target_commit`: the last run whose `upload` and `verify` both
-     succeeded;
-   - `target_version_id`: read from that run's own `release-record`
-     artifact. If the artifact has expired or names another commit, the
-     record says the version id is unknown;
-   - `target_run_id`, and the steps below.
+   - `target_commit`: the ledger's rollback target (see above);
+   - `target_version_id`, `target_artifact_digest`, `target_run_id` and
+     `target_run_attempt`: from the evidence for that target. When the
+     evidence is missing, names another commit, or does not show a verified
+     upload with a version id and an artifact digest, the version id is null
+     and `target_excluded` says why;
+   - and the steps below.
 
    The workflow never executes a rollback.
 2. Cloudflare dashboard → Deployments → the version → **Rollback**, or

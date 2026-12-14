@@ -35,10 +35,19 @@
 //
 //   node scripts/release-record.mjs upload --commit <sha> --outcome <deploy step outcome> --attempt <n> \
 //        [--run-id <id>] [--artifact-id <id>] [--artifact-digest <sha256 hex>] \
-//        [--superseded <main head sha>] --wrangler-output <ndjson> --log <file> --out upload-<n>.json
+//        [--superseded <main head sha>] [--site-sha256 <hex>] [--bundle-sha256 <hex>] \
+//        [--compat-date <yyyy-mm-dd> | --wrangler-config <wrangler.release.jsonc>] [--validation-evidence <id>] \
+//        --wrangler-output <ndjson> --log <file> --out upload-<n>.json
 //   node scripts/release-record.mjs finalize --dir <artifacts> --commit <sha> \
 //        --test <result> --upload <result> --verify <result> [--verify-only] \
-//        [--last-verified <sha>] --run-id <id> --run-attempt <n> --out release-record.json
+//        [--last-verified <sha>] [--last-verified-record <release-ledger.mjs rollback-target output>] \
+//        --run-id <id> --run-attempt <n> --out release-record.json
+//   node scripts/release-record.mjs pages-upload --revision <sha> --digest <hex> --outcome <upload step outcome> \
+//        --attempt <n> --run-id <id> --wrangler-output <ndjson> [--validation-evidence <id>] --out pages-upload-<n>.json
+//   node scripts/release-record.mjs pages-verify --revision <sha> --deployment-id <id> --url <immutable url> \
+//        --check <name>=<step outcome> … --attempt <n> --out pages-verify-<n>.json
+//   node scripts/release-record.mjs pages-finalize --dir <artifacts> --revision <sha> --digest <hex> \
+//        --build <result> --upload <result> --verify <result> --run-id <id> --run-attempt <n> --out pages-release-record.json
 //
 // Every function used by those commands is exported and pure, for
 // test/release-record.mjs.
@@ -93,17 +102,36 @@ export function parseUploadLog(log) {
 // with the token. `superseded` is the newer main head when the run was stale.
 // `runId`, `artifactId` and `artifactDigest` bind the receipt to the run that
 // wrote it and to the candidate artifact that run uploaded (#553).
+// `siteSha256` and `bundleSha256` are the build job's digests of the static
+// tree and the Worker bundle that the upload job verified before deploying
+// (scripts/release-assets.mjs), `compatibilityDate` the Worker's
+// compatibility date, and `validationEvidence` the id of the validation
+// evidence the build was checked against (#81, #571). Each is kept only when
+// it has the expected shape; anything else is recorded as null, never guessed.
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+export const COMPAT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const shaOrNull = (x) => (typeof x === "string" && SHA256_HEX.test(x.replace(/^sha256:/, "")) ? x.replace(/^sha256:/, "") : null);
 export function uploadSummary({ commit, outcome, wranglerOutput, log, attempt = 1, superseded = null,
                                 runId = null, artifactId = null, artifactDigest = null,
+                                siteSha256 = null, bundleSha256 = null, compatibilityDate = null, validationEvidence = null,
                                 node = process.versions.node, at = new Date().toISOString() }) {
   const w = parseWranglerOutput(wranglerOutput);
   const l = parseUploadLog(log);
   return {
     commit, outcome, attempt, finished_at: at, node, superseded_by: superseded || null,
     run_id: runId || null, artifact_id: artifactId || null, artifact_digest: artifactDigest || null,
+    site_sha256: shaOrNull(siteSha256), bundle_sha256: shaOrNull(bundleSha256),
+    compatibility_date: typeof compatibilityDate === "string" && COMPAT_DATE.test(compatibilityDate) ? compatibilityDate : null,
+    validation_evidence: validationEvidence ? String(validationEvidence) : null,
     cli: w.cli, version_id: w.version_id || l.version_id, targets: w.targets, bundle: w.bundle,
     assets: { read: l.assets_read, uploaded: l.assets_uploaded, already_uploaded: l.assets_already, unchanged: l.no_asset_changes },
   };
+}
+
+// The compatibility date in a wrangler config (JSONC), or null.
+export function compatibilityDateOf(text) {
+  const m = String(text ?? "").match(/"compatibility_date"\s*:\s*"(\d{4}-\d{2}-\d{2})"/);
+  return m ? m[1] : null;
 }
 
 // What the upload job can say about itself, stage by stage — the same
@@ -205,24 +233,144 @@ export function endState({ commit = null, test, upload, verify, verifyOnly = fal
   return verifyAttempt > (uploadRecord?.attempt ?? 1) ? "verify-rerun-passed" : "published-verified";
 }
 
+// ---------------------------------------------------------------- ledger entries
+// End states that count as verified (#553). Shared with scripts/release-ledger.mjs,
+// so the ledger and the per-run rollback plan judge a release the same way.
+export const VERIFIED_STATES = new Set(["published-verified", "verify-rerun-passed"]);
+
+// Is a Pages smoke record evidence about this Pages upload? The Worker rule
+// (bindingGap), plus the same Pages deployment: a check of another deployment
+// of the same revision verifies nothing here.
+export function pagesBindingGap({ commit, verify = {}, upload = {} }) {
+  const gap = bindingGap({ commit, sha: verify.expected_release, checkedAt: verify.checked_at, verifyAttempt: verify.attempt ?? 1, upload });
+  if (gap) return gap;
+  if (!upload.deployment_id) return "the upload names no Pages deployment id";
+  if (verify.deployment_id !== upload.deployment_id) return `the smoke record is for Pages deployment ${verify.deployment_id ?? "(none)"}, not ${upload.deployment_id}`;
+  return null;
+}
+
+// One check of an entry's upload, as `last_verify` carries it (#584).
+// `unreachable`: the host gave no answer, which is not a wrong answer
+// (scripts/smoke.mjs). `no_result`: a verify_only run that left no smoke
+// record at all (timed out, cancelled, crashed): it is not a pass.
+export const checkOf = (r, ok) => ({ ok, checked_at: r.verify?.checked_at ?? null, run_id: r.run?.id ?? null, verify_only: !!r.run?.verify_only,
+  unreachable: !ok && r.verify?.unreachable === true, failing_checks: ok ? [] : r.verify?.failing_checks ?? [] });
+
+// A record as one ledger entry: what it published, by which run and attempt,
+// and whether its own check is about that upload. The time, version id (or
+// Pages deployment id) and artifact digest come from the upload receipt, so
+// a later record for the same upload cannot move or re-label the entry.
+// A receipt written before #553 has no artifact digest of its own; the
+// record's candidate digest stands in only when the record was written by
+// the attempt that uploaded. A later attempt may have rebuilt the candidate,
+// so its digest is not the uploaded one (`artifact_unbound`).
+export function ledgerEntry(r) {
+  const pages = r.component === "pages";
+  const u = r.upload ?? {};
+  const verified = VERIFIED_STATES.has(r.end_state);
+  const gap = pages ? pagesBindingGap({ commit: r.commit, verify: r.verify ?? {}, upload: u })
+    : bindingGap({ commit: r.commit, sha: r.verify?.expected_release, checkedAt: r.verify?.checked_at, verifyAttempt: r.verify?.attempt ?? 1, upload: u });
+  const sameAttempt = u.attempt != null && r.run?.attempt != null && Number(u.attempt) === Number(r.run.attempt);
+  const fromCandidate = (k) => (sameAttempt ? r.candidate?.[k] ?? null : null);
+  const digest = pages ? u.digest ?? fromCandidate("artifact_digest") : u.artifact_digest ?? fromCandidate("artifact_digest");
+  const unbound = !digest && !sameAttempt && r.candidate?.artifact_digest ? "artifact digest not bound to the uploading attempt" : null;
+  const identity = pages
+    ? { component: "pages", deployment_id: u.deployment_id ?? null, url: u.url ?? null, environment: u.environment ?? null }
+    : { component: "worker", version_id: u.version_id ?? null };
+  return {
+    commit: r.commit,
+    ...identity,
+    publisher: "github-actions",
+    run_id: r.run?.id ?? null,
+    // The attempt that uploaded, and the attempt that wrote the record.
+    run_attempt: u.attempt ?? r.run?.attempt ?? null,
+    record_attempt: r.run?.attempt ?? null,
+    artifact_id: pages ? null : u.artifact_id ?? fromCandidate("artifact_id"),
+    artifact_digest: digest ?? null,
+    artifact_unbound: unbound,
+    // What the upload verified before it deployed (#81); null on older receipts.
+    ...(pages ? {} : { site_sha256: u.site_sha256 ?? null, bundle_sha256: u.bundle_sha256 ?? null, compatibility_date: u.compatibility_date ?? null }),
+    validation_evidence: u.validation_evidence ?? null,
+    end_state: r.end_state,
+    published_at: u.finished_at ?? null,
+    // What placed the entry: the receipt's time, or the run id when there is no receipt.
+    order_basis: timeMs(u.finished_at) != null ? "upload-receipt" : r.run?.id != null ? "run-id" : "none",
+    verified_at: verified ? r.verify?.checked_at ?? null : null,
+    // The host that check was made against (#585); a passing verify_only check replaces both.
+    verified_base: verified ? r.verify?.base ?? null : null,
+    // A record may call itself verified on evidence that is not about its
+    // upload (records written before #553 could); the ledger checks again.
+    verification_gap: verified ? gap : null,
+    failing_checks: r.verify?.failing_checks ?? [],
+    // The run's own check of this upload, until a later one replaces it.
+    last_verify: gap ? null : checkOf(r, verified),
+  };
+}
+
+// Why an entry cannot be a rollback target, or null when it can (#553). A
+// target is verified by evidence about its upload, names the Worker version
+// id (or the Pages deployment id) and the artifact digest to return to, and
+// its latest check did not fail. A verify_only check that failed, got no
+// answer or left no result after the release was verified takes it out of
+// the running: whether such a release may still be offered is an open owner
+// decision (#584), and until it is made the safe answer is no. The entry
+// keeps its end state and verified-at; only eligibility changes.
+export function rollbackExcluded(e) {
+  if (!e) return "no release on record";
+  if (!VERIFIED_STATES.has(e.end_state)) return `not verified (${e.end_state})`;
+  if (e.verification_gap) return e.verification_gap;
+  if (e.component === "pages" ? !e.deployment_id : !e.version_id) return e.component === "pages" ? "no Pages deployment id on record" : "no Worker version id on record";
+  if (!e.artifact_digest) return e.artifact_unbound ?? "no artifact digest on record";
+  const lv = e.last_verify;
+  if (lv && lv.ok === false) {
+    return `latest check ${lv.no_result ? "left no result" : lv.unreachable ? "got no answer" : "failed"} (${lv.checked_at ?? "time unknown"}, run ${lv.run_id ?? "unknown"})`;
+  }
+  return null;
+}
+
+// The prior release a rollback plan is given, as a ledger entry. It may be
+// the output of `release-ledger.mjs rollback-target` ({ rollback_target }),
+// a ledger entry, or (older workflows) a run's release-record.json.
+export function priorEntry(prior) {
+  if (!prior || typeof prior !== "object") return null;
+  if ("rollback_target" in prior && !("end_state" in prior)) return prior.rollback_target ?? null;
+  if (prior.schema === 1 && prior.end_state && prior.upload && typeof prior.upload === "object") return prior.run?.verify_only ? null : ledgerEntry(prior);
+  return prior.commit ? prior : null;
+}
+
 // The owner's rollback record: what to return production to, and how. It is
-// never executed by the workflow. `prior` is the release-record.json of the
-// last run whose upload and verify both succeeded, when it could be fetched.
-// Without it, the version id is unknown and the record says where to find it.
+// never executed by the workflow. `lastVerified` is the commit the workflow
+// names as the last verified release; `prior` is the evidence for it (see
+// priorEntry). The plan names a version only when that evidence agrees with
+// the ledger's rule (rollbackExcluded): the same commit, verified, with a
+// Worker version id and an artifact digest. Otherwise `target_version_id` is
+// null and `target_excluded` says why. With no evidence at all, the version
+// id is unknown and the record says where to find it.
 export function rollbackPlan({ state, lastVerified, prior = null, priorRunId = null }) {
   if (state !== "published-unverified" && state !== "outcome-uncertain") return null;
+  const none = { target_commit: null, target_version_id: null, target_artifact_digest: null, target_run_id: null, target_run_attempt: null, target_excluded: null, owner_only: true };
   if (!lastVerified) {
-    return { target_commit: null, target_version_id: null, target_run_id: null, owner_only: true,
+    return { ...none,
       steps: ["No verified release is on record: there is no known-good version to roll back to. Fix forward, or pick a version by hand in Cloudflare → Deployments."] };
   }
-  const vid = prior && prior.commit === lastVerified ? prior.upload?.version_id ?? null : null;
+  const entry = priorEntry(prior);
+  const excluded = !prior ? null
+    : !entry ? "the ledger names no rollback target"
+    : entry.commit !== lastVerified ? `the evidence names ${String(entry.commit).slice(0, 12)}, not ${lastVerified.slice(0, 12)}`
+    : rollbackExcluded(entry);
+  const ok = entry && !excluded && prior;
+  const vid = ok ? entry.version_id : null;
   return {
     target_commit: lastVerified,
     target_version_id: vid,
-    target_run_id: priorRunId ?? prior?.run?.id ?? null,
+    target_artifact_digest: ok ? entry.artifact_digest : null,
+    target_run_id: ok ? entry.run_id ?? null : priorRunId ?? entry?.run_id ?? null,
+    target_run_attempt: ok ? entry.run_attempt ?? null : null,
+    target_excluded: excluded,
     owner_only: true,
     steps: [
       vid ? `Cloudflare → Workers & Pages → defiscoring → Deployments → version ${vid} → Rollback, or \`npx wrangler rollback ${vid} --message "rollback to ${lastVerified.slice(0, 12)}"\``
+        : excluded ? `${lastVerified.slice(0, 12)} is not a confirmed rollback target (${excluded}): confirm a verified version by hand in Cloudflare → Deployments before rolling back`
         : `Find the version for ${lastVerified.slice(0, 12)} in Cloudflare → Deployments (its message names the commit), then Rollback`,
       `Run Deploy to Cloudflare with verify_only and commit=${lastVerified}: both markers must name it`,
       "D1 is not rolled back: confirm the target release is compatible with the current schema (docs/release-publisher.md §6)",
@@ -446,17 +594,114 @@ export function consecutiveUnverified(records) {
 // that names another run is not this run's evidence and is ignored.
 // `latestReceiptAttempt` is the newest attempt that left a receipt of any
 // kind, so the end state can tell when the upload job ran again without one.
-export function readArtifacts(dir, { runId = null } = {}) {
+export function readArtifacts(dir, { runId = null, prefix = "" } = {}) {
   const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { return null; } };
   const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
   const all = (prefix) => files.map((f) => f.match(new RegExp(`^${prefix}-(\\d+)\\.json$`))).filter(Boolean)
     .map((m) => ({ attempt: Number(m[1]), data: read(m[0]) })).filter((v) => v.data)
     .sort((a, b) => b.attempt - a.attempt);
-  const uploads = all("upload").filter((x) => !runId || x.data.run_id == null || String(x.data.run_id) === String(runId));
+  const uploads = all(`${prefix}upload`).filter((x) => !runId || x.data.run_id == null || String(x.data.run_id) === String(runId));
   const ran = (x) => ["success", "failure", "cancelled"].includes(x.data.outcome) || Boolean(x.data.version_id);
-  const u = uploads.find(ran) ?? uploads[0] ?? null, v = all("verify")[0] ?? null;
+  const u = uploads.find(ran) ?? uploads[0] ?? null, v = all(`${prefix}verify`)[0] ?? null;
   return { uploadRecord: u ? { attempt: u.attempt, ...u.data } : null, smoke: v?.data ?? null, verifyAttempt: v?.attempt ?? 1,
            latestReceiptAttempt: uploads[0]?.attempt ?? null };
+}
+
+// ---------------------------------------------------------------- Pages (#81, #132)
+// The Pages production release has its own record, separate from the
+// Worker's, so the ledger can keep separate Worker and Pages identities and
+// rollback targets. The upload receipt (`pages-upload-<n>.json`) is written by
+// an always() step of pages.yml `production`; the smoke record
+// (`pages-verify-<n>.json`) by an always() step of `verify-production`; the
+// record (`pages-release-record.json`) by a final job that holds no secret.
+// The end states are the Worker's (END_STATES); the Pages deployment id
+// plays the part of the Worker version id.
+
+// The last `pages-deploy-detailed` object in wrangler's output file, or null.
+export function parsePagesDeploy(ndjson) {
+  let out = null;
+  for (const line of String(ndjson || "").split("\n")) {
+    if (!line.trim()) continue;
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    if (e && e.type === "pages-deploy-detailed") out = e;
+  }
+  return out;
+}
+
+// `outcome` is the Pages upload STEP's outcome: "skipped" means a pre-upload
+// check failed and wrangler never ran with the token.
+export function pagesUploadSummary({ revision, digest = null, outcome, attempt = 1, runId = null, wranglerOutput = "", validationEvidence = null,
+                                     node = process.versions.node, at = new Date().toISOString() }) {
+  const d = parsePagesDeploy(wranglerOutput);
+  return {
+    component: "pages", commit: revision, outcome, attempt, finished_at: at, node, run_id: runId || null,
+    digest: shaOrNull(digest), validation_evidence: validationEvidence ? String(validationEvidence) : null,
+    deployment_id: d?.deployment_id ?? null, url: d?.url ?? null, alias: d?.alias ?? null, environment: d?.environment ?? null,
+    deployed_commit: d?.deployment_trigger?.metadata?.commit_hash ?? null,
+  };
+}
+
+// The verify-production job's checks, as a smoke record bound to one Pages
+// deployment. `checks` maps a check name to its step outcome; no checks, or
+// any that did not succeed, is not a pass.
+export function pagesVerifySummary({ revision, deploymentId = null, url = null, checks = {}, attempt = 1, at = new Date().toISOString() }) {
+  const results = Object.entries(checks).map(([name, outcome]) => ({ name, ok: outcome === "success", kind: outcome === "success" ? null : "assertion", detail: `step ${outcome || "not run"}` }));
+  return { component: "pages", ok: results.length > 0 && results.every((r) => r.ok), base: url || null, sha: revision, deployment_id: deploymentId || null,
+    attempt, checked_at: at, unreachable: false, results };
+}
+
+export function buildPagesRecord({ commit, runId, runAttempt, event = null, build, upload, verify, digest = null, uploadRecord = null, smoke = null,
+                                   verifyAttempt = 1, latestReceiptAttempt = null, at = new Date().toISOString() }) {
+  const earlier = unrecordedRerun({ upload, verifyAttempt, uploadRecord, smoke, latestReceiptAttempt }) ? uploadRecord : null;
+  if (earlier) uploadRecord = null;
+  // The Pages deployment id stands for the Worker version id in the shared rules.
+  const asWorker = uploadRecord ? { ...uploadRecord, version_id: uploadRecord.deployment_id ?? null } : null;
+  const wrongDeployment = smoke && uploadRecord && smoke.deployment_id !== uploadRecord.deployment_id
+    ? `the smoke record is for Pages deployment ${smoke.deployment_id ?? "(none)"}, not ${uploadRecord.deployment_id ?? "(none)"}` : null;
+  const counted = wrongDeployment ? null : smoke;
+  const state = endState({ commit, test: build, upload, verify, verifyAttempt, uploadRecord: asWorker, smoke: counted, latestReceiptAttempt });
+  const gap = earlier ? "the upload job ran again after this smoke record and left no receipt"
+    : wrongDeployment ?? verification({ commit, verify, verifyAttempt, uploadRecord: asWorker, smoke: counted }).gap;
+  return {
+    schema: 1,
+    component: "pages",
+    commit,
+    run: { id: runId ?? null, attempt: runAttempt ?? null, event: event ?? null, verify_only: false },
+    end_state: state,
+    jobs: { build, upload, verify },
+    candidate: { artifact_digest: shaOrNull(digest) },
+    upload: {
+      outcome: upload, receipt: Boolean(uploadRecord), ...(uploadRecord || {}),
+      ...(latestReceiptAttempt != null ? { latest_receipt_attempt: latestReceiptAttempt } : {}),
+      ...(earlier ? { earlier_receipt: { attempt: earlier.attempt ?? null, outcome: earlier.outcome ?? null, deployment_id: earlier.deployment_id ?? null, finished_at: earlier.finished_at ?? null } } : {}),
+    },
+    verify: {
+      outcome: verify,
+      attempt: verifyAttempt,
+      not_counted: gap,
+      base: smoke?.base ?? null,
+      expected_release: smoke?.sha ?? null,
+      deployment_id: smoke?.deployment_id ?? null,
+      checked_at: smoke?.checked_at ?? null,
+      unreachable: smoke?.unreachable ?? null,
+      failing_checks: smoke ? smoke.results.filter((r) => !r.ok).map((r) => r.name) : [],
+      checks: smoke ? smoke.results.map(({ name, ok, detail, kind }) => ({ name, ok, kind: kind ?? null, detail })) : [],
+    },
+    state_check: state === "published-verified" ? null : { dashboard: "Cloudflare → Workers & Pages → the Pages project → Deployments" },
+    generated_at: at,
+  };
+}
+
+export function pagesSummaryMarkdown(rec) {
+  const short = (x) => (x ? `\`${String(x).slice(0, 12)}\`` : "—");
+  return [`### Pages release record: ${rec.end_state}`, "",
+    "| | |", "|---|---|",
+    `| Revision | ${short(rec.commit)} |`,
+    `| Jobs (build / upload / verify) | ${rec.jobs.build} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
+    `| Pages deployment | ${rec.upload?.deployment_id ? `\`${rec.upload.deployment_id}\`` : "—"}${rec.upload?.url ? ` · ${rec.upload.url}` : ""} |`,
+    `| Tree digest | ${rec.upload?.digest ? `\`${rec.upload.digest.slice(0, 16)}…\`` : "—"} |`,
+    `| Verification | ${rec.verify.failing_checks.length ? `failing: ${rec.verify.failing_checks.join(", ")}` : rec.verify.not_counted ?? (rec.verify.checked_at ? `passed ${rec.verify.checked_at}` : "none")} |`,
+    "", "Machine-readable: artifact `pages-release-record` (`pages-release-record.json`).", ""].join("\n");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -469,6 +714,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const u = uploadSummary({ commit: arg("--commit"), outcome: arg("--outcome"), attempt: Number(arg("--attempt", "1")),
       superseded: arg("--superseded") || null,
       runId: arg("--run-id") || null, artifactId: arg("--artifact-id") || null, artifactDigest: arg("--artifact-digest") || null,
+      siteSha256: arg("--site-sha256") || null, bundleSha256: arg("--bundle-sha256") || null,
+      compatibilityDate: arg("--compat-date") || compatibilityDateOf(readMaybe(arg("--wrangler-config"))),
+      validationEvidence: arg("--validation-evidence") || null,
       wranglerOutput: readMaybe(arg("--wrangler-output")), log: readMaybe(arg("--log")) });
     const stage = uploadStage(u);
     if (stage) appendSummary(stage);
@@ -495,8 +743,28 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     appendSummary(md);
     // The summary job is green when it produced a record; the state itself is
     // carried by the upload/verify job results and by the record.
+  } else if (cmd === "pages-upload") {
+    const u = pagesUploadSummary({ revision: arg("--revision"), digest: arg("--digest"), outcome: arg("--outcome"), attempt: Number(arg("--attempt", "1")),
+      runId: arg("--run-id") || null, wranglerOutput: readMaybe(arg("--wrangler-output")), validationEvidence: arg("--validation-evidence") || null });
+    fs.writeFileSync(arg("--out", "pages-upload.json"), JSON.stringify(u, null, 2) + "\n");
+    console.log(JSON.stringify(u, null, 2));
+  } else if (cmd === "pages-verify") {
+    const checks = {};
+    process.argv.forEach((a, i) => { if (a === "--check") { const [k, ...v] = String(process.argv[i + 1] ?? "").split("="); if (k) checks[k] = v.join("="); } });
+    const v = pagesVerifySummary({ revision: arg("--revision"), deploymentId: arg("--deployment-id") || null, url: arg("--url") || null,
+      checks, attempt: Number(arg("--attempt", "1")) });
+    fs.writeFileSync(arg("--out", "pages-verify.json"), JSON.stringify(v, null, 2) + "\n");
+    console.log(JSON.stringify(v, null, 2));
+  } else if (cmd === "pages-finalize") {
+    const a = readArtifacts(arg("--dir", "."), { runId: arg("--run-id"), prefix: "pages-" });
+    const rec = buildPagesRecord({ commit: arg("--revision"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
+      build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), digest: arg("--digest"), ...a });
+    fs.writeFileSync(arg("--out", "pages-release-record.json"), JSON.stringify(rec, null, 2) + "\n");
+    const md = pagesSummaryMarkdown(rec);
+    console.log(md);
+    appendSummary(md);
   } else {
-    console.error("usage: release-record.mjs upload … | finalize …  (see header)");
+    console.error("usage: release-record.mjs upload … | finalize … | pages-upload … | pages-verify … | pages-finalize …  (see header)");
     process.exit(2);
   }
 }
