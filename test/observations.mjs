@@ -5,8 +5,16 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import {
   OBSERVATION_STATUSES, STATUS_EXTENSIONS, appendPrice, appendSupply, appendFx, appendTvl,
-  computeCap, computeFdv, latestPrice, latestSupply, capInputs, NAMED_QUERIES,
+  computeCap as computeCapAt, computeFdv as computeFdvAt, latestPrice, latestSupply, capInputs, NAMED_QUERIES,
+  RECORDED_AT_SKEW_MS,
 } from "../worker/lib/observations.js";
+
+// The fixtures simulate time: a derivation "recorded at T" runs with the
+// writer's clock at T. The checks in section 8c call the helpers directly
+// with a clock that differs from the claimed recorded_at (#587).
+const clockOf = (o) => ({ now: o?.recorded_at ?? Date.now() });
+const computeCap = (d, o, c) => computeCapAt(d, o, c ?? clockOf(o));
+const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? clockOf(o));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
@@ -255,6 +263,37 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("reader: the restatement, not the superseded price, is latest as of T", (await latestPrice(db, F, { asOf: T })).obs_id === p1.obs_id);
   const fromOld = await computeCap(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p0.obs_id, supply_obs_id: sf.obs_id });
   check("undecided (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
+}
+
+// ---- 8c. recorded_at is the writer's clock, not the caller's claim (#587) ------------------------
+{
+  const G = { subject_type: "asset", subject_id: "ast_" + "9".repeat(26) };
+  const at = { observed_at: T - H, ingested_at: T - H };
+  const pg = await px({ subject: G, price: "2", ...at });
+  const sg = await sup({ subject: G, amount_base: "10", decimals: 0, ...at });
+  const mg = await sup({ subject: G, definition: "max", amount_base: "20", decimals: 0, ...at });
+  const base = { subject: G, effective_at: T, price_obs_id: pg.obs_id, supply_obs_id: sg.obs_id };
+  const NOW = T + 5 * H;
+  const rows = () => db.db.prepare("SELECT (SELECT COUNT(*) FROM cap_observations) + (SELECT COUNT(*) FROM fdv_observations) AS n").get().n;
+  async function refusedAt(fn, o, clock) {
+    const before = rows();
+    try { await fn(db, o, clock); return false; } catch (e) { return e instanceof TypeError && /cannot be back-dated or forward-dated/.test(e.message) && rows() === before; }
+  }
+  const stored = async (tbl, col, idv) => (await db.prepare(`SELECT recorded_at FROM ${tbl} WHERE ${col} = ?`).bind(idv).first()).recorded_at;
+
+  const plain = await computeCapAt(db, base, { now: NOW });
+  check("no recorded_at given: the stored recorded_at is the writer's clock", plain.status === "computed" && (await stored("cap_observations", "cap_id", plain.cap_id)) === NOW);
+  const near = await computeCapAt(db, { ...base, recorded_at: NOW - RECORDED_AT_SKEW_MS }, { now: NOW });
+  check("a recorded_at within the skew allowance is accepted, and the clock is what is stored", near.status === "computed" && (await stored("cap_observations", "cap_id", near.cap_id)) === NOW);
+  check("a cap back-dated beyond the allowance is refused, nothing stored", await refusedAt(computeCapAt, { ...base, recorded_at: NOW - RECORDED_AT_SKEW_MS - 1 }, { now: NOW }));
+  check("a cap back-dated by five hours is refused, nothing stored", await refusedAt(computeCapAt, { ...base, recorded_at: T }, { now: NOW }));
+  check("an FDV back-dated by five hours is refused, nothing stored", await refusedAt(computeFdvAt, { ...base, supply_obs_id: mg.obs_id, recorded_at: T }, { now: NOW }));
+  check("a forward-dated row is refused too, nothing stored", await refusedAt(computeCapAt, { ...base, recorded_at: NOW + RECORDED_AT_SKEW_MS + 1 }, { now: NOW }));
+  const fdvNow = await computeFdvAt(db, { ...base, supply_obs_id: mg.obs_id }, { now: NOW });
+  check("an FDV for a past effective time records at the clock (a backfill is new knowledge)", fdvNow.value === "40.000000" && (await stored("fdv_observations", "fdv_id", fdvNow.fdv_id)) === NOW);
+  const real = await computeCapAt(db, base);
+  const realAt = await stored("cap_observations", "cap_id", real.cap_id);
+  check("with no clock injected the writer's clock is Date.now()", Math.abs(realAt - Date.now()) < 60000, realAt);
 }
 
 // ---- 9. indexed access -------------------------------------------------------------------------------

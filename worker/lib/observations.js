@@ -166,15 +166,35 @@ export async function appendTvl(db, o) {
 
 // ---- derived: circulating cap and FDV -------------------------------------------------
 
+// How far a caller's recorded_at may differ from the writer's clock (#587).
+// The stored recorded_at is always the writer's clock; a caller's value is
+// only checked against it, so a derived row cannot be back-dated (or
+// forward-dated) by its input.
+export const RECORDED_AT_SKEW_MS = 60_000;
+
 const ALLOWED_CAP_KEYS = new Set(['subject', 'effective_at', 'price_obs_id', 'supply_obs_id', 'fx_obs_id', 'max_age_ms', 'recorded_at', 'supersedes', 'source_policy_version']);
 
-async function derive(db, o, { table, idCol, prefix, measure, definitions, wrongDefinition }) {
+async function derive(db, o, clock, { table, idCol, prefix, measure, definitions, wrongDefinition }) {
   for (const k of Object.keys(o)) {
     if (!ALLOWED_CAP_KEYS.has(k)) fail(`${table} is computed from observation IDs only; unexpected field ${k}`);
   }
   const s = subjectOf(o);
   const effective_at = ms('effective_at', o.effective_at);
-  const recorded_at = ms('recorded_at', o.recorded_at ?? Date.now());
+  // Trusted recording time (#587): the stored recorded_at is the writer's
+  // clock, never the caller's claim. A pinned read bounds FDV by
+  // recorded_at <= published_at, so a row written after a publication must
+  // not be able to say it was recorded before it. A historical import or a
+  // licensed backfill records at the time it runs, with the past date in
+  // effective_at; it is new knowledge and shows in snapshots published after
+  // it, never in one already published.
+  const now = ms('now', clock?.now ?? Date.now());
+  if (o.recorded_at !== undefined) {
+    const claimed = ms('recorded_at', o.recorded_at);
+    if (Math.abs(claimed - now) > RECORDED_AT_SKEW_MS) {
+      fail(`${table}: recorded_at ${claimed} is not the write time ${now} (more than ${RECORDED_AT_SKEW_MS} ms apart); a derived row cannot be back-dated or forward-dated`);
+    }
+  }
+  const recorded_at = now;
   const maxAge = o.max_age_ms ?? null;
   const price = o.price_obs_id ? await db.prepare('SELECT * FROM price_observations WHERE obs_id = ?').bind(o.price_obs_id).first() : null;
   const supply = o.supply_obs_id ? await db.prepare('SELECT * FROM supply_observations WHERE obs_id = ?').bind(o.supply_obs_id).first() : null;
@@ -245,17 +265,23 @@ async function derive(db, o, { table, idCol, prefix, measure, definitions, wrong
  * non-circulating supply observation is a TypeError (and a trigger backs it).
  * So is a price or supply observation of another subject, and any input
  * ingested after `recorded_at`; no row is stored in either case.
+ *
+ * `clock` ({ now }) is the writer's clock, injected by the job runner and by
+ * tests; it is never read from input data. The stored `recorded_at` is
+ * `clock.now` (default `Date.now()`). A `recorded_at` in `o` is only checked:
+ * more than RECORDED_AT_SKEW_MS away from the clock is a TypeError, nothing
+ * stored (#587).
  */
-export function computeCap(db, o) {
-  return derive(db, o, {
+export function computeCap(db, o, clock) {
+  return derive(db, o, clock, {
     table: 'cap_observations', idCol: 'cap_id', prefix: 'cap_', measure: MEASURE_CIRCULATING,
     definitions: ['circulating'], wrongDefinition: 'not-circulating',
   });
 }
 
 /** Fully diluted valuation: max (or total) supply × price. Its own table. */
-export function computeFdv(db, o) {
-  return derive(db, o, {
+export function computeFdv(db, o, clock) {
+  return derive(db, o, clock, {
     table: 'fdv_observations', idCol: 'fdv_id', prefix: 'fdv_', measure: MEASURE_FDV,
     definitions: ['max', 'total'], wrongDefinition: 'not-total-or-max',
   });

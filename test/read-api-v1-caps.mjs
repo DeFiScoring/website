@@ -10,7 +10,10 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { handleV1Rankings, MEASURE_KEY } from "../worker/handlers/v1/rankings.js";
 import { buildSnapshot, persistSnapshot, restateSnapshot } from "../worker/lib/rank-snapshot.js";
-import { appendPrice, appendSupply, computeFdv } from "../worker/lib/observations.js";
+import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker/lib/observations.js";
+// The fixtures simulate time: an FDV "recorded at R" is derived with the
+// writer's clock at R (#587: the stored recorded_at is the writer's clock).
+const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? { now: o?.recorded_at ?? Date.now() });
 import { mintId } from "../worker/lib/ids.js";
 import { LIST_STATUS } from "../worker/lib/read-envelope.js";
 
@@ -330,6 +333,31 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const rk2 = await g(rank, S1 + 6 * H);
   check("fdv: the rankings bytes and ETag are unchanged", rk1.text === rk2.text && rk1.headers.get("etag") === rk2.headers.get("etag") && rk2.headers.get("cache-control") === LONG);
 
+  // Trusted recording time (#587): an FDV written after the publication but
+  // claiming to have been recorded before it. Before the clock check the
+  // claimed stamp passed the recorded_at <= published_at cutoff and replaced
+  // the pinned value. Now it is refused, nothing is stored, and every
+  // addressed read keeps its bytes.
+  const fdvRows = () => fdb.db.prepare("SELECT COUNT(*) AS n FROM fdv_observations").get().n;
+  const nBack = fdvRows();
+  let backErr = null;
+  try {
+    await computeFdvAt(fdb, { subject: S(X), effective_at: S1, recorded_at: P1 - MIN, price_obs_id: x1.p.obs_id, supply_obs_id: xMax2.obs_id,
+      max_age_ms: DAY, supersedes: f0.fdv_id }, { now: FIX + 30 * MIN });
+  } catch (e) { backErr = e; }
+  check("fdv: a superseding FDV back-dated to before publication is refused, nothing stored",
+    backErr instanceof TypeError && /cannot be back-dated/.test(backErr.message) && fdvRows() === nBack, String(backErr));
+  let firstErr = null;
+  try {
+    await computeFdvAt(fdb, { subject: S(Y), effective_at: S1, recorded_at: P1 - 1, price_obs_id: y1.p.obs_id, supply_obs_id: yMax.obs_id, max_age_ms: DAY },
+      { now: FIX + 30 * MIN });
+  } catch (e) { firstErr = e; }
+  check("fdv: a first FDV back-dated to before publication is refused, nothing stored", firstErr instanceof TypeError && fdvRows() === nBack, String(firstErr));
+  for (const [name, u] of Object.entries(addressed)) {
+    const r = await g(u, FIX + H);
+    check(`fdv, ${name}: unchanged after the back-dated attempts`, same(first[name], r), [seen(first[name]), seen(r)]);
+  }
+
   // Open in #587: the cutoff is the selected revision's published_at, not the
   // requested known_at, so a later known_at alone does not show the correction.
   const laterK = await g(`${cap(X)}?as_of=${S1}&known_at=${FIX + H}`, FIX + 2 * H);
@@ -401,15 +429,15 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("contract: the FDV cutoff rule is stated beside the byte-identity rule", /\*\*Snapshot-addressed reads are byte-identical\.\*\*[^\n]*\n- \*\*FDV at a snapshot \(#587\)\.\*\*[^\n]*recorded_at <= published_at/.test(contract));
   check("contract: the default read and the known-at cutoff are written as open, not decided", /\*\*Open: FDV on a read that is not snapshot-addressed \(#587\)\.\*\*[^\n]*owner decision/.test(contract) &&
     /\*\*Open: which known-at bounds the FDV \(#587\)\.\*\*[^\n]*not decided/.test(contract));
-  check("contract: a future time is not an address, the cutoff trusts recorded_at (open), and a licence change alters pinned bytes",
+  check("contract: a future time is not an address, recorded_at is the writer's clock, and a licence change alters pinned bytes",
     /\*\*A future time is not an address \(#587\)\.\*\*[^\n]*current read/.test(contract) &&
-    /\*\*Open: a back-dated FDV row \(#587\)\.\*\*[^\n]*`recorded_at`[^\n]*not decided/.test(contract) &&
+    /\*\*Recording time is the writer's clock \(#587\)\.\*\*[^\n]*`recorded_at`[^\n]*RECORDED_AT_SKEW_MS[^\n]*licensed backfill/.test(contract) &&
     /\*\*Licence restrictions and pinned bytes\.\*\*[^\n]*purge/.test(contract));
 }
 
 // FDV cutoff edges (#587), on a snapshot published at P: the bound on the
 // superseding row is inclusive like the bound on the row itself; a future
-// as_of is not an address either; and (open) the cutoff trusts recorded_at.
+// as_of is not an address either; and recorded_at cannot be back-dated.
 {
   const edb = new D1(MIG);
   const [U, V, W] = [id(), id(), id()].sort();
@@ -433,15 +461,19 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("fdv: a row superseded in the millisecond of publication is not shown (inclusive bound)", u.status === 200 && u.body.data.fully_diluted_valuation === null && u.headers.get("cache-control") === LONG, u.body.data.fully_diluted_valuation);
   check("fdv: a row superseded one millisecond after publication is still shown", v.body.data.fully_diluted_valuation?.value === "3000.000000" && v.body.data.fully_diluted_valuation.fdv_id === fdv0[V].fdv_id, v.body.data.fully_diluted_valuation);
 
-  // Open in #587: recorded_at is the writer's own stamp. A row written after
-  // publication but stamped before it (a backfill) passes the cutoff, so the
-  // pinned read changes. Pinned here so that closing the gap is a visible change.
+  // Closed in #587: recorded_at is the writer's clock. A row written an hour
+  // after publication and claiming to be recorded before it (a backfill or a
+  // replay) is refused; written without the claim it records at the clock and
+  // stays out of the pinned read.
   const w1 = await get(edb, pin(W), { now: P + H });
-  const back = await fdv(W, S0 + MIN);
+  let backErr = null;
+  try { await computeFdvAt(edb, { subject: S(W), effective_at: S0, recorded_at: S0 + MIN, price_obs_id: refs[W].p.obs_id, supply_obs_id: max[W].obs_id, max_age_ms: DAY }, { now: P + H }); }
+  catch (e) { backErr = e; }
+  const honest = await computeFdvAt(edb, { subject: S(W), effective_at: S0, price_obs_id: refs[W].p.obs_id, supply_obs_id: max[W].obs_id, max_age_ms: DAY }, { now: P + H });
   const w2 = await get(edb, pin(W), { now: P + 2 * H });
-  check("fdv (open, #587): a row back-dated to before publication changes the pinned read; the cutoff trusts recorded_at",
-    w1.body.data.fully_diluted_valuation === null && back.status === "computed" && w2.body.data.fully_diluted_valuation?.fdv_id === back.fdv_id &&
-    w1.text !== w2.text && w1.headers.get("cache-control") === LONG && w2.headers.get("cache-control") === LONG, [w1.body.data.fully_diluted_valuation, w2.body.data.fully_diluted_valuation]);
+  check("fdv (#587): a row back-dated to before publication is refused; written at the clock it does not change the pinned read",
+    w1.body.data.fully_diluted_valuation === null && backErr instanceof TypeError && honest.status === "computed" && w2.body.data.fully_diluted_valuation === null &&
+    w1.text === w2.text && w1.headers.get("etag") === w2.headers.get("etag") && w2.headers.get("cache-control") === LONG, [String(backErr), w2.body.data.fully_diluted_valuation]);
 
   // A snapshot published before its own snapshot time is selected by a future
   // as_of only once the clock reaches it, although known_at is in the past.

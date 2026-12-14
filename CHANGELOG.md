@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Derived rows record at the writer's clock (#587)
+
+- `computeCap` and `computeFdv` store the writer's clock as `recorded_at`
+  (`clock.now`, default `Date.now()`). A caller's `recorded_at` is only
+  checked; more than `RECORDED_AT_SKEW_MS` (60 s) away from the clock is a
+  `TypeError` and nothing is stored. This closes the back-dated-write gap
+  left open by #602: an FDV written after a snapshot's publication but
+  stamped before it no longer changes that snapshot's pinned
+  capitalization read.
+- Historical imports and licensed backfills record when they run, with the
+  past date in `effective_at`; they appear from the next publication on.
+  Observation times and existing snapshots are not rewritten.
+- Tests: `test/observations.mjs` 95/95 (8 new), `test/read-api-v1-caps.mjs`
+  156/156 (7 new). With the check removed, 5 and 4 of them fail.
+- Not covered: rows inserted with SQL outside the helpers. A trigger
+  comparing `recorded_at` with the database clock needs a migration slot
+  (#200).
+
 ## Unreleased — Load-test base fee and approved ceiling (#203, #193)
 
 - `load-prices.json`: the Workers Paid base fee ($5/month) and the approved
