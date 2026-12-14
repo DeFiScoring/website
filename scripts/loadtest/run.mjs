@@ -45,7 +45,8 @@ export function readLimits(path) {
   }
   return LIMITS.map((l) => {
     const cell = cells.find((c) => c.id === l.data_plane_id);
-    const confirmed = cell && cell.status === "confirmed" && cell.value !== null && cell.value !== undefined;
+    // Only a confirmed numeric cell is a limit the driver can compare against; descriptive text cells stay null.
+    const confirmed = cell && cell.status === "confirmed" && typeof cell.value === "number" && Number.isFinite(cell.value);
     return { ...l, value: confirmed ? cell.value : null };
   });
 }
