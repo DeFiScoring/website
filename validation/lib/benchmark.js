@@ -178,9 +178,14 @@ const COMPARATIVE = [
 ];
 const RECORD = /\[comparison:\s*cmp_[a-z0-9_-]+\]|data-comparison-record="cmp_[a-z0-9_-]+"/i;
 
+// Template and HTML comments never render, so they are blanked before linting.
+// Newlines are kept, so reported line numbers still match the file.
+const COMMENTS = /\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}|<!--[\s\S]*?-->/g;
+const blankComments = (text) => text.replace(COMMENTS, (m) => m.replace(/[^\n]/g, " "));
+
 export function lintComparativeClaims(text, { file = "<text>" } = {}) {
   const out = [];
-  text.split("\n").forEach((line, i) => {
+  blankComments(text).split("\n").forEach((line, i) => {
     if (RECORD.test(line)) return;
     for (const re of COMPARATIVE) {
       const m = line.match(re);
