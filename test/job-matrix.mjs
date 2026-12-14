@@ -8,8 +8,9 @@
 //   (c) other subjects are still processed
 //   (d) retry/backoff state is updated for the failed subject
 //   (e) subrequests per tick stay within the platform limit
-//   (f) re-score only: the tick counts its own subrequests correctly and
-//       stays within its configured budget (RESCORE_SUBREQUEST_BUDGET)
+//   (f) re-score only: the tick stays within its own configured budget
+//       (RESCORE_SUBREQUEST_BUDGET); a separate check confirms the tick's
+//       reported subrequests equal the requests that left it
 //
 // A case that fails today is registered in test/known-failures.json with its
 // observed failure signature and the issue that tracks the fix. The register
@@ -39,10 +40,10 @@ function check(name, cond, detail) {
 }
 
 // The platform ceiling comes from the #193 limits table
-// (docs/architecture/data-plane.json, cell workers.subrequests) once that cell
-// is confirmed for the account's plan. Until then the Free-plan figure (50)
-// applies, which is the strictest. This limit is the platform's; each job's
-// own configured budget is checked separately in (f).
+// (docs/architecture/data-plane.json, cell workers.subrequests) when that
+// cell is confirmed for the account's plan; otherwise the Free-plan figure
+// (50) applies, which is the strictest. This is the platform's limit; each
+// job's own configured budget is checked separately in (f).
 function platformSubrequestLimit() {
   try {
     const doc = JSON.parse(readFileSync(new URL("../docs/architecture/data-plane.json", import.meta.url), "utf8"));
@@ -169,15 +170,15 @@ async function rescoreCase(kind) {
   }
   const maxCalls = Math.max(...ticks.map((t) => t.calls));
   assertCase("rescore", kind, "e", `subrequests per tick ≤ ${SUBREQUEST_BUDGET}`, maxCalls <= SUBREQUEST_BUDGET, { maxCalls }, { maxCalls });
-  // The tick's own count is what its budget loop relies on, so it must match
-  // what actually left the worker. A skipped tick reports 0 or omits it.
+  // The tick's own count is what its budget loop relies on, so it must equal
+  // what actually left the worker.
   const attempted = ticks.filter((t) => !t.r.skipped);
   check(`rescore × ${kind}: the tick's reported subrequests equal the requests that left it`,
     attempted.every((t) => t.r.subrequests === t.calls), attempted.map((t) => ({ reported: t.r.subrequests, counted: t.calls })));
+  const budget = attempted[0]?.r.budget ?? null;
+  const overBudget = attempted.filter((t) => !(Number.isFinite(t.r.budget) && t.calls <= t.r.budget)).length;
   assertCase("rescore", kind, "f", "a tick stays within its configured subrequest budget",
-    attempted.every((t) => Number.isFinite(t.r.budget) && t.calls <= t.r.budget),
-    attempted.map((t) => ({ calls: t.calls, budget: t.r.budget })),
-    { calls: attempted.map((t) => t.calls), budget: attempted.map((t) => t.r.budget) });
+    overBudget === 0, attempted.map((t) => ({ calls: t.calls, budget: t.r.budget })), { maxCalls, budget, overBudgetTicks: overBudget });
   check(`rescore × ${kind}: no request left the harness`, ticks.every((t) => t.unmatched.length === 0), ticks.map((t) => t.unmatched));
 }
 
