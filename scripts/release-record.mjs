@@ -47,7 +47,7 @@
 //   node scripts/release-record.mjs pages-verify --revision <sha> --deployment-id <id> --url <immutable url> \
 //        --check <name>=<step outcome> … --attempt <n> --out pages-verify-<n>.json
 //   node scripts/release-record.mjs pages-finalize --dir <artifacts> --revision <sha> --digest <hex> \
-//        --build <result> --upload <result> --verify <result> --run-id <id> --run-attempt <n> --out pages-release-record.json
+//        --build <result> --upload <result> --verify <result> --run-id <id> --run-attempt <n> [--superseded <main head sha>] --out pages-release-record.json
 //
 // Every function used by those commands is exported and pure, for
 // test/release-record.mjs.
@@ -651,7 +651,12 @@ export function pagesVerifySummary({ revision, deploymentId = null, url = null, 
 }
 
 export function buildPagesRecord({ commit, runId, runAttempt, event = null, build, upload, verify, digest = null, uploadRecord = null, smoke = null,
-                                   verifyAttempt = 1, latestReceiptAttempt = null, at = new Date().toISOString() }) {
+                                   verifyAttempt = 1, latestReceiptAttempt = null, superseded = null, at = new Date().toISOString() }) {
+  // `superseded`: the newer main head when this push was no longer main's
+  // head before the upload (pages.yml `current` job, or the late check in the
+  // production job). Same rule as the Worker's candidate: superseded only when
+  // nothing was deployed.
+  if (superseded != null && !/^[0-9a-f]{40}$/.test(String(superseded))) superseded = null;
   const earlier = unrecordedRerun({ upload, verifyAttempt, uploadRecord, smoke, latestReceiptAttempt }) ? uploadRecord : null;
   if (earlier) uploadRecord = null;
   // The Pages deployment id stands for the Worker version id in the shared rules.
@@ -659,7 +664,7 @@ export function buildPagesRecord({ commit, runId, runAttempt, event = null, buil
   const wrongDeployment = smoke && uploadRecord && smoke.deployment_id !== uploadRecord.deployment_id
     ? `the smoke record is for Pages deployment ${smoke.deployment_id ?? "(none)"}, not ${uploadRecord.deployment_id ?? "(none)"}` : null;
   const counted = wrongDeployment ? null : smoke;
-  const state = endState({ commit, test: build, upload, verify, verifyAttempt, uploadRecord: asWorker, smoke: counted, latestReceiptAttempt });
+  const state = endState({ commit, test: build, upload, verify, verifyAttempt, uploadRecord: asWorker, smoke: counted, latestReceiptAttempt, candidateSuperseded: superseded });
   const gap = earlier ? "the upload job ran again after this smoke record and left no receipt"
     : wrongDeployment ?? verification({ commit, verify, verifyAttempt, uploadRecord: asWorker, smoke: counted }).gap;
   return {
@@ -669,7 +674,7 @@ export function buildPagesRecord({ commit, runId, runAttempt, event = null, buil
     run: { id: runId ?? null, attempt: runAttempt ?? null, event: event ?? null, verify_only: false },
     end_state: state,
     jobs: { build, upload, verify },
-    candidate: { artifact_digest: shaOrNull(digest) },
+    candidate: { artifact_digest: shaOrNull(digest), superseded_by: superseded },
     upload: {
       outcome: upload, receipt: Boolean(uploadRecord), ...(uploadRecord || {}),
       ...(latestReceiptAttempt != null ? { latest_receipt_attempt: latestReceiptAttempt } : {}),
@@ -758,7 +763,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else if (cmd === "pages-finalize") {
     const a = readArtifacts(arg("--dir", "."), { runId: arg("--run-id"), prefix: "pages-" });
     const rec = buildPagesRecord({ commit: arg("--revision"), runId: arg("--run-id"), runAttempt: Number(arg("--run-attempt", "1")), event: arg("--event"),
-      build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), digest: arg("--digest"), ...a });
+      build: arg("--build"), upload: arg("--upload"), verify: arg("--verify"), digest: arg("--digest"), superseded: arg("--superseded") || null, ...a });
     fs.writeFileSync(arg("--out", "pages-release-record.json"), JSON.stringify(rec, null, 2) + "\n");
     const md = pagesSummaryMarkdown(rec);
     console.log(md);

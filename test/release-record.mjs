@@ -557,6 +557,18 @@ try {
   check("Pages record: the upload step failed with no deployment id → outcome-uncertain", pr.end_state === "outcome-uncertain", pr);
   pr = prec({ upload: "success", verify: "skipped", smoke: null, uploadRecord: null });
   check("Pages record: an upload job that left no receipt → outcome-uncertain", pr.end_state === "outcome-uncertain" && pr.upload.receipt === false, pr);
+  {
+    const NEWER = "b".repeat(40);
+    let sp = prec({ upload: "skipped", verify: "skipped", smoke: null, uploadRecord: null, superseded: NEWER });
+    check("Pages record: superseded before the upload (current job) → superseded, not not-published, naming the newer head",
+      sp.end_state === "superseded" && sp.candidate.superseded_by === NEWER, sp);
+    sp = prec({ upload: "success", verify: "skipped", smoke: null, uploadRecord: pu({ outcome: "skipped", deployment_id: null, url: null }), superseded: NEWER });
+    check("Pages record: superseded by the late check inside the production job (no deployment) → superseded", sp.end_state === "superseded", sp);
+    sp = prec({ superseded: NEWER });
+    check("Pages record: a deployment that went out is never relabelled superseded", sp.end_state === "published-verified", sp);
+    sp = prec({ upload: "skipped", verify: "skipped", smoke: null, uploadRecord: null, superseded: "not-a-sha" });
+    check("Pages record: a superseded value that is not a 40-hex sha is ignored", sp.end_state !== "superseded" && sp.candidate.superseded_by === null, sp);
+  }
   check("Pages summary names the deployment and the end state", /published-verified/.test(pagesSummaryMarkdown(prec())) && pagesSummaryMarkdown(prec()).includes(DEP));
   // Separate Worker and Pages identities in one ledger.
   const wrec = buildRecord({ commit: SHA, runId: "42", runAttempt: 1, test: "success", upload: "success", verify: "success", uploadRecord: upBound, smoke: pass() });
