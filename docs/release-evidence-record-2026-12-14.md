@@ -112,6 +112,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | Environment `production` | GitHub environment | `deploy.yml` `upload` | present; branch rule **missing** as of 12-13 | Owner 12-13: no reviewers, no wait timer, "No restriction"; 21 of the last 100 repository deployments used it at the first read; 22 counting the 21:39:51Z deployment of df2de95d |
 | Protection of `main` | branch rule / ruleset | merge gate | **missing** | API 2026-12-14: `protected: false`, no rulesets |
 | `D1_SCHEMA_READY_THROUGH` | repository variable | `deploy.yml` `candidate` | **missing** | candidate job 12-14 21:39:46Z: "repository variable D1_SCHEMA_READY_THROUGH is empty", 34 files unchecked |
+| `ATTEST_HEARTBEAT_URL` (addendum 2026-12-15, not part of the 12-14 read) | optional repository Actions secret | `attest.yml` `attest`, scheduled runs only | UNKNOWN | added by #681 after this record was taken (#573); secrets are not readable from here, and `scripts/attest-heartbeat.mjs` warns when it is unset. Not a deploy credential (`SECRETS.md`) |
 | Token scope ("Edit Cloudflare Workers", one account) | token property | upload | UNKNOWN | not readable from a repository; owner confirms in Cloudflare |
 | `HEALTH_DB` → D1 `defi_health` | Worker binding | Worker | present | upload log 12-14 21:40:40Z lists it |
 | `PROFILE_CACHE`, `DEFI_CACHE` | KV bindings | Worker | present | same log (namespace ids withheld) |

@@ -254,6 +254,12 @@ jobs:
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
 
+      - name: Shared accessible table (browser, #535)
+        run: node test/data-table-a11y.cjs
+
+      - name: Performance baseline, structure only (browser, #537)
+        run: node test/perf-baseline.cjs
+
       - name: Admin Health tab job queues (browser, #148)
         run: node test/admin-health-ui.mjs
 
@@ -286,3 +292,20 @@ jobs:
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
+
+  # The one stable check to require on main (#78): green only when every job
+  # above succeeded. Skipped or cancelled jobs count as failures here.
+  # test/workflow-guards.mjs fails if a job is added above and not listed.
+  required:
+    name: Tests result
+    needs: [worker-tests, jekyll-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do [ "$r" = success ] || { echo "::error::a required job ended $r ($RESULTS)"; exit 1; }; done
+          echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"

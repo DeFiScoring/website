@@ -134,7 +134,7 @@ Owner setup (Settings → Environments), done **after** the workflow's guard has
 - Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
 - `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
 
-A missing token fails the job before upload, naming the environment, and never prints a value.
+A missing token never prints a value and uploads nothing. In `pages-production` it fails the job before upload, naming the environment. In `pages-preview` the preview ends as `not-configured` (neutral, not a code failure; see docs/release-guards.md).
 
 ## 5. Local development (`.env.example` → `.env`)
 
