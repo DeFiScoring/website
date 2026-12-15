@@ -16,6 +16,12 @@ import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { requirePrincipal } from "../worker/lib/admin.js";
 import worker from "../worker/index.js";
+import {
+  IDENTITY_OPTION, IDENTITY_OPTIONS, LINK_LIFETIME, LINK_STATES, LINK_TRANSITIONS, LINK_REFUSALS, IdentityLinkError,
+  recordedOption, linkMode, linkLifetimeMs, validRecordRef, effectiveState, linkDecision, requiresLink, requireActiveLink,
+  proposeLink, activateLink, expireLink, endLink, memoryLinkStore,
+} from "../worker/lib/identity-link.js";
+import { PERMISSIONS } from "../worker/lib/permissions.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -24,7 +30,8 @@ function check(name, cond, detail) {
 }
 
 // ---- 1. static ---------------------------------------------------------------------
-export const AUTHZ_MODULES = ["worker/lib/permissions.js", "worker/lib/roles.js", "worker/lib/admin.js", "worker/lib/step-up.js", "worker/lib/owner.js"];
+export const AUTHZ_MODULES = ["worker/lib/permissions.js", "worker/lib/roles.js", "worker/lib/admin.js", "worker/lib/step-up.js", "worker/lib/owner.js",
+  "worker/lib/identity-link.js"];
 export const FORBIDDEN = [
   [/\bemail\b/i, "email"],
   [/display_name|displayName/, "display name"],
@@ -43,9 +50,9 @@ export function staticFindings(files = AUTHZ_MODULES, read = (f) => fs.readFileS
   return out;
 }
 const present = AUTHZ_MODULES.filter((f) => fs.existsSync(f));
-check("the authorization modules exist on this base (permissions, roles, admin, step-up, owner)", present.length === AUTHZ_MODULES.length, AUTHZ_MODULES.filter((f) => !present.includes(f)));
+check("the authorization modules exist on this base (permissions, roles, admin, step-up, owner, identity-link)", present.length === AUTHZ_MODULES.length, AUTHZ_MODULES.filter((f) => !present.includes(f)));
 const decisionFiles = fs.readdirSync("worker/lib").filter((f) => f.endsWith(".js")).map((f) => "worker/lib/" + f)
-  .filter((f) => /export\s+(async\s+)?function\s+(authorize\w*|requirePermission|requirePrincipal|checkActions)\b/.test(fs.readFileSync(f, "utf8")));
+  .filter((f) => /export\s+(async\s+)?function\s+(authorize\w*|requirePermission|requirePrincipal|checkActions|requireActiveLink|linkDecision)\b/.test(fs.readFileSync(f, "utf8")));
 check("every worker/lib module that exports an authorization decision is in the checked list", decisionFiles.every((f) => AUTHZ_MODULES.includes(f)), decisionFiles);
 const sf = staticFindings(present);
 check("no authorization module reads email, display name, alert channels or leads", sf.length === 0, sf);
@@ -168,6 +175,115 @@ const ROUTES = [
     env.AUTHZ_MODE = mode;
     const auth = await requirePrincipal(new Request(ORIGIN + "/api/admin/health", { headers: { origin: ORIGIN, cookie: P.owner.cookie } }), env);
     check(`${mode}: the principal handed to authorize() holds only id, is_admin and assignments`, auth && auth.principal && Object.keys(auth.principal).sort().join() === "assignments,id,is_admin", auth?.principal && Object.keys(auth.principal));
+  }
+
+  // ---- 3. identity link: option-neutral contract (#238) -----------------------------
+  // The owner has not chosen option A, B or C. Every case below runs once per
+  // option with a fake adapter, to show the contract does not depend on the
+  // choice, and once with no option recorded, where nothing can be linked.
+  // Record references are synthetic ("test-record-…"); no real identity.
+  const T0 = 1_900_000_000_000;
+  const linkErr = async (fn) => { try { await fn(); return null; } catch (e) { return e instanceof IdentityLinkError ? e.code : "unexpected:" + e.message; } };
+  const fakeAdapter = (option, ok = true) => ({ option, methodClass: IDENTITY_OPTIONS[option].method_classes[0], verify: async (ev) => ok && ev === "test-evidence" });
+  const stepOk = { ok: true, audit: { method_class: "wallet_signature", nonce_ref: "sha256:0000000000000000" } };
+
+  check("identity option is a recorded unknown with no default", IDENTITY_OPTION.status === "unknown" && recordedOption({}) === null &&
+    recordedOption({ IDENTITY_LINK_OPTION: "A" }) === null && recordedOption({ IDENTITY_LINK_OPTION: "passkey " }) === "passkey");
+  check("link lifetime is a recorded unknown with no default", LINK_LIFETIME.status === "unknown" && linkLifetimeMs({}) === null &&
+    ["0", "-1", "x", "1.5"].every((v) => linkLifetimeMs({ IDENTITY_LINK_LIFETIME_MS: v }) === null));
+  check("mode: off by default (today's behaviour); an unknown value fails closed to enforce",
+    linkMode({}) === "off" && linkMode({ IDENTITY_LINK_MODE: "warn" }) === "warn" && linkMode({ IDENTITY_LINK_MODE: "enforec" }) === "enforce");
+  check("states and transitions are data; revoked is terminal", LINK_STATES.length === 6 && LINK_TRANSITIONS.revoked.length === 0 &&
+    LINK_STATES.every((st) => Array.isArray(LINK_TRANSITIONS[st])));
+  check("every non-active state has a stable 403 reason code", LINK_STATES.filter((x) => x !== "active").every((x) => /^identity_link_[a-z]+$/.test(LINK_REFUSALS[x])));
+  check("record reference: opaque values accepted; contact addresses, wallet addresses and long digit runs refused",
+    validRecordRef("test-record-0001") && !validRecordRef(SHARED_OWNER) && !validRecordRef("ref:" + P.owner.address) &&
+    !validRecordRef("doc-12345678") && !validRecordRef("short") && !validRecordRef(42));
+  check("privileged = mutating permission until permissions.js marks it; unknown actions fail closed",
+    requiresLink("roles.grant") && !requiresLink("audit.read") && requiresLink("no.such.action") &&
+    Object.entries(PERMISSIONS).every(([a, p]) => requiresLink(a) === !!p.mutates));
+
+  // No option recorded: nothing can be linked, and enforcement refuses every privileged action.
+  {
+    const st = memoryLinkStore();
+    const env0 = {};
+    check("no option recorded: proposing a link is refused (identity_option_unrecorded)",
+      (await linkErr(() => proposeLink(env0, st, { principalId: "u_cand", verifierId: "u_ver", recordRef: "test-record-0001", adapter: fakeAdapter("passkey"), evidence: "test-evidence", reason: "fixture", now: T0 }))) === "identity_option_unrecorded" && st.all().length === 0);
+    check("no option recorded: activation is refused too", (await linkErr(() => activateLink({ IDENTITY_LINK_LIFETIME_MS: "1000" }, st, { principalId: "u_cand", actorId: "u_ver", stepUp: stepOk, reason: "fixture", now: T0 }))) === "identity_option_unrecorded");
+    const enf = await requireActiveLink({ IDENTITY_LINK_MODE: "enforce" }, st, "u_cand", "roles.grant", T0);
+    check("no option recorded + enforce: a privileged action is refused 403 identity_link_required", enf.required && !enf.ok && enf.status === 403 && enf.body.error === "identity_link_required", enf);
+    check("… a read-only action is not affected", (await requireActiveLink({ IDENTITY_LINK_MODE: "enforce" }, st, "u_cand", "audit.read", T0)).required === false);
+    check("… and mode off changes nothing", (await requireActiveLink({}, st, "u_cand", "roles.grant", T0)).required === false);
+    const w = await requireActiveLink({ IDENTITY_LINK_MODE: "warn" }, st, "u_cand", "roles.grant", T0);
+    check("… mode warn allows and reports the would-be refusal", w.required === false && w.warning === "identity_link_required", w);
+  }
+
+  // The same lifecycle under each option, with an adapter naming that option.
+  const outcomes = {};
+  for (const option of Object.keys(IDENTITY_OPTIONS)) {
+    const st = memoryLinkStore();
+    const envO = { IDENTITY_LINK_OPTION: option, IDENTITY_LINK_MODE: "enforce" };
+    const other = Object.keys(IDENTITY_OPTIONS).find((o) => o !== option);
+    const base = { principalId: "u_cand", verifierId: "u_ver", recordRef: "test-record-0001", evidence: "test-evidence", reason: "fixture verification", now: T0 };
+    const seq = [];
+    seq.push(await linkErr(() => proposeLink(envO, st, { ...base, adapter: fakeAdapter(other) })));                       // mismatch
+    seq.push(await linkErr(() => proposeLink(envO, st, { ...base, verifierId: "u_cand", adapter: fakeAdapter(option) })));  // self
+    seq.push(await linkErr(() => proposeLink(envO, st, { ...base, recordRef: SHARED_OWNER, adapter: fakeAdapter(option) }))); // personal data
+    seq.push(await linkErr(() => proposeLink(envO, st, { ...base, adapter: fakeAdapter(option, false) })));                 // evidence fails
+    seq.push(await linkErr(() => proposeLink(envO, st, { ...base, reason: " ", adapter: fakeAdapter(option) })));           // no reason
+    const prop = await proposeLink(envO, st, { ...base, adapter: fakeAdapter(option) });
+    seq.push(prop.link.status);
+    seq.push((await requireActiveLink(envO, st, "u_cand", "roles.grant", T0)).body.error);                                 // pending refused
+    seq.push(await linkErr(() => activateLink(envO, st, { principalId: "u_cand", actorId: "u_ver", stepUp: stepOk, reason: "activate", now: T0 }))); // lifetime unset
+    const envL = { ...envO, IDENTITY_LINK_LIFETIME_MS: "86400000" };   // fixture lifetime; the real one is an owner decision
+    seq.push(await linkErr(() => activateLink(envL, st, { principalId: "u_cand", actorId: "u_cand", stepUp: stepOk, reason: "activate", now: T0 })));
+    seq.push(await linkErr(() => activateLink(envL, st, { principalId: "u_cand", actorId: "u_ver", stepUp: { ok: false }, reason: "activate", now: T0 })));
+    seq.push(await linkErr(() => activateLink(envL, st, { principalId: "u_cand", actorId: "u_third", stepUp: stepOk, reason: "activate", now: T0 })));
+    const act = await activateLink(envL, st, { principalId: "u_cand", actorId: "u_ver", stepUp: stepOk, reason: "activate", now: T0 });
+    seq.push(act.link.status, act.audit.action, !!act.audit.after.step_up);
+    seq.push((await requireActiveLink(envL, st, "u_cand", "roles.grant", T0 + 1)).ok);
+    seq.push((await requireActiveLink(envL, st, "u_other", "roles.grant", T0 + 1)).body.error);                            // another principal: no link
+    seq.push(effectiveState(await st.get("u_cand"), act.link.expires_at - 1), effectiveState(await st.get("u_cand"), act.link.expires_at));
+    seq.push((await requireActiveLink(envL, st, "u_cand", "roles.grant", act.link.expires_at)).body.error);
+    const exp = await expireLink(envL, st, { principalId: "u_cand", now: act.link.expires_at });
+    seq.push(exp.link.status, exp.audit.action, exp.audit.actor_id);
+    const re = await proposeLink(envL, st, { ...base, adapter: fakeAdapter(option), now: act.link.expires_at + 1 });
+    seq.push(re.link.status);
+    await activateLink(envL, st, { principalId: "u_cand", actorId: "u_ver", stepUp: stepOk, reason: "re-verified", now: act.link.expires_at + 2 });
+    const sus = await endLink(envL, st, { principalId: "u_cand", actorId: "u_owner", to: "suspended", reason: "fixture suspend", now: act.link.expires_at + 3 });
+    seq.push(sus.link.status, (await requireActiveLink(envL, st, "u_cand", "roles.grant", act.link.expires_at + 4)).body.error);
+    seq.push(await linkErr(() => endLink(envL, st, { principalId: "u_cand", actorId: "u_cand", to: "revoked", reason: "self", now: act.link.expires_at + 5 })));
+    const rev = await endLink({}, st, { principalId: "u_cand", actorId: "u_owner", to: "revoked", reason: "fixture revoke", now: act.link.expires_at + 5 });
+    seq.push(rev.link.status, rev.audit.action, (await requireActiveLink(envL, st, "u_cand", "roles.grant", act.link.expires_at + 6)).body.error);
+    seq.push(await linkErr(() => proposeLink(envL, st, { ...base, adapter: fakeAdapter(option), now: act.link.expires_at + 7 })));
+    seq.push(await linkErr(() => endLink(envL, st, { principalId: "u_cand", actorId: "u_owner", to: "revoked", reason: "again", now: act.link.expires_at + 8 })));
+    const stored = JSON.stringify(st.all());
+    seq.push(!/@|0x[0-9a-f]{40}/i.test(stored));
+    outcomes[option] = seq.map((x) => (typeof x === "string" ? x.replace(option, "<option>") : x));
+    check(`option ${option}: link carries the option and its method class, a reference only`, prop.link.option === option &&
+      IDENTITY_OPTIONS[option].method_classes.includes(prop.link.method_class) && prop.link.record_ref === "test-record-0001" &&
+      Object.keys(prop.link).sort().join() === "expires_at,method_class,option,principal_id,record_ref,status,updated_at,verified_at,verifier_id,version");
+  }
+  const expected = [
+    "identity_option_mismatch", "verifier_is_candidate", "record_ref_invalid", "verification_failed", "reason_required",
+    "pending", "identity_link_pending", "link_lifetime_unset", "verifier_is_candidate", "step_up_required", "activator_not_verifier",
+    "active", "identity.link_activate", true, true, "identity_link_required", "active", "expired", "identity_link_expired",
+    "expired", "identity.link_expire", "system:expiry", "pending", "suspended", "identity_link_suspended", "self_change",
+    "revoked", "identity.link_revoke", "identity_link_revoked", "invalid_transition", "invalid_transition", true,
+  ];
+  for (const [option, seq] of Object.entries(outcomes)) {
+    check(`option ${option}: the lifecycle refuses and allows exactly as the contract says`, JSON.stringify(seq) === JSON.stringify(expected),
+      seq.map((x, i) => (x === expected[i] ? null : [i, x, expected[i]])).filter(Boolean));
+  }
+  check("the contract is option-neutral: identical outcomes for A, B and C", new Set(Object.values(outcomes).map((x) => JSON.stringify(x))).size === 1);
+  {
+    const st = memoryLinkStore();
+    const envO = { IDENTITY_LINK_OPTION: "passkey" };
+    await proposeLink(envO, st, { principalId: "u_c2", verifierId: "u_ver", recordRef: "test-record-0002", adapter: fakeAdapter("passkey"), evidence: "test-evidence", reason: "fixture", now: T0 });
+    const a = (await st.get("u_c2"));
+    await st.put({ ...a, status: "active", version: a.version + 1 }, a.version);
+    check("concurrent writers: a stale version is refused (compare-and-set)", (await linkErr(() => st.put({ ...a, status: "revoked", version: a.version + 1 }, a.version))) === "version_conflict");
+    check("a wallet change does not move a link: a new principal id starts at none", linkDecision(await st.get("u_c2_new_wallet"), T0).code === "identity_link_required");
   }
 
   check("no network request was attempted", fetched === 0, fetched);

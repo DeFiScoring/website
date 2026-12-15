@@ -71,9 +71,36 @@ alerts for any Ethereum / EVM wallet.
   Everything under `/api/auth/*`, `/api/wallets/*` (except `/link` POST
   body which requires SIWE proof), `/api/billing/*`, `/api/alerts/*`,
   `/api/account/*` requires a valid session cookie.
-- **User ↔ Admin** — `users.is_admin = 1` (currently bootstrapped via
-  `ADMIN_BOOTSTRAP_ADDRESS`). Admin-only paths live behind
-  `requireAdmin()`. Regular sessions MUST NOT reach admin routes.
+- **User ↔ Admin** — admin routes authorize through `requirePermission()`
+  over role assignments (#239, `AUTHZ_MODE`), or the legacy
+  `users.is_admin = 1` flag in legacy and dual modes. Regular sessions MUST
+  NOT reach admin routes.
+  - **First owner:** the bootstrap ceremony (#243, `docs/owner-lifecycle.md`).
+    `ADMIN_BOOTSTRAP_ADDRESS` only *nominates* a wallet. The nominee must
+    complete a step-up-protected, audited ceremony, which can run once per
+    environment (enforced by a trigger, migration 0031).
+  - **Retiring path:** until cut-over, the same value still sets the legacy
+    flag at that wallet's first SIWE login. It is removed only after a
+    successful ceremony and a rehearsal.
+  - **Last owner:** database triggers refuse any write that would leave no
+    durable owner.
+  - **Recovery:** private-record check by a second owner, waiting period,
+    notice to every privileged principal, forced step-up. It refuses every
+    step while the waiting period (`OWNER_RECOVERY_WAIT_MS`) is unset, and an
+    email message never completes it.
+- **Principal ↔ verified person** (#238,
+  `docs/architecture/verified-identity.md`) — privileged access is to
+  require an active link to an independently verified person. The owner has
+  not chosen the method (passkey, second signer or external identity
+  provider). Until it is chosen, `worker/lib/identity-link.js` refuses to
+  create any link and `IDENTITY_LINK_MODE` stays `off`. Email, display name,
+  alert channels and leads are never an authorization source
+  (`test/authz-identity-fields.mjs`).
+- **Fresh proof for sensitive changes** (#242, `docs/step-up.md`) — role,
+  credential, routing, model and override changes need a single-use step-up
+  grant bound to the exact change, once `STEP_UP_ENFORCE` covers the class.
+  While the freshness window (`STEP_UP_FRESHNESS_MS`) is unset, step-up is
+  unavailable and those actions fail closed.
 
 ## Scan Anchors
 
@@ -212,9 +239,24 @@ Telegram's API does not sign webhook payloads.
   per-user data MUST scope by `user_id = ?` (never trust an ID supplied
   in the URL or body alone). Existing handlers do this; new ones MUST
   follow the pattern.
-- `users.is_admin = 1` is bootstrapped only via `ADMIN_BOOTSTRAP_ADDRESS`
-  on first SIWE login. There is no "promote to admin" endpoint. Any
-  future admin-grant path MUST require an existing admin's session.
+- Privilege grant paths:
+  - **Owner bootstrap ceremony:** a nominated wallet, forced step-up, once
+    per environment.
+  - **Role grants:** `roles.grant`, by an owner, never to oneself, with
+    step-up when enforced.
+  - **Legacy admin flag:** `PATCH /api/admin/users/{id}`, action
+    `users.admin_flag`, with step-up when enforced.
+  - **Owner recovery:** two people, the private record, a waiting period and
+    forced step-up.
+  - **Retiring:** the implicit legacy flag for `ADMIN_BOOTSTRAP_ADDRESS` at
+    first SIWE login.
+
+  Every grant path MUST be an audited action by a principal who already
+  holds the permission, except the one-time ceremony. A manual database
+  update is not a grant path: it bypasses the audit log.
+- Owner-decided values that are unset fail closed: no default is ever
+  assumed for them. They are the step-up freshness window, the recovery
+  waiting period, the identity-link option and the link lifetime.
 - D1 access uses parameterised statements exclusively — there is no
   raw SQL execution path that takes user input.
 

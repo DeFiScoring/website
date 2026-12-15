@@ -19,7 +19,7 @@ import { eip191Digest } from "../worker/lib/auth.js";
 import { PERMISSIONS } from "../worker/lib/permissions.js";
 import { verifyAuditChain, buildAuditRow, commitAudited, AuditError } from "../worker/lib/audit.js";
 import {
-  STEP_UP_POLICY, STEP_UP_CLASSES, CHALLENGE_TTL_MS, DEFAULT_STEP_UP_FRESHNESS_MS,
+  STEP_UP_POLICY, STEP_UP_CLASSES, CHALLENGE_TTL_MS, STEP_UP_FRESHNESS, STEP_UP_FAILURE_STATES, stepUpAvailability,
   isEnforced, enabledMethods, freshnessMs, payloadDigest, canonical, issueChallenge, verifyChallenge, checkStepUp,
   checkTwoPerson, StepUpError,
 } from "../worker/lib/step-up.js";
@@ -70,8 +70,16 @@ check("STEP_UP_ENFORCE=roles enforces role actions only", isEnforced({ STEP_UP_E
   isEnforced({ STEP_UP_ENFORCE: "roles" }, "users.admin_flag") && !isEnforced({ STEP_UP_ENFORCE: "roles" }, "traffic.allocate"));
 check("STEP_UP_ENFORCE=all enforces every required action, never a routine one",
   Object.entries(STEP_UP_POLICY).every(([a, p]) => isEnforced({ STEP_UP_ENFORCE: "all" }, a) === !!p.required));
-check("freshness window is a named configuration value with a default",
-  freshnessMs({}) === DEFAULT_STEP_UP_FRESHNESS_MS && freshnessMs({ STEP_UP_FRESHNESS_MS: "120000" }) === 120000 && freshnessMs({ STEP_UP_FRESHNESS_MS: "x" }) === DEFAULT_STEP_UP_FRESHNESS_MS);
+check("freshness window is a named configuration value and a recorded unknown (no default)",
+  STEP_UP_FRESHNESS.status === "unknown" && STEP_UP_FRESHNESS.config === "STEP_UP_FRESHNESS_MS" &&
+  freshnessMs({}) === null && freshnessMs({ STEP_UP_FRESHNESS_MS: "" }) === null && freshnessMs({ STEP_UP_FRESHNESS_MS: "120000" }) === 120000);
+check("freshness: invalid values are treated as unset, never guessed",
+  ["x", "0", "-5", "1.5", "Infinity", "1e400"].every((v) => freshnessMs({ STEP_UP_FRESHNESS_MS: v }) === null));
+check("availability: freshness unset → unavailable (freshness_unset); no method → unavailable (no_method)",
+  stepUpAvailability({}).reason === "freshness_unset" && stepUpAvailability({ STEP_UP_FRESHNESS_MS: "1000", STEP_UP_METHODS: "none" }).reason === "no_method" &&
+  stepUpAvailability({ STEP_UP_FRESHNESS_MS: "1000" }).ok === true);
+check("every failure state is a refusal (4xx) with a stable error code",
+  Object.values(STEP_UP_FAILURE_STATES).every((f) => f.status >= 400 && f.status < 500 && /^[a-z_]+$/.test(f.error)));
 check("methods: default wallet_signature; 'none' disables; unknown ignored",
   enabledMethods({}).join() === "wallet_signature" && enabledMethods({ STEP_UP_METHODS: "none" }).length === 0 &&
   enabledMethods({ STEP_UP_METHODS: "sms" }).length === 0);
@@ -82,10 +90,13 @@ check("two-person: proposer's own approval refused where configured",
   checkTwoPerson("roles.grant", { proposerId: "a", approverId: "a" }).ok);
 
 // ---- part 2: real worker --------------------------------------------------------------
+// A fixture freshness value: the real one is an owner decision (#242).
+const FIXTURE_FRESHNESS_MS = 300_000;
 const ORIGIN = "https://defiscoring.com";
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
   ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles", STEP_UP_ENFORCE: "all",
+  STEP_UP_FRESHNESS_MS: String(FIXTURE_FRESHNESS_MS),
 };
 const db = env.HEALTH_DB;
 const ctx = { waitUntil() {} };
@@ -164,7 +175,7 @@ const assignmentId = r.json.assignment && r.json.assignment.id;
 const row = await db.prepare("SELECT * FROM admin_audit_log WHERE action = 'role.grant' ORDER BY created_at DESC LIMIT 1").first();
 const su = JSON.parse(row.step_up_json || "null");
 check("audit row records method class, verification time, freshness and a nonce reference",
-  su && su.method_class === "wallet_signature" && Number.isFinite(su.verified_at) && su.freshness_ms === DEFAULT_STEP_UP_FRESHNESS_MS &&
+  su && su.method_class === "wallet_signature" && Number.isFinite(su.verified_at) && su.freshness_ms === FIXTURE_FRESHNESS_MS &&
   /^sha256:[0-9a-f]{16}$/.test(su.nonce_ref) && su.grant_id === s1.grant, su);
 const rawNonce = st.match(/Nonce: ([0-9a-f]{32})/)[1];
 const sigUsed = sign(st, owner.n);
@@ -221,7 +232,7 @@ const ownerUser = await db.prepare("SELECT * FROM users WHERE id = ?").bind(owne
 const ch = await issueChallenge(env, { principal: ownerUser, action: "roles.grant", resource: { principal_id: "u9" }, payload: grantPayload("analyst"), now: T0 });
 check("challenge expired exactly at its expiry", (await errCode(() => verifyChallenge(env, { principal: ownerUser, challengeId: ch.challengeId, signature: sign(ch.statement, owner.n), now: T0 + CHALLENGE_TTL_MS }))) === "challenge_expired");
 const g = await verifyChallenge(env, { principal: ownerUser, challengeId: ch.challengeId, signature: sign(ch.statement, owner.n), now: T0 + CHALLENGE_TTL_MS - 1 });
-check("challenge valid 1 ms before expiry", g.grantId === ch.challengeId && g.expiresAt === T0 + CHALLENGE_TTL_MS - 1 + DEFAULT_STEP_UP_FRESHNESS_MS);
+check("challenge valid 1 ms before expiry", g.grantId === ch.challengeId && g.expiresAt === T0 + CHALLENGE_TTL_MS - 1 + FIXTURE_FRESHNESS_MS);
 const at = (now) => checkStepUp(env, { principal: ownerUser, action: "roles.grant", resource: { principal_id: "u9" }, payload: grantPayload("analyst"), grantId: g.grantId, now });
 check("grant fresh 1 ms before its window ends", (await at(g.expiresAt - 1)).ok === true);
 check("grant expired exactly at its window end", (await at(g.expiresAt)).body.reason === "grant_expired");
@@ -288,6 +299,48 @@ check("mechanism disabled: admin flag change fails closed", r.status === 403 && 
 r = await call(`/api/admin/users/${customer.id}`, { cookie: support.cookie, method: "PATCH", body: { note: "routine note" } });
 check("mechanism disabled: routine note unaffected", r.status === 200, r.json);
 delete env.STEP_UP_METHODS;
+
+// Freshness window unset (the owner has not decided it): fail closed, the
+// same way as a disabled mechanism. No state below writes anything.
+{
+  // The role handler nests the step-up body under `reason`; the step-up handlers answer it flat.
+  const reasonOf = (j) => (j && typeof j.reason === "object" && j.reason ? j.reason.reason : j && j.reason);
+  const s10 = await stepUp(owner, "roles.grant", { principal_id: customer.id }, grantPayload("auditor"));
+  const pending = await direct(handleAdminStepUpChallenge, "/api/admin/step-up/challenge", { cookie: owner.cookie, method: "POST", body: { action: "roles.grant", resource: { principal_id: other.id }, payload: grantPayload("analyst") } });
+  delete env.STEP_UP_FRESHNESS_MS;
+  const beforeUnset = await auditCount(), assignedBefore = await assignments(customer.id);
+  r = await direct(handleAdminStepUpChallenge, "/api/admin/step-up/challenge", { cookie: owner.cookie, method: "POST", body: { action: "roles.grant", resource: { principal_id: other.id }, payload: grantPayload("analyst") } });
+  check("freshness unset: no challenge issued (403 step_up_unavailable, freshness_unset)", r.status === 403 && r.json.error === "step_up_unavailable" && r.json.reason === "freshness_unset", r.json);
+  r = await direct(handleAdminStepUpVerify, "/api/admin/step-up/verify", { cookie: owner.cookie, method: "POST", body: { challenge_id: pending.json.challenge_id, signature: sign(pending.json.statement, owner.n) } });
+  check("freshness unset: an outstanding challenge cannot be verified", r.status === 403 && r.json.error === "step_up_unavailable" && r.json.reason === "freshness_unset", r.json);
+  check("… and stays a challenge (no grant minted)", (await db.prepare("SELECT status FROM step_up_grants WHERE id = ?").bind(pending.json.challenge_id).first()).status === "challenged");
+  r = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: owner.cookie, method: "POST", body: grantBody(customer.id, "auditor", { step_up_grant: s10.grant }) });
+  check("freshness unset: a grant verified earlier is refused (fail closed)", r.status === 403 && r.json.error === "step_up_unavailable" && reasonOf(r.json) === "freshness_unset", r.json);
+  r = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: owner.cookie, method: "POST", body: grantBody(customer.id, "auditor") });
+  check("freshness unset: a request without a grant gets the same refusal", r.status === 403 && r.json.error === "step_up_unavailable", r.json);
+  r = await call(`/api/admin/users/${other.id}`, { cookie: owner.cookie, method: "PATCH", body: { is_admin: false, reason: "fixture" } });
+  check("freshness unset: admin flag change fails closed", r.status === 403 && r.json.error === "step_up_unavailable", r.json);
+  check("freshness unset: nothing written by any refusal", (await auditCount()) === beforeUnset && (await assignments(customer.id)) === assignedBefore);
+  check("freshness unset: the earlier grant is still verified, not consumed", (await db.prepare("SELECT status FROM step_up_grants WHERE id = ?").bind(s10.grant).first()).status === "verified");
+  r = await call(`/api/admin/users/${customer.id}`, { cookie: support.cookie, method: "PATCH", body: { note: "routine note while unset" } });
+  check("freshness unset: routine actions unaffected", r.status === 200, r.json);
+  const quiet = await checkStepUp(env, { principal: ownerUser, action: "users.read", resource: {}, payload: {} });
+  check("freshness unset: a routine action is not required to step up", quiet.required === false);
+  env.STEP_UP_FRESHNESS_MS = "not-a-number";
+  r = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: owner.cookie, method: "POST", body: grantBody(customer.id, "auditor", { step_up_grant: s10.grant }) });
+  check("freshness invalid: treated as unset", r.status === 403 && reasonOf(r.json) === "freshness_unset", r.json);
+  // Once a value is set again the earlier grant is judged by its own expiry.
+  env.STEP_UP_FRESHNESS_MS = String(FIXTURE_FRESHNESS_MS);
+  r = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: owner.cookie, method: "POST", body: grantBody(customer.id, "auditor", { step_up_grant: s10.grant }) });
+  check("value set again: the unexpired grant works once", r.status === 201, r.json);
+  // A grant keeps the window it was verified under: changing the setting does not extend it.
+  const s11 = await stepUp(owner, "roles.grant", { principal_id: "u_win" }, grantPayload("analyst"));
+  const g11 = await db.prepare("SELECT * FROM step_up_grants WHERE id = ?").bind(s11.grant).first();
+  env.STEP_UP_FRESHNESS_MS = String(FIXTURE_FRESHNESS_MS * 10);
+  const late = await checkStepUp(env, { principal: ownerUser, action: "roles.grant", resource: { principal_id: "u_win" }, payload: grantPayload("analyst"), grantId: s11.grant, now: g11.grant_expires_at });
+  check("raising the window later does not extend an issued grant", late.ok !== true && late.body.reason === "grant_expired" && g11.freshness_ms === FIXTURE_FRESHNESS_MS, late.body);
+  env.STEP_UP_FRESHNESS_MS = String(FIXTURE_FRESHNESS_MS);
+}
 
 // Rollout per class: with only `roles` enforced, others pass through untouched.
 env.STEP_UP_ENFORCE = "roles";

@@ -10,7 +10,8 @@
 //      statement of the change to sign;
 //   2. verify    — the signature over that statement must recover the
 //      principal's wallet before the challenge expires; the grant is then
-//      fresh for STEP_UP_FRESHNESS_MS;
+//      fresh for STEP_UP_FRESHNESS_MS (a recorded unknown: unset, step-up
+//      is unavailable and every enforced action fails closed);
 //   3. consume   — the mutation's audited batch inserts a consumption row;
 //      a trigger aborts the batch unless the grant is verified, unexpired and
 //      bound to the same principal, action and digest (migration 0030).
@@ -35,7 +36,17 @@ const enc = (s) => new TextEncoder().encode(s);
 const hex = (b) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
 const sha256Hex = (s) => hex(sha256(enc(String(s))));
 
-export const DEFAULT_STEP_UP_FRESHNESS_MS = 5 * 60 * 1000;   // provisional, to be set after a usability baseline
+/**
+ * The freshness window is an owner decision, to be set after a usability
+ * baseline (#242). It has no default: while STEP_UP_FRESHNESS_MS is unset or
+ * not a positive whole number of milliseconds, no challenge is issued or
+ * verified and every enforced action answers 403 step_up_unavailable with
+ * reason `freshness_unset`. Routine actions are unaffected.
+ */
+export const STEP_UP_FRESHNESS = Object.freeze({
+  status: "unknown", decided_by: "the designated owner", issue: "#242", config: "STEP_UP_FRESHNESS_MS",
+  note: "set after a usability baseline; no default",
+});
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 export const METHOD_CLASSES = Object.freeze(["wallet_signature"]);
 export const STEP_UP_CLASSES = Object.freeze(["credentials", "routing", "model", "override", "roles"]);
@@ -101,15 +112,52 @@ export function policyFor(action) {
   return p;
 }
 
+/** The configured freshness window in ms, or null when unset or invalid (fail closed). */
 export function freshnessMs(env) {
-  const n = Number(env && env.STEP_UP_FRESHNESS_MS);
-  return Number.isFinite(n) && n > 0 ? n : DEFAULT_STEP_UP_FRESHNESS_MS;
+  const raw = env && env.STEP_UP_FRESHNESS_MS;
+  if (raw == null || String(raw).trim() === "") return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 export function enabledMethods(env) {
   const raw = env && env.STEP_UP_METHODS;
   if (raw == null) return ["wallet_signature"];
   return String(raw).split(",").map((s) => s.trim()).filter((m) => METHOD_CLASSES.includes(m));
 }
+/**
+ * Can step-up be performed at all here? { ok: true, methods, freshness } or
+ * { ok: false, reason } with reason `no_method` (STEP_UP_METHODS empty or
+ * "none") or `freshness_unset`. Every caller treats "not ok" as refusal.
+ */
+export function stepUpAvailability(env) {
+  const methods = enabledMethods(env);
+  if (!methods.length) return { ok: false, reason: "no_method" };
+  const freshness = freshnessMs(env);
+  if (freshness == null) return { ok: false, reason: "freshness_unset" };
+  return { ok: true, methods, freshness };
+}
+
+/**
+ * Every way step-up can refuse, and what the caller sees. None of them
+ * writes the change; the client keeps its form and can ask again.
+ */
+export const STEP_UP_FAILURE_STATES = Object.freeze({
+  unavailable_no_method:   { status: 403, error: "step_up_unavailable", reason: "no_method" },
+  unavailable_freshness:   { status: 403, error: "step_up_unavailable", reason: "freshness_unset" },
+  required_absent:         { status: 403, error: "step_up_required" },
+  grant_not_found:         { status: 403, error: "step_up_required", reason: "grant_not_found" },
+  grant_principal_mismatch:{ status: 403, error: "step_up_required", reason: "grant_principal_mismatch" },
+  grant_consumed:          { status: 403, error: "step_up_required", reason: "grant_consumed" },
+  grant_not_verified:      { status: 403, error: "step_up_required", reason: "grant_not_verified" },
+  grant_action_mismatch:   { status: 403, error: "step_up_required", reason: "grant_action_mismatch" },
+  grant_payload_mismatch:  { status: 403, error: "step_up_required", reason: "grant_payload_mismatch" },
+  grant_expired:           { status: 403, error: "step_up_required", reason: "grant_expired" },
+  challenge_expired:       { status: 403, error: "challenge_expired" },
+  challenge_cancelled:     { status: 409, error: "challenge_cancelled" },
+  challenge_reused:        { status: 409, error: "challenge_verified" },
+  signature_mismatch:      { status: 403, error: "signature_mismatch" },
+});
+
 /** Is step-up enforced for this action in this environment? */
 export function isEnforced(env, action) {
   const p = policyFor(action);
@@ -160,8 +208,9 @@ const newId = () => "su_" + crypto.randomUUID().replace(/-/g, "");
 export async function issueChallenge(env, { principal, action, resource = {}, payload = {}, summary, now = Date.now() }) {
   const p = policyFor(action);
   if (!p.required) throw new StepUpError("step_up_not_required", 400);
-  const methods = enabledMethods(env);
-  if (!methods.length) throw new StepUpError("step_up_unavailable", 403);
+  const avail = stepUpAvailability(env);
+  if (!avail.ok) throw new StepUpError("step_up_unavailable", 403, avail.reason);
+  const methods = avail.methods;
   if (!principal || !principal.id || !/^0x[0-9a-fA-F]{40}$/.test(principal.primary_wallet || "")) {
     throw new StepUpError("step_up_method_unavailable_for_principal", 403);
   }
@@ -185,7 +234,8 @@ export async function issueChallenge(env, { principal, action, resource = {}, pa
  * expired (server clock; `now >= expires` is expired). Returns the grant.
  */
 export async function verifyChallenge(env, { principal, challengeId, signature, now = Date.now() }) {
-  if (!enabledMethods(env).length) throw new StepUpError("step_up_unavailable", 403);
+  const avail = stepUpAvailability(env);
+  if (!avail.ok) throw new StepUpError("step_up_unavailable", 403, avail.reason);
   const g = await env.HEALTH_DB.prepare("SELECT * FROM step_up_grants WHERE id = ?").bind(String(challengeId || "")).first();
   if (!g) throw new StepUpError("challenge_not_found", 404);
   if (!principal || String(principal.id) !== g.principal_id) throw new StepUpError("challenge_principal_mismatch", 403);
@@ -194,7 +244,7 @@ export async function verifyChallenge(env, { principal, challengeId, signature, 
   if (typeof signature !== "string" || !/^0x[0-9a-fA-F]{128,130}$/.test(signature)) throw new StepUpError("malformed_signature", 400);
   const signer = recoverPersonalSignAddress(g.statement, signature);
   if (!signer || signer.toLowerCase() !== g.wallet_address) throw new StepUpError("signature_mismatch", 403);
-  const fresh = freshnessMs(env);
+  const fresh = avail.freshness;
   const res = await env.HEALTH_DB.prepare(
     `UPDATE step_up_grants SET status = 'verified', verified_at = ?, grant_expires_at = ?, freshness_ms = ?
       WHERE id = ? AND status = 'challenged' AND challenge_expires_at > ?`
@@ -228,7 +278,10 @@ export async function checkStepUp(env, { principal, action, resource = {}, paylo
   // `force`: always required here, whatever the rollout (the owner ceremony, #243).
   if (!force && !isEnforced(env, action)) return { required: false };
   const digest = payloadDigest(action, resource, payload);
-  if (!enabledMethods(env).length) return { required: true, ok: false, status: 403, body: { success: false, error: "step_up_unavailable", action } };
+  // Unavailable (no method, or the freshness window not decided): fail
+  // closed, even for a grant verified while it was available.
+  const avail = stepUpAvailability(env);
+  if (!avail.ok) return { required: true, ok: false, status: 403, body: { success: false, error: "step_up_unavailable", action, reason: avail.reason } };
   if (!grantId) return { required: true, ok: false, status: 403, body: { success: false, ...required(action, digest) } };
   const g = await env.HEALTH_DB.prepare("SELECT * FROM step_up_grants WHERE id = ?").bind(String(grantId)).first();
   let reason = null;

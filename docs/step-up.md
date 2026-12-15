@@ -1,5 +1,7 @@
 # Step-up for sensitive admin actions (#242)
 
+Version 2 (2026-12-15). History at the end.
+
 Code: `worker/lib/step-up.js`, `worker/handlers/admin/step-up.js`. Schema: `migrations/0030_step_up.sql`.
 Tests: `test/step-up.mjs`. Builds on roles (#239) and durable audit (#236).
 
@@ -70,14 +72,43 @@ change commits and the other gets `step_up_required`. The binding columns of a g
 | --- | --- | --- |
 | `STEP_UP_ENFORCE` | Comma-separated list of classes to enforce, or `all`. | unset: nothing enforced |
 | `STEP_UP_METHODS` | Enabled method classes. `none` disables step-up. | `wallet_signature` |
-| `STEP_UP_FRESHNESS_MS` | How long a verified grant stays usable. | 300000 (provisional) |
+| `STEP_UP_FRESHNESS_MS` | How long a verified grant stays usable, in whole milliseconds. | **unset: step-up unavailable** |
 
-Rollout is per class, starting with `roles`, as the issue asks. When a class is enforced and no method is
-enabled, every action in that class fails closed with **403 `step_up_unavailable`**. Routine actions are
-unaffected. Rollback means removing the class from `STEP_UP_ENFORCE`. Once policy changes are routed, that change
-is itself a `policy.update`, which requires step-up and two people; the break-glass path is #243.
+Rollout is per class, starting with `roles`, as the issue asks. Rollback means removing the class from
+`STEP_UP_ENFORCE`. Once policy changes are routed, that change is itself a `policy.update`, which requires step-up
+and two people; the break-glass path is #243.
 
-The 5-minute freshness window is provisional. Its final value is to be set after a usability baseline.
+### The freshness window is a recorded unknown
+
+The issue says the initial value is "to be set after a usability baseline". No baseline has been run, so the
+value is not decided and the code has no default (`STEP_UP_FRESHNESS` in `step-up.js` records this). While
+`STEP_UP_FRESHNESS_MS` is unset, empty, or not a positive whole number:
+
+- no challenge is issued and no outstanding challenge is verified;
+- every enforced action, and the always-stepped-up owner ceremony (#243), answers **403
+  `step_up_unavailable`** with `reason: "freshness_unset"`, even when the caller holds a grant verified earlier;
+- routine actions are unaffected, and nothing is written by any refusal.
+
+A grant keeps the window it was verified under (`freshness_ms` on the grant row). Raising the setting later does
+not extend an issued grant. Test suites set a fixture value; it is not a recommendation.
+
+## Safe failure states
+
+`STEP_UP_FAILURE_STATES` lists every refusal. Each is a 4xx with a stable code, none writes the change, and the
+console keeps the form so the user can try again.
+
+| State | Status | Error | Reason |
+| --- | --- | --- | --- |
+| No method enabled | 403 | `step_up_unavailable` | `no_method` |
+| Freshness window unset | 403 | `step_up_unavailable` | `freshness_unset` |
+| Required, no grant sent | 403 | `step_up_required` | |
+| Grant unknown, another principal's, consumed, not verified, for another action or payload, expired | 403 | `step_up_required` | `grant_*` |
+| Challenge expired | 403 | `challenge_expired` | |
+| Challenge cancelled | 409 | `challenge_cancelled` | |
+| Challenge already verified | 409 | `challenge_verified` | |
+| Signature by another key or over an edited statement | 403 | `signature_mismatch` | |
+
+Grant expiry uses the server clock: a grant is expired when `now >= grant_expires_at`.
 
 ## Audit
 
@@ -107,4 +138,33 @@ its route lands.
   390 px keyboard-only). This belongs with #241/#244.
 - A second factor or passkey method. The mechanism is an owner/security decision under #238, and smart-contract
   (ERC-1271) wallets cannot step up until it is made.
-- `step_up_required` cells in the role × action matrix (#240).
+- `step_up_required` cells in the role × action matrix (#240). These are requested from the matrix owner,
+  together with the route wiring; see "Requested" below.
+- The freshness value (owner, after a usability baseline) and enabling `STEP_UP_ENFORCE` in production.
+
+## Requested
+
+**Route-level matrix cells (#240, `test/admin-authz.mjs`).** Once `/api/admin/step-up/*` and the role routes are
+wired, replace the PENDING line "principal without a completed step-up" with real cells. Run the matrix twice: with
+`STEP_UP_ENFORCE=all` and a fixture `STEP_UP_FRESHNESS_MS`, and with `STEP_UP_FRESHNESS_MS` unset. For every routed
+action whose `STEP_UP_POLICY` row is `required: true`, assert the following:
+- an allowed principal without a grant gets 403 `step_up_required`;
+- the same principal with a grant for that exact change gets the allowed status;
+- with the window unset, the result is 403 `step_up_unavailable`;
+- a denied principal still gets 403 `forbidden`, because step-up never reveals more than the permission check.
+
+**Console flow (#241/#244, browser).** The console is read-only by owner decision, so no flow is built here. When
+a mutating console section is approved, add these to the keyboard-only checklist, on desktop and at 390 px:
+- the form shows before and after and asks for the reason;
+- "Request step-up" shows the statement;
+- signing returns to the form;
+- Cancel keeps the form;
+- an expired challenge or grant shows "Approval expired, request again" and keeps the form;
+- `step_up_unavailable` shows "Step-up is not available in this environment" and disables submit.
+
+## History
+
+- Version 2 (2026-12-15): the freshness window has no default. Unset or invalid means step-up is unavailable and
+  enforced actions fail closed (`reason: freshness_unset`). Added the failure-state table and the requested
+  matrix cells and console checklist.
+- Version 1 (#340): policy, challenge flow, single-use grants, provisional 5-minute window.

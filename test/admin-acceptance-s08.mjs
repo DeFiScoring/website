@@ -39,6 +39,8 @@ const LOCATOR_HOST = "rpc-s08.fixture.example";
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
   ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles",
+  // Step-up freshness is an owner decision (#242) with no default; a fixture value here.
+  STEP_UP_FRESHNESS_MS: "300000",
   FIXTURE_S08_V1: V1, FIXTURE_S08_V2: V2, FIXTURE_S08_V3: V3, fixture_s08: `https://${LOCATOR_HOST}/rpc`,
 };
 const envSU = { ...env, STEP_UP_ENFORCE: "all" };
