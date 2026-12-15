@@ -198,8 +198,22 @@ for (const fkOn of [true, false]) {
       const ok = check(`${label}: export is the account's own: profile, ${want.length} identit${want.length === 1 ? "y" : "ies"}, ${wallet ? 1 : 0} wallet`,
         ex.status === 200 && body.profile && body.profile.id === uid && JSON.stringify(ids) === JSON.stringify(want) &&
         JSON.stringify(wallets) === JSON.stringify(wallet ? [wallet.toLowerCase()] : []), { status: ex.status, ids, want, wallets });
-      const leak = ["bystander", "hash-ak", "signature", "message_hash", KEY, "dsk_fix"].filter((s) => text.includes(s));
+      // Value-based: the stored SIWE signatures and message hashes, API key
+      // hashes and session ids must not appear (the key's display prefix may).
+      const secretValues = [
+        ...h.q("SELECT signature AS v FROM wallet_connections WHERE user_id = ? UNION ALL SELECT message_hash FROM wallet_connections WHERE user_id = ?", uid, uid).map((r) => r.v),
+        ...h.q("SELECT key_hash AS v FROM api_keys WHERE user_id = ?", uid).map((r) => r.v),
+        ...h.q("SELECT id AS v FROM sessions WHERE user_id = ?", uid).map((r) => r.v),
+      ].filter(Boolean);
+      const leak = ["bystander", KEY].filter((s) => text.includes(s)).concat(secretValues.filter((v) => text.includes(v)).map((v) => v.slice(0, 10) + "…"));
       check(`${label}: export carries no other account's data and no secret (key hash, SIWE signature, session key)`, !leak.length, leak);
+      if ("watched_wallets" in body) {
+        misses.exportSections = "profile, sign-in identities, linked wallets, subscription, quotas, watched wallets, alerts, API key metadata, portfolios";
+        check(`${label}: export includes the account's personal-feature data (owner decision 2026-12-15)`,
+          body.complete === true && body.watched_wallets.length === 1 && body.alert_rules.length === 1 && body.alert_channels.length === 1 &&
+          body.api_keys.length === 1 && body.api_keys[0].usage.length === 1 && body.portfolios.length === 1 && body.portfolios[0].sources.length === 1 && body.quotas.length === 1,
+          { complete: body.complete, unavailable: body.unavailable });
+      }
       check(`${label}: export is a no-store attachment`, /no-store/.test(ex.headers["cache-control"] || "") && /attachment/.test(ex.headers["content-disposition"] || ""), ex.headers);
       if (ok) built.export.add(label);
     }
@@ -250,7 +264,7 @@ for (const tag of ["fkOn", "fkOff"]) {
   const closed = [...FK_OFF_KNOWN].filter((t) => !missed.has(t) && t !== "api_key_usage" && t !== "portfolio_sources");
   if (closed.length) console.log(`note  the delete handler now erases ${closed.join(", ")} itself: remove ${closed.length === 1 ? "it" : "them"} from FK_OFF_KNOWN`);
 }
-console.log("export covers: profile, sign-in identities, linked wallets. It does not include watched wallets, alert rules or channels, API keys (metadata), portfolios or the subscription; the wallet DSAR export (?address=) covers health scores, watchlists, votes and intel events.");
+console.log(`export covers: ${misses.exportSections || "profile, sign-in identities, linked wallets (personal-feature data once worker/lib/account-export.js is wired in, #255)"}; the wallet DSAR export (?address=) covers health scores, watchlists, votes and intel events.`);
 console.log("proposed in #255, not built here: unlinking an email or Google method; protecting the last sign-in method; sign out of all sessions; account recovery for a lost method; identity-collision recovery flow.");
 
 const failed = results.filter((x) => !x).length;
