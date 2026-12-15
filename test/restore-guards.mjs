@@ -12,6 +12,12 @@ import { authorize } from "../worker/lib/permissions.js";
 import { verifyAuditChain } from "../worker/lib/audit.js";
 import { addCredential, verifyCredential, activateCredential, retireCredential, revokeCredential, resolveCredential } from "../worker/lib/chain/credentials.js";
 import { runRestoreGuards, checkAuditTrust } from "../worker/lib/restore-guard.js";
+import { readFileSync } from "node:fs";
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { eip191Digest } from "../worker/lib/auth.js";
+import { issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
+import { requestRecovery, verifyRecovery, cancelRecovery, completeRecovery, recoveryResource, recoveryPayload } from "../worker/lib/owner.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -135,6 +141,96 @@ check("guarded: the retired reference cannot be raised again", raised === "inval
   const bad = await restore({ tamper: (x) => (x.action === "credential.change" && x.target_id === "cred:rg.b" && /revoked/.test(x.after_json || "") ? { ...x, reason: "edited" } : x) });
   const rb = await checkAuditTrust(bad.HEALTH_DB);
   check("refuses audit_chain_invalid when a credential audit row was edited", !rb.ok && rb.refused === "audit_chain_invalid" && rb.problems.some((p) => p.kind === "edited"), rb);
+}
+// ---- owner recovery (#243): a restore keeps a recovery's revocation and never reopens a request ----
+// Proposed request table (test/fixtures/owner/proposed-owner-recovery.sql);
+// fixture waiting period and step-up window; synthetic keys made here.
+{
+  const RECOVERY_SQL = readFileSync("./test/fixtures/owner/proposed-owner-recovery.sql", "utf8");
+  const WAIT = 60_000;
+  const mk = () => { const e = { ...mkEnv(), OWNER_RECOVERY_WAIT_MS: String(WAIT), STEP_UP_FRESHNESS_MS: "300000" }; e.HEALTH_DB.db.exec(RECOVERY_SQL); return e; };
+  const rv = mk(); const rdb = rv.HEALTH_DB;
+  const key = (n) => new Uint8Array(32).fill(n);
+  const addr = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key(n), false).slice(1))).toString("hex").slice(-40);
+  const signWith = (msg, n) => { const sg = secp256k1.sign(eip191Digest(msg), key(n)); return "0x" + Buffer.from(sg.toCompactRawBytes()).toString("hex") + (27 + sg.recovery).toString(16).padStart(2, "0"); };
+  const P = { o1: 0xe1, o2: 0xe2, n: 0xe3, m: 0xe4 };   // o1 subject (key compromised), o2 verifier, n and m beneficiaries
+  let rc = T0 + 10_000_000;
+  const rtick = (ms = 1000) => (rc += ms);
+  for (const [id, n] of Object.entries(P)) {
+    await rdb.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind("u_" + id, addr(n), rc, rc).run();
+    await rdb.prepare("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)").bind("s_" + id, "u_" + id, addr(n), rc, rc + 864e5, rc).run();
+  }
+  for (const id of ["o1", "o2"]) {
+    await rdb.prepare("INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, reason) VALUES (?, ?, 'owner', NULL, 'active', 'fixture', ?, 'fixture grant')").bind("ra_" + id, "u_" + id, rc).run();
+  }
+  const U = async (id) => rdb.prepare("SELECT * FROM users WHERE id = ?").bind("u_" + id).first();
+  const grantFor = async (who, reqId) => {
+    const row = await rdb.prepare("SELECT * FROM owner_recovery_requests WHERE id = ?").bind(reqId).first();
+    const u = await U(who);
+    const c = await issueChallenge(rv, { principal: u, action: "recovery.execute", resource: recoveryResource(row), payload: recoveryPayload(row), now: rc });
+    return (await verifyChallenge(rv, { principal: u, challengeId: c.challengeId, signature: signWith(c.statement, P[who]), now: rtick() })).grantId;
+  };
+  // R1 requested and verified, then the backup.
+  const R1 = (await requestRecovery(rv, { user: await U("n"), kind: "compromised_key", subjectOwnerId: "u_o1", recordRef: "test-record-rg-0001", reason: "fixture: key exposed", now: rtick() })).request_id;
+  await verifyRecovery(rv, { actor: await U("o2"), requestId: R1, recordRef: "test-record-rg-0001", method: "private_record_check", reason: "checked", now: rtick() });
+  const RT = ["users", "sessions", "role_assignments", "owner_recovery_requests", "owner_recovery_notices"];
+  const snap = {};
+  for (const t of RT) snap[t] = (await rdb.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all()).results;
+  // After the backup: R1 is cancelled; R2 (same subject) is requested, verified and completed.
+  await cancelRecovery(rv, { actor: await U("o2"), requestId: R1, reason: "fixture: superseded", now: rtick() });
+  const R2 = (await requestRecovery(rv, { user: await U("m"), kind: "compromised_key", subjectOwnerId: "u_o1", recordRef: "test-record-rg-0002", reason: "fixture: key exposed", now: rtick() })).request_id;
+  await verifyRecovery(rv, { actor: await U("o2"), requestId: R2, recordRef: "test-record-rg-0002", method: "private_record_check", reason: "checked", now: rtick() });
+  rtick(WAIT);
+  const done = await completeRecovery(rv, { actor: await U("o2"), requestId: R2, reason: "fixture recovery", stepUpGrant: await grantFor("o2", R2), now: rtick() });
+  check("recovery live: completed, the subject's owner assignment revoked", done.status === "completed" && done.revoked_assignment_ids.join() === "ra_o1", done);
+  const recAudit = (await rdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+
+  const restoreRecovery = async ({ drop = () => false } = {}) => {
+    const e = mk(); const d = e.HEALTH_DB;
+    for (const t of RT) for (const r of snap[t]) {
+      if (drop(t, r)) continue;
+      const c = Object.keys(r); await d.prepare(`INSERT INTO ${t} (${c.join(", ")}) VALUES (${c.map(() => "?").join(", ")})`).bind(...c.map((k) => r[k])).run();
+    }
+    for (const r of recAudit) { const c = Object.keys(r); await d.prepare(`INSERT INTO admin_audit_log (${c.join(", ")}) VALUES (${c.map(() => "?").join(", ")})`).bind(...c.map((k) => r[k])).run(); }
+    return e;
+  };
+  {
+    const plain = await restoreRecovery();
+    observe("recovery-plain-restore", {
+      subject_owner_active: !!(await plain.HEALTH_DB.prepare("SELECT 1 FROM role_assignments WHERE id = 'ra_o1' AND status = 'active'").first()),
+      r1_status: (await plain.HEALTH_DB.prepare("SELECT status FROM owner_recovery_requests WHERE id = ?").bind(R1).first()).status,
+    });
+  }
+  const rr = await restoreRecovery();
+  const rdb2 = rr.HEALTH_DB;
+  const gout = await runRestoreGuards(rr, { now: rtick() });
+  check("recovery restore: the audit log is trusted, recovery times included", gout.trust.ok && gout.ok, gout);
+  check("recovery restore: the completed recovery's revocation of the subject is re-applied",
+    gout.recovery.revoked.map((x) => x.assignment_id).join() === "ra_o1" && (await rdb2.prepare("SELECT status, revoked_by FROM role_assignments WHERE id = 'ra_o1'").first()).status === "revoked", gout.recovery);
+  check("recovery restore: the subject's restored sessions are ended", (await rdb2.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id = 'u_o1'").first()).n === 0);
+  check("recovery restore: the request cancelled after the backup is not reopened",
+    gout.recovery.closed.map((x) => [x.request_id, x.from, x.by].join()).join() === [R1, "verified", "owner.recovery_cancel"].join() &&
+    (await rdb2.prepare("SELECT status, cancelled_by FROM owner_recovery_requests WHERE id = ?").bind(R1).first()).status === "cancelled", gout.recovery.closed);
+  rtick(WAIT);
+  let reopened = null;
+  try { await completeRecovery(rr, { actor: await rdb2.prepare("SELECT * FROM users WHERE id = 'u_o2'").first(), requestId: R1, reason: "try again", now: rtick() }); } catch (x) { reopened = x.code; }
+  check("recovery restore: the closed request cannot be completed", reopened === "recovery_cancelled", reopened);
+  check("recovery restore: the guard never re-grants (the lost beneficiary grant stays absent for the owner to redo)",
+    !(await rdb2.prepare("SELECT 1 FROM role_assignments WHERE principal_id = 'u_m' AND status = 'active'").first()));
+  const rg = (await rdb2.prepare("SELECT action, actor_id FROM admin_audit_log WHERE action IN ('role.restore_guard', 'owner.recovery_restore_guard')").all()).results;
+  check("recovery restore: each lowering is audited by system:restore-guard", rg.length === 2 && rg.every((x) => x.actor_id === "system:restore-guard"), rg);
+  check("recovery restore: the audit chain still verifies", verifyAuditChain((await rdb2.prepare("SELECT * FROM admin_audit_log WHERE chain_seq IS NOT NULL").all()).results).ok);
+  const again2 = await runRestoreGuards(rr, { now: rtick() });
+  check("recovery restore: a second run lowers nothing", again2.ok && again2.recovery.revoked.length === 0 && again2.recovery.closed.length === 0, again2.recovery);
+  // The restore also lost the other owner: revoking the subject would leave none.
+  const lone = await restoreRecovery({ drop: (t, r) => t === "role_assignments" && r.id === "ra_o2" });
+  const lout = await runRestoreGuards(lone, { now: rtick() });
+  check("recovery restore, subject is the only owner left: revocation refused by the last-owner guard and reported for the owner",
+    !lout.ok && lout.recovery.needs_owner_decision.length === 1 && lout.recovery.needs_owner_decision[0].refused === "last_owner" &&
+    !!(await lone.HEALTH_DB.prepare("SELECT 1 FROM role_assignments WHERE id = 'ra_o1' AND status = 'active'").first()), lout.recovery);
+  check("… the subject's sessions are still ended", (await lone.HEALTH_DB.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id = 'u_o1'").first()).n === 0);
+  const noStore = await runRestoreGuards(e2, { now: tick() });
+  check("without the recovery table the recovery guard is skipped", noStore.recovery.skipped === "no_recovery_store" && noStore.ok, noStore.recovery);
 }
 check("no network request was attempted", fetched === 0, fetched);
 
