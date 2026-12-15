@@ -191,6 +191,9 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     // Credential references (#210): every change passes the one hook in
     // lib/chain/credentials.js (credentials.rotate + step-up + audit).
     handleAdminCredentialAdd: "addCredential", handleAdminCredentialOperation: "applyCredentialOperation",
+    // Read-only console views (#244): GET only, then requirePermission with the module's exported
+    // READ_ACTION (universe-read.js readOnlyGate). The action is checked below: declared, read-only.
+    handleAdminUniverseRead: "readOnlyGate", handleAdminModelsRead: "readOnlyGate", handleAdminIncidentsRead: "readOnlyGate",
   };
   const missing = [];
   let handlers = 0;
@@ -208,6 +211,23 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     }
   }
   check(`lint: all ${handlers} admin handlers authorize an explicit, declared action`, handlers >= 20 && missing.length === 0, missing);
+  {
+    // Every handler that authorizes through readOnlyGate passes its module's READ_ACTION, a literal
+    // declared permission that does not mutate; the gate itself calls requirePermission.
+    const gateSrc = fs.readFileSync("worker/handlers/admin/universe-read.js", "utf8");
+    const bad = [];
+    let gated = 0;
+    for (const f of fs.readdirSync("worker/handlers/admin")) {
+      const src = fs.readFileSync("worker/handlers/admin/" + f, "utf8");
+      const calls = [...src.matchAll(/await readOnlyGate\(request, env, (\w+)\)/g)].map((m) => m[1]);
+      if (!calls.length) continue;
+      gated++;
+      const decl = src.match(/export const READ_ACTION = "([^"]+)"/);
+      if (!calls.length || calls.some((c) => c !== "READ_ACTION") || !decl || !PERMISSIONS[decl[1]] || PERMISSIONS[decl[1]].mutates) bad.push({ f, calls, action: decl && decl[1] });
+    }
+    check(`lint: ${gated} read-only views authorize through readOnlyGate with a declared, read-only READ_ACTION (GET only, then requirePermission)`,
+      gated === Object.values(EXEMPT).filter((v) => v === "readOnlyGate").length && bad.length === 0 && /request\.method !== "GET"/.test(gateSrc) && /requirePermission\(request, env, action\)/.test(gateSrc), bad);
+  }
   const userPatch = fs.readFileSync("worker/handlers/admin/users.js", "utf8");
   check("lint: user PATCH checks suspend, admin flag and note separately",
     ["users.suspend", "users.admin_flag", "users.note"].every((a) => userPatch.includes(`"${a}"`)), null);
