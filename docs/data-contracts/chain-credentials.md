@@ -112,7 +112,7 @@ Limit: a Worker cannot see DNS answers, so a public name that resolves to a priv
 
 ## Not yet covered
 
-- **Mapping the legacy global keys onto references per endpoint** (the compatibility layer). It lands when `lib/providers.js` moves onto the adapters (#205/#212).
+- **Mapping the legacy global keys onto references per endpoint.** The URL overrides (`ETH_RPC_URL`, `RPC_URL_<chainId>`, `ARB_RPC_URL`, `POLY_RPC_URL`) are mapped onto registry endpoints by the #212 compatibility profile (`docs/data-contracts/https-rpc-adapter.md`). The account-wide API keys (`ALCHEMY_KEY` and the rest) are not mapped yet. That lands when `lib/providers.js` moves onto the adapters (#205/#212).
 - **Typed-operation integration with the chain interface.** The interface is #205, PR #307. `READ_METHODS` is the egress-level allowlist those operations map onto.
 - **The connector key format.** Out of scope; it belongs to #207.
 - **Route wiring.** Deferred through #200.

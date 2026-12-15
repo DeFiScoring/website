@@ -5,7 +5,13 @@ import * as iface from "../worker/lib/chain/interface.js";
 import { createRouter } from "../worker/lib/chain/router.js";
 import {
   createHttpsRpcAdapter, egressTransport, rpcErrorCode, TransportError, READ_METHODS,
+  compatProfile, compatSignInBinding, createCompatAdapter, compatEthCall, COMPAT_PROVIDERS,
 } from "../worker/lib/chain/adapters/https-rpc.js";
+import { rpcCall } from "../worker/lib/chain/egress.js";
+import { ethCall as legacyEthCall } from "../worker/lib/providers.js";
+import { CHAINS_BY_CHAINID } from "../worker/lib/chains.js";
+import { D1 } from "./d1.mjs";
+import { readFileSync } from "node:fs";
 import { runConformance } from "./chain-conformance.mjs";
 import { createChain } from "./sim/chain.mjs";
 import { createEndpoint } from "./sim/endpoints.mjs";
@@ -356,6 +362,113 @@ try {
       check(`parity at finalized block ${finalized}: ${op}(${JSON.stringify(req).slice(0, 60)}) equal value and block`, eq, { h, s });
     }
     check("parity covers a token read and transfer logs (not only empty values)", !!tokenAddr && same === reqs.length, { tokenAddr, same });
+  }
+
+  // ------------------------------------------------------------- ETH_RPC_URL compatibility profile (#212 item 7)
+  // The overrides become registry rows (proposed seed, test/fixtures/https-rpc/) read
+  // through egress (#210) and this adapter. The stand-in RPC answers exactly as
+  // test/flow2.mjs's EIP-1271 fixture does (magic value for the Safe, revert
+  // otherwise), plus the identity calls any real node answers. It is a fetch stub
+  // for *.test.invalid; nothing leaves the process.
+  {
+    const db = new D1("./migrations");
+    db.db.exec(readFileSync("test/fixtures/https-rpc/proposed-compat-profile.sql", "utf8"));
+    const chainRows = (await db.prepare("SELECT id, expected_network_id FROM chains WHERE family = 'evm' ORDER BY id").all()).results;
+    const seeded = (await db.prepare("SELECT * FROM provider_endpoints WHERE provider_id IN (?, ?) ORDER BY id").bind(COMPAT_PROVIDERS.perChain, COMPAT_PROVIDERS.legacy).all()).results;
+    check("compat seed: one per-chain endpoint for every EVM chain plus the ETH/ARB/POLY legacy endpoints, all registered at 0 bps, located by binding name only",
+      seeded.length === chainRows.length + 3 && seeded.every((e) => e.enrollment_state === "registered" && e.traffic_bps === 0 && /^bind:[A-Z0-9_]+$/.test(e.locator_ref))
+      && seeded.find((e) => e.id === "env-rpc:ethereum").locator_ref === "bind:RPC_URL_1" && seeded.find((e) => e.id === "env-rpc-legacy:ethereum").locator_ref === "bind:ETH_RPC_URL",
+      seeded.map((e) => [e.id, e.locator_ref, e.enrollment_state]));
+    check("compat seed: the seed rows match compatProfile's descriptors (id, provider, locator, priority)",
+      compatProfile(Object.fromEntries(seeded.map((e) => [e.locator_ref.slice(5), "set"])), chainRows).every((d) => {
+        const row = seeded.find((e) => e.id === d.endpoint_id);
+        return row && row.provider_id === d.provider_id && row.locator_ref === d.locator_ref && row.priority === d.priority && row.chain_id === d.chain_id;
+      }));
+
+    const SAFE = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd", BAD = "0x1111111111111111111111111111111111111111";
+    const G1 = "0x" + "e1".repeat(32);           // fixture genesis; recording the real one is an operator step
+    let genesisServed = G1;
+    const hits = [];
+    const answer = (b) => {
+      if (b.method === "eth_chainId") return { result: "0x1" };
+      if (b.method === "eth_getBlockByNumber") {
+        const n = b.params[0] === "latest" ? 100 : Number(BigInt(b.params[0]));
+        return { result: { number: "0x" + n.toString(16), hash: n === 0 ? genesisServed : "0x" + n.toString(16).padStart(64, "0"), parentHash: "0x" + "00".repeat(32), timestamp: "0x1" } };
+      }
+      if (b.method === "eth_call") {
+        const { to, data } = b.params[0];
+        if (to.toLowerCase() === SAFE && data.startsWith("0x1626ba7e")) return { result: "0x1626ba7e" + "0".repeat(56) };
+        return { error: { code: 3, message: "execution reverted" } };
+      }
+      return { error: { code: -32601, message: "method not found" } };
+    };
+    const stubFetch = async (input, init) => {
+      const u = new URL(String((input && input.url) || input));
+      if (!u.hostname.endsWith(".test.invalid")) { outbound.push(u.hostname); throw new Error("outbound network disabled in this suite"); }
+      const b = JSON.parse(init.body);
+      hits.push({ host: u.hostname, method: b.method });
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: b.id, ...answer(b) }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const suiteFetch = globalThis.fetch;
+    globalThis.fetch = stubFetch;   // the legacy path (lib/providers.js) uses the global fetch
+    try {
+      // Parity of binding choice with the legacy sign-in fallback, observed by which host it called.
+      const combos = [
+        { ETH_RPC_URL: "https://eth.test.invalid" },
+        { ETH_RPC_URL: "https://eth.test.invalid", RPC_URL_1: "https://rpc1.test.invalid" },
+        { RPC_URL_42161: "https://rpc42161.test.invalid", ARB_RPC_URL: "https://arb.test.invalid" },
+        { ARB_RPC_URL: "https://arb.test.invalid" },
+        {},
+      ];
+      const hostToBinding = { "eth.test.invalid": "ETH_RPC_URL", "rpc1.test.invalid": "RPC_URL_1", "rpc42161.test.invalid": "RPC_URL_42161", "arb.test.invalid": "ARB_RPC_URL" };
+      let agree = 0, total = 0;
+      for (const env of combos) {
+        for (const chainId of [1, 42161]) {
+          hits.length = 0;
+          await legacyEthCall(CHAINS_BY_CHAINID[chainId], env, SAFE, "0x1626ba7e");
+          const legacyBinding = hits.length ? hostToBinding[hits[0].host] : null;
+          const row = chainRows.find((c) => c.expected_network_id === "eip155:" + chainId);
+          total++; if (compatSignInBinding(env, row) === legacyBinding) agree++;
+        }
+      }
+      check("compat profile picks the same binding the legacy sign-in fallback calls (RPC_URL_<id> before ETH_RPC_URL; ARB_RPC_URL is not a sign-in binding)", agree === total, { agree, total });
+      const descr = compatProfile({ ETH_RPC_URL: "https://eth.test.invalid", RPC_URL_1: "https://rpc1.test.invalid" }, chainRows);
+      check("compat profile descriptors name bindings only, never a value",
+        descr.length === 2 && descr[0].binding === "RPC_URL_1" && descr[1].binding === "ETH_RPC_URL" && !JSON.stringify(descr).includes("test.invalid"), descr.map((d) => d.binding));
+
+      // The flow2 EIP-1271 fixture calls through registry row → egress → adapter.
+      const FLOW2_URL = ["https:", "", "rpc.test.invalid"].join("/");    // flow2's ETH_RPC_URL
+      await db.prepare("UPDATE chains SET expected_genesis_hash = ? WHERE id = 'ethereum'").bind(G1).run();
+      const env = { HEALTH_DB: db, ETH_RPC_URL: FLOW2_URL };
+      const [d] = compatProfile(env, chainRows.filter((c) => c.id === "ethereum"));
+      const expected1 = { networkId: "eip155:1", genesisHash: G1 };
+      const mk = (e = env) => compatEthCall(createCompatAdapter(e, d, { rpcCall, expected: expected1, fetch: stubFetch }).adapter);
+      const modern = "0x1626ba7e" + "11".repeat(32) + "40".padStart(64, "0") + "41".padStart(64, "0") + "22".repeat(65) + "00".repeat(31);
+
+      let r = await mk()(SAFE, modern);
+      check("compat: an endpoint that is only registered is refused by egress (the caller keeps its existing fallback)", !r.ok && r.error.code === "unavailable", r);
+      await db.prepare("UPDATE provider_endpoints SET enrollment_state = 'verifying' WHERE id = ?").bind(d.endpoint_id).run();
+      hits.length = 0;
+      r = await mk()(SAFE, modern);
+      const legacySafe = await legacyEthCall(CHAINS_BY_CHAINID[1], { ETH_RPC_URL: FLOW2_URL }, SAFE, modern);
+      check("compat: the Safe's isValidSignature answers the ERC-1271 magic value, the same as the legacy ETH_RPC_URL path",
+        r.ok && r.value.slice(2, 10) === "1626ba7e" && r.value === legacySafe, { r, legacy: legacySafe && legacySafe.slice(0, 10) });
+      const order = hits.map((h) => h.method);
+      check("compat: the network identity (chain id, genesis) is checked before the call", order.indexOf("eth_chainId") > -1 && order.indexOf("eth_chainId") < order.indexOf("eth_call") && hits.every((h) => h.host === "rpc.test.invalid"), order);
+      r = await mk()(BAD, modern);
+      const legacyBad = await legacyEthCall(CHAINS_BY_CHAINID[1], { ETH_RPC_URL: FLOW2_URL }, BAD, modern);
+      check("compat: a contract that does not return the magic value is refused, as on the legacy path (null)", !r.ok && legacyBad === null, { r, legacyBad });
+      genesisServed = "0x" + "99".repeat(32);
+      r = await mk()(SAFE, modern);
+      const legacyWrong = await legacyEthCall(CHAINS_BY_CHAINID[1], { ETH_RPC_URL: FLOW2_URL }, SAFE, modern);
+      check("compat adds the identity gate: an override pointing at another network is refused (wrong_network), where the legacy path would accept it",
+        !r.ok && r.error.code === "wrong_network" && typeof legacyWrong === "string", { code: r.error && r.error.code });
+      genesisServed = G1;
+      r = await mk({ HEALTH_DB: db })(SAFE, modern);
+      check("compat: with the binding unset the read fails closed (no host to call)", !r.ok && r.error.code === "unavailable", r);
+    } finally {
+      globalThis.fetch = suiteFetch;
+    }
   }
 
   // ------------------------------------------------------------- no credential or URL in any output
