@@ -60,7 +60,11 @@ void eip191Digest;
 const A = (role) => ({ role_id: role, status: "active", expires_at: null, scope_json: null });
 const who = (n, id, ...roles) => ({ n, user: { id, primary_wallet: addrFor(n) }, principal: { id, is_admin: 0, assignments: roles.map(A) }, mode: "roles" });
 const O = who(0xe1, "u_operator", "infra_operator");
-const P = who(0xe2, "u_approver", "infra_operator");
+// Owner decision on #214 (2026-12-10): canary, allocation, rollback, quarantine and retire are
+// Super Admin (`owner`) only; the infrastructure operator O keeps register, verify and start shadow.
+// The invalid-transition cells use a principal who holds the permission, so the refusal they
+// prove is the state machine's, never a role denial.
+const P = who(0xe2, "u_approver", "owner");
 
 let seq = 0;
 const spec = (id, prov) => ({ id, providerId: prov, chainId: "fixture-evm", capabilities: [{ capability: "state_at_block" }, { capability: "latest_block" }, { capability: "finalized_block" }], locatorRef: "bind:fixture_" + id.toLowerCase() });
@@ -72,13 +76,13 @@ async function endpointIn(target) {
   await run(`INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES (?, ?, 'https_rpc', 'designated_owner', 0, 0)`, prov, prov);
   await register(env, O, spec(id, prov), { reason: "conformance" });
   if (target === "registered") return id;
-  if (target === "retired_from_registered") { await retire(env, O, id, { reason: "conformance" }); return id; }
+  if (target === "retired_from_registered") { await retire(env, P, id, { reason: "conformance" }); return id; }
   await startVerification(env, O, id, { reason: "conformance" });
   if (target === "verifying") return id;
   await recordVerification(env, O, id, sim(), { reason: "conformance" });
   if (target === "shadow") return id;
-  if (target === "quarantined") { await quarantine(env, O, id, { reason: "conformance" }); return id; }
-  if (target === "retired") { await retire(env, O, id, { reason: "conformance" }); return id; }
+  if (target === "quarantined") { await quarantine(env, P, id, { reason: "conformance" }); return id; }
+  if (target === "retired") { await retire(env, P, id, { reason: "conformance" }); return id; }
   await runShadow(env, O, id, { candidate: sim(), reference: sim(), referenceEndpointId: "REF", samples });
   await approveCanary(env, P, id, { reason: "conformance" });
   if (target === "canary") return id;
@@ -93,9 +97,9 @@ const CALL = {
   start_shadow: (id) => recordVerification(env, O, id, sim(), { reason: "conformance" }),
   approve_canary: (id) => approveCanary(env, P, id, { reason: "conformance" }),
   increase_allocation: (id) => increase(env, P, id, { reason: "conformance" }),
-  roll_back: (id) => rollBack(env, O, id, { reason: "conformance" }),
-  quarantine: (id) => quarantine(env, O, id, { reason: "conformance" }),
-  retire: (id) => retire(env, O, id, { reason: "conformance" }),
+  roll_back: (id) => rollBack(env, P, id, { reason: "conformance" }),
+  quarantine: (id) => quarantine(env, P, id, { reason: "conformance" }),
+  retire: (id) => retire(env, P, id, { reason: "conformance" }),
 };
 const OWNED_ELSEWHERE = {
   publish_routing_revision: "#320 routing revisions (worker/lib/chain/routing-policy.js)",
@@ -138,7 +142,7 @@ for (const a of actions.actions) {
     else if (step.action === "start_shadow") await recordVerification(env, O, id, sim(), { reason: step.step });
     else if (step.action === "approve_canary") { await runShadow(env, O, id, { candidate: sim(), reference: sim(), referenceEndpointId: "REF", samples }); await approveCanary(env, P, id, { reason: step.step }); }
     else if (step.action === "quarantine" && /automatic/.test(step.step)) await guard(env, id, "finalized_divergence", { shadow: "rehearsal" });
-    else if (step.action === "retire") await retire(env, O, id, { reason: step.step });
+    else if (step.action === "retire") await retire(env, P, id, { reason: step.step });
     else { walked.push(`${step.step}: ${step.backed_by || (step.action ? OWNED_ELSEWHERE[step.action] : "read-only (#388 input trace)")}`); continue; }
     const s = await stateOf(id);
     check(`rehearsal "${step.step}" → ${step.expect_state}`, s === step.expect_state, s);
