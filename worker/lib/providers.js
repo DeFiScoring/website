@@ -17,6 +17,7 @@
 // the project already has, and silently upgrades when richer keys are added.
 // ----------------------------------------------------------------------------
 
+import { scoringFetch } from "./scoring-fetch.js";
 import { dropSpamTokens } from './spam-filter.js';
 
 const ETHERSCAN_V2 = 'https://api.etherscan.io/v2/api';
@@ -49,7 +50,7 @@ function bigIntToAmount(raw, decimals) {
 async function alchemyRpc(chain, env, method, params) {
   if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
   const url = `https://${chain.alchemy}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`;
-  const r = await fetch(url, {
+  const r = await scoringFetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
@@ -73,7 +74,7 @@ export async function alchemyRpcBatch(chain, env, calls) {
   if (!calls.length) return [];
   const url = `https://${chain.alchemy}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`;
   const body = calls.map((c, i) => ({ jsonrpc: '2.0', id: i, method: c.method, params: c.params }));
-  const r = await fetch(url, {
+  const r = await scoringFetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -94,7 +95,7 @@ export async function alchemyRpcBatch(chain, env, calls) {
 async function moralisGet(chain, env, path) {
   if (!chain.moralis || !env.MORALIS_KEY) throw new Error('moralis unavailable');
   const url = `https://deep-index.moralis.io/api/v2.2${path}${path.includes('?') ? '&' : '?'}chain=${chain.moralis}`;
-  const r = await fetch(url, { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
+  const r = await scoringFetch(url, { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
   if (!r.ok) throw new Error(`moralis http ${r.status}`);
   return r.json();
 }
@@ -110,7 +111,7 @@ export async function etherscanCall(chain, env, params) {
   url.searchParams.set('chainid', String(chain.chainId));
   url.searchParams.set('apikey', env.ETHERSCAN_API_KEY);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  const res = await fetch(url.toString());
+  const res = await scoringFetch(url.toString());
   if (!res.ok) throw new Error(`etherscan http ${res.status}`);
   const data = await res.json();
   // The `proxy` module speaks raw JSON-RPC ({jsonrpc, id, result|error}) and
@@ -173,7 +174,7 @@ export async function ethCall(chain, env, to, data) {
   const rpc = publicRpcFor(chain, env);
   if (rpc) {
     try {
-      const r = await fetch(rpc, {
+      const r = await scoringFetch(rpc, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to, data }, 'latest'] }),

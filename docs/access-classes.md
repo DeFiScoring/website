@@ -81,9 +81,32 @@ Each refusal returns a typed `error` and renders distinctly through
 | `billing_unavailable` | 503 | — | "Plan check unavailable", paid paused, public unaffected |
 | `not_permitted` | 403 | — | "Not permitted": signed in, but this account may not use the feature; says retrying will not help, public unaffected. The worker's `forbidden` and `role_required` read as this reason |
 
-The existing `worker/lib/tiers.js` `requireTier()` returns 402
-`upgrade_required`; DefiAccess reads it as `tier_required` until the worker
-owner renames it.
+### What the Worker sends today, and how DefiAccess reads it
+The Worker's own words are unchanged, so older clients keep working.
+`assets/js/access-state.js` maps each one to a typed reason.
+`test/access-refusals-worker.mjs` sends real requests to the routes in
+`worker/index.js` and feeds the actual responses to the reader.
+
+| Worker answer | Where | Read as |
+|---|---|---|
+| 401 `unauthorized` (no, forged or expired session) | `requireSession()` | `sign_in_required` |
+| 401 `unauthorized`, reason `session_hmac_key_unset` | server cannot issue sessions | `unknown` (signing in cannot help) |
+| 402 `upgrade_required` with `required_tier` | `requireTier()` | `tier_required` |
+| 402 `api_access_not_in_plan` (no `required_tier`) | API keys | `tier_required`, names no tier |
+| 402 `watchlist_limit_reached`, `wallet_limit_reached`, `alert_limit_reached`, `channel_limit_reached` (`current`, `limit`) | size limits | `quota_exhausted`; the key comes from the word; no reset |
+| 429 `api_quota_exceeded` (`used`, `limit`, `retry_at`, Retry-After) | API key daily budget | `quota_exhausted`, with the window's reset time |
+| 429 with a sentence body and Retry-After | shared per-IP limiter | `rate_limited` |
+
+Open for the worker owner (the test prints these as notes and does not fail on them):
+- A canceled or past-due subscription is refused as `tier_required` with
+  `current_tier: "free"`. That is safe, since it never widens access and keeps
+  the data, but it is not the typed `subscription_lapsed`.
+- When the subscription lookup fails, a paid route ends in an uncaught 500. It
+  fails closed and public reads are unaffected, but the answer is not the typed
+  `billing_unavailable`.
+- Seven public `/api/v1` rows in the map are not routed on `main` yet:
+  timeline, compare, peers, rating, methodology changes, evidence and
+  licences. They are covered once they land.
 
 ## For the worker/API owner (not changed here)
 - Proposed new quota keys, with no values: `asset_watchlist.size` (#226, separate from the wallet

@@ -253,6 +253,27 @@ async function readAll(ad, chain) {
         },
       }));
 
+      // #206: same seed + script + controlled clock + seeded attempt ids → byte-identical
+      // results through the production interface (not only through the test double).
+      const replayRun = async () => {
+        const c = evmScript("determinism");
+        let n = 0;
+        const a = createSimulator205Adapter(iface, createEndpoint(c, { id: "sim-det" }), {
+          expected: expectedOf(c), attemptId: () => "att_det_" + (++n),
+        });
+        const out = [];
+        out.push(await a.getHead({ tag: "latest" }));
+        out.push(await a.getHead({ tag: "finalized" }));
+        for (const b of [3, 5, 7]) out.push(await a.getBalanceAt({ address: B, block: b }));
+        out.push(await a.getLogs({ fromBlock: 1, toBlock: 10 }));
+        return JSON.stringify(out);
+      };
+      const r1 = await replayRun(), r2 = await replayRun();
+      check("#206 determinism: two runs through worker/lib/chain/interface.js with one seed, script, clock and id source are byte-identical",
+        r1 === r2 && r1.includes('"ok":true'), { r1: r1.slice(0, 300), r2: r2.slice(0, 300) });
+      check("#206 determinism: without an injected id source, attempt ids still default to the interface's own generator",
+        /"attemptId":"att_[0-9a-z]+_[0-9a-z]+"/.test(JSON.stringify(await createSimulator205Adapter(iface, createEndpoint(chain, { id: "sim-def" }), { expected: expectedOf(chain) }).getHead({ tag: "latest" }))));
+
       // Endpoint behaviours through the real interface: closed-set codes, no value
       const via = (opts) => createSimulator205Adapter(iface, createEndpoint(chain, { id: "sim-b", ...opts }), { expected: expectedOf(chain), timeoutMs: 5000 });
       const cases = [

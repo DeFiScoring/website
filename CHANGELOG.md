@@ -1,5 +1,233 @@
 # Changelog
 
+## Unreleased — S02 release evidence, Pages cutover and publication integrity (#107)
+
+Release scripts, tests and documents only; every workflow, `wrangler.jsonc`
+and `worker/index.js` change is in
+`docs/handoffs/2026-12-14/S02-S03-integration.patch`, for session 03 (#200).
+
+- **Served-release evidence (#584, #585, #586, #573, #548):**
+  `scripts/release-evidence.mjs`
+  - Judges the release production serves, never an older verified one.
+  - Unknown: check times that are not strict ISO with a zone, or are in the
+    future; invalid limits.
+  - A served Worker version with no id on record is reported as
+    `version identity unverified`.
+  - A `schedule` subcommand watches the scheduled attestation from another
+    trigger.
+  - `--second-publisher` reads Workers Builds check runs:
+    `second-publisher-build`, `release-displaced`, and
+    `second-publisher-unread` (unread, incomplete or short commit).
+  - `scripts/attest.mjs` takes `--offset-minutes` and `--after-run` for the
+    +5 and +30 minute settle checks.
+- **Publication-ordered ledger and rollback (#553, #132, #81, #554):**
+  - One rollback rule. A target is verified against its own upload, has a
+    version (or Pages deployment) id and an artifact digest, and its latest
+    check did not fail or leave no result.
+  - New `release-ledger.mjs rollback-target`.
+  - Pages records (`pages-upload`, `pages-verify`, `pages-finalize`, now
+    with `--superseded`) are kept as a separate Pages identity.
+  - Validation sections claimed by an enabled feature fail on an error.
+- **Smoke and Pages verification (#77, #552):**
+  - A 5xx on the last attempt is unreachable, never a pass.
+  - `--sha` must be the full 40-character SHA.
+  - Bound-mode badge, onchain, card and share contracts.
+  - The smoke matrix states a body form for each row.
+- **Workflow guards (#78, #134, #569, #582):** offline tests, as strict
+  known gaps that the S03 patch closes.
+  - `scripts/preview-consent.mjs` re-checks consent after approval,
+    against the commit the build merged onto.
+  - `scripts/pages-outcome.mjs` gives one Pages end state, including
+    `superseded` and `record-failed`.
+  - `test/workflow-guards.mjs` runs workflow steps through stand-ins.
+  - `workflow_run` is allowed only for read-only observers of the deploy
+    workflow on main.
+  - Rehearsals are in `docs/release-guards.md`.
+- **Publish allowlist and routing (#555, #563, #79, #80, #570):**
+  - `scripts/publish-manifest.json` is shared by both builds, with
+    filename/hash manifests.
+  - `worker/lib/internal-paths.js` names the paths never served.
+  - Parity drops nothing silently.
+  - The API migration notes are published at `/api/migration/`.
+    `docs/` is not published.
+  - `test/site-build.mjs` resolves every internal link on every page. One
+    dead link already on main is recorded by name.
+- **Publishers (#126, #133, #548, #583):**
+  - `docs/publishers.json` and `test/publishers.mjs` are the one publisher
+    inventory.
+  - `npm run deploy` is disabled.
+  - `docs/release-evidence-record-2026-12-14.md` is the dated read-only
+    identity and prerequisite record, with observation windows marked
+    OUTSTANDING.
+- **New suites requested for `test/run.mjs` (#200):** preview-consent,
+  pages-outcome, workflow-guards, internal-paths and publishers, plus attest,
+  release-ledger and ci-baseline, which until now ran only in attest.yml.
+
+## Unreleased — Re-score subrequests use the confirmed platform limit (#143)
+
+- `test/job-matrix.mjs` compares a re-score tick with the confirmed Workers
+  Paid subrequest limit (10,000). A tick of 64 fits, so the Free-plan
+  allowances for assertion (e) are retired. The same tick still overruns its
+  configured budget of 45; those assertion (f) cases are registered in
+  `test/known-failures.json` until a recorded baseline sets the scan cost
+  (#143, #203).
+
+## Unreleased — #200 queue integrated: ten suites, 0042, browser workflow, slots 0045–0052
+
+- After #649, #663 and #664 landed: `control-events` and `control-events-d1` (#649), `compute-run` (#663) and `validation-toolchain-spike` (#664) are registered. S09's `compute-run`, `advanced-model-entry` and `market-tail-risk` contracts are indexed as draft. Slots 0043 and 0044 stay planned: both PRs merged without a migration file.
+- `test/validation-advanced-entry.mjs` reads `docs/models/cards/` recursively. #667 (#524) moved the legacy cards into `cards/legacy/`, which crashed the suite (EISDIR) once it ran. The legacy cards are checked as before, and the suite is 22/22.
+- `test/run.mjs` now runs ten suites that were on `main` but in no runner, each requested on #200: `quota-api` (#642), `api-client` and `direct-fetch-baseline` (#646), `alert-missing-data`, `legacy-row-class` and `badge-score-cases` (#650), `derived-row-guards` (#657), `return-series` (#643), `validation-advanced-entry` (#653) and `validation-tail-risk` (#658). It also runs `browser-env` (#660).
+- Migration `0042_derived_row_guards.sql`: #657 merged with the triggers still under `test/fixtures/cap-d1/`. The file is moved to its allocated slot, and only its first two header lines are rewritten. `test/derived-row-guards.mjs` now compares the migrations without 0042 against the migrations with it.
+- `.github/workflows/tests.yml`:
+  - S12's Google sign-in browser step, after the workerd keyboard flow (#648, #566). The consent page is answered by the local HTTPS listener, because Playwright continues a 303 hop and never hands it to `context.route`. The email case clicks the form's submit button;
+  - S05's workflow patch (#660, #579, #597): a pinned runner, the shared `scripts/browser-install.sh`, a revision check, the `research_entry` control and flag-on rehearsal, and the first-failure artifact. Its last hunk was placed after the admin Health step, which landed after the patch was written.
+- `.github/workflows/deploy.yml`: S05's patch also gives the deploy job the shared browser install. The offline retry checks in `test/worker-release-contract.mjs` and `test/release-record.mjs` now run that script.
+- `docs/contract-index.json`:
+  - 0042 is promoted to main with its sha256;
+  - the new registrations are recorded;
+  - slots 0045–0052 are planned for S08's eight proposals on #670, in its request order with model monitoring first.
+
+## Unreleased — D1 evidence manifest for the release gate (#550)
+
+- `scripts/release-schema-gate.mjs --manifest` evaluates a reviewed evidence manifest instead of a slot list. The manifest holds the database id, capture time, `d1_migrations` names, the sha256 of each applied file, and the column rows with their fingerprint. The gate recomputes readiness itself and refuses with a named state:
+  - `missing`, `malformed`, `unconfigured` (no maximum age set) and `wrong-database` (not the `HEALTH_DB` id in `wrangler.jsonc`);
+  - `stale`, and `evidence-changed` (at the upload re-check);
+  - `renamed` (including a rename within the same slot), `changed` (an applied file was edited), `drift` and `pending`.
+- `scripts/schema-readiness.mjs --emit-manifest` writes the manifest from the same read-only dump. A file that does not apply in file order no longer crashes its table-naming pass.
+- `scripts/release-record.mjs finalize --schema-evidence` records the evidence sha256, capture time and database id.
+- `test/worker-release-contract.mjs` has one fixture per state, CLI exit codes, and the two probes from #550: 0012 with edited bytes, and 0020 renamed in its slot. The slot-list gate still returns `ready` for both; the manifest refuses them.
+- Not switched on. The `deploy.yml` change (`--require` in `candidate`, a re-check at the top of `upload`, and evidence in the release record) is prepared as `docs/handoffs/2026-12-14/S03-550-deploy.patch`. Applying it waits for the owner's choice of evidence source and maximum age, because until a manifest exists it stops every deploy.
+
+## Unreleased — Migrations 0040 and 0041 allocated; index promoted (#200)
+
+- Session 11's two schema proposals are now migrations, in request order:
+  - `0040_alert_store.sql` (#623): `alert_rule_state`, `alert_events`, `alert_observations`, and the `alert_deliveries` rebuild;
+  - `0041_portfolios.sql` (#624): `portfolios`, `portfolio_sources`, `portfolio_import_runs`, `portfolio_positions`.
+
+  Their statements are byte-identical to the proposals; only the header comments were rewritten. `test/alert-store-d1.mjs` and `test/portfolio-store-d1.mjs` read them from `migrations/`. Like every migration, they reach production only through the owner's `npm run migrate:remote`.
+- `test/migration-ledger.mjs` found that once 0040 exists, a second execution of 0011 (a lost ledger row) drops 0040's eight `alert_deliveries` columns and their values without an error. 0011 is now listed in `NOT_REPLAY_SAFE` next to 0017, and `docs/release-publisher.md` § 7 names both.
+- `docs/contract-index.json`:
+  - adds the two slots and their seven tables;
+  - promotes the 13 entries that had landed (the routing and chain-checkpoint tables, and four runner lines);
+  - registers `model-history` (S05) and `failover-rehearsal` (#634). Both suites are now in `test/run.mjs`.
+- `tests.yml` (Worker job): the #215 node readiness report is written to the
+  job summary and uploaded as the `node-readiness` artifact (session 08's
+  request); `npm test` stays the gate.
+
+## Unreleased — Populated upgrade compares values, not only counts (#594)
+
+- `test/migrations-order.mjs` `checkPopulatedUpgrade()` now snapshots every
+  row of every table before each post-baseline migration and compares it
+  afterwards over its original columns. A changed value is reported with the
+  table, the row's primary key and the column; a dropped or renamed column
+  on a populated table fails. Usage rows are compared per `(key_id, day)`.
+- `REVIEWED_TRANSFORMS` (empty on main) is the only way a migration may
+  change, drop or rename populated values; an entry that matches nothing
+  fails as stale.
+- A third seed stage, `test/fixtures/migrations/populated-0021.sql`, puts
+  rows in job state, registry and lineage tables. Tables that never hold rows
+  are printed as not compared.
+- The script prints a countable total and is registered in `test/run.mjs`.
+  On main's 33 migrations: 68/68 checks pass, with 3,922 row comparisons and
+  no transformation listed. With the comparison switched off, 20 of the new
+  self-test cases fail, including all ten value edits from #594.
+
+## Unreleased — Size cut counts in the eligible coverage denominator (#169, #167)
+
+- Coverage rules 1.1.0 apply the owner's decision of 2026-12-10: in a
+  fixed-size cohort, candidates that pass the inclusion policy but fall
+  outside the size cut count in the `entity` denominator. First-cohort
+  fixture: 25/37 (was 25/27); expansion fixture: 25/150 -> 100/152 (was
+  25/28 -> 100/103).
+- Snapshots are unchanged: those candidates stay `excluded:outside-cohort-size`
+  rows, `n_eligible = n_ranked + n_withheld` holds, and the withheld-rate
+  gate is unaffected. Coverage rows carry `rules_version` 1.1.0.
+- Pinned `/api/v1/coverage` and rankings payloads regenerated (denominator
+  5 -> 6, rules version, wording, ETags). Tests: coverage 45/45,
+  first-cohort 46/46, cohort-expansion 25/25, cohort-replay-oracle 20/20,
+  v1-payloads 54/54; reverting the rule fails 6 checks across four suites.
+
+## Unreleased — Rollback alias on the capitalization read; incomplete provider runs change no mapping (#170, #154)
+
+- The capitalization read follows the rollback alias (`currentSnapshotId`)
+  like the rankings read. Before, with the alias set, rankings served the
+  pinned snapshot and capitalization the newest one. A subject outside the
+  pinned cohort now reads as not in that snapshot. `test/cohort-expansion.mjs`
+  25/25 (2 new; both fail without the change).
+- `applyAcceptedProposals` refuses a proposal whose listing comes from a
+  partial, failed, timed-out or empty provider run
+  (`rejected-incomplete-run`); the mapping table and the event ledger stay
+  byte-identical. `test/crosswalk-apply.mjs` 29/29 (5 new; all fail without
+  the change).
+
+## Unreleased — Publication requires reconciled rows (#589)
+
+- `persistSnapshot` and `restateSnapshot` now reconcile a complete build
+  against the stored observations its ranked rows cite
+  (`loadCitedObservations` + `reconcileSnapshot`) before writing. Any
+  unreconciled row (`observation-not-found`, `foreign-subject`,
+  `value-mismatch`) refuses the build as `rejected-unreconciled`, writing
+  nothing. Incomplete builds are never public and are not checked.
+- Netted rows stay explicit: a `netted` list adjusts nothing until #164
+  contracts leg amounts, so a netted row whose cited supply is the gross
+  supply is refused.
+- `reconcile: false` is an explicit opt-out for fixtures and archive
+  replays built from declared, never-stored inputs. The fixtures that use it
+  say so where they call it.
+- Tests: `test/rank-snapshot.mjs` 134/134 (13 new); removing the check
+  fails 9 of them.
+
+## Unreleased — Derived rows record at the writer's clock (#587)
+
+- `computeCap` and `computeFdv` store the writer's clock as `recorded_at`
+  (`clock.now`, default `Date.now()`). A caller's `recorded_at` is only
+  checked; more than `RECORDED_AT_SKEW_MS` (60 s) away from the clock is a
+  `TypeError` and nothing is stored. This closes the back-dated-write gap
+  left open by #602: an FDV written after a snapshot's publication but
+  stamped before it no longer changes that snapshot's pinned
+  capitalization read.
+- Historical imports and licensed backfills record when they run, with the
+  past date in `effective_at`; they appear from the next publication on.
+  Observation times and existing snapshots are not rewritten.
+- Tests: `test/observations.mjs` 95/95 (8 new), `test/read-api-v1-caps.mjs`
+  156/156 (7 new). With the check removed, 5 and 4 of them fail.
+- Not covered: rows inserted with SQL outside the helpers. A trigger
+  comparing `recorded_at` with the database clock needs a migration slot
+  (#200).
+## Unreleased — Unregistered suites registered (#200)
+
+- **100 suites added to `test/run.mjs` SUITES** (integrator batch, session 03).
+  Their test files were already on main, but neither `npm test` nor a
+  workflow step ran them. Each one passed on its own under the net guard
+  before it was added. They are appended after the existing lines in seven
+  commented groups. `NET_GUARD_WARN` stays empty.
+- **`test/admin-health-ui.mjs` (#148) is a new step in the "Site build,
+  deploy dry-run and browser checks" job**, placed after the other browser
+  steps. It needs Playwright and Chromium, which the Worker job does not
+  install, so it is not in SUITES.
+- `docs/contract-index.json`: 64 existing `test/run.mjs` registrations move
+  from requested/carried/unrequested to `main`. 36 suites that had no entry
+  get one at `main`, with the PR that added the test file. The browser step
+  gets a `.github/workflows/tests.yml` entry. No line applied here is listed
+  as stale.
+- Repairs made first, so that these suites pass on main:
+  - `worker/lib/chain/input-trace.js` imported `@noble/hashes/sha256` and
+    `@noble/hashes/utils`, which @noble/hashes 2.x (#478) no longer exports.
+    It now imports `sha2.js` and `utils.js`. Six suites failed on this import:
+    admin-nodes-view, input-trace, node-journey, node-ops-payloads,
+    non-evm-readiness and runtime-acceptance-s08.
+  - `test/causal-outage.mjs` and `test/status-matrix.mjs` (#124, from #265)
+    expected payloads that main changed on purpose. A wallet score whose
+    sources are down abstains with no `status` (#551), and the release-gate
+    evidence now maps it with `fromWalletReason()`. The protocol payload has
+    no `model` key, so the S02-086 replay check now compares methodology,
+    `min_coverage` and `as_of`, and checks that no `model` key appears.
+- Not registered:
+  - `test/migrations-order.mjs`: it passes, but it prints no "n/m passed"
+    total or PASS/FAIL lines, so the runner cannot count its checks.
+  - `test/migration-readiness-scenarios.mjs`: a CLI that requires
+    `--readiness PR@sha or path`. It is not a suite.
+
 ## Unreleased — Load-test base fee and approved ceiling (#203, #193)
 
 - `load-prices.json`: the Workers Paid base fee ($5/month) and the approved

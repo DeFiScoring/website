@@ -89,7 +89,7 @@ const t1 = localTarget();
 const run = await runLoadTest({ plan, target: t1, ident, dataset, pricing, commit: "0".repeat(40) });
 check("dry run: completes", run.state === "completed", { state: run.state, abort: run.abort_reason });
 check("dry run: results carry commit, config hash and dataset hash",
-  run.commit === "0".repeat(40) && /^[0-9a-f]{64}$/.test(run.config_hash) && /^[0-9a-f]{64}$/.test(run.dataset_hash) && run.schema === "defiscoring.loadtest.results/1");
+  run.commit === "0".repeat(40) && /^[0-9a-f]{64}$/.test(run.config_hash) && /^[0-9a-f]{64}$/.test(run.dataset_hash) && run.schema === "defiscoring.loadtest.results/2");
 check("dry run: every workload in the plan reports a result, in order",
   run.workloads.map((w) => w.id).join() === "public-read,ingestion,backfill,failure,cold-start", run.workloads.map((w) => w.id));
 check("dry run: http workloads made requests; latency is not recorded offline (operations only)",
@@ -258,6 +258,69 @@ check("percentile: nearest-rank", percentile([5, 1, 3, 2, 4], 50) === 3 && perce
     const rows = await runMeteringContract(db, { atomic });
     for (const r of rows) check(`metering contract (${label}): ${r.id} counts ${r.expect}`, r.ok, r);
   }
+}
+// ── #577: five separate D1 quantities ─────────────────────────────────────
+{
+  // A fake in-process target: each invocation runs `per[i]` statements
+  // through the real D1 meter on a binding whose results carry `meta(i, k)`.
+  const fixture = async ({ per, meta = () => ({}), dryRun = true, budget = 5 }) => {
+    const counts = zeroCounts();
+    let inv = 0;
+    const raw = { prepare: () => { const st = { bind: () => st, run: async () => ({ success: true, meta: meta(inv, 0) }), all: async () => ({ results: [], meta: meta(inv, 0) }) }; return st; } };
+    const db = meterD1(raw, counts);
+    const target = {
+      kind: "local", url: "https://loadtest.invalid", crons: ["* * * * *"], counts,
+      async fetch() { return new Response("{}"); }, resetCache() {},
+      async scheduled() { const n = per[inv]; for (let k = 0; k < n; k++) await db.prepare("SELECT 1").run(); inv++; },
+    };
+    const p = { jobs: { job: "* * * * *" }, workloads: [{ id: "w", kind: "scheduled", jobs: ["job"], ticks: per.length, dry_run: { ticks: per.length } }], pass_criteria: null };
+    const limits = LIMITS.map((l) => ({ ...l, value: l.id === "d1_queries_per_invocation" ? budget : null }));
+    return runLoadTest({ plan: p, target, ident, dryRun, limits, pricing });
+  };
+  const row = (r, id) => r.limits.find((l) => l.id === id);
+
+  const two = await fixture({ per: [3, 3] });
+  const w = two.workloads[0];
+  check("#577 two requests, 3 statements each, no metadata: total 6, per-invocation max 3 and mean 3",
+    two.usage.requests === 2 && two.usage.d1_statements === 6 && two.usage.d1_statements_per_invocation_max === 3 &&
+    w.d1_statements.total === 6 && w.d1_statements.per_invocation_max === 3 && w.d1_statements.per_invocation_mean === 3, { usage: two.usage, w: w.d1_statements });
+  check("#577 …rows read and written are null with a reason, and cost is unpriced on both",
+    two.usage.d1_rows_read === null && two.usage.d1_rows_written === null && /^rows_unreported_by_binding:6_of_6/.test(two.usage.d1_rows_unknown_reason) &&
+    two.cost.status === "unpriced" && two.cost.reasons.includes("usage_unmeasured:d1_rows_read") && two.cost.reasons.includes("usage_unmeasured:d1_rows_written"), { usage: two.usage, cost: two.cost.reasons });
+  const full = await fixture({ per: [3, 3], dryRun: false });
+  check("#577 same fixture, full mode, query budget 5: measured, observed 3, headroom 2 (not limit_reached on the run total)",
+    row(full, "d1_queries_per_invocation").state === "measured" && row(full, "d1_queries_per_invocation").observed === 3 && row(full, "d1_queries_per_invocation").headroom === 2, row(full, "d1_queries_per_invocation"));
+  const over = await fixture({ per: [3, 6], dryRun: false });
+  check("#577 one request issuing 6 statements: limit_reached", row(over, "d1_queries_per_invocation").state === "limit_reached" && row(over, "d1_queries_per_invocation").observed === 6, row(over, "d1_queries_per_invocation"));
+  const withMeta = await fixture({ per: [3, 3], dryRun: false, meta: (i, _k) => ({ rows_read: 10 + i, rows_written: 2 }) });
+  check("#577 binding reports rows on every statement: totals are the sums, distinct from the statement count",
+    withMeta.usage.d1_rows_read === 3 * 10 + 3 * 11 && withMeta.usage.d1_rows_written === 12 && withMeta.usage.d1_statements === 6 && withMeta.usage.d1_rows_unknown_reason === null &&
+    row(withMeta, "d1_rows_read").observed === 63 && row(withMeta, "d1_rows_written").observed === 12, withMeta.usage);
+  let seen = 0;
+  const oneMissing = await fixture({ per: [3, 3], meta: () => (++seen === 4 ? { rows_read: 5 } : { rows_read: 5, rows_written: 1 }) });
+  check("#577 one statement lacks rows_written: both totals null, never a partial sum or zero",
+    oneMissing.usage.d1_rows_read === null && oneMissing.usage.d1_rows_written === null && /1_of_6/.test(oneMissing.usage.d1_rows_unknown_reason), oneMissing.usage);
+  const none = await fixture({ per: [0, 0] });
+  check("#577 no statement executed: rows null (no_statements_executed), statements 0", none.usage.d1_statements === 0 && none.usage.d1_rows_read === null && none.usage.d1_rows_unknown_reason === "no_statements_executed", none.usage);
+  check("#577 mapping: no limit row whose id names rows is fed a statement count, and the run-wide total feeds no row",
+    LIMITS.every((l) => !(/rows/.test(l.id) && /statement/.test(l.metric || ""))) && !LIMITS.some((l) => l.metric === "d1_statements") &&
+    LIMITS.find((l) => l.id === "d1_queries_per_invocation")?.metric === "d1_statements_per_invocation" && LIMITS.find((l) => l.id === "d1_queries_per_invocation")?.data_plane_id === "d1.queries" &&
+    LIMITS.find((l) => l.id === "d1_rows_read")?.metric === "d1_rows_read" && LIMITS.find((l) => l.id === "d1_rows_written")?.metric === "d1_rows_written", LIMITS);
+  const prodRun = await fixture({ per: [3] });
+  const blocked = await runLoadTest({ plan: { jobs: {}, workloads: [] }, target: { kind: "http", url: "https://defiscoring.com./", bindings: { HEALTH_DB: "x" } }, ident });
+  check("#577 the guard still refuses production hosts, trailing-dot form included, with zero requests",
+    prodRun.state === "completed" && blocked.state === "invalid" && blocked.usage === null && blocked.workloads.length === 0, blocked.isolation);
+}
+{
+  const counts = zeroCounts();
+  const db = meterD1(new D1("./migrations"), counts);
+  await db.prepare("SELECT 1").run();
+  await db.prepare("SELECT 1").first();
+  await db.batch([db.prepare("SELECT 1"), db.prepare("SELECT 2")]);
+  await db.exec("SELECT 1");
+  try { await db.prepare("SELECT * FROM no_such_table").all(); } catch {}
+  check("#577 meter on the node shim: every statement's rows are unreported (the shim returns no rows_read), statements still counted",
+    counts.d1_statements === 6 && counts.d1_rows_unreported === 6 && counts.d1_rows_read === 0 && counts.d1_rows_written === 0, counts);
 }
 check("run states: vocabulary from #203", RUN_STATES.join() === "planned,running,completed,aborted,invalid");
 

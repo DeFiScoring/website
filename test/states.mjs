@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // Loaded the way a page loads it: a classic script that sets window.DefiStatus.
@@ -18,8 +19,9 @@ const sandbox = { window: { DefiState: walletState } };
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/state.js"), "utf8"), sandbox);
 const S = sandbox.window.DefiStatus;
 
-let failed = 0;
+let failed = 0, checked = 0;
 function check(name, cond, detail) {
+  checked++;
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
@@ -158,4 +160,5 @@ check("badge carries its sentence as a title", badge.includes('title="The quanti
 check("an invalid since is dropped rather than printed as Invalid Date", !S.block("stale", { since: "nope" }).includes("Invalid"));
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall state checks passed");
+suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

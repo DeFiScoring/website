@@ -58,13 +58,13 @@ Scheduled jobs resolve to cron expressions through `jobs`. A job whose cron is n
 
 ## Results file
 
-The schema is `defiscoring.loadtest.results/1`. Each file records:
+The schema is `defiscoring.loadtest.results/2` (`/2` since #577 split the D1 limit row). Each file records:
 
 - `run_id`, `state` (`planned`, `running`, `completed`, `aborted`, `invalid`) and `mode`;
 - `commit`, `config_hash` and `dataset_hash`;
 - `target`, with its host only;
 - the isolation verdict;
-- for each workload: requests, errors, status counts, latency p50/p95/p99/max (full runs only), and subrequests per invocation;
+- for each workload: requests, errors, status counts, latency p50/p95/p99/max (full runs only), subrequests per invocation, and `d1_statements` (`total`, `per_invocation_max`, `per_invocation_mean`). Paced HTTP steps run concurrently and share one counter, so they report a step mean and no per-invocation maximum;
 - `network`: the two log counts, whether they are equal, and the third-party count;
 - `usage`;
 - `limits`: one row per #193 limit, marked `modelled_offline`, `not_exercised`, `measured` (with headroom) or `limit_reached`, plus the run id that established it;
@@ -72,13 +72,25 @@ The schema is `defiscoring.loadtest.results/1`. Each file records:
 
 Locators never contain a query string or userinfo.
 
-Quantities the local runtime cannot measure are `null`, never estimated: CPU time, D1 rows read and written, R2 operations, queue depth and log volume. A full run reads them from Cloudflare analytics for the isolated account.
+Quantities the local runtime cannot measure are `null`, never estimated: CPU time, R2 operations, queue depth and log volume. A full run reads them from Cloudflare analytics for the isolated account.
+
+### D1: five separate quantities (#577)
+
+| Quantity | Field | Source | Feeds |
+|---|---|---|---|
+| Statements over the run | `usage.d1_statements` | the meter, once per statement requested (`scripts/loadtest/metering.mjs`) | a count only; no limit row |
+| Statements in one invocation | `usage.d1_statements_per_invocation_max`, and per workload `d1_statements` | the meter, read before and after each sequential invocation | limit row `d1_queries_per_invocation` (cell `d1.queries`) |
+| Rows read | `usage.d1_rows_read` | `result.meta.rows_read` of every executed statement | limit row `d1_rows_read`; cost |
+| Rows written | `usage.d1_rows_written` | `result.meta.rows_written` of every executed statement | limit row `d1_rows_written`; cost |
+| Cost | `cost` | rows only, never statements | — |
+
+Rows are summed only when every executed statement reported both numbers. If any statement did not (`first()`, `raw()` and `exec()` return no metadata, a failed statement returns none, and the node shim returns `{ changes, last_row_id }` only), or no statement ran, both row totals are `null` and `usage.d1_rows_unknown_reason` says why, for example `rows_unreported_by_binding:9_of_9_statements`. A partial sum or a zero is never reported. workerd's local D1 does return `rows_read` and `rows_written` per statement, batches included (checked 2026-12-14 with Miniflare), so a run against workerd or Cloudflare can fill them. The node-shim dry run cannot, and stays `unpriced`.
 
 ## Limits
 
 Each row in `LIMITS` names its `data_plane_id`, the limit's id in `docs/architecture/data-plane.json` (#193, #341). The same ids are used by #371. A limit's value is used only when that cell is `confirmed`. Each row gets one of these statuses:
-- `modelled_offline`: a dry run counted the operation in the local runtime (subrequests per invocation, D1 statements, KV writes). This is not a measurement on Cloudflare.
-- `not_exercised`: the run says nothing about it (CPU ms, D1 size, R2, queues, log volume).
+- `modelled_offline`: a dry run counted the operation in the local runtime (subrequests per invocation, D1 statements per invocation, KV writes). This is not a measurement on Cloudflare.
+- `not_exercised`: the run says nothing about it (CPU ms, D1 rows when the binding does not report them, D1 size, R2, queues, log volume).
 - `measured` / `limit_reached`: only a full run against an isolated environment can produce these.
 
 ## Cost

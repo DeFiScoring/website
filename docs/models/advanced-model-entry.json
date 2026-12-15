@@ -1,0 +1,498 @@
+{
+  "schema": "advanced-model-entry/1",
+  "issue": 516,
+  "parent": 118,
+  "as_of": "2026-12-14",
+  "rule": "No model family in this table may be built, prototyped for publication, named in a model card or registered as a model version until every one of its gates is met with an evidence link. A gate whose minimum is pending baseline measurement cannot be met. Unmeasured is unmet.",
+  "rules_for_all": [
+    "Chronological evaluation only (walk-forward, #248); no random train/test split.",
+    "No probability is shown outside the #249 calibration rule.",
+    "Regime labels are inferred states, not facts, and enter validation only as frozen, versioned definitions (#248).",
+    "Anomaly output is alerting support and never a rating.",
+    "Attribution output is explanation, not cause.",
+    "No model changes protocol or product parameters automatically; every change goes through model change control (#185)."
+  ],
+  "gate_kinds": {
+    "archive_depth": {
+      "artifact": "point-in-time archive (pit-archive/1), measured from its first archive date",
+      "issue": 245
+    },
+    "reviewed_events": {
+      "artifact": "reviewed outcome events per class, outcome and horizon in the outcome ledger",
+      "issue": 249
+    },
+    "baseline_report": {
+      "artifact": "a walk-forward report for the simpler model this family must beat, with the simple baselines attached",
+      "issue": 248,
+      "also": [
+        251
+      ]
+    },
+    "lineage_change_control": {
+      "artifact": "lineage records and model change-control transitions in place for the family",
+      "issue": 185,
+      "also": [
+        175
+      ]
+    }
+  },
+  "family_states": [
+    "not_started",
+    "gate_unmet",
+    "gate_met",
+    "declined"
+  ],
+  "gate_states": [
+    "not_measurable_yet",
+    "measured_below_minimum",
+    "met"
+  ],
+  "families": [
+    {
+      "id": "regime_switching",
+      "name": "Regime-switching models",
+      "method_terms": [
+        "regime[- ]switching",
+        "hidden markov",
+        "markov[- ]switching"
+      ],
+      "question": "Does the market environment a subject sits in change how its other risk measures should be read?",
+      "target": "inferred market state per class over the walk-forward calendar, used only as a frozen regime definition",
+      "extends_issue": 248,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured."
+    },
+    {
+      "id": "tail_dependence",
+      "name": "Copula and other tail-dependence models",
+      "method_terms": [
+        "copula",
+        "tail[- ]dependence model"
+      ],
+      "question": "Do holdings fall together in bad periods more than their ordinary correlation suggests?",
+      "target": "joint tail loss across a portfolio's holdings at a stated horizon and level",
+      "extends_issue": 511,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured."
+    },
+    {
+      "id": "survival",
+      "name": "Survival (time-to-event) models",
+      "method_terms": [
+        "survival model",
+        "hazard model",
+        "cox proportional",
+        "time[- ]to[- ]event model"
+      ],
+      "question": "How long do subjects in a class go before a defined adverse outcome?",
+      "target": "time to a versioned #249 outcome, with censoring at coverage start and end",
+      "extends_issue": 249,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured."
+    },
+    {
+      "id": "gradient_boosted_trees",
+      "name": "Gradient-boosted and other tree-based models",
+      "method_terms": [
+        "gradient[- ]boost",
+        "xgboost",
+        "lightgbm",
+        "random forest",
+        "tree[- ]based model"
+      ],
+      "question": "Does a learned combination of existing factors rank outcomes better than the published rule-based model?",
+      "target": "ordinal severity against #249 outcomes, compared with the #251 baselines",
+      "extends_issue": 251,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured."
+    },
+    {
+      "id": "anomaly_detection",
+      "name": "Anomaly detection",
+      "method_terms": [
+        "anomaly detection",
+        "isolation forest",
+        "autoencoder"
+      ],
+      "question": "Is a subject's recent behaviour unusual enough to warrant a reviewer's attention?",
+      "target": "alert for review only; never a rating input",
+      "extends_issue": 250,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured."
+    },
+    {
+      "id": "bayesian_aggregation",
+      "name": "Bayesian evidence aggregation",
+      "method_terms": [
+        "bayesian",
+        "posterior distribution"
+      ],
+      "question": "How should sparse, unequal-quality evidence for one factor be combined with uncertainty kept explicit?",
+      "target": "factor-level evidence state with an interval, inside the existing class cards",
+      "extends_issue": 177,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured."
+    },
+    {
+      "id": "graph_deep",
+      "name": "Graph neural networks and deep sequence models",
+      "method_terms": [
+        "graph neural",
+        "\\bGNN\\b",
+        "\\bLSTM\\b",
+        "deep learning",
+        "neural network",
+        "deep sequence model"
+      ],
+      "question": "Do dependency-graph structure or long price sequences carry signal the simpler models miss?",
+      "target": "ordinal severity against #249 outcomes, compared with the best simpler family that has met its gates",
+      "extends_issue": 517,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "No prototype; fit time and memory not measured. If measurement shows fitting does not fit Cloudflare-hosted jobs or offline tooling on a contributor machine, the proposed register row applies.",
+      "proposed_register_row": "outside-compute-model-research"
+    },
+    {
+      "id": "reinforcement_learning",
+      "name": "Reinforcement learning",
+      "method_terms": [
+        "reinforcement learning"
+      ],
+      "question": "None the product currently asks: no model may change protocol or product parameters automatically.",
+      "target": "none",
+      "extends_issue": null,
+      "state": "declined",
+      "decline_reason": "The rule that no model changes protocol or product parameters automatically leaves no target for a learned policy. A future issue must state a target before this row can be reopened.",
+      "execution_venue": "not_applicable",
+      "venue_note": "Declined; nothing to measure."
+    }
+  ],
+  "gates": [
+    {
+      "family": "regime_switching",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "regime_switching",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "regime_switching",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "regime_switching",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "tail_dependence",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "tail_dependence",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "tail_dependence",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "tail_dependence",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "survival",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "survival",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "survival",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "survival",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "gradient_boosted_trees",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "gradient_boosted_trees",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "gradient_boosted_trees",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "gradient_boosted_trees",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "anomaly_detection",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "anomaly_detection",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "anomaly_detection",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "anomaly_detection",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "bayesian_aggregation",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "bayesian_aggregation",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "bayesian_aggregation",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "bayesian_aggregation",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "graph_deep",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "graph_deep",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "graph_deep",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "graph_deep",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    }
+  ],
+  "proposed_register_rows": [
+    {
+      "id": "outside-compute-model-research",
+      "item": "Compute outside Cloudflare for fitting or scoring model families whose measured needs exceed Cloudflare-hosted jobs and offline tooling on a contributor machine",
+      "unlocks": "Fitting advanced model families (#516) whose measured fit time or memory exceeds what the current venues provide",
+      "without_it": "Research uses offline tooling on a contributor machine and the local runner (#529); families whose needs are unmeasured stay 'unknown' and none is built",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        {
+          "issue": "#516",
+          "milestone": "M3",
+          "relation": "later"
+        },
+        {
+          "issue": "#529",
+          "milestone": "M2",
+          "relation": "later"
+        }
+      ],
+      "submitted_to": "#202",
+      "submission": "proposed"
+    }
+  ],
+  "reviews": [
+    {
+      "gate": "M2",
+      "status": "pending",
+      "date": null,
+      "by": null
+    },
+    {
+      "gate": "M3",
+      "status": "pending",
+      "date": null,
+      "by": null
+    }
+  ]
+}

@@ -6,7 +6,7 @@
   "description": "Cloudflare Worker for defiscoring.com — score, portfolio, alerts, billing",
   "scripts": {
     "test": "node test/run.mjs",
-    "deploy": "wrangler deploy",
+    "deploy": "node -e \"console.error('npm run deploy is disabled (#548): production is published only by .github/workflows/deploy.yml (push to main, or Run workflow). See docs/release-publisher.md section 3 and docs/publishers.json.'); process.exit(1)\"",
     "dev": "wrangler dev",
     "migrate:local": "wrangler d1 migrations apply defi_health --local",
     "migrate:remote": "wrangler d1 migrations apply defi_health --remote",
