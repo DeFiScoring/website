@@ -9,7 +9,7 @@
  * until the request table's migration lands:
  *   POST /api/admin/owner/recovery                 (beneficiary)       { kind, subject_owner_id, record_ref, reason }
  *   POST /api/admin/owner/recovery/{id}/verify     recovery.execute    { record_ref, method, reason }
- *   POST /api/admin/owner/recovery/{id}/cancel     (any active owner)  { reason }
+ *   POST /api/admin/owner/recovery/{id}/cancel     recovery.execute    { reason }   (any active owner)
  *   POST /api/admin/owner/recovery/{id}/complete   recovery.execute    { reason, step_up_grant }   — step-up always
  *
  * Route wiring in worker/index.js is deferred through #200; test/owner-lifecycle.mjs
@@ -80,7 +80,8 @@ export async function handleAdminRecoveryVerify(request, env, requestId) {
 }
 
 export async function handleAdminRecoveryCancel(request, env, requestId) {
-  const auth = await requirePrincipal(request, env);
+  // recovery.execute is held by the owner role only; lib also requires an active owner assignment.
+  const auth = await requirePermission(request, env, "recovery.execute");
   if (auth instanceof Response) return auth;
   const body = await readBody(request);
   return guarded(async () => json({ success: true, ...(await cancelRecovery(env, { actor: auth.user, requestId, reason: body.reason, request })) }));

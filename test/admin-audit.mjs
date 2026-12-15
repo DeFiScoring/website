@@ -243,9 +243,12 @@ function wellFormed(r, action, outcome) {
   // step_up_grants is its own log, and the consumption is audited with the
   // stepped-up mutation.
   const SELF_STATE = new Set(["handleAdminStepUpCancel"]);
+  // Audited inside lib with commitAudited, like the bootstrap ceremony:
+  // owner recovery (#243, lib/owner.js cancelRecovery; test/owner-lifecycle.mjs checks the row).
+  const LIB_AUDITED = new Set(["handleAdminRecoveryCancel"]);
   const mutators = handlerSrc.flatMap(([f, src]) =>
     [...src.matchAll(/export async function (handleAdmin\w*(Patch|Cancel|Refund|Replay|Delete|Run))\(/g)].map((m) => [f, m[1], src]))
-    .filter(([, name]) => !SELF_STATE.has(name));
+    .filter(([, name]) => !SELF_STATE.has(name) && !LIB_AUDITED.has(name));
   const unaudited = mutators.filter(([, name, src]) => {
     const body = src.slice(src.indexOf(`function ${name}(`));
     const end = body.indexOf("\nexport ", 1);
