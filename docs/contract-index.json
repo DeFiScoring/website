@@ -3356,40 +3356,40 @@
       "entry": "preview-consent",
       "test": "test/preview-consent.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line applied with the #556 test-manifest batch (S01, 2026-12-15)"
     },
     {
       "file": "test/run.mjs",
       "entry": "pages-outcome",
       "test": "test/pages-outcome.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line applied with the #556 test-manifest batch (S01, 2026-12-15)"
     },
     {
       "file": "test/run.mjs",
       "entry": "workflow-guards",
       "test": "test/workflow-guards.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line applied with the #556 test-manifest batch (S01, 2026-12-15)"
     },
     {
       "file": "test/run.mjs",
       "entry": "internal-paths",
       "test": "test/internal-paths.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line applied with the #556 test-manifest batch (S01, 2026-12-15)"
     },
     {
       "file": "test/run.mjs",
       "entry": "publishers",
       "test": "test/publishers.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line applied with the #556 test-manifest batch (S01, 2026-12-15)"
     },
     {
       "file": "test/run.mjs",

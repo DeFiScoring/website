@@ -9,6 +9,7 @@
 //
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runSuite, report } from "./lib/run-summary.mjs";
 
@@ -278,7 +279,29 @@ const SUITES = [
   ["identity-hygiene", "identity hygiene: pattern-only, added lines only, values never printed (#237)"],
   ["dependabot-config", "Dependabot config against the repository: ecosystems, limits, cooldowns, no major groups"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["test-manifest", "test manifest: every test/ script classified once; runner, workflows, timeouts and owners agree (#556)"],
+  ["known-failures", "expected-failure register: exact signatures, reviewer, issue, expiry; mutated registers fail their suites (#568)"],
+  ["access-refusals-worker", "real Worker refusals read as typed reasons; signed-out public reads (#223)"],
+  ["dependency-graph", "typed dependency edges and the as-of graph view (#517)"],
+  ["non-evm-coverage", "first non-EVM adapter decision record with measured coverage (#187)"],
+  ["ci-verdict", "CI verdict rule table, outcomes, queue evidence and workflow shape (#572)"],
+  ["crypto-known-answers", "known answers for digests, MACs, signatures and export paths (#578)"],
+  ["internal-paths", "paths the Worker never serves vs the publish manifest (#555)"],
+  ["legacy-model-cards", "model cards for the three live legacy models (#524)"],
+  ["pages-outcome", "one Pages end state from the workflow's needs (#134, #582)"],
+  ["portfolio-sources", "read-only address and wallet-reference readers and refreshSource (#229)"],
+  ["preview-consent", "Pages preview consent re-check after approval: codes and CLI (#569)"],
+  ["publishers", "publisher inventory against workflows, scripts and package.json (#583, #548)"],
+  ["workflow-guards", "guards across every workflow, run offline through stand-ins (#78, #134, #569, #582)"],
 ];
+
+// Time limits from test/manifest.json (#556): a suite still running after its
+// timeout_s is stopped and reported as timed out, naming its last check, so a
+// hung suite cannot run into the job's own timeout unnamed. budget_s is the
+// expected time; a suite over it is listed in the summary, not failed.
+const manifest = JSON.parse(readFileSync(path.join(here, "manifest.json"), "utf8"));
+const limits = new Map(manifest.entries.filter((e) => e.lane === "runner").map((e) => [e.id, e]));
+const DEFAULT_TIMEOUT_S = manifest.default_timeout_s || 120;
 
 const [maj, min] = process.versions.node.split(".").map(Number);
 if (maj < 22 || (maj === 22 && min < 5)) {
@@ -294,8 +317,9 @@ for (const [name, desc] of SUITES) {
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
     env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce" },
+    timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
   });
-  results.push({ name, ...r });
+  results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
 }
 
 const failed = report(results);
