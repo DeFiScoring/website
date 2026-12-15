@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — S07 registry acceptance gaps (#159, #153, #149)
+
+Library and test changes only; no migration, `test/run.mjs`, `worker/index.js`
+or workflow change.
+
+- **Field-level seed parity (#159):** `registryFieldParity()` in
+  `worker/lib/registry-seed.js` compares the seeded registry with the
+  in-repo lists, field by field. `test/registry-parity.mjs` requires it to
+  be in sync and requires one mutation per list, plus two registry-side
+  mutations, to be reported as drift.
+- **Independent catalogued count (#153):** `test/inclusion.mjs` checks
+  `inclusionCounts().catalogued` against a distinct count of registry assets
+  plus decided subjects, and that no subject has two current decisions.
+- **Collision vs redenomination (#149):** `test/registry-lifecycle.mjs`
+  contrasts the two cases. A shared ticker leaves both ids resolved and
+  infers no succession edge; only an explicit redenomination tombstones the
+  old id with its successor.
+
 ## Unreleased — S02 release evidence, Pages cutover and publication integrity (#107)
 
 Release scripts, tests and documents only; every workflow, `wrangler.jsonc`
