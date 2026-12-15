@@ -24,7 +24,8 @@ async function guarded(fn) {
   try { return await fn(); }
   catch (e) {
     if (e instanceof AuditError) return auditErrorResponse(e);
-    if (e instanceof EnrollmentError && e.code === "step_up_required" && e.detail) return json(e.detail, e.status);
+    // A step-up refusal (required or unavailable) is the library's body, flat, as users.js answers it.
+    if (e instanceof EnrollmentError && (e.code === "step_up_required" || e.code === "step_up_unavailable") && e.detail && typeof e.detail === "object") return json(e.detail, e.status);
     if (e instanceof EnrollmentError) return json({ success: false, error: e.code, detail: e.detail || undefined }, e.status);
     throw e;
   }

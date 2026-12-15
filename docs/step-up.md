@@ -158,6 +158,12 @@ action whose `STEP_UP_POLICY` row is `required: true`, assert the following:
 - with the window unset, the result is 403 `step_up_unavailable`;
 - a denied principal still gets 403 `forbidden`, because step-up never reveals more than the permission check.
 
+Status (2026-12-15): these four cells run in `test/admin-authz.mjs` for `users.admin_flag` through the router and
+for `roles.grant`, `roles.revoke`, `credentials.rotate`, `registry.endpoint.update`, `endpoint.quarantine` and
+`registry.endpoint.retire` through their handlers. Every handler answers a step-up refusal, `step_up_unavailable`
+included, with the library's body flat (`{ error, reason, ... }`). The route-level run for roles, credentials and
+nodes waits for S03 routing; the remaining required actions wait for a handler that serves them.
+
 **Console flow (#241/#244, browser).** The console is read-only by owner decision, so no flow is built here. When
 a mutating console section is approved, add these to the keyboard-only checklist, on desktop and at 390 px:
 - the form shows before and after and asks for the reason;
@@ -171,7 +177,7 @@ a mutating console section is approved, add these to the keyboard-only checklist
 
 - Version 3 (2026-12-15): `registry.endpoint.retire` (new permission) and `endpoint.quarantine` require step-up,
   routing class, per the #214 owner decision. Version 2 said quarantine was deliberately not stepped up; that is
-  superseded.
+  superseded. The requested matrix cells run at handler level; handlers surface `step_up_unavailable` flat.
 - Version 2 (2026-12-15): the freshness window has no default. Unset or invalid means step-up is unavailable and
   enforced actions fail closed (`reason: freshness_unset`). Added the failure-state table and the requested
   matrix cells and console checklist.

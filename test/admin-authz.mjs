@@ -17,7 +17,11 @@
 // reach yet, through the handler modules and libraries directly:
 //   step-up (#242): every role × action that the step-up policy requires is
 //     refused with 403 step_up_required without a grant; a grant for the exact
-//     change lets the role-grant handler through;
+//     change lets the role-grant handler through; and, per docs/step-up.md
+//     "Requested", for each stepped-up action a handler serves (users.admin_flag
+//     through the router; roles, credentials and nodes through their handlers):
+//     no grant → 403 step_up_required, exact grant → allowed, freshness window
+//     unset → 403 step_up_unavailable, denied principal → 403 forbidden;
 //   identity (#238, decision-free part): the email field never changes a
 //     decision, and two principals sharing an email are decided apart;
 //   last owner (#243): revoking the last durable owner is refused with 409,
@@ -34,6 +38,8 @@ import { ROLES, MATRIX, PERMISSIONS, CONSOLE_SECTIONS, consoleView, authorize, R
 import { STEP_UP_POLICY, policyFor, checkStepUp, issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
 import { revokeAllRoles } from "../worker/lib/roles.js";
 import { handleAdminRoleGrant, handleAdminRoleRevoke, handleAdminRolesMe } from "../worker/handlers/admin/roles.js";
+import { handleAdminCredentialAdd } from "../worker/handlers/admin/credentials.js";
+import { handleAdminNodeRegister, handleAdminNodeTransition } from "../worker/handlers/admin/nodes.js";
 import { planBackfill } from "../worker/lib/backfill.js";
 import worker from "../worker/index.js";
 
@@ -82,6 +88,9 @@ const unrouted = [...tabled].filter((h) => !routed.has(h));
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
   ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles",
+  // The step-up freshness window is an owner decision (#242) with no default; a fixture value
+  // here. One cell per stepped-up action below runs with it unset (step_up_unavailable).
+  STEP_UP_FRESHNESS_MS: "300000",
   STRIPE_SECRET_KEY: "sk_test_fixture_stub_only", TELEGRAM_BOT_TOKEN: "000000:fixture",
 };
 const db = env.HEALTH_DB;
@@ -98,11 +107,11 @@ const keyFor = (n) => new Uint8Array(32).fill(n);
 const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyFor(n), false).slice(1))).toString("hex").slice(-40);
 const sign = (msg, n) => { const s = secp256k1.sign(eip191Digest(msg), keyFor(n)); return "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16).padStart(2, "0"); };
 const iso = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
-async function call(path, { cookie, method = "GET", body } = {}) {
+async function call(path, { cookie, method = "GET", body, e = env } = {}) {
   const r = await worker.fetch(new Request(ORIGIN + path, {
     method, headers: { origin: ORIGIN, ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  }), env, ctx);
+  }), e, ctx);
   return { status: r.status, text: await r.text() };
 }
 async function signIn(n) {
@@ -207,11 +216,11 @@ const assign = (p, role, extra = {}) => db.prepare(
 
   // ---- library-level cells for the four classes the route matrix cannot reach yet ----------------
   const lib = { stepUp: 0, identity: 0, lastOwner: 0, console: 0 };
-  const direct = async (fn, path, { cookie, method = "GET", body, headers = {} } = {}, ...args) => {
+  const direct = async (fn, path, { cookie, method = "GET", body, headers = {}, e = env } = {}, ...args) => {
     const r = await fn(new Request(ORIGIN + path, {
       method, headers: { origin: ORIGIN, ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
-    }), env, ...args);
+    }), e, ...args);
     const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch {}
     return { status: r.status, json, text };
   };
@@ -261,6 +270,90 @@ const assign = (p, role, extra = {}) => db.prepare(
     check("step-up · the same grant does not serve another action (revoke) → 403", replay.status === 403, replay.json);
     lib.stepUp += 3;
     delete env.STEP_UP_ENFORCE;
+  }
+
+  // Step-up cells requested by docs/step-up.md ("Requested", #240): for each stepped-up action a
+  // handler serves, four cells. Run with STEP_UP_ENFORCE=all and the fixture freshness window, and
+  // once with the window unset. Order per action: the refusals first, then the allowed change.
+  const stepUpCovered = new Set();
+  {
+    const enforced = { ...env, STEP_UP_ENFORCE: "all" };
+    const unset = { ...enforced }; delete unset.STEP_UP_FRESHNESS_MS;
+    const grantOf = async (p, action, resource, payload) => {
+      const ch = await issueChallenge(enforced, { principal: { id: p.id, primary_wallet: p.address }, action, resource, payload, summary: "authz fixture" });
+      return (await verifyChallenge(enforced, { principal: { id: p.id }, challengeId: ch.challengeId, signature: sign(ch.statement, p.n) })).grantId;
+    };
+    const o = byRole.owner;
+    // Node fixtures: one chain, provider and a shadow endpoint for quarantine; a registered one for retire.
+    const NET = "eip155:999999240", GEN = "0x" + "24".repeat(32);
+    await db.prepare("INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fx-authz','evm',?,?,'FXZ',0,0)").bind(NET, GEN).run();
+    for (const pid of ["p-authz-q", "p-authz-r", "p-authz-n"]) await db.prepare("INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES (?, ?, 'https_rpc', 'designated_owner', 0, 0)").bind(pid, pid).run();
+    for (const [eid, pid, st] of [["EAZQ", "p-authz-q", "shadow"], ["EAZR", "p-authz-r", "registered"]]) {
+      await db.prepare(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+                        VALUES (?, ?, 'fx-authz', 9, ?, 0, ?, ?, 'pass', 0, 0)`).bind(eid, pid, st, NET, GEN).run();
+    }
+    const epState = async (id) => (await db.prepare("SELECT enrollment_state FROM provider_endpoints WHERE id = ?").bind(id).first())?.enrollment_state ?? null;
+    const grantee = await signIn(n++), revokee = await signIn(n++), flagged = await signIn(n++);
+    await assign(revokee, "analyst");
+    const revokeeA = (await db.prepare("SELECT id FROM role_assignments WHERE principal_id = ? AND role_id = 'analyst'").bind(revokee.id).first()).id;
+    const credRow = (ref) => db.prepare("SELECT state FROM chain_credentials WHERE ref = ?").bind(ref).first();
+
+    const CASES = [
+      { action: "users.admin_flag", via: "router", denied: byRole.support,
+        send: (p, e, grant) => call(`/api/admin/users/${flagged.id}`, { cookie: p.cookie, method: "PATCH", e, body: { is_admin: true, reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } })
+          .then((r) => ({ status: r.status, json: JSON.parse(r.text) })),
+        grant: () => grantOf(o, "users.admin_flag", { user_id: flagged.id }, { is_admin: true }), ok: 200,
+        unchanged: async () => (await db.prepare("SELECT is_admin FROM users WHERE id = ?").bind(flagged.id).first()).is_admin !== 1 },
+      { action: "roles.grant", via: "handler", denied: byRole.auditor,
+        send: (p, e, grant) => direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: p.cookie, method: "POST", e,
+          body: { principal_id: grantee.id, role_id: "analyst", reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } }),
+        grant: () => grantOf(o, "roles.grant", { principal_id: grantee.id }, { role_id: "analyst", scope: null, expires_at: null }), ok: 201,
+        unchanged: async () => !(await db.prepare("SELECT 1 FROM role_assignments WHERE principal_id = ? AND status = 'active'").bind(grantee.id).first()) },
+      { action: "roles.revoke", via: "handler", denied: byRole.auditor,
+        send: (p, e, grant) => direct(handleAdminRoleRevoke, `/api/admin/roles/assignments/${revokeeA}/revoke`, { cookie: p.cookie, method: "POST", e,
+          body: { reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } }, revokeeA),
+        grant: () => grantOf(o, "roles.revoke", { assignment_id: revokeeA }, {}), ok: 200,
+        unchanged: async () => (await db.prepare("SELECT status FROM role_assignments WHERE id = ?").bind(revokeeA).first()).status === "active" },
+      { action: "credentials.rotate", via: "handler", denied: byRole.infra_operator,
+        send: (p, e, grant) => direct(handleAdminCredentialAdd, "/api/admin/credentials", { cookie: p.cookie, method: "POST", e,
+          body: { endpoint_id: "EAZQ", ref: "cred:authz.v1", secret_name: "FIXTURE_AUTHZ", env_class: "fixture", reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } }),
+        grant: () => grantOf(o, "credentials.rotate", { credential_ref: "cred:authz.v1", endpoint_id: "EAZQ" }, { kind: "add", ref: "cred:authz.v1", secret_name: "FIXTURE_AUTHZ", env_class: "fixture", expires_at: null }), ok: 201,
+        unchanged: async () => !(await credRow("cred:authz.v1")) },
+      { action: "registry.endpoint.update", via: "handler", denied: byRole.analyst,
+        send: (p, e, grant) => direct(handleAdminNodeRegister, "/api/admin/nodes", { cookie: p.cookie, method: "POST", e,
+          body: { id: "EAZN", provider_id: "p-authz-n", chain_id: "fx-authz", capabilities: [{ capability: "latest_block" }], locator_ref: "bind:fixture_eazn", reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } }),
+        grant: () => grantOf(o, "registry.endpoint.update", { endpoint_id: "EAZN" }, { register: true, provider_id: "p-authz-n", chain_id: "fx-authz" }), ok: 201,
+        unchanged: async () => (await epState("EAZN")) === null },
+      { action: "endpoint.quarantine", via: "handler", denied: byRole.infra_operator,
+        send: (p, e, grant) => direct(handleAdminNodeTransition, "/api/admin/nodes/EAZQ/quarantine", { cookie: p.cookie, method: "POST", e,
+          body: { reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } }, "EAZQ", "quarantine"),
+        grant: () => grantOf(o, "endpoint.quarantine", { endpoint_id: "EAZQ" }, { kind: "quarantine" }), ok: 200,
+        unchanged: async () => (await epState("EAZQ")) === "shadow" },
+      { action: RETIRE_PERMISSION, via: "handler", denied: byRole.infra_operator,
+        send: (p, e, grant) => direct(handleAdminNodeTransition, "/api/admin/nodes/EAZR/retire", { cookie: p.cookie, method: "POST", e,
+          body: { reason: "authz fixture: step-up", ...(grant ? { step_up_grant: grant } : {}) } }, "EAZR", "retire"),
+        grant: () => grantOf(o, RETIRE_PERMISSION, { endpoint_id: "EAZR" }, { kind: "retire" }), ok: 200,
+        unchanged: async () => (await epState("EAZR")) === "registered" },
+    ];
+    for (const c of CASES) {
+      const tag = `step-up · ${c.via} · ${c.action}`;
+      check(`${tag}: the policy requires step-up and the owner holds it, the denied principal does not`,
+        STEP_UP_POLICY[c.action].required && MATRIX.owner.includes(c.action) && !Object.entries(byRole).some(([r, p]) => p === c.denied && MATRIX[r].includes(c.action)), c.action);
+      const before = await auditRows();
+      const none = await c.send(o, enforced, null);
+      check(`${tag}: allowed principal without a grant → 403 step_up_required, nothing written`,
+        none.status === 403 && none.json.error === "step_up_required" && (await c.unchanged()) && (await auditRows()) === before, [none.status, none.json]);
+      const off = await c.send(o, unset, await c.grant());
+      check(`${tag}: freshness window unset → 403 step_up_unavailable (freshness_unset), even with a grant; nothing written`,
+        off.status === 403 && off.json.error === "step_up_unavailable" && off.json.reason === "freshness_unset" && (await c.unchanged()), [off.status, off.json]);
+      const deny = await c.send(c.denied, enforced, null);
+      check(`${tag}: a principal without the permission → 403 forbidden (step-up reveals nothing more)`,
+        deny.status === 403 && deny.json.error === "forbidden" && !("payload_digest" in deny.json) && (await c.unchanged()), [deny.status, deny.json]);
+      const ok = await c.send(o, enforced, await c.grant());
+      check(`${tag}: with a grant for this exact change → ${c.ok}`, ok.status === c.ok && !(await c.unchanged()), [ok.status, ok.json]);
+      stepUpCovered.add(c.action);
+      lib.stepUp += 5;
+    }
   }
 
   // Identity (#238), the part that needs no owner decision: email is never an authorization source.
@@ -330,8 +423,10 @@ const assign = (p, role, extra = {}) => db.prepare(
   }
 
   // Route-level cells that wait for S03 to route the handlers (worker/index.js), counted so they are not forgotten.
+  const stepUpUncovered = Object.entries(STEP_UP_POLICY).filter(([a, p]) => p.required && !stepUpCovered.has(a)).map(([a]) => a);
   const PENDING = [
-    ["route-level 403 step_up_required for every #242 action (routes /api/admin/step-up/*, /api/admin/roles*, nodes, credentials)", "#242, S03 routing"],
+    ["route-level step-up cells through worker/index.js for roles, credentials and nodes (handler-level above), and cells for "
+      + stepUpUncovered.join(", ") + " once a handler serves them", "#242, S03 routing"],
     ["403 identity_link_required for a privileged action without an active link", "#238 owner decision + identity-link module"],
     ["route-level 409 last_owner on POST /api/admin/roles/assignments/{id}/revoke", "#243, S03 routing"],
     ["console renders from consoleView(GET /api/admin/roles/me) in a browser", "#244 console adoption"],
