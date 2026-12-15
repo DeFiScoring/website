@@ -26,6 +26,11 @@
  * @property {(item) => Promise<{ok, error?}>} insertItem
  * @property {(id) => Promise<object|null>} getItem
  * @property {(id, expectedVersion, next) => Promise<boolean>} casItem
+ * @property {() => Promise<object[]>} scanIncidents   every incident (copies); list queries filter them
+ * @property {() => Promise<object[]>} scanItems       every review-queue item (copies)
+ *   insertItem refuses an item whose cause_key matches an open or claimed
+ *   item (`duplicate_cause`), so two producers racing on one cause leave one
+ *   active item. A D1 adapter enforces this with a unique partial index.
  * @property {(entry) => {seq, entry_hash}} append
  *   Synchronous so it can be the `writeAudit` of applyAction()/transition().
  *   There is no update or delete. Each entry stores prev_hash and entry_hash.
@@ -39,6 +44,7 @@ import { canonicalJson, verifyStored } from "./report-record.js";
 export const REVIEWER_STORE_VERSION = "1.0.0";
 export const GENESIS = "sha256:" + "0".repeat(64);
 
+const ACTIVE_ITEM = new Set(["open", "claimed"]);
 const clone = (v) => (v === undefined || v === null ? v : structuredClone(v));
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const hashOf = (o) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJson(o))));
@@ -89,7 +95,14 @@ export class MemoryReviewerStore {
     return cas(this.incidents, id, expectedVersion, next);
   }
 
-  async insertItem(item) { return insert(this.items, item); }
+  async insertItem(item) {
+    if (item?.cause_key && [...this.items.values()].some((i) => i.cause_key === item.cause_key && ACTIVE_ITEM.has(i.state))) {
+      return { ok: false, error: "duplicate_cause" };
+    }
+    return insert(this.items, item);
+  }
+  async scanIncidents() { return [...this.incidents.values()].map(clone); }
+  async scanItems() { return [...this.items.values()].map(clone); }
   async getItem(id) { return clone(this.items.get(id) ?? null); }
   async casItem(id, expectedVersion, next) {
     if (this.hooks.beforeCas) await this.hooks.beforeCas("item", id);
@@ -176,6 +189,22 @@ export async function checkReviewerStoreContract(makeStore, { validReport, tampe
     const ok = await s.casItem("rqi_x", 1, { id: "rqi_x", version: 2, state: "claimed" });
     const stale = await s.casItem("rqi_x", 1, { id: "rqi_x", version: 2, state: "open" });
     return (ok && !stale) || "item CAS rule broken";
+  });
+  await check("item insert refuses a second active item for one cause", async (s) => {
+    const a = await s.insertItem({ id: "rqi_a", version: 1, state: "open", cause_key: "t|ast_1|c" });
+    const b = await s.insertItem({ id: "rqi_b", version: 1, state: "open", cause_key: "t|ast_1|c" });
+    await s.casItem("rqi_a", 1, { id: "rqi_a", version: 2, state: "resolved", cause_key: "t|ast_1|c" });
+    const c = await s.insertItem({ id: "rqi_c", version: 1, state: "open", cause_key: "t|ast_1|c" });
+    return (a.ok && !b.ok && b.error === "duplicate_cause" && c.ok) || JSON.stringify({ a, b, c });
+  });
+  await check("scans return copies of every record", async (s) => {
+    await s.insertIncident({ id: "inc_s", version: 1, status: "open" });
+    await s.insertItem({ id: "rqi_s", version: 1, state: "open" });
+    const [i] = await s.scanIncidents();
+    i.status = "changed";
+    const [t] = await s.scanItems();
+    t.state = "changed";
+    return ((await s.getIncident("inc_s")).status === "open" && (await s.getItem("rqi_s")).state === "open") || "scan exposed stored objects";
   });
   await check("history is append-only and hash-chained", async (s) => {
     s.append({ incident_id: "inc_x", action: "acknowledge" });
