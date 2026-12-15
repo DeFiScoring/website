@@ -1,0 +1,107 @@
+// 36-month pilot economics (#793, pilot #712).
+//
+//   node test/cost-model.mjs
+//
+// Offline. Synthetic usage profiles; prices only from the owner-dated
+// docs/architecture/load-prices.json. Unpriced units stay variables.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { add, cmp, mul, sum } from "../worker/lib/decimal.js";
+import { MONTHS, PROFILES, monthCost, projection, reconcile, storageWorkload, unitCost, usageAt } from "../worker/lib/cost-model.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (f) => JSON.parse(fs.readFileSync(path.join(root, f), "utf8"));
+const prices = read("docs/architecture/load-prices.json");
+const doc = read("docs/architecture/pilot-cost-profiles.json");
+const results = [];
+function check(name, cond, detail) {
+  results.push(!!cond);
+  console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : `  →  ${JSON.stringify(detail)}`}`);
+}
+const profile = (id) => doc.profiles.find((p) => p.id === id);
+// A fully priced synthetic price sheet for arithmetic checks (never published as real).
+const synthetic = {
+  plan: { base_fee_usd_per_month: 5 },
+  units: { worker_requests: { usd_per_million: 1, included_per_month: 1000000, source_url: "synthetic", read_on: "2026-12-16" } },
+};
+const simple = { id: "initial", monthly_growth: "0", usage: { worker_requests: "3000000" } };
+
+check("four editable profiles: development, initial, medium, high", JSON.stringify(doc.profiles.map((p) => p.id)) === JSON.stringify(PROFILES));
+check("the profile file holds synthetic usage only (no amount, account or bill fields)", !/(invoice|account_id|bill_)/i.test(JSON.stringify(doc)));
+
+// ---- arithmetic: monthly, annual, three-year, credits ----
+{
+  const p = projection({ prices: synthetic, profile: simple });
+  check("a month: base 5 + (3M − 1M included) × $1/M = 7", p.months[0].gross === "7" && p.months[0].net === "7", p.months[0]);
+  check("annual sum is 12 × 7 = 84 and three-year total 252", p.years.every((y) => y.gross === "84") && p.total.gross === "252", p.years);
+  check("36 months, reconciled", p.months.length === MONTHS && reconcile(p).length === 0, reconcile(p));
+  const g = projection({ prices: synthetic, profile: simple, grant: { amount_usd: "50", expires_after_month: 12 } });
+  check("a $50 grant covers 7 + 7 + … until spent: 7 months × 7 = 49, then 1 in month 8", g.months[6].credit === "7" && g.months[7].credit === "1" && g.months[8].credit === "0", g.months.slice(6, 9).map((m) => m.credit));
+  check("gross − credit = net, monthly, yearly and in total", reconcile(g).length === 0 && g.total.net === "202" && g.total.credit === "50", g.total);
+  const e = projection({ prices: synthetic, profile: simple, grant: { amount_usd: "500", expires_after_month: 3 } });
+  check("a grant expires: nothing credited after month 3, the unused remainder is reported", e.months[3].credit === "0" && e.total.credit === "21" && e.grant.unused_at_expiry === "479", e.grant);
+  const z = projection({ prices: synthetic, profile: { ...simple, usage: {} } });
+  check("zero volume costs the base fee only (5 × 36 = 180), no negative or missing month", z.total.gross === "180" && z.months.every((m) => m.gross === "5"), z.total);
+  const zc = projection({ prices: synthetic, profile: simple, grant: null });
+  check("the zero-credit case has no credit anywhere", zc.total.credit === "0" && zc.grant === null);
+  const delayed = projection({ prices: synthetic, profile: { ...simple, ramp_start_month: 7 } });
+  check("a delayed ramp bills usage from month 7 only", delayed.months[5].gross === "5" && delayed.months[6].gross === "7", delayed.months.slice(5, 7).map((m) => m.gross));
+  const grow = { ...simple, monthly_growth: "0.1", usage: { worker_requests: "1000000" } };
+  check("growth compounds monthly on whole units", usageAt(grow, "worker_requests", 3) === "1210000" && usageAt(grow, "worker_requests", 1) === "1000000");
+  const broken = structuredClone(g); broken.months[0].net = "6";
+  check("a tampered month fails reconciliation", reconcile(broken).includes("months_net"));
+  check("no float creeps in: every amount is a decimal string", g.months.every((m) => typeof m.gross === "string" && typeof m.net === "string"));
+}
+
+// ---- currency ----
+{
+  const p = projection({ prices: synthetic, profile: simple, fx: { usd_chf: "0.9", read_on: "2026-12-16", source: "synthetic" } });
+  check("USD/CHF applies a dated rate exactly", p.chf.rate === "0.9" && p.chf.gross === "226.8", p.chf);
+  const q = projection({ prices: synthetic, profile: simple, fx: doc.fx });
+  check("without a dated rate CHF is not computed (the committed file has none)", q.chf.rate === null && q.chf.reason === "no_dated_rate");
+}
+
+// ---- the real dated prices: unknowns stay variables ----
+for (const id of PROFILES) {
+  const p = projection({ prices, profile: profile(id), grant: null, fx: doc.fx });
+  check(`${id}: reconciles, and units without a dated price (DO, Queues, R2, RPC) are named, total marked a lower bound`,
+    reconcile(p).length === 0 && p.total_is_lower_bound && ["do_requests", "queue_operations", "r2_class_a", "rpc_calls"].every((u) => p.unknown_units.includes(u)), p.unknown_units);
+}
+{
+  const m = monthCost({ prices, profile: profile("medium"), month: 1 });
+  check("an unpriced line has cost null, never 0", m.lines.do_requests.cost === null && m.lines.worker_requests.cost !== null);
+  const gr = projection({ prices, profile: profile("initial"), grant: doc.cases.grant_example });
+  check("the synthetic grant example reconciles against dated prices", reconcile(gr).length === 0);
+  const ceiling = String(prices.ceiling.approved_monthly_usd);
+  const dev = projection({ prices, profile: profile("development") });
+  check("the development profile's known monthly cost is compared with the approved ceiling (lower bound only)",
+    dev.months.every((x) => cmp(x.gross, ceiling) <= 0) && dev.total_is_lower_bound);
+}
+
+// ---- unit costs ----
+{
+  const u = Object.fromEntries(Object.entries(doc.unit_vectors).map(([k, v]) => [k, unitCost(prices, v)]));
+  check("four unit costs are defined: 1,000 wallet scores, protocol assessment, monitored wallet-month, Pro report",
+    ["wallet_scores_1000", "protocol_assessment", "monitored_wallet_month", "pro_report"].every((k) => k in u));
+  check("a unit using an unpriced meter is unknown, with its known part and the unknown units", u.wallet_scores_1000.status === "unknown" && u.wallet_scores_1000.unknown_units.includes("rpc_calls"), u.wallet_scores_1000);
+  const priced = unitCost(synthetic, { worker_requests: 2_000_000 });
+  check("a fully priced unit is exact (2M requests at $1/M = 2)", priced.status === "priced" && cmp(priced.usd, "2") === 0, priced);
+}
+
+// ---- storage comparison counts ----
+{
+  for (const rows of [10_000, 100_000, 1_000_000]) {
+    const w = storageWorkload({ rows, rowBytes: 200, partitionRows: 10_000, queryRows: 1_000 });
+    const again = storageWorkload({ rows, rowBytes: 200, partitionRows: 10_000, queryRows: 1_000 });
+    check(`input ${rows} rows: counts are repeatable and the bounded query touches at most 2 partitions`,
+      JSON.stringify(w) === JSON.stringify(again) && w.r2_partitioned.objects_read <= 2 && w.d1_projection.rows_read === 1_000, w);
+  }
+  check("measurements at each scale are not_measured until the isolated run (#80/#203)",
+    Object.values(doc.measurements).every((v) => PROFILES.every((p) => v[p] === "not_measured")));
+  check("pause and shard thresholds are proposals with a rollback condition", doc.thresholds.status === "proposed" && doc.thresholds.rollback_when.length > 0);
+}
+
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
