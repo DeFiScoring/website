@@ -27,7 +27,7 @@ export const CLASSES = Object.freeze({
   grade_audit: /\b(?:institutional[- ]grade|bank[- ]grade|audited)\b/gi,
   compliance: /\b(?:(?:MiCA|SEC|GDPR|regulatory)[- ]compliant|compliance (?:grade|score|rating|certified)|regulator[- ]approved|fully compliant)\b/gi,
   coverage: /\b(?:(?:supports?|covers?|across) (?:all|every) (?:chains?|protocols?|tokens?|assets?)|complete coverage|full coverage)\b/gi,
-  customer_count: /\b\d[\d,.]*[kKmM]?\+? (?:customers|users|teams|clients|wallets scored)\b/g,
+  customer_count: /\b\d{1,3}(?:,\d{3})*(?:\.\d+)?[kKmM]?\+? (?:customers|users|teams|clients|wallets scored)\b/g,
   uptime: /\b(?:uptime|99\.9+ ?%)/gi,
   // #545: until the wallet-name decision, no new lending, underwriting or
   // consumer-score use claim.

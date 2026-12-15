@@ -59,7 +59,8 @@
       "phrase": "creditworthy",
       "surfaces": [
         "api/index.html",
-        "methodology/index.html"
+        "methodology/index.html",
+        "api/migration/index.html"
       ],
       "status": "exception",
       "reason": "api.md describes the frozen 300–850 wallet scale as 'higher means more creditworthy'. The scale and direction are frozen; the word is part of the #545 name decision. Do not reword before that decision lands, and do not add new instances.",
@@ -137,7 +138,8 @@
         "index.html",
         "methodology/index.html",
         "dashboard/score/index.html",
-        "assets/js/*.js"
+        "assets/js/*.js",
+        "prototype/713/**/*.html"
       ],
       "status": "registered",
       "evidence": {
@@ -361,6 +363,51 @@
       "owner_issue": "#129",
       "review_by": "2027-03-31",
       "expires": "2027-03-31"
+    },
+    {
+      "id": "prototype-713-withheld-live-price",
+      "class": "immediacy",
+      "phrase": "live prices?",
+      "surfaces": [
+        "prototype/713/**/*.html"
+      ],
+      "status": "registered",
+      "review_by": "2027-03-15",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "#713 prototype state tables: 'Live price and HF are withheld' (stale state)"
+      },
+      "reason": "Design prototype frames name the live price only to say it is withheld in the stale state."
+    },
+    {
+      "id": "prototype-713-not-credit-decision",
+      "class": "lending_use",
+      "phrase": "credit decisions?|loan approval",
+      "surfaces": [
+        "prototype/713/**/*.html"
+      ],
+      "status": "registered",
+      "review_by": "2027-03-15",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "#713 prototype frames: 'not a credit decision', 'credit decisions are out of scope', refusal-test label 'Loan approval'"
+      },
+      "reason": "Negations and refusal-test labels in design prototypes; no use claim."
+    },
+    {
+      "id": "prototype-713-no-coverage-claim",
+      "class": "coverage",
+      "phrase": "complete coverage",
+      "surfaces": [
+        "prototype/713/**/*.html"
+      ],
+      "status": "registered",
+      "review_by": "2027-03-15",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "#713 prototype handoff: 'No claims of leadership, complete coverage, audit, compliance...'"
+      },
+      "reason": "Negating copy rule in a design handoff frame."
     }
   ]
 }
