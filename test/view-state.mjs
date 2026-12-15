@@ -74,6 +74,75 @@ check("views client never writes browser storage", !/localStorage|sessionStorage
 check("views client calls only /api/v1/views with the session", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/views")) && /credentials: "include"/.test(src), null);
 check("view-state.js is pure (no fetch, no DOM)", !/fetch\(|document\.|location\./.test(js("view-state.js")), null);
 
+/* ---------- #233: watchlist, portfolio, incident queue, review queue ---------- */
+const { parseIncidentQuery, parseItemQuery } = await import("../worker/lib/reviewer-list.js");
+const { TEMPLATES } = await import("../worker/lib/scenarios.js");
+const LKT = "lkt_" + "0123456789abcdef".repeat(2);
+const SAMPLES = {
+  watchlist: { list: "awl_demo_core", band: "high,low", status: "withheld,rated", as_of: "2026-12-01" },
+  portfolio: { id: "prt_demo_1", run: LKT, scenario: "peg_loss", asset_id: a1, discount: "0.05" },
+  incident_queue: { status: "reopened,open", severity: "critical,warning", subject_type: "protocol,asset", class: "stablecoin",
+    attribution: "unavailable,partial", assignee: "u_rev", min_age_ms: "3600000", sort: "-severity" },
+  review_queue: { type: "override_expiring,evidence_review_due", state: "resolved,open", subject_id: "ast_q1", holder: "me", overdue: "true", sort: "due" },
+};
+for (const [kind, sample] of Object.entries(SAMPLES)) {
+  check(`${kind}: schema is registered with a path`, !!V.SCHEMAS[kind] && /^\/research\//.test(V.SCHEMAS[kind].path), kind);
+  const ks = Object.keys(sample), seen = new Set();
+  for (const p of perms(ks)) {
+    // Reverse each set value too: equal filters in another order.
+    seen.add(V.canonical(kind, Object.fromEntries(p.map((k) => [k, /,/.test(sample[k]) ? sample[k].split(",").reverse().join(",") : sample[k]]))).string);
+  }
+  check(`${kind}: all ${perms(ks).length} key orderings (and reversed set values) give one canonical string`, seen.size === 1, [...seen].slice(0, 2));
+  const h = V.href(kind, sample), back = V.fromSearch(kind, h.split("?")[1]);
+  check(`${kind}: href → URL → params is the same view`, V.equal(kind, sample, back) && h.startsWith(V.SCHEMAS[kind].path), h);
+  const d = V.canonical(kind, { ...sample, chain: "ethereum", view: "vw_1" });
+  check(`${kind}: an unknown key is dropped and listed; a transient key vanishes silently`,
+    d.dropped.length === 1 && d.dropped[0].key === "chain" && !/view=/.test(d.string), d.dropped);
+}
+{
+  const c = V.canonical("incident_queue", { status: "open,open,bogus,acknowledged", sort: "-opened_at" });
+  check("set filter: sorted, de-duplicated, invalid member dropped and listed, default sort removed",
+    c.string === "status=acknowledged,open" && c.dropped.length === 1 && c.dropped[0].value === "bogus", c);
+  check("review queue: the default state set (open, claimed) is removed in any order",
+    V.canonical("review_queue", { state: "claimed,open" }).string === "" && V.canonical("review_queue", { state: "open" }).string === "state=open");
+  // The queue schemas say exactly what the list handlers accept.
+  for (const [kind, parse] of [["incident_queue", parseIncidentQuery], ["review_queue", parseItemQuery]]) {
+    const sch = V.SCHEMAS[kind];
+    const str = V.canonical(kind, SAMPLES[kind]).string;
+    const r = parse(new URLSearchParams(str));
+    check(`${kind}: the canonical view string is accepted by the list handler's parser`, r.ok, { str, r });
+    const each = Object.entries(sch.keys).flatMap(([k, spec]) => (spec.values || []).map((v) => [k, v]));
+    const refused = each.filter(([k, v]) => !parse(new URLSearchParams([[k, v]])).ok);
+    check(`${kind}: every listed value of every key is accepted by the parser`, refused.length === 0, refused);
+    check(`${kind}: transient keys are the paging parameters (limit, cursor)`,
+      ["limit", "cursor"].every((k) => sch.transient.includes(k)) && parse(new URLSearchParams("limit=5")).ok);
+    check(`${kind}: a key the parser refuses is not in the schema`,
+      !parse(new URLSearchParams("chain=x")).ok && !("chain" in sch.keys));
+    const pinned = V.open(kind, { params: { sort: sch.keys.sort.values[1] }, pin_mode: "pinned", pinned_as_of: "2026-12-01", params_schema_version: 1 });
+    check(`${kind}: a work queue has no pin; a view saved as pinned opens live and says so`,
+      sch.pin === null && !/as_of/.test(pinned.href) && pinned.notes.length === 1, pinned);
+  }
+}
+{
+  const page = js("portfolio-analysis.js");
+  const passed = JSON.parse((page.match(/\[("scenario"[^\]]*)\]\.forEach/) || [, "[]"])[0].replace(/\.forEach$/, ""));
+  const keys = Object.keys(V.SCHEMAS.portfolio.keys);
+  check("portfolio: the schema holds the id, the pin and exactly the parameters the page passes to the analysis API",
+    JSON.stringify(keys.filter((k) => k !== "id" && k !== "run")) === JSON.stringify(passed), { keys, passed });
+  check("portfolio: scenario values are the engine's template ids",
+    JSON.stringify(V.SCHEMAS.portfolio.keys.scenario.values) === JSON.stringify(TEMPLATES.map((t) => t.id)));
+  const base = { params: { id: "prt_demo_1", scenario: "peg_loss", run: LKT }, params_schema_version: 1 };
+  const pin = V.open("portfolio", { ...base, pin_mode: "pinned", pinned_snapshot_id: LKT.replace("0", "f"), pinned_as_of: "2026-12-01" });
+  check("portfolio pinned: pinned to the stored look-through run (lkt_…), not to a date",
+    V.SCHEMAS.portfolio.pin.key === "run" && pin.params.run === LKT.replace("0", "f") && !/as_of/.test(pin.href), pin);
+  const live = V.open("portfolio", { ...base, pin_mode: "live" });
+  check("portfolio live: no run, so the screen shows the latest run", live.href === "/research/portfolio/?id=prt_demo_1&scenario=peg_loss", live.href);
+  check("portfolio: a run id that is not a look-through id is dropped and listed",
+    V.canonical("portfolio", { id: "prt_demo_1", run: "snap_2026" }).dropped[0].key === "run");
+  const wl = V.open("watchlist", { params: { list: "awl_demo_core" }, pin_mode: "pinned", pinned_as_of: "2026-11-24", params_schema_version: 1 });
+  check("watchlist pinned: carries the research snapshot date", wl.href === "/research/watchlists/?list=awl_demo_core&as_of=2026-11-24", wl.href);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);
