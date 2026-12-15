@@ -152,3 +152,13 @@ These are the runtime behaviours the suites rely on, checked against developers.
 | R2 `put()` with a failed precondition | returns `null`, object unchanged | "In the event that a precondition specified in `options` fails, `put()` returns `null`, and the object will not be stored." ([R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)) | documented, matches |
 | R2 create-only put | `If-None-Match: *` header and `etagDoesNotMatch: "*"` both refused on an existing key | `If-None-Match: *` is documented as create-only ([R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)), and `onlyIf` accepts `Headers`. `"*"` is **not** documented as an `etagDoesNotMatch` value | adapter switched to the documented header form |
 | R2 write blocked by a bucket lock | not exercised | the S3 API returns `409 ObjectLockedByBucketPolicy` rather than `412` (conditional operations) | not covered; no bucket lock is configured |
+
+## Migration ledger (#595)
+
+`test/migration-ledger.mjs` runs `wrangler d1 migrations apply --local` through the same harness, with the same offline settings, and pins the ledger's behaviour:
+- the ledger after a full apply;
+- a rerun after a later chain is added;
+- a file that fails at its last statement, then the corrected file;
+- "applied but not recorded" for 0017 and 0008.
+
+It also replays every migration with its ledger row removed at the node:sqlite level, on an evolved populated fixture, and checks each file against its expected outcome (`REFUSED`, `NOT_REPLAY_SAFE`). It is registered in `test/run.mjs` and takes about 30 s.

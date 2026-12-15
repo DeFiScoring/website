@@ -234,7 +234,7 @@ export function buildRecord({ commit, runId, runAttempt, event, test, build = nu
                               schema = null, artifactId = null, artifactDigest = null, upload, verify, verifyOnly = false,
                               uploadRecord = null, smoke = null, verifyAttempt = 1, latestReceiptAttempt = null, lastVerified = null,
                               lastVerifiedRecord = null, lastVerifiedRun = null,
-                              migrations = null, at = new Date().toISOString() }) {
+                              migrations = null, schemaEvidence = null, at = new Date().toISOString() }) {
   // The upload job ran again after the receipt on file and left none: the
   // record keeps that receipt only as `upload.earlier_receipt`, not as what
   // the upload job did.
@@ -257,6 +257,10 @@ export function buildRecord({ commit, runId, runAttempt, event, test, build = nu
       artifact_digest: artifactDigest || null,
       superseded_by: candidateSuperseded || uploadRecord?.superseded_by || null,
       schema_readiness: schema || null,
+      // #550: which D1 evidence manifest the gate evaluated (its sha256 and
+      // capture time), not only the state it reached.
+      schema_evidence: schemaEvidence?.sha256 ? { sha256: schemaEvidence.sha256, taken_at: schemaEvidence.taken_at ?? null,
+        database_id: schemaEvidence.database_id ?? null, state: schemaEvidence.state ?? null } : null,
     },
     // `receipt`: whether an upload-<n>.json about the upload job's latest run
     // was read. Without one, nothing below says what the upload job did.
@@ -339,6 +343,7 @@ export function summaryMarkdown(rec) {
   if (s === "not-published") {
     const why = rec.jobs.test !== "success" ? `tests ${rec.jobs.test}` : rec.jobs.build && rec.jobs.build !== "success" ? `build ${rec.jobs.build}`
       : rec.candidate?.schema_readiness === "refused" ? "D1 schema readiness refused: a migration above the owner's attestation is not confirmed applied"
+      : rec.candidate?.schema_readiness && !["ready", "unattested"].includes(rec.candidate.schema_readiness) ? `D1 evidence refused (${rec.candidate.schema_readiness})`
       : rec.jobs.candidate && rec.jobs.candidate !== "success" ? `pre-production checks ${rec.jobs.candidate}`
       : `upload job ${rec.jobs.upload} before the wrangler deploy step ran`;
     lines.push(`Publication never started for ${short(rec.commit)} (${why}): wrangler did not run with the deploy token, so production still serves the previous release. Fix the cause and re-run; there is nothing to roll back.`);
@@ -385,6 +390,7 @@ export function summaryMarkdown(rec) {
     `| Jobs (test / build / candidate / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.candidate ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
     `| Candidate artifact | ${rec.candidate?.artifact_id ? `id \`${rec.candidate.artifact_id}\` · \`${String(rec.candidate.artifact_digest ?? "").slice(0, 23)}…\`` : "—"} |`,
     `| D1 schema readiness | ${rec.candidate?.schema_readiness ?? "—"} |`,
+    ...(rec.candidate?.schema_evidence ? [`| D1 evidence | \`sha256:${rec.candidate.schema_evidence.sha256.slice(0, 16)}…\` · taken ${rec.candidate.schema_evidence.taken_at ?? "—"} |`] : []),
     `| Worker version id | ${rec.upload?.version_id ? `\`${rec.upload.version_id}\`` : "—"} |`,
     ...(rec.rollback ? [`| Rollback (owner-only) | ${rec.rollback.target_commit ? `${short(rec.rollback.target_commit)}${rec.rollback.target_version_id ? ` · version \`${rec.rollback.target_version_id}\`` : " · version id not on record"}` : "no verified release on record"} |`] : []),
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
@@ -487,6 +493,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       lastVerified: arg("--last-verified") || null, ...a,
       lastVerifiedRun: arg("--last-verified-run") || null,
       lastVerifiedRecord: (() => { try { return JSON.parse(readMaybe(arg("--last-verified-record"))); } catch { return null; } })(),
+      schemaEvidence: (() => { try { const j = JSON.parse(readMaybe(arg("--schema-evidence"))); return j?.evidence ? { ...j.evidence, state: j.state } : null; } catch { return null; } })(),
       migrations: migrationsSince(process.cwd(), arg("--last-verified") || null, arg("--commit")),
     });
     fs.writeFileSync(arg("--out", "release-record.json"), JSON.stringify(rec, null, 2) + "\n");

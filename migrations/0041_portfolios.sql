@@ -1,7 +1,7 @@
--- PROPOSAL, NOT A MIGRATION. Slot to be allocated by session 03 on #200.
--- Tables for worker/lib/portfolio-store-d1.js (#229). test/portfolio-store-d1.mjs
--- applies this after every file in migrations/; once a slot is ruled it moves
--- to migrations/NNNN_portfolios.sql unchanged. Additive only.
+-- 0041: tables for worker/lib/portfolio-store-d1.js (#229). Proposed by
+-- session 11 in #624 (test/fixtures/portfolio-d1/proposed-portfolios.sql @2d3ad8b);
+-- slot 0041 allocated by session 03 on #200. Statements unchanged from the
+-- proposal; only this header was rewritten. Additive only.
 -- ---------------------------------------------------------------------------
 -- Deleting a portfolio removes its sources, positions and runs (CASCADE).
 -- Deleting the user removes their portfolios. Quantities are TEXT decimal
