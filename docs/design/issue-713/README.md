@@ -12,17 +12,28 @@ view and click through them. `canvas.json` is each canvas's layout index.
 |---|---|---|---|
 | `pass1/` | [DeFi Scoring risk workflows prototype](https://claude.ai/artifact/51GYGgS6yphZkZp9eHcY5d) | 00–06, 08 (some in part) | Complete for this pass |
 | `pass2/` | [Claude Design and UI · #713](https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP) | 07, 09, 10, 11, overview at 768 | Complete for this pass |
-| `pass3/` | [DeFi Scoring prompts 12–26 · #713 pass 3](https://claude.ai/artifact/KjGZjDsSMXfovPv2PaD3bc) | 12–26 | In progress: only reviewed boards are here |
+| `pass3/` | [DeFi Scoring prompts 12–26 · #713 pass 3](https://claude.ai/artifact/KjGZjDsSMXfovPv2PaD3bc) | 12–26, traceability | Complete for this pass |
 
-## Pass 3 boards in this folder
+## Pass 3 boards
 
-- `Main.dc.html`: the hub, linking to every pass 3 phone screen. Some links point at boards that
-  are not in this folder yet.
-- `B21Phone`, `B21Desk`: prompt 21, subscription operations and institutional onboarding.
-- `G22Phone`, `G22Desk`, `G22Embed`: prompt 22, integration lifecycle and partner embeds.
+46 boards: the hub (`Main`) and, for each prompt, a phone screen at 390 plus one to three desktop
+pages. Prompt 12 (`Q12*`) is the audit and engineering handoff: a pricing page at 320, the report
+export at 390, an oracle failure at 430, a ranked defect list with before and after frames, and the
+handoff (components, tokens, breakpoints, states, copy rules, report ↔ API ↔ MCP field mapping,
+acceptance tests).
 
-`pass3/canvas.json` already lists all 45 planned boards. The rest (prompts 12–20 and 23–26, and the
-203-entry traceability page) will be added in a follow-up once they have been reviewed.
+`Coverage3` maps all 203 checklist entries across the three canvases: 122 are designed on phone and
+desktop, 42 on one of the two, 38 in part, and 1 is a gap (U068, template gallery). It lists
+31 entries that still have no phone frame, and a link walk shows every phone screen can be reached
+from its hub and back.
+
+Every board went through a designer and an adversarial reviewer, then a visual check in its
+default state. Known limits:
+
+- Only the default state of each board was looked at; other scenario buttons were not.
+- Device, screen-reader, zoom and connectivity tests were not run. The prompt 12 boards mark them
+  as untested, and the audit is a static review of the source.
+- Some phone body text is 15 px where the rule is 16 px.
 
 ## Shared fixture
 

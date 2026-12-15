@@ -66,7 +66,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:20px;height:20px;flex:none}
             </div>
           </sc-if>
           <sc-if value="{{ k.confirming }}" hint-placeholder-val="{{ false }}">
-            <div role="alertdialog" aria-label="Confirm revoke" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px">
+            <div role="group" aria-label="Confirm revoke" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px">
               <p style="margin: 0; color: #FDE68A">Revoke {{ k.name }}? Every call with it fails from now with 401 key_revoked. A revoked key cannot be restored; you would create a new one. Simulated, {{ envName }} only.</p>
               <div style="display: flex; gap: 8px"><button type="button" onClick="{{ k.revoke }}" style="min-height: 44px; font: inherit; font-weight: 600; color: #F5F5F5; background: transparent; border: 1px solid #FACC15; border-radius: 4px; padding: 0 12px">Revoke {{ k.short }}</button><button type="button" onClick="{{ k.keep }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px">Keep it</button></div>
             </div>
@@ -111,7 +111,7 @@ input[type=checkbox]{accent-color:#E5E5E5;width:20px;height:20px;flex:none}
       <span style="font-size: 14px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px; align-self: flex-start">Existing route · behaviour not verified: /dashboard/settings/ Wallets, Billing &amp; API</span>
     </nav>
   </div>
-  <div style="border-top: 1px solid #262626; padding: 10px 16px 14px 16px; background: #0A0A0A">
+  <div style="border-top: 1px solid #262626; padding: 10px 16px max(14px, env(safe-area-inset-bottom)) 16px; background: #0A0A0A">
     <button type="button" onClick="{{ act.run }}" disabled="{{ act.off }}" style="width: 100%; min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; color: {{ act.fg }}; background: {{ act.bg }}">{{ act.label }}</button>
   </div>
 </div>
