@@ -17,8 +17,17 @@ function check(name, ok, detail) {
 // ── Static contract ─────────────────────────────────────────────────────────
 const jobNames = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
 check("check names are stable: Dependency review, Source quality", JSON.stringify(jobNames) === JSON.stringify(["Dependency review", "Source quality"]), jobNames);
-check("triggers: pull_request to main and merge_group only", /^on:\n  pull_request:\n    branches: \[main\]\n/m.test(WF) && /^  merge_group:\n    types: \[checks_requested\]$/m.test(WF) &&
-  !/^  (push|pull_request_target|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
+// Since #572 the workflow is reached through ci.yml, which runs on every
+// pull_request and on merge_group and passes no secrets; its own only trigger
+// is workflow_call, so it never runs twice for one change.
+check("triggers: workflow_call only (pull requests and merge_group come through ci.yml)", /^on:\n(?:  #[^\n]*\n)*  workflow_call:\n\n/m.test(WF) &&
+  !/^  (push|pull_request|pull_request_target|merge_group|workflow_run|schedule|workflow_dispatch):/m.test(WF), null);
+{
+  const CI = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  check("ci.yml runs on every pull_request and on merge_group (checks_requested), unfiltered",
+    /^on:\n  pull_request:\n  merge_group:\n    types: \[checks_requested\]\n/m.test(CI) && !/^\s+(branches|branches-ignore|paths|paths-ignore):/m.test(CI.split(/^permissions:/m)[0]), null);
+  check("ci.yml calls this workflow and passes it no secrets", /^  security:\n    name: Security and quality\n    uses: \.\/\.github\/workflows\/security-quality\.yml\n/m.test(CI) && !/secrets/.test(CI.replace(/^\s*#.*$/gm, "")), null);
+}
 check("token is read-only: one permissions block, contents: read", (WF.match(/permissions:/g) || []).length === 1 && /^permissions:\n  contents: read\n\n/m.test(WF) && !/: write\b/.test(WF), null);
 check("checkout does not persist credentials", /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+fetch-depth: 2\n\s+persist-credentials: false/.test(WF), null);
 const uses = [...WF.matchAll(/^\s+- uses: (\S+)(.*)$/gm)].map((m) => [m[1], m[2].trim()]);

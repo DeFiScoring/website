@@ -171,8 +171,16 @@ export function prSafety(t) {
   }
   return problems;
 }
+// Workflows reached on a pull request through a reusable call (ci.yml calls
+// tests.yml and security-quality.yml, #572) run with the same bot and fork
+// token, so they are held to the same rule.
+const onPr = (t) => /^\s*pull_request(_target)?\s*:/m.test(t) || /^on:\s*\[?[^\n]*pull_request/m.test(t);
+const calledOnPr = new Set();
+for (const [w, t] of Object.entries(wf)) if (onPr(t)) for (const m of t.matchAll(/^\s+uses:\s*\.\/\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)\s*$/gm)) calledOnPr.add(m[1]);
+check("reusable workflows called on pull requests are found (tests.yml, security-quality.yml via ci.yml)",
+  ["tests.yml", "security-quality.yml"].every((f) => calledOnPr.has(f)), [...calledOnPr]);
 for (const [w, t] of Object.entries(wf)) {
-  if (!/^\s*pull_request(_target)?\s*:/m.test(t) && !/^on:\s*\[?[^\n]*pull_request/m.test(t)) continue;
+  if (!onPr(t) && !calledOnPr.has(path.basename(w))) continue;
   const problems = prSafety(t);
   check(`${path.basename(w)} (runs on PRs): pull_request only, read-only token, secrets only in gated environment jobs`, problems.length === 0, problems);
 }

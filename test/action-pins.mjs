@@ -42,19 +42,20 @@ check("remote: a comment that names a tag at that SHA passes; one that does not 
   remoteMismatches(parseUses(`      - uses: o/r@${A} # v1.2.4`, "w"), ls)[0]?.tags.join() === "v1.2.3,v1" &&
   remoteMismatches(parseUses(`      - uses: o/r@${B} # v9.9.9`, "w"), ls).length === 0);
 
-// The real tree. PENDING lists today's problems, each waiting on the
+// The real tree. PENDING lists today's problems (line numbers moved by the
+// #571/#572/#596 workflow steps; the same eight references), each waiting on the
 // workflow patch session 03 applies (#200, #574). Anything else fails. A
 // listed problem that is already fixed is reported, so it can be removed from
 // PENDING, without failing: the workflow patch and this file land separately.
 const PENDING = new Set([
-  ".github/workflows/pages.yml:72 imprecise-version",
-  ".github/workflows/pages.yml:109 imprecise-version",
-  ".github/workflows/pages.yml:127 imprecise-version",
-  ".github/workflows/pages.yml:185 imprecise-version",
-  ".github/workflows/pages.yml:260 imprecise-version",
-  ".github/workflows/pages.yml:301 imprecise-version",
-  ".github/workflows/pages.yml:378 imprecise-version",
-  ".github/workflows/tests.yml:115 unpinned",
+  ".github/workflows/pages.yml:75 imprecise-version",
+  ".github/workflows/pages.yml:147 imprecise-version",
+  ".github/workflows/pages.yml:167 imprecise-version",
+  ".github/workflows/pages.yml:233 imprecise-version",
+  ".github/workflows/pages.yml:313 imprecise-version",
+  ".github/workflows/pages.yml:354 imprecise-version",
+  ".github/workflows/pages.yml:436 imprecise-version",
+  ".github/workflows/tests.yml:207 unpinned",
 ]);
 const uses = readUses(root);
 const real = checkPins(uses);

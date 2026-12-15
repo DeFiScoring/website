@@ -1,17 +1,20 @@
 name: Security and quality
 
-# Owner: Session 06 (#469). The check names "Dependency review" and
-# "Source quality" are stable: branch protection and any merge queue key on
-# them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
-# python, ruby, actions); do not add a second CodeQL workflow here.
+# Owner: Session 06 (#469). The job names "Dependency review" and
+# "Source quality" are stable. CodeQL runs as GitHub's managed default setup
+# (javascript-typescript, python, ruby, actions); do not add a second CodeQL
+# workflow here.
+#
+# Pull requests and merge-queue commits reach this workflow through ci.yml
+# (#572), whose "CI verdict" reads its result; the check names there are
+# "Security and quality / Dependency review" and "Security and quality /
+# Source quality". On a queue commit the verdict also requires a successful
+# Dependency review on the head of every pull request in the group, so the
+# skip below is backed by evidence instead of counting as satisfied.
 
 on:
-  pull_request:
-    branches: [main]
-  # Inert until a merge queue is enabled on main. Both checks then report on
-  # the queue commit, so required checks never wait on a check that cannot run.
-  merge_group:
-    types: [checks_requested]
+  # pull_request (any base branch) and merge_group, through ci.yml.
+  workflow_call:
 
 permissions:
   contents: read
@@ -24,7 +27,7 @@ jobs:
   dependency-review:
     name: Dependency review
     # The review compares a PR with its base. A queue commit holds PRs that
-    # were each reviewed already; the skipped job satisfies a required check.
+    # were each reviewed already; ci.yml's verdict checks that evidence.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
