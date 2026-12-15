@@ -16,7 +16,7 @@
 // Exit: 0 every row as expected, 1 a row differs, 2 usage or refused target.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { targetProblem } from "./verify-pages-target.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -105,7 +105,7 @@ export async function runMatrix(base, stage, { tries = 3, fetchImpl = fetch } = 
   return rows;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const argv = process.argv.slice(2);
   const arg = (k) => { const i = argv.indexOf(k); return i > -1 ? argv[i + 1] ?? "" : ""; };
   const base = arg("--base").replace(/\/+$/, ""), stage = arg("--stage");

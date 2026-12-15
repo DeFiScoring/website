@@ -57,7 +57,8 @@
         "M2": "A backfill queue separate from live ingestion, so backfill cannot starve freshness.",
         "M3": "Unchanged."
       },
-      "m1_availability": "unconfirmed",
+      "m1_availability": "available",
+      "m1_availability_limit": "queues.plan",
       "m1_interim_path": "worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed."
     },
     "d1": {
@@ -83,7 +84,8 @@
         "M2": "Unchanged; lifecycle rules per prefix (see retention).",
         "M3": "Unchanged."
       },
-      "m1_availability": "unconfirmed",
+      "m1_availability": "owner action needed",
+      "m1_availability_note": "The R2 bucket needs owner approval (open_decisions gated-bindings); until then no r2_buckets binding may appear in wrangler.jsonc and the interim path below applies.",
       "m1_interim_path": "No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1."
     },
     "kv": {
@@ -148,9 +150,14 @@
   },
   "cost_model": {
     "inputs": ["assets", "sources", "observations per day", "evidence bytes per observation", "reads per day"],
-    "ceiling": "to be set after baseline measurement",
+    "ceiling": "$50 per month",
+    "ceiling_monthly_usd": 50,
+    "ceiling_source": "docs/architecture/load-prices.json (ceiling.approved_monthly_usd)",
     "measurement_issue": "#203",
-    "approved_by": null,
+    "approved_by": "project owner (#193)",
+    "approved_on": "2026-12-13",
+    "verdict": "not_computed",
+    "verdict_note": "The comparison of the measured monthly projection with the ceiling stays not_computed until the #203 baseline runs live in the isolated environment.",
     "alarm_action": "Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention."
   },
   "node_independence": {
@@ -168,8 +175,8 @@
   ],
   "open_decisions": [
     { "id": "r2-interim-path", "question": "Until the R2 evidence bucket is approved, may a source publish observations with raw_ref null (body hash and safeLocator() recorded in the D1 manifest), or must it publish as unavailable?", "options": ["Publish with raw_ref null, a warning and the D1 hash/locator (the M1 interim path in this record)", "Refuse to publish: no stored evidence means unavailable (publishWithEvidence in #369)"], "owner": "repository owner", "status": "decided", "blocking": ["#193", "#196"], "note": "Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.", "decided_by": "repository owner", "decided_at": "2026-12-10", "decision": "Publish as unavailable: no stored evidence, no published value (#369 publishWithEvidence). The raw_ref-null interim path is withdrawn." },
-    { "id": "limits-confirmation", "question": "Confirm each service limit against the current Cloudflare documentation for the account's plan.", "options": ["Confirm per limit with a dated source", "Leave unconfirmed and keep the load test in modelled_offline mode"],"owner": "repository owner", "status": "open", "blocking": ["#193", "#203"],"note": "The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells." },
-    { "id": "cost-ceiling", "question": "Set the monthly cost ceiling once the baseline load test has run in an isolated environment.", "options": ["Approve a ceiling from the #203 baseline", "Keep the ceiling unset and block paid-platform features"],"owner": "repository owner", "status": "open", "blocking": ["#203", "#80"] },
+    { "id": "limits-confirmation", "question": "Confirm each service limit against the current Cloudflare documentation for the account's plan.", "options": ["Confirm per limit with a dated source", "Leave unconfirmed and keep the load test in modelled_offline mode"],"owner": "repository owner", "status": "decided", "blocking": ["#193", "#203"],"note": "Every limit cell was read on 2026-12-14 from its linked Cloudflare page for the Workers Paid plan; readLimits in #356 still ignores any cell that is not confirmed.", "decided_by": "S06 reading the linked official pages (commit 40fb2666); owner acceptance follows with this record", "decided_at": "2026-12-14", "decision": "Confirmed per limit with a dated source: every cell in the limits table is confirmed (read 2026-12-14, Workers Paid)." },
+    { "id": "cost-ceiling", "question": "Set the monthly cost ceiling once the baseline load test has run in an isolated environment.", "options": ["Approve a ceiling from the #203 baseline", "Keep the ceiling unset and block paid-platform features"],"owner": "repository owner", "status": "decided", "blocking": ["#203", "#80"], "decided_by": "project owner (#193)", "decided_at": "2026-12-13", "decision": "Monthly ceiling $50 (docs/architecture/load-prices.json); the #203 comparison stays not_computed until the baseline runs live." },
     { "id": "retention-durations", "question": "Approve the retention durations per data class, including how long tombstoned evidence rows are kept.", "options": ["Accept the rules in this record", "Set different durations"],"owner": "repository owner", "status": "open", "blocking": ["#118", "#193"] },
     { "id": "gated-bindings", "question": "Approve the R2 bucket and the isolated non-production environment before any of their bindings appear in wrangler.jsonc.", "options": ["Approve; the release footprint check (scripts/footprint.mjs, #353) then allows them", "Defer; the footprint check keeps failing any gated binding"],"owner": "repository owner", "status": "open", "blocking": ["#80", "#202"] },
     { "id": "source-licensing", "question": "Licence terms per source that decide whether raw bodies may be stored or only hashed.", "options": ["Owner decision per source"],"owner": "repository owner", "status": "open", "blocking": ["#195"] }

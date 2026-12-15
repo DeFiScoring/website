@@ -431,8 +431,8 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
 
   const contract = fs.readFileSync(path.join(root, "docs/data-contracts/read-api-v1.md"), "utf8");
   check("contract: the FDV cutoff rule is stated beside the byte-identity rule", /\*\*Snapshot-addressed reads are byte-identical\.\*\*[^\n]*\n- \*\*FDV at a snapshot \(#587\)\.\*\*[^\n]*recorded_at <= published_at/.test(contract));
-  check("contract: the default read and the known-at cutoff are written as open, not decided", /\*\*Open: FDV on a read that is not snapshot-addressed \(#587\)\.\*\*[^\n]*owner decision/.test(contract) &&
-    /\*\*Open: which known-at bounds the FDV \(#587\)\.\*\*[^\n]*not decided/.test(contract));
+  check("contract: owner selected latest default FDV and the revision publication cutoff", /\*\*Default FDV policy[^\n]*owner decision[^\n]*latest recorded FDV correction immediately/.test(contract) &&
+    /\*\*Knowledge cutoff[^\n]*selected revision's `published_at`[^\n]*requested `known_at` is later/.test(contract));
   check("contract: a future time is not an address, recorded_at is the writer's clock, and a licence change alters pinned bytes",
     /\*\*A future time is not an address \(#587\)\.\*\*[^\n]*current read/.test(contract) &&
     /\*\*Recording time is the writer's clock \(#587\)\.\*\*[^\n]*`recorded_at`[^\n]*RECORDED_AT_SKEW_MS[^\n]*licensed backfill/.test(contract) &&

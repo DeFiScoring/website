@@ -541,7 +541,7 @@ export function labelOwners() {
 // definitions above; test/quantity.mjs fails when the committed files differ
 // and `node test/quantity.mjs --write` regenerates them.
 
-const cell = (x) => String(x).replace(/\|/g, '\\|');
+const cell = (x) => String(x).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const mdRow = (cells) => `| ${cells.map(cell).join(' | ')} |`;
 const tick = (x) => '`' + x + '`';
 const HORIZON_TEXT = Object.freeze({

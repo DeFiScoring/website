@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>States, traceability and gaps</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+.tr th,.tr td{border-bottom:1px solid #222;vertical-align:top}
+.tr tbody tr:last-child th,.tr tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 48px 4%; display: flex; flex-direction: column; gap: 32px">
+  <div style="max-width: 1320px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 32px">
+  <div>
+    <h1 style="margin: 0; font-size: 36px; letter-spacing: -0.02em">States, traceability and gaps</h1>
+    <p style="margin: 6px 0 0 0; color: #C4C4C4; max-width: 820px">First design pass for issue #713, covering prompts 00, 01, 03, 04, 05 and 08 in full or part, and 02 and 06 in part. Nothing here has been tested with participants or on physical devices. Every status below is a design status, not an implementation or test result.</p>
+  </div>
+  <div style="display: flex; flex-wrap: wrap; gap: 12px">
+    <div style="flex: 1 1 200px; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px"><div style="font-size: 12px; color: #A3A3A3">Entries mapped in this pass</div><div style="font-size: 28px; font-weight: 700">47 of 203</div></div>
+    <div style="flex: 1 1 200px; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px"><div style="font-size: 12px; color: #A3A3A3">Phone and desktop frames</div><div style="font-size: 28px; font-weight: 700">9</div></div>
+    <div style="flex: 1 1 200px; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px"><div style="font-size: 12px; color: #A3A3A3">Phone only or partial</div><div style="font-size: 28px; font-weight: 700">27</div></div>
+    <div style="flex: 1 1 200px; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 14px"><div style="font-size: 12px; color: #FDE68A">Gaps within prompts 01–08</div><div style="font-size: 28px; font-weight: 700; color: #FACC15">11</div></div>
+    <div style="flex: 1 1 200px; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 14px"><div style="font-size: 12px; color: #FDE68A">Not started · prompts 07, 09–26</div><div style="font-size: 28px; font-weight: 700; color: #FACC15">156</div></div>
+  </div>
+  <section style="display: flex; flex-direction: column; gap: 10px">
+    <h2 style="margin: 0; font-size: 20px">Position status rules · for engineering</h2>
+    <div style="overflow-x: auto">
+      <table class="tr" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+        <thead><tr>
+          <th scope="col" style="width: 26%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Condition</th>
+          <th scope="col" style="width: 22%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Label</th>
+          <th scope="col" style="width: 28%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Shown</th>
+          <th scope="col" style="width: 24%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Frames</th>
+        </tr></thead>
+        <tbody>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">HF ≥ 1.10</th><td style="padding: 8px 10px">Above threshold</td><td style="padding: 8px 10px; color: #C4C4C4">Neutral text</td><td style="padding: 8px 10px; color: #C4C4C4">Home A/B, Stress, Desktop</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">1 &lt; HF &lt; 1.10</th><td style="padding: 8px 10px">Under the 1.10 review line</td><td style="padding: 8px 10px; color: #C4C4C4">Warning text; alert rule opens a review</td><td style="padding: 8px 10px; color: #C4C4C4">Stress, Alerts</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">|HF − 1| &lt; 1e−12, full precision</th><td style="padding: 8px 10px">At threshold</td><td style="padding: 8px 10px; color: #C4C4C4">Warning tint</td><td style="padding: 8px 10px; color: #C4C4C4">Stress at −20%</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">HF &lt; 1 in a scenario</th><td style="padding: 8px 10px">Below threshold in this scenario</td><td style="padding: 8px 10px; color: #C4C4C4">Warning tint, never red</td><td style="padding: 8px 10px; color: #C4C4C4">Stress at −25%</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">Observed HF &lt; 1 now</th><td style="padding: 8px 10px">Active breach</td><td style="padding: 8px 10px; color: #C4C4C4">The only red</td><td style="padding: 8px 10px; color: #FACC15">Not drawn in a screen</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">Debt = 0</th><td style="padding: 8px 10px">No debt</td><td style="padding: 8px 10px; color: #C4C4C4">HF undefined, no chart</td><td style="padding: 8px 10px; color: #C4C4C4">Stress</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">No observation after 12:00:00 at 12:02:00</th><td style="padding: 8px 10px">Stale</td><td style="padding: 8px 10px; color: #C4C4C4">Current value and stress hidden; dated history kept</td><td style="padding: 8px 10px; color: #C4C4C4">Overview, Desktop, Evidence</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">Required price missing</th><td style="padding: 8px 10px">Unavailable</td><td style="padding: 8px 10px; color: #C4C4C4">Unknown, not zero; own queue</td><td style="padding: 8px 10px; color: #C4C4C4">Overview, Desktop, Report CSV</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 400; padding: 8px 10px">Chain outside Ethereum</th><td style="padding: 8px 10px">Unsupported</td><td style="padding: 8px 10px; color: #C4C4C4">Listed, excluded from computed subtotals</td><td style="padding: 8px 10px; color: #C4C4C4">Overview, Desktop, Home A</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section style="display: flex; flex-direction: column; gap: 10px">
+    <h2 style="margin: 0; font-size: 20px">Traceability · U-entries for prompts 01–08</h2>
+    <p style="margin: 0; font-size: 14px; color: #A3A3A3">Frame names match the artboard titles on the Phone flow and Desktop pages. Test result for every row: untested.</p>
+    <div style="overflow-x: auto">
+      <table class="tr" style="width: 100%; min-width: 960px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+        <thead><tr>
+          <th scope="col" style="width: 7%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">ID</th>
+          <th scope="col" style="width: 19%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Design check</th>
+          <th scope="col" style="width: 20%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Phone frame</th>
+          <th scope="col" style="width: 15%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Desktop frame</th>
+          <th scope="col" style="width: 19%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Error and recovery</th>
+          <th scope="col" style="width: 20%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 10px">Design status</th>
+        </tr></thead>
+        <tbody>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U002</th><td style="padding: 8px 10px; color: #C4C4C4">Dashboard</td><td style="padding: 8px 10px; color: #C4C4C4">Overview</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview</td><td style="padding: 8px 10px; color: #C4C4C4">Stale at 12:02, missing price, unsupported</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U005</th><td style="padding: 8px 10px; color: #C4C4C4">Alerts</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Retraction, duplicate, interrupted feed</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U006</th><td style="padding: 8px 10px; color: #C4C4C4">Watched Wallets</td><td style="padding: 8px 10px; color: #C4C4C4">Home A, Overview</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Invalid address, other chain</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · duplicate watch not drawn</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U020</th><td style="padding: 8px 10px; color: #C4C4C4">Audit &amp; Export Toolkit</td><td style="padding: 8px 10px; color: #C4C4C4">Report</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Failed render, expired link</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U034</th><td style="padding: 8px 10px; color: #C4C4C4">Risk landing</td><td style="padding: 8px 10px; color: #C4C4C4">Home A, Home B, 320 check</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">No wallet needed</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U035</th><td style="padding: 8px 10px; color: #C4C4C4">Sample book</td><td style="padding: 8px 10px; color: #C4C4C4">Home A preview</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview</td><td style="padding: 8px 10px; color: #C4C4C4">Missing exposure shown</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U036</th><td style="padding: 8px 10px; color: #C4C4C4">Address lookup</td><td style="padding: 8px 10px; color: #C4C4C4">Home A</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Invalid, other chain</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U037</th><td style="padding: 8px 10px; color: #C4C4C4">Supported network catalog</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · coverage line only</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U038</th><td style="padding: 8px 10px; color: #C4C4C4">Onboarding</td><td style="padding: 8px 10px; color: #C4C4C4">More · first-run sheet</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Dismiss and reopen</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · inline welcome variant missing</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U039</th><td style="padding: 8px 10px; color: #C4C4C4">Sign-in options</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 20</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U040</th><td style="padding: 8px 10px; color: #C4C4C4">Responsive navigation and deep links</td><td style="padding: 8px 10px; color: #C4C4C4">Tab bar on 6 screens</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop rail</td><td style="padding: 8px 10px; color: #C4C4C4">Back links on detail screens</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · focus restoration untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U041</th><td style="padding: 8px 10px; color: #C4C4C4">Wallet linking and duplicate handling</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U042</th><td style="padding: 8px 10px; color: #C4C4C4">Exposure summary</td><td style="padding: 8px 10px; color: #C4C4C4">Overview (exposure-first tweak)</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview</td><td style="padding: 8px 10px; color: #C4C4C4">Unknown not zero</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U043</th><td style="padding: 8px 10px; color: #C4C4C4">Risk and data gap queues</td><td style="padding: 8px 10px; color: #C4C4C4">Overview · Coverage tab</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview</td><td style="padding: 8px 10px; color: #C4C4C4">P-02, P-03 queue</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U044</th><td style="padding: 8px 10px; color: #C4C4C4">Watchlist sorting</td><td style="padding: 8px 10px; color: #C4C4C4">Overview sort</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Unknown buffers after known</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · desktop sort missing</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U045</th><td style="padding: 8px 10px; color: #C4C4C4">Change attribution</td><td style="padding: 8px 10px; color: #C4C4C4">Overview change-first, Evidence</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Governance not observed</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U046</th><td style="padding: 8px 10px; color: #C4C4C4">Loan and collateral detail</td><td style="padding: 8px 10px; color: #C4C4C4">Stress laboratory</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview detail</td><td style="padding: 8px 10px; color: #C4C4C4">Frozen inputs</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U047</th><td style="padding: 8px 10px; color: #C4C4C4">HF and LTV</td><td style="padding: 8px 10px; color: #C4C4C4">Stress laboratory</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview detail</td><td style="padding: 8px 10px; color: #C4C4C4">Invalid input</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U048</th><td style="padding: 8px 10px; color: #C4C4C4">Multi-asset shock editor</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Single-price control disabled</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 18</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U049</th><td style="padding: 8px 10px; color: #C4C4C4">Before and after comparison</td><td style="padding: 8px 10px; color: #C4C4C4">Stress laboratory</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview</td><td style="padding: 8px 10px; color: #C4C4C4">Added to report draft</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · side-by-side missing</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U050</th><td style="padding: 8px 10px; color: #C4C4C4">Zero-debt result</td><td style="padding: 8px 10px; color: #C4C4C4">Stress laboratory · debt 0</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">No debt state</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U051</th><td style="padding: 8px 10px; color: #C4C4C4">Rules and thresholds</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts · Rules</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Test preview, no-data rule</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · editor not drawn</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U052</th><td style="padding: 8px 10px; color: #C4C4C4">Delivery preferences</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts · Rules (quiet hours)</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · no editor</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U053</th><td style="padding: 8px 10px; color: #C4C4C4">Inbox</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts · Inbox</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Empty state before 12:05</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U054</th><td style="padding: 8px 10px; color: #C4C4C4">Incident history</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts timeline</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Retracted event struck through</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U055</th><td style="padding: 8px 10px; color: #C4C4C4">Retraction</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts, Evidence corrected</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Replacement linked</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U056</th><td style="padding: 8px 10px; color: #C4C4C4">Acknowledgment and escalation</td><td style="padding: 8px 10px; color: #C4C4C4">Alerts</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Acknowledge only</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · escalation missing</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U057</th><td style="padding: 8px 10px; color: #C4C4C4">Scale definitions</td><td style="padding: 8px 10px; color: #C4C4C4">Shared system</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Scales never combined</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · no user-facing page</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U058</th><td style="padding: 8px 10px; color: #C4C4C4">Version and factor comparison</td><td style="padding: 8px 10px; color: #C4C4C4">Evidence · Why did this change?</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Model unchanged</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U059</th><td style="padding: 8px 10px; color: #C4C4C4">Evidence drawer</td><td style="padding: 8px 10px; color: #C4C4C4">Evidence</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop evidence panel</td><td style="padding: 8px 10px; color: #C4C4C4">Full values on demand</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U060</th><td style="padding: 8px 10px; color: #C4C4C4">Corrections timeline</td><td style="padding: 8px 10px; color: #C4C4C4">Evidence (corrected tweak)</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">EX-103 retracted</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U061</th><td style="padding: 8px 10px; color: #C4C4C4">Confidence and missing input</td><td style="padding: 8px 10px; color: #C4C4C4">Evidence (unavailable tweak)</td><td style="padding: 8px 10px; color: #C4C4C4">Desktop overview P-02</td><td style="padding: 8px 10px; color: #C4C4C4">Missing governance</td><td style="padding: 8px 10px; color: #E5E5E5">Designed · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U062</th><td style="padding: 8px 10px; color: #C4C4C4">Client books</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 07</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U063</th><td style="padding: 8px 10px; color: #C4C4C4">Mandate and consent</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 07</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U064</th><td style="padding: 8px 10px; color: #C4C4C4">Client switch</td><td style="padding: 8px 10px; color: #C4C4C4">Book switcher drawn, no flow</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 07</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U065</th><td style="padding: 8px 10px; color: #C4C4C4">Assignment queue</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 07</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U066</th><td style="padding: 8px 10px; color: #C4C4C4">Reviewer inbox</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 07</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U067</th><td style="padding: 8px 10px; color: #C4C4C4">Viewer access</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap · prompt 07</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U068</th><td style="padding: 8px 10px; color: #C4C4C4">Template gallery</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #FACC15">Gap</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U069</th><td style="padding: 8px 10px; color: #C4C4C4">Section editor</td><td style="padding: 8px 10px; color: #C4C4C4">Report</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Toggle, reorder</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U070</th><td style="padding: 8px 10px; color: #C4C4C4">Privacy redaction</td><td style="padding: 8px 10px; color: #C4C4C4">Report toggle</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · redacted preview missing</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U071</th><td style="padding: 8px 10px; color: #C4C4C4">Frozen as-of preview</td><td style="padding: 8px 10px; color: #C4C4C4">Report · Preview</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Pinned EX-104</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U072</th><td style="padding: 8px 10px; color: #C4C4C4">PDF print</td><td style="padding: 8px 10px; color: #C4C4C4">Report · Print</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · A4 and Letter layout not drawn</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U073</th><td style="padding: 8px 10px; color: #C4C4C4">CSV and JSON</td><td style="padding: 8px 10px; color: #C4C4C4">Report · working local files</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Unknown values left empty with reason</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U074</th><td style="padding: 8px 10px; color: #C4C4C4">Exceptions-only packet</td><td style="padding: 8px 10px; color: #C4C4C4">Report</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Complete assessment blocked</td><td style="padding: 8px 10px; color: #C4C4C4">Phone only · untested</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U075</th><td style="padding: 8px 10px; color: #C4C4C4">Archive consent</td><td style="padding: 8px 10px; color: #C4C4C4">Report · signed export (proposed)</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Disabled without consent</td><td style="padding: 8px 10px; color: #C4C4C4">Partial · consent flow missing</td></tr>
+          <tr><th scope="row" style="text-align: left; font-weight: 600; padding: 8px 10px">U076</th><td style="padding: 8px 10px; color: #C4C4C4">Failed job and retry</td><td style="padding: 8px 10px; color: #C4C4C4">Report (failed-render tweak)</td><td style="padding: 8px 10px; color: #C4C4C4">—</td><td style="padding: 8px 10px; color: #C4C4C4">Retry action not drawn</td><td style="padding: 8px 10px; color: #C4C4C4">Partial</td></tr>        </tbody>
+      </table>
+    </div>
+  </section>
+  <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px">
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 20px">Known gaps in this pass</h2>
+      <ul style="margin: 0; padding-left: 18px; color: #C4C4C4; display: flex; flex-direction: column; gap: 4px">
+        <li>Only 390×844, one 320×568 check and one 1440 screen are drawn. No 430×932 or 768×1024 frames yet.</li>
+        <li>Desktop variants exist for Overview only.</li>
+        <li>Prompt 07 (advisor workspace) and prompts 09–26 are not started.</li>
+        <li>Change-first and exposure-first summaries share one frame through a tweak, not two frames.</li>
+        <li>No print layout for A4 or Letter; the Print button calls the browser.</li>
+        <li>Alerts escalation, a delivery-preference editor and duplicate-watch handling are not drawn.</li>
+      </ul>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 20px">Untested · do not infer from frames</h2>
+      <ul style="margin: 0; padding-left: 18px; color: #C4C4C4; display: flex; flex-direction: column; gap: 4px">
+        <li>VoiceOver and TalkBack reading order, focus restoration after the sheet closes</li>
+        <li>200% text, 320 CSS px reflow, safe areas on physical iOS Safari and Android Chrome</li>
+        <li>Reduced motion, flaky connectivity, browser back with retained filters</li>
+        <li>Report, API and MCP evidence correspondence (no API or MCP frames yet)</li>
+        <li>All R&amp;D decision-protocol sessions: triage, report, integration, consent, layout</li>
+      </ul>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 20px">Release recommendation</h2>
+      <p style="margin: 0; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px">Not ready for engineering handoff. Run the triage and report sessions on this pass, draw the missing viewports and prompt 07, then repeat the coverage walk for all 203 entries.</p>
+    </div>
+  </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3180}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

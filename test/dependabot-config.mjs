@@ -167,6 +167,12 @@ export function prSafety(t) {
   if (!/^permissions:\s*\n\s+contents:\s*read\s*$/m.test(t)) problems.push("default token not contents: read");
   for (const [name, job] of Object.entries(jobsOf(t))) {
     if (!/\$\{\{\s*secrets\./.test(job)) continue;
+    // The completion heartbeat has no deployment access and cannot run on
+    // PRs. Keep this exception limited to its one schedule-only secret step.
+    const heartbeat = /^    if: github\.event_name != 'pull_request'\s*$/m.test(job)
+      && [...job.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL"
+      && /      - name: External attestation heartbeat\n        if: .*github\.event_name == 'schedule'.*\n        env:\n          ATTEST_HEARTBEAT_URL: \$\{\{ secrets\.ATTEST_HEARTBEAT_URL \}\}/.test(job);
+    if (heartbeat) continue;
     if (!/^    if:\s*\S/m.test(job) || !/^    environment:\s*\S/m.test(job)) problems.push(`job ${name} reads a secret without if: and environment:`);
   }
   return problems;
@@ -182,6 +188,11 @@ for (const [w, t] of Object.entries(wf)) {
   check("PR safety: a secret in a conditional job behind an environment is allowed",
     prSafety(base + "  build:\n    runs-on: x\n  preview:\n    if: needs.intent.outputs.mode == 'requested'\n    environment: pages-preview\n    env:\n      T: ${{ secrets.T }}\n").length === 0);
   check("PR safety: an environment without a condition is not enough", prSafety(base + "  preview:\n    environment: e\n    env:\n      T: ${{ secrets.T }}\n").length === 1);
+  const heartbeat = jobsOf(read(".github/workflows/attest.yml")).attest;
+  check("PR safety: schedule-only non-deploy heartbeat secret is allowed", prSafety(base + "  " + heartbeat).length === 0);
+  check("PR safety: heartbeat exception refuses a deploy secret or PR-accessible job",
+    prSafety(base + "  " + heartbeat.replaceAll("ATTEST_HEARTBEAT_URL", "CLOUDFLARE_API_TOKEN")).length === 1
+    && prSafety(base + "  " + heartbeat.replace("github.event_name != 'pull_request'", "github.event_name == 'pull_request'")).length === 1);
   check("PR safety: pull_request_target or a write-default token is refused",
     prSafety(base.replace("pull_request:", "pull_request_target:")).length === 1 && prSafety(base.replace("contents: read", "contents: write")).length === 1);
 }

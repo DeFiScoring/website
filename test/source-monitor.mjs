@@ -13,6 +13,8 @@ import {
 } from "../worker/lib/source-monitor.js";
 import { safeLocator } from "../worker/lib/evidence.js";
 import { freshness as realFreshness, DATASETS } from "../worker/lib/freshness.js";
+import { createHash } from "node:crypto";
+import { D1, KV } from "./d1.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -272,6 +274,57 @@ const doc = fs.readFileSync(path.join(root, "docs/data-contracts/source-monitor.
   const { out } = await runTicks(ds, [balanceProbe(bal)], 1);
   const text = JSON.stringify(out);
   check("no credential or full request URL in stored results", !text.includes(KEY) && !text.includes("https://") && out[0].request === bal && out[0].request === safeLocator("GET", urlOf(bal)), out[0].request);
+}
+
+/* ---------- isolation, observed: a full tick leaves the real schema untouched ---------- */
+{
+  // The real migrations in the D1 shim. Every table (and the schema itself)
+  // is hashed before and after one complete replay tick driven only through
+  // the module's public functions: probeOnce -> aggregate -> incidentUpdates.
+  // The env is handed to every call that takes options, and every binding is
+  // wrapped to count use, so a monitor that started writing could not hide.
+  const db = new D1(path.join(root, "migrations"));
+  const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
+  const snapshot = () => {
+    const h = createHash("sha256");
+    const counts = {};
+    h.update(JSON.stringify(db.db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all()));
+    for (const t of tables) {
+      const rows = db.db.prepare(`SELECT * FROM "${t}" ORDER BY rowid`).all();
+      counts[t] = rows.length;
+      h.update(t + "\0" + JSON.stringify(rows, (k, v) => (typeof v === "bigint" ? String(v) : v)));
+    }
+    return { hash: h.digest("hex"), counts };
+  };
+  const touched = [];
+  const watch = (name, obj) => new Proxy(obj, { get(o, k) { if (typeof o[k] === "function") touched.push(`${name}.${String(k)}`); return o[k]; } });
+  const env = { HEALTH_DB: watch("HEALTH_DB", db), DEFI_CACHE: watch("DEFI_CACHE", new KV()) };
+  const before = snapshot();
+
+  const ds = loadDataset("clean-cohort-25");
+  const bal = requestOf(ds, /action=balance&/);
+  const tip = requestOf(ds, /eth_getBlockByNumber/);
+  const tipAt = parseInt(ds.entries.find((e) => e.request === tip).responses[0].json.result.timestamp, 16) * 1000;
+  const now = tipAt + 5 * MIN;
+  const rp = createReplay(ds);
+  replays.push(rp);
+  const clock = { t: now };
+  const out = [];
+  for (const p of [balanceProbe(bal), tipProbe(tip)]) out.push(await probeOnce(timed(rp.fetch, clock, 120), p, { clock: () => clock.t, retries: 1, env }));
+  const iso = new Date(now).toISOString();
+  const rows = aggregate([
+    { source_id: "etherscan_balance", configured: true, licence_class: ds.manifest.licence_class },
+    { source_id: "etherscan_tip", configured: true, licence_class: ds.manifest.licence_class },
+  ], out, { ...CFG, now: iso, monitorLastRunAt: iso, env });
+  const inc = incidentUpdates({}, rows, { now: iso, env });
+  const after = snapshot();
+
+  check("[isolation] the tick really ran (two probe results, two source rows)", out.length === 2 && rows.length === 2 && inc && typeof inc === "object", { out: out.length, rows: rows.length });
+  check(`[isolation] the real migrations loaded (${tables.length} tables)`, tables.length > 0, tables);
+  const changed = tables.filter((t) => before.counts[t] !== after.counts[t]);
+  check("[isolation] every table's row count is unchanged by a full monitor tick", changed.length === 0, changed.map((t) => [t, before.counts[t], after.counts[t]]));
+  check("[isolation] the hash of the schema and all table contents is unchanged", before.hash === after.hash, { before: before.hash, after: after.hash });
+  check("[isolation] the monitor never touched the D1 or KV binding it was handed", touched.length === 0, touched);
 }
 
 /* ---------- replay hygiene: no unmatched or exhausted request anywhere ---------- */

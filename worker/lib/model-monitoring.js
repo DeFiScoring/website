@@ -56,7 +56,7 @@ export const REFUSED_WORDS = Object.freeze([
 ]);
 export function refusedWordHits(text) {
   const lower = String(text).toLowerCase();
-  return REFUSED_WORDS.filter((w) => new RegExp(`(^|[^a-z])${w.replace(/[-]/g, '\\-')}([^a-z]|$)`).test(lower));
+  return REFUSED_WORDS.filter((w) => new RegExp(`(^|[^a-z])${w.replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&')}([^a-z]|$)`).test(lower));
 }
 
 // ── review records ─────────────────────────────────────────────────────────

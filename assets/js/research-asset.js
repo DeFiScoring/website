@@ -177,27 +177,43 @@
     } else {
       h.push('<p class="ra-lead">No dimension has enough evidence yet.</p>');
     }
-    h.push('<div class="ra-scroll"><table class="rs-table ra-table"><caption>Dimensions of the ' + esc(snap.model_version) + " model as of " + esc(day(snap.as_of)) +
-      ". Aggregation: " + esc(snap.aggregation === "weighted_mean" ? "weighted mean" : snap.aggregation) + "; contribution = weight × severity, in severity points.</caption>" +
-      '<thead><tr><th scope="col">Dimension</th><th scope="col">Status</th><th scope="col" class="num">Severity (0–100)</th><th scope="col" class="num">Weight</th>' +
-      '<th scope="col" class="num">Contribution (points)</th><th scope="col">Input</th><th scope="col">Evidence</th></tr></thead><tbody>');
-    dims.forEach(function (d) {
-      var f = d.features[0] || {};
-      var st = stateOf(d);
-      var noValue = !S.isUsable(st);
-      var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
-        esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValueText(x.value, x.unit); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
-      h.push('<tr data-dim="' + esc(d.key) + '"><th scope="row">' + esc(d.label) + "</th>" +
-        "<td>" + (st ? S.badge(st) : "Observed") + (d.stale_note ? '<span class="rs-reason">' + esc(d.stale_note) + "</span>" : "") + "</td>" +
-        '<td class="num">' + (noValue || d.severity == null ? S.badge(st || "insufficient", { text: "No value" }) : esc(d.severity)) + "</td>" +
-        '<td class="num">' + esc(d.weight) + "</td>" +
-        '<td class="num" data-contribution>' + (noValue || d.contribution == null ? (g.value == null ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution)) + "</td>" +
-        "<td>" + esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
-        '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>" + disagree + "</td>" +
-        "<td>" + (d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
-          : S.badge(st || "insufficient", { text: "No evidence" })) + "</td></tr>");
-    });
-    h.push("</tbody></table></div></section>");
+    // Shared table (#535), mounted after the page renders (see load()): the
+    // list is complete, so severity, weight and contribution sort in the
+    // browser; it opens in the published order.
+    dimsSpec = {
+      id: "ra-dims-table", className: "rs-table ra-table", complete: true,
+      caption: { title: "Dimensions of the " + snap.model_version + " model as of " + day(snap.as_of) +
+        ". Aggregation: " + (snap.aggregation === "weighted_mean" ? "weighted mean" : snap.aggregation) + "; contribution = weight × severity, in severity points." },
+      rows: dims,
+      rowAttrs: function (d) { return { "data-dim": d.key }; },
+      columns: [
+        { key: "label", label: "Dimension", rowHeader: true, sort: "text" },
+        { key: "status", label: "Status", cell: function (d) {
+          var st = stateOf(d);
+          return (st ? S.badge(st) : "Observed") + (d.stale_note ? '<span class="rs-reason">' + esc(d.stale_note) + "</span>" : ""); } },
+        { key: "severity", label: "Severity (0–100)", quantity: "severity", sort: "number", sortFirst: "descending",
+          status: function (d) { var st = stateOf(d); return !S.isUsable(st) || d.severity == null ? { state: st || "insufficient", text: "No value" } : null; } },
+        // Weight and contribution are published decimal strings ("0.2", "10.0"),
+        // shown exactly as published; the sort reads them as numbers.
+        { key: "weight", label: "Weight", className: "num", sort: "number", sortFirst: "descending", cell: function (d) { return esc(d.weight); } },
+        { key: "contribution", label: "Contribution (points)", className: "num", sort: "number", sortFirst: "descending", attrs: { "data-contribution": "" },
+          value: function (d) { return !S.isUsable(stateOf(d)) ? null : d.contribution; },
+          cell: function (d) {
+            var st = stateOf(d);
+            return !S.isUsable(st) || d.contribution == null ? (g.value == null ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution); } },
+        { key: "input", label: "Input", cell: function (d) {
+          var f = d.features[0] || {};
+          var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
+            esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValueText(x.value, x.unit); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
+          return esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
+            '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>" + disagree; } },
+        { key: "evidence", label: "Evidence", cell: function (d) {
+          return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
+            : S.badge(stateOf(d) || "insufficient", { text: "No evidence" }); } },
+      ],
+    };
+    // The static string keeps the page complete before mount() wires the sort buttons.
+    h.push('<div id="ra-dims">' + window.DefiTable.html(dimsSpec) + "</div></section>");
     return h.join("");
   }
 
@@ -210,16 +226,23 @@
         detail: snap.rating.withheld_reason === "override_withholding" ? "Evidence is not shown while a reviewer withholds this rating." : "No evidence has been collected for this asset yet." }));
       return h.join("") + "</section>";
     }
-    h.push('<div class="ra-scroll"><table class="rs-table ra-table"><caption>' + items.length + " evidence item" + (items.length === 1 ? "" : "s") +
-      " behind the snapshot of " + esc(day(snap.as_of)) + "</caption><thead><tr>" +
-      '<th scope="col">Item</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Observed</th><th scope="col">Ingested</th><th scope="col">Status</th></tr></thead><tbody>');
-    items.forEach(function (e) {
-      var st = (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : "");
-      h.push('<tr id="' + esc(e.id) + '" tabindex="-1"><th scope="row">' + esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span></th>" +
-        "<td>" + esc(EV_TYPE[e.type] || e.type) + "</td><td>" + esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a></td>' +
-        "<td>" + when(e.observed_at) + "</td><td>" + when(e.ingested_at) + "</td><td>" + st + "</td></tr>");
-    });
-    h.push("</tbody></table></div></section>");
+    // Shared table (#535): complete list, API order, no client sort needed.
+    h.push(window.DefiTable.html({
+      id: "ra-evidence-table", className: "rs-table ra-table", complete: true,
+      caption: { title: items.length + " evidence item" + (items.length === 1 ? "" : "s") + " behind the snapshot of " + day(snap.as_of) },
+      rows: items,
+      rowAttrs: function (e) { return { id: e.id, tabindex: "-1" }; },
+      columns: [
+        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span>"; } },
+        { key: "type", label: "Type", cell: function (e) { return esc(EV_TYPE[e.type] || e.type); } },
+        { key: "source", label: "Source", cell: function (e) { return esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>'; } },
+        { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
+        { key: "ingested_at", label: "Ingested", cell: function (e) { return when(e.ingested_at); } },
+        { key: "status", label: "Status", cell: function (e) {
+          return (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
+      ],
+    }));
+    h.push("</section>");
     return h.join("");
   }
 
@@ -335,7 +358,7 @@
     S.announce(view, list.length + " assets match ticker " + sym + ".");
   }
 
-  var tlFilter = null, last = null;
+  var tlFilter = null, last = null, dimsSpec = null;
   async function load() {
     var p = qs(), id = p.get("id"), asOf = p.get("as_of"), sym = p.get("symbol");
     var body = $("ra-body");
@@ -369,6 +392,7 @@
         '. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     }
     $("ra-banners").innerHTML = b.join("");
+    dimsSpec = null;
     var html = [asOfSelector(ans), header(a, snap, ans)];
     if (snap) {
       html.push(rating(snap, ans), drivers(snap), evidence(snap));
@@ -377,6 +401,8 @@
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.innerHTML = html.join("");
+    var dimsHost = $("ra-dims");
+    if (dimsHost && dimsSpec) window.DefiTable.mount(dimsHost, dimsSpec);
     S.announce(view, a.name + " loaded" + (snap ? ", snapshot " + day(snap.as_of) : "") + ".");
   }
 

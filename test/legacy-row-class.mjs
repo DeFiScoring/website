@@ -1,13 +1,10 @@
-// #590: the diagnostic row classifier (worker/lib/legacy-row-class.js) and
-// the owner's read-only count query (docs/legacy-row-options.md) agree on
-// every fixture row. The test does not wire the classifier into any reader;
-// that is open decision 7. It also checks that the public readers still
-// present stored rows as they do today.
+// #590: classifier and diagnostic count query agree; current readers apply
+// the owner-selected explicit total-outage rule without altering history.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { classifyRow, summarise, ROW_CLASSES, HOLD_BACK_OPTIONS, scoreInScale } from "../worker/lib/legacy-row-class.js";
+import { classifyRow, summarise, ROW_CLASSES, HOLD_BACK_OPTIONS, scoreInScale, holdBackCurrentScore } from "../worker/lib/legacy-row-class.js";
 import { latestScoreFor } from "../worker/handlers/badge.js";
 import { D1 } from "./d1.mjs";
 
@@ -80,14 +77,19 @@ check("newest_rows follows the newest row per wallet (a later versioned scan rep
   after.legacy_unobserved.rows === byClass.legacy_unobserved.rows && after.legacy_unobserved.newest_rows === byClass.legacy_unobserved.newest_rows - 1 &&
   after.versioned.newest_rows === byClass.versioned.newest_rows + 1, { before: byClass, after });
 
-// ── nothing is wired: the public reader still returns the stored row as before ─
+// Current reader uses the selected rule; classification itself stays diagnostic.
 const d1 = new D1(path.join(root, "migrations"));
 const env = { HEALTH_DB: d1 };
 for (const r of rows) await d1.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)").bind(r.wallet, r.score, r.source_json, r.computed_at).run();
-const badgeOutage = await latestScoreFor(env, rows[0].wallet);
-check("latestScoreFor still returns the carried outage row unchanged (decision 7 open; see test/legacy-row-carryover.mjs)", badgeOutage && badgeOutage.score === 575 && badgeOutage.model === null, badgeOutage);
-const src = fs.readFileSync(path.join(root, "worker/handlers/badge.js"), "utf8") + fs.readFileSync(path.join(root, "worker/handlers/share-card.js"), "utf8") + fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
-check("no reader imports the classifier yet", !src.includes("legacy-row-class"));
+check("current reader withholds the carried outage row", await latestScoreFor(env, rows[0].wallet) === null);
+for (const r of rows) {
+  if (!scoreInScale(r.score)) continue;
+  const shown = await latestScoreFor(env, r.wallet);
+  check(`current reader follows the selected rule for ${r.id}`, holdBackCurrentScore(r) ? shown === null : shown?.score === r.score);
+}
+
+check("missing legacy flags alone do not prove a total outage", !holdBackCurrentScore({ score: 575, source_json: '{"aave":{"real":false}}' }));
+check("a versioned row takes precedence over legacy outage flags", !holdBackCurrentScore({ score: 575, source_json: JSON.stringify({ model: "2026.12", aave: { real: false }, univ3: { real: false }, snapshot: { real: false }, account: { real: false } }) }));
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

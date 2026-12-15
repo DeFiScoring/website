@@ -2,6 +2,7 @@
  * fixture values; spec and registry agree; no M1 feature needs an owned node; class mappings.
  * Standalone: `node test/common-dimensions.mjs`.
  */
+import { toChecksumAddress } from "../worker/lib/ids.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,12 +55,39 @@ const close = (a, b, eps = 1e-12) => Math.abs(a - b) <= eps;
 
 // ── 3. concentration ────────────────────────────────────────────────────────
 {
-  const c = topNShare(F.HOLDERS, { n: 2, excluded: F.HOLDER_EXCLUSIONS });
-  check("top-2 holder share 0.7 after excluding the custodial address (case-insensitive)", c.share === F.HOLDER_EXPECT && c.holders === 4 && c.excluded[0].reason === "custodial", c);
+  const E = { chain_namespace: F.HOLDER_CHAIN, checksum: toChecksumAddress };
+  const c = topNShare(F.HOLDERS, { n: 2, excluded: F.HOLDER_EXCLUSIONS, ...E });
+  check("top-2 holder share 0.7 after excluding the custodial address (eip155: case-insensitive)", c.share === F.HOLDER_EXPECT && c.holders === 4 && c.excluded[0].reason === "custodial" && c.address_policy === "eip155", c);
   check("top-1 share: 0.4 with the custodial exclusion, 0.5 without it (the exclusion is applied)",
-    topNShare(F.HOLDERS, { n: 1, excluded: F.HOLDER_EXCLUSIONS }).share === 0.4 && topNShare(F.HOLDERS, { n: 1 }).share === 0.5);
-  check("exclusion without a reason is refused", topNShare(F.HOLDERS, { n: 2, excluded: [{ address: "0xb" }] }).reason === "exclusion_without_reason");
-  check("fewer holders than n → insufficient", topNShare(F.HOLDERS.slice(0, 2), { n: 3, excluded: F.HOLDER_EXCLUSIONS }).state === "insufficient");
+    topNShare(F.HOLDERS, { n: 1, excluded: F.HOLDER_EXCLUSIONS, ...E }).share === 0.4 && topNShare(F.HOLDERS, { n: 1, ...E }).share === 0.5);
+  check("exclusion without a reason is refused", topNShare(F.HOLDERS, { n: 2, excluded: [{ address: F.HOLDERS[1].address }], ...E }).reason === "exclusion_without_reason");
+  check("fewer holders than n → insufficient", topNShare(F.HOLDERS.slice(0, 2), { n: 3, excluded: F.HOLDER_EXCLUSIONS, ...E }).state === "insufficient");
+  // #621: an observation dated after as_of is not known yet; a negative age is not fresh.
+  {
+    const now = "2026-11-30T00:00:00.000Z", h = (n) => new Date(Date.parse(now) + n * 3600e3).toISOString();
+    const P = { as_of: now, max_age_seconds: 6 * 3600, max_spread: 0.01, min_sources: 2 };
+    const obs = [{ value: 1.001, source: "s_a", as_of: h(-1) }, { value: 0.999, source: "s_b", as_of: h(-2) }];
+    const withFuture = observationQuality([...obs, { value: 1.2, source: "s_c", as_of: h(3) }], P);
+    check("#621: a future-dated observation is ignored (state and source count unchanged)",
+      JSON.stringify({ ...withFuture, future_observations: undefined }) === JSON.stringify(observationQuality(obs, P)), withFuture);
+    check("#621: only-future observations are insufficient, not stale or fresh", observationQuality([{ value: 1, source: "s_a", as_of: h(1) }], P).state === "insufficient");
+  }
+  // Address policy by chain (docs/data-contracts/identifiers.md; #621).
+  const lower = "0x" + "ab".repeat(20), checksum = toChecksumAddress(lower);
+  const split = [{ address: lower, amount: 400 }, { address: checksum, amount: 400 }, { address: "0x" + "12".repeat(20), amount: 100 }, { address: "0x" + "34".repeat(20), amount: 100 }];
+  const sp = topNShare(split, { n: 1, ...E });
+  check("eip155: one holder in two spellings (lower and EIP-55) is one holder, not two", sp.state === "assessed" && sp.holders === 3 && sp.share === 0.666666666667, sp);
+  check("eip155: two spellings with different balances are refused, never summed",
+    topNShare([{ address: lower, amount: 400 }, { address: checksum, amount: 300 }], { n: 1, ...E }).reason === "conflicting_balances_for_one_holder");
+  const typo = checksum.slice(0, 3) + (checksum[3] === checksum[3].toLowerCase() ? checksum[3].toUpperCase() : checksum[3].toLowerCase()) + checksum.slice(4);
+  check("eip155: a mixed-case spelling with a bad checksum is refused", topNShare([{ address: typo, amount: 1 }], { n: 1, ...E }).reason === "address_not_valid_for_chain");
+  check("eip155: without a checksum speller a mixed-case address is refused, not guessed",
+    topNShare([{ address: checksum, amount: 1 }], { n: 1, chain_namespace: "eip155" }).reason === "address_not_valid_for_chain");
+  const sol = [{ address: "So1anaHolderAbc", amount: 300 }, { address: "so1anaholderabc", amount: 200 }, { address: "Other1", amount: 100 }];
+  check("solana: base58 is case-sensitive, so case variants are distinct holders and exclusions never fold",
+    topNShare(sol, { n: 1, chain_namespace: "solana" }).holders === 3 && topNShare(sol, { n: 1, chain_namespace: "solana", excluded: [{ address: "SO1ANAHOLDERABC", reason: "custodial" }] }).holders === 3);
+  check("no chain stated: nothing is folded (exact match) and the policy is reported",
+    topNShare(F.HOLDERS, { n: 2, excluded: F.HOLDER_EXCLUSIONS }).address_policy === "exact_unspecified_chain" && topNShare(F.HOLDERS, { n: 2, excluded: F.HOLDER_EXCLUSIONS }).holders === 5);
 }
 
 // ── 4. governance ───────────────────────────────────────────────────────────
