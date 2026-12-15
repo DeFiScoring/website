@@ -1,0 +1,11 @@
+# Governed-change reassessment (`governed-change/1`, #763)
+
+`worker/lib/risk/governed-change.js`, pure. Tests: `node test/risk-governed-change.mjs`.
+Input events use the #508 collector, mapped by the caller to `{ id, deployment_id, asset_category?, parameter, old, new, status, effective_version, lifecycle {proposed_at, authorized_at, executed_at, effective_at, observed_at, proposal_public?}, account_modes_excluded[], cooldown_secs?, evidence_ids[] }`.
+
+- **Effective state.** Only `executed` events with a known `effective_version` and `effective_at ≤ at` change rules (`effectiveRules`). Proposed, queued, canceled and retracted events never do. An unknown version is listed, not applied.
+- **Headroom.** collateral × LT − debt, exact; status `breach` / `at_threshold` / `clear`. Only `liquidation_threshold` moves the boundary. An `ltv`-only change is excluded as `not_a_threshold_parameter`.
+- **`reassess({event, positions, base_rules, policy_revision, snapshot_id, at?, seen?})`.** Returns a deterministic `job_id` from (version, policy revision, snapshot, event). Per position it returns `assessed` (before/after LT, headroom and status, change), `excluded` with a reason (`event_not_effective`, `deployment_unchanged`, `asset_category_unchanged`, `account_mode_exception`, `not_a_threshold_parameter`), or `suspended` (`effective_version_unknown`, `base_rule_unknown`). An alert is raised only when the status worsens. Alert ids come from (policy revision, snapshot, event, position) and are deduplicated through `seen`. Each alert carries the cause with every lifecycle time, the evidence ids and the advance warning.
+- **`advanceWarning(event)`.** A window exists only when the change was observed (public proposal or `observed_at`) before it took effect. A cooldown alone gives `window_ms: null, reason: cooldown_only`.
+- **`correctForRetraction(original, retraction, input)`.** The original report is returned unchanged, with a correction `{corrects: job_id, withdrawn_alerts, reevaluation}`.
+- **`attributeHeadroom(...)`.** `sequential` (an explicit order, recorded) or `interaction` (price at the old rule, rule at the old price, plus an explicit interaction term). Both reconcile exactly to the total.
