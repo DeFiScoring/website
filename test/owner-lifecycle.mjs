@@ -187,7 +187,9 @@ const survivorAuth = await signIn(survivor.n);   // the revoked one lost their s
 // ---- revocation ------------------------------------------------------------------
 await fixtureAssign(D, "infra_operator");
 await fixtureAssign(D, "analyst");
-const dGrant = await stepUp(D, "traffic.allocate", {}, { endpoint: "fixture", bps: 100 });
+// The delegate's grant is for an action its role holds: since the #214 owner decision (2026-12-10)
+// the infrastructure operator keeps register/verify (registry.endpoint.update), not traffic.allocate.
+const dGrant = await stepUp(D, "registry.endpoint.update", {}, { endpoint: "fixture", kind: "start_verification" });
 check("delegate holds a verified step-up grant", typeof dGrant.grant === "string", dGrant.challenge.json);
 const dOldCookie = D.cookie;
 check("delegate's session works before revocation", (await call("/api/admin/health", { cookie: dOldCookie })).status === 200);
@@ -197,7 +199,7 @@ check("single-role revocation succeeds", r.status === 200, r.json);
 check("revoked principal's old session is gone (401)", (await call("/api/admin/health", { cookie: dOldCookie })).status === 401);
 check("no session rows remain for the revoked principal", (await db.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id = ?").bind(D.id).first()).n === 0);
 const dUser = await db.prepare("SELECT * FROM users WHERE id = ?").bind(D.id).first();
-const replay = await checkStepUp({ ...env, STEP_UP_ENFORCE: "all" }, { principal: dUser, action: "traffic.allocate", resource: {}, payload: { endpoint: "fixture", bps: 100 }, grantId: dGrant.grant });
+const replay = await checkStepUp({ ...env, STEP_UP_ENFORCE: "all" }, { principal: dUser, action: "registry.endpoint.update", resource: {}, payload: { endpoint: "fixture", kind: "start_verification" }, grantId: dGrant.grant });
 check("revoked principal's outstanding step-up grant is unusable", !replay.ok && replay.body.reason === "grant_not_verified", replay.body);
 check("the other role remains until revoked", !!(await assignmentOf(D, "analyst")));
 
