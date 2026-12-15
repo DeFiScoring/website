@@ -30,9 +30,16 @@ The same session also closed out S09 that day (#695, #701, #702). Those PRs are 
 | https://github.com/DeFiScoring/website/pull/708 | 2095e878 | Refs #222 #119 #554 | research-export 23/23 (2 of the new checks fail without the fix); release-candidates 92/92; research-export-a11y 45/45 (Chromium); `npm test` 246/246 |
 | https://github.com/DeFiScoring/website/pull/709 | 3b1a4213 | Refs #227 #293 | alerts 75/75; claims 141/141; facts 95/95; `npm test` 246/246 |
 | https://github.com/DeFiScoring/website/pull/710 | dcad0ca2 | Refs #522 | portfolio-measures 20/20 (new suite; SUITES line requested) |
+| https://github.com/DeFiScoring/website/pull/835 | 3c1f68a5 | Refs #515 #231 #189 | reserve-ladder 33/33 (new suite; SUITES line requested); scenarios 73, class-gate 43, class-acceptance 79, class-stablecoin 89, claims 141 |
+| https://github.com/DeFiScoring/website/pull/836 | 080159da | Refs #232 #235 #116 | reviewer-api 103/103 (was 55; the race checks fail without the store's duplicate-cause guard); `npm test` 246/246 |
+| https://github.com/DeFiScoring/website/pull/837 | f5693401 | Refs #234 #116 | report-history 34/34 (new suite; SUITES line requested); reviewer-api 55, reviewer-incident 30; `npm test` 246/246. Merges cleanly with #836 (reviewer-api 105/105 on the merge). |
+| https://github.com/DeFiScoring/website/pull/838 | 2d186f6b | Refs #541 | facts 98/98 (all 3 new checks fail on main's footer); claims 141/141; `npm test` 246/246 |
 
 Requests and comments:
-- **#200:** SUITES line for `portfolio-measures`, https://github.com/DeFiScoring/website/issues/200#issuecomment-7741717248
+- **#200:** SUITES lines requested:
+  - `portfolio-measures`: https://github.com/DeFiScoring/website/issues/200#issuecomment-7741717248
+  - `reserve-ladder`: https://github.com/DeFiScoring/website/issues/200#issuecomment-7747783920
+  - `report-history`: https://github.com/DeFiScoring/website/issues/200#issuecomment-7748251264
 
 ## Suites run on main `4f50091a` (lane audit, all passing)
 - **Portfolio and stress:** lookthrough 41, scenarios 73, portfolio-adapter 60, portfolio-analysis 58, portfolio-import 23, portfolio-sources 35 (not in SUITES), portfolio-store-d1 40, portfolio-rwa-exposure 29, cap-scenarios 65, dependency-graph 53 (not in SUITES).
@@ -45,22 +52,22 @@ Requests and comments:
 | # | Task | Status | Evidence | What remains (and who) |
 |---|---|---|---|---|
 | 1 | #224 #230 #522: portfolio import, look-through, conservation, issuer and bridge concentration, journey | **#230: met on main, fixture-only. #522: research slice in #710. #224: partial.** | lookthrough 41/41 covers wrapper once, exact conservation, shared issuer, bridged under both, cycles and depth, and the denominator. #710 adds exact scenario contributions, non-additive marginal HHI and exit capacity. | Look-through tables and routes (S03). `metric_id` on concentration rows for #227. Gross/net is a look-through contract change. The #224 journey doc and five-person walkthrough are owner work. |
-| 2 | #231 #515: stress scenarios | **#231: engine on main** (three templates with horizon, assumptions, ranges and `not_modelled`; identical reruns). **#515: not started.** | scenarios 73/73 | Stress-lab page, handler and quota (S03 routes). Caption or remove the curated "95% VaR" figures in `assets/js/yield-risk-adjusted.js` and add a claims check (#540). #515: a pure `reserve-ladder.js` plus a `redemption_run@1` template, which is unblocked; haircut sources stay `template:provisional`. |
+| 2 | #231 #515: stress scenarios | **#231: engine on main** (three templates with horizon, assumptions, ranges and `not_modelled`; identical reruns). **#515: pure core in #835.** | scenarios 73/73; #835 reserve-ladder 33/33 (ladder states assessed, partial, stale, insufficient, conflicting and withheld; per-period redemption run with sourced haircuts; no market discount inferred) | Stress-lab page, handler and quota (S03 routes). Caption or remove the curated "95% VaR" figures in `assets/js/yield-risk-adjusted.js` and add a claims check (#540). #515: haircut defaults stay `template:provisional` until a reviewer signs them off. There is no issuer ladder data; real disclosures are owner and S07 work. |
 | 3 | #518: dependency view | **S13's open PR #700** (fixture-only; dependency-view 72/72 per S13) | dependency-graph 53/53 on main | Nothing left for a non-owner. Routes, migration and CI lines are S03's; the read-api entry is S07's. |
 | 4 | #519 #520 #521: composite stress, propagation, oracle and bridge profiles | **Not started** (S13 handoff tasks 16, 17, 19) | — | Unblocked pure work: four templates, a composite with shared legs counted once, breach search, a propagation spec and prototype, bridge and oracle cards with reference functions. Replay is blocked on #507 and #245. Coordinate with S13 before starting. |
 | 5 | #226: asset watchlists | **Client on main; server not built** | asset-watchlist 26/26 and its a11y suite | Handler, tables, the `asset_watchlist.size` quota key and legacy retirement (`index.js:3044`): S03 and the owner. A pure store contract is unblocked. |
 | 6 | #227: threshold rules | **Engine and client on main. #709 removes an option that could never fire.** | alert-state 48, alert-missing-data 15, threshold-rule 25; #709 alerts 75/75 | Server metric catalogue, `/api/v1` rules and dry run, and the `alert_rules` rebuild (S03). `protocol_event` returns when the S07 scan loop feeds it (#293). |
 | 7 | #228: alert-store D1 compatibility | **Fixed in #706** | The 100-parameter limit is gone: one JSON parameter through `json_each`, and claim and finish stay atomic | Not wired (S07 #293). A workerd-runtime case for `json_each` is not added. |
 | 8 | #228: dedupe, quiet hours, DST, grouping, retries, digest, replay | **Met in the library, fixture-only** | alert-delivery 44/44 covers New York spring and fall, UTC fallback, days, per-channel override, five-item grouping and replay; alert-pipeline 66/66 | More DST edges (quiet start in the skipped hour, end in the repeated hour, Europe/London) and an optional digest size cap. `alert_preferences` table and routes (S03). The user status view in `dashboard-alerts.js`. |
-| 9 | #225 #232: reviewer journey | **Library and pages on main** | incidents 37 (attribution sums, "cannot attribute", append-only history, sessions denied); reviewer-api 53; reviewer-incident 30; reviewer-report 29 | Not met: the incident queue list, filters, bulk acknowledge, an assignee, and attaching a report to an incident. Unblocked: pure `listIncidents` and an `assign` action. Owner: the disposition vocabulary, the three-reviewer walkthrough and sign-off. Durable store (S03 migration). |
-| 10 | #235: research-review queue | **Mostly met in the library** | review-queue 29/29: one contract, due and expiry producers, compare-and-set claim, resolve with link, dismiss with reason, metrics | Assign to another reviewer, a `correction_request` producer, queue pages, and the cron wiring (S03). |
+| 9 | #225 #232: reviewer journey | **Library and pages on main** | incidents 37 (attribution sums, "cannot attribute", append-only history, sessions denied); reviewer-api 53; reviewer-incident 30; reviewer-report 29 | **#836:** queue list with the #232 filters, keyset cursor and bulk acknowledge (per target, `207` when some are refused). Still not met: who assigns (#232 has an `assignee` filter but no assign action; decision for #232/#225), and attaching a report to an incident. Owner: the disposition vocabulary, the three-reviewer walkthrough and sign-off. Durable store (S03 migration). |
+| 10 | #235: research-review queue | **Mostly met in the library** | review-queue 29/29: one contract, due and expiry producers, compare-and-set claim, resolve with link, dismiss with reason, metrics | **#836:** list with filter, sort by age or due date, and cursor. Non-actionable items are shown with the reason. A single `submitItem` producer path, safe against duplicate causes and insert races. Remaining: the `correction_request` producer itself (#158), queue pages, and the cron wiring (S03). Assignment is out of scope per #235. |
 | 11 | #233: saved views | **index and compare on main** | view-state 22/22; saved-views-a11y | Schemas for watchlist, portfolio, incident queue and review queue. What "pinned" means for portfolio. Persistence (S03 migration; #686 for account export). |
-| 12 | #234: export history | **Record, hash and regeneration on main** | report-record 33/33 | Listing and soft delete in `reviewer-store.js`, cross-format renderers, and the `/dashboard/exports/` page. Persistence (S03). |
+| 12 | #234: export history | **Record, hash and regeneration on main** | report-record 33/33 | **#837:** owner list with status banners and cursor, and deletion that leaves a content-free tombstone (read returns 410 to the owner, regeneration and public verification stop). Remaining: cross-format renderers, the `/dashboard/exports/` page, persistence (S03). **Owner/#114:** retention period, whether a deleted hash stays verifiable, and deletion of incident-attached reports. |
 | 13 | #222: signed-out evidence export | **Fixture export on main. #708 fixes rule 2 and clears 2 dated exceptions.** | research-export 23/23 in #708 | **Five dated exceptions expire 2027-01-12** (rule 3, `rating.status`): the owner must decide the mapping. Evidence route (S07 v1 dispatcher and S03). Cohort export not started. |
 | 14 | #223: access classes and quotas | **Proposed, not approved** | access-classes 39, quota-state 23, quota-api 26 | Owner approval of the map. Quota values (none approved; all proposed). Four pricing discrepancies. `billing_unavailable` fail-closed in `tiers.js` (worker owner). |
 | 15 | #246: release gates | **Six gates evaluated, fixture-proven** | release-contract 86, release-candidates 96, release-evidence 425 | Cost per gate (measured CI duration) and a calibration record for gates 5 and 6 are not recorded. CI and deploy wiring and the release-candidate report (S03, #107, #84). The M1 exit cannot pass while the features are unshipped. |
 | 16 | #539 #545: positioning and naming | **Decision cards in #703** | The #545 card records a repository search: 46 lines in 11 files | **Owner** decision. Legal review is not obtained; if none is obtained, the owner must record the risk as accepted. |
-| 17 | #540 #541: claims register, lint, trust page | **Not started** | Audit counts in source: real-time 10, probability 3, credit/FICO 43, AI 91, compliance 105, coverage 10 | Unblocked as a proposal: `docs/claims-policy.md`, `docs/claims-register.json` and a derived walk in `test/claims.mjs`, all pending owner approval. #541: the footer still renders "System Status *soon*" (`_data/footer.yml:23`); remove it, or wait for #254. The trust page needs owner attestations and a vulnerability contact. |
+| 17 | #540 #541: claims register, lint, trust page | **#541 footer fixed in #838; the rest not started** | Audit counts in source: real-time 10, probability 3, credit/FICO 43, AI 91, compliance 105, coverage 10 | Unblocked as a proposal: `docs/claims-policy.md`, `docs/claims-register.json` and a derived walk in `test/claims.mjs`, all pending owner approval. #541: #838 removes "System Status *soon*" and adds three checks that keep the footer and `api.md` in agreement. The trust page needs owner attestations and a vulnerability contact. |
 | 18 | #542: customer discovery | **Materials in #703** | Guide, task list (#253 task-time protocol), consent note, summary template with invented, labelled participants | **Owner:** option, segments, sessions and outreach. **No interview has been run.** |
 | 19 | #543 #544: owner decision cards | **In #703** | Outcomes-only live-config checklist; external-review options; regulatory options with regimes listed only as candidates | **Owner:** run the checklist in the live consoles (this session has no access and needs none); review decision; jurisdictions; legal review. |
 | 20 | #105 #116 #546: closeout ledger | **Register below** | — | Issues close only when their acceptance is met on main. None of the addendum issues is closeable today, except #517, which is already closed. |
@@ -130,17 +137,15 @@ States were checked 2026-12-15. "Open PRs" means PR bodies that reference the is
 - **Rule for closing an issue:** its acceptance is met on main, with a passing suite named in `test/run.mjs`. "Fixture-only" or "open PR" never closes an issue.
 
 ## Exact resume action
-1. Check the five S10 PRs:
+1. Check the nine S10 PRs:
 
    ```bash
-   for n in 703 706 708 709 710; do gh api repos/DeFiScoring/website/pulls/$n --jq '"\(.number) \(.state) merged=\(.merged) \(.head.sha[0:8])"'; done
+   for n in 703 706 708 709 710 835 836 837 838; do gh api repos/DeFiScoring/website/pulls/$n --jq '"\(.number) \(.state) merged=\(.merged) \(.head.sha[0:8])"'; done
    ```
 
+   #836 and #837 edit the same three reviewer files and merge cleanly together. Whichever lands second should change "runs 9 checks" in `docs/data-contracts/reviewer-api.md` to 11.
 2. Next unblocked work, in order:
-   - #515 reserve ladder (pure) and `redemption_run@1`;
-   - #235 and #232 list and assign functions;
-   - #234 report listing and delete;
-   - #540 claims register proposal;
-   - #541 footer "soon" removal;
-   - #233 schemas for the other screens.
+   - #540 claims register proposal (`docs/claims-policy.md`, `docs/claims-register.json`, a derived walk in `test/claims.mjs`), pending owner approval;
+   - #233 schemas for the other screens;
+   - #226 pure watchlist store contract.
 3. Coordinate with S13 before #519, #520 and #521.
