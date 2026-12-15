@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Shared concentration library and dated attribution (#513)
+
+- `worker/lib/concentration.js` (pure): top-n share, HHI, effective number, threshold count, Gini and normalized entropy. Each figure names its level (`address`, `operator`, `entity`) and its unattributed share, and is reported under two bounds (unattributed participants independent, or one entity). Attributions are dated, labelled and keyed with `holderKey`. An attribution that is expired, not current, of an excluded method, below the stated confidence floor or conflicting is left unattributed. No parameter is defaulted.
+- `class-native.topShare` and `class-nft.holderConcentration` delegate to the library with identical outputs. `topNShare`, `operatorConcentration` and the look-through HHI are unchanged and shown equivalent on their fixtures. No expected value changed.
+- Contract `docs/data-contracts/attribution.md`. The `registry_attributions` table and three entity kinds are requested from #200; this change adds no migration.
+- Tests: section 8 of `test/common-dimensions.mjs` and a `#513` section in `test/lookthrough.mjs`.
+
+## Unreleased — Network risk profile research draft (#514)
+
+- Draft card `docs/models/cards/research/network-profile.md` (`network-profile-risk@0.1.0-draft`; under `research/` because the S05-094 check admits only the six class issues at the top level): five-part frame, applicability matrix by mechanism, factor sources and the supported networks classified. Every threshold is null, so it abstains with `class_model_not_ready`, and no network receives a score, band or rank.
+- `worker/lib/network-profile.js` (pure):
+  - inheritance: a child is never better than its parent, and a withheld parent makes the child `insufficient`;
+  - the single-sequencer flag;
+  - `conflicting` for dated facts that disagree;
+  - a deployment's dependency reading, with cycle and depth protection.
+- No `network` subject type is added; that needs #156 via #200.
+- Tests: a `#514` section in `test/class-native.mjs` with synthetic fixtures in `test/fixtures/network-profile/`.
+
 ## Unreleased — S02 release evidence, Pages cutover and publication integrity (#107)
 
 Release scripts, tests and documents only; every workflow, `wrangler.jsonc`
