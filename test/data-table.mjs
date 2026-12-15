@@ -91,6 +91,9 @@ check("complete: aria-sort follows the reader's choice", /data-col="severity" da
 check("ties keep API order", (() => { const r = [{ asset_id: "x", severity: 5, name: "x" }, { asset_id: "y", severity: 5, name: "y" }];
   return T.order({ ...full, rows: r }, { sortKey: "severity", sortDir: "descending" }).map((o) => o.asset_id).join() === "x,y"; })());
 
+check("column attrs land on every body cell", (() => { const h = T.html({ ...page(1), columns: [...columns.slice(0, 2), { key: "x", label: "X", attrs: { "data-hook": "" } }] });
+  return (h.match(/data-hook=""/g) || []).length === 25; })());
+
 // ---- Duplicate ticker stays distinguishable ------------------------------------------------------
 const dupRows = rowsOf(h1).filter((id) => FX.rows.find((r) => r.asset_id === id).symbol === "USDX");
 check("duplicate ticker: two rows, two identifiers", dupRows.length === 2 && dupRows[0] !== dupRows[1]);

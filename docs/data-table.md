@@ -25,7 +25,9 @@ var t = DefiTable.mount(host, {
 }, DefiTable.readUrl(location.search));
 ```
 
-`DefiTable.html(spec, state)` returns the same markup as a string, for screens that build their page as a string and do not need the controls wired. The asset evidence table uses it this way.
+`DefiTable.html(spec, state)` returns the same markup as a string, for tables with no controls. The asset evidence table uses it this way. A static string cannot wire buttons, so a table with sortable columns or features is mounted: the asset page writes `html()` into a placeholder (so the page is complete at once) and calls `mount()` on it right after `innerHTML`, which is how the dimensions table gets working sort buttons.
+
+A column can put attributes on every body cell with `attrs` (the dimensions table keeps its `data-contribution` hook this way).
 
 ## Rules
 
@@ -62,7 +64,7 @@ On this runner a client sort stays at or under about 100 ms up to 1,000 rows, an
 | Screen | Owner | Status |
 |---|---|---|
 | Asset detail, evidence table (`research-asset.js`) | S11 | **through the module** (`research-asset-a11y` 141/141) |
-| Asset detail, dimensions table | S11 | not yet: it has per-cell disagreement markup; next |
+| Asset detail, dimensions table | S11 | **through the module, mounted**: client sort on severity, weight and contribution (complete list, opens in published order); weight and contribution shown exactly as published. No row download here: the asset page's export goes through S14's licence register (`research-export.js`). (`research-asset-a11y` 171/171) |
 | Public index (`research-index.js`) | S11 | not yet. It needs a server sort contract first (#217, see `docs/research-route-map.md`). Its 390px card layout must be kept or replaced deliberately. |
 | Comparison (`research-compare.js`) | S11 | not yet. The table is transposed (dimensions × assets), so it needs a `transpose` option or stays a documented exception. |
 | Watchlist (`asset-watchlist.js`) | S12/S13 | adoption patch to the owner. Its cap is formatted with `toLocaleString` and must use `DefiTable.fmt(v, "usd")`. |

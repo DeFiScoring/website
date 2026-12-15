@@ -7,7 +7,9 @@
  *
  *   DefiTable.mount(host, spec)   render into host and wire the controls;
  *                                 returns { update(spec), state(), table() }
- *   DefiTable.html(spec, state)   the same markup as a string (tests, SSR)
+ *   DefiTable.html(spec, state)   the same markup as a string, for tables with no
+ *                                 controls (no sortable columns, no features): a
+ *                                 static string cannot wire buttons; mount() can
  *   DefiTable.fmt(value, quantity, unit)   ONE formatter per quantity
  *   DefiTable.order(spec, state)  the rows as displayed (API order unless the
  *                                 table is complete and the reader sorted it)
@@ -46,6 +48,7 @@
  *     optional: true,                  may be hidden by the column chooser
  *     hidden: true,                    hidden by default
  *     className,                       extra cell class ("num" is added for quantities)
+ *     attrs: { name: value },          extra attributes on every body cell (test hooks)
  *   }],
  *   rows: [...],                       in API order
  *   rowKey(row) -> string,             data-row attribute
@@ -201,7 +204,8 @@
     var cls = [col.quantity ? "num" : "", col.className || "", pinned === col ? "dt-pin" : ""].filter(Boolean).join(" ");
     var tag = col.rowHeader ? 'th scope="row"' : "td";
     return "<" + tag + (cls ? ' class="' + cls + '"' : "") + ' data-label="' + esc(col.label) + '"' +
-      (key !== null && col.sort ? ' data-value="' + esc(key) + '"' : "") + (st ? ' data-status="' + esc(st.state) + '"' : "") + ">" +
+      (key !== null && col.sort ? ' data-value="' + esc(key) + '"' : "") + (st ? ' data-status="' + esc(st.state) + '"' : "") +
+      Object.keys(col.attrs || {}).map(function (k) { return " " + esc(k) + '="' + esc(col.attrs[k]) + '"'; }).join("") + ">" +
       inner + "</" + (col.rowHeader ? "th" : "td") + ">";
   }
 
