@@ -16,7 +16,7 @@ work; it does not present an old score as current. Retention stays unchanged.
 
 The count query below is diagnostic: `legacy_unobserved` includes missing
 flags as well as explicit false flags, so that class is an upper bound on
-held rows. Production counts still require an operator with read access.
+held rows. Production aggregate counts were collected read-only on 15 December 2026 and recorded on #590; no stored row matched the selected holdback rule.
 Fixtures are synthetic (`test/fixtures/legacy-rows.json`); their counts are
 checked by `test/legacy-row-class.mjs`.
 
@@ -59,7 +59,7 @@ The test pins these fixture counts. They say nothing about production.
 
 ## Counting production rows (owner, read-only)
 
-How many rows each class holds on production is an owner evidence item. This session has no production access. The query only reads `health_scores`. It returns one line per class:
+Production row-class counts were recorded on #590 on 15 December 2026 using a read-only aggregate query; no rows were written. The query below only reads `health_scores`. It returns one line per class:
 - `rows`: every stored row;
 - `newest_rows`: the row each wallet's badge shows today;
 - `newest_out_of_scale`: newest rows whose score is not an integer from 300 to 850.

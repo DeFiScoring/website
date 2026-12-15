@@ -217,7 +217,7 @@ scans. No older-row fallback is used. The classifier runs on read; history,
 exports and retention keep their existing behavior. Corrupt blobs, missing
 flags and legacy observed rows are not evidence of a total outage and keep
 their existing display behavior. See `docs/legacy-row-options.md` for the
-read-only row-class count query. Production counts remain an operator item.
+read-only row-class count query. Production aggregate counts were recorded read-only on #590 on 15 December 2026.
 
 ## Open decisions
 
@@ -250,7 +250,7 @@ Recorded here so that the code does not take them silently.
    prove "reads a real score". Seeding a known row is a production data change.
 7. **Resolved: prior outage rows (#590).** The policy in "A score stored
    before the fix" applies to all current-score readers. Production row-class
-   counts still require read access; no production rows were changed here.
+   counts were recorded read-only on #590; no production rows were changed here.
 8. **A score computed while the explorer was down.** When DeFiLlama answers
    and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
    the protocol route returns a number without contract age or source
