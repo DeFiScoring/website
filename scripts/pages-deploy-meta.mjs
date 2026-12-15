@@ -11,6 +11,9 @@
 // `alias=<branch alias URL>`, ready for $GITHUB_OUTPUT. Exit 1 when the record
 // does not describe the deployment this run asked for, 2 on bad usage.
 
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+
 export function validateRecord(raw, { project, environment, branch, revision }) {
   const problems = [];
   let r;
@@ -41,7 +44,7 @@ export function validateRecord(raw, { project, environment, branch, revision }) 
   return { problems, url: urlHost ? `https://${urlHost}` : null, alias, deployment_id: r?.deployment_id ?? null };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const argv = process.argv.slice(2);
   const arg = (k) => { const i = argv.indexOf(k); return i > -1 ? argv[i + 1] ?? "" : ""; };
   const opts = { project: arg("--project"), environment: arg("--environment"), branch: arg("--branch"), revision: arg("--revision") };

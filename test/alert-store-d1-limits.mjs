@@ -9,6 +9,7 @@
 //     offline: no account, no remote call, outbound fetch disabled.
 // and requires identical outcomes on both.
 //
+// Tables: every migration on main, including 0040_alert_store.sql.
 // Probes: claim of 47, 48 and 150 ids (all-or-nothing: one unclaimable id in
 // a 150-id claim leaves every row untouched), finish of 150 ids, getEvents of
 // 101 ids, listDeliveries of 101 event ids, insertDeliveries of 101 rows
@@ -27,7 +28,6 @@ import { DEFAULT_POLICY, STATUS } from "../worker/lib/alert-delivery.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS = path.join(ROOT, "migrations");
-const PROPOSAL = path.join(ROOT, "test/fixtures/alert-d1/proposed-alert-store.sql");
 const T0 = Date.parse("2026-06-01T12:00:00Z");
 const results = [];
 function check(name, cond, detail) {
@@ -138,15 +138,14 @@ async function pipelineProbe(db, digestMax) {
 }
 
 async function shimDb() {
-  const db = new D1(MIGRATIONS);
-  await db.exec(fs.readFileSync(PROPOSAL, "utf8"));
+  const db = new D1(MIGRATIONS);   // includes 0040_alert_store.sql
   for (const s of SEED) await db.prepare(s).run();
   return db;
 }
 
 async function workerdDb() {
   const { Miniflare, convertV4MiniflareOptions } = await import(path.join(ROOT, "node_modules/miniflare/dist/src/index.js"));
-  const { applyMigrations, migrationFiles, execSqlFile } = await import("../scripts/workerd-harness.mjs");
+  const { applyMigrations, migrationFiles } = await import("../scripts/workerd-harness.mjs");
   const persist = fs.mkdtempSync(path.join(os.tmpdir(), "alert-d1-limits-"));
   const mf = new Miniflare(convertV4MiniflareOptions({
     cf: false, modules: true, compatibilityDate: "2025-01-01",
@@ -158,7 +157,6 @@ async function workerdDb() {
   const db = await mf.getD1Database("DB");
   const m = await applyMigrations(db, migrationFiles());
   if (m.failedAt) throw new Error("migration failed: " + m.failedAt + " " + m.error);
-  await execSqlFile(db, PROPOSAL);
   for (const s of SEED) await db.prepare(s).run();
   return { db, dispose: async () => { await mf.dispose(); fs.rmSync(persist, { recursive: true, force: true }); } };
 }

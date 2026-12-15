@@ -8,11 +8,13 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
-  EVIDENCE_TAXONOMY_VERSION, EVIDENCE_TYPES, TYPE_NAMES, CALL_SITES,
+  EVIDENCE_TAXONOMY_VERSION, EVIDENCE_TYPES, TYPE_NAMES, CALL_SITES, COMMON_REQUIRED, COMMON_OPTIONAL,
   validateEnvelope, independent, containsCredential, safeLocator,
 } from "../worker/lib/evidence.js";
+import { fieldPermitted, CHANNELS, PERMIT_REASON, REDISTRIBUTION_CLASSES } from "../worker/lib/licence-class.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -119,6 +121,8 @@ const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "fu
 const fnRe = /^\s*(?:export\s+)?(?:async\s+)?function\s+([\w$]+)|^\s*(?:export\s+)?(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>|^\s{2}(?:async\s+)?([\w$]+)\s*\([^)]*\)\s*\{/;
 const sites = new Set();
 for (const f of walk("worker")) {
+  // Classify each caller of the scoring transport by its own evidence type.
+  if (f === path.join("worker", "lib", "scoring-fetch.js")) continue;
   let cur = "<module>";
   for (const line of fs.readFileSync(path.join(root, f), "utf8").split("\n")) {
     const m = line.match(fnRe);
@@ -126,7 +130,7 @@ for (const f of walk("worker")) {
     if (name && !KEYWORDS.has(name)) cur = name;
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
     if (/^\s*async fetch\(/.test(line)) continue;          // the Worker's own handler
-    if (/(?<![.\w])fetch\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
+    if (/(?<![.\w])(?:fetch|scoringFetch)\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
   }
 }
 const unclassified = [...sites].filter((s) => !CALL_SITES[s]);
@@ -163,6 +167,69 @@ check("ordinary field names that contain 'key' or 'token' are not flagged",
   !containsCredential(JSON.stringify({ token: "0x" + "fe".repeat(20), token_symbol: "USDC", keyword: "lending", monkey: "abcdefgh" })));
 
 check("the doc lists every classified call site", Object.keys(CALL_SITES).every((s) => doc.includes("`" + s + "`")));
+
+/* ---------- licence channels (#195, provisional: no licence is approved) ---------- */
+{
+  const AT = "2026-12-09T12:00:00Z";
+  // Fixture 1: a display-only field is shown on the page, with its attribution
+  // requirement surfaced, and omitted from export and API with a reason.
+  const displayOnly = { redistribution_class: "display", expires_at: "2027-12-09T00:00:00Z", attribution: "Data: synthetic vendor" };
+  const page = fieldPermitted(displayOnly, "page", AT);
+  check("[licence] display-only: shown on the page with the attribution requirement surfaced",
+    page.permitted === true && page.attribution_required === true && page.attribution === "Data: synthetic vendor", page);
+  const exp = fieldPermitted(displayOnly, "export", AT), api = fieldPermitted(displayOnly, "api", AT);
+  check("[licence] display-only: omitted from export and API, each with a reason",
+    !exp.permitted && !api.permitted && exp.reason === PERMIT_REASON.CHANNEL_EXCLUDED && api.reason === PERMIT_REASON.CHANNEL_EXCLUDED, { exp, api });
+  // Fixture 2: an expired record (expires_at <= at) is withheld on every channel.
+  for (const expires_at of [AT, "2026-12-01T00:00:00Z"]) {
+    const rs = CHANNELS.map((c) => fieldPermitted({ redistribution_class: "api", expires_at }, c, AT));
+    check(`[licence] expired (expires_at ${expires_at === AT ? "==" : "<"} at): withheld on every channel`,
+      rs.every((r) => !r.permitted && r.reason === PERMIT_REASON.EXPIRED), rs);
+  }
+  // Fixture 3: a missing record or an unknown class is withheld everywhere.
+  const missing = CHANNELS.map((c) => fieldPermitted(null, c, AT));
+  const unknown = CHANNELS.map((c) => fieldPermitted({ redistribution_class: "vendor_display_plus", expires_at: null }, c, AT));
+  check("[licence] missing record or unknown class: withheld on every channel",
+    missing.every((r) => !r.permitted && r.reason === PERMIT_REASON.NO_RECORD) && unknown.every((r) => !r.permitted && r.reason === PERMIT_REASON.UNKNOWN_CLASS), { missing, unknown });
+  // Fixture 4: two sources sharing an upstream are reported not independent,
+  // whatever each one's redistribution class allows.
+  const va = { ...VALID.market_feed, source_id: "src_vendor_display", lineage: ["src_upstream_shared"] };
+  const vb = { ...VALID.market_feed, source_id: "src_vendor_api", lineage: ["src_upstream_shared"] };
+  const ind = independent(va, vb);
+  check("[licence] two sources sharing an upstream are not independent", ind.independent === false && ind.shared === "src_upstream_shared", ind);
+  // Class ladder and reasons.
+  check("[licence] none permits no channel; api permits every channel",
+    CHANNELS.every((c) => fieldPermitted({ redistribution_class: "none", expires_at: null }, c, AT).reason === PERMIT_REASON.NOT_REDISTRIBUTABLE)
+    && CHANNELS.every((c) => fieldPermitted({ redistribution_class: "api", expires_at: null }, c, AT).permitted)
+    && fieldPermitted({ redistribution_class: "display_export", expires_at: null }, "export", AT).permitted
+    && !fieldPermitted({ redistribution_class: "display_export", expires_at: null }, "api", AT).permitted);
+  check("[licence] the class list is none / display / display_export / api", JSON.stringify(Object.keys(REDISTRIBUTION_CLASSES)) === JSON.stringify(["none", "display", "display_export", "api"]));
+  const reasons = Object.values(PERMIT_REASON);
+  check("[licence] every reason is distinct", new Set(reasons).size === reasons.length, reasons);
+  check("[licence] an unknown channel is withheld", fieldPermitted({ redistribution_class: "api", expires_at: null }, "email", AT).reason === PERMIT_REASON.UNKNOWN_CHANNEL);
+  const lic = fs.readFileSync(path.join(root, "docs/data-contracts/licence-classes.md"), "utf8");
+  check("[licence] licence-classes.md documents the channel classes as provisional, with no licence approved",
+    ["none", "display", "display_export", "api"].every((c) => lic.includes("`" + c + "`")) && /no licence is approved/i.test(lic) && /provisional/i.test(lic) && lic.includes("fieldPermitted"));
+}
+
+/* ---------- taxonomy fingerprint (#194) ---------- */
+// sha256 of the taxonomy as exported: the types plus the common required and
+// optional envelope fields. A change to any of them without a new changelog
+// entry (version bump and fingerprint line) fails here.
+{
+  const fingerprint = (t) => createHash("sha256").update(JSON.stringify(t)).digest("hex");
+  const taxonomy = { EVIDENCE_TYPES, COMMON_REQUIRED, COMMON_OPTIONAL };
+  const fp = fingerprint(taxonomy);
+  const changelog = doc.split("## Changelog")[1] || "";
+  const entry = changelog.match(new RegExp(`^- \\*\\*${EVIDENCE_TAXONOMY_VERSION}\\*\\*.*\\n\\s+Fingerprint: ([0-9a-f]{64})\\s*$`, "m"));
+  check(`the changelog entry for taxonomy version ${EVIDENCE_TAXONOMY_VERSION} carries the current fingerprint`,
+    entry && entry[1] === fp, { expected: `Fingerprint: ${fp}`, found: entry && entry[1] });
+  const mutated = structuredClone(taxonomy);
+  mutated.EVIDENCE_TYPES.market_feed.sub_kinds = [...mutated.EVIDENCE_TYPES.market_feed.sub_kinds, "synthetic_extra"];
+  const mutated2 = { ...structuredClone(taxonomy), COMMON_OPTIONAL: [...COMMON_OPTIONAL, "synthetic_field"] };
+  check("a mutated taxonomy (new sub-kind, or new optional field) has a different fingerprint",
+    fingerprint(mutated) !== fp && fingerprint(mutated2) !== fp && fingerprint(structuredClone(taxonomy)) === fp);
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} evidence-types checks passed`);

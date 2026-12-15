@@ -113,10 +113,11 @@ export function simOperations(endpoint, { expected, timeoutMs = 5000, ChainError
 }
 
 /** Build the #205 adapter with the interface's own defineAdapter and the chain's virtual clock. */
-export function createSimulator205Adapter(iface, endpoint, { endpointId = endpoint.id, expected, timeoutMs } = {}) {
+export function createSimulator205Adapter(iface, endpoint, { endpointId = endpoint.id, expected, timeoutMs, attemptId } = {}) {
   return iface.defineAdapter({
     id: endpointId,
     operations: simOperations(endpoint, { expected, timeoutMs, ChainError: iface.ChainError }),
     clock: () => endpoint.chain.clock.now() * 1000,
+    ...(attemptId ? { attemptId } : {}),
   });
 }

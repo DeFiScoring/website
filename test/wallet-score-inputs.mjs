@@ -37,7 +37,12 @@ function check(name, cond, detail) {
   const clean = markFailedInputs({ scored: true, score: 600 }, []);
   check("scored with failures → status partial with inputs_failed", scored.status === "partial" && hasFailedInputs(scored), scored);
   check("scored, nothing failed → status observed, no inputs_failed", clean.status === "observed" && !("inputs_failed" in clean), clean);
-  check("abstention keeps scored/reason; no status invented", abst.status === undefined && abst.reason === "data_unavailable" && hasFailedInputs(abst), abst);
+  // The status is the documented mapping (docs/data-status.md, fromWalletReason), not a guess:
+  // the release gate requires a withheld output to carry a non-usable status (#119, #124).
+  check("abstention keeps scored/reason and takes the documented status (data_unavailable → unavailable)",
+    abst.status === "unavailable" && abst.scored === false && abst.reason === "data_unavailable" && hasFailedInputs(abst), abst);
+  const empty = markFailedInputs({ scored: false, reason: "no_onchain_history" }, []);
+  check("no_onchain_history → insufficient, with no inputs_failed", empty.status === "insufficient" && !("inputs_failed" in empty), empty);
   check("an empty governance pillar is not a failure", failedInputs({ pillars: { governance: { real: false, rationale: "No Snapshot votes" } } }).length === 0);
 }
 

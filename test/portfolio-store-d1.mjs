@@ -18,7 +18,10 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
-const PROPOSAL = readFileSync(new URL("./fixtures/portfolio-d1/proposed-portfolios.sql", import.meta.url), "utf8");
+// The schema is migration 0041 (proposed in #624, slot allocated on #200);
+// D1(MIGRATIONS) applies it with every other file.
+const MIGRATION_NAME = "0041_portfolios.sql";
+const PROPOSAL = readFileSync(new URL(`../migrations/${MIGRATION_NAME}`, import.meta.url), "utf8");
 
 /* ---------- fixtures (same universe as test/portfolio-adapter.mjs) ---------- */
 const A = { STAB: "ast_stab1", WSTAB: "ast_wstab1", STABB: "ast_stabb1", GOV: "ast_gvt1" };
@@ -60,7 +63,6 @@ let seed = 0;
 const random = () => { const b = new Uint8Array(16); seed++; for (let i = 0; i < 16; i++) b[i] = (seed * 37 + i * 11) & 255; return b; };
 async function fresh(hooks) {
   const db = new D1(MIGRATIONS);
-  await db.exec(PROPOSAL);
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES
     ('usr_a', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_b', '0x00000000000000000000000000000000000000b2', 1, 1)`);
   return { db, store: new D1PortfolioStore(db, { clock: () => 1_780_000_000_000, random, hooks }) };
@@ -211,10 +213,11 @@ const prev = await store.previewImport("usr_a", file.id, { text: CSV, format: "c
 /* ---------- the proposal on a populated database ---------- */
 {
   const files = loadDir(MIGRATIONS);
-  const name = String(Number(files.at(-1).name.slice(0, 4)) + 1).padStart(4, "0") + "_portfolios.sql";
-  const r = checkPopulatedUpgrade([...files, { name, sql: PROPOSAL }]);
+  const name = MIGRATION_NAME;
+  check("the portfolio schema is in migrations/ as " + name, files.some((f) => f.name === name));
+  const r = checkPopulatedUpgrade(files);
   const mine = r.steps.find((s) => s.name === name);
-  check("populated upgrade: the proposal applies after main's migrations with no lost row or changed probe",
+  check("populated upgrade: 0041 applies after main's earlier migrations with no lost row or changed probe",
     mine?.ok && !r.errors.length, { mine, errors: r.errors });
 }
 

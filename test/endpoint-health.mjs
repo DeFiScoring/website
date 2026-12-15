@@ -15,6 +15,9 @@ import {
 } from "../worker/lib/chain/health.js";
 
 const results = [];
+// Capture every console stream production modules could log to, for the leak scan below.
+const logged = [];
+for (const k of ["warn", "error", "info", "debug"]) { const orig = console[k].bind(console); console[k] = (...a) => { logged.push(a.map(String).join(" ")); orig(...a); }; }
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
@@ -112,6 +115,23 @@ const slowSamples = [];
   // the recorded state-class samples include the second divergence-round reads; compare on the same 40 traffic reads
   check("p95 helper matches a reference nearest-rank calculation", p95(slowSamples) === ref, { p95: p95(slowSamples), ref });
 }
+{ // #209: the recorder's own p95 equals an independent nearest-rank reference over exactly
+  // the samples it should keep: inside the window and within the ring, nothing else.
+  let t = 1_000_000_000;
+  const r2 = createHealthRecorder({ clock: () => t, probeIntervalMs: 60_000, windowMs: 10 * 60_000, ringSize: 64, notify: () => {} });
+  const lat = (i) => 50 + ((i * 7919) % 900);                         // spread, deterministic
+  const kept = [];
+  for (let i = 0; i < 60; i++) {
+    t += 15_000;                                                       // 60 reads over 15 minutes
+    r2.record({ ok: true, endpointId: "p95-ref", observedAt: t }, { op: "getBalanceAt", latencyMs: lat(i), chainId: CH });
+    kept.push({ at: t, ms: lat(i) });
+  }
+  const inRing = kept.slice(-64).filter((x) => x.at >= t - 10 * 60_000).map((x) => x.ms).sort((a, b) => a - b);
+  const ref = inRing[Math.ceil(0.95 * inRing.length) - 1];
+  const got = r2.metrics("p95-ref").latency.state;
+  check("p95 recorded by the recorder equals an independent reference over the in-window, in-ring samples only",
+    got.p95_ms === ref && got.samples === inRing.length && inRing.length < 60, { got, ref, n: inRing.length });
+}
 check("slow: p95 for state reads recorded and above the 300 ms threshold → degraded", by.slow.metrics.latency.state.p95_ms > 300 && by.slow.health === "degraded" && by.slow.reasons.includes("p95:state"), by.slow.metrics.latency);
 check("divergent at a finalized block: divergence counted with a latest example → unhealthy", by.divergent.metrics.divergence.count === 3 && by.divergent.metrics.divergence.latest.block === 50 && by.divergent.health === "unhealthy", by.divergent.metrics.divergence);
 const divNotes = sent.filter((n) => n.type === "divergence");
@@ -178,6 +198,8 @@ check("drill-down: unknown observation → null", sourceTrace(cp.store, 999999, 
 // ---- no URL, credential or hostname --------------------------------------------------------
 const dump = JSON.stringify({ view, sent, tr, fresh, stale });
 check("admin/public payloads carry registry ids only: no locator, URL or hostname", !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(dump));
+check("console output captured during the suite (warn/error/info/debug) carries no locator, URL or hostname",
+  !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(logged.join("\n")), logged.slice(0, 5));
 
 // ---- bounded storage ------------------------------------------------------------------------
 const before = rec.footprint("in-sync");

@@ -1,0 +1,19 @@
+{
+  "note": "#591 owner decision: failed reads and invalid scores return HTTP 200 unavailable with no-store. Only successful empty reads are unscored.",
+  "cases": [
+    {"id": "no_row", "stored": null, "read": "ok", "label": "DeFi Score — no scan yet", "cache": "public, max-age=60, s-maxage=60", "marker": null, "smoke": "pass"},
+    {"id": "in_scale_712", "stored": 712, "read": "ok", "label": "DeFi Score 712 Good", "cache": "public, max-age=300, s-maxage=300", "marker": null, "smoke": "pass"},
+    {"id": "floor_300", "stored": 300, "read": "ok", "label": "DeFi Score 300 Poor", "cache": "public, max-age=300, s-maxage=300", "marker": null, "smoke": "pass"},
+    {"id": "ceiling_850", "stored": 850, "read": "ok", "label": "DeFi Score 850 Excellent", "cache": "public, max-age=300, s-maxage=300", "marker": null, "smoke": "pass"},
+    {"id": "above_851", "stored": 851, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "below_299", "stored": 299, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "large_7120", "stored": 7120, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "negative_712", "stored": -712, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "fraction_850_5", "stored": 850.5, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "fraction_712_9", "stored": 712.9, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "fraction_0_712", "stored": 0.712, "read": "ok", "cache": "no-store", "marker": "unavailable", "smoke": "fail", "label_contains": "unavailable"},
+    {"id": "read_throws", "stored": 712, "read": "throws", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"},
+    {"id": "read_rejects", "stored": 712, "read": "rejects", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"},
+    {"id": "binding_absent", "stored": 712, "read": "unbound", "label_contains": "unavailable", "cache": "no-store", "marker": "unavailable", "smoke": "fail"}
+  ]
+}

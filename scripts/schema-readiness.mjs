@@ -5,6 +5,14 @@
 //   node scripts/schema-readiness.mjs --sqlite <file.sqlite>        a local D1 / SQLite file, opened read-only
 //   node scripts/schema-readiness.mjs --dump <dump.json>             a dump taken elsewhere (see DUMP_SQL)
 //   [--json]  machine-readable output
+//   [--emit-manifest <out> --database-id <id> [--taken-at <iso>]]
+//            also write the #550 evidence manifest that
+//            scripts/release-schema-gate.mjs --manifest evaluates: database id,
+//            capture time, d1_migrations names in order, the sha256 of each
+//            recorded file in THIS checkout (run it from the commit that was
+//            migrated), the column rows and their fingerprint, and this
+//            readiness state. Refused (exit 2) without --database-id, or when a
+//            recorded name has no file here. Nothing is sent anywhere.
 //
 // States:
 //   ready    every migration file is recorded, and the tables and columns
@@ -28,6 +36,7 @@
 // actually happened. A record that cannot be replayed is drift, not a
 // crash: the tables and columns are then not compared, because there is no
 // expected schema to compare them with.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +57,17 @@ export function shapeFromRows(rows) {
     (out[r.tbl] ??= {})[r.col] = `${String(r.type ?? "").toUpperCase()}|${Number(r.not_null ?? r.notnull) ? 1 : 0}|${Number(r.pk) ? 1 : 0}`;
   }
   return out;
+}
+
+export const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+
+// #550: order-independent fingerprint of a table and column dump, over the
+// same rows shapeFromRows compares, so internal tables (d1_migrations,
+// sqlite_*, _cf_*) never change it.
+export function columnsSha256(rows) {
+  const shape = shapeFromRows(rows);
+  const canon = Object.keys(shape).sort().map((t) => [t, Object.keys(shape[t]).sort().map((c) => [c, shape[t][c]])]);
+  return sha256(JSON.stringify(canon));
 }
 
 export async function openDb() {
@@ -104,7 +124,9 @@ export async function creators(root, files) {
   const by = {};
   try {
     for (const f of files) {
-      db.exec(fs.readFileSync(path.join(root, "migrations", f), "utf8"));
+      // Only names a likely cause: a file that does not apply in file order
+      // ends the naming there, it never turns a report into a crash.
+      try { db.exec(fs.readFileSync(path.join(root, "migrations", f), "utf8")); } catch { break; }
       for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) by[name] ??= f;
     }
   } finally {
@@ -158,6 +180,22 @@ export async function readiness(root, dump) {
   return { state, recorded: recorded.length, pending, collides, drift };
 }
 
+// The #550 evidence manifest for a dump; release-schema-gate.mjs --manifest
+// evaluates it with the same columnsSha256.
+export async function evidenceManifest(root, dump, { databaseId, takenAt, state }) {
+  if (!databaseId) throw new Error("--emit-manifest needs --database-id (the HEALTH_DB id the dump was read from)");
+  if (!Number.isFinite(Date.parse(takenAt))) throw new Error(`--taken-at ${JSON.stringify(takenAt)} is not a time`);
+  const files = {};
+  for (const n of dump.migrations) {
+    const f = path.join(root, "migrations", n);
+    if (!fs.existsSync(f)) throw new Error(`d1_migrations records ${n}, which this checkout has no file for: emit the manifest from the commit that was migrated`);
+    files[n] = sha256(fs.readFileSync(f));
+  }
+  const columns = dump.columns.map((c) => ({ tbl: c.tbl, col: c.col, type: c.type, not_null: Number(c.not_null ?? c.notnull) ? 1 : 0, pk: Number(c.pk) ? 1 : 0 }));
+  return { schema: 1, database_id: databaseId, taken_at: new Date(takenAt).toISOString(), migrations: [...dump.migrations], files,
+    columns, columns_sha256: columnsSha256(columns), readiness: state };
+}
+
 export function summaryMarkdown(r) {
   const head = { ready: "✅ schema ready", pending: "🟡 migrations pending", drift: "❌ schema drift" }[r.state];
   return [`### ${head}`, "",
@@ -180,6 +218,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   const r = await readiness(root, dump);
+  if (arg("--emit-manifest")) {
+    try {
+      const m = await evidenceManifest(root, dump, { databaseId: arg("--database-id"), takenAt: arg("--taken-at") || new Date().toISOString(), state: r.state });
+      fs.writeFileSync(arg("--emit-manifest"), JSON.stringify(m, null, 2) + "\n");
+      console.error(`schema-readiness: wrote ${arg("--emit-manifest")} (readiness ${r.state}, ${m.migrations.length} recorded)`);
+    } catch (e) {
+      console.error(`schema-readiness: ${e.message}`);
+      process.exit(2);
+    }
+  }
   console.log(process.argv.includes("--json") ? JSON.stringify(r, null, 2) : summaryMarkdown(r));
   process.exitCode = r.state === "drift" ? 1 : 0;
 }

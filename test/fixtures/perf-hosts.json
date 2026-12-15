@@ -1,0 +1,11 @@
+{
+  "_note": "Third-party hosts each measured route asks for (#537), observed on main by test/perf-baseline.cjs. An inventory, not an approval: a host added to a route fails the check until it is listed here; a host no longer asked for fails until it is removed. The harness aborts these requests, so their bytes are not in the baseline.",
+  "hosts": {
+    "home": ["fonts.googleapis.com"],
+    "research-index": ["fonts.googleapis.com"],
+    "asset-detail": ["fonts.googleapis.com"],
+    "comparison": ["fonts.googleapis.com"],
+    "watchlist": ["fonts.googleapis.com"],
+    "dashboard-home": ["api.coingecko.com", "api.llama.fi", "cdn.jsdelivr.net", "fonts.googleapis.com", "unpkg.com"]
+  }
+}

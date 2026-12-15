@@ -38,7 +38,7 @@ import vm from "node:vm";
 import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
-import { reconcile, findVocabularyViolations } from "../worker/lib/data-status.js";
+import { reconcile, findVocabularyViolations, fromWalletReason } from "../worker/lib/data-status.js";
 import { DATASETS } from "../worker/lib/freshness.js";
 import { evaluate, contentHash, BUNDLE_SCHEMA } from "../scripts/release-gates.mjs";
 
@@ -361,8 +361,14 @@ for (const kind of ["timeout", "http", "malformed"]) {
   check("T1 wallet · no row persisted for the outage (was: a different number stored)", JSON.stringify(await scoreRows()) === JSON.stringify(before), await scoreRows());
   check("T1 wallet · alert does not fire and keeps the T0 snapshot", !a.fire && a.snapshot && a.snapshot.score === s0.body.score, a);
   const stored = JSON.stringify(await scoreRows()) !== JSON.stringify(before);
-  if (s.body.score === null) evidence("withheld", { label: "wallet score, wallet sources down", output: { ...s.body, stored } });
-  evidence("no_fabrication", { path: "wallet", condition: s.body.status === "partial" ? "partial" : "error", output: { ...s.body, cached: stored } });
+  // An abstaining wallet score keeps `scored` / `reason` and carries no
+  // `status` of its own (main, #551); the published mapping is
+  // fromWalletReason() (docs/data-status.md, "Mapping of existing fields").
+  const labelled = s.body.scored === false && s.body.status == null ? { ...s.body, status: fromWalletReason(s.body.reason) } : s.body;
+  check("T1 wallet · an abstention maps to a vocabulary status through fromWalletReason", s.body.scored !== false ||
+    ["unavailable", "insufficient"].includes(labelled.status), { reason: s.body.reason, status: labelled.status });
+  if (s.body.score === null) evidence("withheld", { label: "wallet score, wallet sources down", output: { ...labelled, stored } });
+  evidence("no_fabrication", { path: "wallet", condition: s.body.status === "partial" ? "partial" : "error", output: { ...labelled, cached: stored } });
   delete fail.etherscan; delete fail.prices;
 }
 

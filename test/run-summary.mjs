@@ -12,7 +12,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 // Installed here too, before the upstream fixture wraps fetch, so a bare run sends nothing either.
 import "./lib/net-guard.mjs";
-import { parseSuiteOutput, runSuite, report, mdCell } from "./lib/run-summary.mjs";
+import { parseSuiteOutput, runSuite, report, mdCell, classify } from "./lib/run-summary.mjs";
+import { suiteResult } from "./lib/suite-result.mjs";
 import { answer, EMPTY_WALLET, calls, resetCalls } from "./lib/wallet-score-upstream.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -78,7 +79,7 @@ function check(name, cond, detail) {
   check("passing suites get no annotation", !/::error title=Suite flow/.test(out), out);
   const md = readFileSync(summary, "utf8");
   check("the job summary lists failures first, then passes, with counts",
-    md.includes("### Worker suites: 1/3 passed (43/44 checks)") && md.indexOf("`coverage-inventory`") < md.indexOf("`flow`") && /\| `flow` \| pass \| 18\/18 \|/.test(md), md);
+    md.includes("### Worker suites: 1/3 passed, 2 failed (43/44 checks)") && md.indexOf("`coverage-inventory`") < md.indexOf("`flow`") && /\| `flow` \| pass \| 18\/18 \|/.test(md), md);
   const quiet = [];
   report(rows, { env: {}, log: (s) => quiet.push(s) });
   check("outside GitHub Actions no workflow commands are printed", !quiet.join("\n").includes("::error"), quiet);
@@ -181,8 +182,104 @@ function check(name, cond, detail) {
     { env: {}, log: (x) => plain.push(x) });
   const txt = plain.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
   check("N07: without GitHub variables the local summary names the failure in plain text, with no ::error or table markup",
-    n === 1 && /── summary  1\/2 suites passed, 4\/5 checks/.test(txt) && /FAILED  a  1\/2\n\s+first failing check: x \| y/.test(txt) &&
+    n === 1 && /── summary  1\/2 suites passed, 1 failed, 4\/5 checks/.test(txt) && /FAILED  a  1\/2\n\s+first failing check: x \| y/.test(txt) &&
     !/::error|\| Suite \|/.test(txt), txt);
+}
+
+// --- #593: a complete result per suite, counted while it streams --------------------------------
+{
+  const run = (code, opts = {}) => runSuite(process.execPath, ["-e", code], { echo: false, ...opts });
+  // Starts a suite, then keeps this process busy for 400 ms before reading any of its output.
+  const lateReader = (code, opts = {}) => { const p = run(code, opts); const t = Date.now(); while (Date.now() - t < 400) {} return p; };
+  const lines662 = "for (let i = 0; i < 662; i++) console.log('PASS  research detail check ' + i + ' ' + 'x'.repeat(60));";
+
+  // Each misleading success from the study, with exit code 0.
+  const cases = [
+    ["no output", "", "incomplete", /no output/],
+    ["0/0 passed", "console.log('0/0 passed')", "incomplete", /zero checks/],
+    ["2/3 passed", "console.log('2/3 passed')", "failed", /2\/3 passed/],
+    ["a FAIL line", "console.log('FAIL  a  →  {}')", "failed", /FAIL line was printed: a$/],
+    ["a FAIL line, then 3/3 passed", "console.log('FAIL  a'); console.log('3/3 passed')", "failed", /FAIL line was printed: a$/],
+    ["3/3 passed, then a late FAIL line", "console.log('3/3 passed'); console.log('FAIL  late')", "failed", /FAIL line was printed: late$/],
+    ["PASS lines only, no total", "console.log('PASS a'); console.log('PASS b')", "incomplete", /2 PASS line\(s\) but no final total line/],
+  ];
+  const rows = [];
+  for (const [label, code, status, why] of cases) {
+    const r = await run(code);
+    rows.push({ name: label, ...r });
+    check(`#593: exit 0 with ${label} is ${status}, with a reason`, r.code === 0 && r.status === status && why.test(r.reason || ""), { status: r.status, reason: r.reason });
+  }
+  const log = [];
+  const bad = report(rows, { env: { GITHUB_ACTIONS: "true" }, log: (x) => log.push(x) });
+  const out = log.join("\n");
+  check("#593: every misleading success counts against npm test, labelled failed or incomplete, in the log and as an annotation",
+    bad === cases.length && /0\/7 suites passed, 4 failed, 3 incomplete/.test(out) && /INCOMPLETE  no output  no count printed\n\s+reason: exit 0 with no output/.test(out) &&
+    out.includes("::error title=Suite 2/3 passed failed (2/3)::exit 0 but 2/3 passed") && out.includes("::error title=Suite 0/0 passed incomplete (0/0)::exit 0 with a total of zero checks"), out);
+
+  // Counting while streaming: 1,000 PASS lines of 107 bytes, past the 64 KiB tail.
+  const thousand = "for (let i = 0; i < 1000; i++) console.log('PASS  ' + String(i).padStart(4, '0') + ' ' + 'y'.repeat(95));";
+  const noTotal = await run(thousand);
+  check("#593: 1,000 PASS lines (107 bytes each) without a total are counted as 1,000, and the run is incomplete",
+    noTotal.passed === 1000 && noTotal.total === 1000 && noTotal.status === "incomplete", { p: noTotal.passed, s: noTotal.status });
+  const withTotal = await run(thousand + "console.log('1000/1000 passed')");
+  check("#593: the same lines with a final 1000/1000 are complete", withTotal.status === "passed" && withTotal.passed === 1000, withTotal.status);
+  const conflict = await run(thousand + "console.log('999/999 passed')");
+  check("#593: the same lines with a final total of 999 are rejected for conflicting counts",
+    conflict.status === "failed" && /conflicting counts: 1000 PASS\/FAIL lines but a final total of 999/.test(conflict.reason), conflict.reason);
+
+  // The `N passed, M failed` form (release-contract, release-boundary).
+  const nm = await run("console.log('PASS a'); console.log('86 passed, 0 failed')");
+  check("#593: '86 passed, 0 failed' is read as 86/86, not 'no count printed'", nm.status === "passed" && nm.passed === 86 && nm.total === 86, nm);
+  const nmf = await run("console.log('85 passed, 1 failed')");
+  check("#593: '85 passed, 1 failed' with exit 0 is a failure", nmf.status === "failed" && nmf.total === 86, nmf.reason);
+
+  // The result line and the suite it names.
+  const own = await run("console.log('PASS a'); console.log('suite-result ' + JSON.stringify({ suite: 'alpha', passed: 1, failed: 0, total: 1 }))", { suite: "alpha" });
+  check("#593: a suite-result line naming the suite that was started is a complete result", own.status === "passed" && own.final.source === "suite-result", own);
+  const other = await run("console.log('suite-result ' + JSON.stringify({ suite: 'beta', passed: 1, failed: 0, total: 1 }))", { suite: "alpha" });
+  check("#593: a suite-result line naming a different suite is rejected", other.status === "failed" && /names suite "beta", but "alpha" was run/.test(other.reason), other.reason);
+  const sum = await run("console.log('suite-result ' + JSON.stringify({ suite: 'alpha', passed: 2, failed: 0, total: 3 }))", { suite: "alpha" });
+  check("#593: a suite-result line whose total is not passed + failed is rejected", sum.status === "failed" && /total 3 is not passed \+ failed/.test(sum.reason), sum.reason);
+  const helper = [];
+  const prev = process.exitCode;
+  suiteResult(4, 0, { suite: "gamma", log: (x) => helper.push(x) });
+  process.exitCode = prev;
+  check("#593: suiteResult() prints the line the runner reads", helper[0] === 'suite-result {"suite":"gamma","passed":4,"failed":0,"total":4}' &&
+    classify({ code: 0, ...parseSuiteOutput(helper[0] + "\n") }, { expectedSuite: "gamma" }).status === "passed", helper);
+  const envId = await runSuite(process.execPath, ["--input-type=module", "-e", "console.log(process.env.DEFI_SUITE_ID)"], { echo: false, suite: "delta" });
+  check("#593: the runner tells the suite its id (DEFI_SUITE_ID)", envId.outputLines >= 1 && envId.status !== "passed", envId);
+  const fileId = await runSuite(process.execPath, [path.join(here, "lib", "suite-result.mjs")], { echo: false });
+  check("#593: by default the expected id is the suite's file name", fileId.expectedSuite === "suite-result", fileId.expectedSuite);
+
+  // Output lost at exit: 662 lines then process.exit(0), read late.
+  let complete = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = await lateReader(lines662 + "console.log('662/662 passed'); process.exit(0)");
+    if (r.status === "passed" && r.lines.pass === 662) complete++;
+  }
+  check("#593: 662 lines then process.exit(0) with a parent busy for 400 ms are complete in 5 of 5 runs (blocking stdio preload)", complete === 5, complete);
+  const bare = await lateReader(lines662 + "console.log('662/662 passed'); process.exit(0)", { blockingStdio: false });
+  console.log(`      (without the preload the same run delivered ${bare.lines.pass} of 662 PASS lines: ${bare.status}${bare.reason ? `, ${bare.reason}` : ""})`);
+  check("#593: without the preload a cut run is never reported as passed with fewer checks",
+    bare.lines.pass === 662 ? bare.status === "passed" : bare.status !== "passed", { pass: bare.lines.pass, status: bare.status });
+
+  // A failing suite keeps its failure line: 662 PASS, one FAIL, process.exit(1), read late.
+  const f = await lateReader(lines662 + "console.log('FAIL  the one failing check  →  {}'); process.exit(1)");
+  const fl = [];
+  report([{ name: "fx", ...f }], { env: { GITHUB_ACTIONS: "true" }, log: (x) => fl.push(x) });
+  check("#593: a late-read failing suite names its failing check in the log and in the annotation",
+    f.status === "failed" && f.lines.pass === 662 && /first failing check: the one failing check/.test(fl.join("\n")) &&
+    fl.join("\n").includes("::error title=Suite fx failed (662/663)::First failing check: the one failing check"), fl);
+
+  // Job summary: one row per suite with id, passed, failed, total and completeness.
+  const md = path.join(mkdtempSync(path.join(tmpdir(), "run-summary-593-")), "s.md");
+  report([{ name: "ok", ...withTotal }, { name: "cut", ...noTotal }, { name: "nm", ...nmf }], { env: { GITHUB_STEP_SUMMARY: md }, log: () => {} });
+  const t = readFileSync(md, "utf8");
+  check("#593: the job summary shows per suite: id, passed, failed, total and whether the result was complete",
+    t.includes("| Suite | Result | Checks | Passed | Failed | Total | Complete |") &&
+    /\| `ok` \| pass \| 1000\/1000 \| 1000 \| 0 \| 1000 \| yes \|/.test(t) &&
+    /\| `cut` \| \*\*INCOMPLETE\*\* \| 1000\/1000 \| 1000 \| 0 \| 1000 \| no \|/.test(t) &&
+    /\| `nm` \| \*\*FAIL\*\* \| 85\/86 \| 85 \| 1 \| 86 \| yes \|/.test(t), t);
 }
 
 // --- the wallet-score fixture ----------------------------------------------------------------

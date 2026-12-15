@@ -128,7 +128,7 @@ export function cardSvg({ address, score, coverage, computedAt, model, unavailab
       `${pct == null ? "" : `, ${pct}% coverage`}, wallet ${shortAddr(address)}`
     : `DeFi Scoring credit score card, wallet ${shortAddr(address)} ${unavailable ? "score unavailable" : "not scored"}`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeXml(alt)}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeXml(alt)}">${has ? "" : `\n  <title>${escapeXml(alt)}</title>`}
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0a0a0a"/>

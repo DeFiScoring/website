@@ -8,6 +8,7 @@
 // behind the checkpoint; fallback with a different hash at the checkpoint;
 // rebuild from block N; flapping endpoint. Plus: equal results at the same
 // checkpoint from different sources, and the policy gate for published data.
+import { fileURLToPath } from "node:url";
 import * as iface from "../worker/lib/chain/interface.js";
 import { createChain } from "./sim/chain.mjs";
 import { createEndpoint } from "./sim/endpoints.mjs";
@@ -55,6 +56,19 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
     cov.length === 3 && cov.find((c) => c.chain_id === "fx-a").published === "available"
     && cov.find((c) => c.chain_id === "fx-b").reason === "policy_draft" && cov.find((c) => c.chain_id === "fx-c").reason === "no_policy", cov);
   check("publishable: suspended policy → unavailable", publishable({ ...policy("x"), status: "suspended" }).status === "unavailable");
+
+  // #208 on the real registry seed (0017), not only fixture chains: no chain has an
+  // approved policy yet, so every seeded active chain is excluded as unavailable/no_policy.
+  const { D1 } = await import("./d1.mjs");
+  const { CHAINS } = await import("../worker/lib/chains.js");
+  const reg = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
+  const seeded = reg.db.prepare("SELECT id, status, finality_policy_ref FROM chains ORDER BY id").all();
+  const seedCov = coverage(seeded, []);
+  check("coverage on the seeded registry: all 11 chains.js chains listed, each unavailable with no_policy until an approved policy exists",
+    seeded.length === CHAINS.length && seedCov.length === seeded.filter((c) => (c.status || "active") === "active").length
+    && seedCov.every((c) => c.published === "unavailable" && c.reason === "no_policy"), { seeded: seeded.length, seedCov });
+  check("seeded registry carries no finality policy reference yet (approving one is an owner action)",
+    seeded.every((c) => c.finality_policy_ref == null));
 }
 
 // ===== published data only up to the finalized pointer ===================================
@@ -161,6 +175,27 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
   check("lineage after failover and failback: every block names its endpoint; no gap, no overlap", lin.gaps.length === 0 && lin.overlaps.length === 0 && lin.unattributed === 0
     && lin.ranges.map((r) => r.endpoint_id).join(",") === "primary,standby,primary" && lin.ranges[0].to === mid, lin.ranges);
   check("lineage: every observation carries the endpoint and attempt that supplied it", [...cp.store.observations.values()].every((o) => o.endpoint_id && o.attempt_id));
+}
+
+// ===== failback waits for the preferred source to catch up past the checkpoint ============
+{
+  const w = world("catchup", { blocks: 60, finalized: 55 });
+  const P = w.ep("primary"), S = w.ep("standby");
+  const cp = createCheckpointer({ chainId: "fx", policy: policy("fx"), sources: [P, S], expected: w.expected, dataset: w.dataset, batch: 10, healthyRounds: 2 });
+  await cp.round();
+  P.e.disconnect();
+  let s = await runUntil(cp, (x) => x.checkpoint.number === w.chain.finalizedNumber);
+  check("catch-up: the standby carries the range to the finalized pointer", s.serving === "standby", s);
+  P.e.setLag(40); P.e.reconnect();          // back, verified identity, but its head is below our checkpoint
+  for (let i = 0; i < 6; i++) s = await cp.round();
+  check("catch-up: a reconnected preferred source still behind the checkpoint is not failed back to, however many rounds pass",
+    s.serving === "standby" && events(cp.store, "failback").length === 0, { s, failbacks: events(cp.store, "failback") });
+  P.e.setLag(0);
+  for (let i = 0; i < 4 && s.serving !== "primary"; i++) s = await cp.round();
+  const lin = lineage(cp.store);
+  check("catch-up: once caught up and healthy for the configured rounds, failback happens exactly once",
+    s.serving === "primary" && events(cp.store, "failback").length === 1, s);
+  check("catch-up: lineage has no gap or overlap across the lagging period", lin.gaps.length === 0 && lin.overlaps.length === 0 && lin.unattributed === 0, lin);
 }
 
 // ===== fallback lagging behind the checkpoint; fallback with a different hash ============

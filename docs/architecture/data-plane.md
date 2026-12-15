@@ -27,8 +27,8 @@ This record fixes which Cloudflare component carries which responsibility in eac
 
 ### Components new in M1
 
-- `queues`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
-- `r2`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
+- `queues`: availability on the current plan is **available** (limit `queues.plan`, confirmed 2026-12-14: offered on Workers Paid). Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
+- `r2`: availability on the current plan is **owner action needed**: the R2 bucket needs owner approval (`gated-bindings`), and until then no `r2_buckets` binding may appear in wrangler.jsonc. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
 
 M1 never waits on a purchase. Each component above has an interim path that uses only bindings already present.
 
@@ -49,36 +49,36 @@ KV is never the system of record for anything that cannot be rebuilt. Two M0 use
 
 Every cell must record a value, the plan it applies to, the documentation page and the date it was read. Values are not copied from memory or from code comments; the subrequest figure in a `worker/lib/providers.js` comment, for example, is not a source.
 
-**Open:** the docs host (developers.cloudflare.com) could not be reached from the authoring environment on 2026-12-09, so every cell below is still `unconfirmed`, with no value. The record stays *proposed* until each cell is read from its linked page. The test refuses status *accepted* while any cell is unconfirmed.
+**Read 2026-12-14:** every cell below was read on 2026-12-14 from its linked page for the Workers Paid plan (owner decision of 2026-12-11) and is `confirmed`. Two cells carry numbers that code compares against: `workers.subrequests` (10000) and `d1.queries` (1000); the rest are descriptive text. Confirming the cells is not acceptance: the record stays *proposed* until the owner accepts it, and the monthly ceiling below stays an owner decision. Cron changes take up to 15 minutes to propagate, so a schedule change can miss runs; the scheduler heartbeat (#148) must tolerate that window.
 
 | Id | Component | Limit | Value | Plan | Source | Read on | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `workers.subrequests` | `workers_api` | Subrequests per invocation | — | — | [docs](https://developers.cloudflare.com/workers/platform/limits/) | — | unconfirmed |
-| `workers.cpu.http` | `workers_api` | CPU time per HTTP request | — | — | [docs](https://developers.cloudflare.com/workers/platform/limits/) | — | unconfirmed |
-| `workers.cpu.cron` | `scheduled_triggers` | CPU time per Cron Trigger invocation | — | — | [docs](https://developers.cloudflare.com/workers/platform/limits/) | — | unconfirmed |
-| `workers.memory` | `workers_api` | Memory per isolate | — | — | [docs](https://developers.cloudflare.com/workers/platform/limits/) | — | unconfirmed |
-| `cron.count` | `scheduled_triggers` | Cron Triggers per Worker / account | — | — | [docs](https://developers.cloudflare.com/workers/platform/limits/) | — | unconfirmed |
-| `cron.granularity` | `scheduled_triggers` | Schedule granularity and missed-run behaviour | — | — | [docs](https://developers.cloudflare.com/workers/configuration/cron-triggers/) | — | unconfirmed |
-| `queues.batch` | `queues` | Max batch size and batch wait | — | — | [docs](https://developers.cloudflare.com/queues/platform/limits/) | — | unconfirmed |
-| `queues.message` | `queues` | Message size, retention and max delay | — | — | [docs](https://developers.cloudflare.com/queues/platform/limits/) | — | unconfirmed |
-| `queues.retries` | `queues` | Max retries and dead-letter behaviour | — | — | [docs](https://developers.cloudflare.com/queues/platform/limits/) | — | unconfirmed |
-| `queues.consumer` | `queues` | Consumer concurrency and wall time | — | — | [docs](https://developers.cloudflare.com/queues/platform/limits/) | — | unconfirmed |
-| `queues.delivery` | `queues` | Delivery semantics | — | — | [docs](https://developers.cloudflare.com/queues/reference/delivery-guarantees/) | — | unconfirmed |
-| `queues.plan` | `queues` | Availability on the account's plan | — | — | [docs](https://developers.cloudflare.com/queues/platform/pricing/) | — | unconfirmed |
-| `d1.size` | `d1` | Max database size and storage per account | — | — | [docs](https://developers.cloudflare.com/d1/platform/limits/) | — | unconfirmed |
-| `d1.row` | `d1` | Max row / string / BLOB size | — | — | [docs](https://developers.cloudflare.com/d1/platform/limits/) | — | unconfirmed |
-| `d1.statement` | `d1` | Max SQL statement length and bound parameters | — | — | [docs](https://developers.cloudflare.com/d1/platform/limits/) | — | unconfirmed |
-| `d1.queries` | `d1` | Queries per Worker invocation and per-query time | — | — | [docs](https://developers.cloudflare.com/d1/platform/limits/) | — | unconfirmed |
-| `r2.object` | `r2` | Max object and single-upload size | — | — | [docs](https://developers.cloudflare.com/r2/platform/limits/) | — | unconfirmed |
-| `r2.key_rate` | `r2` | Writes per second to the same key | — | — | [docs](https://developers.cloudflare.com/r2/platform/limits/) | — | unconfirmed |
-| `r2.classes` | `r2` | Class A / Class B operations and free allowance | — | — | [docs](https://developers.cloudflare.com/r2/pricing/) | — | unconfirmed |
-| `kv.value` | `kv` | Max value, key and metadata size | — | — | [docs](https://developers.cloudflare.com/kv/platform/limits/) | — | unconfirmed |
-| `kv.write_rate` | `kv` | Writes per second to the same key; operations per invocation | — | — | [docs](https://developers.cloudflare.com/kv/platform/limits/) | — | unconfirmed |
-| `kv.consistency` | `kv` | Consistency model and propagation | — | — | [docs](https://developers.cloudflare.com/kv/concepts/how-kv-works/) | — | unconfirmed |
+| `workers.subrequests` | `workers_api` | Subrequests per invocation | 10,000 per invocation by default, configurable up to 10 million in the Wrangler `limits` block; KV, D1 and R2 calls count as subrequests (Free: 50) | Workers Paid | [docs](https://developers.cloudflare.com/workers/platform/limits/) | 2026-12-14 | confirmed |
+| `workers.cpu.http` | `workers_api` | CPU time per HTTP request | 5 min maximum (default 30 s) | Workers Paid | [docs](https://developers.cloudflare.com/workers/platform/limits/) | 2026-12-14 | confirmed |
+| `workers.cpu.cron` | `scheduled_triggers` | CPU time per Cron Trigger invocation | 5 min maximum (default 30 s) for schedules under 1 hour; 15 min for intervals of 1 hour or more; 15 min wall time | Workers Paid | [docs](https://developers.cloudflare.com/workers/platform/limits/) | 2026-12-14 | confirmed |
+| `workers.memory` | `workers_api` | Memory per isolate | 128 MB per isolate | Workers Paid | [docs](https://developers.cloudflare.com/workers/platform/limits/) | 2026-12-14 | confirmed |
+| `cron.count` | `scheduled_triggers` | Cron Triggers per Worker / account | 1,000 Cron Triggers per account (Free: 5) | Workers Paid | [docs](https://developers.cloudflare.com/workers/platform/limits/) | 2026-12-14 | confirmed |
+| `cron.granularity` | `scheduled_triggers` | Schedule granularity and missed-run behaviour | 1 minute (five-field cron, UTC); a change takes up to 15 minutes to propagate and scheduled invocations can be missed until it has | Workers Paid | [docs](https://developers.cloudflare.com/workers/configuration/cron-triggers/) | 2026-12-14 | confirmed |
+| `queues.batch` | `queues` | Max batch size and batch wait | 100 messages per consumer batch; batch wait up to 60 s; sendBatch up to 100 messages or 256 KB | Workers Paid | [docs](https://developers.cloudflare.com/queues/platform/limits/) | 2026-12-14 | confirmed |
+| `queues.message` | `queues` | Message size, retention and max delay | 128 KB per message; retention 4 days by default, configurable to 14 days; delaySeconds up to 24 hours | Workers Paid | [docs](https://developers.cloudflare.com/queues/platform/limits/) | 2026-12-14 | confirmed |
+| `queues.retries` | `queues` | Max retries and dead-letter behaviour | 100 retries per message | Workers Paid | [docs](https://developers.cloudflare.com/queues/platform/limits/) | 2026-12-14 | confirmed |
+| `queues.consumer` | `queues` | Consumer concurrency and wall time | 250 concurrent push-based consumer invocations; 15 min wall clock per invocation; consumer CPU configurable to 5 min | Workers Paid | [docs](https://developers.cloudflare.com/queues/platform/limits/) | 2026-12-14 | confirmed |
+| `queues.delivery` | `queues` | Delivery semantics | at least once by default (a message may occasionally be delivered more than once) | Workers Paid | [docs](https://developers.cloudflare.com/queues/reference/delivery-guarantees/) | 2026-12-14 | confirmed |
+| `queues.plan` | `queues` | Availability on the account's plan | offered on Workers Free (10,000 operations/day, 24 h retention) and Workers Paid (1,000,000 operations/month included, then $0.40 per million) | Workers Paid | [docs](https://developers.cloudflare.com/queues/platform/pricing/) | 2026-12-14 | confirmed |
+| `d1.size` | `d1` | Max database size and storage per account | 10 GB per database; 1 TB per account | Workers Paid | [docs](https://developers.cloudflare.com/d1/platform/limits/) | 2026-12-14 | confirmed |
+| `d1.row` | `d1` | Max row / string / BLOB size | 2,000,000 bytes per string, BLOB or row | Workers Paid | [docs](https://developers.cloudflare.com/d1/platform/limits/) | 2026-12-14 | confirmed |
+| `d1.statement` | `d1` | Max SQL statement length and bound parameters | 100,000 bytes per SQL statement; 100 bound parameters per query; 5 terms per compound SELECT | Workers Paid | [docs](https://developers.cloudflare.com/d1/platform/limits/) | 2026-12-14 | confirmed |
+| `d1.queries` | `d1` | Queries per Worker invocation and per-query time | 1,000 queries per Worker invocation (Free: 50); 30 s maximum per query | Workers Paid | [docs](https://developers.cloudflare.com/d1/platform/limits/) | 2026-12-14 | confirmed |
+| `r2.object` | `r2` | Max object and single-upload size | 5 TiB per object; 5 GiB single-part upload; 4.995 TiB multipart | Workers Paid | [docs](https://developers.cloudflare.com/r2/platform/limits/) | 2026-12-14 | confirmed |
+| `r2.key_rate` | `r2` | Writes per second to the same key | 1 concurrent write per second to the same object key | Workers Paid | [docs](https://developers.cloudflare.com/r2/platform/limits/) | 2026-12-14 | confirmed |
+| `r2.classes` | `r2` | Class A / Class B operations and free allowance | Standard storage: Class A $4.50 per million, Class B $0.36 per million; 1 million Class A and 10 million Class B included per month | Workers Paid | [docs](https://developers.cloudflare.com/r2/pricing/) | 2026-12-14 | confirmed |
+| `kv.value` | `kv` | Max value, key and metadata size | 25 MiB value; 512-byte key; 1,024-byte metadata | Workers Paid | [docs](https://developers.cloudflare.com/kv/platform/limits/) | 2026-12-14 | confirmed |
+| `kv.write_rate` | `kv` | Writes per second to the same key; operations per invocation | 1 write per second to the same key; 1,000 operations per Worker invocation | Workers Paid | [docs](https://developers.cloudflare.com/kv/platform/limits/) | 2026-12-14 | confirmed |
+| `kv.consistency` | `kv` | Consistency model and propagation | eventually consistent: usually visible at once where written, up to 60 s or more elsewhere | Workers Paid | [docs](https://developers.cloudflare.com/kv/concepts/how-kv-works/) | 2026-12-14 | confirmed |
 
 ## Cost ceiling
 
-Inputs: assets, sources, observations per day, evidence bytes per observation, reads per day. The monthly ceiling is **to be set after baseline measurement** (#203), and the designated owner approves it. When a budget alarm fires: Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention.
+Inputs: assets, sources, observations per day, evidence bytes per observation, reads per day. The monthly ceiling is **$50 per month**, approved by project owner (#193) on 2026-12-13 and recorded in docs/architecture/load-prices.json (`ceiling.approved_monthly_usd`); the facts test fails if the two disagree. The comparison of the measured projection with the ceiling stays **not_computed** until the #203 baseline runs live in the isolated environment. When a budget alarm fires: Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention.
 
 ## Retention
 
@@ -135,18 +135,23 @@ Until the R2 evidence bucket is approved, may a source publish observations with
 
 Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.
 
-### `limits-confirmation` (open, owner: repository owner; blocks #193, #203)
+### `limits-confirmation` (decided 2026-12-14, owner: repository owner; blocks #193, #203)
 
 Confirm each service limit against the current Cloudflare documentation for the account's plan.
+
+**Decision:** Confirmed per limit with a dated source: every cell in the limits table is confirmed (read 2026-12-14, Workers Paid).
 
 1. Confirm per limit with a dated source
 2. Leave unconfirmed and keep the load test in modelled_offline mode
 
-The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells.
+Every limit cell was read on 2026-12-14 from its linked Cloudflare page for the Workers Paid plan; readLimits in #356 still ignores any cell that is not confirmed.
+The cells were read by S06 from the linked official pages (commit 40fb2666), not measured; the owner accepts them together with this record, whose status stays proposed.
 
-### `cost-ceiling` (open, owner: repository owner; blocks #203, #80)
+### `cost-ceiling` (decided 2026-12-13, owner: repository owner; blocks #203, #80)
 
 Set the monthly cost ceiling once the baseline load test has run in an isolated environment.
+
+**Decision:** Monthly ceiling $50 (docs/architecture/load-prices.json); the #203 comparison stays not_computed until the baseline runs live.
 
 1. Approve a ceiling from the #203 baseline
 2. Keep the ceiling unset and block paid-platform features

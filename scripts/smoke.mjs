@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Post-deploy production verification.
 //
-//   node scripts/smoke.mjs --base https://defiscoring.com --sha <commit>
+//   node scripts/smoke.mjs --base https://defiscoring.com --sha <40-hex commit>
 //
 // Replaces a four-line shell block that printed itself and `exit 1` without
 // saying which line failed — and whose badge line could never pass: it used
@@ -19,6 +19,7 @@
 // HTML fallback answering for a route that should be dynamic, must fail.
 // Exported so test/smoke.mjs can run the same code against the real router.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const BADGE_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 // What www-redirect asks the www host for.
@@ -32,7 +33,10 @@ async function request(fetchImpl, url, { timeoutMs, retries, retryDelayMs, metho
     try {
       const res = await fetchImpl(url, { method, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
       // 5xx is the platform struggling, not the release being wrong: retry.
-      if (res.status >= 500 && attempt < retries) { lastErr = new Error(`HTTP ${res.status}`); }
+      // A 5xx on every attempt is no answer from the release at all, so it
+      // ends as `no answer after N attempt(s): HTTP 5xx` (kind `unreachable`
+      // in smokeRecord), the same as a network error, never as a wrong answer.
+      if (res.status >= 500) { lastErr = new Error(`HTTP ${res.status}`); res.body?.cancel?.().catch(() => {}); }
       else return { res, body: await res.text(), attempts: attempt + 1 };
     } catch (e) {
       lastErr = e;
@@ -197,7 +201,7 @@ export const CHECKS = [
   },
   {
     name: "www-redirect",
-    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), not a second copy of the site",
+    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), and the apex serves that page, not a second copy of the site",
     async run(ctx) {
       if (!ctx.wwwBase) return "no www host for this base; not checked";
       // The root alone cannot tell a redirect to the home page, or one that
@@ -214,9 +218,13 @@ export const CHECKS = [
         if (next.res.status >= 300 && next.res.status < 400) {
           throw new Error(`${probe}: ${want} answers a second redirect (HTTP ${next.res.status} to ${JSON.stringify(next.res.headers.get("location"))})`);
         }
+        // The destination must be the page itself: a 404 or a JSON body there
+        // is a broken deep route that no other check reads.
+        try { expectStatusAndMime(next, 200, "text/html"); }
+        catch (e) { throw new Error(`${probe}: ${want} answers ${e.message}`); }
         wants.push(want);
       }
-      return `301 → ${wants.join(" and ")}, each answered without a second redirect`;
+      return `301 → ${wants.join(" and ")}, each answered 200 text/html without a second redirect`;
     },
   },
 ];
@@ -284,10 +292,17 @@ export function smokeRecord({ ok, results }, { base, sha, at = new Date().toISOS
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : ""; };
   const base = arg("--base"), sha = arg("--sha");
-  if (!base) { console.error("usage: smoke.mjs --base <url> [--sha <commit>] [--json <file>] [--no-www]"); process.exit(2); }
+  // The identity checks are the point of the canary (#77): without the
+  // expected commit they would pass any release, so the CLI does not run
+  // without one. Only the full 40-hex commit is accepted.
+  if (!base || !/^[0-9a-f]{40}$/.test(sha)) {
+    console.error("usage: smoke.mjs --base <url> --sha <40-hex commit> [--json <file>] [--no-www]" +
+      (base ? `\n--sha must be the full 40-character lowercase commit, got ${JSON.stringify(sha)}` : ""));
+    process.exit(2);
+  }
   const out = await runSmoke({ base, sha, www: process.argv.includes("--no-www") ? false : undefined });
   for (const r of out.results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}: ${r.detail}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summarize(out, { base, sha }) + "\n");

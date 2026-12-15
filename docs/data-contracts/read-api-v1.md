@@ -99,9 +99,9 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
   - The divergent-definitions block keeps its own cutoff, the snapshot time. Both cutoffs are fixed per snapshot.
 - **A future time is not an address (#587).** An `as_of` or `known_at` after the request clock is read as now, as if it had been left out. What such a request selects moves with the next snapshot or restatement, so it is a current read on the rankings and the capitalization route: `generated_at` is the request time, the cache is 60 s with revalidation, and the FDV has no cutoff. Only a pair in which both times are at or before the request clock is snapshot-addressed.
 - **Licence restrictions and pinned bytes.** A licence restriction (`withheldFields`) is applied when the response is built. It nulls the price, supply, FX, capitalization and FDV values of the capitalization body whichever snapshot is addressed, so applying or lifting one changes the pinned bytes and ETag of that read. Copies cached for the day keep the earlier values until they expire; a restriction that must take effect sooner needs a cache purge. The rankings body does not depend on it.
-- **Open: a back-dated FDV row (#587).** The cutoff compares `recorded_at`, a time the writer supplies: `computeFdv` takes it and defaults to the write time. The rule above therefore holds only while `recorded_at` is the time the row was actually written. A row written after a publication but stamped with a `recorded_at` at or before `published_at`, as a backfill or a replay would stamp it, passes the cutoff and changes the pinned read, and copies cached for the day then differ from the origin. Bounding the read by a write time the writer cannot set (a schema change), or refusing such a row when it is derived, is not decided. A test pins the current behaviour until then.
-- **Open: FDV on a read that is not snapshot-addressed (#587).** With no parameter, `as_of` alone or `known_at` alone, the capitalization read is unchanged: no cutoff, so the latest recorded FDV is shown at once beside a snapshot published before it, and the body does not say when that FDV was recorded. Whether this read also stops at the publication, keeps showing the latest value with its record time, or stops at the publication and reports a later correction in a separate dated field is an owner decision. A test pins the current behaviour until then.
-- **Open: which known-at bounds the FDV (#587).** For `as_of` with `known_at`, the cutoff is the selected revision's `published_at` (the `meta.known_at` of the response), not the requested `known_at`. A later `known_at` therefore shows a correction only where a later revision exists. Using the requested `known_at` instead is the alternative; it is not decided.
+- **Recording time is the writer's clock (#587).** The cutoff compares `recorded_at`, and `computeFdv` and `computeCap` store the writer's clock there, not the caller's value: a `recorded_at` passed in is only checked, and one more than `RECORDED_AT_SKEW_MS` (60 s) from the clock is refused with nothing stored. A row written after a publication therefore cannot pass that publication's cutoff, and the pinned read and its day-cached copies keep their bytes (`test/read-api-v1-caps.mjs`, `test/observations.mjs`). A historical import or a licensed backfill records at the time it runs, with the past date in `effective_at`; it is new knowledge and appears in snapshots published after it, never in one already published. Not covered: a row inserted with SQL directly, outside the helpers. A schema trigger comparing `recorded_at` with the database clock would cover that; it needs a migration slot (#200) and is listed as an optional database guard.
+- **Default FDV policy (#587, owner decision 15 December 2026).** With no parameter, `as_of` alone or `known_at` alone, show the latest recorded FDV correction immediately, preserving current behavior. Snapshot-addressed reads retain the publication cutoff.
+- **Knowledge cutoff (#587).** For `as_of` with `known_at`, the cutoff is the selected revision's `published_at` (`meta.known_at`), even when the requested `known_at` is later. A correction becomes visible in an addressed read of a snapshot published after it; an FDV-only correction does not itself create a new revision.
 - **As of.** `as_of` picks the latest snapshot time at or before it, in its latest revision published by `known_at`. `known_at` defaults to now, as in the directory, so an old `as_of` reads a later restatement. Passing `known_at` reproduces what was public then.
 - **previous_rank** comes from the latest earlier snapshot as it stood when this one was published, so it is fixed per snapshot.
 - **States.** `none-yet` (200, no snapshot published for the cohort or before `as_of`), `partial` (some rows withheld), `stale` (current snapshot older than `opts.staleAfterSeconds`), `empty`, and 503 `unavailable` when snapshots cannot be read. A 503 is never an empty ranking.
@@ -131,30 +131,27 @@ The list loads names, labels, published deployments and inclusion decisions for 
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
-## Router registration (proposal for #200)
+## Router registration and exposure policy
 
-`worker/handlers/v1/index.js` exports `handleV1(request, env, opts)` and `V1_ROUTES`, the 14 method/path/handler rows. `test/v1-dispatch.mjs` proves that:
-- every route is owned by exactly one handler, and the dispatcher reaches it;
-- reads issue no writes and set no cookies;
-- an unknown `/api/v1` path is a typed 404;
-- a non-`/api/v1` path falls through;
-- `POST /api/v1/corrections` fails closed (503) without a limiter or without `DEFI_CACHE`, and gives 429 over the limit.
+All 14 method/path rows in `V1_ROUTES` are enabled by default, preserving
+the routes already served by the Worker. The Worker binding
+`V1_API_ENABLED=false` disables them together. A disabled request responds
+with the typed v1 `not_found` envelope and HTTP 404. This setting is read
+by the dispatcher for both direct Worker requests and requests forwarded by
+a bound Pages router. Pages without an API binding returns 503
+`api_not_bound`.
 
-The only change `worker/index.js` needs, applied by Session 03:
+The Worker dispatches `/api/v1` and `/api/v1/*` to `handleV1`, the single
+v1 dispatcher. Unknown v1 paths receive the same typed 404 envelope with a
+route-specific message. The rest of the API namespace returns JSON 404s
+on unmatched paths. GET and HEAD `/api/` serve the documentation page.
 
-```js
-import { handleV1 } from "./handlers/v1/index.js";
-// before the existing /api/* routes:
-if (url.pathname.startsWith("/api/v1/")) {
-  const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
-  if (res) return res;
-}
-```
+The 13 GET operations issue no writes. POST corrections remains limited to
+five submissions per minute per IP and returns 503 if the rate limiter or its
+KV store is unavailable. Successful, refused and unbound requests are
+covered by the dispatcher and front-door tests.
 
-No other file registers `/api/v1`. I scanned every open PR's `worker/index.js` patch at the time of the proposal.
-
-## Follow-ups (not in this module)
-- **Router entries in `worker/index.js`**, plus `api.md` examples replayed by the `api-contract` suite. Both go through #200.
+## Follow-ups
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
 - **The corrections marker** (#158) and its change-feed events.
 

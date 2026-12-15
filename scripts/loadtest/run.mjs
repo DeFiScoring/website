@@ -6,13 +6,14 @@
 //        --dataset DIR_OR_FILE [--limits FILE] [--out FILE]
 //
 // Exit codes: 0 completed, 2 invalid (isolation refused), 3 aborted, 1 usage.
-import { readFileSync, writeFileSync, existsSync, statSync, readdirSync } from "node:fs";
+import { realpathSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, relative } from "node:path";
 import { execFileSync } from "node:child_process";
 import { runLoadTest, createLocalTarget, LIMITS } from "./driver.mjs";
 import { loadProductionIdentity, parseJsonc } from "./guard.mjs";
 
-const here = new URL(".", import.meta.url).pathname;
+const here = fileURLToPath(new URL(".", import.meta.url));
 const root = join(here, "../..");
 
 export function parseArgs(argv) {
@@ -45,7 +46,8 @@ export function readLimits(path) {
   }
   return LIMITS.map((l) => {
     const cell = cells.find((c) => c.id === l.data_plane_id);
-    const confirmed = cell && cell.status === "confirmed" && cell.value !== null && cell.value !== undefined;
+    // Only a confirmed numeric cell is a limit the driver can compare against; descriptive text cells stay null.
+    const confirmed = cell && cell.status === "confirmed" && typeof cell.value === "number" && Number.isFinite(cell.value);
     return { ...l, value: confirmed ? cell.value : null };
   });
 }
@@ -94,6 +96,6 @@ export async function main(argv) {
   return results.state === "completed" ? 0 : results.state === "invalid" ? 2 : results.state === "aborted" ? 3 : 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { console.error(e.message); process.exit(1); });
 }

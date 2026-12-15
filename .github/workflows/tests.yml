@@ -57,6 +57,17 @@ jobs:
           [ -n "$BASE_SHA" ] || { echo "::error title=contract-index::the pull_request event names no base commit"; exit 1; }
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
 
+      # Report only (#84, #578): a locked-version change of a package behind
+      # the financial modules, or behind sign-in, signatures and stored hashes
+      # (kind integrity), or of the runtime, is named in the job summary for
+      # a golden-fixture and known-answer review. npm test (below) runs those
+      # fixtures, api-legacy-shapes and crypto-known-answers, in this job.
+      - name: Dependency review flags (financial and integrity)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/financial-deps.mjs --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
       # The runner's own guarantees: every suite under the enforcing net
       # guard, failed suites named with counts. A separate step for the same
       # reason as the toolchain check below; its SUITES line is requested on #200.
@@ -73,6 +84,24 @@ jobs:
         env:
           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
         run: npm test
+
+      # The #215 node readiness report as an artifact and in the job summary
+      # (session 08's request on #200). npm test already gates on the suite;
+      # this run only writes the report. The suite checks that neither file
+      # holds a hostname, URL, port or credential reference.
+      - name: Node readiness report (#215)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          NODE_READINESS_OUT=node-readiness.json NODE_READINESS_MD=node-readiness.md \
+            node --no-warnings --import ./test/lib/net-guard.mjs test/node-acceptance.mjs
+          cat node-readiness.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        with:
+          name: node-readiness
+          path: |
+            node-readiness.json
+            node-readiness.md
 
       # Separate step rather than a test/run.mjs entry while open PRs edit
       # that file (#200); fold it into SUITES once they land. It runs whenever
@@ -102,17 +131,25 @@ jobs:
   # the browser test then reuses that _site/.
   jekyll-build:
     name: Site build, deploy dry-run and browser checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
+    # fails if the two differ.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     # No secret is referenced anywhere in this workflow; this makes the
     # absence explicit for the dry-run, which must work without one.
     env:
       CLOUDFLARE_API_TOKEN: ''
       WRANGLER_SEND_METRICS: 'false'
+      SITE_BUILDER: jekyll
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ruby/setup-ruby@v1
+      # runner.temp is not available in a job-level env. Later steps, including
+      # the failure upload, read this directory (#579).
+      - name: Browser failure directory
+        run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
+
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
           bundler-cache: true
@@ -147,8 +184,14 @@ jobs:
       # Chromium, which is why they run here and not in the worker job.
       # Playwright comes from package-lock.json, so the browser matches the
       # library version.
+      # One shared install, retried at most three times with a warning per
+      # failed attempt. No browser check below is retried (#579).
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: scripts/browser-install.sh chromium
+
+      # The installed build must be the lockfile Playwright's (#579).
+      - name: Browser revision matches the lockfile
+        run: node scripts/browser-revision.mjs chromium
 
       - name: Onboarding and drawer accessibility (browser)
         run: node test/onboarding-a11y.cjs
@@ -184,6 +227,9 @@ jobs:
       - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
         run: node test/workerd-flow.cjs
 
+      - name: 'Google sign-in over HTTPS on the Worker (browser, #566)'
+        run: node test/google-signin-e2e.cjs
+
       - name: Asset watchlists and Watch action (browser, #226)
         run: node test/asset-watchlist-a11y.cjs
 
@@ -207,3 +253,36 @@ jobs:
 
       - name: Registry record panel on the asset page (browser, read API v1)
         run: node test/registry-record-a11y.cjs
+
+      - name: Admin Health tab job queues (browser, #148)
+        run: node test/admin-health-ui.mjs
+
+      # research_entry stays off in _config.yml (#597). Control: the default
+      # build must refuse the journey. Rehearsal: a flag-on copy built into its
+      # own directory, so _site/ above is not overwritten; exactly 20 journey
+      # checks per viewport, then the neighbouring suites on the same copy.
+      - name: Research journey control, flag off (browser, #597)
+        run: node test/research-journey-a11y.cjs --expect-off
+
+      - name: Build the research_entry rehearsal copy (#597)
+        run: |
+          printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
+          bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
+
+      - name: Research journey rehearsal, flag on (browser, #597)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
+
+      - name: Onboarding on the rehearsal copy (browser, #597)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/onboarding-a11y.cjs
+
+      - name: Access states on the rehearsal copy (browser, #597)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
+
+      - name: Upload first browser failure (#579)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-first-failure
+          path: ${{ runner.temp }}/browser-failures
+          if-no-files-found: ignore
+          retention-days: 14

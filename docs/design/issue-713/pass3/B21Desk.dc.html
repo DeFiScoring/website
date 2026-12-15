@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>21 desktop · entitlement lifecycle, quote, restrictions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+input[type=checkbox],input[type=radio]{accent-color:#E5E5E5;width:18px;height:18px;flex:none}
+.t th,.t td{padding:9px 10px;border-bottom:1px solid #222;vertical-align:top;text-align:left}.t thead th{font-weight:500;color:#A3A3A3}.t tbody th{font-weight:600}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4% 56px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+    <header style="display: flex; flex-direction: column; gap: 10px">
+      <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Subscription operations and institutional onboarding</h1>
+      <p style="margin: 0; color: #C4C4C4; max-width: 920px">Research prototype · simulated data. A simulated entitlement flow for Synthetic Advisory Org 1, with no checkout, payment provider or card collection. Prices, service levels and retention terms are placeholders for the owner to set.</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; color: #A3A3A3">
+        <span style="color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 8px">Proposed</span><span>entitlement flow, quotes, contract review, tenant restrictions</span>
+        <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 8px">Existing route · behaviour not verified</span><span>/pricing/ Upgrade Plan · /dashboard/settings/ Wallets, Billing &amp; API</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 14px">
+        <div style="display: flex; flex-direction: column"><strong>Synthetic Advisory Org 1 · ORG-101 · tenant strict</strong><span style="font-size: 13px; color: #A3A3A3">Enterprise contract EC-0193 (simulated, sample values) · page date 20 Jan 2027 · each stage below has its own simulated date</span></div>
+        <div role="group" aria-label="View as" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+          <span style="font-size: 13px; color: #A3A3A3">View as</span>
+          <sc-for list="{{ roles }}" as="r" hint-placeholder-count="2">
+            <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+          </sc-for>
+        </div>
+        <div style="display: flex; gap: 8px">
+          <a href="B21Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone: plan and invoices</a>
+          <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Hub</a>
+        </div>
+      </div>
+    </header>
+
+    <section aria-labelledby="lc" style="display: flex; flex-direction: column; gap: 12px">
+      <div><h2 id="lc" style="margin: 0; font-size: 20px">1 · Entitlement lifecycle</h2><p style="margin: 2px 0 0 0; color: #A3A3A3">Pick a stage to see what the buyer sees, its exception path and what comes next.</p></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+        <nav aria-label="Lifecycle stages" style="flex: 1 1 300px; min-width: 0; max-width: 400px">
+          <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px">
+            <sc-for list="{{ stages }}" as="g" hint-placeholder-count="11">
+              <li><button type="button" onClick="{{ g.pick }}" aria-pressed="{{ g.on }}" style="width: 100%; min-height: 48px; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; font: inherit; padding: 5px 12px; border-radius: 6px; color: {{ g.fg }}; background: {{ g.bg }}; border: 1px solid {{ g.bd }}"><span style="display: flex; flex-direction: column"><span style="font-weight: 600">{{ g.n }} · {{ g.name }}</span><span style="font-size: 13px; color: {{ g.sc }}">{{ g.date }}</span></span><span style="font-size: 13px; color: {{ g.oc }}; text-align: right">{{ g.out }}</span></button></li>
+            </sc-for>
+          </ol>
+        </nav>
+        <div style="flex: 999 1 560px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
+            <h3 style="margin: 0; font-size: 19px">{{ d.n }} · {{ d.name }}</h3>
+            <span style="font-size: 14px; color: {{ d.chipFg }}; border: 1px solid {{ d.chipBd }}; border-radius: 4px; padding: 1px 8px">{{ d.status }}</span>
+          </div>
+          <div style="font-size: 13px; color: #A3A3A3">Simulated date {{ d.date }}</div>
+          <div role="group" aria-label="Path shown" style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{ paths }}" as="p" hint-placeholder-count="2">
+              <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" disabled="{{ locked }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
+            </sc-for>
+          </div>
+          <sc-if value="{{ locked }}" hint-placeholder-val="{{ false }}">
+            <p role="status" style="margin: 0; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px">Restricted to billing admins. Analyst 2 sees that this stage exists and its date, not amounts, invoice numbers or actions.</p>
+          </sc-if>
+          <sc-if value="{{ showNormal }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              <sc-for list="{{ d.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: #E5E5E5">{{ l }}</p></sc-for>
+              <dl style="margin: 0; display: flex; flex-direction: column; gap: 6px">
+                <sc-for list="{{ d.facts }}" as="fa" hint-placeholder-count="4">
+                  <div style="display: flex; flex-wrap: wrap; gap: 2px 16px; border-top: 1px solid #1F1F1F; padding-top: 6px"><dt style="flex: 0 0 200px; color: #A3A3A3">{{ fa.k }}</dt><dd style="flex: 1 1 260px; margin: 0">{{ fa.v }}</dd></div>
+                </sc-for>
+              </dl>
+              <sc-if value="{{ wSeats }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-direction: column; gap: 8px">
+                  <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+                    <sc-for list="{{ seatRows }}" as="x" hint-placeholder-count="3">
+                      <li style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 6px 6px 6px 12px"><span style="display: flex; flex-direction: column"><span style="color: {{ x.fg }}">Seat {{ x.n }} · {{ x.who }}</span><span style="font-size: 13px; color: #A3A3A3">{{ x.note }}</span></span><button type="button" onClick="{{ x.act }}" disabled="{{ x.off }}" aria-label="{{ x.aria }}" style="min-height: 44px; font: inherit; font-size: 14px; color: {{ x.bfg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px">{{ x.label }}</button></li>
+                    </sc-for>
+                  </ul>
+                  <button type="button" onClick="{{ invite }}" disabled="{{ noAdmin }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: {{ adminFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px">Invite Analyst 3 to a seat</button>
+                </div>
+              </sc-if>
+              <sc-if value="{{ wAct }}" hint-placeholder-val="{{ false }}">
+                <button type="button" onClick="{{ stageAct }}" disabled="{{ stageOff }}" style="align-self: flex-start; min-height: 44px; font: inherit; font-weight: 600; color: {{ stageFg }}; background: transparent; border: 1px solid #A3A3A3; border-radius: 6px; padding: 0 16px">{{ stageLabel }}</button>
+              </sc-if>
+              <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: {{ mb.bg }}; border: 1px solid {{ mb.bd }}; color: {{ mb.fg }}">{{ msg }}</p></sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ showEx }}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+              <strong style="color: #FACC15">Exception · {{ d.ex }}</strong>
+              <sc-for list="{{ d.exLines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: #FDE68A">{{ l }}</p></sc-for>
+            </div>
+          </sc-if>
+          <p style="margin: 0; font-size: 14px; color: #C4C4C4">Next: {{ d.next }}</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="en" style="display: flex; flex-direction: column; gap: 12px">
+      <div><h2 id="en" style="margin: 0; font-size: 20px">2 · Contracted entitlements, counted separately</h2><p style="margin: 2px 0 0 0; color: #A3A3A3">EC-0193 sample contract on 20 Jan 2027. Each line has its own unit and limit; none is folded into another.</p></div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px">
+        <sc-for list="{{ ents }}" as="e" hint-placeholder-count="6">
+          <div style="background: {{ e.bg }}; border: 1px solid {{ e.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
+            <span style="font-size: 13px; color: {{ e.lc }}">{{ e.k }}</span>
+            <strong style="font-size: 20px; color: {{ e.vc }}">{{ e.v }}</strong>
+            <span style="font-size: 14px; color: {{ e.sc }}">{{ e.sub }}</span>
+            <sc-if value="{{ e.btn }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ e.run }}" style="margin-top: 4px; align-self: flex-start; min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">{{ e.btn }}</button></sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-labelledby="pc" style="flex: 1 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+        <h2 id="pc" style="margin: 0; font-size: 20px">3 · Plan comparison</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 540px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+            <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Plan comparison by entitlement: Plus, Enterprise and the proposed Advisor workspace</caption><thead><tr><th scope="col" style="width: 25%">Entitlement</th><th scope="col" style="width: 22%">Plus · public price</th><th scope="col" style="width: 27%">Enterprise · chosen</th><th scope="col" style="width: 26%; color: #A855F7">Advisor · proposed</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Price</th><td>$49 / month</td><td>[QUOTE PRICE]</td><td>[TEST PRICE] / seat</td></tr>
+              <tr><th scope="row">Linked wallets</th><td>10</td><td>Contract</td><td>[NOT SET]</td></tr>
+              <tr><th scope="row">Retained history</th><td>365 days</td><td>Contract</td><td>[NOT SET]</td></tr>
+              <tr><th scope="row">Monitored addresses</th><td>[NOT SET]</td><td>50 · sample contract</td><td>Per client book · [NOT SET]</td></tr>
+              <tr><th scope="row">API calls</th><td>[NOT SET]</td><td>100,000 a month · hard stop · sample</td><td>[NOT SET]</td></tr>
+              <tr><th scope="row">Evidence retention</th><td>[NOT SET]</td><td>[RETENTION TERM]</td><td>[NOT SET]</td></tr>
+              <tr><th scope="row">Support window</th><td>[NOT SET]</td><td>[SUPPORT HOURS] · first response [SLA HOURS]</td><td>[NOT SET]</td></tr>
+              <tr><th scope="row">Staff seats, client books</th><td>—</td><td>3 seats, 5 books · sample</td><td>Sample 3 seats, 5 books</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin: 0; font-size: 13px; color: #A3A3A3">[NOT SET] is an entitlement the plan does not state: a gap to decide, not a zero. Plus anchors come from the public pricing page; the Advisor column is a proposal under test.</p>
+      </section>
+      <section aria-labelledby="iv" style="flex: 1 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+        <h2 id="iv" style="margin: 0; font-size: 20px">4 · Manual invoices</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 600px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+            <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Manual invoices for EC-0193</caption><thead><tr><th scope="col" style="width: 17%">Invoice</th><th scope="col" style="width: 20%">Service period</th><th scope="col" style="width: 15%">Due</th><th scope="col" style="width: 15%">Amount</th><th scope="col" style="width: 17%">Status</th><th scope="col" style="width: 16%">File</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">{{ iv.id1 }}</th><td>{{ iv.p1 }}</td><td>{{ iv.due1 }}</td><td>{{ iv.amt1 }}</td><td>{{ iv.st1 }}</td><td><button type="button" onClick="{{ dlInv }}" disabled="{{ noAdmin }}" style="min-height: 44px; font: inherit; font-size: 14px; color: {{ adminFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">{{ dlLabel }}</button></td></tr>
+              <tr><th scope="row">{{ iv.id2 }}</th><td>{{ iv.p2 }}</td><td>—</td><td>{{ iv.amt2 }}</td><td>{{ iv.st2 }}</td><td><span style="color: #A3A3A3">No file yet</span></td></tr>
+              <tr><th scope="row">Adjustment</th><td>Seats or addresses changed mid-period</td><td>—</td><td>{{ iv.amt3 }}</td><td>Explanation placeholder</td><td><span style="color: #A3A3A3">On next invoice</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <sc-if value="{{ dlMsg }}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; font-size: 14px; color: #C4C4C4">{{ dlMsg }}</p></sc-if>
+        <p style="margin: 0; font-size: 13px; color: #A3A3A3">People issue invoices and mark them paid; no payment provider is involved. Proration gets its own explained line under [PRORATION RULE].</p>
+      </section>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <div style="flex: 3 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+        <section aria-labelledby="cs" style="display: flex; flex-direction: column; gap: 10px">
+          <h2 id="cs" style="margin: 0; font-size: 20px">5 · Institutional coverage schedule</h2>
+          <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+            <table class="t" style="width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+              <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Institutional coverage schedule by network</caption><thead><tr><th scope="col" style="width: 20%">Scope</th><th scope="col" style="width: 20%">Status in EC-0193</th><th scope="col" style="width: 18%">Delivered</th><th scope="col" style="width: 22%">Freshness and finality</th><th scope="col" style="width: 20%">In totals</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Ethereum · Aave V3 Core</th><td>Proposed coverage · research mode</td><td>Position ratings, evidence records, alerts</td><td>Evaluated every 5 minutes (simulated); provisional until finalized; withheld when stale</td><td>Counted</td></tr>
+                <tr><th scope="row">Sepolia</th><td>Sandbox test scope</td><td>Fixture responses</td><td>Fixture clock</td><td>Never in production totals</td></tr>
+                <tr><th scope="row">Base</th><td style="color: #FACC15">Unsupported in research mode</td><td>Nothing</td><td>—</td><td>Own line as excluded, for example Book North P-03</td></tr>
+                <tr><th scope="row">Arbitrum One, OP Mainnet, Polygon PoS and 20 more</th><td style="color: #FACC15">Unsupported in research mode</td><td>Nothing</td><td>—</td><td>Own line as excluded</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="margin: 0; font-size: 14px; color: #C4C4C4">Book North C-017 under this schedule: 1 of 3 positions computable. P-02 is Unavailable (oracle price missing since 11:58:00 UTC) and P-03 is excluded (Base). Both stay listed with their reason.</p>
+        </section>
+        <section aria-labelledby="cr" style="display: flex; flex-direction: column; gap: 10px">
+          <h2 id="cr" style="margin: 0; font-size: 20px">6 · Contract review · quote Q-0193</h2>
+          <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+            <table class="t" style="width: 100%; min-width: 600px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+              <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Contract review items for quote Q-0193</caption><thead><tr><th scope="col" style="width: 22%">Item</th><th scope="col" style="width: 60%">What Q-0193 says</th><th scope="col" style="width: 18%">Reviewed</th></tr></thead>
+              <tbody>
+                <sc-for list="{{ review }}" as="rv" hint-placeholder-count="7">
+                  <tr><th scope="row">{{ rv.k }}</th><td>{{ rv.v }}</td><td><label style="min-height: 44px; display: flex; align-items: center; gap: 8px"><input type="checkbox" checked="{{ rv.on }}" onChange="{{ rv.flip }}" disabled="{{ noAdmin }}" aria-label="{{ rv.aria }}">Reviewed</label></td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+            <button type="button" onClick="{{ sendReview }}" disabled="{{ reviewOff }}" style="min-height: 44px; font: inherit; color: {{ reviewFg }}; background: transparent; border: 1px solid #A3A3A3; border-radius: 6px; padding: 0 16px">{{ reviewLabel }}</button>
+            <span role="status" style="font-size: 14px; color: #C4C4C4">{{ reviewNote }}</span>
+          </div>
+        </section>
+      </div>
+      <div style="flex: 2 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+        <section id="rfq" aria-labelledby="rq" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 14px">
+          <div><h2 id="rq" style="margin: 0; font-size: 20px">7 · Request for quote</h2><p style="margin: 2px 0 0 0; font-size: 14px; color: #A3A3A3">Sizes a quote, a change to EC-0193 or its renewal. Nothing is bought here.</p></div>
+          <div style="display: flex; flex-direction: column; gap: 4px"><label for="qa">Organization alias</label><input id="qa" type="text" disabled="{{ fmLock }}" value="{{ fm.alias }}" onChange="{{ on.alias }}" autocomplete="off" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ er.a.bd }}; border-radius: 4px; padding: 0 10px"><span style="font-size: 13px; color: {{ er.a.fg }}">{{ er.a.t }}</span></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 12px">
+            <div style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px"><label for="qm">Monitored addresses</label><input id="qm" type="text" disabled="{{ fmLock }}" inputmode="numeric" value="{{ fm.addr }}" onChange="{{ on.addr }}" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ er.m.bd }}; border-radius: 4px; padding: 0 10px"><span style="font-size: 13px; color: {{ er.m.fg }}">{{ er.m.t }}</span></div>
+            <div style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px"><label for="qc">API calls a month</label><input id="qc" type="text" disabled="{{ fmLock }}" inputmode="numeric" value="{{ fm.calls }}" onChange="{{ on.calls }}" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ er.c.bd }}; border-radius: 4px; padding: 0 10px"><span style="font-size: 13px; color: {{ er.c.fg }}">{{ er.c.t }}</span></div>
+          </div>
+          <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px">
+            <legend style="padding: 0 0 4px 0">Networks</legend>
+            <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="checkbox" checked="{{ true }}" disabled="{{ true }}">Ethereum / Aave V3 Core · proposed coverage, always included</label>
+            <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="checkbox" checked="{{ fm.base }}" onChange="{{ on.base }}" disabled="{{ fmLock }}">Base</label>
+            <sc-if value="{{ fm.base }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 8px 10px; border-radius: 4px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; font-size: 14px">Base is unsupported in research mode. The quote lists it as excluded and prices nothing for it.</p></sc-if>
+            <span style="font-size: 13px; color: #A3A3A3">The other 23 networks are unsupported in research mode.</span>
+          </fieldset>
+          <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px">
+            <legend style="padding: 0 0 4px 0">Evidence retention and support window</legend>
+            <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="radio" name="ret" checked="{{ fm.std }}" onChange="{{ on.std }}" disabled="{{ fmLock }}">Standard · [RETENTION TERM] · [SUPPORT HOURS]</label>
+            <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="radio" name="ret" checked="{{ fm.ext }}" onChange="{{ on.ext }}" disabled="{{ fmLock }}">Extended · [EXTENDED TERM] · [EXTENDED HOURS]</label>
+          </fieldset>
+          <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 2px">
+            <legend style="padding: 0 0 4px 0">Data boundary</legend>
+            <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="radio" name="bd" checked="{{ fm.strict }}" onChange="{{ on.strict }}" disabled="{{ fmLock }}">Strict · no external AI clients, no webhook destinations</label>
+            <label style="min-height: 44px; display: flex; align-items: center; gap: 10px"><input type="radio" name="bd" checked="{{ fm.standard }}" onChange="{{ on.standard }}" disabled="{{ fmLock }}">Standard · AI clients per grant, allowlisted HTTPS webhooks</label>
+          </fieldset>
+          <label style="min-height: 44px; display: flex; align-items: center; gap: 10px; font-size: 14px; color: #C4C4C4"><input type="checkbox" checked="{{ fm.sim }}" onChange="{{ on.sim }}">Prototype: the first send times out</label>
+          <button type="button" onClick="{{ sendQuote }}" disabled="{{ quoteOff }}" style="min-height: 48px; font: inherit; font-weight: 600; color: {{ quoteFg }}; background: {{ quoteBg }}; border: 0; border-radius: 6px">{{ quoteLabel }}</button>
+          <sc-if value="{{ quoteMsg }}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: {{ qb.bg }}; border: 1px solid {{ qb.bd }}; color: {{ qb.fg }}">{{ quoteMsg }}</p></sc-if>
+          <p style="margin: 0; font-size: 13px; color: #A3A3A3">Disabled while a send is in flight. A retry reuses request key rfq-7c21, so the server returns the first request instead of making a second.</p>
+        </section>
+        <section aria-labelledby="tn" style="background: #111; border: 1px solid #262626; border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="tn" style="margin: 0; font-size: 20px">8 · Restriction options · tenant ORG-101</h2>
+          <p style="margin: 0; color: #C4C4C4">This tenant is strict: external AI and webhook destinations are disabled, and nothing on this page can switch them on.</p>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{ limits }}" as="lm" hint-placeholder-count="4">
+              <li style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; border-top: 1px solid #1F1F1F; padding-top: 8px"><span style="flex: 1 1 200px">{{ lm.k }}</span><span style="min-height: 32px; display: inline-flex; align-items: center; font-size: 14px; color: {{ lm.fg }}; border: 1px {{ lm.bs }} {{ lm.bd }}; border-radius: 4px; padding: 0 10px">{{ lm.v }}</span></li>
+            </sc-for>
+          </ul>
+          <p style="margin: 0; font-size: 14px; color: #A3A3A3">Changing the boundary takes a contract change approved by a second admin (simulated). The API refuses a webhook destination with 403 tenant_policy.</p>
+          <a href="G22Desk.dc.html" style="align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center">How the API portal shows the strict tenant</a>
+        </section>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-labelledby="sx" style="flex: 3 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+        <h2 id="sx" style="margin: 0; font-size: 18px">State table</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+            <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Subscription states, what the buyer sees, allowed actions and recovery</caption><thead><tr><th scope="col" style="width: 20%">State</th><th scope="col" style="width: 30%">Buyer sees</th><th scope="col" style="width: 26%">Allowed actions</th><th scope="col" style="width: 24%">Recovery</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Trial requested</th><td>TR-0142 received, verification next</td><td>View request</td><td>A retry returns TR-0142</td></tr>
+              <tr><th scope="row">More information needed</th><td>The item that failed; nothing billed</td><td>Reply with a corrected reference</td><td>Back to review, history kept</td></tr>
+              <tr><th scope="row">Active</th><td>Service period and separate entitlements</td><td>Download invoice, request a quote</td><td>—</td></tr>
+              <tr><th scope="row">Capacity warning</th><td>3 of 3 seats or 46 of 50 addresses, in words and gold</td><td>Free capacity or request a change</td><td>Clears below the limit</td></tr>
+              <tr><th scope="row">Payment issue</th><td>Days overdue; no card fields</td><td>Tell billing the payment was sent, once</td><td>Manual confirmation</td></tr>
+              <tr><th scope="row">Suspended</th><td>Read-only, Monitoring interrupted</td><td>Reports, exports, invoices</td><td>Restored; the gap stays dated</td></tr>
+              <tr><th scope="row">Cancellation scheduled</th><td>End date and data-retention impact</td><td>Undo until the end date</td><td>After it: a new quote</td></tr>
+              <tr><th scope="row">Status unavailable</th><td>Unavailable with a reason, never Free, Cancelled or $0</td><td>Retry</td><td>Loads on retry</td></tr>
+              <tr><th scope="row">Stale</th><td>Dated figures with the last refresh time</td><td>Refresh</td><td>Current after refresh</td></tr>
+              <tr><th scope="row">No billing role</th><td>Restricted; no amounts, dates or invoice numbers</td><td>Ask a billing admin</td><td>An admin grants the role</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="eg" style="flex: 2 1 420px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="eg" style="margin: 0; font-size: 18px">Notes for engineering</h2>
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: #C4C4C4; font-size: 14px">
+          <li>Subscription.state: trial_requested, verifying, active, payment_issue, suspended, cancel_scheduled, ended; service_period {start, end}.</li>
+          <li>Entitlement {kind: seats | client_books | monitored_addresses | api_calls | evidence_retention | support_window, contracted, used, unit, period}: one row per kind, never summed.</li>
+          <li>Invoice {id, period, issued_at, due_at, amount: null until set, status: not_issued | issued | overdue | payment_reported | paid}; changed only by a recorded human action.</li>
+          <li>Each create call (trial, quote, payment report, review) takes an Idempotency-Key; a retry returns the first result. Key lifetime [NOT SET].</li>
+          <li>Excluded networks travel as status unsupported on their own line in quotes and totals.</li>
+          <li>Tenant policy {external_ai: off, webhook_destinations: off} is enforced by the server; the UI mirrors it with the reason.</li>
+          <li>Acceptance: a double click on Request quote makes one request; a failed load never shows Free, Cancelled or $0; suspension shows Monitoring interrupted; the analyst view has no amounts. All untested.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { stage: 'pay', ex: false, role: 'admin', removed: {}, invited: false, note: '', cap: false, pay: 'idle', undo: false, dl: false, more: false, rv: { chains: true }, sent: false,
+    fm: { alias: 'Synthetic Advisory Org 1', addr: '50', calls: '100000', base: false, ret: 'std', bd: 'strict', sim: true }, q: 'idle' }; }
+  renderVals() {
+    const s = this.state, admin = s.role === 'admin', W = '#FACC15';
+    const btn = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const warnB = { bg: '#1C1A0C', bd: '#6B5A0A', fg: '#FDE68A' }, okB = { bg: '#141414', bd: '#333333', fg: '#E5E5E5' };
+    const all = [{ id: 's1', who: 'Billing admin (you)', self: true }, { id: 's2', who: 'Analyst 2' }, { id: 's3', who: 'Reviewer 1' }];
+    const held = all.filter(x => !s.removed[x.id]), used = held.length + (s.invited ? 1 : 0);
+    const F = (k, v) => ({ k, v });
+    const D = {
+      trial: { name: 'Trial request', date: '1 Dec 2026', out: 'TR-0142 received', status: 'Received', lines: ['TR-0142 arrived 1 Dec 2026 10:14 UTC from the signed-in Billing admin. No separate contact, card or bank details are collected.'],
+        facts: [F('Organization alias', 'Synthetic Advisory Org 1'), F('Expected addresses', '50'), F('Coverage asked for', 'Ethereum / Aave V3 Core; Base asked for, marked unsupported and listed as excluded'), F('Trial length', '[TRIAL LENGTH]')],
+        ex: 'Submit timed out', exLines: ['The first send got no answer in time (simulated).', 'Retry sends the same key trq-5b81, so the server returns TR-0142 instead of creating a second request.'], next: 'organization verification, [REVIEW TIME].' },
+      verify: { name: 'Organization verification', date: '2–4 Dec 2026', out: 'Verified', status: 'Verified 4 Dec', lines: ['An onboarding reviewer (simulated) checked the organization, not a person. No identity documents are collected in this prototype.'],
+        facts: [F('Entity reference', 'ENT-SYN-0101 (synthetic) · matched'), F('Billing admin', 'Confirmed by a second admin'), F('Other checks', 'Per [ONBOARDING POLICY]')],
+        ex: 'More information needed', exLines: ['The entity reference did not match (simulated). The trial stays pending: nothing is billed and no seat can be assigned.', 'The buyer sees which item failed and replies with a corrected reference; review restarts with the history kept.'], next: 'seat assignment.' },
+      seats: { name: 'Seat assignment', date: '5 Dec 2026', out: used + ' of 3 seats', warn: used >= 3, status: used + ' of 3 assigned', w: 'seats', lines: ['Seats come from the contract: 3 in this sample. Billing admins change them; analysts see the list read-only.'], facts: [],
+        ex: 'No free seat', exLines: ['All 3 seats are assigned, so a 4th invite is blocked with a capacity warning. It is never queued silently.', 'Free a seat or ask for more through a quote change; mid-period seats follow [PRORATION RULE].'], next: 'plan comparison.' },
+      compare: { name: 'Plan comparison', date: '8 Dec 2026', out: 'Enterprise chosen', status: 'Enterprise chosen', lines: ['Plus, Enterprise and the proposed Advisor workspace compared entitlement by entitlement (section 3). Enterprise was chosen for contracted capacity.'], facts: [],
+        ex: 'Plan data unavailable', exLines: ['If the plan list does not load, cells read Unavailable with the reason. They never fall back to 0, Free or the cheapest plan.'], next: 'request for quote and contract review.' },
+      quote: { name: 'Quote and contract review', date: '8–12 Dec 2026', out: 'Q-0193 reviewed', status: 'Reviewed 12 Dec', lines: ['RFQ-0193 sent 8 Dec, quote Q-0193 issued 10 Dec, review done 12 Dec (section 6). Acceptance happens offline between the parties; nothing is signed here.'],
+        facts: [F('Price', '[QUOTE PRICE] · not an offer'), F('Quote valid for', '[QUOTE VALIDITY]'), F('Term', '1 Jan 2027 – 31 Dec 2027 (sample)'), F('Service levels', 'Support [SUPPORT HOURS] · first response within [SLA HOURS]'), F('Excluded', 'Base and 23 other networks, each on its own line')],
+        ex: 'Quote expired', exLines: ['After [QUOTE VALIDITY] the quote cannot be accepted. A new request is prefilled from it, and Q-0193 stays in the history.'], next: 'service period and first invoice.' },
+      invoice: { name: 'Service period and invoice', date: '1 Jan 2027', out: 'INV-2027-0001 issued', status: 'Issued · manual', w: 'dl', lines: ['Service period 1 Jan 2027 – 31 Dec 2027, invoiced by quarter (sample schedule). People issue invoices and mark them paid.'],
+        facts: [F('INV-2027-0001', 'Q1 · due 31 Jan 2027 · [Q1 AMOUNT]'), F('Proration', '[PRORATION RULE] · explanation placeholder on its own line'), F('Next invoice', 'INV-2027-0002 · Not issued, never shown as $0')],
+        ex: 'Invoice not issued', exLines: ['Before an invoice exists the row reads Not issued. It never shows $0, Paid or a guessed amount.'], next: 'payment by 31 Jan 2027.' },
+      pay: { name: 'Payment issue', date: '15 Feb 2027', out: 'Overdue 15 days', warn: true, status: 'Overdue 15 days', w: 'pay', lines: ['INV-2027-0001 is not marked paid. No card or bank details are collected: the buyer tells billing the payment was sent and a person confirms it.'],
+        facts: [F('INV-2027-0001', 'Q1 · due 31 Jan 2027 · [Q1 AMOUNT]'), F('Overdue', '15 days on 15 Feb 2027'), F('Service', 'Continues until 1 Mar 2027 in this simulation · [GRACE PERIOD]')],
+        ex: 'Reported, not confirmed', exLines: ['After the report the status reads Payment reported · awaiting confirmation (case BC-0311). It reads Paid only after a person confirms.'], next: 'manual confirmation, or suspension on 1 Mar 2027.' },
+      susp: { name: 'Suspension', date: '1 Mar 2027', out: 'Read-only', warn: true, status: 'Read-only', lines: ['From 1 Mar 2027 00:00 UTC the workspace is read-only. Monitoring interrupted: alerts are not evaluated, so positions can change without a notification.'],
+        facts: [F('Still available', 'Dated reports and evidence, local CSV and JSON exports, invoices'), F('Paused', 'New scans, alert evaluation, report issuing, API calls (403 entitlement_suspended)'), F('Data retention', 'Nothing is deleted while suspended; evidence follows [RETENTION RULE]')],
+        ex: 'Seen by an analyst', exLines: ['Analysts see Workspace suspended · ask your billing admin, with no amounts or invoice numbers.'], next: 'payment confirmation and recovery.' },
+      rec: { name: 'Recovery', date: '3 Mar 2027', out: 'Restored', status: 'Restored 09:12 UTC', lines: ['Payment confirmed by hand 3 Mar 2027 09:12 UTC; case BC-0311 closed and monitoring resumed.', 'The gap from 1 Mar 00:00 to 3 Mar 09:12 UTC stays in history as a gap. It is not backfilled or shown as zero.'],
+        facts: [F('INV-2027-0001', 'Paid · recorded 3 Mar 2027'), F('API keys', 'Accepted again from 09:12 UTC'), F('Evidence', 'None was deleted')],
+        ex: 'Payment not matched', exLines: ['If the payment cannot be matched the case stays open and the workspace stays read-only. The buyer sees the case number and the next human step.'], next: 'normal service until renewal.' },
+      renew: { name: 'Renewal', date: '1 Nov 2027', out: 'Decision due', status: 'Decision due', lines: ['EC-0193 ends 31 Dec 2027, 60 days after this notice. Renewal terms: [RENEWAL TERMS]. Nothing renews or charges automatically in this prototype.'],
+        facts: [F('Renewal quote', 'Request it with the form in section 7, prefilled with the current scope; changes listed line by line'), F('Coverage', 'Ethereum / Aave V3 Core; Base and other chains stay excluded and listed'), F('No decision', 'The contract ends; Cancellation shows the data-retention impact')],
+        ex: 'Scope reduced', exLines: ['If a renewal quote lowers capacity or drops a network, each change is listed before review with the data-retention impact of what stops.'], next: 'a renewal quote, or the end of the term.' },
+      cancel: { name: 'Cancellation', date: '20 Nov 2027', out: s.undo ? 'Withdrawn' : 'Scheduled', status: s.undo ? 'Withdrawn' : 'Ends 31 Dec 2027', w: 'undo',
+        lines: [s.undo ? 'Cancellation withdrawn. EC-0193 continues to 31 Dec 2027 and the renewal decision is still open. Nothing was stopped or deleted.' : 'Requested 20 Nov 2027 by the Billing admin; effective 31 Dec 2027 23:59 UTC. Everything works until then. Data-retention impact:'],
+        facts: s.undo ? [] : [F('Monitoring and alerts', 'Stop at the end date'), F('API keys', 'Revoked at the end date'), F('Evidence records', 'Kept [RETENTION TERM], then deleted under [RETENTION RULE]'), F('Signed report archive', 'Kept [ARCHIVE TERM]'), F('Local exports', 'On your devices, not affected')],
+        ex: 'After the end date', exLines: ['Reactivating needs a new quote. Evidence still inside [RETENTION TERM] can be restored; deleted records cannot.'], next: s.undo ? 'the renewal decision.' : 'end of service, or undo before 31 Dec 2027.' }
+    };
+    const ids = Object.keys(D), cur = D[s.stage], LOCK = ['quote', 'invoice', 'pay', 'susp', 'rec', 'renew', 'cancel'];
+    const stages = ids.map((id, i) => { const g = D[id], on = id === s.stage, lk = !admin && LOCK.includes(id); return { n: i + 1, name: g.name, date: g.date, out: lk ? 'Billing admins only' : g.out, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#F5F5F5', bg: on ? '#F5F5F5' : '#111111', bd: on ? '#F5F5F5' : '#262626', sc: on ? '#404040' : '#A3A3A3', oc: on ? '#404040' : (g.warn && !lk ? W : '#C4C4C4'), pick: () => this.setState({ stage: id, ex: false, note: '' }) }; });
+    const locked = !admin && LOCK.includes(s.stage);
+    const paths = ['Normal path', 'Exception · ' + cur.ex].map((label, i) => ({ label, ...btn(s.ex === (i === 1)), pick: () => this.setState({ ex: i === 1 }) }));
+    const seatRows = held.map(x => ({ n: all.indexOf(x) + 1, who: x.who, fg: '#F5F5F5', note: x.self ? 'Your own seat; the only billing admin cannot remove it' : 'Since 5 Dec 2026', label: 'Remove seat', off: !admin || !!x.self, bfg: !admin || x.self ? '#A3A3A3' : '#F5F5F5', act: () => this.setState({ removed: { ...s.removed, [x.id]: true }, cap: false, note: x.who + ' no longer holds a seat. Their past approvals stay in the history.' }) }));
+    if (s.invited) seatRows.push({ n: 0, who: 'Analyst 3 · invite pending', fg: '#F5F5F5', note: 'Holds a free seat until accepted', label: 'Cancel invite', off: !admin, bfg: admin ? '#F5F5F5' : '#A3A3A3', act: () => this.setState({ invited: false, note: 'Invite cancelled; the seat is free again.' }) });
+    while (seatRows.length < 3) seatRows.push({ n: 0, who: 'Free seat', fg: '#C4C4C4', note: 'Available under EC-0193', label: 'No action', off: true, bfg: '#A3A3A3', act: () => {} });
+    seatRows.forEach((r, i) => { r.n = i + 1; r.aria = r.label + ' · seat ' + (i + 1) + ', ' + r.who; });
+    let msg = '', mb = okB, stageLabel = '', stageOff = false, stageAct = () => {};
+    if (cur.w === 'seats') { msg = !admin ? 'Viewing as Analyst 2: seat changes are for billing admins.' : s.cap ? 'All 3 seats are assigned (sample contract). Free a seat or ask for more through a quote change; mid-period seats follow [PRORATION RULE].' : s.note; mb = s.cap && admin ? warnB : okB; }
+    if (cur.w === 'pay') { if (s.pay === 'idle') { stageLabel = 'Tell billing the payment was sent'; stageAct = () => this.setState({ pay: 'timeout' }); } else if (s.pay === 'timeout') { stageLabel = 'Retry · same request'; msg = 'No answer from billing (simulated timeout). The retry reuses key pay-9e41, so only one case can open.'; mb = warnB; stageAct = () => this.setState({ pay: 'done' }); } else { stageLabel = 'Sent once · case BC-0311'; stageOff = true; msg = 'Case BC-0311 opened once. Status: Payment reported · awaiting confirmation, not Paid.'; } }
+    if (cur.w === 'dl') { stageLabel = 'Download INV-2027-0001'; stageAct = () => this.setState({ dl: true }); msg = s.dl ? 'INV-2027-0001.pdf prepared on this device (simulated). Nothing was sent.' : ''; }
+    if (cur.w === 'undo') { stageLabel = s.undo ? 'Cancellation withdrawn' : 'Undo cancellation'; stageOff = s.undo; stageAct = () => this.setState({ undo: true }); }
+    const ents = [
+      { k: 'Staff seats', v: used + ' of 3', sub: used >= 3 ? 'No free seat · capacity warning' : (3 - used) + ' free', warn: used >= 3 },
+      { k: 'Client books', v: '3 of 5', sub: 'Book North, Book Harbor, Book Ridge' },
+      { k: 'Monitored addresses', v: s.more ? '51 asked · 50 monitored' : '46 of 50', sub: s.more ? 'Over capacity: 1 address is not monitored and stays listed as Not monitored, never dropped.' : '4 left · capacity warning', warn: true, btn: s.more ? 'Reset simulation' : 'Simulate 5 more watches', run: () => this.setState({ more: !s.more }) },
+      { k: 'API calls', v: '61,240 of 100,000', sub: 'January 2027 · 38,760 left · resets 1 Feb 00:00 UTC · hard stop at 100,000' },
+      { k: 'Evidence retention', v: '[RETENTION TERM]', sub: 'Per evidence record. Local exports are not affected.' },
+      { k: 'Support window', v: '[SUPPORT HOURS]', sub: 'First response within [SLA HOURS]' }
+    ].map(e => ({ btn: '', run: () => {}, ...e, bg: e.warn ? '#1C1A0C' : '#141414', bd: e.warn ? '#6B5A0A' : '#262626', lc: e.warn ? '#FDE68A' : '#A3A3A3', vc: e.warn ? W : '#F5F5F5', sc: e.warn ? '#FDE68A' : '#C4C4C4' }));
+    const R = [['chains', 'Unsupported chains', 'Base and 23 other networks excluded. Excluded exposure is a separate, labelled line, never dropped from a total.'],
+      ['redist', 'Redistribution rights', 'None by default. Showing ratings in a client-facing product needs a separate written grant: [REDISTRIBUTION TERMS].'],
+      ['scope', 'Service scope', 'Research ratings, evidence records, alerts and exports for Ethereum / Aave V3 Core. Not investment advice, not a credit decision, no trade execution.'],
+      ['boundary', 'Data-boundary options', 'Strict: external AI clients and webhook destinations disabled. Standard: AI clients per grant, allowlisted HTTPS webhooks. ORG-101 asked for strict.'],
+      ['sla', 'Service levels', 'Support [SUPPORT HOURS]; first response within [SLA HOURS]; other levels [SLA TERMS].'],
+      ['price', 'Price and proration', '[QUOTE PRICE]; mid-period changes under [PRORATION RULE]; valid for [QUOTE VALIDITY].'],
+      ['exit', 'Retention and exit', 'Evidence kept [RETENTION TERM], then [RETENTION RULE]; signed report archive [ARCHIVE TERM]; local exports are not affected.']];
+    const review = R.map(([id, k, v]) => ({ k, v, aria: 'Reviewed: ' + k, on: !!s.rv[id], flip: () => this.setState({ rv: { ...s.rv, [id]: !s.rv[id] }, sent: false }) }));
+    const done = review.filter(r => r.on).length, rOff = done < R.length || s.sent || !admin;
+    const fm = s.fm, setF = o => this.setState({ fm: { ...fm, ...o }, q: s.q === 'done' ? 'done' : 'idle' });
+    const num = v => /^[0-9][0-9,]*$/.test(v.trim()) && Number(v.replace(/,/g, '')) > 0;
+    const okA = fm.alias.trim().length > 0, okM = num(fm.addr), okC = num(fm.calls), valid = okA && okM && okC;
+    const h = (ok, good, bad) => ok ? { t: good, fg: '#A3A3A3', bd: '#3A3A3A' } : { t: bad, fg: W, bd: W };
+    let quoteLabel = 'Request quote', quoteOff = !valid || !admin, quoteMsg = '', qb = okB;
+    if (s.q === 'timeout') { quoteLabel = 'Retry · same request'; quoteOff = !admin; quoteMsg = 'No answer in time (simulated). Nothing was created twice: the retry reuses key rfq-7c21. The fields stay locked until the retry answers, so the retry sends exactly the same request.'; qb = warnB; }
+    if (s.q === 'done') { quoteLabel = 'Received · RFQ-0207'; quoteOff = true; quoteMsg = 'RFQ-0207 received once (simulated). A repeat send returns RFQ-0207. The account team replies with a quote; nothing is bought here.'; }
+    if (!admin && s.q === 'idle') quoteMsg = 'Viewing as Analyst 2: only billing admins can request quotes.';
+    const lim = (k, v, kind) => ({ k, v, fg: kind === 'p' ? '#A855F7' : kind === 'off' ? '#C4C4C4' : '#E5E5E5', bd: kind === 'p' ? '#A855F7' : '#3A3A3A', bs: kind === 'p' ? 'dashed' : 'solid' });
+    return {
+      roles: [['admin', 'Billing admin'], ['analyst', 'Analyst 2 · no billing role']].map(([id, label]) => ({ label, ...btn(s.role === id), pick: () => this.setState({ role: id }) })),
+      stages, paths, locked, showNormal: !locked && !s.ex, showEx: !locked && s.ex,
+      d: { n: ids.indexOf(s.stage) + 1, ...cur, status: locked ? 'Restricted' : cur.status, chipFg: cur.warn && !locked ? W : '#E5E5E5', chipBd: cur.warn && !locked ? '#6B5A0A' : '#3A3A3A' },
+      wSeats: cur.w === 'seats', seatRows, invite: () => { if (s.invited) this.setState({ note: 'Analyst 3 already has a pending invite; it holds one seat.' }); else if (used >= 3) this.setState({ cap: true, note: '' }); else this.setState({ invited: true, cap: false, note: 'Invite sent to Analyst 3 (simulated). The free seat is held for them.' }); },
+      wAct: ['pay', 'dl', 'undo'].includes(cur.w), stageLabel, stageOff, stageAct, stageFg: stageOff ? '#A3A3A3' : '#F5F5F5', msg: msg || '', mb,
+      noAdmin: !admin, adminFg: admin ? '#F5F5F5' : '#A3A3A3', ents,
+      dlInv: () => this.setState({ dl: true }), dlLabel: admin ? 'Download PDF' : 'Billing admins only', dlMsg: !admin ? 'Viewing as Analyst 2: invoice numbers, due dates and amounts are hidden.' : s.dl ? 'INV-2027-0001.pdf prepared on this device (simulated). Nothing was sent.' : '',
+      iv: admin ? { id1: 'INV-2027-0001', p1: 'Q1 · 1 Jan – 31 Mar 2027', due1: '31 Jan 2027', amt1: '[Q1 AMOUNT]', st1: 'Issued 1 Jan · due in 11 days', id2: 'INV-2027-0002', p2: 'Q2 · 1 Apr – 30 Jun 2027', amt2: '[Q2 AMOUNT]', st2: 'Not issued · not $0', amt3: '[PRORATION RULE]' }
+        : { id1: 'Q1 invoice', p1: 'Q1 2027', due1: 'Hidden', amt1: 'Hidden', st1: 'Billing role needed', id2: 'Q2 invoice', p2: 'Q2 2027', amt2: 'Hidden', st2: 'Billing role needed', amt3: 'Hidden' },
+      review, reviewOff: rOff, reviewFg: rOff ? '#A3A3A3' : '#F5F5F5', reviewLabel: s.sent ? 'Sent once · CR-0193' : 'Send review to the account team', sendReview: () => this.setState({ sent: true }),
+      reviewNote: s.sent ? 'Review CR-0193 sent once (simulated). Acceptance happens offline; nothing is signed here.' : done + ' of ' + R.length + ' items reviewed' + (done < R.length ? ' · all must be reviewed before sending' : ''),
+      fm: { ...fm, std: fm.ret === 'std', ext: fm.ret === 'ext', strict: fm.bd === 'strict', standard: fm.bd === 'standard' },
+      on: { alias: e => setF({ alias: e.target.value }), addr: e => setF({ addr: e.target.value }), calls: e => setF({ calls: e.target.value }), base: () => setF({ base: !fm.base }), sim: () => setF({ sim: !fm.sim }),
+        std: () => setF({ ret: 'std' }), ext: () => setF({ ret: 'ext' }), strict: () => setF({ bd: 'strict' }), standard: () => setF({ bd: 'standard' }) },
+      er: { a: h(okA, 'An alias for the organization, not a person.', 'Enter an organization alias, not a person’s name.'), m: h(okM, 'Today: 46 of 50 in use.', 'Enter a whole number above 0.'), c: h(okC, 'Today: 61,240 used in January.', 'Enter a whole number above 0.') },
+      sendQuote: () => { if (s.q === 'timeout') this.setState({ q: 'done' }); else if (valid && admin && s.q === 'idle') this.setState({ q: fm.sim ? 'timeout' : 'done' }); },
+      fmLock: s.q === 'timeout', quoteLabel, quoteOff, quoteBg: quoteOff ? '#262626' : '#00F5FF', quoteFg: quoteOff ? '#C4C4C4' : '#0A0A0A', quoteMsg, qb,
+      limits: [lim('External AI clients · ChatGPT, Claude, other MCP clients', 'Disabled by tenant policy', 'off'), lim('Webhook destinations · events stay in the in-app inbox', 'Disabled by tenant policy', 'off'), lim('Assisted analysis inside DeFi Scoring · Cloudflare Workers only', 'Proposed', 'p'), lim('Local CSV, JSON and print exports', 'Allowed · stay on the device', 'on')]
+    };
+  }
+}
+</script>
+</body>
+</html>

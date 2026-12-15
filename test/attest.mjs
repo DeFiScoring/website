@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
-import { attest, githubRelation, summaryMarkdown, exitCodeFor, STATES } from "../scripts/attest.mjs";
+import { attest, githubRelation, summaryMarkdown, exitCodeFor, observationLabel, STATES } from "../scripts/attest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -135,6 +135,50 @@ globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, Math.min(ms, 5),
     && !/::warning::production attestation unreachable/.test(cli.stdout), { status: cli.status, out: cli.stdout.slice(-600), err: cli.stderr.slice(0, 300), written });
 }
 
+// ---- settle checks (#548): --offset-minutes and --after-run label the observation ----
+check("#548 observationLabel: an offset and a run id make a +n min label",
+  JSON.stringify(observationLabel({ offset: "5", afterRun: "49277670545" })) === JSON.stringify({ offset_minutes: 5, after_run_id: "49277670545", label: "+5 min check after run 49277670545" }));
+check("#548 observationLabel: 0 is an offset (the check right after the deploy), and either part alone is a label; neither is none",
+  observationLabel({ offset: "0" })?.label === "+0 min check" && observationLabel({ offset: 0 })?.offset_minutes === 0
+  && observationLabel({ afterRun: "7" })?.label === "settle check after run 7" && observationLabel({}) === null && observationLabel() === null);
+for (const [name, args] of [["a negative offset", { offset: "-5" }], ["an offset that is not a number", { offset: "abc" }], ["a fractional offset", { offset: "2.5" }],
+  ["an empty offset", { offset: "" }], ["a run id that is not digits", { afterRun: "abc" }], ["an empty run id", { afterRun: "" }], ["a run id of 0", { afterRun: "0" }]]) {
+  let err = null; try { observationLabel(args); } catch (e) { err = e; }
+  check(`#548 observationLabel: ${name} is refused`, err instanceof TypeError, { args, err: String(err) });
+}
+a = await attest({ base: BASE, mainSha: MAIN, fetchImpl: prod(), relation: history, ...fast, at: "2026-12-09T23:05:00Z", observation: observationLabel({ offset: "5", afterRun: "123" }) });
+check("#548 a settle check is an attestation like any other, carrying its observation label",
+  a.state === "match" && exitCodeFor(a.state) === 0 && a.observation?.offset_minutes === 5 && a.observation.after_run_id === "123" && a.checked_at === "2026-12-09T23:05:00Z", a);
+check("#548 …and the summary names it", /\| Observation \| \+5 min check after run 123 \|/.test(summaryMarkdown(a)), summaryMarkdown(a));
+a = await attest({ base: BASE, mainSha: MAIN, fetchImpl: prod({ worker: BRANCH, site: "html" }), relation: history, ...fast, observation: observationLabel({ offset: "30", afterRun: "123" }) });
+check("#548 a settle check that finds another publisher's build is the same mismatch, exit 1, with its label", a.state === "unknown-release" && exitCodeFor(a.state) === 1 && a.observation.offset_minutes === 30, a);
+a = await run(prod());
+check("#548 control: without a label the attestation has no observation field and no Observation row", !("observation" in a) && !/Observation/.test(summaryMarkdown(a)), a);
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "attest-settle-"));
+  fs.writeFileSync(path.join(tmp, "stub.mjs"), `
+globalThis.fetch = async (url) => {
+  const u = new URL(url);
+  if (u.hostname !== "site.test") throw new Error("unexpected request to " + u.hostname);
+  if (u.pathname === "/health") return new Response(JSON.stringify({ ok: true, release: null }), { headers: { "content-type": "application/json" } });
+  return new Response("<html>", { headers: { "content-type": "text/html" } });
+};`);
+  const cliRun = (...extra) => {
+    const out = path.join(tmp, `attestation-${extra.join("_").replace(/[^\w-]/g, "")}.json`);
+    const r = spawnSync(process.execPath, ["--import", path.join(tmp, "stub.mjs"), path.join(root, "scripts/attest.mjs"), "--base", "https://site.test", "--repo", "o/n", "--main", MAIN, "--json", out, ...extra],
+      { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "", GH_TOKEN: "", GITHUB_TOKEN: "" } });
+    return { ...r, written: fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null };
+  };
+  let r = cliRun("--offset-minutes", "5", "--after-run", "49277670545");
+  check("#548 CLI: --offset-minutes and --after-run are written to attestation.json and the summary; the exit code is the state's",
+    r.status === 1 && r.written?.state === "unknown-release" && r.written.observation?.offset_minutes === 5 && r.written.observation.after_run_id === "49277670545"
+    && /\| Observation \| \+5 min check after run 49277670545 \|/.test(r.stdout), { status: r.status, w: r.written, err: r.stderr.slice(0, 300) });
+  for (const extra of [["--offset-minutes", "-5"], ["--offset-minutes", "abc"], ["--offset-minutes"], ["--after-run", "latest"], ["--offset-minutes", "--after-run", "5"]]) {
+    r = cliRun(...extra);
+    check(`#548 CLI: ${extra.join(" ")} is a usage error (exit 2) and writes nothing`, r.status === 2 && r.written === null && /usage: attest\.mjs .*--offset-minutes/.test(r.stderr), { status: r.status, err: r.stderr });
+  }
+}
+
 // Simulated out-of-band publish: a scheduled run before and after it.
 const before = await run(prod());
 const after = await run(prod({ worker: BRANCH, site: "html" }));
@@ -187,7 +231,8 @@ check("summary: 'Not deployed' lists the commits newest first and flags pending 
 
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
 check("attest.yml: scheduled and on demand", /schedule:\s*\n\s+- cron:/.test(wf) && /workflow_dispatch:/.test(wf));
-check("attest.yml: no deploy credential or any secret", !/secrets\./.test(wf) && !/CLOUDFLARE_API_TOKEN/.test(wf));
+check("attest.yml: only the external heartbeat secret, no deploy credential",
+  [...wf.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL" && !/CLOUDFLARE_API_TOKEN/.test(wf));
 check("attest.yml: read-only permissions", /permissions:\s*\n\s+contents: read/.test(wf) && !/: write/.test(wf));
 check("attest.yml: compares against main's head", /--main/.test(wf) && /refs\/heads\/main|main/.test(wf));
 

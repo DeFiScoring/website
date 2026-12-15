@@ -1,0 +1,1148 @@
+{
+  "schema": "browser-matrix-report/2",
+  "site": "_site",
+  "not_found_handling": "single-page-application",
+  "required_engines": [],
+  "engines": [
+    {
+      "engine": "chromium",
+      "status": "tested",
+      "version": "158.0.8127.88"
+    },
+    {
+      "engine": "firefox",
+      "status": "not tested",
+      "reason": "firefox browser not installed (npx playwright install firefox)"
+    },
+    {
+      "engine": "webkit",
+      "status": "not tested",
+      "reason": "webkit browser not installed (npx playwright install webkit)"
+    }
+  ],
+  "views": [
+    {
+      "engine": "chromium",
+      "view": "/research/",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Asset research index",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false,
+          "emptyShown": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Asset research index",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "emptyShown": false
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Asset research index",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "emptyShown": false
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        }
+      },
+      "empty": {
+        "390": {
+          "text": "∅ Nothing to show · No matches No asset in this snapshot matches the filters. Clear filters",
+          "shownOnNormalLoad": false,
+          "badText": null,
+          "pageErrors": 0
+        },
+        "desktop": {
+          "text": "∅ Nothing to show · No matches No asset in this snapshot matches the filters. Clear filters",
+          "shownOnNormalLoad": false,
+          "badText": null,
+          "pageErrors": 0
+        }
+      },
+      "live_unavailable": {
+        "leaked": [],
+        "stateElements": 2,
+        "pageErrors": 0
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Asset research index",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Asset research index",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Asset research index",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Corvid Oracle (CVO)",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Corvid Oracle (CVO)",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Corvid Oracle (CVO)",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        }
+      },
+      "export": {
+        "390": {
+          "json": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.json",
+            "bytes": 10132,
+            "snapshot_id": "ds-demo-2026-12-01"
+          },
+          "csv": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.csv",
+            "bytes": 7137,
+            "rows": 42
+          }
+        },
+        "desktop": {
+          "json": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.json",
+            "bytes": 10132,
+            "snapshot_id": "ds-demo-2026-12-01"
+          },
+          "csv": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.csv",
+            "bytes": 7137,
+            "rows": 42
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Compare assets",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Compare assets",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Compare assets",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      },
+      "data": {
+        "390": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        },
+        "desktop": {
+          "hang": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "loading"
+            ],
+            "pageErrors": 0
+          },
+          "http-500": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          },
+          "malformed": {
+            "badText": null,
+            "stateElements": 2,
+            "states": [
+              "unavailable"
+            ],
+            "pageErrors": 0
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-11-24",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Corvid Oracle (CVO)",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Corvid Oracle (CVO)",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Corvid Oracle (CVO)",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 40,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      },
+      "export": {
+        "390": {
+          "json": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-11-24.json",
+            "bytes": 10218,
+            "snapshot_id": "ds-demo-2026-11-24"
+          },
+          "csv": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-11-24.csv",
+            "bytes": 7157,
+            "rows": 42
+          }
+        },
+        "desktop": {
+          "json": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-11-24.json",
+            "bytes": 10218,
+            "snapshot_id": "ds-demo-2026-11-24"
+          },
+          "csv": {
+            "name": "CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-11-24.csv",
+            "bytes": 7157,
+            "rows": 42
+          }
+        }
+      }
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-12-01",
+      "viewports": {
+        "390": {
+          "status": 200,
+          "heading": "Minnow (MIN)",
+          "overflow": {
+            "scrollWidth": 390,
+            "clientWidth": 390,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 34,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": [],
+          "focusHeading": false
+        },
+        "desktop": {
+          "status": 200,
+          "heading": "Minnow (MIN)",
+          "overflow": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "textScale": {
+            "scrollWidth": 1280,
+            "clientWidth": 1280,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 37,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        },
+        "200%": {
+          "status": 200,
+          "heading": "Minnow (MIN)",
+          "overflow": {
+            "scrollWidth": 640,
+            "clientWidth": 640,
+            "overflows": false
+          },
+          "keyboard": {
+            "count": 33,
+            "reachedMain": true,
+            "problems": []
+          },
+          "charts": []
+        }
+      },
+      "export": {
+        "390": {
+          "json": {
+            "name": "MIN_ast_rk22dh492g8ah6x56waah9xxmt_ds-demo-2026-12-01.json",
+            "bytes": 8770,
+            "snapshot_id": "ds-demo-2026-12-01"
+          },
+          "csv": {
+            "name": "MIN_ast_rk22dh492g8ah6x56waah9xxmt_ds-demo-2026-12-01.csv",
+            "bytes": 6786,
+            "rows": 39
+          }
+        },
+        "desktop": {
+          "json": {
+            "name": "MIN_ast_rk22dh492g8ah6x56waah9xxmt_ds-demo-2026-12-01.json",
+            "bytes": 8770,
+            "snapshot_id": "ds-demo-2026-12-01"
+          },
+          "csv": {
+            "name": "MIN_ast_rk22dh492g8ah6x56waah9xxmt_ds-demo-2026-12-01.csv",
+            "bytes": 6786,
+            "rows": 39
+          }
+        }
+      }
+    }
+  ],
+  "unknown": [
+    {
+      "engine": "chromium",
+      "path": "/research/no-such-page/",
+      "status": 200,
+      "heading": "Your on-chain credit score. Instant. Verifiable. Actionable."
+    },
+    {
+      "engine": "chromium",
+      "path": "/research/asset/?id=ast_000000000000000000000000zz",
+      "status": 200,
+      "heading": "Asset unavailable"
+    },
+    {
+      "engine": "chromium",
+      "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=not-a-date",
+      "status": 200,
+      "heading": "Asset not found"
+    },
+    {
+      "engine": "chromium",
+      "path": "/research/rating/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&snapshot=ds-no-such-snapshot",
+      "status": 200,
+      "heading": "Rating not found"
+    }
+  ],
+  "failures": [],
+  "known": [
+    {
+      "engine": "chromium",
+      "view": "/research/",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-11-24",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_rk22dh492g8ah6x56waah9xxmt&as_of=2026-12-01",
+      "viewport": "390",
+      "check": "focus lands on the heading after navigation",
+      "ok": false,
+      "detail": "focus not on h1",
+      "issue": "#136"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/no-such-page/",
+      "viewport": "desktop",
+      "check": "unknown path answers 404",
+      "ok": false,
+      "detail": "200 with h1 \"Your on-chain credit score. Instant. Verifiable. Actionable.\" (not_found_handling=single-page-application)",
+      "issue": "#80"
+    },
+    {
+      "engine": "chromium",
+      "view": "/research/asset/?id=ast_000000000000000000000000zz",
+      "viewport": "desktop",
+      "check": "unknown identifier says \"Asset not found\"",
+      "ok": false,
+      "detail": "h1 \"Asset unavailable\"",
+      "issue": "#80"
+    }
+  ],
+  "not_tested": [],
+  "workflow": {
+    "steps": [
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "step": "export",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "completed": true,
+        "detail": "json: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.json, parsed, snapshot ds-demo-2026-12-01; csv: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.csv, parsed, 42 row(s) naming the snapshot"
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "step": "export",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "completed": true,
+        "detail": "json: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.json, parsed, snapshot ds-demo-2026-12-01; csv: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.csv, parsed, 42 row(s) naming the snapshot"
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "step": "discover",
+        "view": "/research/",
+        "completed": true,
+        "detail": "Tab reached the asset's link in 158 stops"
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "step": "inspect",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "completed": true,
+        "detail": "Enter on the link gave /research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01 h1=\"Corvid Oracle (CVO)\""
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "step": "compare",
+        "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "completed": true,
+        "detail": "Enter on the compare link gave /research/compare/?ids=ast_ervv4jzx144rxjr0q3jy8cns3s%2Cast_fp05emyvch71mfxpj2jb5t1hfy showing 2 of 2 assets"
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "step": "discover",
+        "view": "/research/",
+        "completed": true,
+        "detail": "Tab reached the asset's link in 142 stops"
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "step": "inspect",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "completed": true,
+        "detail": "Enter on the link gave /research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01 h1=\"Corvid Oracle (CVO)\""
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "step": "compare",
+        "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "completed": true,
+        "detail": "Enter on the compare link gave /research/compare/?ids=ast_ervv4jzx144rxjr0q3jy8cns3s%2Cast_fp05emyvch71mfxpj2jb5t1hfy showing 2 of 2 assets"
+      }
+    ],
+    "states": [
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/",
+        "state": "empty",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/",
+        "state": "empty",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/?cohort=fungible&as_of=2026-11-24&sort=-severity",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "390",
+        "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "state": "degraded",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "state": "loading",
+        "observed": true
+      },
+      {
+        "engine": "chromium",
+        "viewport": "desktop",
+        "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+        "state": "degraded",
+        "observed": true
+      }
+    ]
+  },
+  "self_test": {
+    "chromium": {
+      "negative": {
+        "overflow": true,
+        "focusProblem": true,
+        "chartMissingAlt": true,
+        "badText": true,
+        "noState": true,
+        "noEmptyState": true
+      },
+      "positive": {
+        "overflow": false,
+        "focusProblem": false,
+        "chartMissingAlt": false,
+        "badText": false,
+        "noState": false,
+        "noEmptyState": false
+      }
+    }
+  },
+  "skips": [
+    {
+      "engine": "firefox",
+      "reason": "firefox browser not installed (npx playwright install firefox)",
+      "issue": "#140"
+    },
+    {
+      "engine": "webkit",
+      "reason": "webkit browser not installed (npx playwright install webkit)",
+      "issue": "#140"
+    }
+  ],
+  "support_statement": "Automated keyboard checks ran on 2026-12-14 at 1280×800, 390×844 and 1280×800 at 200% zoom in: Chromium 158.0.8127.88. Not tested: Firefox (firefox browser not installed (npx playwright install firefox)). Not tested: WebKit (webkit browser not installed (npx playwright install webkit)). Real devices and assistive technologies are covered only by the recorded manual pass (docs/accessibility-manual-pass.md); emulation is not a device result. This statement records what was run; it is not a conformance or certification claim.",
+  "workflows_evidence": {
+    "runs": [
+      {
+        "viewport": "desktop",
+        "input": "keyboard",
+        "engine": "chromium",
+        "engine_versions": {
+          "chromium": "158.0.8127.88"
+        },
+        "steps": [
+          {
+            "name": "discover",
+            "reached": true,
+            "view": "/research/",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "Tab reached the asset's link in 142 stops"
+              }
+            ]
+          },
+          {
+            "name": "inspect",
+            "reached": true,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "Enter on the link gave /research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01 h1=\"Corvid Oracle (CVO)\""
+              }
+            ]
+          },
+          {
+            "name": "compare",
+            "reached": true,
+            "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "Enter on the compare link gave /research/compare/?ids=ast_ervv4jzx144rxjr0q3jy8cns3s%2Cast_fp05emyvch71mfxpj2jb5t1hfy showing 2 of 2 assets"
+              }
+            ]
+          },
+          {
+            "name": "export",
+            "reached": true,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "json: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.json, parsed, snapshot ds-demo-2026-12-01; csv: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.csv, parsed, 42 row(s) naming the snapshot"
+              }
+            ]
+          }
+        ],
+        "states_covered": [
+          "loading",
+          "empty",
+          "degraded"
+        ]
+      },
+      {
+        "viewport": "390",
+        "input": "keyboard",
+        "engine": "chromium",
+        "engine_versions": {
+          "chromium": "158.0.8127.88"
+        },
+        "steps": [
+          {
+            "name": "discover",
+            "reached": true,
+            "view": "/research/",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "Tab reached the asset's link in 158 stops"
+              }
+            ],
+            "known_issues": [
+              "#136"
+            ]
+          },
+          {
+            "name": "inspect",
+            "reached": true,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "Enter on the link gave /research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01 h1=\"Corvid Oracle (CVO)\""
+              }
+            ],
+            "known_issues": [
+              "#136"
+            ]
+          },
+          {
+            "name": "compare",
+            "reached": true,
+            "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "Enter on the compare link gave /research/compare/?ids=ast_ervv4jzx144rxjr0q3jy8cns3s%2Cast_fp05emyvch71mfxpj2jb5t1hfy showing 2 of 2 assets"
+              }
+            ],
+            "known_issues": [
+              "#136"
+            ]
+          },
+          {
+            "name": "export",
+            "reached": true,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "evidence": [
+              {
+                "engine": "chromium",
+                "detail": "json: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.json, parsed, snapshot ds-demo-2026-12-01; csv: downloaded CVO_ast_fp05emyvch71mfxpj2jb5t1hfy_ds-demo-2026-12-01.csv, parsed, 42 row(s) naming the snapshot"
+              }
+            ],
+            "known_issues": [
+              "#136"
+            ]
+          }
+        ],
+        "states_covered": [
+          "loading",
+          "empty",
+          "degraded"
+        ]
+      }
+    ]
+  }
+}

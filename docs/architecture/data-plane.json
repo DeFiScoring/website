@@ -57,7 +57,8 @@
         "M2": "A backfill queue separate from live ingestion, so backfill cannot starve freshness.",
         "M3": "Unchanged."
       },
-      "m1_availability": "unconfirmed",
+      "m1_availability": "available",
+      "m1_availability_limit": "queues.plan",
       "m1_interim_path": "worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed."
     },
     "d1": {
@@ -83,7 +84,8 @@
         "M2": "Unchanged; lifecycle rules per prefix (see retention).",
         "M3": "Unchanged."
       },
-      "m1_availability": "unconfirmed",
+      "m1_availability": "owner action needed",
+      "m1_availability_note": "The R2 bucket needs owner approval (open_decisions gated-bindings); until then no r2_buckets binding may appear in wrangler.jsonc and the interim path below applies.",
       "m1_interim_path": "No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1."
     },
     "kv": {
@@ -114,28 +116,28 @@
     "M3": ["main", "routes", "assets", "ai", "observability", "kv_namespaces", "d1_databases", "triggers", "queues", "r2_buckets"]
   },
   "limits": [
-    { "id": "workers.subrequests", "component": "workers_api", "limit": "Subrequests per invocation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "workers.cpu.http", "component": "workers_api", "limit": "CPU time per HTTP request", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "workers.cpu.cron", "component": "scheduled_triggers", "limit": "CPU time per Cron Trigger invocation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "workers.memory", "component": "workers_api", "limit": "Memory per isolate", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "cron.count", "component": "scheduled_triggers", "limit": "Cron Triggers per Worker / account", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "cron.granularity", "component": "scheduled_triggers", "limit": "Schedule granularity and missed-run behaviour", "value": null, "plan": null, "url": "https://developers.cloudflare.com/workers/configuration/cron-triggers/", "read_on": null, "status": "unconfirmed" },
-    { "id": "queues.batch", "component": "queues", "limit": "Max batch size and batch wait", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "queues.message", "component": "queues", "limit": "Message size, retention and max delay", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "queues.retries", "component": "queues", "limit": "Max retries and dead-letter behaviour", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "queues.consumer", "component": "queues", "limit": "Consumer concurrency and wall time", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "queues.delivery", "component": "queues", "limit": "Delivery semantics", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/", "read_on": null, "status": "unconfirmed" },
-    { "id": "queues.plan", "component": "queues", "limit": "Availability on the account's plan", "value": null, "plan": null, "url": "https://developers.cloudflare.com/queues/platform/pricing/", "read_on": null, "status": "unconfirmed" },
-    { "id": "d1.size", "component": "d1", "limit": "Max database size and storage per account", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "d1.row", "component": "d1", "limit": "Max row / string / BLOB size", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "d1.statement", "component": "d1", "limit": "Max SQL statement length and bound parameters", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "d1.queries", "component": "d1", "limit": "Queries per Worker invocation and per-query time", "value": null, "plan": null, "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "r2.object", "component": "r2", "limit": "Max object and single-upload size", "value": null, "plan": null, "url": "https://developers.cloudflare.com/r2/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "r2.key_rate", "component": "r2", "limit": "Writes per second to the same key", "value": null, "plan": null, "url": "https://developers.cloudflare.com/r2/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "r2.classes", "component": "r2", "limit": "Class A / Class B operations and free allowance", "value": null, "plan": null, "url": "https://developers.cloudflare.com/r2/pricing/", "read_on": null, "status": "unconfirmed" },
-    { "id": "kv.value", "component": "kv", "limit": "Max value, key and metadata size", "value": null, "plan": null, "url": "https://developers.cloudflare.com/kv/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "kv.write_rate", "component": "kv", "limit": "Writes per second to the same key; operations per invocation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/kv/platform/limits/", "read_on": null, "status": "unconfirmed" },
-    { "id": "kv.consistency", "component": "kv", "limit": "Consistency model and propagation", "value": null, "plan": null, "url": "https://developers.cloudflare.com/kv/concepts/how-kv-works/", "read_on": null, "status": "unconfirmed" }
+    { "id": "workers.subrequests", "component": "workers_api", "limit": "Subrequests per invocation", "value": 10000, "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": "2026-12-14", "status": "confirmed", "note": "10,000 per invocation by default, configurable up to 10 million in the Wrangler `limits` block; KV, D1 and R2 calls count as subrequests (Free: 50)" },
+    { "id": "workers.cpu.http", "component": "workers_api", "limit": "CPU time per HTTP request", "value": "5 min maximum (default 30 s)", "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "workers.cpu.cron", "component": "scheduled_triggers", "limit": "CPU time per Cron Trigger invocation", "value": "5 min maximum (default 30 s) for schedules under 1 hour; 15 min for intervals of 1 hour or more; 15 min wall time", "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "workers.memory", "component": "workers_api", "limit": "Memory per isolate", "value": "128 MB per isolate", "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "cron.count", "component": "scheduled_triggers", "limit": "Cron Triggers per Worker / account", "value": "1,000 Cron Triggers per account (Free: 5)", "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "cron.granularity", "component": "scheduled_triggers", "limit": "Schedule granularity and missed-run behaviour", "value": "1 minute (five-field cron, UTC); a change takes up to 15 minutes to propagate and scheduled invocations can be missed until it has", "plan": "workers_paid", "url": "https://developers.cloudflare.com/workers/configuration/cron-triggers/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "queues.batch", "component": "queues", "limit": "Max batch size and batch wait", "value": "100 messages per consumer batch; batch wait up to 60 s; sendBatch up to 100 messages or 256 KB", "plan": "workers_paid", "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "queues.message", "component": "queues", "limit": "Message size, retention and max delay", "value": "128 KB per message; retention 4 days by default, configurable to 14 days; delaySeconds up to 24 hours", "plan": "workers_paid", "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "queues.retries", "component": "queues", "limit": "Max retries and dead-letter behaviour", "value": "100 retries per message", "plan": "workers_paid", "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "queues.consumer", "component": "queues", "limit": "Consumer concurrency and wall time", "value": "250 concurrent push-based consumer invocations; 15 min wall clock per invocation; consumer CPU configurable to 5 min", "plan": "workers_paid", "url": "https://developers.cloudflare.com/queues/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "queues.delivery", "component": "queues", "limit": "Delivery semantics", "value": "at least once by default (a message may occasionally be delivered more than once)", "plan": "workers_paid", "url": "https://developers.cloudflare.com/queues/reference/delivery-guarantees/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "queues.plan", "component": "queues", "limit": "Availability on the account's plan", "value": "offered on Workers Free (10,000 operations/day, 24 h retention) and Workers Paid (1,000,000 operations/month included, then $0.40 per million)", "plan": "workers_paid", "url": "https://developers.cloudflare.com/queues/platform/pricing/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "d1.size", "component": "d1", "limit": "Max database size and storage per account", "value": "10 GB per database; 1 TB per account", "plan": "workers_paid", "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "d1.row", "component": "d1", "limit": "Max row / string / BLOB size", "value": "2,000,000 bytes per string, BLOB or row", "plan": "workers_paid", "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "d1.statement", "component": "d1", "limit": "Max SQL statement length and bound parameters", "value": "100,000 bytes per SQL statement; 100 bound parameters per query; 5 terms per compound SELECT", "plan": "workers_paid", "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "d1.queries", "component": "d1", "limit": "Queries per Worker invocation and per-query time", "value": 1000, "plan": "workers_paid", "url": "https://developers.cloudflare.com/d1/platform/limits/", "read_on": "2026-12-14", "status": "confirmed", "note": "1,000 queries per Worker invocation (Free: 50); 30 s maximum per query" },
+    { "id": "r2.object", "component": "r2", "limit": "Max object and single-upload size", "value": "5 TiB per object; 5 GiB single-part upload; 4.995 TiB multipart", "plan": "workers_paid", "url": "https://developers.cloudflare.com/r2/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "r2.key_rate", "component": "r2", "limit": "Writes per second to the same key", "value": "1 concurrent write per second to the same object key", "plan": "workers_paid", "url": "https://developers.cloudflare.com/r2/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "r2.classes", "component": "r2", "limit": "Class A / Class B operations and free allowance", "value": "Standard storage: Class A $4.50 per million, Class B $0.36 per million; 1 million Class A and 10 million Class B included per month", "plan": "workers_paid", "url": "https://developers.cloudflare.com/r2/pricing/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "kv.value", "component": "kv", "limit": "Max value, key and metadata size", "value": "25 MiB value; 512-byte key; 1,024-byte metadata", "plan": "workers_paid", "url": "https://developers.cloudflare.com/kv/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "kv.write_rate", "component": "kv", "limit": "Writes per second to the same key; operations per invocation", "value": "1 write per second to the same key; 1,000 operations per Worker invocation", "plan": "workers_paid", "url": "https://developers.cloudflare.com/kv/platform/limits/", "read_on": "2026-12-14", "status": "confirmed" },
+    { "id": "kv.consistency", "component": "kv", "limit": "Consistency model and propagation", "value": "eventually consistent: usually visible at once where written, up to 60 s or more elsewhere", "plan": "workers_paid", "url": "https://developers.cloudflare.com/kv/concepts/how-kv-works/", "read_on": "2026-12-14", "status": "confirmed" }
   ],
   "retention": {
     "raw evidence": { "store": "r2", "rule": "Immutable; create-only writes. Kept while any published snapshot or the point-in-time archive (#118) cites it. A licence that forbids retention (#195) overrides this, and then only the hash and locator are kept." },
@@ -148,9 +150,14 @@
   },
   "cost_model": {
     "inputs": ["assets", "sources", "observations per day", "evidence bytes per observation", "reads per day"],
-    "ceiling": "to be set after baseline measurement",
+    "ceiling": "$50 per month",
+    "ceiling_monthly_usd": 50,
+    "ceiling_source": "docs/architecture/load-prices.json (ceiling.approved_monthly_usd)",
     "measurement_issue": "#203",
-    "approved_by": null,
+    "approved_by": "project owner (#193)",
+    "approved_on": "2026-12-13",
+    "verdict": "not_computed",
+    "verdict_note": "The comparison of the measured monthly projection with the ceiling stays not_computed until the #203 baseline runs live in the isolated environment.",
     "alarm_action": "Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention."
   },
   "node_independence": {
@@ -168,8 +175,8 @@
   ],
   "open_decisions": [
     { "id": "r2-interim-path", "question": "Until the R2 evidence bucket is approved, may a source publish observations with raw_ref null (body hash and safeLocator() recorded in the D1 manifest), or must it publish as unavailable?", "options": ["Publish with raw_ref null, a warning and the D1 hash/locator (the M1 interim path in this record)", "Refuse to publish: no stored evidence means unavailable (publishWithEvidence in #369)"], "owner": "repository owner", "status": "decided", "blocking": ["#193", "#196"], "note": "Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.", "decided_by": "repository owner", "decided_at": "2026-12-10", "decision": "Publish as unavailable: no stored evidence, no published value (#369 publishWithEvidence). The raw_ref-null interim path is withdrawn." },
-    { "id": "limits-confirmation", "question": "Confirm each service limit against the current Cloudflare documentation for the account's plan.", "options": ["Confirm per limit with a dated source", "Leave unconfirmed and keep the load test in modelled_offline mode"],"owner": "repository owner", "status": "open", "blocking": ["#193", "#203"],"note": "The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells." },
-    { "id": "cost-ceiling", "question": "Set the monthly cost ceiling once the baseline load test has run in an isolated environment.", "options": ["Approve a ceiling from the #203 baseline", "Keep the ceiling unset and block paid-platform features"],"owner": "repository owner", "status": "open", "blocking": ["#203", "#80"] },
+    { "id": "limits-confirmation", "question": "Confirm each service limit against the current Cloudflare documentation for the account's plan.", "options": ["Confirm per limit with a dated source", "Leave unconfirmed and keep the load test in modelled_offline mode"],"owner": "repository owner", "status": "decided", "blocking": ["#193", "#203"],"note": "Every limit cell was read on 2026-12-14 from its linked Cloudflare page for the Workers Paid plan; readLimits in #356 still ignores any cell that is not confirmed.", "decided_by": "S06 reading the linked official pages (commit 40fb2666); owner acceptance follows with this record", "decided_at": "2026-12-14", "decision": "Confirmed per limit with a dated source: every cell in the limits table is confirmed (read 2026-12-14, Workers Paid)." },
+    { "id": "cost-ceiling", "question": "Set the monthly cost ceiling once the baseline load test has run in an isolated environment.", "options": ["Approve a ceiling from the #203 baseline", "Keep the ceiling unset and block paid-platform features"],"owner": "repository owner", "status": "decided", "blocking": ["#203", "#80"], "decided_by": "project owner (#193)", "decided_at": "2026-12-13", "decision": "Monthly ceiling $50 (docs/architecture/load-prices.json); the #203 comparison stays not_computed until the baseline runs live." },
     { "id": "retention-durations", "question": "Approve the retention durations per data class, including how long tombstoned evidence rows are kept.", "options": ["Accept the rules in this record", "Set different durations"],"owner": "repository owner", "status": "open", "blocking": ["#118", "#193"] },
     { "id": "gated-bindings", "question": "Approve the R2 bucket and the isolated non-production environment before any of their bindings appear in wrangler.jsonc.", "options": ["Approve; the release footprint check (scripts/footprint.mjs, #353) then allows them", "Defer; the footprint check keeps failing any gated binding"],"owner": "repository owner", "status": "open", "blocking": ["#80", "#202"] },
     { "id": "source-licensing", "question": "Licence terms per source that decide whether raw bodies may be stored or only hashed.", "options": ["Owner decision per source"],"owner": "repository owner", "status": "open", "blocking": ["#195"] }

@@ -7,7 +7,7 @@ Version: `1`. Changing a type, sub-kind or mandatory field is a contract change:
 
 | Type | Can attest | Cannot attest | Sub-kinds | Type-specific mandatory fields |
 |---|---|---|---|---|
-| `chain_state` | contract or account state at a specific block | market value; any legal claim | `account_balance`, `contract_call`, `tx_count`, `block_tip`, `gas_price` | `chain_id`, `block_number`, `block_hash`, `finality` |
+| `chain_state` | contract or account state at a specific block, and the logs a block emitted | market value; any legal claim; that an event was an incident | `account_balance`, `contract_call`, `tx_count`, `block_tip`, `gas_price`, `event_log` (#508) | `chain_id`, `block_number`, `block_hash`, `finality` |
 | `chain_index` | a third party's derived view of history (transfers, token discovery, ownership, off-chain signed votes) | completeness; finality | `token_discovery`, `transfer_history`, `nft_ownership`, `event_logs`, `offchain_governance` | — |
 | `market_feed` | a vendor's aggregated price, supply or rate | executable liquidity; independence from other figures of the same vendor | `spot_price`, `fx_rate`, `supply`, `identifier_lookup` | — |
 | `protocol_aggregate` | a vendor's computed aggregate (e.g. TVL) | the holdings of any party | `tvl`, `protocol_metadata` | — |
@@ -91,3 +91,6 @@ Today no call site produces an envelope. Read paths still record only a provider
 ## Changelog
 
 - **1** (2026-12-09): initial taxonomy — eight types, envelope, corroboration rule, call-site classification (#194).
+  Fingerprint: 6fdee2157d97067c22330b6594607bd78d2e4a8f44b519ae1d4fb0194507cc3f
+
+The fingerprint is the SHA-256 of `JSON.stringify({ EVIDENCE_TYPES, COMMON_REQUIRED, COMMON_OPTIONAL })` as exported by `worker/lib/evidence.js`. `test/evidence-types.mjs` recomputes it and fails if the entry for the current `EVIDENCE_TAXONOMY_VERSION` does not carry it, so a taxonomy change must come with a version bump or, at least, a deliberate fingerprint update in this changelog.
