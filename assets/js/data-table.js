@@ -72,6 +72,11 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  // Only the two known densities ever reach markup; anything else is the default.
+  function density(d) {
+    return DENSITIES.indexOf(d) >= 0 ? d : "comfortable";
+  }
+
   function isMissing(v) {
     return v == null || v === "" || (typeof v === "number" && !isFinite(v));
   }
@@ -182,7 +187,7 @@
 
   function headCell(spec, state, col, i, pinned) {
     var cls = [col.quantity ? "num" : "", col.className || "", pinned === col ? "dt-pin" : ""].filter(Boolean).join(" ");
-    var a = ' scope="col"' + (cls ? ' class="' + cls + '"' : "") + ' data-col="' + esc(col.key) + '"';
+    var a = ' scope="col"' + (cls ? ' class="' + esc(cls) + '"' : "") + ' data-col="' + esc(col.key) + '"';
     if (!sortableCol(spec, col)) return "<th" + a + ">" + esc(col.label) + "</th>";
     var as = ariaSort(spec, state, col);
     return "<th" + a + ' data-sort="' + esc(col.sort) + '"' + (as ? ' aria-sort="' + as + '"' : "") +
@@ -200,7 +205,7 @@
     var key = st ? null : sortKeyOf(col, row);
     var cls = [col.quantity ? "num" : "", col.className || "", pinned === col ? "dt-pin" : ""].filter(Boolean).join(" ");
     var tag = col.rowHeader ? 'th scope="row"' : "td";
-    return "<" + tag + (cls ? ' class="' + cls + '"' : "") + ' data-label="' + esc(col.label) + '"' +
+    return "<" + tag + (cls ? ' class="' + esc(cls) + '"' : "") + ' data-label="' + esc(col.label) + '"' +
       (key !== null && col.sort ? ' data-value="' + esc(key) + '"' : "") + (st ? ' data-status="' + esc(st.state) + '"' : "") + ">" +
       inner + "</" + (col.rowHeader ? "th" : "td") + ">";
   }
@@ -245,6 +250,7 @@
 
   function html(spec, state) {
     state = Object.assign(defaultState(spec), state || {});
+    state.density = density(state.density);
     var f = spec.features || {};
     var cols = visibleColumns(spec, state);
     var rows = order(spec, state);
@@ -253,6 +259,7 @@
     var pin = f.pinFirst ? (cols.filter(function (c) { return c.rowHeader; })[0] || cols[0]) : null;
     var cls = ["dt", spec.className || "", "dt--" + state.density, f.stickyHeader ? "dt--sticky" : "", f.pinFirst ? "dt--pin" : ""].filter(Boolean).join(" ");
     var out = [controlsHtml(spec, state)];
+    cls = esc(cls);
     if (!rows.length) {
       var zero = spec.filtered;
       out.push('<p class="dt-empty" data-state="' + (zero ? "zero-match" : "empty") + '">' +
@@ -365,7 +372,7 @@
         return;
       }
       if (t.hasAttribute("data-density")) {
-        state.density = t.getAttribute("data-density");
+        state.density = density(t.getAttribute("data-density"));
         draw('[data-density="' + state.density + '"]');
         announce(host, (state.density === "compact" ? "Compact" : "Comfortable") + " rows.");
         if (spec.onState) spec.onState(Object.assign({}, state));

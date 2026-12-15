@@ -136,6 +136,16 @@ check("download of a client-sorted complete table follows the displayed order", 
 check("download of a page records page and total", dl.body.page.page === 1 && dl.body.page.total === 60);
 check("download not live: demo false only when meta says so", T.download({ ...page(1), download: { meta: { demo: false } } }).body.demo === false);
 
+// CodeQL js/xss-through-dom on #678: data-density (DOM text) reached the class attribute.
+{
+  const evil = '"><img src=x onerror=alert(1)>';
+  const out = T.html({ ...page(1), className: 'a"b' }, { density: evil });
+  check("density outside the two known values renders as comfortable and never reaches markup",
+    !out.includes("<img") && !out.includes("onerror") && out.includes("dt--comfortable"), out.slice(0, 300));
+  check("a spec class name is escaped in the table's class attribute", !out.includes('a"b') && out.includes("a&quot;b"));
+  check("compact density still renders", T.html(page(1), { density: "compact" }).includes("dt--compact"));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
