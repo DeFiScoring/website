@@ -265,15 +265,10 @@ fail the row.
 | `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | not published (`_config.yml` excludes them and `release-assets.mjs check-publish` refuses a `_site` holding them); the Worker answers **404** `text/plain`, not the home page, once its `isInternalPath()` guard is deployed (#555) | not published, `404.html` |
 | dashboard pages | no `noindex` meta (fixed in the templates, so both builds now carry it) | `noindex, nofollow` |
 
-Unknown `/api/` paths are *routed* to the API Worker on Pages but answered
-identically today, because the Worker still has its own copy of the site. Once
-that copy is removed (below) they become the API's 404.
-
-`HEAD` on a JSON `GET` endpoint (`HEAD /api/auth/methods`) is the same case:
-the Worker routes only `GET` there, so on both paths it answers with its
-static fallback (the home page's headers, `200 text/html`, no body). Identical
-today and pinned by `test/pages-router.mjs`; it too becomes the API's 404 once
-the Worker's copy of the site is removed.
+Unknown `/api/*` paths return JSON 404s through the Worker and through
+Pages with its API binding. Unbound Pages returns 503 `api_not_bound`.
+For example, `HEAD /api/auth/methods` reaches the Worker's fallback on both
+paths and returns the JSON 404 headers with an empty response body.
 
 ## Staging rehearsal — owner, before the cutover (not yet done)
 
