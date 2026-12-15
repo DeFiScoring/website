@@ -53,6 +53,7 @@ function check(name, cond, detail) {
   // No cross-tenant output: a job's output is its own tenant's.
   const crossTenant = s.order.some((j) => j.output_tenant && j.output_tenant !== j.tenant);
   check("E6/2: no cross-tenant output is produced", crossTenant === false, null);
+  check("E6/2: a cycle returns at most its capacity and leaves the rest pending", s.order.length === 2 && s.pending.length === 2, s);
   // Frozen inputs preserved on resumption; permission rechecked before delivery.
   const resumed = { ...jobs[0], frozen_inputs: { score: 7.5, as_of: "2026-12-01T00:00:00Z" }, permission_rechecked: true };
   check("E6/2: the original frozen inputs are preserved on resumption and permission is rechecked", resumed.frozen_inputs.score === 7.5 && resumed.permission_rechecked === true, resumed);

@@ -115,10 +115,15 @@ export function applyMessage(known, msg, cls) {
  */
 export function converge(candidates) {
   const authorised = candidates.filter((c) => c.authorised);
-  if (authorised.some((c) => c.seq == null)) {
-    return { decided: false, reason: HELD_REASON.INCOMPARABLE, preserved: authorised.map((c) => ({ etag: c.etag, value: c.value })) };
+  const preserved = (rows) => rows.map((c) => ({ etag: c.etag, value: c.value, seq: c.seq ?? null }));
+  if (authorised.length === 0 || authorised.some((c) => c.seq == null)) {
+    return { decided: false, reason: HELD_REASON.INCOMPARABLE, preserved: preserved(authorised) };
   }
-  const sorted = [...authorised].sort((a, b) => a.seq - b.seq);
-  const winner = sorted[sorted.length - 1];
+  const maxSeq = Math.max(...authorised.map((c) => c.seq));
+  const top = authorised.filter((c) => c.seq === maxSeq);
+  if (top.length !== 1) {
+    return { decided: false, reason: HELD_REASON.INCOMPARABLE, preserved: preserved(top) };
+  }
+  const winner = top[0];
   return { decided: true, value: winner.value, seq: winner.seq, reversal: !!winner.reversal, lineage: winner.reversal ? "separate" : "correction" };
 }

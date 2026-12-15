@@ -47,6 +47,13 @@ const freshKnown = (over = {}) => ({
   // An explicit later authorised reversal restores 1.00 with separate lineage.
   const rev = converge([orig, corr, { seq: 3, value: 1.00, authorised: true, reversal: true, etag: "e3" }]);
   check("E4/2: a later authorised reversal restores 1.00 with separate lineage", rev.value === 1.00 && rev.reversal === true && rev.lineage === "separate", rev);
+  const none = converge([{ seq: 1, value: 1.00, authorised: false, etag: "e1" }]);
+  check("E4/2: no authorised candidate is held, not decided", none.decided === false && none.reason === HELD_REASON.INCOMPARABLE && none.preserved.length === 0, none);
+  const tied = converge([
+    { seq: 2, value: 1.10, authorised: true, etag: "ea" },
+    { seq: 2, value: 1.20, authorised: true, etag: "eb" },
+  ]);
+  check("E4/2: a tied highest sequence is held with both candidates", tied.decided === false && tied.preserved.length === 2, tied);
 }
 
 // 3. ETags + arrival timestamps alone cannot order incomparable revisions; both preserved; reused identity w/ changed bytes is a conflict.

@@ -79,7 +79,13 @@ export function schedule(jobs, capacityPerCycle) {
       if (queues[t].length) { order.push(queues[t].shift()); progressed = true; }
     }
   }
-  return { order, deduped_count: deduped.length, duplicate_keys_dropped: jobs.length - deduped.length };
+  const cap = Number.isFinite(capacityPerCycle) && capacityPerCycle > 0 ? capacityPerCycle : 0;
+  return {
+    order: order.slice(0, cap),
+    pending: order.slice(cap),
+    deduped_count: deduped.length,
+    duplicate_keys_dropped: jobs.length - deduped.length,
+  };
 }
 
 /** A deferred job keeps a durable id, reason, age and next eligible action. */

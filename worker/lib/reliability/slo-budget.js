@@ -47,7 +47,8 @@ export function replayBudget(windows, { budget, burnThreshold }) {
       next = state;                     // no demand: state carries over, not a burn
     } else {
       remaining -= w.bad;
-      if (remaining < 0) next = WINDOW_STATE.EXHAUSTED;
+      // Zero remaining is spent. A later error-free window does not restore it.
+      if (remaining <= 0) next = WINDOW_STATE.EXHAUSTED;
       else if (w.bad / w.eligible > burnThreshold) next = WINDOW_STATE.BURNING;
       else next = WINDOW_STATE.HEALTHY;
     }

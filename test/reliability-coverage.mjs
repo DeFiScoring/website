@@ -132,7 +132,7 @@ function mulberry32(a) {
     let next;
     if (w.eligible == null || w.bad == null) { next = WINDOW_STATE.UNKNOWN; oWithheld.push(w.index); }
     else if (w.eligible === 0) next = state;
-    else { rem -= w.bad; next = rem < 0 ? WINDOW_STATE.EXHAUSTED : (w.bad / w.eligible > burnThreshold ? WINDOW_STATE.BURNING : WINDOW_STATE.HEALTHY); }
+    else { rem -= w.bad; next = rem <= 0 ? WINDOW_STATE.EXHAUSTED : (w.bad / w.eligible > burnThreshold ? WINDOW_STATE.BURNING : WINDOW_STATE.HEALTHY); }
     if (next !== state) { oTransitions++; state = next; }
   }
   check("E1/D: every transition matches the independent calculation", transitions.length === oTransitions, { got: transitions.length, want: oTransitions });
@@ -141,6 +141,13 @@ function mulberry32(a) {
   check("E1/D: sparse demand does not change state", !transitions.some((t) => t.index === 22), transitions.filter((t) => t.index >= 20 && t.index <= 24));
   check("E1/D: a window with incomplete measurement yields no service claim", claimForWindow({ index: 5, eligible: null, bad: null }) === null, null);
   check("E1/D: a complete window yields a countable claim", claimForWindow({ index: 0, eligible: 100, bad: 1 })?.good === 99, null);
+
+  const exact = replayBudget(
+    [{ index: 0, eligible: 10, bad: 5 }, { index: 1, eligible: 10, bad: 0 }],
+    { budget: 5, burnThreshold: 0.2 },
+  );
+  check("E1/D: a budget that lands on zero stays exhausted through a later clean window",
+    exact.finalState === WINDOW_STATE.EXHAUSTED && exact.transitions.some((t) => t.to === WINDOW_STATE.EXHAUSTED), exact);
 }
 
 const failed = results.filter((r) => !r.ok);
