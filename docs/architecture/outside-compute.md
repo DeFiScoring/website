@@ -14,6 +14,8 @@
 
 No row blocks an M0–M2 issue: every consumer relation is `later`. `test/prerequisites.mjs` enforces that.
 
+The advanced-method entry table (#516, [`advanced-model-entry.json`](../models/advanced-model-entry.json)) proposes one combined row, `outside-compute-model-research`. This record splits it into `outside-cpu-batch-compute` and `outside-accelerator-compute`, because the evidence that would justify each differs (option b versus c below). When the owner rules on these register rows, the entry table's proposed row is retired in their favour; until then both describe the same undecided need and neither blocks M0–M2. The table's other proposed row, `position-level-lending-data` (#509), is a data row, not a compute row, and stays with #202.
+
 ## Questions sheet
 
 Each answer cites a measurement, or is the placeholder "to be set after baseline measurement" with the issue that measures it.
