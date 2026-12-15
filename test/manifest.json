@@ -209,6 +209,7 @@
   {"id":"release-record","file":"test/release-record.mjs","lane":"runner","workflows":[".github/workflows/deploy.yml",".github/workflows/tests.yml"],"prerequisites":["chromium","site-build","git-history"],"owner":"#284","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"replay","file":"test/replay.mjs","lane":"runner","prerequisites":[],"owner":"#199","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"report-record","file":"test/report-record.mjs","lane":"runner","prerequisites":[],"owner":"#335","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"report-render","file":"test/report-render.mjs","lane":"deferred","prerequisites":[],"owner":"#234","exit":{"code":0,"total":"suite-result"},"budget_s":30,"deferred":{"reason":"report renderers: four formats from one stored record, field parity, byte regeneration (43 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"rescore-queue","file":"test/rescore-queue.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#330","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"rescore","file":"test/rescore.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"research-asset-a11y","file":"test/research-asset-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#218","exit":{"code":0,"total":"none"},"budget_s":120},

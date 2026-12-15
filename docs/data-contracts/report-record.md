@@ -3,9 +3,10 @@
 Module: `worker/lib/report-record.js` (pure). Tests: `test/report-record.mjs`.
 Record schema `report-record/1`.
 
-**Status: record, hash and verification logic only.** The `reports` table, the
-`/api/v1/reports*` handlers, `report-render.js`, the exports page, and
-retention and storage (#114) are not part of this slice.
+**Status: record, hash, verification and rendering logic.** The renderers
+are `worker/lib/report-render.js` (tests: `test/report-render.mjs`, see
+"Rendering"). The `reports` table, the `/api/v1/reports*` routes, the
+exports page, and retention and storage (#114) are not part of this slice.
 
 ## What a record is
 
@@ -77,3 +78,40 @@ changelog link. Stored values never change.
 
 A snapshot with `status: "demo"`, `subject.kind: "demo"` or a watermark is
 refused with `422 demo_not_recorded`. Demo exports are never recorded.
+
+## Rendering (`worker/lib/report-render.js`, `report-render/1`)
+
+`renderReport(record, format, { status })` renders `json`, `csv`, `html` or
+`pdf` from the **stored record only**. It returns `{ body, media_type,
+filename, artifact_hash, content_hash }`, where `artifact_hash` is the
+sha256 of the bytes.
+
+- **One basis.** A record whose stored content no longer hashes to its
+  `content_hash` is refused (`500 integrity_check_failed`); a tombstone is
+  `410`; a demo snapshot is `422 demo_not_rendered`.
+- **One identity block** in every format: `report_id`, `content_hash`,
+  `record_schema`, `render_version`, `type`, subject, `created_at` (the
+  as-of), `snapshot_schema`, `model_versions` (or `template@version` for a
+  scenario run), `citations` (`snapshot_ids`, `lookthrough_id`,
+  `price_snapshot_id`, `run_id`, `incident_id` as present), `inputs`,
+  `status` and `banner`.
+- **One field table** in every format: each snapshot leaf as a JSON pointer
+  and its canonical JSON value. Nothing is formatted, rounded or filled: an
+  unpriced, unknown or withheld value stays `null` with its status, and an
+  observed zero stays `"0"`.
+- **Cover section.** `status` from `reportStatus()` is rendered in every
+  format; superseded or corrected adds a notice with the date and changelog
+  link (a visible note in HTML). It is not part of the content hash, so the
+  values never change; an artifact is verified with the status it was made
+  with.
+- **PDF** is written directly (PDF 1.4, Courier, no creation date, ASCII
+  only; non-ASCII text is `\u` escaped inside the JSON values), so it is as
+  deterministic as the text formats, and its text layer is read back for the
+  comparison. Long lines wrap with a `> ` continuation marker.
+
+Checks:
+- `verifyArtifact(record, format, body, { status })` regenerates the format
+  and compares bytes, naming the first differing line.
+- `parseRendered(format, body)` reads the identity block and field table back
+  out of any format, and `formatParity(record)` requires all four to agree
+  with the record, value for value.
