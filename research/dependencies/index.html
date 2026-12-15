@@ -1,0 +1,41 @@
+---
+layout: default
+permalink: /research/dependencies/
+title: Dependencies
+description: Recorded dependencies of an asset, protocol, deployment or entity, in both directions, as a nested list and a table, with the source and date of every edge.
+noindex: true
+sitemap: false
+---
+{%- comment -%}
+  Table-first dependency explorer (#518; data #517). ?subject=… or ?subjects=a,b
+  Renders worker/lib/dependency-view.js answers; computes nothing. Public read,
+  no browser storage. Route under /research/ until #216/#157 decide it; not
+  linked from nav (register on #200).
+{%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+
+<div class="rs-page" data-defi-view id="dependency-explorer">
+  <p class="rs-crumbs"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/research/">Research</a> <span aria-hidden="true">›</span> Dependencies</p>
+  <h1>Dependencies</h1>
+  <p class="rs-lede">What a subject relies on and what relies on it, as recorded in the registry. Every edge shows its source and date. Counts are counts, not a rating.</p>
+  <form id="dx-form" class="rs-filters" method="get" action="/research/dependencies/">
+    <div class="rs-field rs-field--grow"><label for="dx-subject">Subject id</label><input id="dx-subject" name="subject" autocomplete="off" spellcheck="false" placeholder="ast_…, prt_…, dep_…, ent_…"></div>
+    <div class="rs-field"><label for="dx-direction">Direction</label><select id="dx-direction" name="direction">
+      <option value="down">What it relies on</option><option value="up">What relies on it</option><option value="both">Both</option></select></div>
+    <div class="rs-field"><label for="dx-depth">Depth</label><select id="dx-depth" name="depth">
+      <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4 (maximum)</option></select></div>
+    <div class="rs-field"><label for="dx-kinds">Edge kind</label><select id="dx-kinds" name="kinds">
+      <option value="">All kinds</option><option value="priced_by">priced by</option><option value="collateralised_by">collateralised by</option>
+      <option value="governed_by">governed by</option><option value="settles_on">settles on</option><option value="depends_on">depends on</option>
+      <option value="wraps">wraps</option><option value="receipt_of">receipt of</option><option value="bridged_from">bridged from</option>
+      <option value="issued_by">issued by</option><option value="custodied_by">custodied by</option><option value="underlying_of">has underlying</option></select></div>
+    <div class="rs-field"><label for="dx-asof">As of (optional)</label><input id="dx-asof" name="as_of" placeholder="YYYY-MM-DD" inputmode="numeric" autocomplete="off"></div>
+    <div class="rs-field rs-field--actions"><button class="rs-btn" type="submit">Show</button></div>
+  </form>
+  <div id="dx-body" aria-busy="true"></div>
+</div>
+
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/api-client.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/dependency-explorer.js' | relative_url }}" defer></script>
