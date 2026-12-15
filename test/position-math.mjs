@@ -72,7 +72,7 @@ for (const [pct, hf, exact, buffer] of [["-15", "1.06", "17/16", "500"], ["-20",
   const cBase = 10_625n * 10n ** 8n, dBase = 8_800n * 10n ** 8n;
   const independent = ((cBase * 8000n + 5000n) / 10_000n * 10n ** 18n + dBase / 2n) / dBase;
   check("protocol HF (percentMul half-up, wadDiv half-up) equals an independent computation", r.health_factor.protocol_wad === independent.toString(), [r.health_factor.protocol_wad, independent.toString()]);
-  check("percentMul and wadDiv round half up", percentMul(5n, 5000n) === 3n && wadDiv(1n, 3n) === 333333333333333333n);
+  check("percentMul and wadDiv round half up", percentMul(5n, 5000n) === 3n && wadDiv(2n, 3n) === 666666666666666667n);
   const multi = positionMeasures({ legs: [leg("a", "collateral", "1000", "2", { lt_bps: 8250 }), leg("b", "collateral", "500", "3", { lt_bps: 7000 }), leg("d", "debt", "2000")] });
   // Σ value = 2000 + 1500 = 3500; weighted = 1650 + 1050 = 2700; avg lt = 2700/3500 = 7714.28… bps → truncated 7714
   check("several reserves: weighted threshold is the value-weighted average (exact 27/35), protocol average truncated to 7714 bps",
