@@ -24,6 +24,7 @@ import * as yaml from "js-yaml";
 import { build } from "../scripts/build-site.mjs";
 import { MATRIX, STAGES, runMatrix, apexProblem, judge, wwwExpectation } from "../scripts/pages-smoke-matrix.mjs";
 import { routeFor } from "../functions-src/pages-router.js";
+import { rcBranch, candidate, promoteCheck } from "../scripts/pages-promote.mjs";
 import worker from "../worker/index.js";
 
 const results = [];
@@ -88,7 +89,7 @@ files.sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
 const digest = crypto.createHash("sha256").update(files.map((f) => crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex") + "  " + f + "\\n").join("")).digest("hex");
 const project = opt("--project-name"), branch = opt("--branch"), commit = process.env.FAKE_WRANGLER_COMMIT || opt("--commit-hash");
 fs.appendFileSync(process.env.FAKE_WRANGLER_LOG, JSON.stringify({ digest, project, branch, commit, noBundle: a.includes("--no-bundle"), cwd: process.cwd() }) + "\\n");
-const rec = { type: "pages-deploy-detailed", version: 1, pages_project: project, deployment_id: "fake-" + digest.slice(0, 8),
+const rec = { type: "pages-deploy-detailed", version: 1, pages_project: project, deployment_id: "fake-" + digest.slice(0, 8) + "-" + branch,
   url: "https://" + digest.slice(0, 8) + "." + project + ".pages.dev", alias: branch === "main" ? null : "https://" + branch + "." + project + ".pages.dev",
   environment: branch === "main" ? "production" : "preview", production_branch: "main", deployment_trigger: { metadata: { commit_hash: commit } } };
 fs.appendFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, JSON.stringify({ type: "wrangler-session", version: 1 }) + "\\n" + JSON.stringify(rec) + "\\n");
@@ -486,6 +487,82 @@ check("smoke matrix: --apex accepts only the apex/www over https",
     apexProblem("http://defiscoring.com") && apexProblem("https://defiscoring.com.evil.example") && apexProblem("https://defiscoring.com/x"));
 const refusedCli = spawnSync(process.execPath, ["scripts/pages-smoke-matrix.mjs", "--stage", "pages_bound", "--base", "https://example.com", "--apex"], { encoding: "utf8" });
 check("smoke matrix CLI refuses a host outside the matrix (exit 2)", refusedCli.status === 2 && /refusing target/.test(refusedCli.stderr), refusedCli.stderr);
+
+// ---- 8. verify-then-promote (#81): scripts/pages-promote.mjs on this build
+// On a push to main the artifact goes first to the release-candidate branch
+// rc-<sha12>, is verified there, and only then is the SAME artifact uploaded
+// to the production branch. Here: the rules, with the real build, the
+// stand-in Wrangler and the real record check and verifier.
+{
+  const node = (args, env = {}) => spawnSync(process.execPath, args, { encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+  const RC = rcBranch(REVISION);
+  let b = node(["scripts/pages-promote.mjs", "branch", "--revision", REVISION]);
+  check("promote: the candidate branch is rc-<first 12 hex of the build revision>", b.status === 0 && b.stdout.trim() === `branch=rc-${REVISION.slice(0, 12)}` && RC === `rc-${REVISION.slice(0, 12)}`, b);
+  b = node(["scripts/pages-promote.mjs", "branch", "--revision", REVISION.slice(0, 12)]);
+  check("promote: an abbreviated revision gets no candidate branch (exit 2)", b.status === 2 && !b.stdout.includes("branch="), b);
+  const deploy = (branch, mutate) => {
+    handOff(); if (mutate) mutate(SITE);
+    const out = path.join(RUNNER_TEMP, `wrangler-${branch}.ndjson`); fs.rmSync(out, { force: true }); fs.rmSync(LOG, { force: true });
+    const w = spawnSync(path.join(WS, "node_modules/.bin/wrangler"), ["pages", "deploy", "site", "--project-name", "defiscoring-web", "--branch", branch, "--no-bundle", "--commit-hash", REVISION],
+      { cwd: RUNNER_TEMP, encoding: "utf8", env: { PATH: process.env.PATH, CLOUDFLARE_API_TOKEN: TOKEN, WRANGLER_OUTPUT_FILE_PATH: out, FAKE_WRANGLER_LOG: LOG } });
+    const record = fs.existsSync(out) ? fs.readFileSync(out, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.type === "pages-deploy-detailed").pop() : null;
+    return { code: w.status, record, call: calls()[0] };
+  };
+  // 1. candidate upload + its record (verify-rc's first step)
+  const up = deploy(RC);
+  const meta = node(["scripts/pages-deploy-meta.mjs", "--project", "defiscoring-web", "--environment", "preview", "--branch", RC, "--revision", REVISION], { DEPLOY_RECORD: JSON.stringify(up.record) });
+  const M = Object.fromEntries(meta.stdout.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  check("promote: the candidate upload is a preview deployment on rc-<sha12> of the build's exact tree, and its record passes",
+    up.code === 0 && up.call.branch === RC && up.call.digest === DIGEST && meta.status === 0 && /^https:\/\/[0-9a-f]{8}\.defiscoring-web\.pages\.dev$/.test(M.url) &&
+      M.alias === `https://${RC}.defiscoring-web.pages.dev` && M.deployment_id === up.record.deployment_id, { up: up.call, meta: meta.stdout + meta.stderr });
+  const wrongRc = node(["scripts/pages-deploy-meta.mjs", "--project", "defiscoring-web", "--environment", "preview", "--branch", rcBranch(HEAD), "--revision", REVISION], { DEPLOY_RECORD: JSON.stringify(up.record) });
+  check("promote: a candidate record checked against another revision's rc branch is a post-upload error", wrongRc.status === 1 && /release-candidate branch/.test(wrongRc.stderr), wrongRc.stderr);
+  // 2. the candidate's bytes verify unbound (a preview has no bindings)
+  const s2 = await serveWith({});
+  const rv = await verify(s2.address().port, "unbound");
+  s2.close();
+  check("promote: the candidate's bytes pass verify-pages unbound", rv.code === 0, rv.out);
+  // 3. verify-rc hands the verified identity over
+  const ver = node(["scripts/pages-promote.mjs", "verified", "--revision", REVISION, "--branch", RC, "--digest", DIGEST, "--deployment-id", M.deployment_id]);
+  const V = Object.fromEntries(ver.stdout.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  check("promote: verify-rc prints revision, branch, digest, deployment id and evidence <branch>/<deployment id>",
+    ver.status === 0 && V.revision === REVISION && V.branch === RC && V.digest === DIGEST && V.deployment_id === M.deployment_id && V.evidence === `${RC}/${M.deployment_id}`, ver);
+  for (const [what, args] of [["no deployment id", ["--deployment-id", ""]], ["a deployment id with a newline", ["--deployment-id", "a\nb"]], ["no digest", ["--digest", ""]], ["another revision's branch", ["--branch", rcBranch(HEAD)]]]) {
+    const base = { "--revision": REVISION, "--branch": RC, "--digest": DIGEST, "--deployment-id": M.deployment_id, [args[0]]: args[1] };
+    const r = node(["scripts/pages-promote.mjs", "verified", ...Object.entries(base).flat()]);
+    check(`promote: verify-rc refuses ${what} (exit 1, ::error, no outputs)`, r.status === 1 && /::error title=verification::/.test(r.stdout) && !/^digest=/m.test(r.stdout), r.stdout);
+  }
+  // 4. production: the verified candidate is this artifact → the same bytes go to main
+  const chk = (o = {}) => node(["scripts/pages-promote.mjs", "check", ...Object.entries({ "--revision": REVISION, "--digest": DIGEST, "--rc-revision": V.revision,
+    "--rc-branch": V.branch, "--rc-digest": V.digest, "--rc-deployment-id": V.deployment_id, ...o }).flat()]);
+  const pass = chk();
+  const prod = deploy("main");
+  check("promote: production's check passes for the verified candidate, then the production upload carries the same digest as the candidate",
+    pass.status === 0 && /verified as rc-/.test(pass.stdout) && prod.code === 0 && prod.call.branch === "main" && prod.call.digest === up.call.digest && prod.call.digest === DIGEST, { pass: pass.stdout, prod: prod.call });
+  check("promote: candidate and production are two deployments (two ids), one tree",
+    prod.record.environment === "production" && prod.record.deployment_id !== up.record.deployment_id, [prod.record.deployment_id, up.record.deployment_id]);
+  // A different tree verified as the candidate: its digest is not this artifact's.
+  handOff(); fs.appendFileSync(path.join(SITE, "index.html"), "<!-- candidate differs -->");
+  const otherDigest = treeDigest(SITE);
+  const stops = [
+    ["a candidate verified with another digest", chk({ "--rc-digest": otherDigest }), /digest/],
+    ["a candidate of another revision", chk({ "--rc-revision": HEAD, "--rc-branch": rcBranch(HEAD) }), /not the build revision/],
+    ["a candidate on another revision's branch", chk({ "--rc-branch": rcBranch(HEAD) }), /is not rc-/],
+    ["no candidate at all (verify-rc did not run)", chk({ "--rc-revision": "", "--rc-branch": "", "--rc-digest": "", "--rc-deployment-id": "" }), /no verified release candidate/],
+    ["a candidate with no deployment id", chk({ "--rc-deployment-id": "" }), /deployment id/],
+    ["a build digest that is not the candidate's", chk({ "--digest": otherDigest }), /digest/],
+  ];
+  for (const [what, r, why] of stops)
+    check(`promote: production refuses ${what} — exit 1, ::error title=pre-upload::, nothing promoted`, r.status === 1 && /::error title=pre-upload::/.test(r.stdout) && why.test(r.stdout), r.stdout);
+  // The rules as functions.
+  check("promote: candidate() and promoteCheck() agree with the CLI",
+    candidate({ revision: REVISION, branch: RC, digest: DIGEST, deploymentId: "x1" }).outputs?.evidence === `${RC}/x1` &&
+    promoteCheck({ revision: REVISION, digest: DIGEST, rc: { revision: REVISION, branch: RC, digest: DIGEST, deploymentId: "x1" } }).problems.length === 0 &&
+    promoteCheck({ revision: REVISION, digest: DIGEST, rc: { revision: REVISION, branch: RC, digest: otherDigest, deploymentId: "x1" } }).problems.length === 1 &&
+    promoteCheck({ revision: REVISION, digest: DIGEST }).problems.length === 1);
+  const usage = node(["scripts/pages-promote.mjs", "promote-anyway"]);
+  check("promote: an unknown subcommand is a usage error (exit 2)", usage.status === 2, usage);
+}
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.rmSync(TMP, { recursive: true, force: true });
