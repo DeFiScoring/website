@@ -52,6 +52,7 @@ const expectedOf = (ch) => ({ networkId: ch.networkId, genesisHash: ch.genesisHa
 const servers = [];
 const platformKeys = await gen();
 const platformPub = platformKeys.publicKey;
+const platformPubB64 = await exportPublicKey(platformPub);
 const credentials = new Map();         // endpointId → "active" | "revoked"   (#210 stand-in)
 const nonces = createNonceStore();
 const logs = [];                       // connector + platform log lines, scanned for secrets
@@ -424,6 +425,77 @@ try {
     const lying = { state: "serving", sessionId: "s-l", request: async () => ({ ok: true, value: 0 }) };
     const r2 = await createConnectorAdapter({ endpointId: "ep-l2", session: () => lying }).getBalanceAt({ address: A, block: 1 });
     check("a connector value that is not pinned/typed → malformed, never 0", !r2.ok && r2.error.code === "malformed", r2);
+  }
+
+  // ------------------------------------------------------------- 10. a separate local process (#213, #207)
+  // tools/connector/run-reference.mjs runs as its own Node process under the net guard,
+  // dials a loopback TCP platform listener and serves one loopback simulator node.
+  {
+    const net = await import("node:net");
+    const { spawn } = await import("node:child_process");
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const os = await import("node:os"), path = await import("node:path");
+    const np = await node(chainX, { id: "proc-node" });
+    const kp = await enrolled("ep-p");
+    const dir = mkdtempSync(path.join(os.tmpdir(), "connector-proc-"));
+    const keyFile = path.join(dir, "connector.pkcs8.b64");
+    writeFileSync(keyFile, Buffer.from(await crypto.subtle.exportKey("pkcs8", kp.connectorKey)).toString("base64"), { mode: 0o600 });
+    let session = null, sock = null;
+    const server = net.createServer((socket) => {
+      sock = socket; socket.setEncoding("utf8");
+      let buf = "";
+      session = createPlatformSession({
+        endpoint: { id: "ep-p", chainId: chainX.seed, expected: expectedOf(chainX), publicKey: kp.enrolledPublic },
+        platformKey: platformKeys.privateKey, credentialState: (id) => credentials.get(id) || "unknown", nonces,
+        send: (t) => { if (!socket.destroyed) socket.write(t + "\n"); }, close: () => socket.end(),
+        onEvent: (e) => { events.push(e); logs.push(JSON.stringify(e)); },
+      });
+      socket.on("data", (c) => { buf += c; for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l) session.receive(l); } });
+      socket.on("close", () => session.closed());
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const port = server.address().port;
+    const args = (extra = {}) => Object.entries({ "endpoint-id": "ep-p", platform: `127.0.0.1:${port}`, "node-url": np.srv.url, "key-file": keyFile,
+      "platform-public": platformPubB64, "expected-network": chainX.networkId, "expected-genesis": chainX.genesisHash, ...extra }).flatMap(([k, v]) => ["--" + k, String(v)]);
+    const run = (extra) => {
+      const child = spawn(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "tools/connector/run-reference.mjs", ...args(extra)],
+        { cwd: new URL("..", import.meta.url).pathname, env: { ...process.env, DEFI_NET_GUARD: "enforce" }, stdio: ["ignore", "pipe", "pipe"] });
+      const err = []; child.stderr.setEncoding("utf8"); child.stderr.on("data", (d) => err.push(d));
+      const exited = new Promise((r) => child.on("exit", (code) => r(code)));
+      return { child, err, exited };
+    };
+    const waitFor = async (pred, ms = 5000) => { const t0 = Date.now(); while (!pred() && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 10)); return pred(); };
+    try {
+      const p1 = run();
+      const up = await waitFor(() => session && session.state === "serving");
+      check("10 process: a separate connector process completes the handshake over loopback TCP", up, { state: session && session.state, err: p1.err.join("") });
+      const adapterP = createConnectorAdapter({ endpointId: "ep-p", session: () => session, clock: () => chainX.clock.now() * 1000 });
+      const truth = createSimulator205Adapter(iface, createEndpoint(chainX, { id: "truth-p" }), { expected: expectedOf(chainX) });
+      const [got, want] = [await adapterP.getBalanceAt({ address: A, block: 5 }), await truth.getBalanceAt({ address: A, block: 5 })];
+      check("10 process: a read across the process boundary equals the simulator at the same block, with endpoint and block identity",
+        got.ok && got.value === want.value && got.block.hash === want.block.hash && got.endpointId === "ep-p" && got.attemptId, { got, want });
+      const sessionBefore = session.sessionId;
+      credentials.set("ep-p", "revoked");
+      session.revoke();
+      const code = await Promise.race([p1.exited, new Promise((r) => setTimeout(() => r("timeout"), 5000))]);
+      check("10 process: revocation closes the session and the connector process exits on its own", session.state === "revoked" && code === 0, { state: session.state, code });
+      session = null;
+      const p2 = run();
+      await waitFor(() => session && session.state !== "connecting", 3000);
+      const code2 = await Promise.race([p2.exited, new Promise((r) => setTimeout(() => r("timeout"), 5000))]);
+      check("10 process: a new process with the revoked identity is refused before serving and exits", session && session.state === "revoked" && session.sessionId !== sessionBefore && code2 === 0, { state: session && session.state, code2 });
+      const childLog = p1.err.join("") + p2.err.join("");
+      logs.push(childLog);
+      check("10 process: the connector process log names ids and reasons only (no node URL, no key file path)",
+        /served=1/.test(childLog) && !childLog.includes(np.srv.url) && !childLog.includes(keyFile), childLog);
+      const bad = run({ "node-url": "http://198.51.100.7:8545/" });
+      const badCode = await bad.exited;
+      check("10 process: a non-loopback node address is refused before any connection (exit 2)", badCode === 2 && /node_not_loopback/.test(bad.err.join("")), { badCode, err: bad.err.join("") });
+    } finally {
+      if (sock) sock.destroy();
+      await new Promise((r) => server.close(r));
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 
   // ------------------------------------------------------------- secrets never logged

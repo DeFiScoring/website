@@ -119,6 +119,30 @@ for (const { f, text } of workflows) {
     !/(node 20|the 20 below).{0,60}(wrangler|deploy)|(deploy|wrangler).{0,60}node 20/i.test(text.replace(/\n\s*#\s*/g, " ")));
 }
 
+// The application's Node comes only from .node-version (above). The Node an
+// action itself runs on comes from the action's pinned release (runs.using,
+// checked per pin by test/action-compat.mjs), and is never forced or relaxed
+// from a workflow: these runner variables would hide a Node 20 action behind
+// a different runtime instead of updating it (#574).
+const RUNTIME_OVERRIDES = ["ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION", "FORCE_JAVASCRIPT_ACTIONS_TO_NODE24", "ACTIONS_RUNNER_FORCE_ACTIONS_NODE_VERSION"];
+function runtimeOverrides(text) {
+  const out = [];
+  text.split("\n").forEach((l, i) => {
+    if (/^\s*#/.test(l)) return;
+    for (const v of RUNTIME_OVERRIDES) if (new RegExp(`\\b${v}\\b\\s*[:=]`).test(l)) out.push(`${i + 1}: ${v}`);
+  });
+  return out;
+}
+check("fixture: an action-runtime override in a job env is found, with its line",
+  runtimeOverrides("jobs:\n  a:\n    env:\n      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true\n").join() === "4: FORCE_JAVASCRIPT_ACTIONS_TO_NODE24");
+check("fixture: an override written to $GITHUB_ENV is found",
+  runtimeOverrides("      - run: echo \"ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION=true\" >> \"$GITHUB_ENV\"\n").length === 1);
+check("fixture: a comment naming the variable is not an override", runtimeOverrides("# FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true\n").length === 0);
+for (const { f, text } of workflows) {
+  const o = runtimeOverrides(text);
+  check(`${f}: no action-runtime override (${RUNTIME_OVERRIDES.join(", ")})`, o.length === 0, o);
+}
+
 const deploy = workflows.find((w) => w.f === "deploy.yml")?.text || "";
 check("deploy.yml: does not use cloudflare/wrangler-action (it falls back to its own CLI)",
   !/^\s*-?\s*uses:\s*cloudflare\/wrangler-action/m.test(deploy));

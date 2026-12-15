@@ -248,6 +248,30 @@ B change what can be deployed and what the database can store.
 Then publish once through `.github/workflows/deploy.yml` (Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled, #548) so the worker picks up the secret, and
 run this checklist top to bottom.
 
+## D. Evidence manifest orphan check (#196)
+
+Read-only. Counts published observations (`observations.state = 'current'`)
+whose evidence reference (`raw_hash`, the envelope's `raw_ref`) has no
+`evidence_objects` manifest row. An expired manifest row is a tombstone and
+still counts as present. Rows with no `raw_hash` carry no reference and are
+not counted here. The release expectation is `0`.
+
+<!-- evidence-orphan-query:start -->
+```sql
+SELECT COUNT(*) AS orphan_references
+FROM observations AS o
+WHERE o.state = 'current'
+  AND o.raw_hash IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM evidence_objects AS e WHERE e.ref = o.raw_hash);
+```
+<!-- evidence-orphan-query:end -->
+
+`test/evidence-runtime.mjs` runs exactly this text, read from between the
+markers above, against migrations `0020` and `0032`: `0` on a consistent
+fixture, `1` after one orphan reference is added. That proves the query, not
+production coverage. No publisher writes `raw_hash` from a stored object yet,
+so until one exists a `0` here says nothing about real evidence.
+
 ## Wallet sign-in and linking
 
 Wallet sign-in uses the existing SIWE flow: request `GET /api/auth/nonce?address=<address>`, sign the message, then submit it to `POST /api/auth/verify`.
