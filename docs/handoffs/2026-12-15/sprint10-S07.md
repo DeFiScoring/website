@@ -7,8 +7,8 @@ Date: 2026-12-15. Base: `origin/main` 4f50091a (merge of #683). All work is offl
 | PR | Issues | Head (tested) | Tests on that head | CI |
 |---|---|---|---|---|
 | https://github.com/DeFiScoring/website/pull/691 | #166 | `1d255fa` | v1-payloads 120/120 (21 new); read-api-v1 66/66; read-api-v1-caps 156/156; full run 246/246 suites, 13,169 checks | green |
-| https://github.com/DeFiScoring/website/pull/705 | #159, #153, #149 | `d036bfd` | registry-parity 38/38; inclusion 70/70; registry-lifecycle 61/61; registry 69/69; full run 246/246 suites, 13,162 checks | CI_705 |
-| LABELPR | #168 | `1efa7f8` | cap-scenarios 65/65 (8 skipped, now labelled with where they run); LABELFULL | pending |
+| https://github.com/DeFiScoring/website/pull/705 | #159, #153, #149 | `d036bfd` | registry-parity 38/38; inclusion 70/70; registry-lifecycle 61/61; registry 69/69; full run 246/246 suites, 13,162 checks | green |
+| https://github.com/DeFiScoring/website/pull/707 | #168 | `1efa7f8` | cap-scenarios 65/65 (8 skipped, now labelled with where they run); full run 246/246 suites, 13,148 checks | pending |
 
 Coordinated, not owned: https://github.com/DeFiScoring/website/pull/684 (S04, head `ebb3a67`). I posted an acceptance comment: https://github.com/DeFiScoring/website/pull/684#issuecomment-7740371368
 
@@ -30,12 +30,12 @@ Coordinated, not owned: https://github.com/DeFiScoring/website/pull/684 (S04, he
 | 12 | #165 snapshots, ties, denominators, withheld | Met | rank-snapshot 134/134. |
 | 13 | #166 cap/ranking reads, cache, history | Met in repo, pending #691 | #691 adds closed `$defs` (rankingRow, capitalizationDetail, historyPoint, correctionEntry). All pinned payloads validate, 10 mutations are refused, and the enums equal the code constants. Open: source ids/observed_at on ranked rows; a GET rate limit (needs a `handleV1` option, then a router line through #200). |
 | 14 | #167 coverage | Partial | `persistCoverage` has no caller until the publish job is wired (S03). Licensed reference totals are blocked on #114/#195. |
-| 15 | #168 named scenarios | Partial, pending LABELPR | LABELPR replaces the stale blocker labels. Both suites are in SUITES. Open: reorder/replay and integrated mutants in the API suite; two registered gaps there (#172 measure key and label; #164/#165 unreconciled-bridge policy). |
+| 15 | #168 named scenarios | Partial, pending #707 | #707 replaces the stale blocker labels. Both suites are in SUITES. Open: reorder/replay and integrated mutants in the API suite; two registered gaps there (#172 measure key and label; #164/#165 unreconciled-bridge policy). |
 | 16 | #169 first-25 candidates, reconciliation evidence | Synthetic only | Synthetic publication works and the denominator decision is applied (coverage rules 1.1.0). Live rows are withheld on #195/#114, release gates and independent review. |
 | 17 | #170 100-asset rehearsal, gates, rollback | Partial | The rollback alias is consistent (`6221fb2`). Gate values need a measured baseline. The stablecoin backing filter is missing. Production passes no `currentSnapshotId` (S03). |
 | 18 | #171/#172 RWA and NFT cohorts | Transforms met; API gap | No NFT value is presented as circulating market cap by design, but today the row value is served under the `circulating_market_cap` key. The measure key and the "indicative" label need an owner decision. That gap is registered in cap-scenarios-api, not hidden. RWA rules 2.0.0 are on PR #497, not main. |
 | 19 | #587/#588 verify PR #684 | Verified | On `ebb3a67`: observations 99/99, read-api-v1-caps 156/156, derived-row-guards 13/13, rank-snapshot 134/134. The behaviour matches the 15 Dec owner decisions. Reported to S04: the test labels at `test/read-api-v1-caps.mjs` ~376/380 still say "(undecided, #587)". The owner merges. |
-| 20 | #589/#110/#111 snapshot integrity, epic acceptance | #589 met in repo | Publisher reconciliation is `b86c95c`, and migration 0042 is on main. #110/#111 epic acceptance waits for #691, #705, LABELPR and #684 to merge, plus the data dependencies below. |
+| 20 | #589/#110/#111 snapshot integrity, epic acceptance | #589 met in repo | Publisher reconciliation is `b86c95c`, and migration 0042 is on main. #110/#111 epic acceptance waits for #691, #705, #707 and #684 to merge, plus the data dependencies below. |
 
 ## Reconciliation results
 
@@ -59,7 +59,7 @@ Coordinated, not owned: https://github.com/DeFiScoring/website/pull/684 (S04, he
 
 ## Exact resume actions
 
-1. Check the three PRs: `gh api repos/DeFiScoring/website/pulls/691`, `…/705`, `…/LABELNUM`. If main moved, merge `origin/main` into each branch (no force-push) and rerun the full suite:
+1. Check the three PRs: `gh api repos/DeFiScoring/website/pulls/691`, `…/705`, `…/707`. If main moved, merge `origin/main` into each branch (no force-push) and rerun the full suite:
 
 ```bash
 git fetch origin && git checkout claude/s07-catalog-field-parity && git merge --no-edit origin/main && PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium node test/run.mjs
