@@ -54,6 +54,19 @@ export const DEVIATIONS = {
 // the API Worker still has that same static fallback, so both serve the home
 // page. Once the API Worker's assets binding is removed (#81) it becomes the
 // API's 404 — which is the intended answer for the API namespace.
+//
+// HEAD on a JSON GET endpoint (HEAD /api/auth/methods, …) is the same kind of
+// case: it goes to the API Worker on Pages and to the Worker in production,
+// the Worker routes only GET there, and so both answer with its static
+// fallback (the home page's headers, 200 text/html, no body). Identical today
+// (test/pages-router.mjs); once that fallback is removed (#81) it becomes the
+// API's 404. HEAD_AS_GET is deliberately limited to the read-only resources
+// that need it for embeds and smoke checks.
+//
+// What a Pages deployment can run: the default export has fetch and nothing
+// else (no scheduled, queue or email handler), so a preview can never run the
+// Worker's crons, consume its queues or send its alerts. test/pages-router.mjs
+// pins that.
 
 export function routeFor(method, pathname) {
   // Every other method goes to the API: it answers CORS preflight (OPTIONS)

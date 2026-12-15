@@ -1,0 +1,1119 @@
+diff --git a/.github/workflows/attest.yml b/.github/workflows/attest.yml
+index cf0593fd..fa7d52bc 100644
+--- a/.github/workflows/attest.yml
++++ b/.github/workflows/attest.yml
+@@ -21,11 +21,23 @@ name: Attest production release
+ #
+ # Until #130's fix is deployed, expect `behind` or `unknown-release`: that is
+ # the finding, not a fault in this workflow.
++#
++# After each completed run of the deploy workflow on main (#548), two settle
++# checks attest production again 5 and 30 minutes later (the deploy run's own
++# verify job is the check at 0), labelled with --offset-minutes/--after-run,
++# and report on them, so a release that verified and was then replaced by a
++# second publisher is `release-displaced`. The same trigger runs the
++# schedule watch (#573): it lists this workflow's scheduled runs and fails on
++# an overdue or unreadable schedule, from a trigger other than the schedule.
+ 
+ on:
+   schedule:
+     - cron: '23 * * * *'   # hourly, off the top of the hour
+   workflow_dispatch:
++  workflow_run:
++    workflows: ["Deploy to Cloudflare"]
++    types: [completed]
++    branches: [main]
+   pull_request:
+     paths:
+       - scripts/attest.mjs
+@@ -46,16 +58,19 @@ on:
+ permissions:
+   contents: read
+ 
++# A scheduled run is never cancelled by the next one (#573): a cancelled run
++# leaves no artifact and the run after it reports `evidence-missing`. Only PR
++# fixture runs cancel their predecessors. Each deploy run gets its own group.
+ concurrency:
+-  group: attest-${{ github.event_name }}-${{ github.ref }}
+-  cancel-in-progress: true
++  group: attest-${{ github.event_name }}-${{ github.event.workflow_run.id || github.ref }}
++  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+ 
+ jobs:
+   # On PRs that change the attestation itself: the fixtures, no network.
+   fixtures:
+     if: github.event_name == 'pull_request'
+     name: Attestation fixtures
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-24.04
+     timeout-minutes: 5
+     steps:
+       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+@@ -70,13 +85,14 @@ jobs:
+       - run: node test/ci-baseline.mjs
+ 
+   attest:
+-    if: github.event_name != 'pull_request'
++    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+     name: Production release vs main
+-    runs-on: ubuntu-latest
++    runs-on: ubuntu-24.04
+     timeout-minutes: 5
+     permissions:
+       contents: read
+       actions: read   # list deploy runs and download their release-record artifacts
++      checks: read    # --second-publisher: Workers Builds check runs on the served commits (#548)
+     steps:
+       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+@@ -125,13 +141,18 @@ jobs:
+         run: >
+           node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
+           --fetch-report fetch-report.json --dir records --base https://defiscoring.com
+-          --repo "$GITHUB_REPOSITORY" --out evidence.json
++          --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
+       - name: CI baseline
+         if: always()
+         continue-on-error: true
+         env:
+           GH_TOKEN: ${{ github.token }}
+         run: node scripts/ci-baseline.mjs --repo "$GITHUB_REPOSITORY" --records records --logs 10 --out baseline.json
++      # A run that wrote no attestation.json is red here, not only in the
++      # next run's `evidence-missing` (#573).
++      - name: attestation.json written
++        if: always()
++        run: test -s attestation.json || { echo "::error::attestation.json was not written"; exit 1; }
+       # The next scheduled run reads this artifact: a run that leaves no
+       # attestation.json or evidence.json in it is reported there as
+       # `evidence-missing` (#573). Keep the name and both file names.
+@@ -147,3 +168,100 @@ jobs:
+             baseline.json
+           if-no-files-found: ignore
+           retention-days: 90
++
++  # Settle checks (#548): production attested again 5 and 30 minutes after a
++  # deploy run on main completed, against main's head, then reported on with
++  # that attestation as its own, so a verified release replaced within 30
++  # minutes is `release-displaced` and a Workers Builds production build on
++  # the commit is `second-publisher-build`. Red for anything but `match`.
++  settle:
++    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
++    name: Settle check +${{ matrix.offset }} min
++    runs-on: ubuntu-24.04
++    timeout-minutes: 45
++    strategy:
++      fail-fast: false
++      matrix:
++        offset: [5, 30]
++    permissions:
++      contents: read
++      actions: read
++      checks: read
++    steps:
++      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version-file: .node-version
++      - name: Wait until +${{ matrix.offset }} min after the deploy run completed
++        env:
++          DONE: ${{ github.event.workflow_run.updated_at }}
++          OFFSET: ${{ matrix.offset }}
++        run: |
++          t=$(( $(date -d "$DONE" +%s) + OFFSET * 60 - $(date +%s) ))
++          if [ "$t" -gt 0 ]; then sleep "$t"; fi
++      - name: main's head
++        id: main
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
++      - name: Attest https://defiscoring.com (+${{ matrix.offset }} min)
++        env:
++          GH_TOKEN: ${{ github.token }}
++          MAIN_SHA: ${{ steps.main.outputs.sha }}
++          OFFSET: ${{ matrix.offset }}
++          AFTER_RUN: ${{ github.event.workflow_run.id }}
++        run: >
++          node scripts/attest.mjs --base https://defiscoring.com --repo "$GITHUB_REPOSITORY"
++          --main "$MAIN_SHA" --offset-minutes "$OFFSET"
++          --after-run "$AFTER_RUN" --json attestation.json
++      - name: Collect release records
++        if: always()
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --dir records --report fetch-report.json
++      - name: Release ledger
++        if: always()
++        run: node scripts/release-ledger.mjs --dir records --attestation attestation.json --fetch-report fetch-report.json --out ledger.json
++      - name: Settle evidence
++        if: always()
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: >
++          node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
++          --fetch-report fetch-report.json --dir records --base https://defiscoring.com
++          --repo "$GITHUB_REPOSITORY" --second-publisher --out evidence.json
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        if: always()
++        with:
++          name: settle-${{ matrix.offset }}
++          path: |
++            attestation.json
++            ledger.json
++            fetch-report.json
++            evidence.json
++          if-no-files-found: ignore
++          retention-days: 90
++
++  # The schedule watch (#573): the scheduled runs of this workflow, checked
++  # from a trigger other than its schedule. Lists runs only (actions: read).
++  # It runs when a deploy completes, so it is no dead-man's switch for quiet
++  # periods (docs/release-evidence.md, open decision #573).
++  schedule-watch:
++    if: github.event_name == 'workflow_run'
++    name: Scheduled attestation kept its interval
++    runs-on: ubuntu-24.04
++    timeout-minutes: 5
++    permissions:
++      contents: read
++      actions: read
++    steps:
++      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version-file: .node-version
++      - name: Schedule watch
++        env:
++          GH_TOKEN: ${{ github.token }}
++        run: >
++          node scripts/release-evidence.mjs schedule --repo "$GITHUB_REPOSITORY" --workflow attest.yml
++          --fail-on overdue,unknown --out schedule.json
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 128c3627..316c28d8 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -52,7 +52,7 @@ on:
+         type: boolean
+         default: false
+       commit:
+-        description: 'Expected release commit for verify_only (default: the dispatched ref)'
++        description: 'Expected release commit for verify_only: the full 40-character lowercase SHA (default: the dispatched ref). A short SHA is refused before any check runs.'
+         type: string
+         required: false
+ 
+@@ -249,6 +249,7 @@ jobs:
+           GH_TOKEN: ${{ github.token }}
+         run: |
+           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
++          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::cannot read the head of main; nothing will be uploaded"; exit 1; }
+           if [ "$head" != "$GITHUB_SHA" ]; then
+             echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not enter production"
+             echo "superseded=$head" >> "$GITHUB_OUTPUT"
+@@ -345,6 +346,7 @@ jobs:
+           GH_TOKEN: ${{ github.token }}
+         run: |
+           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
++          [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::cannot read the head of main; nothing will be uploaded"; exit 1; }
+           if [ "$head" != "$GITHUB_SHA" ]; then
+             echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not be uploaded"
+             echo "superseded=$head" >> "$GITHUB_OUTPUT"
+@@ -389,6 +391,8 @@ jobs:
+           --outcome "${{ steps.upload.outcome }}" --attempt "$GITHUB_RUN_ATTEMPT"
+           --run-id "$GITHUB_RUN_ID"
+           --artifact-id "${{ needs.build.outputs.artifact_id }}" --artifact-digest "${{ needs.build.outputs.artifact_digest }}"
++          --site-sha256 "${{ needs.build.outputs.site_sha256 }}" --bundle-sha256 "${{ needs.build.outputs.bundle_sha256 }}"
++          --wrangler-config wrangler.release.jsonc
+           --superseded "${{ steps.current.outputs.superseded }}"
+           --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
+           --out "upload-$GITHUB_RUN_ATTEMPT.json"
+@@ -438,7 +442,7 @@ jobs:
+     timeout-minutes: 5
+     permissions:
+       contents: read
+-      actions: read   # find the last verified deploy (rollback target); download artifacts
++      actions: read   # read recent deploy runs' release records (rollback target); download artifacts
+     steps:
+       # Full history: the record lists migration files changed since the
+       # last verified release (#84).
+@@ -457,32 +461,23 @@ jobs:
+           pattern: release-*
+           path: ${{ runner.temp }}/release
+           merge-multiple: true
+-      # The rollback target is the commit of the last run whose upload AND
+-      # verify jobs both succeeded. A green run alone does not qualify,
+-      # because superseded runs are green too and they published nothing.
+-      # Its own release-record artifact gives the Cloudflare version id for
+-      # the owner's rollback record; if it cannot be fetched, the record says
+-      # the version id is unknown.
++      # The rollback target is the release ledger's (#553): the last upload
++      # verified by a smoke check about that upload, that names a Worker
++      # version id and an artifact digest, and whose latest check did not
++      # fail. The release records of recent deploy runs are read with the
++      # evidence collector (read-only); this run's own record is left out.
++      # The ledger's answer goes to finalize as the rollback evidence, so the
++      # record's rollback plan and the ledger cannot disagree. If the runs
++      # cannot be listed, no target is named and the record says so.
+       - name: Last verified release
+         id: last
+         env:
+           GH_TOKEN: ${{ github.token }}
+         run: |
+-          sha=""
+-          for row in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
+-              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | \"\(.id):\(.head_sha)\"" || true); do
+-            ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${row%%:*}/jobs" \
+-              --jq '[.jobs[] | select((.name == "upload" or .name == "verify") and .conclusion == "success")] | length' || echo 0)
+-            if [ "$ok" = "2" ]; then sha="${row#*:}"; run="${row%%:*}"; break; fi
+-          done
+-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+-          echo "run=${run:-}" >> "$GITHUB_OUTPUT"
+-          if [ -n "${run:-}" ]; then
+-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "release-record" and (.expired | not))][0].id // empty' || true)
+-            if [ -n "$id" ] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/prior.zip"; then
+-              unzip -p "$RUNNER_TEMP/prior.zip" release-record.json > "$RUNNER_TEMP/prior-record.json" || rm -f "$RUNNER_TEMP/prior-record.json"
+-            fi
+-          fi
++          node scripts/release-evidence.mjs collect --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main \
++            --limit 50 --dir "$RUNNER_TEMP/records" --report "$RUNNER_TEMP/fetch-report.json"
++          node scripts/release-ledger.mjs rollback-target --dir "$RUNNER_TEMP/records" --exclude-run "$GITHUB_RUN_ID" \
++            --out "$RUNNER_TEMP/prior-record.json" --github-output "$GITHUB_OUTPUT"
+       - name: Release record and end state
+         run: >
+           node scripts/release-record.mjs finalize --dir "$RUNNER_TEMP/release"
+diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
+index 01342175..70f47d64 100644
+--- a/.github/workflows/pages.yml
++++ b/.github/workflows/pages.yml
+@@ -23,7 +23,20 @@ name: Pages
+ #   disabled   label or variable absent: no upload, the run stays green and
+ #              the summary says why.
+ #   fork       fork PR: never credentialed; build, tests and parity still run.
++#   withdrawn  the PR is closed: nothing is built or uploaded.
+ # A requested preview that fails is a red job; a disabled one is a skip.
++# Removing the label or closing the PR starts a run in the PR's concurrency
++# group, which cancels a run still waiting for approval (#569). After
++# approval, the preview job re-reads the PR (open, same repository, label,
++# head, base) with the base branch's scripts/preview-consent.mjs before any
++# step sees the token. A missing preview token ends as `not-configured`
++# (neutral, nothing uploaded), not as a failure (#134).
++#
++# Current main (#582): job `current` (no environment, no secret) checks that
++# the build revision is still main's head before `production` requests
++# `pages-production`; `production` checks again right before upload. Either
++# way a superseded run uploads nothing, verifies nothing and is not a
++# failure; an unreadable head fails closed. Job `result` states one end state.
+ #
+ # Credentials (owner-configured, never read by build/test/parity/verify jobs):
+ #   CLOUDFLARE_PAGES_API_TOKEN — Account › Cloudflare Pages › Edit only.
+@@ -43,7 +56,7 @@ name: Pages
+ 
+ on:
+   pull_request:
+-    types: [opened, synchronize, reopened, labeled]
++    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+   push:
+     branches: [main]
+ 
+@@ -62,11 +75,13 @@ env:
+ jobs:
+   build:
+     name: Build site
++    if: github.event.action != 'closed'
+     runs-on: ubuntu-26.04
+     timeout-minutes: 15
+     outputs:
+       revision: ${{ steps.rev.outputs.revision }}
+       head_sha: ${{ steps.rev.outputs.head_sha }}
++      merged_onto: ${{ steps.rev.outputs.merged_onto }}
+       digest: ${{ steps.digest.outputs.digest }}
+       artifact_id: ${{ steps.dist-artifact.outputs.artifact-id }}
+     steps:
+@@ -90,8 +105,19 @@ jobs:
+         run: |
+           revision=$(git rev-parse HEAD)
+           [ "$revision" = "$EVENT_SHA" ] || { echo "::error title=pre-upload::checkout $revision is not the event commit $EVENT_SHA"; exit 1; }
++          # The commit this build merged onto (#569): the first parent, read from
++          # the commit object so the shallow checkout needs no history. On a PR
++          # the second parent must be the PR head the event names.
++          parents=$(git cat-file -p HEAD | awk '/^parent /{print $2}')
++          merged_onto=$(printf '%s\n' "$parents" | sed -n 1p)
++          [[ "$merged_onto" =~ ^[0-9a-f]{40}$ ]] || { echo "::error title=pre-upload::cannot read the first parent of $revision"; exit 1; }
++          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
++            merged_head=$(printf '%s\n' "$parents" | sed -n 2p)
++            [ "$merged_head" = "$PR_HEAD_SHA" ] || { echo "::error title=pre-upload::$revision does not merge the PR head $PR_HEAD_SHA (second parent ${merged_head:-none})"; exit 1; }
++          fi
+           echo "revision=$revision" >> "$GITHUB_OUTPUT"
+           echo "head_sha=$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
++          echo "merged_onto=$merged_onto" >> "$GITHUB_OUTPUT"
+           echo "### Build revision \`$revision\` (PR head \`$PR_HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+       - name: Build dist/
+         env:
+@@ -107,6 +133,16 @@ jobs:
+           digest=$(cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+           echo "### Artifact \`$digest\` — $(find dist -type f | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
++      # Name and sha256 of every published file, no contents (#555): the same
++      # {path, sha256} list deploy.yml keeps in release-manifest.json for _site.
++      - name: Record published files
++        run: node scripts/publish-manifest.mjs --dir dist --target pages --out "$RUNNER_TEMP/publish-files.json"
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
++        with:
++          name: dist-files
++          path: ${{ runner.temp }}/publish-files.json
++          if-no-files-found: error
++          retention-days: 14
+       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+         id: dist-artifact
+         with:
+@@ -169,12 +205,14 @@ jobs:
+           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'pages-preview') }}
+           ENABLED: ${{ vars.PAGES_PREVIEWS }}
+           NUMBER: ${{ github.event.pull_request.number }}
++          STATE: ${{ github.event.pull_request.state }}
+         run: |
+           branch="pr-$NUMBER"
+           if ! [[ "$branch" =~ ^pr-[0-9]+$ ]] || [ "$branch" = "$PAGES_PRODUCTION_BRANCH" ]; then
+             echo "::error::preview branch '$branch' is not pr-<number> or equals the production branch"; exit 1
+           fi
+-          if [ "$SAME_REPO" != "true" ]; then mode=fork; why="fork PR: previews never run with credentials (build, tests and parity still ran)"
++          if [ "$STATE" != "open" ]; then mode=withdrawn; why="the PR is closed: nothing is built or uploaded"
++          elif [ "$SAME_REPO" != "true" ]; then mode=fork; why="fork PR: previews never run with credentials (build, tests and parity still ran)"
+           elif [ "$ENABLED" != "true" ]; then mode=disabled; why="repository variable PAGES_PREVIEWS is not 'true'"
+           elif [ "$LABELLED" != "true" ]; then mode=disabled; why="this PR has no 'pages-preview' label"
+           else mode=requested; why="label + PAGES_PREVIEWS: upload of $branch awaits the pages-preview environment's reviewers"; fi
+@@ -189,17 +227,35 @@ jobs:
+     runs-on: ubuntu-26.04
+     timeout-minutes: 15
+     environment: pages-preview
++    permissions:
++      contents: read
++      pull-requests: read
+     outputs:
+       record: ${{ steps.upload.outputs.record }}
++      state: ${{ steps.upload.outcome == 'success' && 'uploaded' || (steps.credential.outputs.configured == 'false' && 'not-configured' || '') }}
+     steps:
+       # Trusted tooling: the base branch's lockfile, without install scripts.
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+         with:
+-          ref: ${{ github.event.pull_request.base.sha }}
++          ref: ${{ needs.build.outputs.merged_onto }}
+           persist-credentials: false
+       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version-file: .node-version
++      # Consent re-check (#569), first after the trusted checkout: the PR as
++      # it is now, after approval, not as the event saw it. The base branch's
++      # copy of the rule; the job token only, never the Pages token.
++      - name: Pre-upload — the PR still asks for this preview
++        id: consent
++        env:
++          GH_TOKEN: ${{ github.token }}
++          NUMBER: ${{ github.event.pull_request.number }}
++          HEAD_SHA: ${{ needs.build.outputs.head_sha }}
++          BASE_REF: ${{ github.event.pull_request.base.ref }}
++          BASE_SHA: ${{ needs.build.outputs.merged_onto }}
++        run: >
++          node scripts/preview-consent.mjs --repo "$GITHUB_REPOSITORY" --number "$NUMBER" --label pages-preview
++          --head "$HEAD_SHA" --base-ref "$BASE_REF" --base-sha "$BASE_SHA"
+       - run: npm ci --ignore-scripts
+       - name: Toolchain preflight (base lockfile Wrangler)
+         run: node scripts/toolchain-check.mjs --summary
+@@ -228,14 +284,18 @@ jobs:
+           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+         run: |
+           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+-            echo "::error title=pre-upload::CLOUDFLARE_PAGES_API_TOKEN is not set in the 'pages-preview' environment; nothing was uploaded"
+-            exit 1
++            echo "::notice title=not-configured::CLOUDFLARE_PAGES_API_TOKEN is not set in the 'pages-preview' environment; nothing was uploaded"
++            echo "### Pages preview: **not-configured** — add environment secret \`CLOUDFLARE_PAGES_API_TOKEN\` to \`pages-preview\`. Nothing was uploaded; the code checks are unaffected." >> "$GITHUB_STEP_SUMMARY"
++            echo "configured=false" >> "$GITHUB_OUTPUT"
++          else
++            echo "configured=true" >> "$GITHUB_OUTPUT"
+           fi
+       # From outside the checkout so Wrangler cannot pick up the API Worker's
+       # wrangler.jsonc (and its production bindings). --no-bundle uploads the
+       # artifact's _worker.js byte for byte.
+       - name: Upload to Pages (preview branch)
+         id: upload
++        if: steps.credential.outputs.configured == 'true'
+         working-directory: ${{ runner.temp }}
+         env:
+           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+@@ -257,11 +317,13 @@ jobs:
+       - name: Report failed phase
+         if: failure()
+         env:
++          CONSENT: ${{ steps.consent.outcome }}
+           ARTIFACT: ${{ steps.artifact.outcome }}
+           CREDENTIAL: ${{ steps.credential.outcome }}
+           UPLOAD: ${{ steps.upload.outcome }}
+         run: |
+-          if [ "$ARTIFACT" != success ] || [ "$CREDENTIAL" != success ]; then phase="pre-upload (nothing was sent)"
++          if [ "$CONSENT" != success ]; then phase="pre-upload: consent withdrawn or changed (nothing was sent)"
++          elif [ "$ARTIFACT" != success ] || [ "$CREDENTIAL" != success ]; then phase="pre-upload (nothing was sent)"
+           elif [ "$UPLOAD" != success ]; then phase="upload or post-upload (see the step's annotation)"
+           else phase="unknown"; fi
+           echo "### ❌ Preview failed at: $phase" >> "$GITHUB_STEP_SUMMARY"
+@@ -269,13 +331,15 @@ jobs:
+   verify-preview:
+     name: Verify preview
+     needs: [intent, build, preview]
+-    if: needs.intent.outputs.mode == 'requested'
++    if: needs.intent.outputs.mode == 'requested' && needs.preview.outputs.state == 'uploaded'
+     runs-on: ubuntu-26.04
+     timeout-minutes: 10
+     steps:
++      # The base branch's verifier and record check (#569): a PR cannot
++      # change the script that judges its own preview.
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+         with:
+-          ref: ${{ needs.build.outputs.revision }}
++          ref: ${{ needs.build.outputs.merged_onto }}
+           persist-credentials: false
+       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+@@ -294,18 +358,51 @@ jobs:
+           DEPLOY_URL: ${{ steps.meta.outputs.url }}
+           REVISION: ${{ needs.build.outputs.revision }}
+         run: node scripts/verify-pages.mjs --base "$DEPLOY_URL" --sha "$REVISION" --api unbound --project "$PAGES_PROJECT"
++      # Never skipped: a preview upload names its pr-<n> alias, and a record
++      # without one fails here rather than leaving the alias unverified (#552).
+       - name: Verification — preview alias
+-        if: steps.meta.outputs.alias != ''
+         env:
+           ALIAS_URL: ${{ steps.meta.outputs.alias }}
+           REVISION: ${{ needs.build.outputs.revision }}
+-        run: node scripts/verify-pages.mjs --base "$ALIAS_URL" --sha "$REVISION" --api unbound --project "$PAGES_PROJECT"
++        run: |
++          if [ -z "$ALIAS_URL" ]; then
++            echo "::error::the deployment record names no preview alias, so the alias cannot be verified"
++            exit 1
++          fi
++          node scripts/verify-pages.mjs --base "$ALIAS_URL" --sha "$REVISION" --api unbound --project "$PAGES_PROJECT"
+ 
+-  production:
+-    name: Production upload (credentialed)
++  # Early current-main guard (#582), before `production` requests its
++  # environment: no environment, no secret, no checkout. A superseded commit
++  # never enters pages-production, so GitHub records no deployment for it.
++  # An unreadable head fails this job, and `production` does not run.
++  current:
++    name: Still the current main
+     needs: [build, parity]
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+     runs-on: ubuntu-26.04
++    timeout-minutes: 5
++    outputs:
++      superseded: ${{ steps.head.outputs.superseded }}
++    steps:
++      - name: Is this commit still the head of main?
++        id: head
++        env:
++          GH_TOKEN: ${{ github.token }}
++          REVISION: ${{ needs.build.outputs.revision }}
++        run: |
++          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$PAGES_PRODUCTION_BRANCH" --jq .sha)
++          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || { echo "::error title=pre-upload::cannot read the head of $PAGES_PRODUCTION_BRANCH; nothing was uploaded"; exit 1; }
++          if [ "$tip" != "$REVISION" ]; then
++            echo "::notice title=superseded::main is now $tip; $REVISION is superseded and will not enter pages-production"
++            echo "superseded=$tip" >> "$GITHUB_OUTPUT"
++            echo "### Pages production: **superseded** by \`$tip\`; nothing was uploaded" >> "$GITHUB_STEP_SUMMARY"
++          fi
++
++  production:
++    name: Production upload (credentialed)
++    needs: [build, parity, current]
++    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.current.outputs.superseded == ''
++    runs-on: ubuntu-26.04
+     timeout-minutes: 15
+     environment: pages-production
+     concurrency:
+@@ -313,6 +410,8 @@ jobs:
+       cancel-in-progress: false
+     outputs:
+       record: ${{ steps.upload.outputs.record }}
++      superseded: ${{ steps.current.outputs.superseded }}
++      upload: ${{ steps.upload.outcome }}
+     steps:
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+         with:
+@@ -343,7 +442,10 @@ jobs:
+           [ -n "$DIGEST" ] && [ "$got" = "$DIGEST" ] || { echo "::error title=pre-upload::artifact digest $got is not the build's $DIGEST"; exit 1; }
+           stamped=$(jq -r .sha "$RUNNER_TEMP/site/release.json")
+           [ "$stamped" = "$REVISION" ] || { echo "::error title=pre-upload::release.json says $stamped, build revision is $REVISION"; exit 1; }
+-      # A newer push to main supersedes this one: never publish an older tree.
++      # Late current-main guard (#582): main can move while this job waits for
++      # the environment. Superseded: skip the credential and upload steps and
++      # end green; an unreadable head fails closed. The deployment GitHub
++      # recorded on entering the environment is then not publish evidence.
+       - name: Pre-upload — still the current main
+         id: current
+         env:
+@@ -351,9 +453,15 @@ jobs:
+           REVISION: ${{ needs.build.outputs.revision }}
+         run: |
+           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/$PAGES_PRODUCTION_BRANCH" --jq .sha)
+-          [ "$tip" = "$REVISION" ] || { echo "::error title=pre-upload::main is now $tip; not publishing $REVISION"; exit 1; }
++          [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || { echo "::error title=pre-upload::cannot read the head of $PAGES_PRODUCTION_BRANCH; nothing was uploaded"; exit 1; }
++          if [ "$tip" != "$REVISION" ]; then
++            echo "::notice title=superseded::main is now $tip; $REVISION is superseded and will not be uploaded"
++            echo "superseded=$tip" >> "$GITHUB_OUTPUT"
++            echo "### Pages production: **superseded** by \`$tip\` while waiting for the environment; nothing was uploaded" >> "$GITHUB_STEP_SUMMARY"
++          fi
+       - name: Pre-upload — credential present
+         id: credential
++        if: steps.current.outputs.superseded == ''
+         env:
+           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+         run: |
+@@ -363,6 +471,7 @@ jobs:
+           fi
+       - name: Upload to Pages (production branch)
+         id: upload
++        if: steps.current.outputs.superseded == ''
+         working-directory: ${{ runner.temp }}
+         env:
+           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+@@ -389,10 +498,34 @@ jobs:
+           elif [ "$UPLOAD" != success ]; then phase="upload or post-upload (see the step's annotation)"
+           else phase="unknown"; fi
+           echo "### ❌ Production failed at: $phase" >> "$GITHUB_STEP_SUMMARY"
++      # The Pages upload receipt (#81, #132), written whatever happened above:
++      # the upload step's outcome, and the deployment id and immutable URL
++      # from wrangler's output file when it wrote one. "skipped" means a
++      # pre-upload check failed and wrangler never ran with the token. No
++      # secret is in this step.
++      - name: Record Pages upload result
++        if: always()
++        env:
++          REVISION: ${{ needs.build.outputs.revision }}
++          DIGEST: ${{ needs.build.outputs.digest }}
++          OUTCOME: ${{ steps.upload.outcome }}
++        run: >
++          node scripts/release-record.mjs pages-upload --revision "$REVISION" --digest "$DIGEST"
++          --outcome "$OUTCOME" --attempt "$GITHUB_RUN_ATTEMPT" --run-id "$GITHUB_RUN_ID"
++          --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson"
++          --out "pages-upload-$GITHUB_RUN_ATTEMPT.json"
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
++        if: always()
++        with:
++          name: pages-release-upload-${{ github.run_attempt }}
++          path: pages-upload-${{ github.run_attempt }}.json
++          if-no-files-found: ignore
++          retention-days: 90
+ 
+   verify-production:
+     name: Verify production
+     needs: [build, production]
++    if: needs.production.result == 'success' && needs.production.outputs.superseded == ''
+     runs-on: ubuntu-26.04
+     timeout-minutes: 10
+     steps:
+@@ -415,13 +548,107 @@ jobs:
+       # environment (docs/pages-migration.md, step 3). Until then `unbound` is
+       # the honest state: a static-only milestone.
+       - name: Verification — immutable release URL
++        id: immutable
+         env:
+           DEPLOY_URL: ${{ steps.meta.outputs.url }}
+           REVISION: ${{ needs.build.outputs.revision }}
+           API: ${{ vars.PAGES_API_BOUND == 'true' && 'bound' || 'unbound' }}
+         run: node scripts/verify-pages.mjs --base "$DEPLOY_URL" --sha "$REVISION" --api "$API" --project "$PAGES_PROJECT"
+       - name: Verification — production alias serves the same revision
++        id: alias
+         env:
+           REVISION: ${{ needs.build.outputs.revision }}
+           API: ${{ vars.PAGES_API_BOUND == 'true' && 'bound' || 'unbound' }}
+         run: node scripts/verify-pages.mjs --base "https://$PAGES_PROJECT.pages.dev" --sha "$REVISION" --api "$API" --project "$PAGES_PROJECT"
++      # The smoke record of this upload (#132): bound to the deployment id and
++      # the revision, timed after the checks ran. A check that did not run
++      # (an earlier step failed) is not a pass.
++      - name: Pages smoke record
++        if: always()
++        env:
++          REVISION: ${{ needs.build.outputs.revision }}
++          DEPLOYMENT_ID: ${{ steps.meta.outputs.deployment_id }}
++          DEPLOY_URL: ${{ steps.meta.outputs.url }}
++          META: ${{ steps.meta.outcome }}
++          IMMUTABLE: ${{ steps.immutable.outcome }}
++          ALIAS: ${{ steps.alias.outcome }}
++        run: >
++          node scripts/release-record.mjs pages-verify --revision "$REVISION"
++          --deployment-id "$DEPLOYMENT_ID" --url "$DEPLOY_URL"
++          --check "deployment-record=$META" --check "immutable-url=$IMMUTABLE" --check "production-alias=$ALIAS"
++          --attempt "$GITHUB_RUN_ATTEMPT" --out "pages-verify-$GITHUB_RUN_ATTEMPT.json"
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
++        if: always()
++        with:
++          name: pages-release-verify-${{ github.run_attempt }}
++          path: pages-verify-${{ github.run_attempt }}.json
++          if-no-files-found: ignore
++          retention-days: 90
++
++  # One Pages release record per push to main (#81, #132): the end state of
++  # this run's Pages upload, from the receipt and smoke record above, in the
++  # Worker's vocabulary (not-published, outcome-uncertain, published-verified,
++  # published-unverified). The release ledger keeps it as the Pages identity,
++  # separate from the Worker's. No secret, no environment.
++  pages-release-record:
++    name: Pages release record
++    needs: [build, current, production, verify-production]
++    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
++    runs-on: ubuntu-26.04
++    timeout-minutes: 5
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++        with:
++          persist-credentials: false
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version-file: .node-version
++      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
++        with:
++          pattern: pages-release-*
++          path: ${{ runner.temp }}/pages-release
++          merge-multiple: true
++      - name: Pages release record and end state
++        env:
++          REVISION: ${{ needs.build.outputs.revision }}
++          DIGEST: ${{ needs.build.outputs.digest }}
++          BUILD: ${{ needs.build.result }}
++          UPLOAD: ${{ needs.production.result }}
++          VERIFY: ${{ needs.verify-production.result }}
++          SUPERSEDED: ${{ needs.current.outputs.superseded || needs.production.outputs.superseded }}
++        run: >
++          node scripts/release-record.mjs pages-finalize --dir "$RUNNER_TEMP/pages-release"
++          --revision "$REVISION" --digest "$DIGEST" --event "$GITHUB_EVENT_NAME"
++          --build "$BUILD" --upload "$UPLOAD" --verify "$VERIFY"
++          --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
++          --superseded "$SUPERSEDED" --out pages-release-record.json
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
++        with:
++          name: pages-release-record
++          path: pages-release-record.json
++          overwrite: true
++          retention-days: 90
++
++  # One end state per run, and the stable check name to require on main
++  # (#78). Fails for code, upload and verification failures; neutral states
++  # (disabled, skipped-fork, withdrawn, not-configured, superseded) pass.
++  # test/workflow-guards.mjs fails if a job is added above and not listed.
++  result:
++    name: Pages result
++    needs: [build, parity, intent, preview, verify-preview, current, production, verify-production, pages-release-record]
++    if: always()
++    runs-on: ubuntu-26.04
++    timeout-minutes: 5
++    steps:
++      # The base branch's rule on a PR, like the preview job's tooling.
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++        with:
++          ref: ${{ github.event_name == 'pull_request' && needs.build.outputs.merged_onto || github.sha }}
++          persist-credentials: false
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version-file: .node-version
++      - name: End state
++        env:
++          NEEDS: ${{ toJSON(needs) }}
++        run: node scripts/pages-outcome.mjs --event "$GITHUB_EVENT_NAME" --summary
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index 684ad17b..f4014270 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -138,7 +138,7 @@ jobs:
+       - name: Browser failure directory
+         run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
+ 
+-      - uses: ruby/setup-ruby@v1
++      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+         with:
+           ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
+           bundler-cache: true
+@@ -275,3 +275,20 @@ jobs:
+           path: ${{ runner.temp }}/browser-failures
+           if-no-files-found: ignore
+           retention-days: 14
++
++  # The one stable check to require on main (#78): green only when every job
++  # above succeeded. Skipped or cancelled jobs count as failures here.
++  # test/workflow-guards.mjs fails if a job is added above and not listed.
++  required:
++    name: Tests result
++    needs: [worker-tests, jekyll-build]
++    if: always()
++    runs-on: ubuntu-24.04
++    timeout-minutes: 2
++    steps:
++      - name: All jobs succeeded
++        env:
++          RESULTS: ${{ join(needs.*.result, ' ') }}
++        run: |
++          for r in $RESULTS; do [ "$r" = success ] || { echo "::error::a required job ended $r ($RESULTS)"; exit 1; }; done
++          echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"
+diff --git a/SECRETS.md b/SECRETS.md
+index 2b72d376..59d8adfd 100644
+--- a/SECRETS.md
++++ b/SECRETS.md
+@@ -134,7 +134,7 @@ Owner setup (Settings → Environments), done **after** the workflow's guard has
+ - Preview deployments keep **no service bindings**: `verify-pages.mjs --api unbound` fails a preview whose dynamic routes answer.
+ - `PAGES_API_BOUND` (repository variable) stays unset until the production API binding exists; until then production verification is a static-only milestone.
+ 
+-A missing token fails the job before upload, naming the environment, and never prints a value.
++A missing token never prints a value and uploads nothing. In `pages-production` it fails the job before upload, naming the environment. In `pages-preview` the preview ends as `not-configured` (neutral, not a code failure; see docs/release-guards.md).
+ 
+ ## 5. Local development (`.env.example` → `.env`)
+ 
+diff --git a/docs/release-guards.md b/docs/release-guards.md
+index b40650a3..dc524bae 100644
+--- a/docs/release-guards.md
++++ b/docs/release-guards.md
+@@ -5,15 +5,8 @@ the Worker (`.github/workflows/deploy.yml`, owner runbook in
+ `docs/release-publisher.md`) and the static site on Cloudflare Pages
+ (`.github/workflows/pages.yml`, migration plan in `docs/pages-migration.md`).
+ 
+-> **Status (2026-12-14).** The scripts and tests below are on the branch.
+-> The workflow changes they describe are in the S03 workflow patch and
+-> **are not live yet**. `test/workflow-guards.mjs` lists everything the
+-> live workflows do not do yet in `KNOWN_GAPS`, as strict expected
+-> failures. The patch empties that list. Until it lands:
+->
+-> - a preview with no token fails red;
+-> - a superseded Pages push fails at "Pre-upload — still the current main";
+-> - nothing re-reads the PR after a preview is approved.
++> **Status.** Live. `test/workflow-guards.mjs`
++> keeps `KNOWN_GAPS` empty: a workflow change that undoes a guard fails it.
+ 
+ ## 1. Pages preview states
+ 
+diff --git a/test/manifest.json b/test/manifest.json
+index d4af2b6a..e2c02fdd 100644
+--- a/test/manifest.json
++++ b/test/manifest.json
+@@ -287,6 +287,7 @@
+   {"id":"wallet-factor","file":"test/wallet-factor.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"suite-result"},"budget_s":60},
+   {"id":"wallet-score-inputs","file":"test/wallet-score-inputs.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#392","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"watchlist","file":"test/watchlist.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
++  {"id":"worker-internal-paths","file":"test/worker-internal-paths.mjs","lane":"deferred","prerequisites":[],"owner":"#555","exit":{"code":0,"total":"count"},"budget_s":30,"deferred":{"reason":"worker/index.js answers reserved paths with 404 before the assets fallback (16 checks, exit 0, offline); arrives with the S02 integration patch (#671); runner line requested from session 03","issue":"#200"}},
+   {"id":"worker-release-contract","file":"test/worker-release-contract.mjs","lane":"workflow-step","workflows":[".github/workflows/deploy.yml",".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"unassigned","exit":{"code":0,"total":"none"},"budget_s":120},
+   {"id":"workerd-evidence","file":"test/workerd-evidence.mjs","lane":"runner","prerequisites":["node-sqlite","site-build","workerd"],"owner":"#490","exit":{"code":0,"total":"count"},"budget_s":60},
+   {"id":"workerd-flow-util","file":"test/workerd-flow-util.mjs","lane":"runner","prerequisites":["node-sqlite","chromium","workerd"],"owner":"#474","exit":{"code":0,"total":"count"},"budget_s":60},
+diff --git a/test/pages-pipeline.mjs b/test/pages-pipeline.mjs
+index 471a8e92..685db701 100644
+--- a/test/pages-pipeline.mjs
++++ b/test/pages-pipeline.mjs
+@@ -185,8 +185,9 @@ check("the token never reaches a log or summary", Object.values(ok.ran).every((r
+ 
+ // ---- 5. must stop
+ let r = previewJob({ token: "" });
+-check("missing credential: stops at the preflight, names pages-preview, Wrangler never runs",
+-  r.failedAt === "credential" && /'pages-preview' environment/.test(r.ran.credential.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
++check("missing credential: not-configured (#134) — the preflight names pages-preview, the upload is skipped, Wrangler never runs",
++  r.failedAt === null && r.uploaded === false && r.ran.credential.outputs.configured === "false" && /'pages-preview' environment/.test(r.ran.credential.log) &&
++    r.ran.upload.skipped && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length, configured: r.ran.credential?.outputs });
+ r = previewJob({ mutate: (d) => fs.appendFileSync(path.join(d, "index.html"), "<!-- changed after the build -->") });
+ check("wrong artifact (bytes changed after the build): stops pre-upload, Wrangler never runs",
+   r.failedAt === "artifact" && /artifact digest/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+diff --git a/test/pages-workflow.mjs b/test/pages-workflow.mjs
+index 9d9ba398..757b7536 100644
+--- a/test/pages-workflow.mjs
++++ b/test/pages-workflow.mjs
+@@ -40,8 +40,8 @@ check("only the Pages token is referenced, never the Worker deploy token",
+ check("the preview upload runs only when intent is `requested`", /needs\.intent\.outputs\.mode == 'requested'/.test(jobs.preview.if), jobs.preview.if);
+ check("production upload runs only for a push to main",
+   /github\.event_name == 'push'/.test(jobs.production.if) && /github\.ref == 'refs\/heads\/main'/.test(jobs.production.if), jobs.production.if);
+-check("the preview job runs base-branch tooling, not the PR's",
+-  step("preview", "Pre-upload") && steps("preview")[0].with?.ref === "${{ github.event.pull_request.base.sha }}", steps("preview")[0]);
++check("the preview job runs base-branch tooling, not the PR's: the commit the build merged onto, not the event's stale base.sha (#569)",
++  step("preview", "Pre-upload") && steps("preview")[0].with?.ref === "${{ needs.build.outputs.merged_onto }}", steps("preview")[0]);
+ check("credentialed installs skip install scripts",
+   CRED.every((j) => steps(j).filter((s) => /npm (ci|install)/.test(s.run || "")).every((s) => /--ignore-scripts/.test(s.run))));
+ for (const j of CRED) {
+@@ -85,7 +85,9 @@ check("build exports revision, head_sha, digest and the Actions artifact id", ["
+   && jobs.build.outputs.artifact_id === "${{ steps.dist-artifact.outputs.artifact-id }}" && steps("build").some((x) => x.id === "dist-artifact" && /upload-artifact@/.test(x.uses || "")));
+ check("build stamps RELEASE_SHA from the checkout revision", step("build", "Build dist/").env.RELEASE_SHA === "${{ steps.rev.outputs.revision }}");
+ for (const j of ["verify-preview", "verify-production"]) {
+-  check(`${j}: checks out the build revision and runs no install`, steps(j)[0].with?.ref === "${{ needs.build.outputs.revision }}" && !steps(j).some((s) => /npm/.test(s.run || "")));
++  // A preview is judged by the base branch's verifier, which the PR cannot edit (#569).
++  const ref = j === "verify-preview" ? "${{ needs.build.outputs.merged_onto }}" : "${{ needs.build.outputs.revision }}";
++  check(`${j}: checks out ${j === "verify-preview" ? "the base SHA" : "the build revision"} and runs no install`, steps(j)[0].with?.ref === ref && !steps(j).some((s) => /npm/.test(s.run || "")));
+   const v = steps(j).filter((s) => /verify-pages\.mjs/.test(s.run || ""));
+   check(`${j}: every verification passes the revision and the project host check`,
+     v.length >= 1 && v.every((s) => /--sha "\$REVISION"/.test(s.run) && /--project "\$PAGES_PROJECT"/.test(s.run)));
+@@ -101,6 +103,25 @@ for (const [j, alias] of [["verify-preview", '"$ALIAS_URL"'], ["verify-productio
+     JSON.stringify(bases) === JSON.stringify(['"$DEPLOY_URL"', alias]), bases);
+ }
+ 
++// ---- the Pages release record (#81, #132): receipt, smoke record, record
++{
++  const rec = step("production", "Record Pages upload result"), smoke = step("verify-production", "Pages smoke record"), fin = jobs["pages-release-record"];
++  check("production: the Pages upload receipt is written whatever happened (always()), after the upload, with no secret",
++    rec && rec.if === "always()" && idx("production", "Record Pages upload result") > steps("production").findIndex((s) => s.id === "upload")
++    && !JSON.stringify(rec).includes("secrets.") && rec.env.OUTCOME === "${{ steps.upload.outcome }}" && /pages-upload --revision "\$REVISION" --digest "\$DIGEST"/.test(rec.run)
++    && /--wrangler-output "\$RUNNER_TEMP\/wrangler-output\.ndjson"/.test(rec.run), rec);
++  check("production: the receipt is uploaded as pages-release-upload-<attempt>, kept 90 days",
++    steps("production").some((s) => /upload-artifact@/.test(s.uses || "") && s.if === "always()" && s.with?.name === "pages-release-upload-${{ github.run_attempt }}" && s.with["retention-days"] === 90));
++  check("verify-production: a smoke record bound to the deployment id, from every check's outcome, whatever happened",
++    smoke && smoke.if === "always()" && smoke.env.DEPLOYMENT_ID === "${{ steps.meta.outputs.deployment_id }}" && smoke.env.IMMUTABLE === "${{ steps.immutable.outcome }}"
++    && smoke.env.ALIAS === "${{ steps.alias.outcome }}" && /--check "immutable-url=\$IMMUTABLE" --check "production-alias=\$ALIAS"/.test(smoke.run)
++    && steps("verify-production").some((s) => /upload-artifact@/.test(s.uses || "") && s.with?.name === "pages-release-verify-${{ github.run_attempt }}"), smoke);
++  check("pages-release-record: runs after the production lane on every push to main, holds no secret, and writes one record",
++    fin && JSON.stringify(fin.needs) === JSON.stringify(["build", "current", "production", "verify-production"]) && /always\(\)/.test(fin.if) && /github\.event_name == 'push'/.test(fin.if)
++    && !JSON.stringify(fin).includes("secrets.") && !fin.environment && (fin.steps || []).some((s) => /pages-finalize --dir "\$RUNNER_TEMP\/pages-release"/.test(s.run || ""))
++    && (fin.steps || []).some((s) => s.with?.name === "pages-release-record" && s.with["retention-days"] === 90), fin);
++}
++
+ // ---- the workflow's own shell, executed
+ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pages-wf-"));
+ function bash(script, env, cwd = tmp) {
+@@ -110,6 +131,14 @@ function bash(script, env, cwd = tmp) {
+   const outputs = Object.fromEntries(fs.readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+   return { code: r.status, outputs, log: r.stdout + r.stderr, summary: fs.readFileSync(sum, "utf8") };
+ }
++
++// The preview alias is verified on every preview, never skipped (#552): a
++// record with no alias fails the step before any request.
++const aliasStep = step("verify-preview", "Verification — preview alias");
++check("verify-preview: the alias step has no condition that could skip it", aliasStep && !("if" in aliasStep), aliasStep?.if);
++const aliasRun = bash(aliasStep.run, { ALIAS_URL: "", REVISION: "0".repeat(40), PAGES_PROJECT: "defiscoring-web" });
++check("verify-preview: a record with no preview alias fails the alias step, saying so",
++  aliasRun.code !== 0 && /::error::the deployment record names no preview alias/.test(aliasRun.log), aliasRun);
+ const intent = step("intent", "Decide").run;
+ // STATE: the PR's state, read by the intent step once closed PRs start runs (#569).
+ const mode = (env) => bash(intent, { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "86", STATE: "open", ...env });
+@@ -121,6 +150,8 @@ r = mode({ ENABLED: "" });
+ check("intent: no PAGES_PREVIEWS variable → disabled, with the reason", r.outputs.mode === "disabled" && /PAGES_PREVIEWS/.test(r.summary), r);
+ r = mode({ LABELLED: "false" });
+ check("intent: no label → disabled, with the reason", r.outputs.mode === "disabled" && /label/.test(r.summary), r);
++r = mode({ STATE: "closed" });
++check("intent: a closed PR is `withdrawn`, with the reason (#569)", r.outputs.mode === "withdrawn" && /closed/.test(r.summary), r);
+ r = mode({ NUMBER: "86; echo pwned" });
+ check("intent: a non-numeric PR number is refused with no outputs", r.code !== 0 && !r.outputs.mode && !r.outputs.branch, r);
+ 
+@@ -177,11 +208,16 @@ r = bash(same, { REVISION: "" }, repo);
+ check("parity: an empty build revision fails", r.code !== 0, r.log);
+ fs.rmSync(path.join(repo, "dist"), { recursive: true });
+ 
+-// Missing secret: named, non-printing.
++// Missing secret: named, non-printing. A preview without a token is
++// `not-configured` (#134): neutral, nothing uploaded. Production still fails.
+ r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "" });
+-check("preflight: a missing token fails and names the pages-preview environment", r.code !== 0 && /'pages-preview' environment/.test(r.log), r.log);
++check("preflight: a missing preview token is not-configured: exit 0, configured=false, names the pages-preview environment",
++  r.code === 0 && r.outputs.configured === "false" && /'pages-preview' environment/.test(r.log) && /not-configured/.test(r.summary) && /`pages-preview`/.test(r.summary), r);
++check("preview upload runs only when the preflight found a token", steps("preview").find((s) => s.id === "upload").if === "steps.credential.outputs.configured == 'true'");
+ r = bash(step("preview", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "tok-sentinel-value" });
+-check("preflight: a present token passes and is never echoed", r.code === 0 && !r.log.includes("tok-sentinel-value"), r.log);
++check("preflight: a present token passes, configured=true, and is never echoed", r.code === 0 && r.outputs.configured === "true" && !r.log.includes("tok-sentinel-value"), r.log);
++r = bash(step("production", "Pre-upload — credential").run, { CLOUDFLARE_API_TOKEN: "" });
++check("production preflight: a missing token still fails and names the pages-production environment", r.code !== 0 && /'pages-production' environment/.test(r.log), r.log);
+ fs.rmSync(tmp, { recursive: true, force: true });
+ 
+ // ---- deployment record (scripts/pages-deploy-meta.mjs)
+diff --git a/test/release-record.mjs b/test/release-record.mjs
+index 8487501c..145ba315 100644
+--- a/test/release-record.mjs
++++ b/test/release-record.mjs
+@@ -661,8 +661,12 @@ check("deploy.yml: the stale-run guard sits right before the deploy step, which
+   /id: upload\n\s+if: steps\.current\.outputs\.superseded == ''/.test(upload));
+ check("deploy.yml: verify does not run for a superseded upload", /needs\.upload\.outputs\.superseded == ''/.test(verify));
+ check("deploy.yml: no unconditional 'nothing was published' claim", !/nothing was published/i.test(wf));
+-check("deploy.yml: the rollback target requires both upload and verify to have succeeded",
+-  /\.name == "upload" or \.name == "verify"/.test(record) && /"\$ok" = "2"/.test(record));
++// Expectation change (#553, S03): the rollback target is the ledger's, not the
++// newest run whose upload and verify jobs both succeeded.
++check("deploy.yml: the rollback target is the release ledger's, from the deploy runs' own records, leaving this run out",
++  /release-evidence\.mjs collect --repo "\$GITHUB_REPOSITORY" --workflow deploy\.yml --branch main/.test(record)
++  && /release-ledger\.mjs rollback-target --dir "\$RUNNER_TEMP\/records" --exclude-run "\$GITHUB_RUN_ID"/.test(record)
++  && /--github-output "\$GITHUB_OUTPUT"/.test(record) && !/\.conclusion == "success"/.test(record));
+ const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
+ check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
+ const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
+@@ -697,8 +701,12 @@ check("deploy.yml: only the browser INSTALL is retried, never the browser check"
+ check("deploy.yml: the record carries candidate, schema and artifact evidence",
+   /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
+ check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
+-check("deploy.yml: the record job fetches the last verified run's record for the rollback version id",
+-  /--last-verified-record/.test(record) && /artifacts\/\$id\/zip/.test(record));
++check("deploy.yml: the record job passes the ledger's rollback target to finalize as the rollback evidence",
++  /--out "\$RUNNER_TEMP\/prior-record\.json"/.test(record) && /--last-verified-record "\$RUNNER_TEMP\/prior-record\.json"/.test(record)
++  && /--last-verified "\$\{\{ steps\.last\.outputs\.sha \}\}"/.test(record));
++check("deploy.yml: the upload receipt carries the site and bundle digests and the compatibility date (#81)",
++  /--site-sha256 "\$\{\{ needs\.build\.outputs\.site_sha256 \}\}" --bundle-sha256 "\$\{\{ needs\.build\.outputs\.bundle_sha256 \}\}"/.test(upload)
++  && /--wrangler-config wrangler\.release\.jsonc/.test(upload));
+ 
+ const failed = results.filter((x) => !x.ok).length;
+ console.log(`\n${results.length - failed}/${results.length} passed`);
+diff --git a/test/worker-internal-paths.mjs b/test/worker-internal-paths.mjs
+new file mode 100644
+index 00000000..d3facc82
+--- /dev/null
++++ b/test/worker-internal-paths.mjs
+@@ -0,0 +1,90 @@
++// The Worker's guard for internal paths (#555), end to end through the real
++// worker/index.js: its assets binding uses not_found_handling
++// "single-page-application", so without the guard /SECRETS.md, /docs/… or
++// /package.json would be answered with the home page and a 200. Reserved
++// paths must be a real 404 (text/plain, no-store, security headers, empty
++// body on HEAD) that never reaches the binding; published files, dynamic
++// routes and ordinary unknown pages (the home-page fallback) are unchanged.
++import fs from "node:fs";
++import path from "node:path";
++import { D1, KV } from "./d1.mjs";
++import worker from "../worker/index.js";
++import { build } from "../scripts/build-site.mjs";
++import { isInternalPath } from "../worker/lib/internal-paths.js";
++
++const ORIGIN = "https://defiscoring.com";
++const OUT = "test-dist-internal";
++const DIST = path.resolve(OUT);
++const results = [];
++function check(name, cond, detail) {
++  results.push({ name, ok: !!cond });
++  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
++}
++const realFetch = globalThis.fetch;
++globalThis.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
++
++const HOME = "<html>HOME</html>";
++const assetCalls = [];
++// The binding as wrangler.jsonc configures it: a file it holds, else the home page with 200.
++const SITE = { "/pricing/": "<html>pricing</html>", "/release.json": '{"sha":"t"}', "/assets/data/protocols.json": "[]" };
++const assets = { fetch: async (req) => {
++  const p = new URL(req.url).pathname;
++  assetCalls.push(p);
++  const body = SITE[p] ?? HOME;
++  return new Response(req.method === "HEAD" ? null : body, { status: 200, headers: { "content-type": p.endsWith(".json") ? "application/json" : "text/html" } });
++} };
++const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k", RELEASE_SHA: "test", ASSETS: assets };
++const ctx = { waitUntil() {} };
++const get = async (p, method = "GET") => {
++  const r = await worker.fetch(new Request(ORIGIN + p, { method }), env, ctx);
++  return { status: r.status, type: (r.headers.get("content-type") || "").split(";")[0], cache: r.headers.get("cache-control"),
++    hsts: !!r.headers.get("strict-transport-security"), csp: !!r.headers.get("content-security-policy"), body: await r.text() };
++};
++
++(async () => {
++  // The paths #555 names, plus encoded and dot-file spellings.
++  const RESERVED = ["/SECRETS.md", "/threat_model.md", "/AUDIT.md", "/CHANGELOG.md", "/package.json", "/package-lock.json",
++    "/docs/DEPLOYMENT.md", "/docs/", "/docs", "/%64ocs/x.md", "/assets/app.js.map", "/.github/workflows/pages.yml",
++    "/.well-known/security.txt", "/wrangler.jsonc", "/README.md"];
++  for (const method of ["GET", "HEAD"]) {
++    const bad = [];
++    for (const p of RESERVED) {
++      assetCalls.length = 0;
++      const r = await get(p, method);
++      if (r.status !== 404 || r.type !== "text/plain" || !/no-store/.test(r.cache || "") || !r.hsts || !r.csp ||
++          r.body.includes("HOME") || (method === "HEAD" ? r.body !== "" : r.body !== "Not found") || assetCalls.length)
++        bad.push({ p, ...r, assetCalls: [...assetCalls] });
++    }
++    check(`${method} of ${RESERVED.length} reserved paths: 404 text/plain, no-store, security headers, ${method === "HEAD" ? "empty body" : "\"Not found\""}, never the assets binding`,
++      bad.length === 0, bad.slice(0, 3));
++  }
++
++  // Unchanged: unknown pages keep the home-page fallback; published files and dynamic routes are served.
++  for (const method of ["GET", "HEAD"]) for (const p of ["/no-such-page/", "/no-such-page", "/profile", "/docsx/"]) {
++    const r = await get(p, method);
++    check(`${method} ${p}: still the home-page fallback (200 text/html)`, r.status === 200 && r.type === "text/html" && (method === "HEAD" || r.body === HOME), r);
++  }
++  for (const p of ["/pricing/", "/release.json", "/assets/data/protocols.json"]) {
++    const r = await get(p);
++    check(`GET ${p}: served from the assets binding`, r.status === 200 && r.body === SITE[p], r);
++  }
++  let r = await get("/health");
++  check("GET /health: still the Worker's JSON", r.status === 200 && r.type === "application/json", r);
++  r = await get("/");
++  check("GET /: the home page", r.status === 200 && r.body === HOME, r);
++
++  // No file the site really publishes is caught by the guard.
++  await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
++  const published = fs.readdirSync(DIST, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
++    .map((e) => "/" + path.relative(DIST, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/"))
++    .filter((f) => f !== "/_worker.js");   // Pages only; never in the Worker's assets
++  const caught = published.filter((f) => isInternalPath(f) || (f.endsWith("/index.html") && isInternalPath(f.slice(0, -10))));
++  check(`none of the ${published.length} files the build publishes (nor its page URLs) is treated as internal`,
++    published.length > 1000 && caught.length === 0, caught.slice(0, 10));
++  fs.rmSync(DIST, { recursive: true, force: true });
++
++  globalThis.fetch = realFetch;
++  const failed = results.filter((x) => !x.ok).length;
++  console.log(`\n${results.length - failed}/${results.length} passed`);
++  process.exit(failed ? 1 : 0);
++})().catch((e) => { console.error("HARNESS ERROR", e); fs.rmSync(DIST, { recursive: true, force: true }); process.exit(2); });
+diff --git a/test/workflow-guards.mjs b/test/workflow-guards.mjs
+index 3d8b4f00..406894e9 100644
+--- a/test/workflow-guards.mjs
++++ b/test/workflow-guards.mjs
+@@ -32,24 +32,9 @@ function check(name, cond, detail) {
+   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
+ }
+ 
+-// Listed 2026-12-14 against main df2de95d. id → owning issue.
+-const KNOWN_GAPS = {
+-  "pin:tests.yml:ruby/setup-ruby@v1": "#78",          // floating tag in tests.yml jekyll-build
+-  "aggregate:tests.yml": "#78",                      // no "Tests result" job to require
+-  "aggregate:pages.yml": "#78",                      // no "Pages result" job to require
+-  "deploy:candidate/head:null": "#582",              // gh printing `null` records superseded=null
+-  "deploy:upload/current:null": "#582",
+-  "pages:current-job": "#582",                       // no early current-main job before pages-production
+-  "pages:production/current:newer": "#582",          // a superseded push fails the job instead of ending green
+-  "pages:late-superseded": "#582",
+-  "pages:verify-production-if": "#582",              // verify-production has no superseded condition
+-  "pages:triggers": "#569",                          // no unlabeled/closed runs, no withdrawn mode
+-  "pages:consent": "#569",                           // no consent re-check before the token steps
+-  "pages:verify-preview-base": "#569",               // verify-preview runs the PR's verifier
+-  "pages:not-configured": "#134",                    // a missing preview token is a red job
+-  "pages:merged-onto": "#569",                       // the build does not export the commit it merged onto
+-  "pages:record-superseded": "#582",                 // the Pages release record is not told a push was superseded
+-};
++// Listed 2026-12-14 against main df2de95d; every entry closed by the S03
++// workflow patch. id → owning issue.
++const KNOWN_GAPS = {};
+ const gaps = { xfail: 0, xpass: 0 };
+ async function knownGap(id, name, fn) {
+   let cond, detail;
+diff --git a/worker/index.js b/worker/index.js
+index ad647df7..04241945 100644
+--- a/worker/index.js
++++ b/worker/index.js
+@@ -115,6 +115,7 @@ import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
+ import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+ import { handleV1 } from "./handlers/v1/index.js";
+ import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
++import { isInternalPath } from "./lib/internal-paths.js";
+ 
+ // ---------------------------------------------------------------------------
+ // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
+@@ -3310,6 +3311,16 @@ async function dispatch(request, env, peekedAddr) {
+     // Anything not handled above is a static asset request – delegate to the
+     // attached Pages-style assets binding so the Jekyll site is served from
+     // the same Worker.
++    //
++    // Internal paths (worker/lib/internal-paths.js, the runtime side of
++    // scripts/publish-manifest.json; #555) are a real 404, never the assets
++    // binding's single-page fallback (the home page with 200), so /SECRETS.md
++    // or /docs/… cannot look served. Ordinary unknown pages keep that fallback.
++    if (isInternalPath(url.pathname)) {
++      return applySecurityHeaders(new Response(request.method === "HEAD" ? null : "Not found", {
++        status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
++      }));
++    }
+     if (env.ASSETS) {
+       try {
+         const r = await env.ASSETS.fetch(request);
+diff --git a/wrangler.jsonc b/wrangler.jsonc
+index 6ea8d533..62f828f0 100644
+--- a/wrangler.jsonc
++++ b/wrangler.jsonc
+@@ -43,8 +43,11 @@
+   //   ✘ The directory specified by the "assets.directory" field ... does not exist
+   // `_site` is gitignored, so it only ever exists if this command succeeds —
+   // there is no case where letting it fail silently helps.
++  // check-publish then refuses a _site holding anything outside
++  // scripts/publish-manifest.json (#555), for every publisher that builds
++  // from this config, Workers Builds included.
+   "build": {
+-    "command": "bundle exec jekyll build"
++    "command": "bundle exec jekyll build && node scripts/release-assets.mjs check-publish --site _site"
+   },
+   "ai": {
+     "binding": "AI"

@@ -10,7 +10,8 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, readZipEntry, collectRecords, recordMismatch, staticIdentity, workerIdentity, probeServed, observeSchedule, legacyPages,
-         listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, FETCH_STATES, FAIL_ON } from "../scripts/release-evidence.mjs";
+         listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, FETCH_STATES, FAIL_ON,
+         isoTimeMs, scheduleFindings, scheduleCheck, scheduleSummaryMarkdown, SCHEDULE_FAIL_ON, secondPublisherBuilds, readSecondPublisher, readCheckRuns } from "../scripts/release-evidence.mjs";
 import { buildLedger, identifyPublisher } from "../scripts/release-ledger.mjs";
 import { buildRecord } from "../scripts/release-record.mjs";
 import { smokeRecord } from "../scripts/smoke.mjs";
@@ -150,7 +151,14 @@ async function evidence({ fetchImpl = site(), rel, records = goodRecords, fetchR
   const probe = await probeServed({ base: "https://example.test", fetchImpl });
   return buildEvidence({ attestation: a, ledger: L, fetchReport, records, staticId: staticIdentity(probe), workerId: workerIdentity(probe), schedule, history, legacy, now, ...limits });
 }
-const codes = (e) => e.findings.map((f) => f.code);
+// Production names no Worker version id, so every report with an Actions
+// publisher and one version of the served commit on record carries the info
+// note `served-version-identity-unverified` (#585). The checks below are
+// about the other findings: `codes` leaves the note out, and `noFindings`
+// allows it and nothing else. The note itself is checked in the #585 section.
+const NOTE = "served-version-identity-unverified";
+const codes = (e) => e.findings.map((f) => f.code).filter((c) => c !== NOTE);
+const noFindings = (e) => e.findings.every((f) => f.code === NOTE && f.severity === "info");
 
 let E = await evidence();
 check("verified: match, both stamps agree, Actions publisher, every record read, rollback confirmed, schedule observed, Pages quiet",
@@ -185,7 +193,7 @@ check("#584 fixtures: the deploy records end published-verified and published-un
 
 E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2) });
 check("#584 control: two verified releases, production on the newer → verified, no finding",
-  E.verdict === "verified" && E.findings.length === 0 && E.publisher.end_state === "published-verified" && E.publisher.last_verify?.ok === true, { v: E.verdict, f: E.findings, p: E.publisher });
+  E.verdict === "verified" && noFindings(E) && E.publisher.end_state === "published-verified" && E.publisher.last_verify?.ok === true, { v: E.verdict, f: E.findings, p: E.publisher });
 
 E = await evidence({ records: [badM], fetchReport: listed(R2) });
 check("#584 a published-unverified release alone: attention, with rollback-none and served-run-unverified",
@@ -210,10 +218,11 @@ check("#584 …and the rollback target is the earlier version of that commit, co
 
 E = await evidence({ records: [goodA, badM, verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z")], fetchReport: listed(R1, R2, R3) });
 check("#584 control: a failed release followed by a passing verify_only run is verified",
-  E.verdict === "verified" && E.findings.length === 0 && E.publisher.end_state === "verify-rerun-passed" && E.publisher.last_verify?.ok === true && E.rollback.commit === M, { v: E.verdict, f: E.findings, p: E.publisher });
+  E.verdict === "verified" && noFindings(E) && E.publisher.end_state === "verify-rerun-passed" && E.publisher.last_verify?.ok === true && E.rollback.commit === M, { v: E.verdict, f: E.findings, p: E.publisher });
 
-// A later verify_only run that fails: the serving entry keeps its end state
-// and its place as rollback target (#553's question), and the report says so.
+// A later verify_only run that fails: the serving entry keeps its end state,
+// and the report says so. Expectation change (S02): it is no longer the
+// rollback target, the safe answer to the open #584 question.
 const failedRecheck = verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z", "badge-svg");
 const unreachableRecheck = verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z", "worker-health", "no answer after 4 attempts: fetch failed");
 check("#584 fixtures: a failed verify_only record is published-unverified; the unreachable one says the host gave no answer",
@@ -222,16 +231,16 @@ check("#584 fixtures: a failed verify_only record is published-unverified; the u
 E = await evidence({ records: [goodA, goodM, failedRecheck], fetchReport: listed(R1, R2, R3) });
 check("#584 a verified release whose later verify_only run fails an assertion: attention, not verified",
   E.verdict === "attention" && sev(E, "served-run-reverify-failed") === "attention" && E.publisher.end_state === "published-verified" && E.publisher.last_verify?.ok === false, { v: E.verdict, f: E.findings, p: E.publisher });
-check("#584 …the finding names the verify_only run, the check time and the failing check; the rollback target is unchanged",
+check("#584 …the finding names the verify_only run, the check time and the failing check; the rollback target is the last release whose latest check passed",
   /\brun 3\b/.test(E.findings.find((f) => f.code === "served-run-reverify-failed")?.message ?? "") && /2026-12-09T11:05:00Z/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message)
-  && /badge-svg/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message) && E.rollback.commit === M && E.rollback.basis === "confirmed", { f: E.findings, r: E.rollback });
+  && /badge-svg/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message) && E.rollback.commit === A && E.rollback.basis === "confirmed", { f: E.findings, r: E.rollback });
 E = await evidence({ records: [goodA, goodM, unreachableRecheck], fetchReport: listed(R1, R2, R3) });
 check("#584 …an unreachable re-run is unknown: no answer is not a wrong answer, and not verified either",
   E.verdict === "unknown" && sev(E, "served-run-reverify-failed") === "unknown" && !E.findings.some((f) => f.severity === "attention")
   && /got no answer from the host/.test(E.findings.find((f) => f.code === "served-run-reverify-failed").message), { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, goodM, failedRecheck, verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z")], fetchReport: listed(R1, R2, R3, R4) });
 check("#584 …a passing verify_only run after the failed one is verified again (the latest check speaks)",
-  E.verdict === "verified" && E.findings.length === 0 && E.publisher.last_verify?.run_id === "4", { v: E.verdict, f: E.findings, p: E.publisher });
+  E.verdict === "verified" && noFindings(E) && E.publisher.last_verify?.run_id === "4", { v: E.verdict, f: E.findings, p: E.publisher });
 E = await evidence({ records: [goodA, badM, verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z"), verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z", "badge-svg")], fetchReport: listed(R1, R2, R3, R4) });
 check("#584 …and a failed verify_only run after a passing one is attention, whatever order the records are read in",
   E.verdict === "attention" && sev(E, "served-run-reverify-failed") === "attention" && E.publisher.end_state === "verify-rerun-passed", { v: E.verdict, f: E.findings, p: E.publisher });
@@ -239,9 +248,9 @@ E = await evidence({ records: [verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z", "badg
 check("#584 …read newest first: the same verdict", E.verdict === "attention" && sev(E, "served-run-reverify-failed") === "attention", { v: E.verdict, f: E.findings });
 // A failed check of another commit, or one made before the serving upload, is not about the serving release.
 E = await evidence({ records: [goodA, goodM, verifyOnlyRun(A, 3, "2026-12-09T11:05:00Z", "worker-release", "release names another commit")], fetchReport: listed(R1, R2, R3) });
-check("#584 control: a failed verify_only run for another commit does not touch the serving release", E.verdict === "verified" && E.findings.length === 0, { v: E.verdict, f: E.findings });
+check("#584 control: a failed verify_only run for another commit does not touch the serving release", E.verdict === "verified" && noFindings(E), { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, "2026-12-09T09:00:00Z", "worker-release", "release names another commit")], fetchReport: listed(R1, R2, R3) });
-check("#584 control: a failed verify_only check made before the serving upload finished does not count against it", E.verdict === "verified" && E.findings.length === 0, { v: E.verdict, f: E.findings });
+check("#584 control: a failed verify_only check made before the serving upload finished does not count against it", E.verdict === "verified" && noFindings(E), { v: E.verdict, f: E.findings });
 
 // A record that calls itself verified on a smoke check older than its upload
 // (records written before #553 could): the ledger does not accept it as a
@@ -254,7 +263,7 @@ check("#584 control: a failed verify_only check made before the serving upload f
     stale.end_state === "published-verified" && E.verdict === "attention" && sev(E, "served-run-unverified") === "attention" && E.publisher.end_state === "published-verified"
     && /older than the upload/.test(E.findings.find((f) => f.code === "served-run-unverified").message) && E.rollback.commit === A && E.rollback.basis === "confirmed", { v: E.verdict, f: E.findings, r: E.rollback });
   E = await evidence({ records: [goodA, stale, verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z")], fetchReport: listed(R1, R2, R3) });
-  check("#584 …and a passing verify_only check made after the upload verifies it", E.verdict === "verified" && E.findings.length === 0 && E.rollback.commit === M, { v: E.verdict, f: E.findings });
+  check("#584 …and a passing verify_only check made after the upload verifies it", E.verdict === "verified" && noFindings(E) && E.rollback.commit === M, { v: E.verdict, f: E.findings });
 }
 
 // The serving run's end state is a condition of `verified` in its own right:
@@ -364,7 +373,7 @@ for (const [name, answer, code, severity, detail] of [
 {
   const f = second("health", json({ ok: true, release: M.slice(0, 12) }));
   E = await evidence({ fetchImpl: f });
-  check("#586 control: /health is read twice, and the same commit in short form on the second read is no change", f.reads() === 2 && E.verdict === "verified" && E.findings.length === 0, { reads: f.reads(), v: E.verdict, f: E.findings });
+  check("#586 control: /health is read twice, and the same commit in short form on the second read is no change", f.reads() === 2 && E.verdict === "verified" && noFindings(E), { reads: f.reads(), v: E.verdict, f: E.findings });
   check("#586 the summary shows the second Worker read", /\| Worker stamp \| stamped \|/.test(summaryMarkdown(E)), summaryMarkdown(E));
   // A report without a second read (no --base) says so and adds no finding.
   const noProbe = buildEvidence({ attestation: await att(site()), ledger: (() => { const L = buildLedger(goodRecords); L.serving = identifyPublisher(L, { state: "match", worker: { sha: M }, site: { sha: M } }); return L; })(),
@@ -394,7 +403,7 @@ for (const [name, at, ahead] of [["6 minutes", "2026-12-10T12:06:00Z", "6 min"],
 }
 for (const [name, at] of [["one minute ahead", "2026-12-10T12:01:00Z"], ["exactly the 5-minute skew budget ahead", "2026-12-10T12:05:00Z"], ["exactly the 2-hour limit old", "2026-12-10T10:00:00Z"]]) {
   E = await evidence({ editAttestation: (a) => { a.checked_at = at; } });
-  check(`#586 control: checked_at ${name} stays fresh and verified`, E.verdict === "verified" && E.production.freshness === "fresh" && E.findings.length === 0, { v: E.verdict, p: E.production, f: E.findings });
+  check(`#586 control: checked_at ${name} stays fresh and verified`, E.verdict === "verified" && E.production.freshness === "fresh" && noFindings(E), { v: E.verdict, p: E.production, f: E.findings });
 }
 E = await evidence({ editAttestation: (a) => { a.checked_at = "2026-12-10T09:00:00Z"; } });
 check("#586 control: three hours old is unknown with attestation-stale", E.verdict === "unknown" && codes(E).join() === "attestation-stale" && E.production.freshness === "stale" && E.production.age_hours === 3, { v: E.verdict, p: E.production, f: E.findings });
@@ -430,7 +439,7 @@ async function collected(runs, byRun) {
 }
 let G = await collected([L1, L2], { 1: goodA, 2: goodM });
 check("#585 control: records that match their listed runs are present and the release is verified",
-  G.row(1).state === "present" && G.row(2).state === "present" && G.records.length === 2 && G.E.verdict === "verified" && G.E.findings.length === 0, { runs: G.report.runs, v: G.E.verdict, f: G.E.findings });
+  G.row(1).state === "present" && G.row(2).state === "present" && G.records.length === 2 && G.E.verdict === "verified" && noFindings(G.E), { runs: G.report.runs, v: G.E.verdict, f: G.E.findings });
 // The last column is the publisher of the served commit M. Its record is out
 // of the ledger in every case. Where the run is listed for M, the report says
 // the publisher is unknown because that record is unread; where the run is
@@ -502,10 +511,10 @@ check("#585 a record that differs in two fields names both", G.row(20).mismatch?
 // not be the head it was dispatched on. Only a dispatched run can be one.
 G = await collected([L1, { ...L2, head_sha: M }, run(3, "2026-12-09T11:00:00Z", { head_sha: M, event: "workflow_dispatch" })], { 1: goodA, 2: goodM, 3: verifyOnlyRun(A, 3, "2026-12-09T11:05:00Z") });
 check("#585 control: a verify_only dispatch for another commit than the head it ran on is present",
-  G.row(3).state === "present" && G.records.length === 3 && G.E.verdict === "verified" && G.E.findings.length === 0, { row: G.row(3), v: G.E.verdict, f: G.E.findings });
+  G.row(3).state === "present" && G.records.length === 3 && G.E.verdict === "verified" && noFindings(G.E), { row: G.row(3), v: G.E.verdict, f: G.E.findings });
 G = await collected([L1, L2, run(3, "2026-12-09T11:00:00Z", { head_sha: M, event: "workflow_dispatch" })], { 1: goodA, 2: badM, 3: verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z") });
 check("#585 control: a failed release followed by a passing verify_only run is still verified, through the collector",
-  G.report.counts.present === 3 && G.E.verdict === "verified" && G.E.findings.length === 0 && G.E.publisher.end_state === "verify-rerun-passed" && G.E.serving_version?.candidates.length === 1, { v: G.E.verdict, f: G.E.findings });
+  G.report.counts.present === 3 && G.E.verdict === "verified" && noFindings(G.E) && G.E.publisher.end_state === "verify-rerun-passed" && G.E.serving_version?.candidates.length === 1, { v: G.E.verdict, f: G.E.findings });
 check("#585 recordMismatch: a field the listing does not state is not compared; the run id always is",
   recordMismatch({ id: 2 }, goodM).length === 0 && recordMismatch({ id: 3 }, goodM).map((d) => d.field).join() === "run.id"
   && JSON.stringify(recordMismatch({ id: 2, run_attempt: 3, head_sha: M, event: "push" }, goodM)) === JSON.stringify([{ field: "run.attempt", listed: 3, record: 1 }]));
@@ -545,10 +554,10 @@ E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2), editA
 check("#585 an attestation that names no host: unknown, not verified",
   E.verdict === "unknown" && codes(E).join() === "served-run-other-host" && /the attestation names no host/.test(finding(E, "served-run-other-host")), { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, onHost(goodM, "HTTPS://Example.test/")], fetchReport: listed(R1, R2) });
-check("#585 control: the same host written with a trailing slash or in another case is the same host", E.verdict === "verified" && E.findings.length === 0, { v: E.verdict, f: E.findings });
+check("#585 control: the same host written with a trailing slash or in another case is the same host", E.verdict === "verified" && noFindings(E), { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, onHost(goodM, "https://staging.example.test"), verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z")], fetchReport: listed(R1, R2, R3) });
 check("#585 control: verified elsewhere, then a passing verify_only check against the attested host: verified",
-  E.verdict === "verified" && E.findings.length === 0 && E.publisher.verified_base === "https://example.test", { v: E.verdict, f: E.findings, p: E.publisher });
+  E.verdict === "verified" && noFindings(E) && E.publisher.verified_base === "https://example.test", { v: E.verdict, f: E.findings, p: E.publisher });
 E = await evidence({ records: [goodA, badM, onHost(verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z"), "https://staging.example.test")], fetchReport: listed(R1, R2, R3) });
 check("#585 a failed release whose only passing check was a verify_only run against another host is not verified",
   E.verdict === "attention" && codes(E).join() === "served-run-other-host" && E.publisher.end_state === "verify-rerun-passed", { v: E.verdict, f: E.findings, p: E.publisher });
@@ -558,7 +567,7 @@ E = await evidence({ records: [goodA, goodM, onHost(verifyOnlyRun(M, 3, "2026-12
 check("#585 a verified release whose latest passing check was a verify_only run against another host: attention until one passes against the attested host",
   E.verdict === "attention" && codes(E).join() === "served-run-other-host" && E.publisher.verified_base === "https://staging.example.test", { v: E.verdict, f: E.findings, p: E.publisher });
 E = await evidence({ records: [goodA, goodM, onHost(verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z"), "https://staging.example.test"), verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z")], fetchReport: listed(R1, R2, R3, R4) });
-check("#585 …and verified again once one does", E.verdict === "verified" && E.findings.length === 0 && E.publisher.verified_base === "https://example.test", { v: E.verdict, f: E.findings, p: E.publisher });
+check("#585 …and verified again once one does", E.verdict === "verified" && noFindings(E) && E.publisher.verified_base === "https://example.test", { v: E.verdict, f: E.findings, p: E.publisher });
 E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2), editLedger: (L) => { L.serving.verified_base = "https://staging.example.test"; } });
 check("#585 the verifying host is a condition of the verdict in its own right", E.verdict !== "verified" && codes(E).includes("served-run-other-host"), { v: E.verdict, f: E.findings });
 
@@ -576,7 +585,7 @@ check("#585 …the finding names the run, the commit, its state and the serving 
   && finding(E, "served-commit-run-unrecorded").includes("run 2 finished (2026-12-09T10:05:00Z)") && E.serving_version?.unrecorded_runs.join() === "3", E.findings);
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(0, "2026-12-09T09:00:00Z", "2026-12-09T09:02:00Z")) });
 check("#585 control: a run for the served commit that ended before the serving upload finished stays a known gap, verified",
-  E.verdict === "verified" && E.findings.length === 0 && E.records.known_gaps === 1 && E.serving_version?.unrecorded_runs.length === 0, { v: E.verdict, f: E.findings });
+  E.verdict === "verified" && noFindings(E) && E.records.known_gaps === 1 && E.serving_version?.unrecorded_runs.length === 0, { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(0, "2026-12-09T09:00:00Z", "2026-12-09T10:30:00Z")) });
 check("#585 a run created before the serving upload finished and still active after it is not older: unknown",
   E.verdict === "unknown" && codes(E).join() === "served-commit-run-unrecorded", { v: E.verdict, f: E.findings });
@@ -592,7 +601,7 @@ check("#585 a run for the served commit with no record and no time on its row is
   const plus = (...rows) => ({ ...listed(R1, R2, R3), runs: [...listed(R1, R2, R3).runs, ...rows] });
   E = await evidence({ records: settled, fetchReport: plus() });
   check("#585 fixture: an upload with no receipt, settled by a passing verify_only check, is the serving release with no finish time on record: verified",
-    lost.end_state === "outcome-uncertain" && E.publisher.run_id === "2" && E.publisher.end_state === "verify-rerun-passed" && E.publisher.published_at === null && E.verdict === "verified" && E.findings.length === 0,
+    lost.end_state === "outcome-uncertain" && E.publisher.run_id === "2" && E.publisher.end_state === "verify-rerun-passed" && E.publisher.published_at === null && E.verdict === "verified" && noFindings(E),
     { s: lost.end_state, p: E.publisher, v: E.verdict, f: E.findings });
   for (const [when, r] of [["after it was written", noRecord(4, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z")], ["before it was written", noRecord(0, "2026-12-09T09:00:00Z", "2026-12-09T09:02:00Z")]]) {
     E = await evidence({ records: settled, fetchReport: plus(r) });
@@ -601,10 +610,10 @@ check("#585 a run for the served commit with no record and no time on its row is
       && finding(E, "served-commit-run-unrecorded").includes(`left no release record and the serving upload has no finish time on record: run ${r.run_id} (absent, workflow_dispatch, cancelled)`), { v: E.verdict, f: E.findings });
   }
   E = await evidence({ records: settled, fetchReport: plus(noRecord(4, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { head_sha: C })) });
-  check("#585 control: with no finish time on record, a run without a record for another commit is still a known gap, verified", E.verdict === "verified" && E.findings.length === 0 && E.records.known_gaps === 1, { v: E.verdict, f: E.findings });
+  check("#585 control: with no finish time on record, a run without a record for another commit is still a known gap, verified", E.verdict === "verified" && noFindings(E) && E.records.known_gaps === 1, { v: E.verdict, f: E.findings });
 }
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(3, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { head_sha: C })) });
-check("#585 control: a newer run with no record for another commit is a known gap, verified", E.verdict === "verified" && E.findings.length === 0 && E.records.known_gaps === 1, { v: E.verdict, f: E.findings });
+check("#585 control: a newer run with no record for another commit is a known gap, verified", E.verdict === "verified" && noFindings(E) && E.records.known_gaps === 1, { v: E.verdict, f: E.findings });
 E = await evidence({ records: [goodA, goodM], fetchReport: withRun(noRecord(3, "2026-12-10T10:00:00Z", "2026-12-10T10:02:00Z", { state: "expired" })) });
 check("#585 a newer run for the served commit whose record expired is reported the same way, next to the unconfirmed rollback target",
   sev(E, "served-commit-run-unrecorded") === "unknown" && /run 3 \(expired/.test(finding(E, "served-commit-run-unrecorded")) && codes(E).includes("rollback-unconfirmed"), E.findings);
@@ -621,7 +630,7 @@ check("#585 one published version of the served commit: named by commit, with th
   E.verdict === "verified" && E.serving_version?.identity === "by-commit" && E.serving_version?.version_id === V2 && E.serving_version?.run_id === "2" && E.serving_version?.candidates.length === 1
   && E.serving_version?.candidates[0]?.verified === true && E.publisher.version_id === V2 && E.publisher.published_at === "2026-12-09T10:05:00Z", E.serving_version);
 check("#585 …the summary says the version is known by commit and that production names none",
-  row(summaryMarkdown(E), "Serving version") === `| Serving version | \`${V2}\` (run 2), by commit: production names no version id |`, row(summaryMarkdown(E), "Serving version"));
+  row(summaryMarkdown(E), "Serving version") === `| Serving version | version identity unverified: \`${V2}\` (run 2), by commit: production names no version id |`, row(summaryMarkdown(E), "Serving version"));
 const redeploy = (failing = null) => ({ ...deployRun(M, 3, "2026-12-09T11:05:00Z", V3, failing), run: { id: "3", attempt: 1, event: "workflow_dispatch", verify_only: false } });
 E = await evidence({ records: [goodA, badM, redeploy()], fetchReport: listed(R1, R2, R3) });
 check("#585 two published versions of the served commit, the earlier one unverified: unknown, never verified on the commit alone",
@@ -670,7 +679,7 @@ check("#585 two published versions, the earlier one verified against another hos
     E.verdict === "unknown" && codes(E).join() === "served-version-unverified" && /run 1 \(no version id, outcome-uncertain, not verified\)/.test(finding(E, "served-version-unverified")), { v: E.verdict, f: E.findings });
   // A run that published nothing is no version.
   E = await evidence({ records: [goodA, rec(M, "not-published", 0, "2026-12-08T10:05:00Z"), rec(M, "superseded", 5, "2026-12-08T11:05:00Z"), goodM], fetchReport: listed(R1, R2) });
-  check("#585 control: not-published and superseded runs of the served commit are not versions", E.verdict === "verified" && E.findings.length === 0 && E.serving_version?.candidates.length === 1, { v: E.verdict, f: E.findings });
+  check("#585 control: not-published and superseded runs of the served commit are not versions", E.verdict === "verified" && noFindings(E) && E.serving_version?.candidates.length === 1, { v: E.verdict, f: E.findings });
 }
 E = await evidence({ fetchImpl: site({ health: json({ ok: true, release: null }), stamp: html }) });
 check("#585 control: with no Actions publisher the report names no serving version", E.serving_version === null && row(summaryMarkdown(E), "Serving version") === "| Serving version | — |", E.serving_version);
@@ -1253,6 +1262,283 @@ check("#585 CLI collect: a record from an earlier attempt than the listed one is
   check("#585 CLI chain control: a ledger step that is not given the fetch report still says unidentified",
     /^::error::production is served by an unidentified publisher: /m.test(c.led.stdout) && c.ev?.findings.some((f) => f.code === "publisher-unidentified" && f.severity === "attention") && !c.ev.findings.some((f) => f.code === "publisher-unknown"),
     { out: c.led.stdout.slice(-300), f: c.ev?.findings });
+}
+
+// ---------------------------------------------------------------- S02: strict times, limits, checks from the future (#584, #586)
+// A time is an ISO-8601 date-time with a zone. Date.parse alone read a time
+// with no zone in the runner's zone, took RFC-2822 strings, and rolled
+// 30 February over into March.
+check("#586 isoTimeMs: Z, an offset and fractional seconds are times; the offset is applied",
+  isoTimeMs("2026-12-10T11:30:00Z") === Date.UTC(2026, 11, 10, 11, 30) && isoTimeMs("2026-12-10T12:30:00+01:00") === Date.UTC(2026, 11, 10, 11, 30)
+  && isoTimeMs("2026-12-10T11:30:00.123456Z") === Date.UTC(2026, 11, 10, 11, 30, 0, 123) && isoTimeMs("2028-02-29T00:00:00Z") === Date.UTC(2028, 1, 29));
+for (const [name, t] of [["no zone", "2026-12-10T11:30:00"], ["RFC 2822", "Thu, 10 Dec 2026 11:30:00 GMT"], ["30 February", "2026-02-30T11:30:00Z"], ["29 February in a common year", "2026-02-29T11:30:00Z"],
+  ["hour 24", "2026-12-10T24:00:00Z"], ["month 13", "2026-13-01T00:00:00Z"], ["a date alone", "2026-12-10"], ["an offset of 25 hours", "2026-12-10T11:30:00+25:00"], ["a number", 1796902200000], ["null", null]]) {
+  check(`#586 isoTimeMs: ${name} is not a time`, isoTimeMs(t) === null, t);
+}
+for (const [name, t] of [["with no zone", "2026-12-10T11:30:00"], ["in RFC-2822 form", "Thu, 10 Dec 2026 11:30:00 GMT"], ["on 30 February", "2026-02-30T11:30:00Z"]]) {
+  E = await evidence({ editAttestation: (a) => { a.checked_at = t; } });
+  check(`#586 checked_at ${name}: attestation-time-invalid, never fresh or verified`,
+    E.verdict === "unknown" && codes(E).join() === "attestation-time-invalid" && E.production.freshness === "invalid" && finding(E, "attestation-time-invalid").includes(`checked_at ${JSON.stringify(t)} is not a time`), { v: E.verdict, p: E.production, f: E.findings });
+}
+E = await evidence({ editAttestation: (a) => { a.checked_at = "2026-12-10T12:30:00.5+01:00"; } });
+check("#586 control: checked_at with an offset and a fraction is a time and stays fresh", E.verdict === "verified" && E.production.freshness === "fresh" && E.production.age_hours === 0.5, { v: E.verdict, p: E.production, f: E.findings });
+E = await evidence({ now: "2026-12-10T12:00:00" });
+check("#586 a report time with no zone is not a time: invalid, unknown", E.verdict === "unknown" && E.production.freshness === "invalid" && /report time "2026-12-10T12:00:00" is not a time/.test(finding(E, "attestation-time-invalid")), E.findings);
+
+// buildEvidence refuses a limit itself, as the CLI does: a programmatic caller gets evidence-limits-invalid.
+for (const [name, limits, fresh] of [["an age limit of Infinity", { maxAgeHours: Infinity }, "stale"], ["an age limit of 0", { maxAgeHours: 0 }, "stale"], ["a negative age limit", { maxAgeHours: -2 }, "stale"],
+  ["an age limit given as a string", { maxAgeHours: "2" }, "stale"], ["an age limit of NaN", { maxAgeHours: NaN }, "stale"],
+  ["a negative skew budget", { maxSkewMinutes: -5 }, "future"], ["a skew budget of Infinity", { maxSkewMinutes: Infinity }, "future"], ["a skew budget of NaN", { maxSkewMinutes: NaN }, "future"]]) {
+  E = await evidence({ limits });
+  check(`#586 buildEvidence with ${name}: evidence-limits-invalid (unknown), never fresh, never verified`,
+    E.verdict === "unknown" && codes(E).join() === "evidence-limits-invalid" && sev(E, "evidence-limits-invalid") === "unknown" && E.production.freshness === fresh, { v: E.verdict, p: E.production, f: E.findings });
+}
+check("#586 …the finding names the limit and its value", /max age Infinity is not a number of hours more than 0/.test(finding(await evidence({ limits: { maxAgeHours: Infinity } }), "evidence-limits-invalid"))
+  && /skew budget -5 is not a number of minutes, 0 or more/.test(finding(await evidence({ limits: { maxSkewMinutes: -5 } }), "evidence-limits-invalid")));
+E = await evidence({ limits: { maxAgeHours: 0.6, maxSkewMinutes: 0 } });
+check("#586 control: finite limits in range are no finding", E.verdict === "verified" && !codes(E).includes("evidence-limits-invalid"), E.findings);
+
+// A check dated after the report's clock (#584). The ledger keeps the newest
+// check by time, so a passing check dated 2099 outranked every real one.
+E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, "2099-01-01T00:00:00Z"), verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z", "badge-svg")], fetchReport: listed(R1, R2, R3, R4) });
+check("#584 verified, a passing check dated 2099, then a failing check now: not verified, served-run-check-future (unknown)",
+  E.verdict === "unknown" && codes(E).join() === "served-run-check-future" && sev(E, "served-run-check-future") === "unknown"
+  && /the check that verified it is dated 2099-01-01T00:00:00Z and the latest check of its upload is dated 2099-01-01T00:00:00Z/.test(finding(E, "served-run-check-future")), { v: E.verdict, f: E.findings, p: E.publisher });
+E = await evidence({ records: [goodA, badM, verifyOnlyRun(M, 3, "2099-01-01T00:00:00Z")], fetchReport: listed(R1, R2, R3) });
+check("#584 a failed serving run and a passing check dated 2099: not verified", E.verdict === "unknown" && codes(E).join() === "served-run-check-future" && E.publisher.end_state === "verify-rerun-passed", { v: E.verdict, f: E.findings });
+E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, "2026-12-10T12:04:00Z")], fetchReport: listed(R1, R2, R3) });
+check("#584 control: a check 4 minutes ahead of the report time is inside the skew budget", E.verdict === "verified" && !codes(E).includes("served-run-check-future"), { v: E.verdict, f: E.findings });
+E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, "2026-12-10T12:04:00Z")], fetchReport: listed(R1, R2, R3), limits: { maxSkewMinutes: 1 } });
+check("#584 …and outside a 1-minute budget", E.verdict === "unknown" && codes(E).join() === "served-run-check-future", { v: E.verdict, f: E.findings });
+
+// A check time that is present but not strict ISO with a zone (#586): the
+// ledger orders checks leniently, so it must not leave the release verified.
+for (const t of ["Thu, 01 Jan 2099 00:00:00 GMT", "2099-01-01T00:00:00", "2099-01-01"]) {
+  E = await evidence({ records: [goodA, goodM, verifyOnlyRun(M, 3, t), verifyOnlyRun(M, 4, "2026-12-09T11:35:00Z", "badge-svg")], fetchReport: listed(R1, R2, R3, R4) });
+  check(`#586 a passing check dated ${JSON.stringify(t)}, then a failing check now: never verified; served-run-check-time-invalid (unknown)`,
+    E.verdict === "unknown" && codes(E).includes("served-run-check-time-invalid") && sev(E, "served-run-check-time-invalid") === "unknown"
+    && finding(E, "served-run-check-time-invalid").includes(JSON.stringify(t)), { v: E.verdict, f: E.findings });
+}
+
+// ---------------------------------------------------------------- S02: a listed run's conclusion; version identity stated (#585)
+check("#585 recordMismatch: a run listed failure, cancelled or timed_out whose record ended verified is mismatched on its conclusion",
+  ["failure", "cancelled", "timed_out"].every((c) => JSON.stringify(recordMismatch({ id: 2, run_attempt: 1, head_sha: M, event: "push", conclusion: c }, goodM)) === JSON.stringify([{ field: "conclusion", listed: c, record: "published-verified" }]))
+  && recordMismatch({ id: 3, run_attempt: 1, head_sha: M, event: "workflow_dispatch", conclusion: "failure" }, verifyOnlyRun(M, 3, "2026-12-09T11:05:00Z")).map((d) => d.field).join() === "conclusion");
+check("#585 recordMismatch control: a failed run whose record says it did not verify, a successful run, and a run still in progress match",
+  recordMismatch({ id: 2, run_attempt: 1, head_sha: M, event: "push", conclusion: "failure" }, badM).length === 0
+  && recordMismatch({ id: 2, run_attempt: 1, head_sha: M, event: "push", conclusion: "success" }, goodM).length === 0
+  && recordMismatch({ id: 2, run_attempt: 1, head_sha: M, event: "push", conclusion: null, status: "in_progress" }, goodM).length === 0);
+G = await collected([L1, { ...L2, conclusion: "failure" }], { 1: goodA, 2: goodM });
+check("#585 through the collector: a run listed failure whose record says published-verified is mismatched, left out of the ledger, and the release is not verified",
+  G.row(2).state === "mismatched" && G.row(2).mismatch?.join() === "conclusion" && G.row(2).detail === "conclusion: listed failure, record says published-verified"
+  && G.records.length === 1 && G.E.verdict !== "verified" && sev(G.E, "records-mismatched") === "unknown" && finding(G.E, "records-mismatched").includes("run 2 (conclusion: listed failure"), { row: G.row(2), v: G.E.verdict, f: G.E.findings });
+G = await collected([L1, { ...L2, conclusion: "failure" }], { 1: goodA, 2: badM });
+check("#585 control: a run listed failure whose record says published-unverified is present (the record agrees with its run)", G.row(2).state === "present" && G.E.verdict === "attention" && sev(G.E, "served-run-unverified") === "attention", { row: G.row(2), f: G.E.findings });
+
+E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2) });
+check("#585 one version on record: version_identity is unverified, with the reason, and the verdict stays verified",
+  E.verdict === "verified" && E.serving_version?.version_identity === "unverified" && /owner decision #585 \(A\/B\/C\) not recorded/.test(E.serving_version.version_identity_reason)
+  && E.findings.length === 1 && E.findings[0].code === NOTE && E.findings[0].severity === "info", { v: E.verdict, s: E.serving_version, f: E.findings });
+check("#585 …the info finding names the commit, the version, the run and the open decision; the summary row and finding list say so",
+  finding(E, NOTE).includes(`production names commit ${M.slice(0, 12)} and no Worker version id, so version identity is unverified: version ${V2} (run 2)`) && /#585 A\/B\/C not recorded/.test(finding(E, NOTE))
+  && row(summaryMarkdown(E), "Serving version").startsWith("| Serving version | version identity unverified: ") && summaryMarkdown(E).includes(`- **info** \`${NOTE}\``), { f: E.findings, md: summaryMarkdown(E) });
+E = await evidence({ records: [goodA, goodM, redeploy()], fetchReport: listed(R1, R2, R3) });
+check("#585 several versions on record: version_identity unverified, and served-version-unverified states it instead of the single-version note",
+  E.serving_version?.version_identity === "unverified" && codes(E).join() === "served-version-unverified" && !E.findings.some((f) => f.code === NOTE), E.findings);
+E = await evidence({ fetchImpl: site({ health: json({ ok: true, release: null }), stamp: html }) });
+check("#585 control: with no Actions publisher there is no version to state", E.serving_version === null && !E.findings.some((f) => f.code === NOTE), E.findings);
+E = await evidence({ records: [goodA, badM], fetchReport: listed(R1, R2) });
+check("#585 the note never turns a failed release green", E.verdict === "attention" && E.findings.some((f) => f.code === NOTE) && sev(E, "served-run-unverified") === "attention", E.findings);
+
+// ---------------------------------------------------------------- S02: schedule times (#573)
+{
+  const ago = (h) => new Date(Date.parse(NOW) - h * 3600e3).toISOString();
+  const sr = (id, h, extra = {}) => ({ id, run_attempt: 1, event: "schedule", head_branch: "main", status: "completed", conclusion: "success", created_at: ago(h), ...extra });
+  const hourly = (n) => Array.from({ length: n }, (_, i) => sr(100 + i, 0.02 + i));
+  let s = observeSchedule([...hourly(25), sr(7, 0, { created_at: "garbage" })], { now: NOW });
+  E = await evidence({ schedule: s });
+  check("#573 a scheduled run whose created_at is not a time is left out of the counts and is schedule-unknown, not verified",
+    s.invalid_runs.length === 1 && s.invalid_runs[0].id === 7 && s.runs_last_24h === 24 && E.verdict === "unknown" && codes(E).join() === "schedule-unknown"
+    && /run 7 created_at "garbage" \(not a time\)/.test(finding(E, "schedule-unknown")) && /1 run\(s\) with an unusable time/.test(row(summaryMarkdown(E), "Scheduled attestation")), { s, f: E.findings });
+  s = observeSchedule([...hourly(25), sr(8, -30)], { now: NOW });
+  E = await evidence({ schedule: s });
+  check("#573 a scheduled run dated 30 h after the report time is not the last run: schedule-unknown, not verified",
+    s.invalid_runs.length === 1 && /30 h after the report time/.test(s.invalid_runs[0].problem) && s.last_run_at === ago(0.02) && s.overdue === false && E.verdict === "unknown" && codes(E).join() === "schedule-unknown", { s, f: E.findings });
+  s = observeSchedule([sr(9, 0, { created_at: "2026-12-10T11:00:00" }), sr(10, 0, { created_at: "Thu, 10 Dec 2026 11:00:00 GMT" })], { now: NOW });
+  E = await evidence({ schedule: s });
+  check("#573 runs whose created_at has no zone or is RFC-2822 are not times: not observed, and schedule-unknown names them",
+    s.observed === false && s.invalid_runs.length === 2 && codes(E).includes("schedule-unknown") && codes(E).includes("schedule-not-observed") && E.verdict === "unknown", { s, f: E.findings });
+  s = observeSchedule(hourly(25), { now: "garbage" });
+  E = await evidence({ schedule: s });
+  check("#573 a report time that is not a time: observed null and schedule-unknown", s.observed === null && sev(E, "schedule-unknown") === "unknown" && /report time "garbage" is not a time/.test(finding(E, "schedule-unknown"))
+    && row(summaryMarkdown(E), "Scheduled attestation") === "| Scheduled attestation | unknown (the report time is not a time) |", { s, f: E.findings });
+  s = observeSchedule(hourly(25).map((r) => ({ ...r, created_at: new Date(Date.parse(r.created_at)).toISOString().replace("Z", "+00:00") })), { now: NOW });
+  check("#573 control: created_at with a +00:00 offset is a time", s.invalid_runs.length === 0 && s.runs_last_24h === 24 && scheduleFindings(s).length === 0, s);
+
+  // History rows: a checked_at that is not a time never becomes the last good observation.
+  const hrow = (run_id, h, state, checked_at, extra = {}) => ({ run_id, run_attempt: 1, created_at: ago(h), conclusion: "success", fetch_state: "present", detail: null, attestation: true, evidence: true, state, checked_at, ...extra });
+  const down = site({ health: { error: "ETIMEDOUT" }, stamp: { error: "ETIMEDOUT" }, home: { error: "ETIMEDOUT" } });
+  for (const [name, t] of [["garbage", "garbage"], ["with no zone", "2026-12-10T10:00:00"], ["dated 2099", "2099-01-01T00:00:00Z"]]) {
+    E = await evidence({ fetchImpl: down, history: { runs: [hrow(1, 1, "match", t)], stopped: "good-observation" } });
+    check(`#573 an earlier attestation whose checked_at is ${name}: placed at its run's created_at (run-created) and schedule-unknown`,
+      E.observations.last_good_observation_at === ago(1) && E.observations.last_good_time_basis === "run-created" && E.observations.last_good_run_id === 1
+      && codes(E).includes("schedule-unknown") && finding(E, "schedule-unknown").includes(`run 1 (${JSON.stringify(t)}; placed at the run's created_at ${ago(1)})`) && E.verdict === "unknown", { o: E.observations, f: E.findings });
+  }
+  E = await evidence({ fetchImpl: down, history: { runs: [hrow(1, 1, "match", "garbage", { created_at: "also garbage" })], stopped: "good-observation" } });
+  check("#573 …and with no usable created_at either, there is no time for the last good observation", E.observations.last_good_observation_at === null && E.observations.last_good_state === "match"
+    && /created_at is not a time either/.test(finding(E, "schedule-unknown")), { o: E.observations, f: E.findings });
+  E = await evidence({ editAttestation: (a) => { a.checked_at = "garbage"; } });
+  check("#573 this report's own attestation with a garbage checked_at is the last attempt, never the time of the last good observation",
+    E.observations.last_attempt_at === "garbage" && E.observations.last_good_observation_at === null && E.observations.last_good_state === "match" && codes(E).includes("attestation-time-invalid"), E.observations);
+  E = await evidence({ history: { runs: [hrow(1, 1, "match", ago(1))], stopped: "good-observation" } });
+  check("#573 control: an earlier attestation with a time keeps it (basis checked-at), and this one is the last good observation", E.observations.last_good_time_basis === "checked-at" && E.verdict === "verified" && !codes(E).includes("schedule-unknown"), E.observations);
+  // Through the collector: the row is marked and keeps what each endpoint named.
+  const g = fakeGitHub({ runs: [], artifacts: { 1: [art(901, { name: "attestation" })] },
+    downloads: { 901: { status: 200, headers: {}, bytes: zip([["attestation.json", JSON.stringify({ state: "match", checked_at: "garbage", worker: { sha: M }, site: { sha: M } })], ["evidence.json", "{}"]]) } } });
+  const hc = await collectAttestations({ ...g, repo: "o/n", runs: [sr(1, 1)] });
+  check("#573 collectAttestations marks a checked_at that is not a time and keeps both commits read", hc.runs[0].checked_at_invalid === true && hc.runs[0].worker === M && hc.runs[0].site === M, hc.runs[0]);
+
+  // The schedule check on its own, for another trigger: lists runs, nothing else.
+  const lister = (answer) => { const calls = []; return { calls, api: async (p) => { calls.push(p); return answer; } }; };
+  let l = lister({ status: 200, headers: {}, json: { workflow_runs: hourly(25) } });
+  let c = await scheduleCheck({ api: l.api, repo: "o/n", now: NOW });
+  check("#573 scheduleCheck: hourly runs are kept, no finding, one listing call", c.verdict === "kept" && c.findings.length === 0 && l.calls.join() === "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100"
+    && /^## ✅ Scheduled attestation \(`attest\.yml` on main\): `kept`/.test(scheduleSummaryMarkdown(c)), { c, calls: l.calls });
+  c = await scheduleCheck({ api: lister({ status: 200, headers: {}, json: { workflow_runs: [sr(1, 9)] } }).api, repo: "o/n", now: NOW });
+  check("#573 scheduleCheck: a last run 9 h old is schedule-overdue (attention)", c.verdict === "attention" && c.findings.some((f) => f.code === "schedule-overdue"), c.findings);
+  c = await scheduleCheck({ api: lister({ status: 500, headers: {} }).api, repo: "o/n", now: NOW });
+  check("#573 scheduleCheck: a list that answers 500 is schedule-unknown", c.verdict === "unknown" && c.findings.map((f) => f.code).join() === "schedule-unknown", c.findings);
+  check("#573 scheduleCheck: --fail-on takes the four schedule codes", SCHEDULE_FAIL_ON.join() === "schedule-overdue,schedule-gap,schedule-unknown,schedule-not-observed");
+}
+
+// ---------------------------------------------------------------- S02: a second publisher (#548)
+// Check runs as Workers Builds reports them on a commit (account and host redacted).
+const UP = "2026-12-10T11:00:00Z";
+const wbCheck = (completed_at, summary, extra = {}) => ({ name: "Workers Builds: defiscoring", app: { slug: "cloudflare-workers-and-pages" }, status: "completed", conclusion: "success",
+  started_at: "2026-12-10T10:58:00Z", completed_at, html_url: "https://github.test/checks/1", output: { title: "Build succeeded", summary }, ...extra });
+const PROD_SUMMARY = (vid) => `Build ID: 00000000\nVersion ID: ${vid}\nDeployed to production`;
+const W1 = "0cdb8a50-1111-4222-8333-444455556666", W2 = "68be2103-1111-4222-8333-444455556666";
+const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: "completed", conclusion: "success", completed_at: "2026-12-10T10:59:00Z", output: { summary: "" } };
+{
+  const builds = secondPublisherBuilds([actionsCheck, wbCheck("2026-12-10T11:00:51Z", PROD_SUMMARY(W1))], { uploadFinishedAt: UP });
+  check("#548 a production build that finished after the Actions upload: one build, its version id, displaced true",
+    builds.length === 1 && builds[0].version_id === W1 && builds[0].displaced === true && builds[0].completed_at === "2026-12-10T11:00:51Z" && builds[0].name === "Workers Builds: defiscoring", builds);
+  const early = secondPublisherBuilds([wbCheck("2026-12-10T10:59:30Z", PROD_SUMMARY(W2))], { uploadFinishedAt: UP });
+  check("#548 …one that finished before it: displaced false", early.length === 1 && early[0].displaced === false && early[0].version_id === W2, early);
+  check("#548 a preview build (its summary names a Preview URL or alias) is not a production build",
+    secondPublisherBuilds([wbCheck("2026-12-10T11:00:51Z", `Version ID: ${W1}\nPreview URL: https://x.workers.test`), wbCheck("2026-12-10T11:00:51Z", `Version ID: ${W1}\nPreview Alias URL: https://b.workers.test`)], { uploadFinishedAt: UP }).length === 0);
+  check("#548 no Workers Builds check run is no build", secondPublisherBuilds([actionsCheck], { uploadFinishedAt: UP }).length === 0 && secondPublisherBuilds([], {}).length === 0);
+  check("#548 a failed or cancelled build published nothing; one still running counts, with displaced unknown",
+    secondPublisherBuilds([wbCheck(null, "", { conclusion: "failure" }), wbCheck(null, "", { conclusion: "cancelled" })], { uploadFinishedAt: UP }).length === 0
+    && secondPublisherBuilds([wbCheck(null, "", { status: "in_progress", conclusion: null })], { uploadFinishedAt: UP })[0]?.displaced === null);
+  check("#548 found by app slug when the name differs, and with no upload time displaced is unknown",
+    secondPublisherBuilds([wbCheck("2026-12-10T11:00:51Z", PROD_SUMMARY(W1), { name: "Cloudflare Workers" })], {})[0]?.displaced === null);
+
+  // Read through the injected REST helper, then reported.
+  const ledgerM = (() => { const L = buildLedger([goodA, deployRun(M, 2, "2026-12-10T11:00:00Z", V2)]); return L; })();
+  const answers = { ok: { status: 200, headers: {}, json: { check_runs: [actionsCheck, wbCheck("2026-12-10T11:00:51Z", PROD_SUMMARY(W1))] } }, none: { status: 200, headers: {}, json: { check_runs: [actionsCheck] } },
+                    403: { status: 403, headers: {} }, 500: { status: 500, headers: {} }, down: { error: "socket hang up" } };
+  const readWith = async (key) => { const calls = []; const sp = await readSecondPublisher({ api: async (p) => { calls.push(p); return answers[key]; }, repo: "o/n", commits: [M, M.toUpperCase(), null], ledger: ledgerM }); return { sp, calls }; };
+  let { sp, calls } = await readWith("ok");
+  check("#548 readSecondPublisher: each full commit once, at the check-runs path, with the ledger's upload of that commit",
+    calls.join() === `/repos/o/n/commits/${M}/check-runs?per_page=100` && sp.reads.length === 1 && sp.reads[0].upload_finished_at === "2026-12-10T11:00:00Z" && sp.reads[0].builds[0]?.displaced === true, { sp, calls });
+  E = await evidence({ records: [goodA, goodM], fetchReport: listed(R1, R2) });
+  const plain = E;
+  const again = async (s) => { const a = await att(site()); const L = buildLedger([goodA, goodM]); L.serving = identifyPublisher(L, a, listed(R1, R2));
+    return buildEvidence({ attestation: a, ledger: L, fetchReport: listed(R1, R2), records: [goodA, goodM], schedule: observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }),
+      legacy: legacyPages([], { now: NOW }), secondPublisher: s, now: NOW }); };
+  E = await again(sp);
+  check("#548 a production build by a second publisher: second-publisher-build (attention), with its version, time and displaced",
+    E.verdict === "attention" && codes(E).join() === "second-publisher-build" && sev(E, "second-publisher-build") === "attention"
+    && finding(E, "second-publisher-build") === `"Workers Builds: defiscoring" built ${M.slice(0, 12)} for production as version ${W1}, completed 2026-12-10T11:00:51Z, after the Actions upload finished (2026-12-10T11:00:00Z): it may have displaced that release (displaced: true)`
+    && E.second_publisher.builds.length === 1 && /1 production build\(s\): `0cdb8a50-1111-4222-8333-444455556666` at 2026-12-10T11:00:51Z \(displaced: true\)/.test(row(summaryMarkdown(E), "Second publisher")), { f: E.findings, sp: E.second_publisher });
+  ({ sp } = await readWith("none"));
+  E = await again(sp);
+  check("#548 control: check runs read and no Workers Builds production build: no finding, verified", E.verdict === "verified" && !codes(E).some((c) => c.startsWith("second-publisher")) && /1 commit\(s\) read; none/.test(row(summaryMarkdown(E), "Second publisher")), E.findings);
+  for (const [key, state] of [[403, "permission-denied"], [500, "fetch-failed"], ["down", "fetch-failed"]]) {
+    ({ sp } = await readWith(key));
+    E = await again(sp);
+    check(`#548 check runs unread (${key}): second-publisher-unread (unknown), never clean`, E.verdict === "unknown" && codes(E).join() === "second-publisher-unread" && sev(E, "second-publisher-unread") === "unknown"
+      && finding(E, "second-publisher-unread").includes(`(${state}`) && /unread: /.test(row(summaryMarkdown(E), "Second publisher")), { f: E.findings });
+  }
+  {
+    const calls = []; const spShort = await readSecondPublisher({ api: async (p) => { calls.push(p); return answers.ok; }, repo: "o/n", commits: [M, "2bef770"], ledger: ledgerM });
+    check("#548 a commit that is not a full SHA is reported unread (not-a-full-sha), not skipped, and not looked up",
+      calls.length === 1 && spShort.reads.length === 2 && spShort.reads[0].commit === "2bef770" && spShort.reads[0].state === "not-a-full-sha", { spShort, calls });
+    E = await again(spShort);
+    check("#548 …which adds second-publisher-unread (unknown) beside the full commit's build (attention outranks it)", E.verdict === "attention" && sev(E, "second-publisher-unread") === "unknown" && codes(E).includes("second-publisher-unread") && /2bef770/.test(finding(E, "second-publisher-unread")), E.findings);
+    const many = { status: 200, headers: {}, json: { total_count: 130, check_runs: [actionsCheck] } };
+    const r = await readCheckRuns({ api: async () => many, repo: "o/n", sha: M });
+    check("#548 readCheckRuns: more check runs than the page holds is incomplete, never a clean 'none'", r.state === "incomplete" && r.check_runs.length === 0 && /130 check runs, 1 read/.test(r.detail), r);
+    const spMany = await readSecondPublisher({ api: async () => many, repo: "o/n", commits: [M], ledger: ledgerM });
+    E = await again(spMany);
+    check("#548 …and the report is second-publisher-unread (unknown)", E.verdict === "unknown" && codes(E).join() === "second-publisher-unread" && finding(E, "second-publisher-unread").includes("(incomplete"), E.findings);
+    const whole = await readCheckRuns({ api: async () => ({ status: 200, headers: {}, json: { total_count: 1, check_runs: [actionsCheck] } }), repo: "o/n", sha: M });
+    check("#548 control: total_count equal to the runs read is ok", whole.state === "ok" && whole.check_runs.length === 1, whole);
+  }
+  check("#548 control: a report not asked to read check runs says 'not read' and adds nothing", plain.second_publisher === null && row(summaryMarkdown(plain), "Second publisher") === "| Second publisher | not read |" && !codes(plain).some((c) => c.startsWith("second-publisher")));
+}
+
+// A verified release that did not stay (#548): what the attestations saw within 30 minutes of its upload.
+{
+  const up = "2026-12-10T11:10:00Z", fresh = deployRun(M, 2, up, V2);
+  const hrow = (run_id, checked_at, state, worker = null, site = null, extra = {}) => ({ run_id, run_attempt: 1, created_at: checked_at, conclusion: "success", fetch_state: "present", detail: null, attestation: true, evidence: true, state, checked_at, worker, site, ...extra });
+  const hist = (...rows) => ({ runs: rows, stopped: "good-observation" });
+  const R2b = [2, "2026-12-10T11:05:00Z"];
+  E = await evidence({ records: [goodA, fresh], fetchReport: listed(R1, R2b), history: hist(hrow(5, "2026-12-10T11:15:00Z", "unknown-release")) });
+  check("#548 verified, then an unidentified release 5 min later: release-displaced (attention), naming the version and the observation",
+    E.verdict === "attention" && codes(E).includes("release-displaced") && sev(E, "release-displaced") === "attention"
+    && finding(E, "release-displaced").startsWith(`run 2 (${M.slice(0, 12)}, version ${V2}) was published at ${up} and ended published-verified, but the attestation of run 5, 5 min later at 2026-12-10T11:15:00Z, found an unidentified release (unknown-release)`)
+    && E.displacements.length === 1 && E.displacements[0].observed_run_id === 5, { f: E.findings, d: E.displacements });
+  E = await evidence({ records: [goodA, fresh], fetchReport: listed(R1, R2b), history: hist(hrow(5, "2026-12-10T11:20:00Z", "ahead/unknown-commit", C, C, { observation: { offset_minutes: 5, after_run_id: "2" } })) });
+  check("#548 …or another commit at the markers, from a settle check: the commit and the offset are named",
+    codes(E).includes("release-displaced") && /the attestation of run 5 \(settle check \+5 min\), 10 min later at 2026-12-10T11:20:00Z, read cccccccccccc \(ahead\/unknown-commit\)/.test(finding(E, "release-displaced")), E.findings);
+  E = await evidence({ records: [goodA, fresh], fetchReport: listed(R1, R2b), history: hist(hrow(5, "2026-12-10T11:40:00Z", "match", M, M)) });
+  check("#548 control: the same release still served at +30 min is no displacement", !codes(E).includes("release-displaced") && E.displacements.length === 0 && E.verdict === "verified", E.findings);
+  E = await evidence({ records: [goodA, fresh], fetchReport: listed(R1, R2b), history: hist(hrow(5, "2026-12-10T11:45:00Z", "unknown-release")) });
+  check("#548 control: an unidentified release 35 min after the upload is outside the window", !codes(E).includes("release-displaced"), E.findings);
+  E = await evidence({ records: [goodA, deployRun(M, 2, up, V2, "badge-svg")], fetchReport: listed(R1, R2b), history: hist(hrow(5, "2026-12-10T11:15:00Z", "unknown-release")) });
+  check("#548 control: a release that never verified is not displaced (it is served-run-unverified)", !codes(E).includes("release-displaced") && codes(E).includes("served-run-unverified"), E.findings);
+  E = await evidence({ records: [goodA, fresh], fetchReport: listed(R1, R2b), history: hist(hrow(5, "2026-12-10T11:15:00Z", "unreachable")) });
+  check("#548 control: an attestation that got no answer displaces nothing", !codes(E).includes("release-displaced"), E.findings);
+  // This report's own attestation as the +5 min settle check of a release published at 11:25.
+  E = await evidence({ records: [goodA, deployRun(M, 2, "2026-12-10T11:25:00Z", V2)], fetchReport: listed(R1, [2, "2026-12-10T11:20:00Z"]), fetchImpl: site({ stamp: html }),
+    editAttestation: (a) => { a.observation = { offset_minutes: 5, after_run_id: "2", label: "+5 min check after run 2" }; } });
+  check("#548 this attestation as a +5 min settle check finding the HTML fallback: release-displaced, and the Production row names the check",
+    codes(E).includes("release-displaced") && /but this attestation \(settle check \+5 min\), 5 min later at 2026-12-10T11:30:00Z, found an unidentified release \(unknown-release\)/.test(finding(E, "release-displaced"))
+    && /\| Production \| `unknown-release` \(fresh, 0\.5 h; settle check \+5 min after run 2\) \|/.test(summaryMarkdown(E)), { f: E.findings, md: row(summaryMarkdown(E), "Production") });
+}
+
+// The schedule subcommand through the CLI, offline: only the run list is
+// routed, so any other request would fail. The CLI reads the clock.
+{
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const LIST = "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100";
+  const sr = (id, h) => ({ id, run_attempt: 1, event: "schedule", head_branch: "main", status: "completed", conclusion: "success", created_at: hoursAgo(h) });
+  const hourly = { status: 200, json: { workflow_runs: Array.from({ length: 25 }, (_, i) => sr(100 + i, i + 0.02)) } };
+  const schedCli = (name, list, ...args) => {
+    fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(list ? { [LIST]: list } : {}));
+    const out = path.join(tmp, `schedule-${name}.json`);
+    const r = spawnSync(process.execPath, ["--import", path.join(tmp, "stub.mjs"), path.join(root, "scripts/release-evidence.mjs"), "schedule", ...args, "--out", out], { encoding: "utf8", env });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, c: fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null };
+  };
+  let r = schedCli("kept", hourly, "--repo", "o/n", "--workflow", "attest.yml", "--fail-on", "overdue,gap,unknown");
+  check("#573 CLI schedule: hourly runs exit 0 with the verdict kept and no error line",
+    r.status === 0 && r.c?.verdict === "kept" && r.c.findings.length === 0 && /^## ✅ Scheduled attestation \(`attest\.yml` on main\): `kept`/m.test(r.stdout) && !/::error::/.test(r.stdout), { status: r.status, out: r.stdout.slice(0, 400), err: r.stderr.slice(0, 300) });
+  r = schedCli("overdue", { status: 200, json: { workflow_runs: [sr(1, 9)] } }, "--repo", "o/n", "--fail-on", "overdue,gap,unknown");
+  check("#573 CLI schedule: a last run 9 h old exits 1 with an error line for schedule-overdue",
+    r.status === 1 && r.c?.verdict === "attention" && /^::error::schedule-overdue: /m.test(r.stdout), { status: r.status, out: r.stdout.slice(-400) });
+  r = schedCli("overdue-advisory", { status: 200, json: { workflow_runs: [sr(1, 9)] } }, "--repo", "o/n");
+  check("#573 CLI schedule: without --fail-on it is advisory (exit 0), the finding still printed", r.status === 0 && /`schedule-overdue`/.test(r.stdout) && !/::error::/.test(r.stdout), { status: r.status });
+  r = schedCli("unread", { status: 500, body: "oops" }, "--repo", "o/n", "--fail-on", "schedule-overdue,schedule-unknown");
+  check("#573 CLI schedule: an unreadable run list exits 1 with schedule-unknown (full codes accepted too)",
+    r.status === 1 && r.c?.schedule.listing === "fetch-failed" && /^::error::schedule-unknown: /m.test(r.stdout), { status: r.status, out: r.stdout.slice(-400) });
+  for (const [name, ...args] of [["a code that is not a schedule finding", "--repo", "o/n", "--fail-on", "overdue,evidence-missing"], ["--fail-on with no value", "--repo", "o/n", "--fail-on"],
+    ["no --repo", "--fail-on", "overdue"], ["a gap limit that is not a number", "--repo", "o/n", "--max-gap-intervals", "abc"]]) {
+    r = schedCli("usage", hourly, ...args);
+    check(`#573 CLI schedule: ${name} is a usage error (exit 2)`, r.status === 2 && r.c === null && /^usage: release-evidence\.mjs schedule /.test(r.stderr), { status: r.status, err: r.stderr });
+  }
+  fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(routes));
 }
 
 // The attestation workflow runs collect + report with read-only permissions and no secret.
