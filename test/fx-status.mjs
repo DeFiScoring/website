@@ -307,6 +307,20 @@ async function snapshot(addr, fiat) {
     /currency: "USD"/.test(rwa) && /currency: "USD"/.test(exposure), null);
 }
 
+// --- Portfolio page: an unpriced position is "unpriced", never 0 in any currency (#73, #124) -----
+{
+  const port = fs.readFileSync(new URL("../assets/js/dashboard-portfolio.js", import.meta.url), "utf8");
+  const src = port.match(/function fmtFiat\(n, currency\) \{[\s\S]*?\n  \}/);
+  const fmtFiat = src ? new Function(src[0] + "; return fmtFiat;")() : null;
+  check("dashboard-portfolio fmtFiat: null, NaN and undefined are 'unpriced', not 0",
+    !!fmtFiat && ["unpriced", "unpriced", "unpriced"].every((v, i) => fmtFiat([null, NaN, undefined][i], "JPY") === v),
+    fmtFiat && [fmtFiat(null, "JPY"), fmtFiat(NaN, "JPY")]);
+  check("dashboard-portfolio fmtFiat: a real 0 still formats as 0 in the response currency",
+    !!fmtFiat && /0/.test(fmtFiat(0, "JPY")) && fmtFiat(0, "JPY") !== "unpriced", fmtFiat && fmtFiat(0, "JPY"));
+  check("dashboard-portfolio: a missing total is not coerced to 0",
+    !/total_value_usd \|\| 0/.test(port) && /rawTotal == null \? null/.test(port), null);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
