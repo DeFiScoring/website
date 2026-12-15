@@ -167,7 +167,8 @@ export function allocate(input, { scenarios = [], priority = { version: "priorit
   const hi = allocateBound(input, "low", scenarios, priority);
   const bills = hi.bills.map((b, j) => {
     const o = lo.bills[j];
-    const settledOnly = b.sources.every((s) => input.sources.find((x) => x.id === s.id)?.kind === "cash");
+    // Settled = cash, or a receipt with recorded bank credit outside any hypothetical scenario.
+    const settledOnly = b.sources.every((s) => { const x = input.sources.find((y) => y.id === s.id); return x?.kind === "cash" || (x?.kind === "receipt" && x.bank_credit_at && !x.scenario); });
     return {
       id: b.id, amount: b.amount.toString(), covered: b.covered.toString(),
       shortfall: b.shortfall.toString(),

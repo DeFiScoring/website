@@ -1,0 +1,177 @@
+/* Rare-event and wallet-challenger validation (Risk R13, #772). Offline only.
+ * Extends the walk-forward harness (#248) with event-grouped splits,
+ * competing exits, censoring, label maturity and versioned eligibility.
+ *
+ * Every number here is historical evaluation on a frozen cohort, not a
+ * forecast. Zero observed events never becomes a zero-risk claim. Results
+ * are withheld when there are too few independent episodes or the labels
+ * have not matured.
+ */
+import { sha256, lintReportText } from './walk-forward.mjs';
+import { Q } from '../../worker/lib/risk/liquidation-journal.js';
+
+export const RARE_EVENT_VERSION = '0.1.0';
+const q = Q.of;
+const ms = (t) => Date.parse(t);
+
+/* ---------- competing risks ---------- */
+
+/**
+ * hazards: [{ loss, exit }] per period (decimal strings). Each must be in
+ * [0, 1] with loss + exit ≤ 1. Returns exact cumulative incidence of loss and
+ * exit and the survival probability.
+ */
+export function cumulativeIncidence(hazards) {
+  let S = q(1), L = q(0), X = q(0);
+  for (const [i, h] of hazards.entries()) {
+    const l = q(h.loss), x = q(h.exit);
+    if (l.cmp(0) < 0 || x.cmp(0) < 0 || l.add(x).cmp(1) > 0) throw new RangeError(`invalid hazard at period ${i + 1}`);
+    L = L.add(S.mul(l)); X = X.add(S.mul(x));
+    S = S.mul(q(1).sub(l).sub(x));
+  }
+  return { loss: L.toString(), exit: X.toString(), survival: S.toString(), sums_to_one: L.add(X).add(S).cmp(1) === 0 };
+}
+
+/**
+ * Outcome labelling with censoring and maturity.
+ * obs: { id, group, predicted_at, horizon_days, outcome: 'loss'|'exit'|'none'|'censored', observed_until, label_revised_at? }
+ * A censored or immature observation is never a clean non-event.
+ */
+export function labelObservation(o, { cutoff }) {
+  const matureAt = ms(o.predicted_at) + o.horizon_days * 864e5;
+  if (o.outcome === 'censored') return { id: o.id, label: 'censored', counts_as_non_event: false };
+  if (o.label_revised_at && ms(o.label_revised_at) > ms(cutoff)) return { id: o.id, label: 'post_cutoff_revision', counts_as_non_event: false };
+  if (o.outcome === 'none' && (ms(o.observed_until) < matureAt || matureAt > ms(cutoff))) return { id: o.id, label: 'immature', counts_as_non_event: false };
+  return { id: o.id, label: o.outcome, counts_as_non_event: o.outcome === 'none' };
+}
+
+/* ---------- leakage checks ---------- */
+
+/**
+ * folds: [{ id, train: [obs], test: [obs], cutoff }]; tuning_log: [{ fold, used: [fold ids] }]
+ * universe: { [decision_time]: [subject ids] }; evaluated: Set of subject ids per fold.
+ */
+export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = {}, evaluated_by_fold = {} }) {
+  const problems = [];
+  const groupFold = new Map();
+  for (const f of folds) for (const o of [...f.train, ...f.test]) {
+    const prev = groupFold.get(o.group);
+    if (prev && prev !== f.id) problems.push({ kind: 'event_group_across_folds', group: o.group, folds: [prev, f.id] });
+    groupFold.set(o.group, f.id);
+  }
+  for (const f of folds) for (const o of f.train) if (o.label_revised_at && ms(o.label_revised_at) > ms(f.cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
+  for (const [fold, subs] of Object.entries(universe_by_fold)) {
+    const ev = new Set(evaluated_by_fold[fold] ?? []);
+    for (const s of subs) if (!ev.has(s)) problems.push({ kind: 'disappearing_asset', subject: s, fold });
+  }
+  for (const t of tuning_log) if (t.used.includes(holdout)) problems.push({ kind: 'tuning_on_holdout', fold: t.fold });
+  return { ok: problems.length === 0, problems: dedupe(problems) };
+}
+const dedupe = (a) => [...new Map(a.map((p) => [JSON.stringify(p), p])).values()];
+
+/* ---------- metrics ---------- */
+
+const clamp = (p) => Math.min(1 - 1e-12, Math.max(1e-12, p));
+export function brier(rows) { return rows.reduce((a, r) => a + (r.p - r.y) ** 2, 0) / rows.length; }
+export function logScore(rows) { return -rows.reduce((a, r) => a + (r.y ? Math.log(clamp(r.p)) : Math.log(1 - clamp(r.p))), 0) / rows.length; }
+
+function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32); }
+
+/**
+ * Paired comparison of challenger vs baseline on the same rows, with
+ * uncertainty by independent event group (cluster bootstrap).
+ * rows: [{ group, y (0/1), p_model, p_base }]
+ */
+export function pairedScores(rows, { resamples = 400, seed = 7, level = 0.9 } = {}) {
+  const groups = [...new Set(rows.map((r) => r.group))];
+  const byG = new Map(groups.map((g) => [g, rows.filter((r) => r.group === g)]));
+  const diff = (rs) => brier(rs.map((r) => ({ p: r.p_model, y: r.y }))) - brier(rs.map((r) => ({ p: r.p_base, y: r.y })));
+  const R = rng(seed), ds = [];
+  for (let i = 0; i < resamples; i++) {
+    const rs = []; for (let k = 0; k < groups.length; k++) rs.push(...byG.get(groups[Math.floor(R() * groups.length)]));
+    ds.push(diff(rs));
+  }
+  ds.sort((a, b) => a - b);
+  const lo = ds[Math.floor(((1 - level) / 2) * resamples)], hi = ds[Math.ceil((1 - (1 - level) / 2) * resamples) - 1];
+  return {
+    brier_model: brier(rows.map((r) => ({ p: r.p_model, y: r.y }))), brier_base: brier(rows.map((r) => ({ p: r.p_base, y: r.y }))),
+    log_model: logScore(rows.map((r) => ({ p: r.p_model, y: r.y }))), log_base: logScore(rows.map((r) => ({ p: r.p_base, y: r.y }))),
+    brier_diff: diff(rows), brier_diff_interval: [lo, hi], independent_groups: groups.length, interval_by: 'event_group',
+  };
+}
+
+export function calibration(rows, bins = 5) {
+  const out = [];
+  for (let b = 0; b < bins; b++) {
+    const lo = b / bins, hi = (b + 1) / bins;
+    const rs = rows.filter((r) => r.p >= lo && (b === bins - 1 ? r.p <= hi : r.p < hi));
+    out.push({ bin: [lo, hi], n: rs.length, mean_p: rs.length ? rs.reduce((a, r) => a + r.p, 0) / rs.length : null, observed: rs.length ? rs.reduce((a, r) => a + r.y, 0) / rs.length : null });
+  }
+  return out;
+}
+
+/**
+ * Alerting at a fixed review budget: the top `budget` scored rows are
+ * reviewed. Lead time is days between alert and event for caught events.
+ * rows: [{ id, p, y, abstain?, event_at?, scored_at }]
+ */
+export function budgetMetrics(rows, { budget }) {
+  const scored = rows.filter((r) => !r.abstain);
+  const alerted = new Set([...scored].sort((a, b) => b.p - a.p || (a.id < b.id ? -1 : 1)).slice(0, budget).map((r) => r.id));
+  const caught = scored.filter((r) => r.y && alerted.has(r.id));
+  return {
+    budget, alerts: alerted.size, false_alarms: scored.filter((r) => !r.y && alerted.has(r.id)).length,
+    misses: scored.filter((r) => r.y && !alerted.has(r.id)).length, abstentions: rows.length - scored.length,
+    coverage: scored.length / rows.length,
+    lead_time_days: caught.map((r) => (ms(r.event_at) - ms(r.scored_at)) / 864e5),
+  };
+}
+
+/** Zero events never means zero risk: report the rule-of-three upper bound. */
+export function zeroEventStatement(n) {
+  return { events: 0, n, claim: 'no_events_observed', upper_bound_95: n > 0 ? 3 / n : null, zero_risk_claim: false };
+}
+
+/** Withhold on too few independent episodes or immature labels. */
+export function gate({ labelled, min_independent = 10 }) {
+  const reasons = [];
+  const groups = new Set(labelled.filter((l) => l.label === 'loss' || l.label === 'exit').map((l) => l.group));
+  if (groups.size < min_independent) reasons.push('insufficient_independent_episodes');
+  if (labelled.some((l) => l.label === 'immature')) reasons.push('immature_labels');
+  return reasons.length ? { state: 'withheld', reasons, independent_episodes: groups.size } : { state: 'reportable', independent_episodes: groups.size };
+}
+
+/* ---------- ranking under matched scenarios ---------- */
+
+/** a, b: values per matched scenario. Robust only if the order holds in every scenario. */
+export function robustRanking(a, b) {
+  if (a.length !== b.length) throw new RangeError('scenarios must be matched');
+  const signs = a.map((x, i) => Math.sign(b[i] - x));
+  const nz = signs.filter((s) => s !== 0);
+  if (nz.length && nz.every((s) => s === nz[0])) return { robust: true, higher: nz[0] > 0 ? 'B' : 'A' };
+  return { robust: false, reason: 'order_flips_across_scenarios' };
+}
+
+/* ---------- pre-registration and decision record ---------- */
+
+export function preRegister({ endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at }) {
+  const body = { endpoint, baseline, challengers, eligibility_version, horizon_days, decision_costs, registered_at, version: RARE_EVENT_VERSION };
+  return Object.freeze({ ...body, registration_hash: sha256(body) });
+}
+
+/**
+ * Decision record: retain, reject or collect_more_evidence. The signature
+ * is the owner's act and is left blank (blocked_for_owner) by this code.
+ */
+export function decisionRecord({ registration, results, replay_hash, decision, rationale }) {
+  if (!['retain', 'reject', 'collect_more_evidence'].includes(decision)) throw new RangeError('decision must be retain, reject or collect_more_evidence');
+  const lint = lintReportText([rationale]);
+  if (lint.length) throw new Error('rationale uses forward-looking or guarantee language');
+  const body = { registration_hash: registration.registration_hash, results_hash: sha256(results), replay_hash, decision, rationale };
+  return { ...body, record_hash: sha256(body), signature: { state: 'blocked_for_owner', signer: null } };
+}
+
+/** Uncalibrated wallet probabilities are never promoted. */
+export function promotionAllowed({ calibrated, gate_state }) {
+  return calibrated === true && gate_state === 'reportable';
+}
