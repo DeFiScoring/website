@@ -2,7 +2,7 @@
 
 - Base revision: main `cabd152a`; branch `claude/gallant-clarke-365o9k-risk`.
 - Inputs: synthetic only (`0x…` test wallets, local workerd/Miniflare, outbound fetch answered 503, no RPC).
-- Model versions: old = `SCORE_MODEL_VERSION` on main (unchanged scoring); proposed = same score model plus persistence rule `scan-scope/1` and display helpers `wallet-completeness/1`. Score arithmetic is unchanged; only *which* results are stored differs. Prior snapshots are untouched: no migration, and no rows are rewritten.
+- Model versions: old = `SCORE_MODEL_VERSION` `2026.11` on main (unchanged scoring); proposed = same score model plus persistence rule `scan-scope/1` and display helpers `wallet-completeness/1`. Score arithmetic is unchanged; only *which* results are stored differs. Prior snapshots are untouched: no migration, and no rows are rewritten.
 
 ## Before/after replay (redacted)
 | Case | Before (main cabd152a) | After |
