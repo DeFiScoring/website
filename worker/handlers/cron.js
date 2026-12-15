@@ -26,6 +26,7 @@ import { send as sendEmail, isConfigured as emailConfigured } from "../lib/email
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../lib/telegram.js";
 import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
+import { sha256Hex } from "../lib/audit.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 
 const RULE_BATCH = 100;          // process up to 100 rules per scan
@@ -77,6 +78,7 @@ export async function scanAlertRules(env, ctx, opts = {}) {
 
   let processed = 0;
   let fired = 0;
+  let deferredRules = 0;
   let capped = false;
 
   const checkpoint = await readCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION).catch(() => ({ available: false }));
@@ -150,8 +152,19 @@ export async function scanAlertRules(env, ctx, opts = {}) {
             }
 
             fired++;
-            await dispatchRule(env, rule, evalRes);
+            const dispatch = await dispatchRule(env, rule, evalRes);
 
+            // #757: the cooldown starts only when every eligible channel
+            // reached a durable claim. An unclaimed channel (failed insert,
+            // a claim another tick holds, an in-flight claim from an
+            // interrupted tick) leaves the rule due, so the next tick tries
+            // again; channels already claimed refuse a second claim, so the
+            // retry cannot send twice.
+            if (dispatch.deferred.length) {
+              deferredRules++;
+              console.warn(`[cron] rule ${row.id}: ${dispatch.deferred.length} channel(s) deferred before claim`);
+              continue;
+            }
             await env.HEALTH_DB.prepare(
               "UPDATE alert_rules SET last_fired_at = ? WHERE id = ?"
             ).bind(now, row.id).run().catch(() => {});
@@ -185,7 +198,7 @@ export async function scanAlertRules(env, ctx, opts = {}) {
   // A capped tick reports `aborted` (budget exhausted, carried to the next
   // tick) so the lag view shows `capped` instead of a silent success.
   return {
-    ok: true, processed, fired, capped,
+    ok: true, processed, fired, deferred: deferredRules, capped,
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
     ...(capped ? { resume_after: lastId } : {}),
@@ -194,7 +207,19 @@ export async function scanAlertRules(env, ctx, opts = {}) {
 
 /* ---------- per-rule dispatch ---------- */
 
+/**
+ * Sends a fired rule to its verified channels. Returns
+ * { sent, rejected, unknown, deferred, skipped } lists of channel ids.
+ *
+ * #757: no channel is sent without a durable claim. The claim is a row
+ * whose primary key is derived from (rule, channel, the cooldown anchor the
+ * tick read), so two overlapping ticks, or a retry after an interrupted
+ * tick, compute the same key and only one INSERT can succeed. A failed or
+ * rejected claim defers the channel: zero sends, and the caller keeps the
+ * rule's cooldown where it was.
+ */
 async function dispatchRule(env, rule, evalRes) {
+  const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
@@ -205,7 +230,7 @@ async function dispatchRule(env, rule, evalRes) {
   if (!results || !results.length) {
     // No verified channel — record a suppressed delivery for audit
     await logDelivery(env, rule, null, "suppressed", evalRes, "no_verified_channel");
-    return;
+    return out;
   }
 
   const html  = formatAlertHtml(rule, evalRes);
@@ -220,18 +245,24 @@ async function dispatchRule(env, rule, evalRes) {
       if (ch.kind === "email") {
         if (!emailConfigured(env)) {
           await logDelivery(env, rule, ch, "failed", evalRes, "email_not_configured");
+          out.skipped.push(ch.id);
           continue;
         }
         // Audit-first: write a 'pending' row BEFORE the network call so a
         // worker timeout / crash mid-send still leaves a recoverable trail.
-        deliveryId = await startDelivery(env, rule, ch, evalRes);
+        const claim = await startDelivery(env, rule, ch, evalRes);
+        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        deliveryId = claim.id;
         delivery = await sendEmail(env, { to: ch.destination, subject, html, text });
       } else if (ch.kind === "telegram") {
         if (!telegramConfigured(env)) {
           await logDelivery(env, rule, ch, "failed", evalRes, "telegram_not_configured");
+          out.skipped.push(ch.id);
           continue;
         }
-        deliveryId = await startDelivery(env, rule, ch, evalRes);
+        const claim = await startDelivery(env, rule, ch, evalRes);
+        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        deliveryId = claim.id;
         delivery = await sendTelegram(env, { chatId: ch.destination, text: tgMsg });
       } else if (ch.kind === "webhook") {
         // Re-validate at send time: the row could predate the creation-time
@@ -239,13 +270,17 @@ async function dispatchRule(env, rule, evalRes) {
         const guard = validateWebhookUrl(ch.destination);
         if (!guard.ok) {
           await logDelivery(env, rule, ch, "failed", evalRes, `unsafe_webhook_url:${guard.error}`);
+          out.skipped.push(ch.id);
           continue;
         }
         if (!ch.secret) {
           await logDelivery(env, rule, ch, "failed", evalRes, "webhook_secret_missing");
+          out.skipped.push(ch.id);
           continue;
         }
-        deliveryId = await startDelivery(env, rule, ch, evalRes);
+        const claim = await startDelivery(env, rule, ch, evalRes);
+        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        deliveryId = claim.id;
         delivery = await sendWebhook(env, {
           url: guard.url,
           secret: ch.secret,
@@ -258,47 +293,100 @@ async function dispatchRule(env, rule, evalRes) {
       // Status determined by the actual delivery result. The crash-safe
       // path (see startDelivery) wrote a "pending" row first, so even an
       // exception below leaves an auditable trail.
+      if (!delivery.ok && !knownRejection(delivery)) {
+        // A timeout or a connection error after the request left: the
+        // receiver may have acted on it. Not a known failure (#757).
+        await markOutcomeUnknown(env, deliveryId, delivery.error);
+        out.unknown.push(ch.id);
+        continue;
+      }
       await finishDelivery(env, deliveryId, delivery.ok ? "sent" : "failed", delivery.error || null);
+      (delivery.ok ? out.sent : out.rejected).push(ch.id);
     } catch (e) {
-      // Promote whatever pending row we have to "failed" with the error.
-      if (deliveryId) await finishDelivery(env, deliveryId, "failed", e.message);
-      else await logDeliveryDirect(env, rule, ch, "failed", evalRes, e.message);
+      if (deliveryId) {
+        // Claimed, then the send threw: the provider may or may not have
+        // accepted it. Leave the claim in 'sending' marked outcome_unknown
+        // for reconciliation; its key refuses an automatic resend.
+        await markOutcomeUnknown(env, deliveryId, e.message);
+        out.unknown.push(ch.id);
+      } else {
+        await logDeliveryDirect(env, rule, ch, "failed", evalRes, e.message);
+        out.skipped.push(ch.id);
+      }
     }
   }
+  return out;
 }
 
 /**
- * Pre-write a "queued" audit row BEFORE making the network call, so an
- * uncaught exception or worker timeout still leaves a record we can
- * reconcile or expose in the user-facing "recent triggers" view. Returns
- * the delivery row id (or null if D1 is unavailable; caller then degrades
- * to fire-and-log at the end).
- *
- * The status MUST be one of the four the alert_deliveries CHECK constraint
- * allows ('queued','sent','failed','suppressed'). This previously inserted
- * 'pending', which the constraint rejected — the INSERT threw, was swallowed
- * by the catch below, and every successful send therefore left no audit row
- * at all. 'queued' is the constraint's name for exactly this state.
+ * The durable claim (#757). Inserts the delivery row BEFORE the network
+ * call, in status 'sending' with claimed_at set, under a deterministic
+ * primary key: sha256 of (rule, channel, the rule's last_fired_at as this
+ * tick read it). Returns { id } when this tick holds the claim, otherwise
+ * { id: null, reason } with reason
+ *   claim_exists        another tick (or an interrupted earlier one) holds it
+ *   claim_done          an earlier tick finished it (sent or failed); no resend
+ *   claim_insert_failed D1 refused or failed the insert
+ *   db_unavailable      no binding
+ * The caller sends nothing without an id. (Before #757 a null id fell
+ * through to the send: a fire-and-log branch.)
  */
+export function claimKey(rule, channel) {
+  const anchor = rule.last_fired_at == null ? 0 : Number(rule.last_fired_at);
+  return "alc_" + sha256Hex(`alert-claim/1|${rule.id}|${channel?.id ?? ""}|${anchor}`).slice(0, 32);
+}
+
 async function startDelivery(env, rule, channel, evalRes) {
-  if (!env.HEALTH_DB) return null;
-  const id = newId();
+  if (!env.HEALTH_DB) return { id: null, reason: "db_unavailable" };
+  const id = claimKey(rule, channel);
   const now = Date.now();
   try {
     await env.HEALTH_DB.prepare(
       `INSERT INTO alert_deliveries
-         (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?, NULL, NULL)`
+         (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at,
+          event_id, claimed_at)
+       VALUES (?, ?, ?, ?, ?, 'sending', ?, NULL, NULL, ?, ?)`
     ).bind(
       // NULL, not a 'none' sentinel — the FK would reject a fabricated id and
       // the row (a suppression, usually) would be lost. See 0011.
       id, rule.id, channel?.id ?? null, rule.user_id, now,
       JSON.stringify({ kind: rule.kind, reason: evalRes.reason, snapshot: evalRes.snapshot }),
+      `${rule.id}:${rule.last_fired_at == null ? 0 : Number(rule.last_fired_at)}`, now,
     ).run();
-    return id;
+    return { id };
   } catch (e) {
-    console.warn("[cron] startDelivery failed:", e.message);
-    return null;
+    // Distinguish "someone holds this claim" from "the write failed": both
+    // defer, but only the first is expected under overlapping ticks.
+    const held = await env.HEALTH_DB.prepare("SELECT status FROM alert_deliveries WHERE id = ?")
+      .bind(id).first().catch(() => null);
+    // A terminal claim (sent, failed) means this logical event already had
+    // its known outcome on this channel, e.g. the cooldown write after it
+    // was lost: nothing to send, and nothing left to wait for.
+    if (held && (held.status === "sent" || held.status === "failed")) return { id: null, reason: "claim_done", done: true };
+    if (held) return { id: null, reason: "claim_exists" };
+    console.warn("[cron] claim insert failed:", e.message);
+    return { id: null, reason: "claim_insert_failed" };
+  }
+}
+
+/**
+ * A transport result is a known rejection when the receiver answered (an
+ * HTTP status, a provider error body) or the send was refused before any
+ * request left. Anything else (timeout, reset, DNS) is outcome unknown.
+ */
+export function knownRejection(delivery) {
+  if (delivery.status != null) return true;
+  return /^(gmail_send_failed|telegram_send_failed|telegram_api_error|unsafe_url|missing_|signing_failed|[a-z]+_not_configured)/
+    .test(String(delivery.error || ""));
+}
+
+async function markOutcomeUnknown(env, id, error) {
+  try {
+    await env.HEALTH_DB.prepare(
+      `UPDATE alert_deliveries SET error_message = ? WHERE id = ? AND status = 'sending'`
+    ).bind(`outcome_unknown:${String(error || "").slice(0, 200)}`, id).run();
+  } catch (e) {
+    console.warn("[cron] could not mark outcome unknown:", e.message);
   }
 }
 
