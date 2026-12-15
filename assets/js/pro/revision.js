@@ -193,7 +193,8 @@ export function buildRevision(input) {
     mode: input.mode === "historical" ? "historical" : "current",
     fx: input.fx || {},
     evidence, positions, notes, scenarios,
-    sections,
+    // The selection, not the order: order is presentation (composer layout) and never changes the revision.
+    sections: SECTION_IDS.filter((id) => sections.includes(id)),
     methods: [...(input.methods || [])].sort(byId),
     model: { id: input.model.id, version: input.model.version },
     policy_versions: input.policy_versions || {},

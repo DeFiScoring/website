@@ -45,6 +45,7 @@ groups:
       - { id: portfolio, label: Portfolio Heatmap,path: /dashboard/portfolio/, icon: grid-2x2,         match: portfolio }
       - { id: alerts,    label: Alerts,           path: /dashboard/alerts/,    icon: bell,             match: alerts }
       - { id: watchlist, label: Watched Wallets,  path: /dashboard/watchlist/, icon: eye,              match: watchlist }
+      - { id: reports,   label: Reports,          path: /dashboard/reports/,   icon: file-text,        flag: pro_reports, match: reports }
 
   - id: risk
     label: Risk Tools

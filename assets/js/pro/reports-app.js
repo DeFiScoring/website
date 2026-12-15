@@ -1,0 +1,291 @@
+// assets/js/pro/reports-app.js
+// ----------------------------------------------------------------------------
+// The Reports page (/dashboard/reports/, #743, #776–#778). Library, composer,
+// preview and local export over the shared modules. Report content never
+// leaves the browser: the only request is GET /api/v2/reports/capabilities
+// (no report data in it), and if that is unavailable the page says so and
+// keeps local work usable.
+//
+// Hand-off contract for deep links: another page writes a revision input to
+// sessionStorage["defiscoring.pro.handoff"] = { view, input } and links to
+// /dashboard/reports/?from=<source>. The page reads it once and clears it.
+// ----------------------------------------------------------------------------
+
+import { buildRevision } from "./revision.js";
+import { createLibrary, draftFromView, TEMPLATES } from "./library.js";
+import { defaultLayout, moveSection, setNotes, setSettings, previewModel, SECTION_LABELS } from "./composer.js";
+import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, esc } from "./export.js";
+import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
+import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const root = $("#pro-reports");
+const live = $("#pro-live");
+const say = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
+
+const state = { caps: null, account: null, lib: null, draft: null, revision: null, layout: null, model: null, mode: "current", audience: "owner", currency: "USD", authorized: new Set() };
+
+/* ---------------- capabilities ---------------- */
+
+async function loadCapabilities() {
+  try {
+    const res = await fetch("/api/v2/reports/capabilities", { credentials: "include", headers: { accept: "application/json" } });
+    if (res.status === 401) return { signedIn: false, caps: resolveCapabilities({}) };
+    if (!res.ok) throw new Error(String(res.status));
+    const caps = await res.json();
+    return { signedIn: true, caps, accountId: caps.account_ref || null };
+  } catch {
+    // Server unreachable or route not yet deployed: plan unknown, nothing new starts;
+    // drafts already authorized on this device stay usable.
+    return { signedIn: true, unknown: true, caps: resolveCapabilities({ account: { id: "local", plan: null } }) };
+  }
+}
+async function accountId() {
+  try {
+    const r = await fetch("/api/auth/me", { credentials: "include" });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j?.user?.id || j?.id || null;
+  } catch { return null; }
+}
+const allowed = (a) => state.caps?.allowed.includes(a);
+const preservedLocal = () => state.revision && state.authorized.has(state.revision.digest);
+
+function renderCaps() {
+  const el = $("#pro-caps");
+  const rows = [
+    ["Create, save and reopen drafts", "create"], ["Preview", "render_preview"], ["Personal PDF", "export_pdf"],
+    ["Personal CSV", "export_csv"], ["Personal JSON", "export_json"], ["Sync across devices", "sync"],
+    ["Client review", "client_review"], ["Signed issued copies", "sign"], ["Archive", "archive"], ["Share", "share"],
+  ];
+  el.innerHTML = `<h2 class="pr-h">What this account can do</h2>
+  ${state.unknownPlan ? `<p class="pr-warn" role="status">Your plan could not be confirmed. New reports are paused; drafts already previewed on this device stay available.</p>` : ""}
+  <table class="pr-table"><caption class="sr-only">Report capabilities</caption><thead><tr><th scope="col">Action</th><th scope="col">Status</th></tr></thead><tbody>
+  ${rows.map(([label, a]) => `<tr><th scope="row">${label}</th><td>${allowed(a) ? "✓ Included" : `✕ ${esc(DENIAL_REASONS[state.caps.denied[a]] || "Not available")}`}</td></tr>`).join("")}
+  </tbody></table>
+  <p class="pr-muted">Public research and the local RWA toolkit export keep their current access. Signing, archiving and sharing are separate permissions and are not part of any plan purchase.</p>`;
+}
+
+/* ---------------- library ---------------- */
+
+function renderLibrary() {
+  const el = $("#pro-library");
+  const q = $("#pr-search")?.value || "";
+  const res = state.lib.list({ q });
+  const info = state.lib.storageInfo();
+  const canCreate = allowed("create");
+  el.innerHTML = `<h2 class="pr-h" id="pr-lib-h">Reports library</h2>
+  <p class="pr-muted">Saved ${esc(info.location)}. Nothing is uploaded.</p>
+  <div class="pr-templates" role="group" aria-labelledby="pr-tpl-h"><h3 class="pr-h3" id="pr-tpl-h">Start a report</h3>
+  ${TEMPLATES.map((t) => `<button type="button" class="pr-btn" data-template="${t.id}" ${canCreate ? "" : "disabled aria-disabled=\"true\""}>${esc(t.label)}</button>`).join("")}
+  ${canCreate ? "" : `<p class="pr-muted">${esc(DENIAL_REASONS[state.caps.denied.create] || "")} <a href="/pricing/#reports">See what Pro includes</a></p>`}
+  </div>
+  <label class="pr-label" for="pr-search">Search by name, period, scope or revision</label>
+  <input id="pr-search" class="pr-input" type="search" value="${esc(q)}" autocomplete="off">
+  ${!res.ok ? `<p class="pr-warn" role="alert">Local storage is unavailable (${esc(res.reason)}). You can still preview and export; drafts will not be saved.</p>` :
+    res.drafts.length === 0 ? `<p class="pr-empty">No saved reports yet. Pick a template above; the sample book is simulated data.</p>` :
+    `<ul class="pr-list" aria-label="Saved reports">${res.drafts.map((d) => `<li><button type="button" class="pr-link" data-open="${esc(d.id)}">${esc(d.name)}</button>
+      <span class="pr-badge pr-badge--${esc(d.status)}">${esc(d.status)}</span> <span class="pr-muted">${esc((d.scope?.cutoff || "").slice(0, 10))}${d.revision_digest ? " · " + esc(d.revision_digest.slice(7, 15)) : ""}</span></li>`).join("")}</ul>`}`;
+  $("#pr-search").addEventListener("input", () => { renderLibrary(); $("#pr-search").focus(); });
+}
+
+/* ---------------- composer + preview ---------------- */
+
+function freeze() {
+  const input = state.draft.input || SAMPLE_INPUT;
+  const r = buildRevision({ ...JSON.parse(JSON.stringify(input)), sections: state.layout.sections, scenarios: state.draft.scenarios?.length ? state.draft.scenarios : input.scenarios, mode: state.mode, parent_revision: state.draft.parent_revision || null });
+  if (!r.ok) { say(`Cannot freeze this report: ${r.error}`); return false; }
+  state.revision = r.revision;
+  return true;
+}
+
+function renderComposer() {
+  const el = $("#pro-composer");
+  root.classList.toggle("has-draft", !!state.draft);
+  if (!state.draft) { el.innerHTML = ""; el.hidden = true; return; }
+  el.hidden = false;
+  const L = state.layout;
+  el.innerHTML = `<h2 class="pr-h" id="pr-comp-h">${esc(state.draft.name)}</h2>
+  <p class="pr-muted">${state.draft.input ? "" : esc(SAMPLE_LABEL) + " · "}Cutoff ${esc((state.draft.input || SAMPLE_INPUT).cutoff)}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
+  <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pr-preview-btn">Preview report</button>
+  <button type="button" class="pr-btn" id="pr-save">Save draft</button><button type="button" class="pr-btn" id="pr-dup">Duplicate</button>
+  <button type="button" class="pr-btn" id="pr-discard">Discard…</button><button type="button" class="pr-btn" id="pr-close">Back to library</button></div>
+  <div id="pr-save-status" role="status" class="pr-muted"></div>
+  <fieldset class="pr-fieldset"><legend>Report settings</legend>
+   <label class="pr-label" for="pr-title">Title (optional)</label><input id="pr-title" class="pr-input" value="${esc(L.settings.title)}" maxlength="140">
+   <label class="pr-label" for="pr-period">Period label</label><input id="pr-period" class="pr-input" value="${esc(L.settings.period)}" maxlength="40">
+   <label class="pr-label" for="pr-unit">Unit</label><select id="pr-unit" class="pr-input">${[["1", "Units"], ["1000", "Thousands"], ["1000000", "Millions"]].map(([v, t]) => `<option value="${v}" ${L.settings.unit === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+   <label class="pr-label" for="pr-paper">Paper</label><select id="pr-paper" class="pr-input">${["A4", "Letter"].map((p) => `<option ${L.settings.paper === p ? "selected" : ""}>${p}</option>`).join("")}</select>
+   <label class="pr-label" for="pr-ccy">Currency</label><select id="pr-ccy" class="pr-input">${["USD", "EUR", "GBP"].map((c) => `<option ${state.currency === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+   <label class="pr-check"><input type="checkbox" id="pr-notes" ${L.notes_enabled ? "checked" : ""}> Include notes (commentary, kept apart from computed figures)</label>
+   <label class="pr-check"><input type="checkbox" id="pr-recipient" ${state.audience === "recipient" ? "checked" : ""}> Preview as recipient (owner-only notes and restricted values removed)</label>
+  </fieldset>
+  <h3 class="pr-h3" id="pr-sec-h">Section order</h3>
+  <p class="pr-muted" id="pr-sec-help">Use the buttons, or Alt+↑ / Alt+↓ on a section, to reorder. Figures do not change.</p>
+  <ol class="pr-sections" aria-labelledby="pr-sec-h" aria-describedby="pr-sec-help">${L.sections.map((s, i) => `<li tabindex="0" data-sec="${s}"><span>${esc(SECTION_LABELS[s])}</span>
+   <span><button type="button" class="pr-mini" data-move="${s}" data-d="-1" aria-label="Move ${esc(SECTION_LABELS[s])} up" ${i === 0 ? "disabled" : ""}>↑</button>
+   <button type="button" class="pr-mini" data-move="${s}" data-d="1" aria-label="Move ${esc(SECTION_LABELS[s])} down" ${i === L.sections.length - 1 ? "disabled" : ""}>↓</button></span></li>`).join("")}</ol>`;
+  bindComposer();
+}
+
+function bindComposer() {
+  $("#pr-preview-btn").onclick = () => { doPreview(); $("#pro-preview").focus(); };
+  $("#pr-save").onclick = saveDraft;
+  $("#pr-dup").onclick = () => { const r = state.lib.duplicate(state.draft.id); if (r.ok) { openDraft(r.draft.id); say("Duplicated as a new draft"); } else say(`Duplicate failed: ${r.reason}`); };
+  $("#pr-discard").onclick = () => {
+    const typed = window.prompt(`Type the draft code ${state.draft.id} to discard it permanently.`);
+    const r = state.lib.discard(state.draft.id, { confirm: typed });
+    if (r.ok) { closeDraft(); say("Draft discarded"); } else say(r.reason === "confirmation_required" ? "Not discarded" : `Discard failed: ${r.reason}`);
+  };
+  $("#pr-close").onclick = closeDraft;
+  const upd = (patch) => { state.layout = setSettings(state.layout, patch); };
+  $("#pr-title").onchange = (e) => upd({ title: e.target.value });
+  $("#pr-period").onchange = (e) => upd({ period: e.target.value });
+  $("#pr-unit").onchange = (e) => { upd({ unit: e.target.value }); doPreview(); };
+  $("#pr-paper").onchange = (e) => upd({ paper: e.target.value });
+  $("#pr-ccy").onchange = (e) => { state.currency = e.target.value; doPreview(); };
+  $("#pr-notes").onchange = (e) => { state.layout = setNotes(state.layout, e.target.checked); doPreview(); };
+  $("#pr-recipient").onchange = (e) => { state.audience = e.target.checked ? "recipient" : "owner"; doPreview(); };
+  const move = (id, d) => {
+    const r = moveSection(state.layout, id, d);
+    if (!r.moved) return;
+    state.layout = r; renderComposer(); doPreview(false);
+    say(r.announce);
+    $(`[data-sec="${id}"]`)?.focus();
+  };
+  root.querySelectorAll("[data-move]").forEach((b) => (b.onclick = () => move(b.dataset.move, Number(b.dataset.d))));
+  root.querySelectorAll("[data-sec]").forEach((li) => li.addEventListener("keydown", (e) => {
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(li.dataset.sec, e.key === "ArrowUp" ? -1 : 1); }
+  }));
+}
+
+function doPreview(announce = true) {
+  if (!allowed("render_preview") && !preservedLocal()) { $("#pro-preview").innerHTML = `<p class="pr-warn" role="alert">${esc(DENIAL_REASONS[state.caps.denied.render_preview] || "Preview is not available.")}</p>`; return; }
+  if (!freeze()) return;
+  const m = previewModel(state.revision, state.layout, { audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [] });
+  state.model = m;
+  if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);
+  renderPreview();
+  if (announce) say(m.status === "ready" ? `Preview ready: ${m.output_label}` : m.message || m.status);
+}
+
+function renderPreview() {
+  const el = $("#pro-preview");
+  const m = state.model;
+  if (!m) { el.innerHTML = `<p class="pr-muted">Open or start a report to see its preview here.</p>`; return; }
+  if (m.status === "choose_historical_or_refresh") {
+    el.innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" role="alert">${esc(m.message)}</p>
+    <button type="button" class="pr-btn" id="pr-hist">Preview as dated historical report</button>`;
+    $("#pr-hist").onclick = () => { state.mode = "historical"; doPreview(); };
+    return;
+  }
+  if (m.status === "fx_unknown") { el.innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" role="alert">${esc(m.message)}</p>`; return; }
+  const canExport = (f) => allowed(`export_${f}`) || preservedLocal();
+  el.innerHTML = `<h2 class="pr-h">Preview</h2>
+  <p class="pr-mode pr-mode--${esc(m.output_mode)}"><strong>${esc(m.output_label)}</strong></p>
+  <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(m.cutoff)} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
+  <div class="pr-actions" role="group" aria-label="Export">
+   ${["pdf", "csv", "json"].map((f) => `<button type="button" class="pr-btn" data-export="${f}" ${canExport(f) ? "" : "disabled"}>${f.toUpperCase()}</button>`).join("")}
+  </div><div id="pr-export-status" role="status" class="pr-muted"></div>
+  <iframe id="pr-doc" title="Report preview, ${esc(m.output_label)}" class="pr-doc" sandbox="allow-modals allow-same-origin"></iframe>`;
+  $("#pr-doc").srcdoc = toPrintHTML(m);
+  root.querySelectorAll("[data-export]").forEach((b) => (b.onclick = () => doExport(b.dataset.export)));
+}
+
+/* ---------------- export ---------------- */
+
+function browserDownload(name, mime, text) {
+  return new Promise((resolve) => {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: mime }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: name, rel: "noopener" });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      // Browsers do not report whether the file was saved; treat the click as "saved"
+      // only where the download attribute is supported, else as blocked.
+      resolve("download" in a ? "saved" : "blocked");
+    } catch { resolve("blocked"); }
+  });
+}
+
+async function doExport(fmt) {
+  const m = state.model;
+  const st = $("#pr-export-status");
+  if (fmt === "pdf") {
+    const frame = $("#pr-doc");
+    try {
+      if (!frame?.contentWindow || typeof frame.contentWindow.print !== "function") throw new Error("no print");
+      frame.contentWindow.focus(); frame.contentWindow.print();
+      st.textContent = "Print dialog opened. Choose “Save as PDF”. If nothing appeared, use the on-screen preview or download the JSON.";
+    } catch {
+      st.textContent = "Printing is not available here. The on-screen preview above is the same document; you can also download CSV or JSON.";
+    }
+    return; // a print dialog never records delivery
+  }
+  const text = fmt === "csv" ? toCSV(m) : toJSON(m);
+  const r = await deliver({ download: browserDownload }, { name: filenameFor(m, fmt), mime: fmt === "csv" ? "text/csv;charset=utf-8" : "application/json", text });
+  if (r.delivered) {
+    st.textContent = `Downloaded ${filenameFor(m, fmt)}.`;
+    if (state.draft.id && state.lib) { state.draft = { ...state.draft, status: "exported", revision_digest: m.revision_digest }; state.lib.save(state.draft); }
+  } else {
+    st.textContent = "The download did not start. Your draft is unchanged. Retry, or read the on-screen preview.";
+  }
+}
+
+/* ---------------- drafts ---------------- */
+
+function saveDraft() {
+  const out = $("#pr-save-status");
+  state.draft = { ...state.draft, layout: state.layout, revision_digest: state.revision?.digest || state.draft.revision_digest, status: state.model ? "previewed" : state.draft.status };
+  const r = state.lib.save(state.draft);
+  if (r.ok) { state.draft = r.draft; out.textContent = `Saved on this device at ${new Date(r.draft.updated_at).toLocaleTimeString()}.`; renderLibrary(); }
+  else out.textContent = `Not saved (${r.reason === "storage_full" ? "storage is full" : r.reason === "storage_denied" ? "this browser blocks storage" : "storage error"}). Export JSON to keep a copy, or retry.`;
+}
+
+function startDraft(template, handoff) {
+  const view = handoff?.view || { source: "sample", cutoff: SAMPLE_INPUT.cutoff, selected: SAMPLE_INPUT.positions.map((p) => ({ id: p.id, kind: "position", label: `${p.asset} (${p.kind})` })), excluded: [] };
+  const d = draftFromView(view, { template });
+  d.input = handoff?.input || null;
+  state.draft = d; state.layout = defaultLayout(d.layout.sections); state.layout = setNotes(state.layout, d.layout.notes_enabled);
+  state.model = null; state.revision = null; state.mode = "current";
+  renderComposer(); renderPreview();
+  $("#pr-comp-h")?.focus();
+}
+function openDraft(id) {
+  const d = state.lib.get(id);
+  if (!d) return say("That draft is no longer available");
+  state.draft = d; state.layout = d.layout?.settings ? d.layout : setNotes(defaultLayout(d.layout?.sections), d.layout?.notes_enabled);
+  state.model = null; state.revision = null;
+  renderComposer(); doPreview(false);
+  $("#pr-comp-h")?.focus();
+}
+function closeDraft() { state.draft = null; state.model = null; renderComposer(); renderPreview(); renderLibrary(); $("#pr-lib-h")?.focus(); }
+
+/* ---------------- boot ---------------- */
+
+async function boot() {
+  const c = await loadCapabilities();
+  state.caps = c.caps; state.unknownPlan = !!c.unknown;
+  if (!c.signedIn) {
+    root.innerHTML = `<p>Sign in to create reports. <a href="/account/?next=${encodeURIComponent("/dashboard/reports/")}">Sign in</a> · <a href="/pricing/#reports">What Pro reports include</a></p>`;
+    return;
+  }
+  const uid = (await accountId()) || "this-device";
+  let storage = null;
+  try { storage = window.localStorage; storage.getItem("probe"); } catch { storage = null; }
+  state.lib = createLibrary({ storage, accountId: uid });
+  renderCaps(); renderLibrary(); renderPreview();
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-template],[data-open]");
+    if (!t) return;
+    if (t.dataset.template) startDraft(t.dataset.template);
+    else openDraft(t.dataset.open);
+  });
+  // Deep-link hand-off (one read, then cleared).
+  let handoff = null;
+  try { handoff = JSON.parse(sessionStorage.getItem("defiscoring.pro.handoff") || "null"); sessionStorage.removeItem("defiscoring.pro.handoff"); } catch { handoff = null; }
+  const params = new URLSearchParams(location.search);
+  if (params.get("from") && allowed("create")) startDraft(params.get("template") || "personal_risk_review", handoff);
+  else if (params.get("draft")) openDraft(params.get("draft"));
+}
+boot();

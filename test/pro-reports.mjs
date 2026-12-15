@@ -81,6 +81,7 @@ const variants = {
   audience: { ...clone(EX), audience: "client" },
   model: { ...clone(EX), model: { id: "lending-hf", version: "1.1.0" } },
 };
+check("#775 section order alone does not change the revision", buildRevision({ ...clone(EX), sections: ["appendix", "summary", "coverage", "notes", "loans", "exposure", "scenarios", "incidents", "methodology"] }).revision.digest === R.digest);
 for (const [k, v] of Object.entries(variants)) check(`#775 changed ${k} → new revision`, buildRevision(v).revision.digest !== R.digest);
 check("#775 stored revision verifies; tampering detected", verifyRevision(R).ok && !verifyRevision({ ...R, cutoff: "2026-12-02T00:00:00Z" }).ok);
 check("#775 extension schemas cover all eight sections", ["wallet", "protocol", "collateral", "stablecoin", "lending", "vault", "rwa", "nft"].every((k) => SECTION_SCHEMAS[k]));

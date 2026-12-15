@@ -1,0 +1,93 @@
+# Pro report capabilities and `/api/v2/reports` (#774, #779–#782)
+
+## Capabilities (`pro-capabilities/1`, #774)
+
+Module: `assets/js/pro/capabilities.js`. The UI, the plan comparison (`assets/js/pro/plans.js`) and the Worker handler all call this one resolver. The Worker resolves from its own records (the subscription row and mandates), never from the client.
+
+| Group | Actions | Decided by |
+|---|---|---|
+| Public | `public_read`, `rwa_local_export` | Unchanged current rules. Allowed for everyone, anonymous included. |
+| Personal | `create`, `edit`, `local_save`, `reopen`, `render_preview`, `export_pdf`, `export_csv`, `export_json` | The plan's `personal_reports` (Pro, Plus, Enterprise), book ownership, and source use `personal`. **Never** a seat count or an AI balance. |
+| Restricted | `sync`, `client_review`, `sign`, `archive`, `share` | Each needs its own flag (all off by default), its own grant, good standing and, when metered, a readable quota counter. A plan purchase never grants one. |
+
+Denial reasons are typed:
+
+- `not_authenticated`
+- `plan_required`, `plan_expired`, `plan_unknown`
+- `membership_revoked`, `not_book_owner`
+- `purpose_not_permitted`, `source_restricted`
+- `grant_missing`, `feature_disabled`
+- `quota_unknown`, `quota_exhausted`
+
+**Inheritance and activation.** Plus and Enterprise inherit the personal actions from Pro. Restricted actions are inherited by no plan. Each is activated by its flag in `env.PRO_REPORT_FLAGS` (JSON: `report_sync`, `client_books`, `report_issuance`, `report_sharing`, all `false`) and by a per-account grant. Allowances in `PLAN_CATALOG[plan].allowances` stay `null` (not offered) until the owner approves values.
+
+**Lapse between preview and download.** A revision whose digest was previewed while the account was entitled (`authorized_local`) can still be reopened and exported locally after a lapse, or while the plan is unknown. Nothing new starts. A quota counter that cannot be read gives `quota_unknown`; no remaining amount is ever invented.
+
+## Routes
+
+Handler: `worker/handlers/reports-v2.js`. **Not routed yet**; the `worker/index.js` line is requested from S03 on #200. Every response is `no-store`.
+
+| Route | Flag | Auth | Notes |
+|---|---|---|---|
+| `GET /api/v2/reports/capabilities[?book=]` | — | session | A book outside the caller's mandates returns `404 not_found`, the same as a missing one. |
+| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved`. The same key with the same payload returns the same job; the same key with a different payload returns `409`. |
+| `GET /api/v2/reports/{job_id}` | `report_issuance` | session + book member | Returns the job state. |
+| `POST /api/v2/reports/{review_id}/approve` | `client_books` | session, reviewer | Body `{expected_version}`. Compare-and-set; self-approval returns `403`. |
+| `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is rechecked on every request, `If-None-Match` included. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
+| `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | Returns the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
+
+## Storage (proposed migration `pro_reports`)
+
+The SQL is `test/fixtures/pro-reports/proposed-pro-reports.sql`. Its slot is requested on #200 and it moves to `migrations/` once allocated.
+
+| Table | Purpose |
+|---|---|
+| `pro_books`, `pro_mandates` | client books; role, purpose, expiry and grant revision per user |
+| `pro_reviews`, `pro_review_events` | review state machine, one row per (book, revision digest). Events are **append-only** (triggers). |
+| `pro_consent_receipts` | `sync`, `client_share`, `ai` and `archive`, each with a digest of the exact wording |
+| `pro_issue_jobs`, `pro_issued` | idempotent jobs (`UNIQUE(org_id, idempotency_key)`), at most one artifact per (job, format), `usage_charged` set once |
+| `pro_access_grants`, `pro_access_receipts`, `pro_revocation_log` | recipient tokens (digest only), receipts, and revocations replayed after a restore |
+| `pro_corrections`, `pro_notices` | correction and withdrawal chain, one notice per active grant |
+| `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent. |
+
+Personal reports (#774–#778) need **none** of these tables.
+
+## Review states (#779)
+
+`worker/lib/pro/books.js` defines the transitions:
+
+- `draft → submitted`
+- `submitted → changes_requested | rejected | approved | withdrawn | draft` (return to author)
+- `changes_requested → submitted | draft`
+- `approved → withdrawn`
+- any approved or submitted revision → `invalidated` when a new revision or an evidence correction replaces it
+
+Each transition checks the role. Two reviewers racing on one version get one accepted transition and one `409 stale_version`.
+
+## Issuance (#780)
+
+`worker/lib/pro/issuance.js` runs these steps:
+
+1. Recheck role, policy, evidence, revision and approval.
+2. Render (bounded, injected). A Browser Run binding is used where configured; otherwise `unavailable`.
+3. Hash the bytes.
+4. Store in R2, only with archive consent, and confirm by `head` and checksum.
+5. Recheck again.
+6. Sign an `issued-manifest/1` with ed25519.
+7. Finalize in one D1 batch.
+8. Charge usage once.
+
+Failures are recorded as recoverable job states: render failure, missing object, checksum mismatch, interrupted signing and unavailable renderer. Retries are bounded at 3 attempts. A withdrawal before finalization releases nothing. The signing key belongs to the issuance service alone. Without it, jobs are `unavailable`.
+
+`verifyIssued` returns one of `verified`, `unknown_key`, `bad_signature` or `bytes_mismatch`. It also states the limited attestation: the issuer attests provenance, not correctness.
+
+## Recurring drafts (#782)
+
+`worker/lib/pro/schedules.js`:
+
+- `periodOf` computes the closed period in the schedule's time zone. Cutoffs are exact local midnights across DST changes.
+- A failed permission check pauses the schedule with a reason. History is never changed.
+- Resume starts a new schedule version.
+- `status()` reports the last successful cutoff and missed periods, with a note that nothing is monitored between runs.
+
+Comparisons (`assets/js/pro/compare.js`) pin two digests and attribute changes to `market`, `holdings`, `coverage_changed`, `new_unsupported_holding` and `model_revision`. A trend percentage is suppressed whenever the two periods differ in denominator, model, currency, coverage completeness or unresolved rows, and the reasons are listed.
