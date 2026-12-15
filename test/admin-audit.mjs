@@ -18,7 +18,9 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
-import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash } from "../worker/lib/audit.js";
+import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash,
+  actorWalletStatus, presentAuditRow, storedActorWallet, forgetAuditSchema } from "../worker/lib/audit.js";
+import { SYSTEM_EXPIRY_ACTOR } from "../worker/lib/roles.js";
 import worker from "../worker/index.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -305,6 +307,60 @@ function wellFormed(r, action, outcome) {
   const freshRows = (await fresh.HEALTH_DB.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
   check("concurrency: three simultaneous writes take seq 1,2,3 and verify",
     freshRows.map((r) => r.chain_seq).join() === "1,2,3" && verifyAuditChain(freshRows).ok, freshRows.map((r) => r.chain_seq));
+
+  // ---- walletless and system actors: actor_wallet is null with a status (#236) ------------------
+  {
+    const wenv = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test" };
+    const wdb = wenv.HEALTH_DB;
+    const walletless = { id: "fixture-walletless-user", primary_wallet: null };
+    const system = SYSTEM_EXPIRY_ACTOR;
+    const withWallet = { id: "fixture-admin", primary_wallet: "0x" + "11".repeat(20) };
+    const mkRow = (actor, i) => buildAuditRow(wenv, { actor, action: "lead.opt_out", targetId: "w" + i, after: { marketing_opt_out: 1 } });
+    check("actor wallet: a walletless actor's row is built with actor_wallet null, never \"\"", mkRow(walletless, 0).actor_wallet === null, mkRow(walletless, 0).actor_wallet);
+    check("actor wallet: a system actor's row is built with actor_wallet null (system:expiry has no wallet)",
+      system.primary_wallet === null && mkRow(system, 0).actor_wallet === null, mkRow(system, 0).actor_wallet);
+    check("actor wallet: status is present / system / none",
+      actorWalletStatus(withWallet) === "present" && actorWalletStatus(system) === "system" && actorWalletStatus(walletless) === "none"
+        && actorWalletStatus({ actor_id: "system:guard", actor_wallet: "" }) === "system", null);
+    // Before the proposed migration: the column is NOT NULL (0009), so the legacy encoding is kept.
+    await commitAudited(wenv, mkRow(walletless, 1));
+    await commitAudited(wenv, mkRow(system, 2));
+    await commitAudited(wenv, mkRow(withWallet, 3));
+    let wrows = (await wdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+    check("before the migration: a missing wallet is stored as \"\" (column NOT NULL) and the chain verifies",
+      wrows[0].actor_wallet === "" && wrows[1].actor_wallet === "" && verifyAuditChain(wrows).ok, wrows.map((r) => r.actor_wallet));
+    check("before the migration: readers see null with a status (presentAuditRow)",
+      presentAuditRow(wrows[0]).actor_wallet === null && presentAuditRow(wrows[0]).actor_wallet_status === "none"
+        && presentAuditRow(wrows[1]).actor_wallet_status === "system" && presentAuditRow(wrows[2]).actor_wallet === withWallet.primary_wallet
+        && presentAuditRow(wrows[2]).actor_wallet_status === "present", wrows.map(presentAuditRow).map((r) => [r.actor_wallet, r.actor_wallet_status]));
+    // The proposed migration, on top of the real migrations.
+    const count = wrows.length;
+    wdb.db.exec(fs.readFileSync("test/fixtures/admin-audit/proposed-actor-wallet-nullable.sql", "utf8"));
+    forgetAuditSchema(wdb);
+    const col = wdb.db.prepare("PRAGMA table_info(admin_audit_log)").all().find((c) => c.name === "actor_wallet");
+    check("proposed migration: actor_wallet accepts NULL", Number(col.notnull) === 0, col);
+    const objs = wdb.db.prepare("SELECT type, name FROM sqlite_master WHERE tbl_name = 'admin_audit_log' AND type <> 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((o) => o.type + ":" + o.name).join();
+    check("proposed migration: the five indexes and both append-only triggers are re-created",
+      objs === "index:idx_admin_audit_actor,index:idx_admin_audit_chain_seq,index:idx_admin_audit_completes,index:idx_admin_audit_created,index:idx_admin_audit_target,trigger:trg_admin_audit_no_delete,trigger:trg_admin_audit_no_update", objs);
+    const kept = (await wdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+    check("proposed migration: every row kept unchanged, and the chain still verifies",
+      kept.length === count && JSON.stringify(kept) === JSON.stringify(wrows) && verifyAuditChain(kept).ok, kept.length);
+    let blocked = 0;
+    for (const sql of ["UPDATE admin_audit_log SET reason = 'x' WHERE chain_seq = 1", "DELETE FROM admin_audit_log WHERE chain_seq = 1"]) {
+      try { wdb.db.exec(sql); } catch (e) { if (/append_only/.test(e.message)) blocked++; }
+    }
+    check("proposed migration: the table is still append-only (UPDATE and DELETE refused)", blocked === 2, blocked);
+    await commitAudited(wenv, mkRow(walletless, 4));
+    await commitAudited(wenv, mkRow(system, 5));
+    await commitAudited(wenv, mkRow(withWallet, 6));
+    wrows = (await wdb.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results;
+    check("after the migration: walletless and system rows store NULL, a wallet row stores the wallet",
+      wrows[3].actor_wallet === null && wrows[4].actor_wallet === null && wrows[5].actor_wallet === withWallet.primary_wallet, wrows.slice(3).map((r) => r.actor_wallet));
+    check("after the migration: one chain verifies across rows written before and after", verifyAuditChain(wrows).ok && wrows.length === 6, verifyAuditChain(wrows).problems);
+    check("after the migration: a duplicate chain position is still refused (unique chain_seq)",
+      (() => { try { wdb.db.prepare("INSERT INTO admin_audit_log (id, actor_id, action, created_at, chain_seq) VALUES ('dup', 'x', 'lead.opt_out', 1, 1)").run(); return false; } catch { return true; } })(), null);
+    check("storedActorWallet: keeps a real wallet whatever the column", (await storedActorWallet(wdb, withWallet.primary_wallet)) === withWallet.primary_wallet, null);
+  }
 
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
