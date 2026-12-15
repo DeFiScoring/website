@@ -25,7 +25,7 @@ It builds on `report-record.js` (#335), `incidents.js` (#344) and
 | `verifyChain()` | Recomputes every hash from genesis (`sha256:000…`). Returns `{ ok, length, head }` or `{ ok: false, broken_at }`. |
 
 `checkReviewerStoreContract(makeStore, { validReport, tamperedReport })` runs
-9 checks. A D1 adapter must pass them before it is wired.
+11 checks. A D1 adapter must pass them before it is wired.
 
 ## Handlers
 
@@ -44,6 +44,9 @@ Every handler returns `{ status, body }`.
 | `incidentAction` | reviewer whose `scope` covers the incident subject | A reviewer with **no** scope is refused, not defaulted to all. A non-reviewer gets `404`. `applyAction()` errors pass through (`422 code_required`, `409 stale_version`, `409 invalid_transition`). |
 | `replayAttribution` | in-scope reviewer | Re-runs `attribute()` on the stored before/after snapshots and compares the result with the stored attribution in canonical JSON. A model that no longer reproduces gives `matches: false` with the replay `unavailable`. With no snapshots, the status is `unavailable` and there are no numbers. |
 | `itemAction` | per injected `authorize` | `transition()` refusals are already recorded by the queue module. |
+| `assignIncident` | reviewer whose scope covers the incident subject | `POST /api/v1/review/incidents/{id}/assign` `{ assignee \| null, reason? }` with `If-Match`. Goes through `incidentAction`, so it has the same scope check, CAS, `not_applied` on a lost race, and history entry. `assign_policy` (default `self_only`) and `isAssignable` are parameters: who may assign others is an **owner decision** (see `incidents.md`, "Assignment"). |
+| `attachReport` | in-scope reviewer who may also read the report | `POST /api/v1/review/incidents/{id}/reports` `{ report_id }` with `If-Match`. The stored report is re-hashed first (`500 integrity_check_failed`, never attached). A missing, deleted or unreadable report is `404 report_not_found`. The report must be an `incident` report whose hashed `inputs.incident_id` is this incident. Both directions are recorded: `incident.reports[]` (id and content hash) and an `attach_to_incident` entry in the report's history (followed by `not_applied` if the incident change is then refused). |
+| `incidentReports` | in-scope reviewer | `GET /api/v1/review/incidents/{id}/reports`. Each attachment is re-checked on every read: `verified`, `hash_mismatch` (the stored report or its hash changed), `deleted` (owner deletion, #234 tombstone) or `missing`. No report content. |
 | `recordHistory` | reviewer | Entries plus chain status. |
 | `listIncidentQueue` | reviewer | See "List queries". Non-reviewers get `403` with no rows. |
 | `bulkAcknowledge` | reviewer | `{ targets: [{ id, if_match }] }`, at most 50. Each target goes through `incidentAction` on its own: its own scope check, version check and history entry. **Not all-or-nothing.** The answer is `200` when every target was applied, otherwise `207` with `{ applied, refused, results: [{ id, status, error? }] }`. Duplicate ids give `400` before anything is applied. |
@@ -73,7 +76,7 @@ Parameters arrive as `URLSearchParams`. An unknown or repeated parameter, or a b
 
 - Only incidents inside the session's scope are listed or counted in `matched`.
 - A row is a summary: id, status, severity, subject `{ type, id }`, class, kind, times, `age_ms`, `event_count`, attribution status, assignee and version. Events, snapshots, history and disposition text come only from the detail read.
-- **Assignment is filter-only.** #232 lists `assignee` as a filter but its API contract has no assign action. Nothing in this module sets `assignee`. Who assigns, and through which action, is an open question for #232/#225.
+- **Assignment** is set by `assignIncident` (above). The default policy, `self_only`, lets a reviewer take an unassigned incident and hand it back; assigning someone else needs the owner to choose `any_reviewer` (#232/#225).
 
 **Review queue** (`GET /api/v1/review/items`, #235):
 
@@ -85,6 +88,13 @@ Parameters arrive as `URLSearchParams`. An unknown or repeated parameter, or a b
 | `holder` | `me`, `none` or a user id |
 | `overdue` | `true` or `false` |
 | `sort` | `age` (default, oldest first) or `due` (earliest due first; no due date sorts last) |
+
+Each item row carries `permissions` from `review-queue.js itemPermissions()`:
+the role-level booleans and `reason`, plus `actionable` and per-action
+`actions { allowed, reason, holder? }` for the caller (claimed by another
+reviewer, final state, role not permitted, and so on). When the route injects
+`registry` and `evidenceLookup`, rows also carry `subject` (merged, retired or
+unknown) and `linked_evidence` (current, superseded or missing).
 
 **Cursor.** The cursor is opaque base64url of `[sort, key, id]`, and the order is the sort key, then id ascending. Paging is keyset, so a record that arrives between pages does not shift the next page. A cursor reused with a different sort gives `400 cursor_sort_mismatch`. A cursor does not carry filters: a client that changes filters starts again from page one.
 
@@ -133,7 +143,7 @@ UPDATE_GOLDEN=1 node test/reviewer-api.mjs
 **Open for #114 and the owner:**
 - the retention period;
 - whether a deleted report's hash should stay publicly verifiable;
-- whether a report attached to an incident (#232) may be deleted by the reviewer who generated it. Today it can, and the incident is left with a dangling id.
+- whether a report attached to an incident (#232) may be deleted by the reviewer who generated it. Today it can. The incident keeps the id, and `incidentReports` shows that attachment as `deleted`, so the gap is visible rather than a silent dangling id.
 
 ## Proposed tables (not a migration; slot to be requested on #200 when a D1 adapter is written)
 

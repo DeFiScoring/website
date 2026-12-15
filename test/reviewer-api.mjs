@@ -11,6 +11,7 @@ import { MemoryReviewerStore, checkReviewerStoreContract, GENESIS } from "../wor
 import {
   readReport, verifyReportPublic, regenerateReport, incidentAction, replayAttribution,
   itemAction, recordHistory, inScope, listIncidentQueue, bulkAcknowledge, listReviewItems, submitItem,
+  assignIncident, attachReport, incidentReports,
 } from "../worker/lib/reviewer-api.js";
 import { buildReportRecord } from "../worker/lib/report-record.js";
 import { groupIncidents, attribute } from "../worker/lib/incidents.js";
@@ -396,6 +397,17 @@ async function freshStore(hooks) {
   check("item list: an item the role cannot act on is shown, not actionable, with the reason",
     mc && mc.permissions.claim === false && /cannot act on model_card_review_due/.test(mc.permissions.reason));
   listExamples.item_list = def;
+  const held = def.body.items.find((r) => r.id === "rqi_6"), mineRow = def.body.items.find((r) => r.id === "rqi_3");
+  check("item list: an item another reviewer holds is not actionable, reason claimed_by_other with the holder; my own claim is",
+    !held.permissions.actionable && held.permissions.actions.resolve.reason === "claimed_by_other" && held.permissions.actions.resolve.holder === "u_rev2" &&
+    mineRow.permissions.actionable && mineRow.permissions.actions.resolve.allowed, [held.permissions, mineRow.permissions]);
+  const withLookups = await listReviewItems(s, { params: new URLSearchParams("subject_id=ast_q1"), session: S.reviewer, now: NOW, authorize,
+    registry: (id) => (id === "ast_q1" ? { status: "merged", merged_into: "ast_q9" } : null),
+    evidenceLookup: () => ({ status: "superseded", superseded_by: "evd_2" }) });
+  const lk = withLookups.body.items[0];
+  check("item list: with the lookups injected, a row shows its merged subject; rows without lookups carry neither field",
+    lk.subject.status === "merged" && lk.subject.merged_into === "ast_q9" && lk.linked_evidence === null &&
+    !("subject" in def.body.items[0]) && !("linked_evidence" in def.body.items[0]), lk);
   check("item list: resolved items only when asked", (await ids("state=resolved")) === "rqi_5");
   check("item list: sort by due date puts items with no due date last",
     (await ids("sort=due")) === "rqi_6,rqi_2,rqi_1,rqi_4,rqi_3");
@@ -447,6 +459,101 @@ async function freshStore(hooks) {
   const f = await submitItem(failing, { request: { ...REQ, subject_id: "ast_p9" }, now: NOW });
   check("producer: if the history append fails, nothing is inserted",
     f.status === 500 && !(await failing.scanItems()).some((i) => i.subject_id === "ast_p9"), f);
+}
+
+/* ---------- #232/#225 assignment through the store ---------- */
+{
+  const s = await freshStore();
+  const id = INCIDENT.id;
+  const a = await assignIncident(s, { incident_id: id, assignee: "u_rev", session: S.reviewer, if_match: 1, now: NOW });
+  check("assign: an in-scope reviewer assigns themselves (default self_only); stored with CAS",
+    a.status === 200 && (await s.getIncident(id)).assignee === "u_rev" && (await s.getIncident(id)).version === 2, a);
+  const listed = await listIncidentQueue(s, { params: { assignee: "u_rev" }, session: S.reviewer, now: NOW });
+  check("assign: the queue's assignee filter now finds it", listed.body.incidents.map((r) => r.id).join() === id, listed.body);
+  const other = await assignIncident(s, { incident_id: id, assignee: "u_rev2", session: S.reviewer2, if_match: 2, now: NOW });
+  check("assign (self_only): another reviewer cannot take it over (409 assigned_to_other)", other.status === 409 && other.body.error === "assigned_to_other", other);
+  const stale = await assignIncident(s, { incident_id: id, assignee: null, session: S.reviewer, if_match: 1, now: NOW });
+  check("assign: a stale If-Match is 409 stale_version", stale.status === 409 && stale.body.error === "stale_version", stale);
+  for (const who of ["owner", "revoked", "expired", "outScope"]) {
+    const r = await assignIncident(s, { incident_id: id, assignee: S[who].user_id, session: S[who], if_match: 2, now: NOW });
+    check(`assign: ${who} session refused (${r.status}) with no incident data`, [401, 403, 404].includes(r.status) && !("incident" in r.body), r);
+  }
+  const h = await recordHistory(s, { ref: `incident:${id}`, session: S.reviewer, now: NOW });
+  const actions = h.body.entries.map((e) => e.entry.action + (e.entry.refused ? ":" + e.entry.refused : ""));
+  check("assign: the assignment and every refusal are in the hash-chained history",
+    actions[0] === "assign" && actions.includes("assign:assigned_to_other") && actions.includes("assign:stale_version") && h.body.chain.ok, actions);
+  // Two reviewers race under any_reviewer: one commit wins.
+  const race = await freshStore({ beforeCas: async () => { race.hooks.beforeCas = null; await assignIncident(race, {
+    incident_id: id, assignee: "u_rev2", session: S.reviewer2, if_match: 1, now: NOW, assign_policy: "any_reviewer", isAssignable: () => true }); } });
+  const lost = await assignIncident(race, { incident_id: id, assignee: "u_rev", session: S.reviewer, if_match: 1, now: NOW,
+    assign_policy: "any_reviewer", isAssignable: () => true });
+  check("assign: concurrent assignment → one winner, the other 409 with a not_applied entry",
+    lost.status === 409 && (await race.getIncident(id)).assignee === "u_rev2" &&
+    (await race.history(`incident:${id}`)).some((e) => e.entry.action === "not_applied"), lost);
+}
+
+/* ---------- #232/#234 attaching a stored report to an incident ---------- */
+{
+  let n = 0;
+  const rnd = () => { n++; const b = new Uint8Array(16); for (let i = 0; i < 16; i++) b[i] = (n * 61 + i * 17 + 7) & 255; return b; };
+  const incInputs = { incident_id: INCIDENT.id, snapshot_ids: ["snap_0", "snap_1"], model_versions: ["m1", "m2"] };
+  const mk = (over = {}) => buildReportRecord({ type: "incident", subject: { type: "asset", id: "ast_stab1" }, requested_by: "u_rev",
+    created_at: CREATED, inputs: incInputs, snapshot: { schema_version: "incident-report/1", attribution: INCIDENT.attribution }, ...over }, { random: rnd }).record;
+  const R1 = mk();
+  const NOT_FOR = mk({ inputs: { ...incInputs, incident_id: "inc_elsewhere" } });
+  const s = await freshStore();
+  for (const r of [R1, NOT_FOR]) await s.insertReport(r);
+  const id = INCIDENT.id;
+  const ok = await attachReport(s, { incident_id: id, report_id: R1.id, session: S.reviewer, if_match: 1, now: NOW });
+  const stored = await s.getIncident(id);
+  check("attach: incident → report link stored with the report's content hash",
+    ok.status === 200 && stored.version === 2 && stored.reports.length === 1 &&
+    stored.reports[0].report_id === R1.id && stored.reports[0].content_hash === R1.content_hash, ok);
+  const rh = await s.history(`report:${R1.id}`);
+  check("attach: report → incident link: the report names the incident in its hashed inputs, and its history records the attachment",
+    R1.inputs.incident_id === id && rh.some((e) => e.entry.action === "attach_to_incident" && e.entry.incident_id === id));
+  const hist = await (await import("../worker/lib/report-history.js")).listReports(s, { params: { incident: id }, session: S.reviewer, now: NOW });
+  check("attach: the report appears in its owner's export history under the incident id", hist.body.reports.map((r) => r.id).join() === R1.id, hist.body);
+  check("attach: a report naming another incident is 422 report_not_for_incident",
+    (await attachReport(s, { incident_id: id, report_id: NOT_FOR.id, session: S.reviewer, if_match: 2, now: NOW })).body.error === "report_not_for_incident");
+  check("attach: the same report twice is 409 already_attached",
+    (await attachReport(s, { incident_id: id, report_id: R1.id, session: S.reviewer, if_match: 2, now: NOW })).body.error === "already_attached");
+  check("attach: a report the reviewer may not read reads as not found (portfolio report of another user, out of scope)",
+    (await attachReport(s, { incident_id: id, report_id: REPORT.id, session: { ...S.reviewer, scope: { subjects: ["ast_stab1"] } }, if_match: 2, now: NOW })).body.error === "report_not_found");
+  check("attach: ordinary, revoked and expired sessions are refused",
+    (await Promise.all(["owner", "revoked", "expired"].map((w) => attachReport(s, { incident_id: id, report_id: R1.id, session: S[w], if_match: 2, now: NOW }))))
+      .every((r) => [401, 404].includes(r.status) && !("incident" in r.body)));
+  check("attach: a refused attach leaves a not_applied entry on the report side",
+    (await s.history(`report:${NOT_FOR.id}`)).map((e) => e.entry.action).join() === "attach_to_incident,not_applied");
+
+  // A tampered stored report is never attached.
+  const t = await freshStore();
+  const R2 = mk();
+  await t.insertReport(R2);
+  t.reports.get(R2.id).snapshot.attribution = { tampered: true };
+  const bad = await attachReport(t, { incident_id: id, report_id: R2.id, session: S.reviewer, if_match: 1, now: NOW });
+  check("attach: a stored report that fails its hash is refused (500 integrity_check_failed) and not linked",
+    bad.status === 500 && bad.body.error === "integrity_check_failed" && !(await t.getIncident(id)).reports, bad);
+
+  // Re-verified on every read.
+  const v1 = await incidentReports(s, { incident_id: id, session: S.reviewer, now: NOW });
+  check("incident reports: attached report verified against its attached hash", v1.status === 200 &&
+    v1.body.reports.length === 1 && v1.body.reports[0].status === "verified" && v1.body.reports[0].created_at === CREATED, v1.body);
+  s.reports.get(R1.id).snapshot.attribution = { tampered: true };
+  check("incident reports: a stored report altered after attachment reads hash_mismatch",
+    (await incidentReports(s, { incident_id: id, session: S.reviewer, now: NOW })).body.reports[0].status === "hash_mismatch");
+  const d = await freshStore();
+  const R3 = mk();
+  await d.insertReport(R3);
+  await attachReport(d, { incident_id: id, report_id: R3.id, session: S.reviewer, if_match: 1, now: NOW });
+  const { deleteReport } = await import("../worker/lib/report-history.js");
+  await deleteReport(d, { report_id: R3.id, session: { ...S.reviewer, scope: undefined }, now: NOW });
+  const v3 = await incidentReports(d, { incident_id: id, session: S.reviewer, now: NOW });
+  check("incident reports: a report its owner deleted reads 'deleted' (no silent dangling id, no content)",
+    v3.body.reports[0].status === "deleted" && v3.body.reports[0].created_at === null, v3.body);
+  check("incident reports: out-of-scope and non-reviewer reads are 404",
+    (await incidentReports(s, { incident_id: id, session: S.outScope, now: NOW })).status === 404 &&
+    (await incidentReports(s, { incident_id: id, session: S.owner, now: NOW })).status === 404);
 }
 
 /* ---------- helpers ---------- */

@@ -9,7 +9,10 @@
  *   readReport          permitted read of a stored report (#234)
  *   verifyReportPublic  hash check, no content (#234)
  *   regenerateReport    regenerate-and-compare from stored identifiers (#234)
- *   incidentAction      scoped acknowledge / disposition / reopen (#232)
+ *   incidentAction      scoped acknowledge / disposition / reopen / assign (#232)
+ *   assignIncident      set or clear the assignee under an assign policy (#232/#225)
+ *   attachReport        attach a stored, hash-verified report to an incident (#232/#234)
+ *   incidentReports     the incident's attached reports, each re-verified (#232/#234)
  *   replayAttribution   re-run attribution from stored snapshots (#232)
  *   itemAction          review-queue claim / release / resolve / dismiss (#235)
  *   recordHistory       append-only history and chain status (#232–#235)
@@ -110,7 +113,7 @@ export async function regenerateReport(store, { report_id, session, now, regener
 
 /* ---------- #232 incidents ---------- */
 
-export async function incidentAction(store, { incident_id, action, session, if_match, now }) {
+export async function incidentAction(store, { incident_id, action, session, if_match, now, assign_policy, isAssignable }) {
   const incident = await store.getIncident(incident_id);
   const refuse = (r) => {
     try { store.append({ incident_id, action: action?.type ?? null, actor: session?.user_id ?? null, at: now, refused: r.body.error }); }
@@ -122,7 +125,7 @@ export async function incidentAction(store, { incident_id, action, session, if_m
   if (!incident || !isReviewer(session)) return refuse(err(404, "not_found"));
   if (!inScope(session, incident.subject)) return refuse(err(403, "out_of_scope", { subject: incident.subject }));
 
-  const out = applyAction(incident, action, { session, now, if_match, writeAudit: (e) => store.append(e) });
+  const out = applyAction(incident, action, { session, now, if_match, assign_policy, isAssignable, writeAudit: (e) => store.append(e) });
   if (!out.ok) {
     const { ok, http, error, ...extra } = out;
     return http === 500 ? err(500, error) : refuse(err(http, error, extra));
@@ -134,6 +137,100 @@ export async function incidentAction(store, { incident_id, action, session, if_m
     return err(409, "stale_version", { current_version: cur.version, status: cur.status });
   }
   return res(200, { incident: out.incident, audit: out.audit });
+}
+
+/**
+ * POST /api/v1/review/incidents/{id}/assign  { assignee: user_id | null, reason? }  If-Match: version
+ *
+ * Reviewer only, in scope, compare-and-set on the version, audited before the
+ * answer like every other incident action. `assign_policy` is the open owner
+ * decision (incidents.js ASSIGN_POLICIES); it defaults to `self_only`.
+ * Under `any_reviewer`, `isAssignable(user_id, incident)` must confirm that the
+ * named user is a reviewer whose scope covers the subject; without it, naming
+ * anyone else is refused.
+ */
+export async function assignIncident(store, { incident_id, assignee, reason, session, if_match, now, assign_policy, isAssignable }) {
+  return incidentAction(store, {
+    incident_id, session, if_match, now, assign_policy, isAssignable,
+    action: { type: "assign", assignee, reason },
+  });
+}
+
+/**
+ * POST /api/v1/review/incidents/{id}/reports  { report_id }  If-Match: version
+ *
+ * Attaches a stored report to an incident. The link runs both ways:
+ *   - incident → report: `incident.reports[] { report_id, content_hash, attached_at, attached_by }`;
+ *   - report → incident: the report's own hashed `inputs.incident_id` (an
+ *     `incident` report built for this incident), plus an `attach_to_incident`
+ *     entry in the report's history.
+ * The caller must be an in-scope reviewer for the incident and allowed to read
+ * the report (its owner, or a reviewer in scope for its subject). The stored
+ * report is re-hashed first; a report that fails its hash is never attached.
+ * A deleted report, or one the caller may not read, is `404 report_not_found`.
+ */
+export async function attachReport(store, { incident_id, report_id, session, if_match, now }) {
+  const incident = await store.getIncident(incident_id);
+  const refuse = (r) => {
+    try { store.append({ incident_id, action: "attach_report", actor: session?.user_id ?? null, at: now, report_id: report_id ?? null, refused: r.body.error }); }
+    catch { /* a refusal stays a refusal */ }
+    return r;
+  };
+  const bad = sessionError(session, now);
+  if (bad) return refuse(bad);
+  if (!incident || !isReviewer(session)) return refuse(err(404, "not_found"));
+  if (!inScope(session, incident.subject)) return refuse(err(403, "out_of_scope", { subject: incident.subject }));
+  const record = typeof report_id === "string" ? await store.getReport(report_id) : null;
+  const readable = record && !record.deleted_at &&
+    (record.requested_by === session.user_id || inScope(session, record.subject?.id));
+  if (!readable) return refuse(err(404, "report_not_found"));
+  const v = verifyStored(record);
+  if (!v.matches) {
+    try { store.append({ report_id, action: "integrity_failure", actor: session.user_id, at: now,
+      stored_hash: v.stored_hash, computed_hash: v.computed_hash }); } catch { /* still refused */ }
+    return refuse(err(500, "integrity_check_failed", { report_id }));
+  }
+  // The report side of the link is written first; if the incident change is
+  // then refused, a `not_applied` entry follows it.
+  try {
+    store.append({ ref: `report:${report_id}`, report_id, action: "attach_to_incident", incident_id, actor: session.user_id, at: now, content_hash: record.content_hash });
+  } catch { return err(500, "audit_write_failed"); }
+  const r = await incidentAction(store, {
+    incident_id, session, if_match, now,
+    action: { type: "attach_report", report: { id: record.id, content_hash: record.content_hash, incident_id: record.inputs?.incident_id ?? null } },
+  });
+  if (r.status !== 200) {
+    try { store.append({ ref: `report:${report_id}`, report_id, action: "not_applied", actor: session.user_id, at: now, reason: r.body.error,
+      superseded_entry: { action: "attach_to_incident", incident_id } }); } catch { /* the attach was refused anyway */ }
+  }
+  return r;
+}
+
+/**
+ * GET /api/v1/review/incidents/{id}/reports
+ * In-scope reviewer only. Each attachment is checked again on every read:
+ *   verified       the stored report still hashes to the attached hash and names this incident
+ *   hash_mismatch  the stored report no longer matches (its own hash or the attached one)
+ *   deleted        the owner deleted it (#234 tombstone); the id is kept, nothing else
+ *   missing        no record with this id
+ */
+export async function incidentReports(store, { incident_id, session, now }) {
+  const bad = sessionError(session, now);
+  if (bad) return bad;
+  const incident = await store.getIncident(incident_id);
+  if (!incident || !isReviewer(session) || !inScope(session, incident.subject)) return err(404, "not_found");
+  const reports = [];
+  for (const link of incident.reports || []) {
+    const rec = await store.getReport(link.report_id);
+    let status;
+    if (!rec) status = "missing";
+    else if (rec.deleted_at) status = "deleted";
+    else if (!verifyStored(rec).matches || rec.content_hash !== link.content_hash || rec.inputs?.incident_id !== incident_id) status = "hash_mismatch";
+    else status = "verified";
+    reports.push({ report_id: link.report_id, attached_hash: link.content_hash, attached_at: link.attached_at,
+      attached_by: link.attached_by, status, created_at: status === "verified" ? rec.created_at : null });
+  }
+  return res(200, { incident_id, reports });
 }
 
 /**
@@ -242,13 +339,13 @@ export async function bulkAcknowledge(store, { targets, session, now }) {
  * Any role that may act on at least one item type sees the whole queue;
  * items it cannot act on are shown with the reason. Other roles get 403.
  */
-export async function listReviewItems(store, { params, session, now, authorize }) {
+export async function listReviewItems(store, { params, session, now, authorize, registry, evidenceLookup }) {
   const bad = sessionError(session, now);
   if (bad) return bad;
   if (!mayListItems(session.role, authorize)) return err(403, "forbidden");
   const q = parseItemQuery(params);
   if (!q.ok) return err(400, q.error, { field: q.field });
-  const out = listItems(await store.scanItems(), q.query, { role: session.role, user_id: session.user_id, authorize, now });
+  const out = listItems(await store.scanItems(), q.query, { role: session.role, user_id: session.user_id, authorize, now, registry, evidenceLookup });
   return res(200, { items: out.rows, next_cursor: out.next_cursor, matched: out.matched });
 }
 
