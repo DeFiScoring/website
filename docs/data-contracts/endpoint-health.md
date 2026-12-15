@@ -1,6 +1,6 @@
 # Node and provider health telemetry (#209)
 
-Owner: #209.
+Owner: #209. Version: 1.1.0 (see History)
 
 | Part | Location |
 |---|---|
@@ -49,6 +49,43 @@ Thresholds come from the registry and are set after baseline measurement. The te
 - `age_seconds`
 - `fallback_note`, a plain-language note shown while a backup source serves
 
+### The public stale envelope
+
+`staleEnvelope({ block, blockTime, now, budget, lag, servedBy, preferred })` is
+the envelope for a public or signed-in response built on chain data (#209 §5).
+It is a pure function: the caller passes the block, the chain's freshness
+budget (#109) and the lag from the recorder.
+
+| Input | Meaning |
+|---|---|
+| `budget.seconds` | Maximum age of the block |
+| `budget.head_lag_blocks` | Maximum head lag of the serving source |
+| `budget.finalized_lag_blocks` | Maximum finalized lag of the serving source |
+
+A null budget entry is not checked. Budget values are set after baseline
+measurement; the tests use fixture values.
+
+It returns `block_number`, `block_time` (ISO), `status`, `age_seconds`,
+`stale_on` and `fallback_note`:
+- `current` when every checked dimension is within budget;
+- `stale` when any is over budget (`age`, `head_lag`, `finalized_lag` in
+  `stale_on`), or when a budgeted lag cannot be measured (`head_lag_unknown`,
+  `finalized_lag_unknown`). An unknown lag is never read as current;
+- `unavailable` with no block, or no budget entry at all.
+
+The block number and time are carried whatever the status, so a stale value
+always says how old it is. The envelope names no endpoint, URL or host.
+`withFreshness(body, envelope)` attaches it as `freshness` without changing the
+body. `freshness()` (age only) remains for existing callers.
+
+### Per-field staleness
+
+`responseFreshness({ [field]: staleEnvelope args })` gives each chain-derived
+field of a response its own envelope (for example one per chain). The response
+status is the worst of them: `unavailable` over `stale` over `current`. It also
+returns `stale_fields`, `unavailable_fields` and `oldest_block_time`, so one
+stale field is never hidden behind a current one.
+
 ## Drill-down
 
 `sourceTrace(store, number, index)` takes a #208 checkpoint store and returns, for a published observation:
@@ -64,6 +101,18 @@ Thresholds come from the registry and are set after baseline measurement. The te
 
 - **D1 storage** of the aggregates: a migration slot via #200, with retention per #193.
 - **The admin "Nodes and providers" section:** `admin/index.html`, a shared layout (#244 UI).
-- **Public responses:** adding the freshness fields to the public handlers (shared handlers, coordinated via #200).
+- **Public responses:** calling `staleEnvelope` / `responseFreshness` from the
+  public and signed-in handlers (S07 read API, S03 routes) and showing the
+  markers on the page (S05). No chain-derived public response exists yet.
 - **Rendered-page checks** at desktop width and at 390px, which arrive with the UI.
+- **Real thresholds and budgets**, after baseline measurement.
 - **Health-aware routing:** a shared-router edit, deferred.
+
+## History
+
+- 1.1.0 (S09, #209): `staleEnvelope` (age, head lag and finalized lag against
+  the chain budget; unknown lag is stale), `responseFreshness` (per-field
+  staleness), `withFreshness`; per-fixture value assertions for all seven
+  fields.
+- 1.0.0 (#209, PR #384): recorder, evaluation, notifications, admin view,
+  `freshness`, drill-down.
