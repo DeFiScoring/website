@@ -1,10 +1,12 @@
 # Contributing
 
+This file lives in `docs/` so the site build never publishes it; GitHub still shows it as the contributing guide.
+
 This repository is public. Anyone can read its issues, pull requests, commits, CI logs, fixtures and configuration.
 
 ## Identity hygiene (#237)
 
-The full policy is in [`docs/identity-hygiene.md`](docs/identity-hygiene.md). In short, in issues, pull requests,
+The full policy is in [`docs/identity-hygiene.md`](identity-hygiene.md). In short, in issues, pull requests,
 commit messages, branch names, code, fixtures, docs and logs:
 
 1. Write **"the designated owner"**, or the role (infrastructure operator, auditor, model publisher), never a person's
@@ -27,7 +29,7 @@ The private owner identity record lives outside this repository and its CI. Only
 ## Security findings stay private
 
 Report a suspected vulnerability, or any finding about how access control behaves today, through GitHub private
-vulnerability reporting (see [`SECURITY.md`](SECURITY.md)). The public issue carries only the non-sensitive
+vulnerability reporting (see [`SECURITY.md`](../SECURITY.md)). The public issue carries only the non-sensitive
 acceptance. If a value already in the tree may identify a person, do not discuss it in public. Tell the designated
 owner privately.
 
@@ -50,4 +52,4 @@ it privately. Any allowlist entry in `scripts/identity-hygiene-allowlist.json` n
 
 ## Pull requests
 
-Use the checklist in [`docs/process/pull-request-template.md`](docs/process/pull-request-template.md).
+Use the checklist in [`docs/process/pull-request-template.md`](process/pull-request-template.md).

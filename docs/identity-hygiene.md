@@ -76,5 +76,5 @@ Report suspected vulnerabilities through GitHub private vulnerability reporting 
 ## Not done here
 
 - Running the check in required CI: a `tests.yml` step that sets `IDENTITY_HYGIENE_BASE` or calls the script with `--base`. Requested on #200.
-- The rule is in `CONTRIBUTING.md`. Drafts of the PR template and the issue-template config are in `docs/process/`. Copying them into `.github/` is shared configuration and is requested on #200.
+- The rule is in `docs/CONTRIBUTING.md`. Drafts of the PR template and the issue-template config are in `docs/process/`. Copying them into `.github/` is shared configuration and is requested on #200.
 - Creating the private record and posting its attestation. Only the designated owner can do this.

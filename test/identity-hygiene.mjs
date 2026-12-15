@@ -116,7 +116,7 @@ check("the files of this change pass the check themselves", own.length > 100 && 
 // (1) The owner and identity process files are scanned in full, always. A
 //     finding names file, line and kind only.
 export const GOVERNED = [
-  "CONTRIBUTING.md", "SECURITY.md", "threat_model.md",
+  "docs/CONTRIBUTING.md", "SECURITY.md", "threat_model.md",
   "docs/identity-hygiene.md", "docs/owner-lifecycle.md", "docs/step-up.md", "docs/architecture/verified-identity.md",
   "docs/process/pull-request-template.md", "docs/process/issue-template-config.yml",
   "test/fixtures/owner/proposed-owner-recovery.sql",
@@ -129,8 +129,8 @@ const governedLines = GOVERNED.filter((f) => fs.existsSync(f)).flatMap((f) => fs
 const governedFindings = scanLines(governedLines, loadAllowlist());
 check("the governed process files pass the check in full", governedFindings.length === 0, governedFindings);
 {
-  const contributing = fs.existsSync("CONTRIBUTING.md") ? fs.readFileSync("CONTRIBUTING.md", "utf8") : "";
-  check("CONTRIBUTING.md carries the hygiene rule, the private-triage route and the check command",
+  const contributing = fs.existsSync("docs/CONTRIBUTING.md") ? fs.readFileSync("docs/CONTRIBUTING.md", "utf8") : "";
+  check("docs/CONTRIBUTING.md carries the hygiene rule, the private-triage route and the check command",
     contributing.includes("the designated owner") && contributing.includes("docs/identity-hygiene.md") && contributing.includes("SECURITY.md") &&
     contributing.includes("scripts/identity-hygiene-check.mjs") && contributing.includes("IDENTITY_HYGIENE_BASE"));
   const tpl = fs.existsSync("docs/process/pull-request-template.md") ? fs.readFileSync("docs/process/pull-request-template.md", "utf8") : "";
@@ -145,7 +145,7 @@ check("the governed process files pass the check in full", governedFindings.leng
     const r2 = spawnSync(process.execPath, ["scripts/identity-hygiene-check.mjs", "--base", base], { encoding: "utf8" });
     check(`lines added since ${base.slice(0, 12)} pass the check (exit 0)`, r2.status === 0, (r2.stdout + r2.stderr).split("\n").slice(0, 20).join("\n"));
   } else {
-    console.log("NOTE  diff scan not run: IDENTITY_HYGIENE_BASE is unset (CI sets it to the merge base; see CONTRIBUTING.md)");
+    console.log("NOTE  diff scan not run: IDENTITY_HYGIENE_BASE is unset (CI sets it to the merge base; see docs/CONTRIBUTING.md)");
   }
 }
 
