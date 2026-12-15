@@ -52,7 +52,13 @@ for (const [cls, actions] of Object.entries(REQUIRED_BY_BRIEF)) {
 check("every required row names a known class", Object.values(STEP_UP_POLICY).every((p) => !p.required || STEP_UP_CLASSES.includes(p.class)));
 check("no read-only action requires step-up", Object.entries(STEP_UP_POLICY).every(([a, p]) => !p.required || PERMISSIONS[a].mutates));
 check("changing the step-up policy itself is stepped up and two-person", STEP_UP_POLICY["policy.update"].required && STEP_UP_POLICY["policy.update"].twoPerson);
-check("emergency quarantine is not stepped up (narrowing safety action)", STEP_UP_POLICY["endpoint.quarantine"].required === false);
+// Owner decision on #214 (2026-12-10): "Super Admin | every node action: canary, allocation, drain,
+// rollback, quarantine, rotate, revoke, retire, register and verify | Step-up: each one".
+for (const a of ["registry.endpoint.update", "registry.endpoint.retire", "traffic.allocate", "routing.publish", "endpoint.quarantine", "credentials.rotate"]) {
+  check(`owner decision (#214): node action ${a} is stepped up`, STEP_UP_POLICY[a].required === true && STEP_UP_CLASSES.includes(STEP_UP_POLICY[a].class), STEP_UP_POLICY[a]);
+}
+check("retire and quarantine are routing class (one enforcement switch with allocation)",
+  STEP_UP_POLICY["registry.endpoint.retire"].class === "routing" && STEP_UP_POLICY["endpoint.quarantine"].class === "routing");
 
 check("digest is independent of key order", payloadDigest("roles.grant", { principal_id: "u1" }, { role_id: "analyst", scope: null }) ===
   payloadDigest("roles.grant", { principal_id: "u1" }, { scope: null, role_id: "analyst" }));

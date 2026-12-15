@@ -56,9 +56,13 @@ export const STEP_UP_CLASSES = Object.freeze(["credentials", "routing", "model",
  * PERMISSIONS). `class` is set when step-up is required; `twoPerson` marks
  * actions whose change must be proposed and approved by different principals.
  *
- * Narrowing safety actions (endpoint.quarantine) are deliberately not stepped
- * up: an operator must be able to stop traffic to a bad endpoint at once. The
- * reverse (returning traffic) goes through traffic.allocate / routing.publish.
+ * Every owner node action is stepped up, quarantine, rollback and retire
+ * included. Owner decision on #214 (2026-12-10): "Super Admin | every node
+ * action: canary, allocation, drain, rollback, quarantine, rotate, revoke,
+ * retire, register and verify | Step-up: each one", and "`owner` gains ...
+ * `endpoint.quarantine` and `credentials.rotate`, all behind step-up." The
+ * automatic guard quarantine (no human action) is not a principal's action
+ * and needs no step-up.
  */
 export const STEP_UP_POLICY = Object.freeze({
   "users.read":                  { required: false },
@@ -81,10 +85,11 @@ export const STEP_UP_POLICY = Object.freeze({
   "audit.read":                  { required: false },
   "registry.read":               { required: false },
   "registry.endpoint.update":    { required: true, class: "routing" },
+  "registry.endpoint.retire":    { required: true, class: "routing" },
   "credentials.rotate":          { required: true, class: "credentials" },
   "routing.publish":             { required: true, class: "routing", twoPerson: true },
   "traffic.allocate":            { required: true, class: "routing" },
-  "endpoint.quarantine":         { required: false },
+  "endpoint.quarantine":         { required: true, class: "routing" },
   "model.read":                  { required: false },
   "model.propose":               { required: false },
   "model.promote":               { required: true, class: "model", twoPerson: true },

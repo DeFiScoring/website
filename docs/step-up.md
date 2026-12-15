@@ -1,6 +1,6 @@
 # Step-up for sensitive admin actions (#242)
 
-Version 2 (2026-12-15). History at the end.
+Version 3 (2026-12-15). History at the end.
 
 Code: `worker/lib/step-up.js`, `worker/handlers/admin/step-up.js`. Schema: `migrations/0030_step_up.sql`.
 Tests: `test/step-up.mjs`. Builds on roles (#239) and durable audit (#236).
@@ -18,6 +18,8 @@ permission has no row. Every read-only action is `required: false`. These action
 | --- | --- | --- |
 | `users.admin_flag` | roles |  |
 | `registry.endpoint.update` | routing |  |
+| `registry.endpoint.retire` | routing |  |
+| `endpoint.quarantine` | routing |  |
 | `credentials.rotate` | credentials |  |
 | `routing.publish` | routing | yes |
 | `traffic.allocate` | routing |  |
@@ -30,9 +32,12 @@ permission has no row. Every read-only action is `required: false`. These action
 | `recovery.execute` | roles | yes |
 | `policy.update` | roles | yes |
 
-Emergency quarantine (`endpoint.quarantine`) does not require step-up on purpose: an operator must be able to
-stop traffic to a bad endpoint immediately. Sending traffic back to it goes through `traffic.allocate` or
-`routing.publish`, which do require step-up.
+Every node action the owner (Super Admin) holds requires step-up, manual quarantine and rollback included. The
+owner decision on #214 (2026-12-10) reads: "Super Admin | every node action: canary, allocation, drain, rollback,
+quarantine, rotate, revoke, retire, register and verify | Step-up: each one", and "`owner` gains ... 
+`endpoint.quarantine` and `credentials.rotate`, all behind step-up." The automatic guard quarantine
+(`system:guard`) is not a principal's action and needs no step-up, so a bad endpoint still stops receiving traffic
+without waiting for a person.
 
 The two-person column is data, checked by `checkTwoPerson(action, {proposerId, approverId})`: the approver of a
 change cannot be its proposer. Routing revisions (#258) already enforce this rule at approval.
@@ -164,6 +169,9 @@ a mutating console section is approved, add these to the keyboard-only checklist
 
 ## History
 
+- Version 3 (2026-12-15): `registry.endpoint.retire` (new permission) and `endpoint.quarantine` require step-up,
+  routing class, per the #214 owner decision. Version 2 said quarantine was deliberately not stepped up; that is
+  superseded.
 - Version 2 (2026-12-15): the freshness window has no default. Unset or invalid means step-up is unavailable and
   enforced actions fail closed (`reason: freshness_unset`). Added the failure-state table and the requested
   matrix cells and console checklist.
