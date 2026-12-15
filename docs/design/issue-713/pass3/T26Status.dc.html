@@ -156,7 +156,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           <caption style="text-align: left; padding: 10px 10px 6px 10px; color: #A3A3A3; font-size: 13px">State table · status components</caption>
           <thead><tr><th scope="col" style="width: 18%; color: #A3A3A3">Component state</th><th scope="col" style="width: 42%; color: #A3A3A3">Rule</th><th scope="col" style="width: 40%; color: #A3A3A3">Member pages show</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Fresh</th><td>Newest observation within 120 s</td><td>Live result, observed provisional</td></tr>
+            <tr><th scope="row">Fresh</th><td>Newest observation inside the freshness limit ([NOT SET]; this fixture uses 120 s)</td><td>Live result, observed provisional</td></tr>
             <tr><th scope="row">Stale</th><td>No newer observation at 120 s (12:02:00 for EX-104)</td><td>Live result suppressed; last value dated</td></tr>
             <tr><th scope="row">Recovering</th><td>New blocks arriving, gap being filled</td><td>Live again; gap labelled stale in history</td></tr>
             <tr><th scope="row">Provisional</th><td>Block not yet finalized</td><td>“Observed provisional” beside every value</td></tr>
