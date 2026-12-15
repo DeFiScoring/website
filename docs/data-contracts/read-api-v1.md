@@ -10,7 +10,7 @@ Status: **beta; handler module only.**
 |---|---|
 | Handler | `worker/handlers/v1/assets.js` |
 | Envelope | `worker/lib/read-envelope.js`, shared with #166 |
-| Schema | `docs/data-contracts/schemas/read-api-v1.schema.json`, a subset of JSON Schema 2020-12: `type`, `required`, `properties`, `additionalProperties`, `enum`, `items`, `pattern`, `$ref` |
+| Schema | `docs/data-contracts/schemas/read-api-v1.schema.json`, a subset of JSON Schema 2020-12: `type`, `required`, `properties`, `additionalProperties`, `enum`, `items`, `pattern`, `$ref`. `$defs` covers the envelope, directory item, tombstone and resolution, plus `rankingRow`, `capitalizationDetail`, `historyPoint` and `correctionEntry` (#166). These four are closed (`additionalProperties: false`). `test/v1-payloads.mjs` validates every pinned payload against them, checks their enums against the code's constants, and requires mutated copies to be refused |
 | Tests | `test/read-api-v1.mjs`, on synthetic registry fixtures. Run it with `node test/read-api-v1.mjs`; session 03 applies its `test/run.mjs` line (#200). |
 | Source of truth | D1 registry tables (#150), inclusion decisions (#153) |
 
