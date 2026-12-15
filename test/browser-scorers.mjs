@@ -162,6 +162,22 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const diff = [];
   if (headline) for (let x = 300; x <= 850; x++) if (headline(x) !== before(x)) diff.push(x);
   check("dashboard-home.js headline reads the Excellent floor from DefiBands and says what it said for every integer 300-850", !!headline && diff.length === 0, diff.slice(0, 10));
+  // dashboard-score.js drawSummary typed 720 as a distance (`720 - score`),
+  // which the comparison pattern alone did not see; the scan now does.
+  const ds = functionSource(read("assets/js/dashboard-score.js"), "drawSummary");
+  const dsDiff = [];
+  if (ds) {
+    const mk = () => ({ textContent: "" });
+    for (let x = 300; x <= 850; x++) {
+      const els = { "score-headline": mk() };
+      new Function("el", "B", `${ds}; return drawSummary;`)((id) => els[id] || null, B)({ scored: true, score: x }, B.forScore(x));
+      if (els["score-headline"].textContent !== before(x)) dsDiff.push(x);
+    }
+  }
+  check("dashboard-score.js headline reads the Excellent floor from DefiBands and says what it said for every integer 300-850",
+    !!ds && dsDiff.length === 0 && scan.sites.every((s) => s.file !== "assets/js/dashboard-score.js"), dsDiff.slice(0, 10));
+  const diffScan = scanSource("assets/js/x.js", "function f(score) {\n  return (720 - score) + ' to go';\n}\nfunction g(s) {\n  return s.score - 660;\n}\n");
+  check("a typed distance from a score (720 - score, score - 660) is a scorer site", diffScan.sites.length === 2 && diffScan.sites.every((s) => s.cutoffs.length === 1), diffScan.sites);
   const onb = read("assets/js/onboarding.js");
   check("onboarding.js no longer says 'ahead of most wallets' (no measured basis)", !/ahead of most wallets/i.test(onb));
   check("onboarding.js reads the band from DefiBands, not a typed cut-off",

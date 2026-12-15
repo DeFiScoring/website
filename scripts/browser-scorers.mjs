@@ -5,7 +5,8 @@
 // The scan is deliberately simple and conservative:
 //   - a *scorer site* is a named function (or the nearest named function
 //     above the line) that compares a score-like identifier with a numeric
-//     literal: `score >= 750`, `e.score < 60`, `score.score >= 720`;
+//     literal: `score >= 750`, `e.score < 60`, `score.score >= 720`, or
+//     measures a distance from one: `720 - data.score`, `score - 660`;
 //   - a *severity label* is one of the risk_severity labels in
 //     worker/lib/quantity.js, compared case-insensitively;
 //   - a *wallet band class* is `defi-band--<label>` used outside
@@ -30,6 +31,7 @@ const FN_RES = [
   /\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/,
   /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/,
 ];
+const DIFF_RE = /\b(\d+(?:\.\d+)?)\s*-\s*(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\b|\b(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\s*-\s*(\d+(?:\.\d+)?)\b/g;
 const BAND_CLASS_RE = /defi-band--/g;
 const FLOOR_RE = /\bfloor:\s*(\d+(?:\.\d+)?)\b/g;
 
@@ -59,14 +61,18 @@ export function scanSource(file, text) {
   lines.forEach((line, i) => {
     if (isComment(line)) return;
     for (const m of line.matchAll(FLOOR_RE)) floors.add(Number(m[1]));
-    for (const m of line.matchAll(CUTOFF_RE)) {
-      if (!/score/i.test(m[2])) continue;
+    const hit = (n) => {
       const fn = enclosingFunction(lines, i);
       const key = `${file}#${fn}`;
       const site = sites.get(key) || { site: key, file, function: fn, cutoffs: new Set(), lines: new Set() };
-      site.cutoffs.add(Number(m[4]));
+      site.cutoffs.add(Number(n));
       site.lines.add(i + 1);
       sites.set(key, site);
+    };
+    for (const m of line.matchAll(CUTOFF_RE)) if (/score/i.test(m[2])) hit(m[4]);
+    for (const m of line.matchAll(DIFF_RE)) {
+      if (m[1] && /score/i.test(m[2])) hit(m[1]);
+      else if (m[4] && /score/i.test(m[3])) hit(m[4]);
     }
     for (const m of line.matchAll(SEVERITY_RE)) severity.push({ file, line: i + 1, label: m[0] });
     if (!file.endsWith("score-bands.js")) for (const _ of line.matchAll(BAND_CLASS_RE)) bandClass.push({ file, line: i + 1, function: enclosingFunction(lines, i) });

@@ -293,6 +293,11 @@
       "site": "assets/js/yield-risk-adjusted.js#color",
       "was": "private_copy",
       "now": "assets/js/rwa-grade-bands.js"
+    },
+    {
+      "site": "assets/js/dashboard-score.js#drawSummary",
+      "was": "typed_cutoff (found once the scan also read distances such as 720 - score)",
+      "now": "window.DefiBands.BANDS[0] (score-bands.js)"
     }
   ]
 }
