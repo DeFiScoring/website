@@ -4,7 +4,9 @@
 
 Release scripts, tests and documents only; every workflow, `wrangler.jsonc`
 and `worker/index.js` change is in
-`docs/handoffs/2026-12-14/S02-S03-integration.patch`, for session 03 (#200).
+`docs/handoffs/2026-12-15/S02-S03-integration.patch` (rebuilt on #681 with the
+scheduled-attestation heartbeat; it replaces the 2026-12-14 copy), for session
+03 (#200).
 
 - **Served-release evidence (#584, #585, #586, #573, #548):**
   `scripts/release-evidence.mjs`
