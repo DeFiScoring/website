@@ -21,6 +21,7 @@ import { issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
 import {
   addCredential, verifyCredential, activateCredential, retireCredential, revokeCredential,
   resolveCredential, credentialInventory, credentialState, fingerprint, CredentialError,
+  secretSharedByLive, secretDeletePlan,
 } from "../worker/lib/chain/credentials.js";
 import {
   rpcCall, checkTarget, isForbiddenHost, assertReadOnlyMethod, createBudget, scrubLog, safeError, EgressError, READ_METHODS,
@@ -271,6 +272,9 @@ check("chain B served by E2 before the revocation", bBefore.ok && bBefore.endpoi
   await new Promise((x) => setTimeout(x, 5));
   r = await op(O, "cred:e1.v2", "revoke", { reason: "suspected leak (fixture)" });
   check("revoke: immediate, 200, state revoked", r.status === 200 && r.json.credential.state === "revoked", r.json);
+  // Owner decision 2a (2026-12-10): revoking also deletes the secret, out of band, unless shared.
+  check("2a: revoke returns the out-of-band secret deletion it requires (not shared → delete_required)",
+    JSON.stringify(r.json.secret_delete) === JSON.stringify({ ref: "cred:e1.v2", secret_name: "FIXTURE_E1_V2", action: "delete_required", shared_with: [] }), r.json.secret_delete);
   release();
   const h = await inflight;
   check("revoke: the in-flight request fails closed with unavailable", !h.ok && h.err.code === "unavailable" && h.err.detail.reason === "revoked_in_flight", h.ok ? h.x : safeError(h.err));
@@ -371,6 +375,17 @@ g = await grantFor(O, envSU, "revoke", "cred:e1b.v1", "E1B", { from: "pending_ve
 r = await directSU(handleAdminCredentialOperation, { cookie: O.cookie, method: "POST", body: { reason: "revoke with step-up", step_up_grant: g } }, "cred:e1b.v1", "revoke");
 check("step-up: matching grant → revoked; audit row carries the step-up record", r.status === 200 && r.json.credential.state === "revoked"
   && !!(await db.prepare("SELECT step_up_json FROM admin_audit_log WHERE action='credential.change' AND target_id='cred:e1b.v1' AND step_up_json IS NOT NULL").first()), r.json);
+{
+  // cred:e1b.v1 names FIXTURE_E2, which chain B's live reference also names: deleting it would break chain B.
+  const sharers = (await db.prepare("SELECT ref FROM chain_credentials WHERE secret_name = 'FIXTURE_E2' AND ref <> 'cred:e1b.v1' AND state IN ('pending_verification','active','retiring') ORDER BY ref").all()).results.map((x) => x.ref);
+  check("2a: a revoked reference whose secret another live reference names → deletion held_shared, naming the sharers",
+    sharers.length > 0 && r.json.secret_delete && r.json.secret_delete.action === "held_shared" && JSON.stringify(r.json.secret_delete.shared_with) === JSON.stringify(sharers), { plan: r.json.secret_delete, sharers });
+  check("2a: the revocation itself is not held: the reference is revoked and stops resolving for E1B",
+    r.json.credential.state === "revoked" && (await caught(() => resolveCredential(env, "E1B")))?.detail?.reason === "no_active_credential");
+  check("2a: secretSharedByLive is production code and agrees with the plan", JSON.stringify(await secretSharedByLive(db, "cred:e1b.v1")) === JSON.stringify(sharers));
+  check("2a: an unknown reference has no plan and no sharers", (await secretDeletePlan(db, ["cred:nope"])).length === 0 && (await secretSharedByLive(db, "cred:nope")).length === 0);
+  check("2a: the deletion plan carries the binding name only, never a value", !JSON.stringify(r.json).includes(VB));
+}
 r = await directSU(handleAdminCredentialOperation, { cookie: O.cookie, method: "POST", body: { reason: "again", step_up_grant: g } }, "cred:e1b.v1", "revoke");
 check("step-up: a grant is single-use", r.status === 409 || r.status === 403, r.json);
 // Production references once step-up is enforced.
@@ -421,6 +436,16 @@ check("inventory: open overlap flagged on the retiring reference", byRef[Object.
 const later = await credentialInventory(db, { now: Date.now() + 40 * 86400_000 });
 const lb = Object.fromEntries(later.map((x) => [x.ref, x]));
 check("inventory: unused for 30 days flagged; expiry derived", lb["cred:e2.v2"].flags.includes("unused") && lb["cred:e1.v4"].state === "expired" && lb["cred:e1.v4"].flags.includes("expired"), [lb["cred:e2.v2"], lb["cred:e1.v4"]]);
+check("2a: inventory flags a revoked reference whose secret is due for deletion", byRef["cred:e1.v2"].flags.includes("secret_delete_due"), byRef["cred:e1.v2"]);
+check("2a: inventory flags a revoked reference whose deletion is held by a shared live secret", byRef["cred:e1b.v1"].flags.includes("secret_delete_held") && !byRef["cred:e1b.v1"].flags.includes("secret_delete_due"), byRef["cred:e1b.v1"]);
+check("2a: live references carry no deletion flag", inv.filter((x) => ["active", "retiring", "pending_verification"].includes(x.state)).every((x) => !x.flags.some((f) => f.startsWith("secret_delete"))));
+{
+  const deleted = await credentialInventory(db, { secrets: { ...env, FIXTURE_E1_V2: undefined } });
+  const kept = await credentialInventory(db, { secrets: env });
+  const f = (list, ref) => list.find((x) => x.ref === ref).flags;
+  check("2a: with the secret store visible, a deleted secret clears the flag and a present one keeps it",
+    !f(deleted, "cred:e1.v2").some((x) => x.startsWith("secret_delete")) && f(kept, "cred:e1.v2").includes("secret_delete_due"), [f(deleted, "cred:e1.v2"), f(kept, "cred:e1.v2")]);
+}
 check("credentialState derives expired", credentialState({ state: "active", expires_at: 5 }, 10) === "expired" && credentialState({ state: "revoked", expires_at: 5 }, 10) === "revoked");
 const Z = await signIn(0xc5);   // signed in, no role
 r = await direct(handleAdminCredentialInventory, { cookie: Z.cookie });

@@ -229,7 +229,7 @@ export async function revokeCredential(env, auth, ref, { reason, request, stepUp
     after: { ref, to_state: "revoked", version: cur.version + 1 }, payload: { from: cur.state }, reason, request, stepUpGrant, now,
     statements: cas(db, cur, { state: "revoked", revoked_at: now }, now),
   });
-  return { ...res, credential: publicView(await getRef(db, ref), now) };
+  return { ...res, credential: publicView(await getRef(db, ref), now), secret_delete: (await secretDeletePlan(db, [ref]))[0] };
 }
 
 export const CREDENTIAL_OPERATIONS = Object.freeze({ activate: activateCredential, retire: retireCredential, revoke: revokeCredential });
@@ -238,6 +238,43 @@ export function applyCredentialOperation(env, auth, ref, op, opts) {
   const fn = Object.prototype.hasOwnProperty.call(CREDENTIAL_OPERATIONS, op) ? CREDENTIAL_OPERATIONS[op] : null;
   if (!fn) throw new CredentialError("unknown_operation", 404);
   return fn(env, auth, ref, opts);
+}
+
+// ---- secret deletion on revocation (owner decision 2026-12-10, 2a) ------------------
+// "2a: revoking also deletes the secret value from the secret store (`wrangler
+// secret delete` or the dashboard, out of band). [...] `secret_name` is not unique
+// in 0033. Deleting a secret that another live reference still names would break
+// that reference." (#210, owner decision recorded 2026-12-10.)
+//
+// The Worker cannot delete a platform secret itself, so a revocation returns the
+// out-of-band step it requires. Revocation is never refused or delayed by this:
+// the reference stops resolving at once either way. When another live reference
+// names the same secret, deletion is held (`held_shared`) and that reference must
+// be rotated onto its own secret first; the inventory keeps flagging the revoked
+// reference until then.
+
+/** Live references, other than `ref`, that name the same secret. [] = deletion is safe. */
+export async function secretSharedByLive(db, ref) {
+  const row = await db.prepare("SELECT secret_name FROM chain_credentials WHERE ref = ?").bind(String(ref)).first();
+  if (!row) return [];
+  return ((await db.prepare(`SELECT ref FROM chain_credentials WHERE secret_name = ? AND ref <> ? AND state IN (${LIVE.map(() => "?").join(",")}) ORDER BY ref`)
+    .bind(row.secret_name, String(ref), ...LIVE).all()).results || []).map((r) => r.ref);
+}
+
+/**
+ * For revoked references: the out-of-band secret deletion each one requires.
+ *   { ref, secret_name, action: "delete_required" | "held_shared", shared_with: [refs] }
+ * The secret name is a binding name, not a value; nothing here reads the value.
+ */
+export async function secretDeletePlan(db, refs) {
+  const out = [];
+  for (const ref of refs) {
+    const row = await db.prepare("SELECT ref, secret_name FROM chain_credentials WHERE ref = ?").bind(String(ref)).first();
+    if (!row) continue;
+    const shared = await secretSharedByLive(db, row.ref);
+    out.push({ ref: row.ref, secret_name: row.secret_name, action: shared.length ? "held_shared" : "delete_required", shared_with: shared });
+  }
+  return out;
 }
 
 // ---- resolution (outbound adapters only) ----------------------------------------------
@@ -291,9 +328,17 @@ export async function withCredential(env, endpointId, fn, { now = Date.now(), cl
 
 // ---- inventory -----------------------------------------------------------------------
 
-/** Every reference with derived state and operator flags (unused, expiring, expired). */
-export async function credentialInventory(db, { now = Date.now(), unusedMs = INVENTORY_DEFAULTS.unusedMs, expiringMs = INVENTORY_DEFAULTS.expiringMs } = {}) {
+/**
+ * Every reference with derived state and operator flags (unused, expiring,
+ * expired, overlap_open, and for revoked references the 2a secret deletion:
+ * secret_delete_due, or secret_delete_held while another live reference names
+ * the same secret). With `secrets` (the Worker env), a revoked reference whose
+ * secret is already absent from the store carries neither flag; without it the
+ * store cannot be seen, so a due deletion is listed until the operator confirms.
+ */
+export async function credentialInventory(db, { now = Date.now(), unusedMs = INVENTORY_DEFAULTS.unusedMs, expiringMs = INVENTORY_DEFAULTS.expiringMs, secrets = null } = {}) {
   const rows = (await db.prepare("SELECT * FROM chain_credentials ORDER BY endpoint_id, created_at, ref").all()).results || [];
+  const liveNames = new Set(rows.filter((c) => LIVE.includes(c.state)).map((c) => c.secret_name));
   return rows.map((c) => {
     const v = publicView(c, now);
     const live = LIVE.includes(c.state);
@@ -302,6 +347,7 @@ export async function credentialInventory(db, { now = Date.now(), unusedMs = INV
     else if (live && c.expires_at != null && Number(c.expires_at) - now <= expiringMs) flags.push("expiring");
     if (c.state === "active" && (c.last_used_at == null ? now - Number(c.activated_at || c.created_at) : now - Number(c.last_used_at)) > unusedMs) flags.push("unused");
     if (c.state === "retiring") flags.push("overlap_open");
+    if (c.state === "revoked" && (secrets == null || secretValue(secrets, c) != null)) flags.push(liveNames.has(c.secret_name) ? "secret_delete_held" : "secret_delete_due");
     return { ...v, flags };
   });
 }

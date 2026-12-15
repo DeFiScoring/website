@@ -425,6 +425,11 @@ delete env.STEP_UP_ENFORCE;
   check("retire revokes every live credential reference of the endpoint in the same audited batch",
     r.state === "retired" && (await credState("cred:ret-active")) === "revoked" && (await credState("cred:ret-next")) === "revoked"
     && JSON.parse(ra.after_json).revoked_refs?.join() === "cred:ret-active,cred:ret-next", { state: r.state, after: ra.after_json });
+  check("2a (#210): retire returns the out-of-band secret deletion for each revoked reference",
+    JSON.stringify(r.secret_delete) === JSON.stringify([
+      { ref: "cred:ret-active", secret_name: "FIXTURE_RET_A", action: "delete_required", shared_with: [] },
+      { ref: "cred:ret-next", secret_name: "FIXTURE_RET_B", action: "delete_required", shared_with: [] },
+    ]), r.secret_delete);
   const resolved = await code(() => resolveCredential(env, "RET"));
   check("…a read through the retired endpoint's reference now fails closed", resolved !== null, resolved);
   check("retire leaves every other chain's endpoints, capabilities and credential references byte-identical", othersBeforeRetire === await others());

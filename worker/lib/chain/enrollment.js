@@ -31,6 +31,7 @@ import { routability, endpointUpdateStatements, CAPABILITIES } from "../provider
 import { authorize } from "../permissions.js";
 import { buildAuditRow, commitAudited, requireReason } from "../audit.js";
 import { checkStepUp } from "../step-up.js";
+import { secretDeletePlan } from "./credentials.js";
 
 export const WORKFLOW_STATES = Object.freeze([
   "registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined", "retired",
@@ -45,6 +46,8 @@ export const TRANSITIONS = Object.freeze({
   roll_back:           { from: ["canary", "serving"], permission: "endpoint.quarantine" },
   quarantine:          { from: ["verifying", "shadow", "canary", "serving"], permission: "endpoint.quarantine" },
   guard_quarantine:    { from: ["shadow", "canary", "serving"], permission: null },
+  // TODO(S09 integration): group B adds a separate `retire` permission in permissions.js;
+  // replace "registry.endpoint.update" here (and in retire()'s stepUpFor call) with that name.
   retire:              { from: ["registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined"], permission: "registry.endpoint.update" },
 });
 export const GUARD_SIGNALS = Object.freeze(["finalized_divergence", "wrong_network", "unhealthy"]);
@@ -496,8 +499,11 @@ export async function retire(env, auth, endpointId, { reason, request, now = Dat
       db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1"),
     ]),
   ];
-  return commitTransition(env, { auth, ctx, kind: "retire", toState: "retired", toBps: 0, reason, extra, stepUp: su, request, now,
+  const res = await commitTransition(env, { auth, ctx, kind: "retire", toState: "retired", toBps: 0, reason, extra, stepUp: su, request, now,
     auditAfter: revoked.length ? { revoked_refs: revoked } : {} });
+  // Owner decision 2a (#210): each revoked reference's secret is deleted out of band,
+  // unless another live reference still names it (credentials.secretDeletePlan).
+  return revoked.length ? { ...res, secret_delete: await secretDeletePlan(db, revoked) } : res;
 }
 
 /** For the console (#244): state, allocation, last verified block and hash. */

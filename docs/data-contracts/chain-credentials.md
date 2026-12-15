@@ -47,6 +47,41 @@ A step-up grant is bound to the kind of change, the reference, the endpoint and 
 
 Activation, and every later use, checks that the secret's current fingerprint equals the verified one. A secret swapped out of band is therefore refused with `secret_changed_since_verification` or `unavailable/fingerprint_mismatch`.
 
+### Revocation deletes the secret (owner decision 2a, 2026-12-10)
+
+The owner recorded on #210: "revoking also deletes the secret value from the secret store (`wrangler secret delete`
+or the dashboard, out of band)", with the caveat that `secret_name` is not unique in 0033, so deleting a secret
+another live reference still names would break that reference.
+
+The Worker cannot delete a platform secret, so the revoke path reports the step instead of doing it:
+
+- `revokeCredential` (and the admin `revoke` operation) returns
+  `secret_delete: { ref, secret_name, action, shared_with }`. Retiring an endpoint (#214) returns one entry per
+  reference it revoked.
+- `action` is `delete_required` when no other live reference (`pending_verification`, `active`, `retiring`) names
+  the secret, and `held_shared` otherwise, with those references in `shared_with`. The check is
+  `secretSharedByLive(db, ref)`, product code in `credentials.js`.
+- The revocation itself is never refused or delayed by this. The reference stops resolving at once either way.
+- `credentialInventory` flags a revoked reference `secret_delete_due` or `secret_delete_held`. Given the Worker env
+  as `secrets`, it drops the flag once the secret is gone from the store. Without it, the store is not visible and
+  a due deletion stays listed.
+
+Runbook after a revoke:
+
+1. Read `secret_delete` from the response (or the inventory flags).
+2. `delete_required`: delete the named secret out of band (`wrangler secret delete <secret_name>` or the
+   dashboard). Production deletions are an owner action.
+3. `held_shared`: rotate each reference in `shared_with` onto its own secret (add, verify, activate, retire the
+   old one), then delete the shared secret once no live reference names it.
+4. Confirm with the inventory, passing the env, that no revoked reference is still flagged.
+
+After a database restore, a revoked reference whose secret was deleted comes back as a row but fails closed with
+`unavailable/secret_missing` (`test/node-restore-credentials.mjs`). The restore runbook (decision 2c) is in
+`docs/dev/node-manifests.md`.
+
+A partial `UNIQUE` index on live `secret_name` would make the rule structural. It is a migration, requested from
+session 03, not part of this module.
+
 ## Resolution
 
 `withCredential(env, endpointId, fn)` resolves the active reference and calls `fn(value)`, then reads the reference's state again:
@@ -81,3 +116,9 @@ Limit: a Worker cannot see DNS answers, so a public name that resolves to a priv
 - **Typed-operation integration with the chain interface.** The interface is #205, PR #307. `READ_METHODS` is the egress-level allowlist those operations map onto.
 - **The connector key format.** Out of scope; it belongs to #207.
 - **Route wiring.** Deferred through #200.
+
+## History
+
+- 2026-12-15 (S09): owner decision 2a in product code. `secretSharedByLive` and `secretDeletePlan` moved from the
+  test helper into `credentials.js`; revoke and endpoint retire return `secret_delete`; the inventory gains
+  `secret_delete_due` / `secret_delete_held`.
