@@ -91,3 +91,6 @@ Today no call site produces an envelope. Read paths still record only a provider
 ## Changelog
 
 - **1** (2026-12-09): initial taxonomy — eight types, envelope, corroboration rule, call-site classification (#194).
+  Fingerprint: 6fdee2157d97067c22330b6594607bd78d2e4a8f44b519ae1d4fb0194507cc3f
+
+The fingerprint is the SHA-256 of `JSON.stringify({ EVIDENCE_TYPES, COMMON_REQUIRED, COMMON_OPTIONAL })` as exported by `worker/lib/evidence.js`. `test/evidence-types.mjs` recomputes it and fails if the entry for the current `EVIDENCE_TAXONOMY_VERSION` does not carry it, so a taxonomy change must come with a version bump or, at least, a deliberate fingerprint update in this changelog.

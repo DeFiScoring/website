@@ -28,3 +28,91 @@ export function licenceClassOf(value) {
 export function isCommittable(value) {
   return COMMITTABLE_LICENCE_CLASSES.includes(licenceClassOf(value));
 }
+
+// ---------------------------------------------------------------------------
+// Redistribution channels (#195). PROVISIONAL: no licence is approved. The
+// classes below are a placeholder vocabulary pending the #195 owner decision
+// and the licence register; nothing here grants a right to show any field.
+//
+// A field is shown on a channel only if its licence record names a known
+// redistribution class that covers the channel and the record has not
+// expired. Each class covers the channels of the one before it:
+//   none            -> no channel
+//   display         -> page
+//   display_export  -> page, export
+//   api             -> page, export, api
+// Missing record, unknown class, unknown channel or an expired record
+// withholds the field on every channel (fail-safe).
+
+export const CHANNELS = Object.freeze(["page", "export", "api"]);
+
+export const REDISTRIBUTION_CLASSES = Object.freeze({
+  none: Object.freeze([]),
+  display: Object.freeze(["page"]),
+  display_export: Object.freeze(["page", "export"]),
+  api: Object.freeze(["page", "export", "api"]),
+});
+
+/**
+ * Provisional mapping from the licence classes above to a redistribution
+ * class, for callers that only hold a licence_class. Only the classes that
+ * are already committable map to a channel; restricted and unreviewed terms
+ * map to "none" until the #195 register records what they allow.
+ */
+export const REDISTRIBUTION_CLASS_FOR_LICENCE = Object.freeze({
+  synthetic: "api",
+  public_domain: "api",
+  open_attribution: "api",
+  vendor_terms_restricted: "none",
+  unknown: "none",
+});
+
+/** Licence classes whose redistribution carries an attribution requirement. */
+const ATTRIBUTION_LICENCE_CLASSES = Object.freeze(["open_attribution"]);
+
+export const PERMIT_REASON = Object.freeze({
+  PERMITTED: "permitted_by_class",
+  NO_RECORD: "no_licence_record",
+  UNKNOWN_CLASS: "unknown_redistribution_class",
+  UNKNOWN_CHANNEL: "unknown_channel",
+  BAD_TIME: "invalid_time",
+  EXPIRED: "licence_expired",
+  NOT_REDISTRIBUTABLE: "class_permits_no_channel",
+  CHANNEL_EXCLUDED: "channel_not_in_class",
+});
+
+function instant(v) {
+  if (v instanceof Date) return v.getTime();
+  return typeof v === "string" && v ? Date.parse(v) : NaN;
+}
+
+/**
+ * fieldPermitted(record, channel, at) -> { permitted, reason, attribution_required, attribution }
+ *
+ * record: { redistribution_class, expires_at, attribution?, licence_class? }.
+ *   expires_at null/undefined means no expiry; otherwise the record is
+ *   expired when expires_at <= at. attribution (a string) or a licence_class
+ *   that requires attribution surfaces attribution_required: true.
+ * channel: "page" | "export" | "api". at: ISO string or Date.
+ * Pure: no I/O, no clock.
+ */
+export function fieldPermitted(record, channel, at) {
+  const withheld = (reason) => ({ permitted: false, reason, attribution_required: false, attribution: null });
+  if (!record || typeof record !== "object") return withheld(PERMIT_REASON.NO_RECORD);
+  const cls = record.redistribution_class;
+  if (typeof cls !== "string" || !Object.hasOwn(REDISTRIBUTION_CLASSES, cls)) return withheld(PERMIT_REASON.UNKNOWN_CLASS);
+  if (!CHANNELS.includes(channel)) return withheld(PERMIT_REASON.UNKNOWN_CHANNEL);
+  const now = instant(at);
+  if (Number.isNaN(now)) return withheld(PERMIT_REASON.BAD_TIME);
+  if (record.expires_at !== null && record.expires_at !== undefined) {
+    const exp = instant(record.expires_at);
+    // An unreadable expiry is treated as already expired.
+    if (Number.isNaN(exp) || exp <= now) return withheld(PERMIT_REASON.EXPIRED);
+  }
+  const allowed = REDISTRIBUTION_CLASSES[cls];
+  if (allowed.length === 0) return withheld(PERMIT_REASON.NOT_REDISTRIBUTABLE);
+  if (!allowed.includes(channel)) return withheld(PERMIT_REASON.CHANNEL_EXCLUDED);
+  const attribution = typeof record.attribution === "string" && record.attribution ? record.attribution : null;
+  const attribution_required = attribution !== null || ATTRIBUTION_LICENCE_CLASSES.includes(record.licence_class);
+  return { permitted: true, reason: PERMIT_REASON.PERMITTED, attribution_required, attribution };
+}

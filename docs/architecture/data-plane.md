@@ -27,8 +27,8 @@ This record fixes which Cloudflare component carries which responsibility in eac
 
 ### Components new in M1
 
-- `queues`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
-- `r2`: availability on the current plan is **unconfirmed**. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
+- `queues`: availability on the current plan is **available** (limit `queues.plan`, confirmed 2026-12-14: offered on Workers Paid). Interim M1 path on existing bindings: worker/lib/jobs.js claimDue/completeItem on D1 work_items (#273) driven by the existing */15 cron. No new binding is needed.
+- `r2`: availability on the current plan is **owner action needed**: the R2 bucket needs owner approval (`gated-bindings`), and until then no `r2_buckets` binding may appear in wrangler.jsonc. Interim M1 path on existing bindings: No evidence is stored and nothing that needs it is published: until the R2 bucket is approved, publishWithEvidence (#369) returns unavailable for any value whose raw response cannot be stored. Owner decision 2026-12-10 (open_decisions r2-interim-path). Ingestion still runs and records request identity in D1.
 
 M1 never waits on a purchase. Each component above has an interim path that uses only bindings already present.
 
@@ -78,7 +78,7 @@ Every cell must record a value, the plan it applies to, the documentation page a
 
 ## Cost ceiling
 
-Inputs: assets, sources, observations per day, evidence bytes per observation, reads per day. The monthly ceiling is **to be set after baseline measurement** (#203), and the designated owner approves it. When a budget alarm fires: Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention.
+Inputs: assets, sources, observations per day, evidence bytes per observation, reads per day. The monthly ceiling is **$50 per month**, approved by project owner (#193) on 2026-12-13 and recorded in docs/architecture/load-prices.json (`ceiling.approved_monthly_usd`); the facts test fails if the two disagree. The comparison of the measured projection with the ceiling stays **not_computed** until the #203 baseline runs live in the isolated environment. When a budget alarm fires: Reduce crawl frequency (lengthen freshness budgets per #146) before dropping or shortening evidence retention.
 
 ## Retention
 
@@ -135,18 +135,23 @@ Until the R2 evidence bucket is approved, may a source publish observations with
 
 Runtime adapters (#377) use the binding name EVIDENCE_BUCKET and migration slot 0032; evidenceStoreFromEnv returns null without the binding, so every value routed through publishWithEvidence reads unavailable until R2 is approved.
 
-### `limits-confirmation` (open, owner: repository owner; blocks #193, #203)
+### `limits-confirmation` (decided 2026-12-14, owner: repository owner; blocks #193, #203)
 
 Confirm each service limit against the current Cloudflare documentation for the account's plan.
+
+**Decision:** Confirmed per limit with a dated source: every cell in the limits table is confirmed (read 2026-12-14, Workers Paid).
 
 1. Confirm per limit with a dated source
 2. Leave unconfirmed and keep the load test in modelled_offline mode
 
-The documentation host was unreachable from the build environment; all limits stay unconfirmed and readLimits in #356 ignores unconfirmed cells.
+Every limit cell was read on 2026-12-14 from its linked Cloudflare page for the Workers Paid plan; readLimits in #356 still ignores any cell that is not confirmed.
+The cells were read by S06 from the linked official pages (commit 40fb2666), not measured; the owner accepts them together with this record, whose status stays proposed.
 
-### `cost-ceiling` (open, owner: repository owner; blocks #203, #80)
+### `cost-ceiling` (decided 2026-12-13, owner: repository owner; blocks #203, #80)
 
 Set the monthly cost ceiling once the baseline load test has run in an isolated environment.
+
+**Decision:** Monthly ceiling $50 (docs/architecture/load-prices.json); the #203 comparison stays not_computed until the baseline runs live.
 
 1. Approve a ceiling from the #203 baseline
 2. Keep the ceiling unset and block paid-platform features
