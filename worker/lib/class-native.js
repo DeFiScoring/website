@@ -23,6 +23,9 @@
  *  - Wrapped, bridged and staked forms are routed to #191; an L2 gas token's
  *    security derives from another network and is excluded here.
  *  - Any unset threshold abstains with `class_model_not_ready`.
+ *  - Point in time and redelivery (#621): a fact dated after the evaluation time is
+ *    read as absent; an identical concentration observation counts once; halt and
+ *    degraded periods of one kind are merged, so a redelivered incident counts once.
  */
 
 export const FACTOR_GROUPS = Object.freeze(['consensus_finality', 'concentration', 'liveness', 'custody', 'market_liquidity']);
@@ -45,6 +48,10 @@ const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
 const dated = (f) => f && f.source && f.as_of && !Number.isNaN(ms(f.as_of));
 const LEVELS = ['Low confidence', 'Medium confidence', 'High confidence'];
+// Key-order-free spelling of a record, so an identical redelivery is recognised (#621).
+const stable = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`) : JSON.stringify(v ?? null));
+const once = (xs) => { const seen = new Set(); return xs.filter((x) => { const k = stable(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
 
 /** Paths of thresholds left unset. */
 export function unsetThresholds(P) {
@@ -78,15 +85,13 @@ export function topShare(shares, n) {
   return xs.slice(0, n).reduce((s, x) => s + x, 0);
 }
 
-/** Halt and degraded hours inside the window, clipped to it. */
+/**
+ * Halt and degraded hours inside the window, clipped to it. Intervals of one kind are
+ * merged first, so a redelivered or overlapping report of the same period counts once (#621).
+ */
 export function outageHours(incidents, { from, to }) {
-  let halt = 0, degraded = 0;
-  for (const i of incidents || []) {
-    const s = Math.max(ms(i.start), from), e = Math.min(ms(i.end), to);
-    if (!(e > s)) continue;
-    if (i.kind === 'halt') halt += (e - s) / HOUR; else if (i.kind === 'degraded') degraded += (e - s) / HOUR;
-  }
-  return { halt_hours: halt, degraded_hours: degraded };
+  const hours = (kind) => unobservedHours((incidents || []).filter((i) => i && i.kind === kind), { from, to });
+  return { halt_hours: hours('halt'), degraded_hours: hours('degraded') };
 }
 
 /**
@@ -118,6 +123,9 @@ export function evaluateNative(d, P, { as_of }) {
   const t = ms(as_of);
   const from = t - P.window.days * DAY;
   const age = (f) => (t - ms(f.as_of)) / DAY;
+  // Point in time (#621): a fact dated after the evaluation time is not known yet and is read as absent.
+  const known = (f) => dated(f) && ms(f.as_of) <= t;
+  const after = (f) => dated(f) && ms(f.as_of) > t;
   const notes = [];
   let lower = 0;
   const dims = [];
@@ -132,8 +140,8 @@ export function evaluateNative(d, P, { as_of }) {
 
   // 1. Consensus and finality.
   const C = d.consensus;
-  if (!dated(C) || !['probabilistic', 'deterministic'].includes(C.finality) || !fin(C.time_to_finality_seconds) || !Array.isArray(C.reorgs) || !Array.isArray(C.finality_failures)) {
-    push('consensus_finality', 'insufficient', null, { reason: 'consensus_profile_unknown' });
+  if (!known(C) || !['probabilistic', 'deterministic'].includes(C.finality) || !fin(C.time_to_finality_seconds) || !Array.isArray(C.reorgs) || !Array.isArray(C.finality_failures)) {
+    push('consensus_finality', 'insufficient', null, { reason: after(C) ? 'fact_after_evaluation_time' : 'consensus_profile_unknown' });
   } else if (age(C) > P.consensus.max_age_days) push('consensus_finality', 'stale', null, { reason: 'consensus_profile_stale', as_of: C.as_of });
   else {
     const inWin = (x) => x.date && ms(x.date) >= from && ms(x.date) <= t;
@@ -146,9 +154,10 @@ export function evaluateNative(d, P, { as_of }) {
 
   // 2. Operator/pool and client concentration. Two sources must agree.
   const K = d.concentration || {};
-  const obs = (K.observations || []).filter((o) => dated(o) && Array.isArray(o.operator_shares) && o.operator_shares.length);
-  const cl = K.clients;
-  if (!obs.length || !dated(cl) || !Array.isArray(cl.shares) || !cl.shares.length) push('concentration', 'insufficient', null, { reason: !obs.length ? 'operator_distribution_unavailable' : 'client_distribution_unavailable' });
+  // Identical redeliveries collapse; observations dated after the evaluation time are invisible (#621).
+  const obs = once((K.observations || []).filter((o) => known(o) && Array.isArray(o.operator_shares) && o.operator_shares.length));
+  const cl = known(K.clients) ? K.clients : null;
+  if (!obs.length || !cl || !Array.isArray(cl.shares) || !cl.shares.length) push('concentration', 'insufficient', null, { reason: !obs.length ? 'operator_distribution_unavailable' : 'client_distribution_unavailable' });
   else if (obs.some((o) => age(o) > P.concentration.max_age_days) || age(cl) > P.concentration.max_age_days) push('concentration', 'stale', null, { reason: 'concentration_stale', as_of: [...obs, cl].map((o) => o.as_of).sort()[0] });
   else {
     const tops = obs.map((o) => ({ source: o.source, top: topShare(o.operator_shares, P.concentration.top_n) }));
@@ -162,16 +171,18 @@ export function evaluateNative(d, P, { as_of }) {
       const src = obs.every((o) => o.first_party === true) && cl.first_party === true ? { first_party: true } : {};
       // S05-043: every measurement is published with its own source and date; the factor date is the oldest input.
       const measurements = obs.map((o) => ({ source: o.source, as_of: o.as_of, basis: o.basis ?? null, operators: o.operator_shares.length,
-        top_share: Math.round(topShare(o.operator_shares, P.concentration.top_n) * 1e6) / 1e6 }));
+        top_share: Math.round(topShare(o.operator_shares, P.concentration.top_n) * 1e6) / 1e6 }))
+        .sort((a, b) => String(a.source).localeCompare(String(b.source)) || String(a.as_of).localeCompare(String(b.as_of)) || a.top_share - b.top_share);
       const clients = { source: cl.source, as_of: cl.as_of, implementations: cl.shares.length, max_share: maxClient };
       push('concentration', assessedOrLater('concentration', src), sev, { basis: obs[0].basis ?? null, top_n: P.concentration.top_n, top_share: Math.round(top * 1e6) / 1e6, max_client_share: maxClient,
-        measurements, clients, as_of: [...obs, cl].map((o) => o.as_of).sort()[0], source: obs.map((o) => o.source).join(',') });
+        measurements, clients, as_of: [...obs, cl].map((o) => o.as_of).sort()[0], source: [...new Set(obs.map((o) => o.source))].sort().join(',') });
     }
   }
 
   // 3. Liveness: halts and degraded periods in the window. None recorded is dated.
   const L = d.liveness;
-  if (!L || !L.source || !L.reviewed_as_of || !Array.isArray(L.incidents)) push('liveness', 'insufficient', null, { reason: 'liveness_review_missing' });
+  if (!L || !L.source || !L.reviewed_as_of || Number.isNaN(ms(L.reviewed_as_of)) || !Array.isArray(L.incidents)) push('liveness', 'insufficient', null, { reason: 'liveness_review_missing' });
+  else if (ms(L.reviewed_as_of) > t) push('liveness', 'insufficient', null, { reason: 'fact_after_evaluation_time' });
   else if ((t - ms(L.reviewed_as_of)) / DAY > P.liveness.review_max_age_days) push('liveness', 'stale', null, { reason: 'liveness_review_stale', as_of: L.reviewed_as_of });
   else {
     // S05-042: a halt is a fact about the network; a gap in our own observation is not, and never reads as one.
@@ -194,7 +205,7 @@ export function evaluateNative(d, P, { as_of }) {
 
   // 4. Custody: protocol-level freeze or admin capability, observed with a source, never assumed.
   const K2 = d.custody;
-  if (!dated(K2) || typeof K2.protocol_freeze !== 'boolean' || typeof K2.admin_capability !== 'boolean') push('custody', 'insufficient', null, { reason: 'custody_capabilities_not_observed' });
+  if (!known(K2) || typeof K2.protocol_freeze !== 'boolean' || typeof K2.admin_capability !== 'boolean') push('custody', 'insufficient', null, { reason: after(K2) ? 'fact_after_evaluation_time' : 'custody_capabilities_not_observed' });
   else if (age(K2) > P.custody.max_age_days) push('custody', 'stale', null, { reason: 'custody_stale', as_of: K2.as_of });
   else if (!K2.protocol_freeze && !K2.admin_capability) push('custody', 'observed_none', P.custody.none_observed_severity, { statement: `No protocol-level freeze or admin capability observed as of ${K2.as_of.slice(0, 10)}.`, as_of: K2.as_of, source: K2.source });
   else push('custody', 'assessed', Math.max(K2.protocol_freeze ? P.custody.freeze_severity : 0, K2.admin_capability ? P.custody.admin_severity : 0), { protocol_freeze: K2.protocol_freeze, admin_capability: K2.admin_capability, as_of: K2.as_of, source: K2.source });
@@ -202,7 +213,7 @@ export function evaluateNative(d, P, { as_of }) {
   // 5. Market liquidity at every ladder size. Capitalization is never read.
   const M = d.liquidity;
   let ladder = null;
-  if (!dated(M) || M.state !== 'assessed' || !Array.isArray(M.steps) || !M.steps.length || !fin(M.max_drawdown)) push('market_liquidity', 'insufficient', null, { reason: 'depth_not_measured' });
+  if (!known(M) || M.state !== 'assessed' || !Array.isArray(M.steps) || !M.steps.length || !fin(M.max_drawdown)) push('market_liquidity', 'insufficient', null, { reason: after(M) ? 'fact_after_evaluation_time' : 'depth_not_measured' });
   else if (age(M) > P.liquidity.max_age_days) push('market_liquidity', 'stale', null, { reason: 'depth_stale', as_of: M.as_of });
   else {
     ladder = M.steps.map((s) => ({ notional: s.notional, state: s.state, best_cost_bps: s.state === 'assessed' ? s.best_cost_bps : null, venues_quoting: s.venues_quoting ?? null }));

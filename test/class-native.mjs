@@ -203,6 +203,25 @@ const ev1 = (d) => run(d).ev;
 }
 check("card claims no probability, price view or safety", !/probability of (loss|failure|halt) is|price target|\bis safe\b/i.test(CARD));
 
+// ── #621 robustness regressions (point in time, redelivery) ─────────────────
+// Synthetic variants of fixture dossiers; the relational versions run in test/validation-class-robustness.mjs.
+{
+  const T = Date.parse(AS_OF), H = 3600000;
+  const halt = { kind: "halt", start: daysFrom(-30), end: new Date(Date.parse(daysFrom(-30)) + 18 * H).toISOString() };
+  check("#621: a redelivered or overlapping halt report counts once",
+    outageHours([halt, halt, { ...halt, end: new Date(Date.parse(halt.start) + 6 * H).toISOString() }], { from: T - 90 * 86400000, to: T }).halt_hours === 18);
+  const late = (f) => ({ ...f, as_of: daysFrom(1) });
+  const p = pos("ast_native_late");
+  const ev = evaluateNative({ ...p, custody: late(p.custody), consensus: late(p.consensus), liquidity: late(p.liquidity), liveness: { ...p.liveness, reviewed_as_of: daysFrom(1) } }, FIXTURE_PARAMS, { as_of: AS_OF });
+  check("#621: facts dated after the evaluation time are read as absent",
+    ["custody", "consensus_finality", "market_liquidity", "liveness"].every((k) => ev.factors[k].state === "insufficient" && ev.factors[k].reason === "fact_after_evaluation_time"), ev.factors);
+  const obs = p.concentration.observations;
+  const dup = evaluateNative({ ...p, concentration: { ...p.concentration, observations: [obs[1], obs[0], obs[1], { ...obs[0], as_of: daysFrom(1), operator_shares: [0.5, 0.5] }] } }, FIXTURE_PARAMS, { as_of: AS_OF });
+  const ref = evaluateNative(p, FIXTURE_PARAMS, { as_of: AS_OF });
+  check("#621: concentration ignores order, identical redeliveries and observations after as_of",
+    JSON.stringify(dup.factors.concentration) === JSON.stringify(ref.factors.concentration), [dup.factors.concentration, ref.factors.concentration]);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

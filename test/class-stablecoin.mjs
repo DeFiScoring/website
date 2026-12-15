@@ -250,6 +250,17 @@ for (const g of PEER_GROUPS) {
     JSON.stringify(fwd) === JSON.stringify(rev) && fwd.as_of === hoursBefore(10) && fwd.source === "s3" && fwd.first_breach === hoursBefore(30), { fwd, rev });
 }
 
+// ── #621 robustness regression (stale quarantine through the clock) ─────────
+{
+  const pts = series(["venue_a", "venue_b", "venue_c"], () => 0.0005);
+  const opts = (h) => ({ reference_currency: "USD", reference_value: 1, tolerance: 0.005, min_venues: 2, max_venue_spread: 0.02, max_age_seconds: 6 * 3600,
+    window: { start: new Date(Date.parse(AS_OF) + (h - 7 * 24) * 3600000).toISOString(), end: new Date(Date.parse(AS_OF) + h * 3600000).toISOString() },
+    as_of: new Date(Date.parse(AS_OF) + h * 3600000).toISOString() });
+  const states = [7, 24 * 7 + 1, 24 * 30].map((h) => pegFeatures(pts, opts(h)).state);
+  check("#621: prices aged out of the window stay stale (not insufficient_venues) as the clock moves on", states.every((s) => s === "stale"), states);
+  check("#621: no prices at all is still insufficient_venues", pegFeatures([], opts(0)).state === "insufficient_venues");
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);
