@@ -1,8 +1,19 @@
 # Issue #713 · Claude Design prototype boards
 
 Research prototype · simulated data. These are design sources, not product code. Nothing here is
-implemented, wired to a backend, or tested with people or devices. The folder is outside the site
-build (`docs` is in the `_config.yml` exclude list), so none of it is published.
+wired to a backend or tested with people or devices. This folder is outside the site build (`docs`
+is in the `_config.yml` exclude list); the prototype pages built from it are described below.
+
+## Prototype pages on the site
+
+`scripts/build-prototype-713.mjs` builds every board into a static page under
+`prototype/713/` (start at `/prototype/713/screens.html`, which lists every screen). The pages run the
+boards' own logic through a small runtime, `prototype/713/dc-lite.js`, so buttons, tabs, inputs and
+scenario switches work; `?scenario=…` opens a phone screen in another declared state. They use the
+simulated fixture only and never call the network. Every page is `noindex`, carries a
+"Research prototype · simulated data" banner, is disallowed in `robots.txt`, and is not linked from
+the site navigation. After editing a board, run `node scripts/build-prototype-713.mjs`;
+`test/prototype-713.mjs` fails while the pages are stale.
 
 Each `.dc.html` file is one artboard in the Design canvas format (`<x-dc>` markup plus a small
 `DCLogic` class). It needs the canvas runtime (`support.js`) to render, so open the canvases below to

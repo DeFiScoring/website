@@ -253,6 +253,7 @@ const SUITES = [
   ["v1-payloads", "pinned /api/v1 example payloads for every route in V1_ROUTES (#157, #158, #166, #167)"],
   ["registry-record", "registry record panel renders recorded Read API v1 responses: null never 0, withheld labelled, FDV apart (#157, #166)"],
   ["research-compare", "peer comparison: each comparability rule pinned to a fixture case (#219)"],
+  ["prototype-713", "#713 prototype pages: generated from the design boards, noindex, bannered, out of robots and the nav (#713)"],
   ["research-export", "evidence export object and its CSV long format on the research fixtures (#222)"],
   ["rating-citation", "rating citation, permalink data and changelog on the research fixtures (#220)"],
   ["access-classes", "access classes: one class per row, every research page and /api/v1 route classed, tiers agree (#223)"],
