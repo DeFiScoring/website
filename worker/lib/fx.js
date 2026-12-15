@@ -13,6 +13,7 @@
 // USD-stablecoin quote, so a depeg of that coin skews conversions.
 // ----------------------------------------------------------------------------
 
+import { scoringFetch } from "./scoring-fetch.js";
 import { cacheGet, cacheSet } from './cache.js';
 import { STATUS } from './data-status.js';
 
@@ -46,7 +47,7 @@ export async function getUsdFxRate(env, fiat) {
   }
   let reason;
   try {
-    const r = await fetch(`${cgBase(env)}/simple/price?ids=usd-coin&vs_currencies=${low}`, { headers: cgHeaders(env) });
+    const r = await scoringFetch(`${cgBase(env)}/simple/price?ids=usd-coin&vs_currencies=${low}`, { headers: cgHeaders(env) });
     if (!r.ok) {
       reason = 'http_' + r.status;
     } else {

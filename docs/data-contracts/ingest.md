@@ -8,8 +8,15 @@ Module: `worker/handlers/ingest.js`. Adapters: `worker/lib/ingest-adapters.js`. 
 |---|---|---|---|
 | Trigger | `*/30 * * * *` | `*/15 * * * *` | `*/5 * * * *` |
 | Job name (`job_runs`) | `ingest` | `rescore` | `alert-scan` |
-| Budget variable | `INGEST_SUBREQUEST_BUDGET` (default 30), `INGEST_MAX_PAGES` (50) | `RESCORE_SUBREQUEST_BUDGET` | per-run rule cap |
+| Budget variable | `INGEST_SUBREQUEST_BUDGET` (default 30), `INGEST_MAX_PAGES` (50) | `RESCORE_SUBREQUEST_BUDGET` (default 80), `RESCORE_SCAN_COST` (default 80) | per-run rule cap |
 | State | `job_checkpoints` job `ingest`, one row per `<source>:<partition>` | `work_items` job `rescore` | `job_checkpoints` job `alert-scan` |
+
+The re-score queue reserves the configured scan cost before taking another
+wallet. The offline healthy and faulted scan fixtures used about 63 outbound
+HTTP requests per scan before the cap was introduced. A tick stops outbound
+wallet reads at its configured budget. If a scan needs another request, it
+records `subrequest_budget_exhausted`, saves no score and backs off. A scan
+with failed inputs or a score that could not be persisted also backs off.
 
 - No budget object is shared. Each job runs in its own `waitUntil` promise with its own catch, so an ingestion failure cannot change a re-score tick (tested by firing both together).
 - A wallet scan never writes `ingest_staging`. The test checks that only `ingest.js` contains a writer, and that a wallet-score request leaves the table empty.
