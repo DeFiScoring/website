@@ -159,6 +159,21 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   check("an unknown kind is still invalid_kind",
     bogus.status === 400 && bogus.json.error === "invalid_kind", bogus.json);
 
+  // #227: no form option may offer a kind that cannot fire. The scan loop has no
+  // protocol-event feed, so the kind is refused at creation and absent from the form.
+  const pev = await call("POST", "/api/alerts/rules", {
+    wallet_address: wallet, kind: "protocol_event", params: { protocol: "aave-v3" }, channels: ["email"],
+  });
+  check("protocol_event is refused at creation while the scan has no protocol-event feed",
+    pev.status === 400 && pev.json.error === "kind_not_yet_supported" && !pev.json.supported_kinds.includes("protocol_event"), pev.json);
+  {
+    const fs = await import("node:fs");
+    const cron = fs.readFileSync(new URL("../worker/handlers/cron.js", import.meta.url), "utf8");
+    const form = fs.readFileSync(new URL("../dashboard/alerts.html", import.meta.url), "utf8");
+    const fed = !/protocol_events:\s*\[\]/.test(cron) || /protocolEventsForAlerts\s*\(/.test(cron);
+    check("the alerts form offers protocol_event only once the scan feeds it", fed || !/<option value="protocol_event"/.test(form));
+  }
+
   const ok = await call("POST", "/api/alerts/rules", {
     wallet_address: wallet, kind: "health_factor",
     params: { threshold: 1.5, direction: "below" }, channels: ["email"],

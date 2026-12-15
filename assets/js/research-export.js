@@ -39,6 +39,10 @@
   function withheld(register, source) {
     return { withheld_under_licence: true, source: source, licence: licenceOf(register, source) };
   }
+  // #119 ruling of 10 December 2026, rule 2: a value whose status is
+  // `conflicting` carries no headline number. The disagreeing sources are
+  // exported separately, each with its own value.
+  function headline(status, value) { return status === "conflicting" || value == null ? null : String(value); }
   function measure(value, unit, extra) {
     var m = { value: value == null ? null : String(value), unit: unit };
     for (var k in extra) if (extra[k] !== undefined) m[k] = extra[k];
@@ -52,7 +56,7 @@
     var input = function (o) {
       if (!o) return null;
       if (o.value != null && restricted(register, o.source)) return withheld(register, o.source);
-      return measure(o.value, o.unit, { status: o.status, reason: o.reason || undefined, observed_at: o.observed_at || null, source: o.source });
+      return measure(headline(o.status, o.value), o.unit, { status: o.status, reason: o.reason || undefined, observed_at: o.observed_at || null, source: o.source });
     };
     // Values the model derives are dated at the snapshot and sourced to it.
     var derived = function (status, reason) { return { status: status, reason: reason || undefined, observed_at: s.as_of, source: "computed by model " + model }; };
@@ -61,7 +65,7 @@
       var feats = (d.features || []).map(function (f) {
         if (f.value == null) missing.push({ dimension: d.key, input: f.key, label: f.label, status: f.status, reason: f.reason || null });
         if (f.value != null && restricted(register, f.source)) return Object.assign({ key: f.key, label: f.label }, withheld(register, f.source));
-        return { key: f.key, label: f.label, value: f.value == null ? null : String(f.value), unit: f.unit, status: f.status,
+        return { key: f.key, label: f.label, value: headline(f.status, f.value), unit: f.unit, status: f.status,
           reason: f.reason || null, observed_at: f.observed_at || null, source: f.source, window: f.window };
       });
       var out = {

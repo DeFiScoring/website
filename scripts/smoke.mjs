@@ -201,7 +201,7 @@ export const CHECKS = [
   },
   {
     name: "www-redirect",
-    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), not a second copy of the site",
+    what: "www. answers one 301 to the same path and query on the apex (the root and a deep path), and the apex serves that page, not a second copy of the site",
     async run(ctx) {
       if (!ctx.wwwBase) return "no www host for this base; not checked";
       // The root alone cannot tell a redirect to the home page, or one that
@@ -218,9 +218,13 @@ export const CHECKS = [
         if (next.res.status >= 300 && next.res.status < 400) {
           throw new Error(`${probe}: ${want} answers a second redirect (HTTP ${next.res.status} to ${JSON.stringify(next.res.headers.get("location"))})`);
         }
+        // The destination must be the page itself: a 404 or a JSON body there
+        // is a broken deep route that no other check reads.
+        try { expectStatusAndMime(next, 200, "text/html"); }
+        catch (e) { throw new Error(`${probe}: ${want} answers ${e.message}`); }
         wants.push(want);
       }
-      return `301 → ${wants.join(" and ")}, each answered without a second redirect`;
+      return `301 → ${wants.join(" and ")}, each answered 200 text/html without a second redirect`;
     },
   },
 ];

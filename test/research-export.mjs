@@ -150,5 +150,19 @@ const page = fs.readFileSync(path.join(root, "assets/js/research-export.js"), "u
 check("research-export.js names no source and reads no fixture directly", !/Demo market feed|fetch\(|fixtures/.test(page));
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research export checks passed");
+// #119 rule 2: a conflicting value carries no headline number; the disagreeing sources keep theirs.
+{
+  const cvo = "ast_fp05emyvch71mfxpj2jb5t1hfy";
+  const x = await ex(cvo, "2026-12-01");
+  const inputs = x.dimensions.flatMap((d) => d.inputs.map((f) => ({ d, f })));
+  const conflicting = inputs.filter(({ f }) => f.status === "conflicting");
+  check("rule 2: the CVO fixture has a conflicting input (the case the dated exceptions covered)", conflicting.length > 0);
+  check("rule 2: every conflicting input exports value null, with its reason", conflicting.every(({ f }) => f.value === null && f.reason), conflicting.map(({ f }) => f));
+  const srcVals = conflicting.flatMap(({ d }) => (d.disagreement?.sources || []).map((s) => s.value));
+  check("rule 2: the disagreeing sources are still exported, with the values they reported", srcVals.length >= 2 && srcVals.some((v) => v != null), srcVals);
+  const rows = parseCSV(X.toCSV(x));
+  check("rule 2: no CSV input row under conflicting carries a value", rows.filter((r) => r[0] === "input" && r.includes("conflicting")).every((r) => r[3] === ""), rows.filter((r) => r[0] === "input" && r.includes("conflicting")));
+}
+
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

@@ -1,5 +1,6 @@
-# Footer link inventory. Empty `link:` values render as muted "soon" labels
-# instead of broken anchors — populate them as channels go live.
+# Footer link inventory. Every entry links to a page that exists: the footer
+# promises nothing that has not shipped (#541). Add an entry when its page goes
+# live; test/facts.mjs fails on an empty link.
 
 product:
   - name: Dashboard
@@ -20,8 +21,6 @@ developers:
     link: /methodology/
   - name: Report an Issue
     link: /dashboard/report-issue/
-  - name: System Status
-    link: ""
 
 legal:
   - name: Financial Disclaimer

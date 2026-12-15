@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Home B · distance to liquidation · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 1 hub</a></div>
+<main class="p713-stage" aria-label="01B · Home · distance to liquidation"><div id="dc-root" class="p713-fixed" style="width: 390px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3"}, "pass1");</script>
+
+<script>DC.define("HomeB", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { drop: 0 }; }
+  fmt(x) { const s = x.toFixed(4).replace(/0+$/, ''); return s.endsWith('.') ? s + '00' : (s.split('.')[1].length < 2 ? s + '0' : s); }
+  renderVals() {
+    const d = this.state.drop, coll = 12500 * (1 - d / 100), w = coll * 0.8, hf = w / 8000, m = w - 8000;
+    let status = 'Above threshold', hfColor = '#F5F5F5';
+    if (Math.abs(hf - 1) < 1e-12) { status = 'At threshold'; hfColor = '#FACC15'; }
+    else if (hf < 1) { status = 'Below threshold in this scenario'; hfColor = '#FACC15'; }
+    else if (hf < 1.1) { status = 'Under the 1.10 review line'; hfColor = '#FACC15'; }
+    const money = (v) => (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const presets = [0, 15, 20, 25].map(v => { const on = d === v; return { label: v === 0 ? '0%' : '−' + v + '%', on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ drop: v }) }; });
+    return { presets, hfText: this.fmt(hf), hfColor, status, margin: money(m), dropLabel: d === 0 ? '0%' : '−' + d + '%', fillPct: (d / 25 * 100) + '%' };
+  }
+}
+return Component;
+})(), [["div",{"style":"width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden"},[" ",["header",{"style":"display: flex; align-items: center; justify-content: space-between; padding: 8px 20px 0 20px; min-height: 52px"},[" ",["div",{"style":"display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px"},[" ",["svg",{"width":"22","height":"22","viewBox":"0 0 24 24","fill":"none","stroke":"#F5F5F5","stroke-width":"1.8","aria-hidden":"true"},[["path",{"d":"M4 18 L9 11 L13 14 L20 6"},[]],["path",{"d":"M4 21 H20"},[]]]]," DeFi Scoring "]]," ",["a",{"href":"More.html","style":"display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 15px; text-decoration: none; color: #D4D4D4"},["Sign in"]]," "]]," ",["div",{"style":"flex: 1; overflow-y: auto; padding: 4px 20px 32px 20px; display: flex; flex-direction: column; gap: 18px"},[" ",["div",{"style":"align-self: flex-start; font-size: 12px; font-weight: 500; color: #A3A3A3; border: 1px solid #2E2E2E; border-radius: 4px; padding: 3px 8px"},["Research prototype · simulated data"]]," ",["h1",{"style":"margin: 0; font-size: 32px; line-height: 1.12; font-weight: 700; letter-spacing: -0.02em"},["How far are you from liquidation?"]]," ",["p",{"style":"margin: 0; color: #C4C4C4"},["Stress-test Aave V3 Core lending positions on Ethereum. Other chains are shown as unsupported and never dropped from a total."]]," ",["div",{"style":"display: flex; flex-direction: column; gap: 10px"},[" ",["a",{"href":"Overview.html","style":"display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; background: #00F5FF; color: #0A0A0A; font-weight: 600; text-decoration: none"},["Explore sample portfolio"]]," ",["a",{"href":"Main.html","style":"display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; border: 1px solid #3A3A3A; font-weight: 500; text-decoration: none"},["Check an address"]]," "]]," ",["section",{"aria-labelledby":"dist","style":"background: #141414; border: 1px solid #262626; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px"},[" ",["h2",{"id":"dist","style":"margin: 0; font-size: 15px; font-weight: 600"},["Sample position P-01 · illustrative"]]," ",["div",{"style":"display: flex; align-items: baseline; gap: 10px"},[" ",["span",{"style":"font-size: 44px; font-weight: 700; line-height: 1"},["20%"]]," ",["span",{"style":"font-size: 14px; color: #C4C4C4"},["collateral price drop reaches the liquidation threshold"]]," "]]," ",["div",{"role":"img","aria-label":"Health factor scale from 1.25 now to 1.00 at a 20 percent drop. Selected scenario {{ dropLabel }} gives {{ hfText }}.","style":"position: relative; height: 56px"},[" ",["div",{"style":"position: absolute; left: 0; right: 0; top: 22px; height: 8px; border-radius: 4px; background: #262626"},[]]," ",["div",{"style":"position: absolute; left: 0; width: {{ fillPct }}; top: 22px; height: 8px; border-radius: 4px; background: #FACC15"},[]]," ",["div",{"style":"position: absolute; left: 80%; top: 18px; width: 2px; height: 20px; background: #F5F5F5"},[]]," ",["div",{"style":"position: absolute; left: 0; top: 38px; font-size: 12px; color: #A3A3A3"},["Now · HF 1.25"]]," ",["div",{"style":"position: absolute; right: 0; top: 38px; font-size: 12px; color: #A3A3A3"},["−25%"]]," ",["div",{"style":"position: absolute; left: 58%; top: 0px; font-size: 12px; color: #F5F5F5"},["Threshold −20%"]]," "]]," ",["div",{"style":"display: flex; gap: 6px","role":"group","aria-label":"Scenario presets"},[" ",["sc-for",{"list":"{{ presets }}","as":"p","hint-placeholder-count":"4"},[" ",["button",{"type":"button","onClick":"{{ p.pick }}","aria-pressed":"{{ p.on }}","style":"flex: 1; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}"},["{{ p.label }}"]]," "]]," "]]," ",["table",{"style":"width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px"},[" ",["tbody",{},[" ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 4px 0; width: 60%"},["Health factor"]],["td",{"style":"text-align: right; padding: 4px 0; color: {{ hfColor }}; font-weight: 600"},["{{ hfText }}"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 4px 0"},["Weighted collateral above debt"]],["td",{"style":"text-align: right; padding: 4px 0"},["{{ margin }}"]]]]," ",["tr",{},[["th",{"scope":"row","style":"text-align: left; font-weight: 400; color: #A3A3A3; padding: 4px 0"},["Status"]],["td",{"style":"text-align: right; padding: 4px 0; color: {{ hfColor }}"},["{{ status }}"]]]]," "]]," "]]," ",["p",{"style":"margin: 0; font-size: 13px; color: #A3A3A3"},["Debt and threshold held fixed. No fees or interest. Liquidation can happen sooner than a scheduled check."]]," ",["a",{"href":"Evidence.html","style":"font-size: 14px; min-height: 44px; display: inline-flex; align-items: center"},["Evidence EX-104 · block 24,000,000"]]," "]]," ",["nav",{"aria-label":"Who it is for","style":"display: flex; flex-direction: column"},[" ",["a",{"href":"Stress.html","style":"min-height: 48px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262626; text-decoration: none"},["For borrowers ",["span",{"aria-hidden":"true"},["→"]]]]," ",["a",{"href":"Report.html","style":"min-height: 48px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262626; text-decoration: none"},["For advisors ",["span",{"aria-hidden":"true"},["→"]]]]," ",["a",{"href":"More.html","style":"min-height: 48px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262626; text-decoration: none"},["For integration teams ",["span",{"aria-hidden":"true"},["→"]]]]," "]]," ",["p",{"style":"margin: 0; font-size: 13px; color: #A3A3A3"},["Research information, not advice. No guarantee against loss."]]," "]]," "]]], {});
+DC.mount("HomeB", document.getElementById("dc-root"));</script>
+</body>
+</html>
