@@ -278,6 +278,7 @@ const SUITES = [
   ["identity-hygiene", "identity hygiene: pattern-only, added lines only, values never printed (#237)"],
   ["dependabot-config", "Dependabot config against the repository: ecosystems, limits, cooldowns, no major groups"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
