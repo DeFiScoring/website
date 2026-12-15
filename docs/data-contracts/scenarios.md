@@ -2,7 +2,23 @@
 
 Modules: `worker/lib/scenarios.js` (pure engine) and `worker/lib/decimal.js`
 (exact decimal strings). Tests: `test/scenarios.mjs`. Contract version
-`1.0.0`.
+`2.0.0`.
+
+**2.0.0 (#567, 2026-12-14).** Three changes from 1.0.0, all visible in output:
+
+1. Legs are put in canonical order (`position_id`, then `path`) before any
+   template runs, so results, breaches, `affected`, `excluded` and every
+   `insufficient_inputs` / `invalid_request` detail are independent of input
+   order, not only `run_id`.
+2. A share whose denominator is zero is `status: "not_defined"`, `value: null`,
+   with a `reason`. It is not thrown and not reported as `"0"`.
+3. Lending breaches are classified on exact amounts (owner decision,
+   2026-12-14). The displayed health factor is still rounded to 6 dp, so a
+   ratio shown as `1` can be a breach.
+
+`contract_version` is now part of the `run_id` hash, so a 1.0.0 run and a
+2.0.0 run of the same request have different ids. Earlier runs are not
+rewritten.
 
 **Status: engine only.** The handler (`/api/v1/scenarios/*`), the
 `scenario_templates` and `scenario_runs` tables, the stress-lab page, quota
@@ -65,13 +81,22 @@ affected[], excluded[], breaches[], not_modelled[], disclaimer }`.
   numeric result has `low ≤ value ≤ high` with a basis (the stated parameter
   range, or "exact" when no ranged parameter affects it), or
   `status: "range_not_available"` with `value: null` and a `reason`.
+- A result whose quantity has no value, because its denominator is zero, is
+  `{ status: "not_defined", value: null, low: null, high: null,
+  range_basis: null, reason }`. When only one bound's denominator is zero,
+  the result keeps its value and the other bound, sets that bound to `null`,
+  and names it in `undefined_bounds: ["low" | "high"]` with the `reason`.
+  Reasons start with `zero_valued_exposure`.
 - `status`: `computed`, `partial` or `not_applicable` (no affected holdings,
-  zero affected exposure, not an error).
+  zero affected exposure, not an error). A sole zero-valued holding in the
+  shocked asset is `not_applicable`, with `affected_exposure` `"0"` and both
+  shares `not_defined`.
 - `run_id` is `scn_` followed by the first 32 hex characters of SHA-256 over
-  the canonical JSON of the template, subject, as-of, horizon, resolved
-  parameters, thresholds, input ids, sorted legs and evidence. The same request
-  gives the same run, and so does the same request with legs in a different
-  order.
+  the canonical JSON of the contract version, template, subject, as-of,
+  horizon, resolved parameters, thresholds, input ids, sorted legs and
+  evidence. The same request gives the same run, byte for byte, and so does
+  the same request with legs in any other order. `test/scenarios.mjs` checks
+  every ordering of three legs for each template and both oracle modes.
 
 ## Errors
 
@@ -86,10 +111,21 @@ the handler.
 - **Peg loss:** `affected` = sum of valued legs whose underlying is the asset.
   `value_change = −affected × discount`.
   `share_after = (affected − loss) / (total_valued − loss)`.
+  `share_before = affected / total_valued`. Either share is `not_defined`
+  when its denominator is zero: a sole zero-valued holding, or a 100% discount
+  on a portfolio held wholly in the shocked asset. An undefined share is never
+  compared with `thresholds.concentration_share`.
 - **Liquidity withdrawal:** `exit_before = min(affected, depth)`.
   `exit_after = min(affected, depth × (1 − f))`.
   `illiquid_after = affected − exit_after`. Value change is not modelled.
 - **Oracle interruption:** `hf = collateral × (1 − deviation) × LT / debt`,
-  computed for each lending leg on the feed. A breach is `hf <` threshold
-  (default 1, or `thresholds.health_factor`). In stale mode the health factor
-  is `range_not_available`.
+  computed for each lending leg on the feed and **displayed** rounded to 6 dp.
+  A breach is classified on exact amounts, before any rounding:
+  `collateral × (1 − deviation) × LT < threshold × debt` (threshold default 1,
+  or `thresholds.health_factor`). Each breach carries that rule as `rule`.
+  `positions_breaching` low, value and high apply the same rule at the low,
+  stated and high deviation. Example: collateral 1250, deviation 0.1, LT 0.8
+  (adjusted 900). Debt 900 is no breach; debt 900.00036 is a breach although
+  its ratio is shown as `1`. A template that replicates a specific protocol
+  must use that protocol's own integer rules instead. In stale mode the health
+  factor is `range_not_available`.

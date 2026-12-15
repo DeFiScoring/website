@@ -1,6 +1,6 @@
 {
   "contract_version": "1.0.0",
-  "analysis_id": "pfa_782dc72794a7a9ab25b90ed26cfe39a2",
+  "analysis_id": "pfa_1186a60b66e9229f9bb840eef107120b",
   "kind": "portfolio_analysis",
   "inputs": {
     "portfolio_id": "prt_fixture1",
@@ -302,9 +302,9 @@
     }
   },
   "scenario": {
-    "run_id": "scn_b16911003520860805fc11072427f34e",
+    "run_id": "scn_a5b5266dba37fa3f12b8b585bdbbced2",
     "kind": "scenario",
-    "contract_version": "1.0.0",
+    "contract_version": "2.0.0",
     "template": {
       "id": "peg_loss",
       "version": 1,
