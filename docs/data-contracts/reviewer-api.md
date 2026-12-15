@@ -74,9 +74,29 @@ To regenerate deliberately:
 UPDATE_GOLDEN=1 node test/reviewer-api.mjs
 ```
 
+## Export history and deletion (`worker/lib/report-history.js`, #234)
+
+| Handler | Who | Notes |
+|---|---|---|
+| `listReports` | the owner | `GET /api/v1/reports?type=&subject=&incident=&status=&limit=&cursor=`. Lists only the caller's own, undeleted records, newest first, with the id breaking ties. The default `limit` is 25 and the maximum 100. `status` filters on `reportStatus()`: `current`, `superseded`, `corrected` or `inputs_not_retained`. Rows are metadata plus status and banner; content comes from `readReport`, which re-hashes the stored copy. Unknown, repeated or bad parameters are `400 { error, field }`. |
+| `deleteReport` | the owner | `DELETE /api/v1/reports/{id}`. Anyone else, a reviewer included, gets `404`, the same as for a missing id. The `delete` history entry is appended first; if that fails, nothing is deleted (`500`). A second delete is `410 deleted` with the first deletion time. |
+
+**What deletion removes.** The store replaces the record with a tombstone: `{ id, record_schema, type, requested_by, created_at, deleted_at }`. The snapshot, inputs, subject and content hash are gone.
+- The id stays taken, so it is never reused.
+- After deletion:
+  - `readReport` returns `410 deleted` to the owner and `404` to everyone else;
+  - `regenerateReport` returns `404` without running;
+  - the public verification answers `known: false`.
+- The `delete` history entry records the report id and the actor, not the hash or subject. Earlier history entries, such as reads and regenerations, stay, because the log is append-only. They contain no report content.
+
+**Open for #114 and the owner:**
+- the retention period;
+- whether a deleted report's hash should stay publicly verifiable;
+- whether a report attached to an incident (#232) may be deleted by the reviewer who generated it. Today it can, and the incident is left with a dangling id.
+
 ## Proposed tables (not a migration; slot to be requested on #200 when a D1 adapter is written)
 
-- `report_records` (insert-only)
+- `report_records` (insert-only, except that a user deletion replaces the row with the tombstone above; the `deleted_at` column from #234's proposed `reports` table)
 - `incidents` (version CAS)
 - `review_items` (version CAS)
 - `reviewer_history`: `seq` PK, `ref`, `prev_hash`, `entry_json`, `entry_hash`, with triggers that refuse UPDATE and DELETE, as #196 does for evidence.
