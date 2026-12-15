@@ -70,7 +70,8 @@ unchanged, with no numbers.
 { contract_version, analysis_id: "pfa_…", kind: "portfolio_analysis",
   inputs { portfolio_id, as_of, base_currency, price_snapshot { id, as_of },
            registry_version, max_depth, max_price_age_ms, positions_sha256, position_count },
-  totals { valued, opaque, unpriced_count, unknown_count, unavailable_count, duplicate_count },
+  totals { valued | null, valued_status?, valued_reason?, opaque, unpriced_count, unknown_count,
+           unavailable_count, duplicate_count },
   lookthrough { lookthrough_id, legs[], edges[], guards, duplicates[] },
   concentration { [by]: { rows[], denominator, index } },
   scenario: run | null,
@@ -85,6 +86,13 @@ unchanged, with no numbers.
 
 The same inputs give byte-identical output and the same `analysis_id`. The
 output is deeply frozen.
+
+**A failed read is never a zero total (contract 1.1.0).** When every stored
+position is a failed read, `totals.valued` is `null`, with
+`valued_status: "unavailable"` and a `valued_reason`. `"0"` is reserved for
+holdings that were read. With at least one successful read, `valued` is the
+subtotal of what was read and priced, and `unavailable_count` says how much is
+missing. The page shows "No subtotal" with the reason, never $0.
 
 ## Golden output
 
@@ -111,7 +119,8 @@ covers these states:
 - a scenario with a range;
 - the disclaimer.
 
-The fields are stable at contract version 1.0.0.
+The fields are stable at contract version 1.1.0. The only change from 1.0.0
+is the nullable `valued` described above; 1.0.0 payloads still render.
 
 ## D1 persistence: `worker/lib/portfolio-store-d1.js` (#229)
 
@@ -151,3 +160,55 @@ takes, so analysis over D1 rows gives the same output as the in-memory
 fixtures. `test/portfolio-store-d1.mjs` checks this against the golden total.
 `exportPositions` gives CSV that re-imports to the same quantities.
 `deletePortfolio` removes sources, runs and positions.
+
+## Address and wallet-reference sources: `worker/lib/portfolio-sources.js` (#229)
+
+Status: **fixture-only.** It is tested on recorded chain answers
+(`test/fixtures/portfolio-sources/recorded-reads.json`) and the D1 shim. No
+route, scheduler or provider is wired. Tests: `test/portfolio-sources.mjs`.
+
+Nothing here signs, approves or connects a wallet:
+- An `address` source is read as a public address.
+- A `wallet_ref` source resolves to an address only through the signed-in
+  user's own linked or watched wallets (`walletLookup`, scoped by the
+  caller). Another user's reference gives 404, the same as a missing one.
+
+`readAddressSource({source_id, address, chains, adapter, resolver, as_of})`:
+- `adapter.readChain(chain, address)` returns
+  `{ native: {raw, decimals}, tokens: [{contract, raw, decimals}] }`. Raw
+  balances are integer strings, scaled exactly by string arithmetic
+  (`scaleRaw`). No float is used.
+- Assets resolve by chain and contract only (`resolver({chain, contract})`,
+  `resolver({chain, native: true})`). An unknown contract is kept with
+  `asset_id: null` (`unknown_asset`), never dropped and never matched by
+  symbol.
+- A zero native balance that was read is an `observed_zero` position. A zero
+  token balance is not listed.
+- **A chain whose read fails, times out or answers malformed data is
+  `unavailable` with its reason.** It yields one `read: "failed"` marker row
+  (`raw_ref: "chain:<chain>"`, quantity and value null). The look-through maps
+  that row to `unavailable`, never to a zero position.
+- The source is `observed`, `observed_zero` (every chain read, nothing held),
+  `partial` (some chains failed) or `unavailable` (every chain failed).
+- Output is in canonical order (chain, then raw reference). Chain order,
+  repeated chains, address case and token order do not change the result.
+
+`D1PortfolioStore.refreshSource(userId, sourceId, {run_key, adapter, resolver, chains, walletLookup, as_of})`:
+- The run id is derived from the source and `run_key` (for example the
+  scheduler tick). Re-running a key writes nothing more and returns the stored
+  result.
+- Two concurrent refreshes with one key: one writes, the other returns that
+  result and writes nothing. This is the same guarded batch as
+  `confirmImport`.
+- A refresh replaces the source's earlier positions. When a chain fails, its
+  earlier holdings are **not** carried forward as if still observed; the chain
+  is the one failed marker until a later read succeeds.
+- `listPositions` returns a failed marker with `quantity: null`.
+  `exportPositions` exports holdings only and returns `unavailable_markers`,
+  the number of markers left out.
+- `file` sources are refused (400). Deleting the portfolio or the user
+  removes the refresh runs and markers too.
+
+Not done yet: routes, the scheduler tick that calls `refreshSource` (#109),
+the providers-backed adapter, pricing of `native:<chain>` rows by the price
+owner, and the migration slot for the proposed tables (session 03, #200).

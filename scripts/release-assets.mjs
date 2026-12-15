@@ -16,7 +16,14 @@
 //   node scripts/release-assets.mjs manifest --sha <commit> --site _site \
 //        --bundle <dry-run outdir> --out release-manifest.json
 //       after the build job's dry-run: the commit, the _site digest, the
-//       stamped release.json, the Worker bundle digest
+//       stamped release.json, the Worker bundle digest, and the name and
+//       sha256 of every published file (`files: [{path, sha256}]`, no
+//       contents); refuses a _site outside the publish manifest
+//   node scripts/release-assets.mjs check-publish --site _site
+//       exit 1 when _site holds anything scripts/publish-manifest.json does
+//       not allow for the Worker (an unlisted top-level entry, a source-type
+//       extension, a dot-file). Runs inside wrangler.jsonc build.command, so
+//       every publisher that builds from that config is covered (#555)
 //   node scripts/release-assets.mjs verify --manifest release-manifest.json \
 //        --sha <commit> --site _site [--bundle <dry-run outdir>] [--config wrangler.release.jsonc] \
 //        [--expect-site <sha256> --expect-bundle <sha256>]
@@ -24,7 +31,8 @@
 //       downloaded is byte-identical to the build job's, release.json names
 //       exactly this commit, the bundle it would upload (from a second,
 //       credential-free dry-run of the release config) is the same bundle,
-//       and the release config is wrangler.jsonc minus `build` and nothing else
+//       and the release config is wrangler.jsonc minus `build` and nothing else;
+//       the publish manifest is checked again here, before the upload
 //
 // The manifest travels inside the artifact, so on its own it proves only
 // that the artifact agrees with itself. The build job therefore also exports
@@ -43,6 +51,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "./check-dryrun.mjs";
+import { listFiles, publishProblem, fileHashes } from "./publish-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -94,13 +103,23 @@ export function readStamp(site) {
   try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return { invalid: true }; }
 }
 
+// The Worker's assets may hold only what scripts/publish-manifest.json allows
+// (target "worker": its top_level minus only_pages), the same allowlist the
+// Pages build enforces on dist/. Empty means publishable.
+export function publishProblems(site) {
+  const p = publishProblem(site, "worker");
+  return p ? [p] : [];
+}
+
 export function buildManifest({ sha, site, bundle }) {
+  const publish = publishProblems(site);
+  if (publish.length) throw new Error(publish[0]);
   const stamp = readStamp(site);
   if (!stamp || stamp.sha !== sha) throw new Error(`${site}/release.json is ${JSON.stringify(stamp)}, expected {"sha":"${sha}"}`);
   const s = siteDigest(site), b = bundleDigest(bundle);
   if (!s || !s.files) throw new Error(`${site} is missing or empty`);
   if (!b || !b.files) throw new Error(`${bundle} is missing or empty — did the dry-run write --outdir?`);
-  return { schema: 1, sha, site: s, bundle: b, release_json: stamp };
+  return { schema: 1, sha, site: s, bundle: b, release_json: stamp, files: fileHashes(site) };
 }
 
 // Every reason the upload must not happen; empty means go.
@@ -115,6 +134,7 @@ export function verifyAgainst(manifest, { sha, site, bundle, config, source, exp
     }
   }
   if (manifest.sha !== sha) problems.push(`manifest is for ${manifest.sha}, this run deploys ${sha}`);
+  if (fs.existsSync(site)) problems.push(...publishProblems(site));
   const stamp = readStamp(site);
   if (!stamp || stamp.sha !== sha) problems.push(`${path.basename(site)}/release.json is ${JSON.stringify(stamp)}, expected {"sha":"${sha}"}`);
   const s = siteDigest(site);
@@ -147,13 +167,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } else if (cmd === "manifest") {
       const m = buildManifest({ sha: arg("--sha"), site: path.resolve(arg("--site", "_site")), bundle: path.resolve(arg("--bundle")) });
       fs.writeFileSync(arg("--out", "release-manifest.json"), JSON.stringify(m, null, 2) + "\n");
-      console.log(JSON.stringify(m, null, 2));
+      // The per-file list is in the written manifest; the log names its size.
+      console.log(JSON.stringify({ ...m, files: `${m.files.length} files (path + sha256 each, in ${arg("--out", "release-manifest.json")})` }, null, 2));
       if (process.env.GITHUB_OUTPUT) {
         fs.appendFileSync(process.env.GITHUB_OUTPUT, `site_sha256=${m.site.sha256}\nbundle_sha256=${m.bundle.sha256}\nsite_files=${m.site.files}\n`);
       }
       summary(`### Release assets for \`${m.sha.slice(0, 12)}\`\n\n| | sha256 | files | bytes |\n|---|---|---|---|\n` +
         `| _site (incl. release.json) | \`${m.site.sha256.slice(0, 16)}…\` | ${m.site.files} | ${m.site.bytes} |\n` +
         `| Worker bundle | \`${m.bundle.sha256.slice(0, 16)}…\` | ${m.bundle.files} | ${m.bundle.bytes} |\n`);
+    } else if (cmd === "check-publish") {
+      const site = path.resolve(arg("--site", "_site"));
+      const problems = publishProblems(site);
+      if (problems.length) { for (const p of problems) console.error(`✘ ${p}`); process.exit(1); }
+      console.log(`✓ ${path.basename(site)}: ${listFiles(site).length} files, all inside the publish manifest`);
     } else if (cmd === "verify") {
       const manifest = JSON.parse(fs.readFileSync(arg("--manifest"), "utf8"));
       const config = arg("--config") && path.resolve(arg("--config"));
@@ -170,7 +196,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.log(`✓ ${what} match the build job for ${manifest.sha}${expect ? " (and its recorded digests)" : ""}`);
       summary(`### ✅ Release assets verified for \`${manifest.sha.slice(0, 12)}\`: ${what} match the build job${expect ? "'s recorded digests" : ""}\n`);
     } else {
-      console.error("usage: release-assets.mjs config | manifest | verify  (see header)"); process.exit(2);
+      console.error("usage: release-assets.mjs config | manifest | verify | check-publish  (see header)"); process.exit(2);
     }
   } catch (e) {
     console.error(`✘ ${e.message}`); process.exit(1);

@@ -139,6 +139,14 @@ Set at: *Repo → Settings → Secrets and variables → Actions → New reposit
 |---|---|---|
 | `CLOUDFLARE_PAGES_API_TOKEN` | Environment secret in **`pages-preview`** and **`pages-production`** | *Account › Cloudflare Pages › Edit* on the `defiscoring` account only. Separate from the Worker's `CLOUDFLARE_API_TOKEN`; never a repository secret. |
 
+Rotation (#134):
+
+| Secret | Rotation owner | Cadence | Last rotated |
+|---|---|---|---|
+| `CLOUDFLARE_PAGES_API_TOKEN` | Repository owner (Settings → Environments and the Cloudflare account) | Not decided: the owner records it here. Rotate at once if the token was ever printed or pasted outside the two environments. | Not recorded. The owner writes the date only, never the token or its id. |
+
+To rotate: create the new token with the same scope, replace it in **both** environments, then revoke the old one in Cloudflare. The next Pages run on `main` (or a labelled preview) shows that the new token works.
+
 Owner setup (Settings → Environments), done **after** the workflow's guard has merged:
 
 - `pages-production`: deployment branches **main only**; add required reviewers if production uploads should be approved too.

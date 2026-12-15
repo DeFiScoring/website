@@ -25,10 +25,10 @@ function ok(name, cond, detail) {
 
 const GOLDEN = path.join(ROOT, "test/fixtures/portfolio-analysis/peg-loss.golden.json");
 const raw = readFileSync(GOLDEN);
-// Re-pinned for scenarios contract 2.0.0 (#567): only analysis_id, the
-// scenario run_id and contract_version changed; every figure is unchanged.
+// Re-pinned for scenarios contract 2.0.0 (#567) and analysis contract 1.1.0 (#229): only analysis_id, the
+// scenario run_id and the two contract_version fields changed; every figure is unchanged.
 ok("golden payload is the byte-for-byte copy of the adapter's file (test/portfolio-adapter.mjs)",
-  createHash("sha256").update(raw).digest("hex") === "1d58c68fac49d4d27fdb0b2c9e35214c4f864e6cc2b92efdae870402188d9669");
+  createHash("sha256").update(raw).digest("hex") === "dc57b86359c6089b6a6f03bf95a8450d38294a1f32745e28ef4645512961b7b0");
 const G = JSON.parse(raw);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -101,6 +101,9 @@ ok("scenario: a not_defined share says so with its reason and shows no 0%", /not
 const nb = clone(G); Object.assign(nb.scenario.results[3], { low: null, undefined_bounds: ["low"], reason: "zero_valued_exposure: nothing valued is left after the loss" });
 const nbHtml = P.render(nb);
 ok("scenario: one undefined bound is named, the other bound and the value stay", /data-undefined-bounds="low"/.test(nbHtml) && /not defined to /.test(text(nbHtml)), text(nbHtml).slice(text(nbHtml).indexOf("after"), text(nbHtml).indexOf("after") + 200));
+const down = clone(G); down.totals.valued = null; down.totals.valued_status = "unavailable"; down.totals.valued_reason = "every source read failed: nothing was read, so there is no total"; down.totals.unavailable_count = 2;
+const downText = text(P.render(down));
+ok("summary: when nothing was read there is no subtotal and no $0, with the reason", /No subtotal every source read failed/.test(downText) && !/\$0(\.00)?\b/.test(downText.slice(0, downText.indexOf("Leaves out"))), downText.slice(0, 300));
 const none = clone(G); none.scenario = null;
 ok("scenario: none run is said", /No scenario was run/.test(P.render(none)));
 

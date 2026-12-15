@@ -1,0 +1,150 @@
+{
+ "$comment": "Recorded read-only chain answers for test/portfolio-sources.mjs (#229). Invented addresses, contracts, assets and prices; no network, provider or wallet was used. Raw balances are integer strings with their decimals, as an RPC returns them.",
+ "addresses": {
+  "priced": "0x1111111111111111111111111111111111111111",
+  "token_read_fails": "0x2222222222222222222222222222222222222222",
+  "all_fail": "0x3333333333333333333333333333333333333333",
+  "empty": "0x4444444444444444444444444444444444444444"
+ },
+ "natives": {
+  "ethereum": "ast_eth1",
+  "arbitrum": "ast_arbeth1"
+ },
+ "contracts": {
+  "ethereum:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1": "ast_stab1",
+  "ethereum:0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2": "ast_wstab1",
+  "ethereum:0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4": "ast_gvt1",
+  "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3": "ast_stabb1"
+ },
+ "zero_token": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+ "reads": {
+  "0x1111111111111111111111111111111111111111": {
+   "ethereum": {
+    "native": {
+     "raw": "2000000000000000000",
+     "decimals": 18
+    },
+    "tokens": [
+     {
+      "contract": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "raw": "1000000000",
+      "decimals": 6
+     },
+     {
+      "contract": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "raw": "500000000000000000000",
+      "decimals": 18
+     },
+     {
+      "contract": "0xffffffffffffffffffffffffffffffffffffffff",
+      "raw": "7",
+      "decimals": 0
+     },
+     {
+      "contract": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "raw": "0",
+      "decimals": 6
+     },
+     {
+      "contract": "0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+      "raw": "123456789123456789123456789",
+      "decimals": 18
+     }
+    ]
+   },
+   "arbitrum": {
+    "native": {
+     "raw": "0",
+     "decimals": 18
+    },
+    "tokens": [
+     {
+      "contract": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "raw": "250500000",
+      "decimals": 6
+     }
+    ]
+   }
+  },
+  "0x2222222222222222222222222222222222222222": {
+   "ethereum": {
+    "ok": false,
+    "reason": "rpc_error"
+   },
+   "arbitrum": {
+    "native": {
+     "raw": "1000000000000000000",
+     "decimals": 18
+    },
+    "tokens": []
+   }
+  },
+  "0x3333333333333333333333333333333333333333": {
+   "ethereum": {
+    "throw": "timeout"
+   },
+   "arbitrum": {
+    "native": {
+     "raw": 15,
+     "decimals": 18
+    },
+    "tokens": []
+   }
+  },
+  "0x4444444444444444444444444444444444444444": {
+   "ethereum": {
+    "native": {
+     "raw": "0",
+     "decimals": 18
+    },
+    "tokens": []
+   },
+   "arbitrum": {
+    "native": {
+     "raw": "0",
+     "decimals": 18
+    },
+    "tokens": []
+   }
+  }
+ },
+ "prices": {
+  "snapshot_id": "snap_1",
+  "as_of": "2026-06-01T23:00:00Z",
+  "prices": {
+   "ast_stab1": {
+    "price": "1",
+    "as_of": "2026-06-01T23:00:00Z",
+    "source": "fixture"
+   },
+   "ast_wstab1": {
+    "price": "1.02",
+    "as_of": "2026-06-01T23:00:00Z",
+    "source": "fixture"
+   },
+   "ast_stabb1": {
+    "price": "0.999",
+    "as_of": "2026-06-01T23:00:00Z",
+    "source": "fixture"
+   },
+   "ast_eth1": {
+    "price": "2000",
+    "as_of": "2026-06-01T23:00:00Z",
+    "source": "fixture"
+   }
+  }
+ },
+ "expect": {
+  "priced": [
+   "arbitrum:0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3:ast_stabb1:250.5",
+   "arbitrum:native:arbitrum:ast_arbeth1:0",
+   "ethereum:0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1:ast_stab1:1000",
+   "ethereum:0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:ast_wstab1:500",
+   "ethereum:0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4:ast_gvt1:123456789.123456789123456789",
+   "ethereum:0xffffffffffffffffffffffffffffffffffffffff:null:7",
+   "ethereum:native:ethereum:ast_eth1:2"
+  ],
+  "valued_after_eth_failure_note": "only arbitrum was read: 250.5 x 0.999 (STB bridged) + 0 (native, observed zero)",
+  "valued_after_eth_failure": "250.2495"
+ }
+}

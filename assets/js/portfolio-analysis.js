@@ -148,8 +148,12 @@
     if (t.unknown_count) ex.push(plural(t.unknown_count, "unrecognised contract", "unrecognised contracts"));
     if (t.unavailable_count) ex.push(plural(t.unavailable_count, "failed read", "failed reads"));
     var h = '<section class="pf-summary" aria-labelledby="pf-sum-h" data-section="summary"><h2 id="pf-sum-h">Priced subtotal</h2>';
-    h += '<p class="pf-subtotal"><span class="pf-big" data-subtotal="' + esc(t.valued) + '">' + esc(money(t.valued, ccy)) + "</span> " +
-      '<span class="pf-note">priced subtotal, not a portfolio total</span></p>';
+    // Analysis contract 1.1.0 (#229): no read succeeded, so there is no subtotal. Never show $0.
+    h += t.valued == null
+      ? '<p class="pf-subtotal"><span class="pf-big" data-subtotal="none">No subtotal</span> ' +
+        '<span class="pf-note" data-valued-status="' + esc(t.valued_status || "unavailable") + '">' + esc(t.valued_reason || "nothing was read") + "</span></p>"
+      : '<p class="pf-subtotal"><span class="pf-big" data-subtotal="' + esc(t.valued) + '">' + esc(money(t.valued, ccy)) + "</span> " +
+        '<span class="pf-note">priced subtotal, not a portfolio total</span></p>';
     h += '<p data-excludes>' + (ex.length ? "Leaves out " + esc(ex.join(", ")) + "." : "Every position is priced.") +
       " Value we cannot look through: " + esc(money(t.opaque, ccy)) + "." +
       (t.duplicate_count ? " " + esc(plural(t.duplicate_count, "duplicate", "duplicates")) + " counted once." : "") + "</p>";
@@ -392,7 +396,7 @@
     body.innerHTML = render(a);
     var bad = body.querySelectorAll("[data-status-error]").length;
     var t = a.totals || {};
-    say("Portfolio analysis loaded. Priced subtotal " + money(t.valued, (a.inputs || {}).base_currency) + "; " +
+    say("Portfolio analysis loaded. " + (t.valued == null ? "No subtotal: " + (t.valued_reason || "nothing was read") : "Priced subtotal " + money(t.valued, (a.inputs || {}).base_currency)) + "; " +
       ((t.unpriced_count || 0) + (t.unknown_count || 0) + (t.unavailable_count || 0)) + " positions left out." + (bad ? " " + bad + " position status could not be shown." : ""));
     rules();
   }

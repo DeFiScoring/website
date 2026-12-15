@@ -1,8 +1,7 @@
 /* DeFiScoring – Scheduled wallet re-scoring
  *
  * Runs on its own cron (every 15 minutes), separate from the 5-minute alert
- * scan on purpose: a full multi-chain score costs ~30-45 subrequests, which
- * is most of a Workers invocation's budget — sharing a tick with alert
+ * scan on purpose: a full multi-chain score can take dozens of subrequests — sharing a tick with alert
  * evaluation and deliveries would starve one or the other. A dedicated
  * invocation re-scores exactly ONE wallet per run with the whole budget.
  *
@@ -19,7 +18,9 @@
  * user would have seen pressing the button.
  */
 
-import { handleWalletScore } from "./wallet-score.js";
+import { scoreAndPersistWallet } from "./wallet-score.js";
+import { hasFailedInputs } from "../lib/score-inputs.js";
+import { withScoringBudget } from "../lib/scoring-fetch.js";
 import { claimDue, completeItem, DEFAULTS as JOB_DEFAULTS } from "../lib/jobs.js";
 
 const DEFAULT_MIN_AGE_HOURS = 20; // just under daily, so a 24h cadence never skips
@@ -83,25 +84,10 @@ async function runLegacyRescore(env) {
     return { ok: true, skipped: "all_fresh", wallet: row.wallet };
   }
 
-  // Same path as a user-initiated scan: compute, honest-score gate, persist.
-  try {
-    const res = await handleWalletScore(
-      new Request(`https://internal/api/wallet-score?wallet=${row.wallet}`), env,
-    );
-    const body = await res.json();
-    if (!body.success) {
-      console.warn(`[rescore] ${row.wallet} failed:`, body.error);
-      return { ok: false, wallet: row.wallet, error: body.error };
-    }
-    return {
-      ok: true, wallet: row.wallet,
-      scored: body.scored !== false,
-      score: body.score ?? null,
-    };
-  } catch (e) {
-    console.warn(`[rescore] ${row.wallet} threw:`, e.message);
-    return { ok: false, wallet: row.wallet, error: String(e.message || e) };
-  }
+  const budget = { limit: rescoreConfig(env).budget, used: 0, exhausted: false };
+  const { ok, score, error } = await runScan(env, row.wallet, budget);
+  return { ok, wallet: row.wallet, scored: ok, score, subrequests: budget.used, budget: budget.limit,
+    ...(error ? { error } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -125,11 +111,10 @@ async function runLegacyRescore(env) {
 
 const LEGACY = Symbol("legacy");
 const JOB = "rescore";
-// A full multi-chain score costs ~30-45 subrequests (header comment); the
-// default budget therefore allows one scan per tick, as before. Both are
-// configuration until a recorded baseline sets them (#143, #203).
-const DEFAULT_SUBREQUEST_BUDGET = 45;
-const DEFAULT_SCAN_COST = 45;
+// The offline job matrix measured about 63 outbound calls per scan. Reserve
+// 80 by default, keeping one scan per tick and leaving room for variation.
+const DEFAULT_SUBREQUEST_BUDGET = 80;
+const DEFAULT_SCAN_COST = 80;
 
 const intEnv = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : d);
 
@@ -187,15 +172,19 @@ async function syncQueue(env, minAgeMs, now) {
   return { synced: r.meta.changes, queued: Number(n) };
 }
 
-// Counts outbound requests made while `fn` runs. Scans are sequential
-// within an invocation, so attributing every fetch in the window to the
-// scan is exact here.
-async function countingFetches(fn) {
-  const real = globalThis.fetch;
-  let n = 0;
-  globalThis.fetch = (...a) => { n++; return real(...a); };
-  try { return { value: await fn(), fetches: () => n }; }
-  finally { globalThis.fetch = real; }
+async function runScan(env, wallet, budget) {
+  try {
+    const { result, persisted } = await withScoringBudget(budget, () =>
+      scoreAndPersistWallet(env, "https://internal", wallet));
+    if (budget.exhausted) return { ok: false, score: null, error: "subrequest_budget_exhausted" };
+    if (result.scored === false) return { ok: false, score: null, error: `withheld:${result.reason || "unknown"}` };
+    if (hasFailedInputs(result)) return { ok: false, score: null, error: "withheld:data_unavailable" };
+    if (!persisted) return { ok: false, score: null, error: "score_not_persisted" };
+    return { ok: true, score: result.score };
+  } catch (e) {
+    const error = budget.exhausted ? "subrequest_budget_exhausted" : errorClassOf(e?.message || e);
+    return { ok: false, score: null, error };
+  }
 }
 
 function errorClassOf(e) {
@@ -226,45 +215,28 @@ async function runQueuedRescore(env, opts) {
   if (sync.queued === 0) return { ok: true, outcome: "skipped", skipped: "no_watched_wallets" };
 
   const attempts = [];
-  let subrequests = 0;
-  while (attempts.length < cfg.maxBatch && cfg.budget - subrequests >= cfg.scanCost) {
+  const budget = { limit: cfg.budget, used: 0, exhausted: false };
+  const reservation = Math.min(cfg.scanCost, cfg.budget);
+  while (attempts.length < cfg.maxBatch && cfg.budget - budget.used >= reservation) {
     const claim = await claimDue(env, JOB, { limit: 1, owner, now, subjectType: "wallet" });
     if (!claim.available) return LEGACY;
     const item = claim.items[0];
     if (!item) break;
 
-    let ok = false, errorClass = null, body = null;
-    const counted = await countingFetches(async () => {
-      try {
-        const res = await handleWalletScore(new Request(`https://internal/api/wallet-score?wallet=${item.subject_id}`), env);
-        body = await res.json();
-      } catch (e) {
-        body = { success: false, error: String((e && e.message) || e) };
-      }
-    });
-    const used = counted.fetches();
-    subrequests += used;
-    if (!body.success) {
-      errorClass = errorClassOf(body.error);
-      console.warn(`[rescore] ${item.subject_id} failed (${errorClass}):`, body.error);
-    } else if (body.scored === false) {
-      // The honest-score gate withheld it: nothing was written, so this is
-      // not a refresh. Back off like a failure, keeping the gate's reason
-      // (data_unavailable = every source failed; no_onchain_history).
-      errorClass = `withheld:${body.reason || "unknown"}`;
-    } else {
-      ok = true;
-    }
+    const before = budget.used;
+    const { ok, score, error: errorClass } = await runScan(env, item.subject_id, budget);
+    const used = budget.used - before;
     const done = await completeItem(env, item, {
       ok, errorClass, now, nextDueAt: now + cfg.minAgeMs, parkAfter: cfg.parkAfter, backoff: cfg.backoff,
     });
     attempts.push({
-      wallet: item.subject_id, ok, scored: ok, score: ok ? body.score ?? null : null,
+      wallet: item.subject_id, ok, scored: ok, score,
       error: ok ? undefined : errorClass, subrequests: used, recorded: !!done.completed,
       parked: !ok && item.attempts + 1 >= cfg.parkAfter,
     });
   }
 
+  const subrequests = budget.used;
   const succeeded = attempts.filter((a) => a.ok).length;
   const failed = attempts.length - succeeded;
   console.log(`[rescore] tick: attempted=${attempts.length} ok=${succeeded} failed=${failed} subrequests=${subrequests}/${cfg.budget}`);
