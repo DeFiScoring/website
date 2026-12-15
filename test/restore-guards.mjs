@@ -46,7 +46,10 @@ for (const [id, n] of [["u_owner", 0xb1], ["u_op", 0xb2], ["u_op2", 0xb3]]) {
   await run("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)", id, wallet(n), T0, T0);
   await run("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)", "s_" + id, id, wallet(n), T0, T0 + 864e5, T0);
 }
-for (const [id, p, r] of [["ra_owner", "u_owner", "owner"], ["ra_op", "u_op", "infra_operator"], ["ra_op2", "u_op2", "infra_operator"]]) {
+// Credential work (credentials.rotate) is owner-only since the #214 owner decision (2026-12-10), so
+// the two node operators u_op and u_op2 hold `owner`. u_op2 must hold a role that grants credential
+// work for "the offboarded operator is denied credential work" to prove the lowered assignment.
+for (const [id, p, r] of [["ra_owner", "u_owner", "owner"], ["ra_op", "u_op", "owner"], ["ra_op2", "u_op2", "owner"]]) {
   await run("INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, reason) VALUES (?, ?, ?, NULL, 'active', 'fixture', ?, 'fixture grant')", id, p, r, T0);
 }
 await run("INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fx-rg','evm',?,?,'FXR',0,0)", NET, G);
@@ -56,7 +59,9 @@ for (const [e, i] of [["ERG1", 1], ["ERG2", 2], ["ERG3", 3]]) {
              VALUES (?, ?, 'fx-rg', NULL, 1, 'serving', 0, ?, ?, 'pass', 0, 0)`, e, "p-rg" + i, NET, G);
 }
 const principal = async (id) => ({ id, assignments: await loadAssignments(db, id) });
-const authOp = { user: { id: "u_op", primary_wallet: wallet(0xb2), role: "infra_operator" }, principal: await principal("u_op"), mode: "roles" };
+const authOp = { user: { id: "u_op", primary_wallet: wallet(0xb2), role: "owner" }, principal: await principal("u_op"), mode: "roles" };
+check("setup: the operator about to be offboarded can do credential work before the backup",
+  authorize(await principal("u_op2"), "credentials.rotate", {}, { mode: "roles", now: T0 }).allow);
 const probe = async () => ({ ok: true, networkId: NET });
 const activeCred = async (endpointId, ref, secretName) => {
   await addCredential(env, authOp, { endpointId, ref, secretName, envClass: "fixture" }, { reason: "fixture key", request: req(), now: tick() });
