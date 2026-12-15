@@ -64,16 +64,25 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
   const inWin = points.filter((p) => ms(p.t) >= ms(window.start) && ms(p.t) <= ms(window.end));
   const wrong = inWin.filter((p) => p.quote !== reference_currency);
   if (wrong.length) return { state: 'reference_mismatch', reason: `quoted_in_${wrong[0].quote}_not_${reference_currency}` };
+  // One price per (timestamp, venue) (#621): an identical redelivery collapses; two
+  // different prices from the same venue at the same time cannot both be the observation,
+  // so that timestamp counts as conflicting rather than letting the duplicate weight the median.
   const byT = new Map();
-  for (const p of inWin) { if (!byT.has(p.t)) byT.set(p.t, []); byT.get(p.t).push(p); }
+  for (const p of inWin) {
+    if (!byT.has(p.t)) byT.set(p.t, new Map());
+    const vs = byT.get(p.t);
+    if (!vs.has(p.venue)) vs.set(p.venue, new Set());
+    vs.get(p.venue).add(p.price);
+  }
   const ts = [...byT.keys()].sort((a, b) => ms(a) - ms(b));
   const venues = [...new Set(inWin.map((p) => p.venue))].sort();
   const usable = [];
   let conflicted = 0;
   for (const t of ts) {
-    const ps = byT.get(t);
-    if (new Set(ps.map((p) => p.venue)).size < min_venues) continue;
-    const prices = ps.map((p) => p.price);
+    const vs = byT.get(t);
+    if ([...vs.values()].some((set) => set.size > 1)) { conflicted++; continue; }
+    if (vs.size < min_venues) continue;
+    const prices = [...vs.values()].map((set) => [...set][0]);
     if ((Math.max(...prices) - Math.min(...prices)) / reference_value > max_venue_spread) { conflicted++; continue; }
     // Rounded to 10 decimals (as max_deviation is published), so a price exactly at tolerance is
     // within tolerance on both sides of the peg: |0.995 - 1| is 0.0050000000000000044 in binary floats.
@@ -140,7 +149,9 @@ export function reserveEvidence(attestations, { as_of, confidence_age_days, abst
 /** Lowest collateral ratio in the window vs the threshold (crypto-collateralized). */
 export function collateralFeature(series, { window, threshold }) {
   if (!Number.isFinite(threshold)) return { state: 'parameters_unset' };
-  const pts = (series || []).filter((p) => ms(p.t) >= ms(window.start) && ms(p.t) <= ms(window.end));
+  // Time order, not input order (#621): as_of, source and first_breach must not depend on how rows arrived.
+  const pts = (series || []).filter((p) => ms(p.t) >= ms(window.start) && ms(p.t) <= ms(window.end))
+    .sort((a, b) => ms(a.t) - ms(b.t) || String(a.source).localeCompare(String(b.source)) || a.ratio - b.ratio);
   if (!pts.length) return { state: 'insufficient' };
   const min = Math.min(...pts.map((p) => p.ratio));
   const breach = pts.find((p) => p.ratio < threshold);
@@ -158,8 +169,11 @@ export function unsetThresholds(P) {
   return out;
 }
 
-/** Capability facts must carry source and as-of to be shown. */
-function factOk(f) { return f && f.source && f.as_of && !Number.isNaN(ms(f.as_of)); }
+/**
+ * Capability facts must carry source and as-of to be shown, and must be known at
+ * evaluation time (#621): a fact dated after `as_of` is invisible, as if absent.
+ */
+function factOk(f, as_of) { return !!(f && f.source && f.as_of && !Number.isNaN(ms(f.as_of)) && ms(f.as_of) <= ms(as_of)); }
 
 /**
  * Evaluate one stablecoin dossier into #178 decide() dimensions.
@@ -202,20 +216,20 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
   }
   // Redemption: who may redeem, suspension history in the window.
   const red = d.redemption;
-  if (!factOk(red)) dims.push({ key: 'redemption', state: 'insufficient' });
+  if (!factOk(red, as_of)) dims.push({ key: 'redemption', state: 'insufficient', ...(red?.as_of && ms(red.as_of) > ms(as_of) ? { reason: 'fact_after_evaluation_time' } : {}) });
   else {
     const suspended = (red.suspensions || []).some((s) => ms(s.start) <= ms(window.end) && (!s.end || ms(s.end) >= ms(window.start)));
     features.redemption = { ...red, suspended_in_window: suspended };
     dims.push({ key: 'redemption', state: 'assessed', as_of: red.as_of, severity: suspended ? 100 : clamp(P.redemption.access_severity[red.access] ?? 100) });
   }
   const fr = d.freeze;
-  if (factOk(fr)) {
+  if (factOk(fr, as_of)) {
     const used = (fr.events || []).filter((e) => ms(e.t) >= ms(window.start) && ms(e.t) <= ms(window.end));
     features.freeze = { ...fr, events_in_window: used.length };
     dims.push({ key: 'freeze_controls', state: 'assessed', as_of: fr.as_of,
       severity: !fr.capability ? 0 : used.length ? P.freeze.used_severity : P.freeze.capability_severity });
   }
-  if (g.group !== 'fiat_backed' && factOk(d.oracle)) {
+  if (g.group !== 'fiat_backed' && factOk(d.oracle, as_of)) {
     dims.push({ key: 'oracle_dependence', state: 'assessed', as_of: d.oracle.as_of, severity: clamp(P.oracle.severity_per_dependency * (d.oracle.dependencies || []).length) });
   }
   const venues = peg.venues?.length || 0;
