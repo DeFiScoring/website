@@ -3,7 +3,9 @@
  *   GET /api/quota
  *
  * Returns a flat snapshot of every quota key in the active tier alongside
- * the user's current consumption + window reset time. The dashboard
+ * the user's current consumption + window reset time. A count the server
+ * could not confirm is `status: "unknown"` with `used` and `remaining` null,
+ * never 0 (#463); `complete` is false when any key is unknown. The dashboard
  * topbar widget polls this on load (and after any quota-consuming action)
  * to render a "AI explain: 12/20 today" bar.
  *
@@ -42,84 +44,97 @@ const CARDINALITY_KEYS = new Set([
   "watchlist.size",
 ]);
 
+// Live COUNT(*) per capacity key. One query per key, scoped to the user.
+// Each counts what the write path counts before it refuses (alerts.js counts
+// every row of the user's; neither alerts table has a deleted_at column, so
+// the previous `deleted_at IS NULL` filter failed on every call and, caught,
+// showed 0 used next to a refusal at the limit, #463).
+const CARDINALITY_SQL = {
+  "wallets.linked":  "SELECT COUNT(*) AS n FROM wallet_connections WHERE user_id = ?",
+  "alerts.rules":    "SELECT COUNT(*) AS n FROM alert_rules WHERE user_id = ?",
+  "alerts.channels": "SELECT COUNT(*) AS n FROM alert_channels WHERE user_id = ?",
+  "watchlist.size":  "SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?",
+};
+
+const isCount = (n) => Number.isInteger(n) && n >= 0;
+
+// An allowance the server could not confirm (#463). `used` and `remaining`
+// are null, never 0: a client must not read a failed count as "none used".
+const unknownEntry = (kind, limit, reason) => ({ kind, used: null, limit, remaining: null, reset_at: null, status: "unknown", reason });
+const knownEntry = (kind, limit, used, reset_at = null) => ({ kind, used, limit, remaining: Math.max(0, limit - used), reset_at, status: "known" });
+
+/**
+ * { used } when the count was observed (0 included), or { unknown: reason }
+ * when it failed, came back malformed, or the key has no count.
+ */
 async function cardinalityFor(env, userId, key) {
-  // Defensive: if the table doesn't exist (e.g. fresh dev DB), report 0
-  // rather than 500-ing the whole endpoint.
+  const sql = CARDINALITY_SQL[key];
+  if (!sql) return { unknown: "unsupported_key" };
+  if (!env.HEALTH_DB) return { unknown: "store_unavailable" };
+  let r;
   try {
-    if (key === "wallets.linked") {
-      const r = await env.HEALTH_DB
-        .prepare("SELECT COUNT(*) AS n FROM wallet_connections WHERE user_id = ?")
-        .bind(userId).first();
-      return r?.n || 0;
-    }
-    if (key === "alerts.rules") {
-      const r = await env.HEALTH_DB
-        .prepare("SELECT COUNT(*) AS n FROM alert_rules WHERE user_id = ? AND deleted_at IS NULL")
-        .bind(userId).first();
-      return r?.n || 0;
-    }
-    if (key === "alerts.channels") {
-      const r = await env.HEALTH_DB
-        .prepare("SELECT COUNT(*) AS n FROM alert_channels WHERE user_id = ? AND deleted_at IS NULL")
-        .bind(userId).first();
-      return r?.n || 0;
-    }
-    if (key === "watchlist.size") {
-      const r = await env.HEALTH_DB
-        .prepare("SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?")
-        .bind(userId).first();
-      return r?.n || 0;
-    }
-    return 0;
+    r = await env.HEALTH_DB.prepare(sql).bind(userId).first();
   } catch {
-    return 0;
+    return { unknown: "count_failed" };
   }
+  return r && isCount(r.n) ? { used: r.n } : { unknown: "count_malformed" };
+}
+
+/**
+ * Rolling-window rows for the user, or { unknown } when the read failed.
+ * A key with no row, or whose window has ended, has a genuine zero.
+ */
+async function rollingFor(env, userId, now) {
+  if (!env.HEALTH_DB) return { unknown: "store_unavailable" };
+  let rows;
+  try {
+    rows = await env.HEALTH_DB.prepare(
+      "SELECT quota_key, used, window_end FROM tier_quotas WHERE user_id = ?"
+    ).bind(userId).all();
+  } catch {
+    return { unknown: "count_failed" };
+  }
+  const map = {};
+  for (const r of (rows && rows.results) || []) {
+    if (Number(r.window_end) > now) map[r.quota_key] = r;
+  }
+  return { map };
 }
 
 export async function handleQuota(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
 
-  const sub = await getSubscription(env, auth.user.id);
+  let sub;
+  try {
+    sub = await getSubscription(env, auth.user.id);
+  } catch {
+    // Without the plan the limits are unknown too: say so, don't guess "free".
+    return json({ success: false, error: "quota_unavailable", reason: "subscription_lookup_failed" }, 503);
+  }
   const tier = sub.tier;
   const limits = (TIERS[tier] || TIERS.free).limits;
+  const now = Date.now();
 
-  // Rolling-window counters (one D1 SELECT covers them all)
-  const rollingRows = await env.HEALTH_DB.prepare(
-    "SELECT quota_key, used, window_end FROM tier_quotas WHERE user_id = ?"
-  ).bind(auth.user.id).all();
-  const rollingMap = {};
-  for (const r of (rollingRows.results || [])) {
-    // Skip stale rows whose window has already expired — UI should see 0.
-    if (r.window_end > Date.now()) rollingMap[r.quota_key] = r;
-  }
-
+  let rolling = null;  // read once, only if the tier has a rolling key
   const out = {};
   for (const [key, limit] of Object.entries(limits)) {
     if (ROLLING_KEYS.has(key)) {
-      const row = rollingMap[key];
-      const used = row ? row.used : 0;
-      out[key] = {
-        kind: "rolling",
-        used,
-        limit,
-        remaining: Math.max(0, limit - used),
-        reset_at: row ? row.window_end : null,
-      };
+      rolling = rolling || await rollingFor(env, auth.user.id, now);
+      if (rolling.unknown) { out[key] = unknownEntry("rolling", limit, rolling.unknown); continue; }
+      const row = rolling.map[key];
+      if (!row) { out[key] = knownEntry("rolling", limit, 0); continue; }
+      const used = row.used;
+      out[key] = isCount(used) ? knownEntry("rolling", limit, used, row.window_end) : unknownEntry("rolling", limit, "count_malformed");
     } else if (CARDINALITY_KEYS.has(key)) {
-      const used = await cardinalityFor(env, auth.user.id, key);
-      out[key] = {
-        kind: "cardinality",
-        used,
-        limit,
-        remaining: Math.max(0, limit - used),
-        reset_at: null,
-      };
+      const c = await cardinalityFor(env, auth.user.id, key);
+      out[key] = c.unknown ? unknownEntry("cardinality", limit, c.unknown) : knownEntry("cardinality", limit, c.used);
     } else {
       // Plain entitlement (e.g. history.days) — surface limit only.
       out[key] = { kind: "entitlement", limit };
     }
   }
 
-  return json({ success: true, tier, status: sub.status, quotas: out });
+  const complete = Object.values(out).every((q) => q.status !== "unknown");
+  return json({ success: true, tier, status: sub.status, complete, quotas: out });
 }

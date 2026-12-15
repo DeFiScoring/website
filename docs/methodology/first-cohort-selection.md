@@ -41,7 +41,7 @@ Code: `worker/lib/cohort-selection.js` (`SELECTION_VERSION = '1.0.0'`). End-to-e
   - the published cap and the cap recomputed from the observations.
 
   Every other row carries its exception. The worksheet cites the snapshot id, content hash and this selection version.
-- **Coverage** (#167): entity coverage with numerator and denominator. Cap-weighted coverage is `not-available` until a licensed reference total is named.
+- **Coverage** (#167): entity coverage with numerator and denominator. Candidates that pass inclusion but fall outside the 25 count in the eligible denominator (owner decision, 10 December 2026), so the ratio shows how much of the eligible catalogue the first 25 cover. Cap-weighted coverage is `not-available` until a licensed reference total is named.
 - **Shadow comparison** (`explainShadowDiff`). Between consecutive snapshots, every rank change must be explained:
   - by a change in the subject's own inputs; or
   - by subjects with changed inputs that crossed it.

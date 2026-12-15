@@ -1,0 +1,839 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://defiscoring.com/docs/data-contracts/schemas/quantity.schema.json",
+  "title": "Quantity value (#174)",
+  "description": "One tagged number: risk_severity, model_confidence, coverage, market_size or wallet_creditworthiness, in state present, withheld or not_applicable. Contract: docs/data-contracts/quantities.md. Generated from worker/lib/quantity.js quantitySchema(); do not edit by hand.",
+  "version": "1.1.0",
+  "x-validator-only": [
+    "coverage_needs_numerator_and_denominator: coverage observed <= required",
+    "coverage_missing_list_length_mismatch: coverage missing.length = required - observed"
+  ],
+  "$defs": {
+    "subject_type": {
+      "type": "string",
+      "enum": [
+        "wallet",
+        "asset",
+        "deployment",
+        "protocol",
+        "nft_collection",
+        "entity",
+        "portfolio"
+      ]
+    },
+    "horizon": {
+      "type": "string",
+      "pattern": "^(point_in_time|P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?)$"
+    },
+    "reason_code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{2,63}$"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+    },
+    "decimal_string": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+    },
+    "risk_severity_present": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "direction",
+        "horizon",
+        "level"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "risk_severity"
+        },
+        "state": {
+          "const": "present"
+        },
+        "subject_type": {
+          "enum": [
+            "asset",
+            "deployment",
+            "protocol"
+          ]
+        },
+        "direction": {
+          "const": "higher_is_more_risk"
+        },
+        "horizon": {
+          "$ref": "#/$defs/horizon"
+        },
+        "level": {
+          "enum": [
+            "Low risk",
+            "Moderate risk",
+            "Elevated risk",
+            "High risk",
+            "Severe risk"
+          ]
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "amount"
+            ]
+          },
+          {
+            "required": [
+              "currency"
+            ]
+          }
+        ]
+      }
+    },
+    "risk_severity_withheld": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "reason_code"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "risk_severity"
+        },
+        "state": {
+          "const": "withheld"
+        },
+        "subject_type": {
+          "enum": [
+            "asset",
+            "deployment",
+            "protocol"
+          ]
+        },
+        "reason_code": {
+          "$ref": "#/$defs/reason_code"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "level"
+            ],
+            "properties": {
+              "level": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "band"
+            ],
+            "properties": {
+              "band": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "model_confidence_present": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "direction",
+        "level"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "model_confidence"
+        },
+        "state": {
+          "const": "present"
+        },
+        "subject_type": {
+          "enum": [
+            "wallet",
+            "asset",
+            "deployment",
+            "protocol",
+            "nft_collection",
+            "portfolio"
+          ]
+        },
+        "direction": {
+          "const": "higher_is_more_supported"
+        },
+        "level": {
+          "enum": [
+            "Low confidence",
+            "Medium confidence",
+            "High confidence"
+          ]
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "horizon"
+            ]
+          }
+        ]
+      }
+    },
+    "model_confidence_withheld": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "reason_code"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "model_confidence"
+        },
+        "state": {
+          "const": "withheld"
+        },
+        "subject_type": {
+          "enum": [
+            "wallet",
+            "asset",
+            "deployment",
+            "protocol",
+            "nft_collection",
+            "portfolio"
+          ]
+        },
+        "reason_code": {
+          "$ref": "#/$defs/reason_code"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "level"
+            ],
+            "properties": {
+              "level": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "band"
+            ],
+            "properties": {
+              "band": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "coverage_present": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "direction",
+        "value",
+        "observed",
+        "required",
+        "missing"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "coverage"
+        },
+        "state": {
+          "const": "present"
+        },
+        "subject_type": {
+          "enum": [
+            "wallet",
+            "asset",
+            "deployment",
+            "protocol",
+            "nft_collection",
+            "portfolio"
+          ]
+        },
+        "direction": {
+          "const": "higher_is_more_observed"
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "observed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "required": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "horizon"
+            ]
+          }
+        ]
+      }
+    },
+    "coverage_withheld": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "reason_code"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "coverage"
+        },
+        "state": {
+          "const": "withheld"
+        },
+        "subject_type": {
+          "enum": [
+            "wallet",
+            "asset",
+            "deployment",
+            "protocol",
+            "nft_collection",
+            "portfolio"
+          ]
+        },
+        "reason_code": {
+          "$ref": "#/$defs/reason_code"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "level"
+            ],
+            "properties": {
+              "level": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "band"
+            ],
+            "properties": {
+              "band": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "market_size_present": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "amount",
+        "currency",
+        "as_of"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "market_size"
+        },
+        "state": {
+          "const": "present"
+        },
+        "subject_type": {
+          "enum": [
+            "asset",
+            "protocol",
+            "nft_collection"
+          ]
+        },
+        "direction": {
+          "const": "none"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/$defs/decimal_string"
+            }
+          ]
+        },
+        "currency": {
+          "$ref": "#/$defs/currency"
+        },
+        "as_of": {
+          "$ref": "#/$defs/as_of"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "horizon"
+            ]
+          },
+          {
+            "required": [
+              "level"
+            ]
+          }
+        ]
+      }
+    },
+    "market_size_withheld": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "reason_code"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "market_size"
+        },
+        "state": {
+          "const": "withheld"
+        },
+        "subject_type": {
+          "enum": [
+            "asset",
+            "protocol",
+            "nft_collection"
+          ]
+        },
+        "reason_code": {
+          "$ref": "#/$defs/reason_code"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "level"
+            ],
+            "properties": {
+              "level": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "band"
+            ],
+            "properties": {
+              "band": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "wallet_creditworthiness_present": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "direction",
+        "value"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "wallet_creditworthiness"
+        },
+        "state": {
+          "const": "present"
+        },
+        "subject_type": {
+          "enum": [
+            "wallet"
+          ]
+        },
+        "direction": {
+          "const": "higher_is_more_creditworthy"
+        },
+        "horizon": {
+          "const": "point_in_time"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 850
+        },
+        "band": {
+          "enum": [
+            "Excellent",
+            "Good",
+            "Fair",
+            "Poor"
+          ]
+        },
+        "level": {
+          "enum": [
+            "Excellent",
+            "Good",
+            "Fair",
+            "Poor"
+          ]
+        }
+      }
+    },
+    "wallet_creditworthiness_withheld": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type",
+        "reason_code"
+      ],
+      "properties": {
+        "quantity": {
+          "const": "wallet_creditworthiness"
+        },
+        "state": {
+          "const": "withheld"
+        },
+        "subject_type": {
+          "enum": [
+            "wallet"
+          ]
+        },
+        "reason_code": {
+          "$ref": "#/$defs/reason_code"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "level"
+            ],
+            "properties": {
+              "level": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "band"
+            ],
+            "properties": {
+              "band": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "not_applicable": {
+      "type": "object",
+      "required": [
+        "quantity",
+        "state",
+        "subject_type"
+      ],
+      "properties": {
+        "quantity": {
+          "enum": [
+            "risk_severity",
+            "model_confidence",
+            "coverage",
+            "market_size",
+            "wallet_creditworthiness"
+          ]
+        },
+        "state": {
+          "const": "not_applicable"
+        },
+        "subject_type": {
+          "$ref": "#/$defs/subject_type"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "level"
+            ],
+            "properties": {
+              "level": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "required": [
+              "band"
+            ],
+            "properties": {
+              "band": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/risk_severity_present"
+    },
+    {
+      "$ref": "#/$defs/risk_severity_withheld"
+    },
+    {
+      "$ref": "#/$defs/model_confidence_present"
+    },
+    {
+      "$ref": "#/$defs/model_confidence_withheld"
+    },
+    {
+      "$ref": "#/$defs/coverage_present"
+    },
+    {
+      "$ref": "#/$defs/coverage_withheld"
+    },
+    {
+      "$ref": "#/$defs/market_size_present"
+    },
+    {
+      "$ref": "#/$defs/market_size_withheld"
+    },
+    {
+      "$ref": "#/$defs/wallet_creditworthiness_present"
+    },
+    {
+      "$ref": "#/$defs/wallet_creditworthiness_withheld"
+    },
+    {
+      "$ref": "#/$defs/not_applicable"
+    }
+  ]
+}

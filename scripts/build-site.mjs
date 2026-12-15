@@ -28,12 +28,14 @@
 // output here is allowlisted by PUBLIC_EXCLUDE below, and test/site-build.mjs
 // asserts none of those reach dist/.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { Liquid } from "liquidjs";
 import MarkdownIt from "markdown-it";
 import * as yaml from "js-yaml";
+import { listFiles, checkPublishManifest } from "./publish-manifest.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Never published, whatever _config.yml says. Each was being served by the
 // Jekyll build.
@@ -369,9 +371,8 @@ export async function build({
     JSON.stringify({ ...release, built_at: BUILD_TIME.toISOString() }) + "\n");
 
   // Nothing outside the publish manifest may reach dist/ (see below).
-  const files = fs.readdirSync(OUT, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile()).map((e) => path.relative(OUT, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/"));
-  const unexpected = checkPublishManifest(files);
+  const files = listFiles(OUT);
+  const unexpected = checkPublishManifest(files, undefined, "pages");
   if (unexpected.length)
     throw new Error(`dist/ holds files outside the publish manifest (scripts/publish-manifest.json): ${unexpected.slice(0, 10).join(", ")}`);
 
@@ -402,15 +403,12 @@ export function releaseIdentity(env = process.env) {
 // published by default. The manifest is the allowlist that closes that gap:
 // every top-level entry of dist/ must be listed, and no source-type file may
 // appear at any depth. Publishing something new is then a reviewed change to
-// scripts/publish-manifest.json.
-const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/publish-manifest.json"), "utf8"));
-export function checkPublishManifest(files, manifest = MANIFEST) {
-  const top = new Set(manifest.top_level);
-  const banned = new RegExp(`\\.(${manifest.forbidden_extensions.join("|")})$`, "i");
-  return files.filter((f) => !top.has(f.split("/")[0]) || banned.test(f) || f.split("/").some((p) => /^\./.test(p)));
-}
+// scripts/publish-manifest.json. The Worker's assets build enforces the same
+// manifest (scripts/release-assets.mjs check-publish), so both share
+// scripts/publish-manifest.mjs; re-exported here for test/site-build.mjs.
+export { checkPublishManifest };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const t0 = Date.now();
   const r = await build();
   console.log(`built ${r.pages} pages + ${r.statics} static files → ${path.relative(ROOT, r.out)}/ in ${Date.now() - t0}ms`);

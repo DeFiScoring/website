@@ -75,7 +75,7 @@ export const DATASETS = Object.freeze({
   sanctions_list: {
     owner_job: "sanctions-refresh", owner_issue: "#116",
     cadence_ms: 1 * DAY, stale_after_ms: 48 * HOUR, withhold_after_ms: 7 * DAY, approved: false,
-    basis: "daily 03:17 cron; STALE_AFTER_MS 48 h already used by worker/lib/sanctions.js health",
+    basis: "daily 03:17 cron; sanctions.js status reads this row (exactly 48 h is stale)",
     consequence: "screening shows the list age; past withhold the seed floor is the only list",
   },
   nft_floor: {

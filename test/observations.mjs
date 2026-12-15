@@ -5,8 +5,17 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import {
   OBSERVATION_STATUSES, STATUS_EXTENSIONS, appendPrice, appendSupply, appendFx, appendTvl,
-  computeCap, computeFdv, latestPrice, latestSupply, capInputs, NAMED_QUERIES,
+  computeCap as computeCapAt, computeFdv as computeFdvAt, latestPrice, latestSupply, capInputs, NAMED_QUERIES,
+  RECORDED_AT_SKEW_MS,
 } from "../worker/lib/observations.js";
+import { circulatingCapUsd, CAP_MATH_VERSION } from "../worker/lib/cap-math.js";
+
+// The fixtures simulate time: a derivation "recorded at T" runs with the
+// writer's clock at T. The checks in section 8c call the helpers directly
+// with a clock that differs from the claimed recorded_at (#587).
+const clockOf = (o) => ({ now: o?.recorded_at ?? Date.now() });
+const computeCap = (d, o, c) => computeCapAt(d, o, c ?? clockOf(o));
+const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? clockOf(o));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..");
@@ -57,6 +66,8 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
     const pinned = ["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "conflicting"];
     check("statuses equal the spellings #265 freezes (pinned until it merges)", JSON.stringify(OBSERVATION_STATUSES) === JSON.stringify(pinned));
   }
+  check("statuses are imported from worker/lib/data-status.js, not copied (#160)", /import \{ STATUSES \} from '\.\/data-status\.js'/.test(readFileSync(path.join(root, "worker/lib/observations.js"), "utf8")) &&
+    JSON.stringify(OBSERVATION_STATUSES) === JSON.stringify(["observed", "observed_zero", "stale", "partial", "unavailable", "insufficient", "conflicting"]));
   check("documented extensions are exactly superseded/computed/withheld/restated", STATUS_EXTENSIONS.join() === "superseded,computed,withheld,restated");
   check("helper: a status outside the vocabulary is a TypeError", await typeErr(px({ price: "1", status: "ok" })));
   check("schema: a status outside the vocabulary is rejected",
@@ -242,19 +253,73 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("a row recorded at T cannot use an FX rate ingested at T + 1 h", await refused(computeCap, cap({ price_obs_id: eur.obs_id, fx_obs_id: lateFx.obs_id }), LATE));
   const fxOk = await computeCap(db, cap({ price_obs_id: eur.obs_id, fx_obs_id: lateFx.obs_id, recorded_at: T + H }));
   check("…and recorded at the FX ingestion time it computes", fxOk.status === "computed" && fxOk.value === "30.000000", fxOk);
+  // FX has no subject: its identity is the currency pair, which the arithmetic
+  // checks against the price currency. A wrong pair is stored as withheld
+  // unit-mismatch, never computed.
+  const gbp = await appendFx(db, { base: "GBP", quote: "USD", rate: "1.25", fx_date: "2026-12-01", source_id: "src:ecb", ...at, status: "observed", ...ev });
+  const wrongPair = await computeCap(db, cap({ price_obs_id: eur.obs_id, fx_obs_id: gbp.obs_id }));
+  check("an FX rate for another currency pair (GBP→USD for a EUR price) is withheld unit-mismatch, not computed", wrongPair.status === "withheld" && wrongPair.exclusion_reason === "unit-mismatch", wrongPair);
+  const fxOnUsd = await computeCap(db, cap({ fx_obs_id: gbp.obs_id }));
+  check("an FX rate passed with a USD price is withheld unit-mismatch", fxOnUsd.status === "withheld" && fxOnUsd.exclusion_reason === "unit-mismatch", fxOnUsd);
   const byDefault = await computeCap(db, { subject: D, effective_at: T, price_obs_id: lateP.obs_id, supply_obs_id: lateS.obs_id });
   check("recorded_at defaults to now: late-arriving inputs for a past effective time compute", byDefault.status === "computed" && byDefault.value === "3600.000000", byDefault);
 
-  // Open decision (#588): an input already restated when the row is recorded is
-  // still accepted when passed by id. This pins the present behaviour so that
-  // deciding otherwise is a visible change here and in the contract.
+  // Owner decision (#588): an explicitly cited superseded input remains allowed;
+  // latest readers still return its restatement.
   const F = { subject_type: "asset", subject_id: "ast_" + "8".repeat(26) };
   const p0 = await px({ subject: F, price: "3", observed_at: T - H, ingested_at: T - H });
   const p1 = await px({ subject: F, price: "4", observed_at: T - H, ingested_at: T - H / 2, supersedes: p0.obs_id });
   const sf = await sup({ subject: F, amount_base: "100", ...whole });
   check("reader: the restatement, not the superseded price, is latest as of T", (await latestPrice(db, F, { asOf: T })).obs_id === p1.obs_id);
   const fromOld = await computeCap(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p0.obs_id, supply_obs_id: sf.obs_id });
-  check("undecided (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
+  check("owner policy (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
+}
+
+// ---- 8c. recorded_at is the writer's clock, not the caller's claim (#587) ------------------------
+{
+  const G = { subject_type: "asset", subject_id: "ast_" + "9".repeat(26) };
+  const at = { observed_at: T - H, ingested_at: T - H };
+  const pg = await px({ subject: G, price: "2", ...at });
+  const sg = await sup({ subject: G, amount_base: "10", decimals: 0, ...at });
+  const mg = await sup({ subject: G, definition: "max", amount_base: "20", decimals: 0, ...at });
+  const base = { subject: G, effective_at: T, price_obs_id: pg.obs_id, supply_obs_id: sg.obs_id };
+  const NOW = T + 5 * H;
+  const rows = () => db.db.prepare("SELECT (SELECT COUNT(*) FROM cap_observations) + (SELECT COUNT(*) FROM fdv_observations) AS n").get().n;
+  async function refusedAt(fn, o, clock) {
+    const before = rows();
+    try { await fn(db, o, clock); return false; } catch (e) { return e instanceof TypeError && /cannot be back-dated or forward-dated/.test(e.message) && rows() === before; }
+  }
+  const stored = async (tbl, col, idv) => (await db.prepare(`SELECT recorded_at FROM ${tbl} WHERE ${col} = ?`).bind(idv).first()).recorded_at;
+
+  const plain = await computeCapAt(db, base, { now: NOW });
+  check("no recorded_at given: the stored recorded_at is the writer's clock", plain.status === "computed" && (await stored("cap_observations", "cap_id", plain.cap_id)) === NOW);
+  const near = await computeCapAt(db, { ...base, recorded_at: NOW - RECORDED_AT_SKEW_MS }, { now: NOW });
+  check("a recorded_at within the skew allowance is accepted, and the clock is what is stored", near.status === "computed" && (await stored("cap_observations", "cap_id", near.cap_id)) === NOW);
+  check("a cap back-dated beyond the allowance is refused, nothing stored", await refusedAt(computeCapAt, { ...base, recorded_at: NOW - RECORDED_AT_SKEW_MS - 1 }, { now: NOW }));
+  check("a cap back-dated by five hours is refused, nothing stored", await refusedAt(computeCapAt, { ...base, recorded_at: T }, { now: NOW }));
+  check("an FDV back-dated by five hours is refused, nothing stored", await refusedAt(computeFdvAt, { ...base, supply_obs_id: mg.obs_id, recorded_at: T }, { now: NOW }));
+  check("a forward-dated row is refused too, nothing stored", await refusedAt(computeCapAt, { ...base, recorded_at: NOW + RECORDED_AT_SKEW_MS + 1 }, { now: NOW }));
+  const fdvNow = await computeFdvAt(db, { ...base, supply_obs_id: mg.obs_id }, { now: NOW });
+  check("an FDV for a past effective time records at the clock (a backfill is new knowledge)", fdvNow.value === "40.000000" && (await stored("fdv_observations", "fdv_id", fdvNow.fdv_id)) === NOW);
+  const real = await computeCapAt(db, base);
+  const realAt = await stored("cap_observations", "cap_id", real.cap_id);
+  check("with no clock injected the writer's clock is Date.now()", Math.abs(realAt - Date.now()) < 60000, realAt);
+}
+
+// ---- 8d. replay: every stored computed cap is reproduced from its cited rows (#163) ------------------
+{
+  const caps = db.db.prepare("SELECT cap_id FROM cap_observations WHERE status = 'computed'").all();
+  const bad = [];
+  for (const { cap_id } of caps) {
+    const i = await capInputs(db, cap_id);
+    const r = circulatingCapUsd(
+      { base: i.supply.amount_base, decimals: i.supply.decimals },
+      { amount: i.price.price, currency: i.price.quote_currency },
+      i.fx ? { base: i.fx.base, quote: i.fx.quote, rate: i.fx.rate, date: i.fx.fx_date, kind: "fiat" } : undefined,
+    );
+    if (r.value !== i.cap.value || r.exact !== i.cap.exact || r.sortKey !== i.cap.sort_key || i.cap.arithmetic_version !== CAP_MATH_VERSION) bad.push({ cap_id, stored: i.cap.value, replayed: r.value });
+  }
+  check(`replay: all ${caps.length} stored computed caps recompute to the same value, exact product and sort key under arithmetic ${CAP_MATH_VERSION}`, caps.length >= 10 && bad.length === 0, bad);
 }
 
 // ---- 9. indexed access -------------------------------------------------------------------------------
@@ -287,7 +352,7 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("contract: same-subject rule names both subject columns (#588)", ["`subject_type`", "`subject_id`", "`computeCap`", "`computeFdv`"].every((w) => rule("Same subject\\.").includes(w)));
   check("contract: availability rule compares ingested_at with recorded_at, not effective_at (#588)", /`ingested_at` no later than the derived row's `recorded_at`/.test(rule("Inputs known when recorded\\.")) && /not `effective_at`/.test(rule("Inputs known when recorded\\.")));
   check("contract: refusal form is a TypeError with nothing stored (#588)", /`TypeError` and stores nothing/.test(rule("Refusal form\\.")) && /No `withheld` row/.test(rule("Refusal form\\.")));
-  check("contract: superseded inputs are recorded as an open decision (#588)", /open decision \(#588\)/.test(rule("Superseded inputs: undecided\\.")));
+  check("contract: owner allows explicit superseded inputs with identity and availability guards (#588)", /Owner decision[^\n]*explicitly cite[^\n]*Subject identity and availability checks/.test(rule("Superseded inputs: allowed by ID\\.")));
 }
 
 const failed = results.filter((r) => !r.ok);

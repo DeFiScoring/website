@@ -17,23 +17,29 @@
 // When a file differs, the report names the first differing line, so a
 // difference is a finding rather than a percentage.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import crypto from "node:crypto";
 import { isUtf8 } from "node:buffer";
+import { MANIFEST } from "./publish-manifest.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : d; };
 const OLD = arg("--old", "_site"), NEW = arg("--new", "dist");
 
-// Removed on purpose: each was public only because Jekyll publishes any file
-// without front matter.
-export const INTENTIONALLY_DROPPED = [
-  /^docs\//, /^SECRETS\.md$/, /^threat_model\.md$/, /^AUDIT\.md$/, /^CHANGELOG\.md$/,
-  /^package(-lock)?\.json$/,
-];
-// New on purpose.
+// The reviewed differences between the two file lists, and nothing else
+// (#555). Both builds publish exactly what scripts/publish-manifest.json
+// allows: the Jekyll baseline excludes docs/, SECRETS.md, threat_model.md,
+// AUDIT.md, CHANGELOG.md and package(-lock).json in _config.yml, so none of
+// them is "dropped on purpose" any more, and one reappearing in _site fails
+// here as unexplained. A top-level entry only one build may publish is listed
+// in the manifest's only_worker / only_pages.
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const entry = (t) => new RegExp(`^${escape(t)}(/|$)`);
+export const INTENTIONALLY_DROPPED = (MANIFEST.only_worker || []).map(entry);
 export const INTENTIONALLY_ADDED = [
-  /^release\.json$/,          // identifies the build to the canary
-  /^_worker\.js$/, /^_routes\.json$/, /^_headers$/, /^_redirects$/, // Pages platform files
+  /^release\.json$/,          // identifies the build to the canary (only deploy runs stamp _site)
+  ...(MANIFEST.only_pages || []).map(entry), // _worker.js, the Pages router
+  /^_routes\.json$/, /^_headers$/, /^_redirects$/, // Pages platform files
 ];
 
 function files(dir, rel = "") {
@@ -71,7 +77,7 @@ export const REQUIRED_ROUTES = [
 export const BUILD_TIME_ELEMENTS = { "feed.xml": ["updated"], "sitemap.xml": ["lastmod"] };
 export const GENERATED_JSON_FIELDS = { "assets/data/protocols.json": ["generated_at"] };
 
-const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)`;
+const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:[+-]\d\d:\d\d|Z)`;
 
 // A tree's build time is what its feed says: the feed's own <updated> (not an
 // entry's) is site.time in both builds. No feed, no build time, nothing masked.
@@ -211,7 +217,7 @@ export function compare(oldDir = OLD, newDir = NEW) {
   return report;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const r = compare();
   console.log(`files compared:            ${r.compared}`);
   console.log(`byte-identical:            ${r.identical}`);

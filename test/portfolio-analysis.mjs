@@ -25,8 +25,10 @@ function ok(name, cond, detail) {
 
 const GOLDEN = path.join(ROOT, "test/fixtures/portfolio-analysis/peg-loss.golden.json");
 const raw = readFileSync(GOLDEN);
-ok("golden payload is the byte-for-byte copy of PR #426's file",
-  createHash("sha256").update(raw).digest("hex") === "5e0172aaaa6118a44de22c39442bf511ac7f2b33f33d500b8861ad13824f3d2b");
+// Re-pinned for scenarios contract 2.0.0 (#567) and analysis contract 1.1.0 (#229): only analysis_id, the
+// scenario run_id and the two contract_version fields changed; every figure is unchanged.
+ok("golden payload is the byte-for-byte copy of the adapter's file (test/portfolio-adapter.mjs)",
+  createHash("sha256").update(raw).digest("hex") === "dc57b86359c6089b6a6f03bf95a8450d38294a1f32745e28ef4645512961b7b0");
 const G = JSON.parse(raw);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -93,6 +95,15 @@ ok("scenario: shares as percent", /Share of priced exposure in the shocked asset
 
 const nr = clone(G); nr.scenario.results[1] = { metric: "value_change", unit: "USD", value: null, low: null, high: null, range_basis: null, status: "range_not_available", reason: "no stated parameter range" };
 ok("scenario: range not available says why, no figure", /Scenario value change no value Range not available: no stated parameter range/.test(text(P.render(nr))));
+const nd = clone(G); nd.scenario.results[3] = { metric: "concentration_share_after", unit: "fraction of valued exposure", value: null, low: null, high: null, range_basis: null, status: "not_defined", reason: "zero_valued_exposure: nothing valued is left after the loss" };
+const ndText = text(P.render(nd));
+ok("scenario: a not_defined share says so with its reason and shows no 0%", /not defined Not defined: zero_valued_exposure/.test(ndText) && !/after 0\.0%/.test(ndText), ndText.slice(ndText.indexOf("after"), ndText.indexOf("after") + 160));
+const nb = clone(G); Object.assign(nb.scenario.results[3], { low: null, undefined_bounds: ["low"], reason: "zero_valued_exposure: nothing valued is left after the loss" });
+const nbHtml = P.render(nb);
+ok("scenario: one undefined bound is named, the other bound and the value stay", /data-undefined-bounds="low"/.test(nbHtml) && /not defined to /.test(text(nbHtml)), text(nbHtml).slice(text(nbHtml).indexOf("after"), text(nbHtml).indexOf("after") + 200));
+const down = clone(G); down.totals.valued = null; down.totals.valued_status = "unavailable"; down.totals.valued_reason = "every source read failed: nothing was read, so there is no total"; down.totals.unavailable_count = 2;
+const downText = text(P.render(down));
+ok("summary: when nothing was read there is no subtotal and no $0, with the reason", /No subtotal every source read failed/.test(downText) && !/\$0(\.00)?\b/.test(downText.slice(0, downText.indexOf("Leaves out"))), downText.slice(0, 300));
 const none = clone(G); none.scenario = null;
 ok("scenario: none run is said", /No scenario was run/.test(P.render(none)));
 

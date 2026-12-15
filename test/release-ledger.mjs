@@ -25,7 +25,9 @@ const rec = (commit, end_state, { id, attempt = 1, at, uploaded = at, uploadAtte
   schema: 1, commit, end_state, generated_at: at,
   run: { id: String(id), attempt, event: verifyOnly ? "workflow_dispatch" : "push", verify_only: verifyOnly },
   candidate: { artifact_id: verifyOnly ? null : `70${id}`, artifact_digest: verifyOnly ? null : digest },
-  upload: verifyOnly ? { outcome: "not-run (verify-only dispatch)" } : { outcome: end_state === "not-published" ? "failure" : "success", attempt: uploadAttempt, version_id: end_state === "not-published" ? null : vid, finished_at: uploaded },
+  upload: verifyOnly ? { outcome: "not-run (verify-only dispatch)" } : { outcome: end_state === "not-published" ? "failure" : "success", attempt: uploadAttempt, version_id: end_state === "not-published" ? null : vid, finished_at: uploaded,
+    // Receipts written since #553 name the artifact they uploaded.
+    artifact_digest: end_state === "not-published" ? null : digest },
   verify: { attempt, expected_release: end_state === "not-published" ? null : expected, checked_at: end_state === "not-published" ? null : checked, failing_checks: failing },
 });
 const records = [
@@ -131,7 +133,16 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
   check("#553 …with a smoke record for another commit", /not this commit/.test(excluded(claims((r) => ({ verify: { ...r.verify, expected_release: A } })))));
   check("#553 …with no upload time on record", /no finish time/.test(excluded(claims((r) => ({ upload: { ...r.upload, finished_at: undefined } })))));
   check("#553 …with no Worker version id", excluded(claims((r) => ({ upload: { ...r.upload, version_id: null } }))) === "no Worker version id on record");
-  check("#553 …with no artifact digest", excluded(claims(() => ({ candidate: { artifact_id: null, artifact_digest: null } }))) === "no artifact digest on record");
+  check("#553 …with no artifact digest", excluded(claims((r) => ({ candidate: { artifact_id: null, artifact_digest: null }, upload: { ...r.upload, artifact_digest: null } }))) === "no artifact digest on record");
+  // A receipt written before #553 names no artifact; the record's candidate digest stands in only when
+  // the record was written by the attempt that uploaded. A later attempt (re-run all) rebuilt the
+  // candidate, so its digest is not what was uploaded (gap C probe 9).
+  const legacy = (attempt) => claims((r) => ({ run: { ...r.run, attempt }, candidate: { artifact_id: "rebuilt", artifact_digest: "f".repeat(64) },
+    upload: { ...r.upload, artifact_digest: undefined, artifact_id: undefined, attempt: 1 } }));
+  check("#553 a legacy receipt with no digest, record written by a later attempt: excluded, the rebuilt digest is not the uploaded one",
+    excluded(legacy(2)) === "artifact digest not bound to the uploading attempt" && buildLedger([a1, legacy(2)]).current.artifact_digest === null, buildLedger([a1, legacy(2)]).current);
+  check("#553 control: the same legacy receipt with the record written by the uploading attempt uses the candidate digest",
+    buildLedger([a1, legacy(1)]).rollback_target.commit === B && buildLedger([a1, legacy(1)]).current.artifact_digest === "f".repeat(64));
   check("#553 control: the same record with its evidence intact is the rollback target", buildLedger([a1, claims(() => ({}))]).rollback_target.commit === B);
 
   // Unknown upload outcomes.
@@ -174,8 +185,12 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
     buildLedger([a1, b1u, verifyOnly(B, "108", T(11, 30))]).rollback_target.commit === B);
   check("#553 a verify_only record whose smoke names another commit changes nothing",
     JSON.stringify(buildLedger([a1, b1u, { ...verifyOnly(B, "108", T(11, 30)), verify: { ...verifyOnly(B, "108", T(11, 30)).verify, expected_release: A } }])) === before);
+  // Expectation change (S02, #584 open decision): B's own check at 11:00:30 failed after this
+  // 11:00 pass, so B's latest check failed and B is no longer offered as the rollback target.
+  L = buildLedger([a1, b1u, verifyOnly(B, "108", T(11))]);
   check("#553 a verify_only check made at the instant the upload finished counts",
-    buildLedger([a1, b1u, verifyOnly(B, "108", T(11))]).rollback_target.commit === B && b1u.upload.finished_at === T(11));
+    L.entries[1].end_state === "verify-rerun-passed" && L.entries[1].verified_at === T(11) && b1u.upload.finished_at === T(11)
+    && /latest check failed/.test(L.entries[1].rollback_excluded) && L.rollback_target.commit === A, L.entries[1]);
   // A verify_only dispatch that failed verifies nothing, whatever its smoke
   // record names: end states, verified-at, order, current and rollback target
   // stay as they were. Since #584 the entry does carry the check (below).
@@ -199,11 +214,15 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
   L = buildLedger([failedOnly(B, "108", T(11, 30)), a1, b1]);
   check("#584 a failed verify_only check of a verified entry becomes its last_verify",
     lv(L.current) === `fail@${T(11, 30)} run 108 verify_only` && L.current.last_verify.failing_checks.join() === "site-release", L.current);
-  check("#584 …and changes nothing else: end state, verified-at, order and rollback target are as before (#553 decides eligibility)",
-    L.current.end_state === "published-verified" && L.current.verified_at === b1.verify.checked_at && L.current.rollback_eligible === true && L.rollback_target === L.current &&
-    sansCheck(L) === sansCheck(JSON.parse(verifiedB)) && JSON.stringify(L) !== verifiedB, L.current);
+  // Expectation change (S02): the #584 question "does a failed re-check remove rollback eligibility"
+  // is open; the safe answer is yes. End state, verified-at and order are unchanged.
+  const sansEligibility = (l) => JSON.stringify(l, (k, v) => (["last_verify", "rollback_eligible", "rollback_excluded", "rollback_target"].includes(k) ? undefined : v));
+  check("#584 …and changes nothing else: end state, verified-at and order are as before; the entry is no longer a rollback target",
+    L.current.end_state === "published-verified" && L.current.verified_at === b1.verify.checked_at && L.current.rollback_eligible === false &&
+    L.current.rollback_excluded === `latest check failed (${T(11, 30)}, run 108)` && L.rollback_target.commit === A &&
+    sansEligibility(L) === sansEligibility(JSON.parse(verifiedB)) && JSON.stringify(L) !== verifiedB, L.current);
   check("#584 summary: a verified entry whose latest check failed says so next to its verified-at",
-    summaryMarkdown(L, null).includes(`| published-verified | ${T(11)} | ${b1.verify.checked_at}; latest check failed ${T(11, 30)} (run 108) | yes |`) &&
+    summaryMarkdown(L, null).includes(`| published-verified | ${T(11)} | ${b1.verify.checked_at}; latest check failed ${T(11, 30)} (run 108) | no: latest check failed (${T(11, 30)}, run 108) |`) &&
     !summaryMarkdown(buildLedger([a1, b1]), null).includes("latest check"), summaryMarkdown(L, null));
   L = buildLedger([a1, b1, failedOnly(B, "108", T(11, 30), { unreachable: true })]);
   check("#584 a verify_only check that got no answer is carried as unreachable, not as a failed assertion",
@@ -214,14 +233,31 @@ check("empty or foreign JSON is ignored", buildLedger([null, {}, { schema: 2, co
     lv(L.current) === `pass@${T(12)} run 110 verify_only` && L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(12), L.current);
   L = buildLedger([failedOnly(B, "110", T(12)), verifyOnly(B, "108", T(11, 30)), b1u, a1]);
   check("#584 a failed verify_only check after a passing one is the last_verify; the entry stays verify-rerun-passed",
-    lv(L.current) === `fail@${T(12)} run 110 verify_only` && L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(11, 30) && L.rollback_target === L.current, L.current);
+    lv(L.current) === `fail@${T(12)} run 110 verify_only` && L.current.end_state === "verify-rerun-passed" && L.current.verified_at === T(11, 30)
+    && L.current.rollback_eligible === false && L.rollback_target.commit === A, L.current);
   // The same binding as a passing check (#553): the commit, and the upload that had finished.
   check("#584 a failed verify_only check dated before the upload is not about it",
     JSON.stringify(buildLedger([a1, b1, failedOnly(B, "108", T(10, 30))])) === verifiedB);
   check("#584 a failed verify_only record whose smoke names another commit marks nothing",
     JSON.stringify(buildLedger([a1, b1, { ...failedCheck, verify: { ...failedCheck.verify, expected_release: A } }])) === verifiedB);
-  check("#584 a failed verify_only record with no smoke record names no check and marks nothing",
-    JSON.stringify(buildLedger([a1, b1, buildRecord({ commit: B, runId: "108", runAttempt: 1, event: "workflow_dispatch", test: "success", upload: "skipped", verify: "failure", verifyOnly: true, smoke: null, at: T(11, 30) })])) === verifiedB);
+  // Expectation change (S02, gap B item 4): a verify_only run that left no smoke record (timeout,
+  // cancel, crash) used to mark nothing, so the release stayed verified by its latest check. It
+  // checked nothing, which is not a pass: it is now carried as last_verify { ok: false, no_result }
+  // at the time its record was written, and the entry stops being a rollback target.
+  const voNoSmoke = buildRecord({ commit: B, runId: "108", runAttempt: 1, event: "workflow_dispatch", test: "success", upload: "skipped", verify: "failure", verifyOnly: true, smoke: null, at: T(11, 30) });
+  L = buildLedger([a1, b1, voNoSmoke]);
+  check("#584 a failed verify_only record with no smoke record is a latest check with no result: not a pass",
+    L.current.last_verify?.ok === false && L.current.last_verify.no_result === true && L.current.last_verify.checked_at === T(11, 30) && L.current.last_verify.run_id === "108"
+    && L.current.end_state === "published-verified" && L.current.verified_at === b1.verify.checked_at && L.current.rollback_eligible === false && L.rollback_target.commit === A
+    && sansEligibility(L) === sansEligibility(JSON.parse(verifiedB)), L.current);
+  check("#584 …the summary says the latest check left no result",
+    summaryMarkdown(L, null).includes(`latest check left no result ${T(11, 30)} (run 108)`), summaryMarkdown(L, null));
+  check("#584 …one written before the upload finished is not about it",
+    JSON.stringify(buildLedger([a1, b1, { ...voNoSmoke, generated_at: T(10, 30) }])) === verifiedB);
+  check("#584 …a passing check made after it is the latest word again",
+    buildLedger([a1, b1, voNoSmoke, verifyOnly(B, "111", T(12))]).rollback_target.commit === B);
+  check("#584 …a passing verify_only run of a release is not a no-result check, even with no check time",
+    JSON.stringify(buildLedger([a1, b1, { ...verifyOnly(B, "111", T(12)), verify: { ...verifyOnly(B, "111", T(12)).verify, checked_at: null } }])) === verifiedB);
   const a1Again = run(A, "109", { up: T(14), vid: "aaaaaaaa-2222-4000-8000-000000000000", gen: T(14, 2) });
   L = buildLedger([a1, b1, a1Again, failedOnly(A, "107", T(12, 5))]);
   check("#584 a failed verify_only check marks the upload that had finished when it ran, not a later upload of the same commit",
@@ -455,7 +491,13 @@ check("attest.yml: the fixtures also run when the record script the ledger impor
   /pull_request:\n\s+paths:\n(?:\s+(?:-|#) .*\n)*?\s+- scripts\/release-record\.mjs\n/.test(wf), wf.slice(0, 1400));
 check("attest.yml: the ledger step is given the fetch report the collect step before it wrote (#585)",
   /release-evidence\.mjs collect [^\n]*--report (\S+)\n[\s\S]*?release-ledger\.mjs [^\n]*--fetch-report \1(\s|$)/.test(wf), wf.slice(wf.indexOf("- name: Collect release records"), wf.indexOf("- name: Release evidence")));
-check("attest.yml: still no secrets, and only read permissions", !/secrets\./.test(wf) && !/: write/.test(wf) && /actions: read/.test(wf));
+// The one secret is the external heartbeat URL (#573), read only by the scheduled
+// completion step; test/workflow-guards.mjs pins that step. Nothing else.
+const secretRefs = [...wf.matchAll(/secrets\.([A-Za-z_]+)/g)].map((m) => m[1]);
+check("attest.yml: only the heartbeat secret, once, and only read permissions",
+  JSON.stringify(secretRefs) === '["ATTEST_HEARTBEAT_URL"]' && !/: write/.test(wf) && /actions: read/.test(wf), secretRefs);
+check("attest.yml: the heartbeat step runs only on the schedule, after the evidence files and upload succeeded",
+  /- name: External attestation heartbeat\n\s+if: \$\{\{ !cancelled\(\) && github\.event_name == 'schedule' && steps\.evidence-files\.outcome == 'success' && steps\.evidence-upload\.outcome == 'success' \}\}\n/.test(wf));
 
 const failed = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

@@ -174,6 +174,8 @@ check("replay export is byte-identical across delivery orders", exp === exp2);
 const header = JSON.parse(exp.split("\n")[0]);
 check("replay export header states format, range, cutoff and first archive date",
   header.format === ARCHIVE_FORMAT && header.from === dayDate(1) && header.to === dayDate(30) && header.first_archive_date === START && /cannot start before/.test(header.note));
+check("replay export header note states the first-archive-date caveat: no earlier window unless a licensed historical dataset is added (#245)",
+  /cannot start before first_archive_date unless a licensed historical dataset is added/.test(header.note), header.note);
 check("replay export as of day 30 excludes the restatement ingested on day 35",
   !exp.includes(allVersions[1].content_hash) && exp.includes(allVersions[0].content_hash));
 const back = importReplay(exportReplay(archive, { from: dayDate(1), to: dayDate(60) }));

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>12 · engineering handoff</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #262626;padding:8px 10px;text-align:left;vertical-align:top}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px">
+      <div style="min-width: 0">
+        <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Engineering handoff · prompt 12</h1>
+        <p style="margin: 4px 0 0 0; color: #C4C4C4">Research prototype · simulated data · components, tokens, breakpoints, states, copy, field mapping and acceptance tests. Nothing here is implemented or tested.</p>
+      </div>
+      <nav aria-label="Related" style="display: flex; flex-wrap: wrap; gap: 8px">
+        <a href="Q12Defects.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid #737373; border-radius: 6px; text-decoration: none">Ranked defects</a>
+        <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid #737373; border-radius: 6px; text-decoration: none">Hub</a>
+      </nav>
+    </div>
+
+    <section aria-labelledby="ci" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 id="ci" style="margin: 0; font-size: 20px">Component inventory</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+        <div role="group" aria-label="Components" style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+          <sc-for list="{{ comps }}" as="c" hint-placeholder-count="10">
+            <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; text-align: left; font: inherit; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 12px; color: #F5F5F5; background: {{ c.bg }}; border: 1px solid {{ c.bd }}; border-radius: 6px"><span style="font-family: ui-monospace, Menlo, monospace; font-size: 14px">{{ c.name }}</span><span style="font-size: 13px; color: {{ c.tagFg }}">{{ c.tag }}</span></button>
+          </sc-for>
+        </div>
+        <div style="flex: 1.5 1 460px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <h3 style="margin: 0; font-size: 18px; font-family: ui-monospace, Menlo, monospace">{{ comp.name }}</h3>
+          <p style="margin: 0; color: #E5E5E5">{{ comp.purpose }}</p>
+          <dl style="margin: 0; display: grid; grid-template-columns: minmax(90px, 130px) minmax(0, 1fr); gap: 6px 14px">
+            <dt style="color: #A3A3A3">States</dt><dd style="margin: 0">{{ comp.states }}</dd>
+            <dt style="color: #A3A3A3">Tokens</dt><dd style="margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere">{{ comp.tokens }}</dd>
+            <dt style="color: #A3A3A3">Markup</dt><dd style="margin: 0">{{ comp.a11y }}</dd>
+            <dt style="color: #A3A3A3">Seen on</dt><dd style="margin: 0; color: #C4C4C4">{{ comp.boards }}</dd>
+          </dl>
+          <sc-if value="{{ isFull }}" hint-placeholder-val="{{ false }}">
+            <div style="background: #0A0A0A; border: 1px solid #333333; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px">
+              <span style="font-size: 13px; color: #A3A3A3">Live example · synthetic address</span>
+              <span style="font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere">{{ addr }}</span>
+              <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullExpanded }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #737373; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ fullLabel }}</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ isBadge }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Observed · provisional</span>
+              <span style="font-size: 13px; color: #E5E5E5; border: 1px solid #737373; border-radius: 4px; padding: 2px 8px">Finalized</span>
+              <span style="font-size: 13px; color: #FACC15; border: 1px solid #6B5A0A; border-radius: 4px; padding: 2px 8px">Stale · value withheld</span>
+              <span style="font-size: 13px; color: #FACC15; border: 1px solid #6B5A0A; border-radius: 4px; padding: 2px 8px">Unavailable · reason</span>
+              <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Corrected · v2</span>
+              <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Unsupported</span>
+              <span style="font-size: 13px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed</span>
+              <span style="font-size: 13px; color: #A3A3A3; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Existing route · behaviour not verified</span>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-labelledby="tk" style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="tk" style="margin: 0; font-size: 20px">Tokens</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 560px; font-size: 14px">
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px">Look tokens with values, use and computed contrast</caption>
+            <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3; font-weight: 500">Token</th><th scope="col" style="width: 22%; color: #A3A3A3; font-weight: 500">Value</th><th scope="col" style="width: 38%; color: #A3A3A3; font-weight: 500">Use</th><th scope="col" style="width: 20%; color: #A3A3A3; font-weight: 500">Computed contrast</th></tr></thead>
+            <tbody>
+              <tr><th scope="row" style="font-weight: 500">canvas</th><td>#0A0A0A</td><td>Page ground</td><td>n/a</td></tr>
+              <tr><th scope="row" style="font-weight: 500">panel</th><td>#141414 / #111111</td><td>Panels, radius 4–8 px</td><td>n/a</td></tr>
+              <tr><th scope="row" style="font-weight: 500">border-decor</th><td>#262626 / #333333</td><td>Panel edges only</td><td>Decorative</td></tr>
+              <tr><th scope="row" style="font-weight: 500">border-control</th><td>#737373</td><td>Chips, inputs, outlined buttons (new, D11)</td><td>4.18 : 1</td></tr>
+              <tr><th scope="row" style="font-weight: 500">text</th><td>#F5F5F5</td><td>Primary text</td><td>18.16 : 1</td></tr>
+              <tr><th scope="row" style="font-weight: 500">text-2</th><td>#C4C4C4</td><td>Secondary</td><td>10.56 : 1 on #141414</td></tr>
+              <tr><th scope="row" style="font-weight: 500">muted</th><td>#A3A3A3</td><td>Labels, metadata 12 px and up</td><td>7.30 : 1 on #141414</td></tr>
+              <tr><th scope="row" style="font-weight: 500">primary</th><td>#00F5FF, text #0A0A0A</td><td>One primary action per view; focus ring 2 px</td><td>14.62 : 1</td></tr>
+              <tr><th scope="row" style="font-weight: 500">warning</th><td>#FACC15; tint #1C1A0C / #6B5A0A / #FDE68A</td><td>Stale, missing, limits, gaps</td><td>12.93 : 1; tint 14.02 : 1</td></tr>
+              <tr><th scope="row" style="font-weight: 500">compare</th><td>#A855F7; #C084FC on lighter</td><td>Comparisons and Proposed only, 14 px and up</td><td>4.66 : 1 on #141414</td></tr>
+              <tr><th scope="row" style="font-weight: 500">breach</th><td>#F87171</td><td>Active breach only</td><td>7.16 : 1</td></tr>
+              <tr><th scope="row" style="font-weight: 500">light embed</th><td>#FFFFFF / #141414 / #525252 / #854D0E</td><td>Embeds only</td><td>18.42 / 7.81 / 6.85 : 1</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <span style="font-size: 13px; color: #A3A3A3">Ratios computed from hex values with the WCAG formula. Not measured on screens.</span>
+      </section>
+      <section aria-labelledby="bp" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="bp" style="margin: 0; font-size: 20px">Breakpoints</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 420px; font-size: 14px">
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px">The five viewports from brief 00 and their layout</caption>
+            <thead><tr><th scope="col" style="width: 22%; color: #A3A3A3; font-weight: 500">Viewport</th><th scope="col" style="width: 50%; color: #A3A3A3; font-weight: 500">Layout</th><th scope="col" style="width: 28%; color: #A3A3A3; font-weight: 500">Board</th></tr></thead>
+            <tbody>
+              <tr><th scope="row" style="font-weight: 500">320 × 568</th><td>One column, stacked pick-two, no root overflow, actions in header</td><td>Q12Pricing320</td></tr>
+              <tr><th scope="row" style="font-weight: 500">390 × 844</th><td>Primary design size; triage, then evidence sheet, then report actions</td><td>Q12Report390</td></tr>
+              <tr><th scope="row" style="font-weight: 500">430 × 932</th><td>Same as 390 with wider tables; no new layout</td><td>Q12Oracle430</td></tr>
+              <tr><th scope="row" style="font-weight: 500">768 × 1024</th><td>List above detail; rail appears; matrix still stacked</td><td>Tablet (pass 2)</td></tr>
+              <tr><th scope="row" style="font-weight: 500">1440 × 900</th><td>Rail, linked list and detail, full matrix</td><td>Desktop pages</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <span style="font-size: 13px; color: #A3A3A3">Switch at 768 and 1200 CSS px [NOT SET until tested]. 360 is covered by the 320 rules, reasoned and not measured.</span>
+      </section>
+    </div>
+
+    <section aria-labelledby="fm" style="display: flex; flex-direction: column; gap: 10px">
+      <h2 id="fm" style="margin: 0; font-size: 20px">One field contract · report ↔ API ↔ MCP for EX-104</h2>
+      <div role="group" aria-label="Case" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ cases }}" as="c" hint-placeholder-count="4">
+          <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+      <p role="status" style="margin: 0; color: #C4C4C4">{{ caseNote }}</p>
+      <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+        <table class="t" style="width: 100%; min-width: 900px; font-size: 14px">
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px">EX-104 field contract across report, API v2 and MCP for the selected case</caption>
+          <thead><tr><th scope="col" style="width: 18%; color: #A3A3A3; font-weight: 500">Report label</th><th scope="col" style="width: 18%; color: #A3A3A3; font-weight: 500">Report shows</th><th scope="col" style="width: 22%; color: #A3A3A3; font-weight: 500">API v2 · GET /v2/ratings/position/{subject}</th><th scope="col" style="width: 22%; color: #A3A3A3; font-weight: 500">MCP · ratings.position result</th><th scope="col" style="width: 20%; color: #A3A3A3; font-weight: 500">Rule</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ map }}" as="m" hint-placeholder-count="12">
+              <tr><th scope="row" style="font-weight: 500">{{ m.label }}</th><td style="color: {{ m.fg }}">{{ m.shown }}</td><td style="font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere">{{ m.api }}</td><td style="font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere">{{ m.mcp }}</td><td style="color: #C4C4C4">{{ m.rule }}</td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <span style="font-size: 13px; color: #A3A3A3">The MCP result is the API object verbatim inside an envelope { tool, grant_id, read_at }. The report CSV and JSON use the same field names. Endpoints are proposed; existing routes /api/wallet-score and /api/score/{slug} are “Existing route · behaviour not verified”.</span>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-labelledby="is" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="is" style="margin: 0; font-size: 20px">Interaction states</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 460px; font-size: 14px">
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px">Interaction states and their treatment</caption>
+            <thead><tr><th scope="col" style="width: 22%; color: #A3A3A3; font-weight: 500">State</th><th scope="col" style="width: 78%; color: #A3A3A3; font-weight: 500">Treatment</th></tr></thead>
+            <tbody>
+              <tr><th scope="row" style="font-weight: 500">Focus-visible</th><td>2 px #00F5FF outline, offset 2 px, on a, button, input, select, textarea</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Pressed / selected</th><td>#E5E5E5 fill, #0A0A0A text, aria-pressed="true"</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Disabled</th><td>#A3A3A3 text, #333333 border, a visible reason linked by aria-describedby</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Expanded</th><td>aria-expanded plus aria-controls; content directly follows the trigger</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Sheet / dialog</th><td>role="dialog" aria-modal="true", focus moves in, Escape closes, focus returns to the trigger</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Status change</th><td>role="status" for stale, recovered and denied; role="alert" only for failures</td></tr>
+              <tr><th scope="row" style="font-weight: 500">Target size</th><td>44 × 44 minimum; primary 48 px tall</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="cr" style="flex: 1 1 420px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="cr" style="margin: 0; font-size: 20px">Copy rules</h2>
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px">
+          <li>Every screen: “Research prototype · simulated data”.</li>
+          <li>Missing is “Unavailable” plus a reason, never 0, “—” alone or neutral.</li>
+          <li>Counts, not shares: “1 of 3 positions computable”.</li>
+          <li>Direction in words: “HF 1.25 → 1.0625 · less room”.</li>
+          <li>Non-prescriptive: “This position has less room”, not an instruction to trade.</li>
+          <li>Provisional is never called “confirmed” (D06). Finalized means finalized.</li>
+          <li>No claims of leadership, complete coverage, audit, compliance, advice, “safe” or “guaranteed”.</li>
+          <li>Unknowns are bracketed: [TEST PRICE], [NOT SET], [RETENTION RULE], [SLA HOURS].</li>
+        </ul>
+      </section>
+    </div>
+
+    <section aria-labelledby="at" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="at" style="margin: 0; font-size: 20px">Acceptance tests</h2>
+      <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+        <table class="t" style="width: 100%; min-width: 900px; font-size: 14px">
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px">Acceptance tests, Given / When / Then, with status</caption>
+          <thead><tr><th scope="col" style="width: 6%; color: #A3A3A3; font-weight: 500">ID</th><th scope="col" style="width: 27%; color: #A3A3A3; font-weight: 500">Given</th><th scope="col" style="width: 25%; color: #A3A3A3; font-weight: 500">When</th><th scope="col" style="width: 32%; color: #A3A3A3; font-weight: 500">Then</th><th scope="col" style="width: 10%; color: #A3A3A3; font-weight: 500">Status</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" style="font-weight: 500">AT1</th><td>The pricing page at 320 and at 360 CSS px</td><td>The page loads and the plan picks change</td><td>document width ≤ viewport width; no row is clipped</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT2</th><td>A report draft with 8 sections at 390 × 844</td><td>The page opens</td><td>Preview and Export are fully inside the first 844 px</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT3</th><td>EX-104 observed and no newer observation</td><td>The simulated clock reaches 12:02:00</td><td>No badge, chart or total shows 1.25 as current; the dated record keeps it</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT4</th><td>A report is open on EX-104</td><td>The P-01 price feed fails</td><td>The value is withheld, not 0; issue is blocked; CSV and JSON mark the status as unavailable</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT5</th><td>The feed recovers while the report is open</td><td>A new read arrives</td><td>The report offers an update and changes nothing until the user accepts</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT6</th><td>The same subject and time</td><td>The report CSV, API v2 and MCP tool are read</td><td>Every field in the contract has the same name and value in all three</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT7</th><td>Keyboard only, at 200% zoom</td><td>The user opens and closes every sheet and menu</td><td>Focus is visible, trapped while open and returned on close; no horizontal scroll</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT8</th><td>VoiceOver on iOS Safari and TalkBack on Android Chrome</td><td>The reader reads Q12Oracle430 in each state</td><td>Status changes are announced once and the order matches the visual order</td><td style="color: #FACC15">Untested</td></tr>
+            <tr><th scope="row" style="font-weight: 500">AT9</th><td>A notched phone in portrait</td><td>Bottom bars and sheets show</td><td>No action sits under the home indicator</td><td style="color: #FACC15">Untested</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section aria-labelledby="ut" style="flex: 1 1 420px; min-width: 0; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 6px; color: #FDE68A">
+        <h2 id="ut" style="margin: 0; font-size: 20px">Untested</h2>
+        <span>U093 · Keyboard and zoom run: not run. AT7 is the script.</span>
+        <span>U094 · Physical-device test: not run on iOS Safari or Android Chrome.</span>
+        <span>U095 · Accessibility audit: static source review only; not inferred from static appearance; untested on device.</span>
+        <span>Reduced motion, browser back, flaky connectivity and safe areas are untested on real browsers.</span>
+      </section>
+      <section aria-labelledby="sn" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="sn" style="margin: 0; font-size: 20px">State table and engineering notes</h2>
+        <div style="overflow-x: auto; border: 1px solid #262626; border-radius: 6px">
+          <table class="t" style="width: 100%; min-width: 420px; font-size: 14px">
+            <caption style="caption-side: top; text-align: left; font-size: 13px; color: #A3A3A3; padding: 8px 10px">Data states: status, value and UI treatment</caption>
+            <thead><tr><th scope="col" style="width: 26%; color: #A3A3A3; font-weight: 500">status</th><th scope="col" style="width: 22%; color: #A3A3A3; font-weight: 500">value</th><th scope="col" style="width: 52%; color: #A3A3A3; font-weight: 500">UI</th></tr></thead>
+            <tbody>
+              <tr><th scope="row" style="font-weight: 500">observed</th><td>number</td><td>Value with “provisional” or “finalized”</td></tr>
+              <tr><th scope="row" style="font-weight: 500">stale</th><td>null</td><td>Withheld, last value dated in text</td></tr>
+              <tr><th scope="row" style="font-weight: 500">unavailable</th><td>null</td><td>“Unavailable” plus missing[]</td></tr>
+              <tr><th scope="row" style="font-weight: 500">corrected</th><td>number</td><td>New value; supersedes names the old evidence</td></tr>
+              <tr><th scope="row" style="font-weight: 500">unsupported</th><td>null</td><td>Own excluded line</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: #E5E5E5">
+          <li>Derive “current” once from stale_after; every badge and chart reads that flag.</li>
+          <li>Times are full ISO 8601 with a date, for example 2026-12-15T12:00:00Z.</li>
+          <li>Keys are always masked, for example dsk_sbx_••••3f2a.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":3500}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { comp: 'StatusBadge', full: false, c: 'p01' }; }
+  renderVals() {
+    const s = this.state;
+    const C = [
+      ['AppHeader', 'Existing pattern', 'Title, back link and the “Research prototype · simulated data” line.', 'default', 'text, muted 12 px', 'h1 once per screen; back is an a with aria-label', 'Every board'],
+      ['ScenarioSwitcher', 'Prototype only', 'Buttons that walk through the states of one screen. Not shipped.', 'default, pressed', 'border-control, pressed #E5E5E5', 'role="group" + aria-pressed; status line role="status"', 'Q12 phones, pass 3 phones'],
+      ['StatusBadge', 'Core', 'Names the data state next to a value. Text always, colour second.', 'observed provisional, finalized, stale, unavailable, corrected, unsupported, proposed, existing route', 'warning for stale and unavailable; compare dashed for Proposed', 'Plain text span; never colour alone', 'Overview, DeskOverview, Q12Oracle430'],
+      ['ValueWithState', 'Core', 'A number that can be withheld. Shows “Current HF withheld” plus the dated last value.', 'current, withheld, unavailable', 'text, warning', 'The value and its state are read together', 'Q12Oracle430, Q12Report390'],
+      ['CoverageLine', 'Core', 'Separate labelled line for excluded or unsupported exposure, never folded into a total.', 'excluded, unsupported, unavailable', 'text-2', 'A row in the same table as computed positions', 'Report, Q12Oracle430'],
+      ['StressTable', 'Core', 'The 0 / −15 / −20 / −25% rows with direction in words.', 'shown, hidden while stale', 'text, warning', 'table with th scope', 'Q12Report390, Stress'],
+      ['AnnotatedChart', 'Core', 'Small inline SVG with labelled points and threshold.', 'drawn, removed while not current', 'text, warning threshold', 'role="img" with a summary aria-label', 'Q12Oracle430, DeskOverview'],
+      ['ReportActionBar', 'Fix D01', 'Preview (primary) and Export in the header region.', 'default, export open, denied, print failed', 'primary, border-control', 'role="group" aria-label="Report actions"', 'Q12Report390'],
+      ['ExportMenu', 'Core', 'Local CSV, JSON and Print. The signed archive is a separate, proposed action.', 'closed, open, print disabled', 'panel, border-control', 'aria-expanded and aria-controls on the trigger', 'Q12Report390, Report'],
+      ['BottomSheet', 'Fix D09', 'Evidence or detail sheet on phones.', 'closed, open', 'panel #111111, top radius 8 px', 'role="dialog" aria-modal="true"; safe-area padding', 'A23Phone'],
+      ['FullValue', 'Core', 'Shortened identifier with “Show full value” on demand.', 'short, full', 'monospace text', 'button with aria-expanded; overflow-wrap anywhere', 'Evidence, W14Phone, P15Contract'],
+      ['ProposedBadge', 'Core', 'Purple dashed “Proposed” versus grey “Existing route · behaviour not verified”.', 'proposed, existing', 'compare #A855F7 dashed', 'Text label, not colour alone', 'More, PlansPhone, R13Desk'],
+      ['PhoneTabBar', 'Fix D12', 'Overview, Positions, Alerts, Reports, More.', 'active, default', 'border-decor', 'nav with aria-current; bottom safe-area inset', 'PhoneNav']
+    ];
+    const comps = C.map(c => { const on = s.comp === c[0]; return { name: c[0], tag: c[1], tagFg: c[1].indexOf('Fix') === 0 ? '#FACC15' : '#A3A3A3', on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#111111', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ comp: c[0] }) }; });
+    const cc = C.find(c => c[0] === s.comp) || C[0];
+    const comp = { name: cc[0], purpose: cc[2], states: cc[3], tokens: cc[4], a11y: cc[5], boards: cc[6] };
+    const A = '0x00000000000000000000000000000000000c0017';
+    const K = { p01: 'P-01 · observed', p02: 'P-02 · unavailable', stale: 'P-01 · 12:02:00 stale', ex103: 'EX-103 · superseded' };
+    const cases = Object.keys(K).map(k => { const on = s.c === k; return { label: K[k], on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#737373', pick: () => this.setState({ c: k }) }; });
+    const V = {
+      p01: { subject: 'P-01', status: 'observed', finality: 'provisional', value: '1.25', ev: 'EX-104', missing: '[]', sup: 'EX-103', note: 'Observed, provisional. All three surfaces carry the same fields with the same values.' },
+      p02: { subject: 'P-02', status: 'unavailable', finality: 'null', value: 'null', ev: 'EX-104', missing: '["oracle_price_missing"]', sup: 'null', note: 'Missing price: value is null in the API and MCP and “Unavailable” in the report, never 0.' },
+      stale: { subject: 'P-01', status: 'stale', finality: 'provisional', value: 'null', ev: 'EX-104', missing: '["no_newer_observation"]', sup: 'EX-103', note: 'At 12:02:00 the current value is null everywhere; the dated observation stays in the evidence record.' },
+      ex103: { subject: 'P-01', status: 'corrected', finality: 'provisional', value: '1.25', ev: 'EX-104', missing: '[]', sup: 'EX-103', note: 'EX-103 was retracted at 12:00:40 and superseded by EX-104. Reports pinned to EX-103 show a correction.' }
+    }[s.c];
+    const nul = (x) => x === 'null';
+    const row = (label, shown, f, val, rule, warn) => ({ label, shown, api: f + ': ' + val, mcp: 'result.' + f + ': ' + val, rule, fg: warn ? '#FACC15' : '#F5F5F5' });
+    const map = [
+      row('Position', V.subject, 'subject', '"' + V.subject + '"', 'Same id everywhere'),
+      row('Chain / protocol', 'Ethereum / Aave V3 Core', 'chain, protocol', '"ethereum", "aave-v3-core"', 'Only proposed coverage'),
+      row('Status', { observed: 'Observed', unavailable: 'Unavailable', stale: 'Stale · value withheld', corrected: 'Corrected' }[V.status], 'status', '"' + V.status + '"', 'One enum, six values', V.status !== 'observed' && V.status !== 'corrected'),
+      row('Finality', nul(V.finality) ? 'Not applicable' : 'Provisional', 'finality', nul(V.finality) ? 'null' : '"' + V.finality + '"', 'Separate from status'),
+      row('Health factor', nul(V.value) ? (V.status === 'stale' ? 'Withheld · last 1.25 at 12:00:00 UTC' : 'Unavailable') : V.value, 'value', V.value, 'null is never 0', nul(V.value)),
+      row('Collateral', V.subject === 'P-02' ? 'Unavailable' : 'USD 12,500', 'collateral_usd', V.subject === 'P-02' ? 'null' : '12500', 'Eligible collateral', V.subject === 'P-02'),
+      row('Debt', V.subject === 'P-02' ? 'Unavailable' : 'USD 8,000', 'debt_usd', V.subject === 'P-02' ? 'null' : '8000', 'No fees or interest'),
+      row('Evidence', V.ev, 'evidence_id', '"' + V.ev + '"', 'Pinned per report version'),
+      row('Block', '24,000,000', 'observed_block', '24000000', 'Integer'),
+      row('Observed', '12:00:00 UTC, 15 Dec 2026', 'observed_at', '"2026-12-15T12:00:00Z"', 'ISO with date (D05)'),
+      row('Read', '12:00:18 UTC', 'read_at', '"2026-12-15T12:00:18Z"', 'Device or server read time'),
+      row('Model', 'hf-demo.1', 'model', '"hf-demo.1"', 'Specimen model'),
+      row('Missing', V.missing === '[]' ? 'None' : V.missing.replace(/[\[\]"]/g, ''), 'missing', V.missing, 'Reasons, machine-readable', V.missing !== '[]'),
+      row('Stale after', '12:02:00 UTC', 'stale_after', '"2026-12-15T12:02:00Z"', 'Drives every badge and chart'),
+      row('Supersedes', nul(V.sup) ? 'None' : V.sup + ' (retracted 12:00:40)', 'supersedes', nul(V.sup) ? 'null' : '"' + V.sup + '"', 'Corrections keep history')
+    ];
+    return {
+      comps, comp, isFull: s.comp === 'FullValue', isBadge: s.comp === 'StatusBadge',
+      addr: s.full ? A : A.slice(0, 6) + '…' + A.slice(-4), fullExpanded: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short value' : 'Show full value', toggleFull: () => this.setState({ full: !s.full }),
+      cases, caseNote: V.note, map
+    };
+  }
+}
+</script>
+</body>
+</html>

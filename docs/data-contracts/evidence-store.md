@@ -2,7 +2,7 @@
 
 Contract version: **1** · Module: `worker/lib/evidence-store.js` · Fakes: `test/lib/fake-r2.mjs`, `test/lib/fake-evidence-manifest.mjs` · Tests: `test/evidence-store.mjs`
 
-Every published figure needs the bytes behind it, so that a reviewer can reconstruct a dated score or cap from what the source actually returned. This module fixes the rules for storing those bytes. It is the interface plus in-memory fakes. **No binding, migration or route is added here.** The R2 binding (with a separate non-production bucket, #80), the `evidence_objects` D1 migration and the admin hash-lookup route wait for #200 to allocate them.
+Every published figure needs the bytes behind it, so that a reviewer can reconstruct a dated score or cap from what the source actually returned. This module fixes the rules for storing those bytes. It is the interface plus in-memory fakes, and the D1 manifest table: `migrations/0032_evidence_objects.sql` (slot registered on #200) holds the manifest rows, written through the D1 adapter in `worker/lib/evidence-runtime.js` and exercised by `test/evidence-runtime.mjs`. **No binding or route is added here.** The R2 binding (with a separate non-production bucket, #80) and the admin hash-lookup route are still to come.
 
 ## Object classes and prefixes
 
@@ -64,6 +64,7 @@ Object key: `<prefix>sha256/<first 2 hex>/<64 hex>`, the SHA-256 of the stored b
 ## Not in this version
 
 - The `wrangler.jsonc` R2 binding and the separate non-production bucket. A configuration test that previews cannot write the production bucket depends on #80.
-- The `evidence_objects` migration and its #200 slot.
 - The admin lookup route.
-- The release-checklist query ("every published M1 observation has a manifest row").
+- A publisher that writes `observations.raw_hash` from a stored object. The release-checklist orphan query ("every published observation reference has a manifest row") is in `docs/smoke-checklist.md` and is run against migrations `0020` and `0032` in `test/evidence-runtime.mjs`. That proves the query, not production coverage: until a publisher exists, a zero result says nothing about real data.
+
+The `evidence_objects` migration was listed here in earlier revisions. It now exists as `migrations/0032_evidence_objects.sql`.

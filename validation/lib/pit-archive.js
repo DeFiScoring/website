@@ -395,7 +395,7 @@ export function exportReplay(archive, { from, to, knowledge_time = null }) {
     first_archive_date: archive.first_archive_date,
     count: rows.length,
     entries_hash: contentHash(rows.map((r) => [r.content_hash, r.ingested_at])),
-    note: "Windows cannot start before first_archive_date; no historical backfill is claimed.",
+    note: "Windows cannot start before first_archive_date unless a licensed historical dataset is added (#245); no historical backfill is claimed.",
   };
   return [header, ...rows].map(canonicalJson).join("\n") + "\n";
 }

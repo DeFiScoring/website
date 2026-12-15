@@ -1,28 +1,69 @@
 {
-  "note": "Relations that fail on the pinned draft class modules. These are harness findings on invented fixtures, reported to the model owner (session 05) on the PRs named below. The suite reports them as KNOWN and fails only on a failure not listed here. Remove an entry once the owner's fix lands and the case passes.",
-  "pinned": {
-    "class-stablecoin.js": "59737dd (#379)",
-    "class-rwa.js": "526a921 (#383)",
-    "common-dimensions.js": "30e372b (#395)"
-  },
-  "findings": [
-    { "id": "sc.redemption.future_invisible", "pr": 379, "kind": "point_in_time", "impact": "substantive",
-      "summary": "A redemption fact whose as_of is after the evaluation time is used: factOk() checks that as_of parses, not that as_of <= evaluation as_of. The dimension moves from insufficient to assessed." },
-    { "id": "sc.freeze.future_invisible", "pr": 379, "kind": "point_in_time", "impact": "substantive",
-      "summary": "The same holds for the freeze fact: a future-dated fact adds a freeze_controls dimension with severity 0." },
-    { "id": "sc.prices.redelivery", "pr": 379, "kind": "redelivery", "impact": "substantive",
-      "summary": "A redelivered identical (t, venue, price) point is counted twice in the cross-venue median, so peg severity changes (0 -> 1 on the fixture). min_venues counts distinct venues, but the median does not." },
-    { "id": "sc.collateral.order", "pr": 379, "kind": "order_dependence", "impact": "metadata",
-      "summary": "collateralFeature takes as_of, source and first_breach from input order, not time order. With newest-first input the collateral dimension is dated at the oldest point." },
-    { "id": "rwa.evidence.order", "pr": 383, "kind": "order_dependence", "impact": "substantive",
-      "summary": "factorEvidence picks `latest` by a stable sort on document_date, so two same-day items with different findings resolve by input order. On the fixture, legal_claim severity is 5 or 40 depending on order." },
-    { "id": "rwa.review.future_invisible", "pr": 383, "kind": "point_in_time", "impact": "substantive",
-      "summary": "A review whose reviewed_at is after the evaluation time counts as current: subject_state goes from review_pending to assessable." },
-    { "id": "rwa.evidence.redelivery", "pr": 383, "kind": "redelivery", "impact": "display",
-      "summary": "A duplicated evidence item (same id) is listed twice in evidence_ids and display.evidence_ids. States and severities are unchanged." },
-    { "id": "cd.observation.future_invisible", "pr": 395, "kind": "point_in_time", "impact": "substantive",
-      "summary": "observationQuality treats an observation dated after as_of as fresh (negative age passes the max-age test), so a future value can flip the state to conflicting and raise source_count." },
-    { "id": "cd.topn.address_case", "pr": 395, "kind": "normalisation", "impact": "substantive",
-      "summary": "topNShare lower-cases addresses for exclusions but not for holders, so one EVM holder written in two letter cases counts as two holders (share 0.8 -> 0.56 on the fixture). This may be by design if inputs are checksummed upstream." }
+  "note": "KNOWN register for relations that fail on the class modules. It is empty: every case runs as an enforcing check. Add an entry only with an issue reference; the suite fails when a listed finding passes but is still listed. Resolved findings below are regressions that must keep passing.",
+  "findings": [],
+  "resolved_regressions": [
+    {
+      "id": "sc.redemption.future_invisible",
+      "pr": 379,
+      "issue": 621,
+      "was": "A redemption fact whose as_of is after the evaluation time is used: factOk() checks that as_of parses, not that as_of <= evaluation as_of. The dimension moves from insufficient to assessed.",
+      "fix": "factOk(f, as_of) rejects a fact dated after the evaluation time; the dimension stays insufficient with reason fact_after_evaluation_time."
+    },
+    {
+      "id": "sc.freeze.future_invisible",
+      "pr": 379,
+      "issue": 621,
+      "was": "The same holds for the freeze fact: a future-dated fact adds a freeze_controls dimension with severity 0.",
+      "fix": "Same guard for freeze and oracle facts."
+    },
+    {
+      "id": "sc.prices.redelivery",
+      "pr": 379,
+      "issue": 621,
+      "was": "A redelivered identical (t, venue, price) point is counted twice in the cross-venue median, so peg severity changes (0 -> 1 on the fixture). min_venues counts distinct venues, but the median does not.",
+      "fix": "One price per (timestamp, venue): identical redeliveries collapse; two different prices from one venue at one time make that timestamp conflicting."
+    },
+    {
+      "id": "sc.collateral.order",
+      "pr": 379,
+      "issue": 621,
+      "was": "collateralFeature takes as_of, source and first_breach from input order, not time order. With newest-first input the collateral dimension is dated at the oldest point.",
+      "fix": "collateralFeature sorts by time (then source, ratio) before taking as_of, source and first_breach."
+    },
+    {
+      "id": "rwa.evidence.order",
+      "pr": 383,
+      "issue": 621,
+      "was": "factorEvidence picks `latest` by a stable sort on document_date, so two same-day items with different findings resolve by input order. On the fixture, legal_claim severity is 5 or 40 depending on order.",
+      "fix": "Latest item chosen by date then id; different findings on the latest date make the dimension conflicting (same_day_conflict lists the ids)."
+    },
+    {
+      "id": "rwa.review.future_invisible",
+      "pr": 383,
+      "issue": 621,
+      "was": "A review whose reviewed_at is after the evaluation time counts as current: subject_state goes from review_pending to assessable.",
+      "fix": "A review recorded after the evaluation time is invisible: review_pending, note review_recorded_after_evaluation_time, display shows no review."
+    },
+    {
+      "id": "rwa.evidence.redelivery",
+      "pr": 383,
+      "issue": 621,
+      "was": "A duplicated evidence item (same id) is listed twice in evidence_ids and display.evidence_ids. States and severities are unchanged.",
+      "fix": "Evidence is de-duplicated by id: identical copies collapse; differing copies under one id are all ignored (duplicate_id_conflicting_content)."
+    },
+    {
+      "id": "cd.observation.future_invisible",
+      "pr": 395,
+      "issue": 621,
+      "was": "observationQuality treats an observation dated after as_of as fresh (negative age passes the max-age test), so a future value can flip the state to conflicting and raise source_count.",
+      "fix": "observationQuality drops observations dated after as_of (counted as future_observations)."
+    },
+    {
+      "id": "cd.topn.address_case",
+      "pr": 395,
+      "issue": 621,
+      "was": "topNShare lower-cases addresses for exclusions but not for holders, so one EVM holder written in two letter cases counts as two holders (share 0.8 -> 0.56 on the fixture). This may be by design if inputs are checksummed upstream.",
+      "fix": "topNShare keys holders by the chain's documented address policy (holderKey): eip155 folded and checksum-verified, solana never folded, no chain = exact; one holder with two different balances is refused."
+    }
   ]
 }

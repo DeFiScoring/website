@@ -185,8 +185,7 @@ const T0 = Date.now();
   const env = freshEnv({ RESCORE_SUBREQUEST_BUDGET: "200", RESCORE_SCAN_COST: "45" });
   for (let i = 0; i < 6; i++) await watch(env, `acct${i}`, addr(0x700 + i));
   const r = await quiet(() => runScheduledRescore(env, {}, { now: T0 }));
-  // The loop starts another scan only while the remaining budget covers the
-  // configured worst-case cost, so the measured total never exceeds it.
+  // The reserve controls admission. The fetch guard enforces the limit.
   check("a larger budget scans a bounded batch and never exceeds the subrequest budget",
     r.attempted >= 4 && r.attempted <= 6 && r.subrequests <= 200 && r.attempts.every((a) => a.subrequests > 0), { attempted: r.attempted, subrequests: r.subrequests });
   const env1 = freshEnv();
@@ -197,7 +196,18 @@ const T0 = Date.now();
   const d = await runScheduledRescore(env1, {}, { now: T0 });
   console.log = log;
   check("the default budget keeps today's one scan per tick, and subrequest use is logged",
-    d.attempted === 1 && lines.some((l) => /\[rescore\] tick: attempted=1 .*subrequests=\d+\/45/.test(l)), { attempted: d.attempted, lines });
+    d.attempted === 1 && lines.some((l) => /\[rescore\] tick: attempted=1 .*subrequests=\d+\/80/.test(l)), { attempted: d.attempted, lines });
+}
+
+{
+  const env = freshEnv({ RESCORE_SUBREQUEST_BUDGET: "2" });
+  const wallet = addr(0x810);
+  await watch(env, "a", wallet);
+  const tick = await quiet(() => runScheduledRescore(env, {}, { now: T0 }));
+  const saved = await item(env, wallet);
+  check("an exhausted request budget stops outbound calls, withholds the score and backs off the wallet",
+    tick.subrequests === 2 && tick.error === "subrequest_budget_exhausted" &&
+    tick.attempts[0]?.recorded && saved.due_at > T0 && (await scores(env, wallet)) === 0, { tick, saved });
 }
 
 /* ---- unwatching removes the wallet; manual scans postpone it ---- */

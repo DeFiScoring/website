@@ -21,7 +21,10 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
-const PROPOSAL_PATH = new URL("./fixtures/alert-d1/proposed-alert-store.sql", import.meta.url);
+// The schema is migration 0040 (proposed in #623, slot allocated on #200);
+// D1(MIGRATIONS) applies it with every other file.
+const MIGRATION_NAME = "0040_alert_store.sql";
+const PROPOSAL_PATH = new URL(`../migrations/${MIGRATION_NAME}`, import.meta.url);
 const PROPOSAL = readFileSync(PROPOSAL_PATH, "utf8");
 const T0 = Date.parse("2026-06-01T12:00:00Z");
 const MIN = 60_000, DAY = 86400_000;
@@ -29,7 +32,6 @@ const MIN = 60_000, DAY = 86400_000;
 const RULES = ["r1", "rul_test_hf", "rul_test_dst", "rul_test_ret", "rul_test_fail", "rul_test_unk"];
 async function freshDb() {
   const db = new D1(MIGRATIONS);
-  await db.exec(PROPOSAL);
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', '0x00000000000000000000000000000000000000a1', 1, 1), ('usr_test_1', '0x00000000000000000000000000000000000000a2', 1, 1)`);
   for (const id of RULES) {
     db.db.exec(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, created_at, updated_at)
@@ -161,11 +163,11 @@ async function scenario(store) {
 /* ---------- the proposal on a populated database ---------- */
 {
   const files = [...loadDir(MIGRATIONS)];
-  const last = Number(files[files.length - 1].name.slice(0, 4));
-  const name = String(last + 1).padStart(4, "0") + "_alert_store.sql";
-  const r = checkPopulatedUpgrade([...files, { name, sql: PROPOSAL }]);
+  const name = MIGRATION_NAME;
+  check("the alert store schema is in migrations/ as " + name, files.some((f) => f.name === name));
+  const r = checkPopulatedUpgrade(files);
   const mine = r.steps.find((s) => s.name === name);
-  check("populated upgrade: the proposal applies after every migration on main without losing a row or breaking an old-Worker probe",
+  check("populated upgrade: 0040 applies after every earlier migration without losing a row or breaking an old-Worker probe",
     mine && mine.ok && !r.errors.some((e) => e.startsWith(name)), { mine, errors: r.errors.filter((e) => e.startsWith(name)) });
   check("populated upgrade: the rest of main is unaffected", r.errors.filter((e) => !e.startsWith(name)).length === 0, r.errors);
 }
@@ -181,6 +183,46 @@ async function scenario(store) {
   check("after claim and finish, get() shows the stored row", g.status === STATUS.RETRY_SCHEDULED && g.attempt === 1 && g.next_at === 100 && g.error === "fake 503" && g.note === "kept", g);
   const id = deliveryId("ast:x:breached:1", "chn_mail");
   check("delivery ids are the contract's dlv_ ids", /^dlv_[0-9a-f]{32}$/.test(id));
+}
+
+/* ---------- large batches stay under D1's 100-bound-parameter limit (#228) ---------- */
+{
+  // A digest over a long quiet window claims every deferred row for a channel at once. With
+  // one parameter per id, claim() failed at 48 ids, and finish(), getEvents(), listDeliveries()
+  // and the refresh after insertDeliveries() failed above 100. The shim refuses >100 binds, as D1 does.
+  const N = 150;
+  const rows = Array.from({ length: N }, (_, i) => ({ id: `dlv_big_${String(i).padStart(3, "0")}`, event_id: `evt_big_${i}`, rule_id: "rul_test_hf",
+    user_id: "usr_test_1", channel_id: "chn_mail", status: "queued", attempt: 0, fired_at: 1, payload: { i } }));
+  const ids = rows.map((r) => r.id);
+  const d1 = await d1Store(), mem = new MemoryAlertStore();
+  const run = async (store) => {
+    const out = {};
+    try { out.insert = await store.insertDeliveries(structuredClone(rows)); } catch (e) { out.insert = "throws: " + e.message; }
+    try { out.claim = await store.claim(ids, 5); } catch (e) { out.claim = "throws: " + e.message; }
+    try { out.reclaim = await store.claim(ids.slice(0, 60), 6); } catch (e) { out.reclaim = "throws: " + e.message; }
+    try { await store.finish(ids, { status: STATUS.SENT, delivered_at: 7 }); out.finish = "ok"; } catch (e) { out.finish = "throws: " + e.message; }
+    try { out.list = (await store.listDeliveries({ event_ids: rows.map((r) => r.event_id) })).map((r) => r.status); } catch (e) { out.list = "throws: " + e.message; }
+    try { out.events = (await store.getEvents(rows.map((r) => r.event_id))).length; } catch (e) { out.events = "throws: " + e.message; }
+    return out;
+  };
+  const a = await run(d1), b = await run(mem);
+  check(`insertDeliveries(${N}) reports every row inserted and refreshes without a bind error`, a.insert.inserted?.length === N && a.insert.existing.length === 0, a.insert);
+  check(`claim(${N}) is one atomic statement and succeeds (it failed at 48 ids)`, a.claim === true, a.claim);
+  check("a re-claim of already-sending rows is refused as a whole", a.reclaim === false, a.reclaim);
+  check(`finish(${N}) updates every row`, a.finish === "ok" && ids.every((id) => d1.get(id).status === STATUS.SENT), a.finish);
+  check(`listDeliveries over ${N} event ids returns every row`, Array.isArray(a.list) && a.list.length === N && a.list.every((s) => s === STATUS.SENT), typeof a.list === "string" ? a.list : a.list.length);
+  check(`getEvents over ${N} ids does not exceed the bind limit`, a.events === 0, a.events);
+  check("the D1 store and the memory store agree on the large batch", JSON.stringify({ ...a, insert: a.insert.inserted?.length }) === JSON.stringify({ ...b, insert: b.insert.inserted?.length }), { a, b });
+  const partial = await d1Store();
+  await partial.insertDeliveries(structuredClone(rows.slice(0, 120)));
+  await partial.claim(["dlv_big_005"], 5);
+  check("a large claim with one row not claimable changes no row (all or none)", (await partial.claim(ids.slice(0, 120), 6)) === false &&
+    ids.slice(0, 120).filter((id) => id !== "dlv_big_005").every((id) => partial.get(id).status === "queued"));
+  check("a claim listing one id twice behaves as the memory store does", (await (await d1Store()).insertDeliveries(structuredClone(rows.slice(0, 1))), true) &&
+    (await (async () => { const s = await d1Store(); await s.insertDeliveries(structuredClone(rows.slice(0, 1))); return s.claim(["dlv_big_000", "dlv_big_000"], 5); })()) ===
+    (await (async () => { const s = new MemoryAlertStore(); await s.insertDeliveries(structuredClone(rows.slice(0, 1))); return s.claim(["dlv_big_000", "dlv_big_000"], 5); })()));
+  const src = readFileSync(new URL("../worker/lib/alert-store-d1.js", import.meta.url), "utf8");
+  check("no statement spreads a variable-length id list into bound parameters", !/marks\((ids|event_ids|statuses)\.length\)/.test(src) && !/\.\.\.(ids|event_ids|statuses)\b/.test(src));
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -1,0 +1,186 @@
+{
+  "_doc": "Inventory of every path that can publish or change what defiscoring.com (or a project it is being migrated to) serves (#583, #548, #133, #126). One row per path. test/publishers.mjs validates the schema and fails when a workflow step, npm script or repository script that publishes is not listed here. Dates are UTC. No secret values, account identifiers or personal hostnames: credentials are named only. The narrative and owner action cards are in docs/release-evidence-record-2026-12-14.md.",
+  "as_of": "2026-12-14",
+  "issues": [583, 548, 133, 126, 107],
+  "roles": {
+    "primary": "the one path that should change production; exactly one row",
+    "candidate": "publishes a migration target that does not serve production hostnames yet",
+    "second-publisher": "also changes production today, against the one-publisher rule; to be removed",
+    "legacy": "an older publishing path still running; retired against a recorded gate",
+    "fallback": "used only by the owner to restore a recorded earlier state",
+    "config": "changes the live Worker's configuration without new code; owner-run",
+    "disabled": "neutralised in the repository; kept as a row so the test can prove it stays off"
+  },
+  "windows": {
+    "settle_check_minutes": [0, 5, 30],
+    "clean_main_commits": 5,
+    "match_hours": 24,
+    "legacy_quiet_days": 14,
+    "legacy_answer_free_days": 7
+  },
+  "publishers": [
+    {
+      "id": "actions-deploy",
+      "kind": "workflow",
+      "workflow": ".github/workflows/deploy.yml",
+      "jobs": ["upload"],
+      "trigger": "push to main; workflow_dispatch from main (verify_only dispatch re-checks without uploading)",
+      "publishes": "Worker `defiscoring` (API, crons) together with the Jekyll `_site` as its static assets, via `wrangler deploy --config wrangler.release.jsonc`",
+      "serves": ["defiscoring.com", "www.defiscoring.com"],
+      "identity": "Stamped: `/health` `release` = RELEASE_SHA (full commit), `/release.json` `sha` = the same commit; Cloudflare deployment message `deploy.yml <sha> run <id>/<attempt>`; release-record artifact and ledger entry per run",
+      "role": "primary",
+      "role_decision": "recommended in docs/release-publisher.md §1; the owner has not recorded it as decided",
+      "state": {
+        "status": "active",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-14", "source": "deploy run 49277670545", "statement": "2bef7707: upload 11:46:38Z (version 0ede4a2d), verify PASS worker-release and site-release, end state published-verified" },
+          { "date": "2026-12-14", "source": "attest run 49351321624", "statement": "17:43:57Z: /health and /release.json both 2bef7707c8de, attestation match, ledger publisher github-actions" },
+          { "date": "2026-12-14", "source": "deploy run 49398245653", "statement": "df2de95d: wrangler reported version e965f02b at 21:40:41Z; verify PASS worker-release and site-release at 21:40:55Z" }
+        ]
+      },
+      "retirement_gate": "Not retired. Only its static half (the Worker's `assets` binding and Jekyll `build.command`) is retired, at docs/pages-migration.md step R2, after the Cloudflare Pages cutover and a rehearsed failback",
+      "rollback_owner": "repository owner (Cloudflare dashboard Deployments, or `wrangler rollback <version-id>`; docs/release-publisher.md §6)",
+      "owner_action": "Move CLOUDFLARE_API_TOKEN into the `production` environment, restrict it to main, protect main (#78); set D1_SCHEMA_READY_THROUGH after migrating (#126)",
+      "issues": [548, 78, 126, 132]
+    },
+    {
+      "id": "workers-builds",
+      "kind": "external",
+      "app": "cloudflare-workers-and-pages",
+      "check_name": "Workers Builds: defiscoring",
+      "trigger": "Cloudflare Git integration: every push to main (production build) and every other branch head (preview build)",
+      "publishes": "The same Worker `defiscoring` from a plain checkout (`bundle exec jekyll build`, then `npx wrangler deploy`), so a production build replaces the active version",
+      "serves": ["defiscoring.com", "www.defiscoring.com"],
+      "identity": "None: no RELEASE_SHA, so `/health` `release` is null, and no `release.json`, so `/release.json` answers the HTML fallback. Preview builds are versions of the production Worker with production bindings",
+      "role": "second-publisher",
+      "role_decision": "remove its production deployment (#548); the preview-builds choice is open",
+      "state": {
+        "status": "active",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-13", "source": "#126 comment 2026-12-13T23:06Z (owner read of the dashboard)", "statement": "production branch main, build `bundle exec jekyll build`, deploy `npx wrangler deploy`, non-production branch builds on; its build of 78727bc became the active version at 22:57:28Z after Actions verified" },
+          { "date": "2026-12-14", "source": "check run on 2bef7707", "statement": "production build (version 0c78ea5d, no preview URL) completed 11:46:24Z, 14 s before the Actions upload receipt" },
+          { "date": "2026-12-14", "source": "check run on df2de95d", "statement": "production build (version ecce8e6e, no preview URL) completed 21:41:30Z, about 49 s after the Actions deploy reported e965f02b; no attestation has run since, so what is served is unobserved" }
+        ]
+      },
+      "retirement_gate": "#548: owner records its configuration, then disconnects it or sets the production deploy command to `npx wrangler versions upload`; then the 0/5/30-minute checks after the next Actions release, no production `Workers Builds: defiscoring` check on the next 5 main commits, and 24 h of attestation `match` with publisher github-actions",
+      "rollback_owner": "repository owner (Cloudflare dashboard: reconnect the repository or restore the recorded deploy command)",
+      "owner_action": "Card A1 in docs/release-evidence-record-2026-12-14.md",
+      "issues": [548, 133, 80]
+    },
+    {
+      "id": "pages-workflow",
+      "kind": "workflow",
+      "workflow": ".github/workflows/pages.yml",
+      "jobs": ["preview", "production"],
+      "trigger": "push to main (production branch of the Pages project); same-repository pull request with the `pages-preview` label while PAGES_PREVIEWS is true (preview)",
+      "publishes": "Node `dist/` plus the `_worker.js` router to the Cloudflare Pages project `defiscoring-web` (Direct Upload)",
+      "serves": ["defiscoring-web.pages.dev", "pr-<n>.defiscoring-web.pages.dev"],
+      "identity": "Stamped: `dist/release.json` = the build revision, checked by scripts/verify-pages.mjs `release`; Pages deployment commit hash = the same revision",
+      "role": "candidate",
+      "role_decision": "becomes the static publisher for the apex at the cutover in docs/pages-migration.md; no custom domain until then",
+      "state": {
+        "status": "active",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-14", "source": "Pages run 49277670514", "statement": "2bef7707: production upload and verify succeeded" },
+          { "date": "2026-12-14", "source": "Pages run 49398245492 and deployments API", "statement": "df2de95d: run succeeded; pages-production deployment created 21:36:51Z" }
+        ]
+      },
+      "retirement_gate": "Not retired: it replaces the Worker's static assets at the cutover. A Git-integration build on the Pages project must stay off (one Pages publisher, #81)",
+      "rollback_owner": "repository owner (Pages › defiscoring-web › Deployments › Rollback to this deployment)",
+      "owner_action": "Confirm the Pages token is environment-only and the preview has no bindings (#134); cutover steps in docs/pages-migration.md",
+      "issues": [86, 81, 134, 582]
+    },
+    {
+      "id": "github-pages-legacy",
+      "kind": "external",
+      "workflow": "dynamic/pages/pages-build-deployment",
+      "trigger": "GitHub's built-in Pages build on every push to main (source: branch main, folder /)",
+      "publishes": "A Jekyll build of the repository to the repository's github.io project address (environment `github-pages`)",
+      "serves": ["<owner>.github.io/<repository>"],
+      "identity": "None. If it ever answered the apex, the `x-github-request-id` header would show it: scripts/smoke.mjs `home-page` fails and release evidence reports `legacy-pages-answering`",
+      "role": "legacy",
+      "role_decision": "undecided: the owner has not recorded whether it is unused or a fallback (#583)",
+      "state": {
+        "status": "active",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-13", "source": "#126 comment 2026-12-13T23:06Z (owner read of Settings → Pages)", "statement": "deploys from branch main /, live at the github.io project address" },
+          { "date": "2026-12-14", "source": "attest run 49351321624", "statement": "legacy-pages-building: 100 runs in 30 days, last 11:39:14Z; static response at 17:43:57Z served by cloudflare, not GitHub Pages" },
+          { "date": "2026-12-14", "source": "deployments API", "statement": "github-pages deployment for df2de95d created 21:33:46Z" }
+        ]
+      },
+      "retirement_gate": "If the owner records it as unused: DNS shows no apex or www record pointing at github.io and Settings → Pages shows no custom domain, then source set to None; closure evidence is 14 quiet days while main moves (legacy_pages.retirement_evidence met) and 7 days with no evidence of served_by github-pages. If kept as a fallback: the owner records why, and it is retired at docs/pages-migration.md step R1",
+      "rollback_owner": "repository owner (Settings → Pages: set the source back to branch main)",
+      "owner_action": "Card A5 in docs/release-evidence-record-2026-12-14.md",
+      "issues": [583, 81]
+    },
+    {
+      "id": "npm-deploy-script",
+      "kind": "npm-script",
+      "script": "deploy",
+      "trigger": "`npm run deploy` on any machine",
+      "publishes": "Nothing since 2026-12-14: it prints the Actions path and exits 1. Before, it ran a bare `wrangler deploy` of the working tree to production with neither marker",
+      "serves": [],
+      "identity": "Not applicable (refuses)",
+      "role": "disabled",
+      "role_decision": "#548: refuse the bare `npm run deploy`",
+      "state": {
+        "status": "disabled",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-14", "source": "package.json `deploy` script; test/publishers.mjs", "statement": "the script exits 1 and names .github/workflows/deploy.yml; no npm script runs `wrangler deploy` without --dry-run" }
+        ]
+      },
+      "retirement_gate": "Retired (neutralised). The test keeps it so",
+      "rollback_owner": "not applicable",
+      "owner_action": "none",
+      "issues": [548]
+    },
+    {
+      "id": "owner-wrangler-rollback",
+      "kind": "manual",
+      "trigger": "the owner, by hand, during an incident",
+      "publishes": "Re-activates a recorded earlier Worker version (`wrangler rollback <version-id>` or Deployments › Rollback); no new code",
+      "serves": ["defiscoring.com", "www.defiscoring.com"],
+      "identity": "Whatever the restored version carried; a deploy.yml version keeps its RELEASE_SHA and release.json, a Workers Builds version has neither",
+      "role": "fallback",
+      "role_decision": "owner-controlled rollback, docs/release-publisher.md §6",
+      "state": {
+        "status": "available",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-14", "source": "attest run 49351321624 ledger", "statement": "rollback target on record: 2bef7707 / version 0ede4a2d; no rollback is recorded in the ledger" }
+        ]
+      },
+      "retirement_gate": "Never retired; after docs/pages-migration.md step R2 it covers the API Worker only",
+      "rollback_owner": "repository owner",
+      "owner_action": "Rollback rehearsal on the staging pair (docs/pages-migration.md, not yet done)",
+      "issues": [553, 570]
+    },
+    {
+      "id": "owner-worker-secrets",
+      "kind": "manual",
+      "files": ["scripts/setup-worker-secrets.sh"],
+      "trigger": "the owner, by hand, when setting or rotating a Worker secret",
+      "publishes": "`wrangler secret put` on the production Worker; per Wrangler's documentation a secret change is applied as a new deployment of the latest version (not observed here)",
+      "serves": ["defiscoring.com", "www.defiscoring.com"],
+      "identity": "unknown: not observed whether the new deployment keeps the previous version's RELEASE_SHA; check /health after any secret change",
+      "role": "config",
+      "role_decision": "owner-only operation (SECRETS.md)",
+      "state": {
+        "status": "available",
+        "as_of": "2026-12-14",
+        "evidence": [
+          { "date": "2026-12-14", "source": "scripts/setup-worker-secrets.sh", "statement": "present in the repository; no run of it is recorded anywhere visible" }
+        ]
+      },
+      "retirement_gate": "Never retired; after a secret change, run deploy.yml verify_only and expect the same release",
+      "rollback_owner": "repository owner",
+      "owner_action": "After any secret change, run deploy.yml verify_only and paste the result with the release on #126",
+      "issues": [126]
+    }
+  ]
+}
