@@ -2,13 +2,15 @@
   "note": "Synthetic fixture for the #222 evidence view. Every value is invented; not a rating of any real asset.",
   "status": "ok",
   "item": {
-    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "snapshot_id": "6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178",
     "as_of": "2026-12-01T12:00:00.000Z",
     "published_at": "2026-12-01T12:00:00.000Z",
     "model_version": "protocol-token-risk@0.1.0-draft",
     "subject": {
       "type": "asset",
-      "id": "tok_ref"
+      "id": "tok_ref",
+      "subject_type": "asset",
+      "subject_id": "tok_ref"
     },
     "state": "rated",
     "overall": {
@@ -69,7 +71,7 @@
     "label": "Moderate risk",
     "evidence": [
       {
-        "href": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_ref/reconstruct",
+        "href": "/api/v1/snapshots/6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178/items/asset/tok_ref/reconstruct",
         "rel": "reconstruct"
       },
       {
@@ -79,13 +81,211 @@
       {
         "href": "/api/v1/models/protocol-token-risk@0.1.0-draft",
         "rel": "model"
+      },
+      {
+        "feature_key": "pt.treasury_own_share",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "1985900d711e37240b425a85d2a758806e8c894b0ea20ab83a56b132246549ac",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.liq_ref_cost_bps",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "2aa1acc03fd6434516683e217ec7746fbff918a0a1623d18e26a23d6667d7790",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.incidents_unremediated",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "358a9b09abbeb44d08ab8b6051a522cb9e621fe28fe23c67b0e12cea8cd5e64d",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.incident_review_age_days",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "56b55caf6929355bd34b97b191b357e4c1635a42cfeb6c81b03524e6f2a3f733",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.circulating_spread",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "5aad39605ed1b0e2c8fbe7822e1a0b327018ea818f37602072b82218dd46e1bf",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.circulating_sources",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "6b52aa44690498804ccbfd4c42ef40916ac6146fe3aeacc01dc69942806294c3",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.controls_min_delay_seconds",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "6cb80099fe4d05331d6f88a8e83fa4e49faf5614cd2f700ee33cafff273a141e",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.controls_eoa_upgrade",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "6ff11d0688132bf506b5b01589457ce67c7eed05fc564fb991023bb2f472e344",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.liq_venue_coverage",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "76a8225fffe9f6cc2580b1411defd162297d581df54a067a5b3dac5050e660af",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.mint_authority",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "99124cdb561fbf84a053e469a9eb3b69347493c9466a5b9089f9345cdc3c0982",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.liq_pol_share",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "9c9f2562cf56182d62ca9efd59533a9ac89aa58598f5e800361ac462f67f3c74",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.circulating_supply",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "bd9384f88996a2cdced00fc126f3160036afa5898020b54c1461bb9a31ddc945",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.unlock_share_in_horizon",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "e99cb2f60dc93a64bad7d4083fab7a68d0771c64cdd432444d2c37bf0b057c12",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.incidents_in_lookback",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "ea2c7727805a9eb85c515185c0ce8dfa426577188c44ba575da03c535a43b20b",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.controls_immutable",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "f0b360be5f43ec7bde894490865c13cefc09c1befa41077fb3703c69471bc0e6",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
+      },
+      {
+        "feature_key": "pt.liq_ref_insufficient_depth",
+        "ingested_at": "2026-12-01T11:00:00.000Z",
+        "observation_id": "f2bb1230ecfa9a1732fe7ae776149d403016ce337f9f61718821cdeaa0d38c28",
+        "observed_at": "2026-12-01T11:00:00.000Z",
+        "raw_pointer": "fixture:lineage/indexer",
+        "raw_ref": null,
+        "raw_ref_pending": true,
+        "rel": "observation",
+        "source_class": "indexer",
+        "source_id": "synthetic_collector"
       }
     ],
-    "url": "/api/v1/snapshots/e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3/items/asset/tok_ref",
-    "item_hash": "ac67f99bd07f5e19914afe137bb51adcd569d4fb78766d5ba8f46f6da60088f4",
+    "url": "/api/v1/snapshots/6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178/items/asset/tok_ref",
+    "item_hash": "023811366ca2c487d40241f66018e265c40b8c40f51dca892251ab75750e3f2e",
     "model_role": "active",
     "attribution": null,
     "overrides": [],
+    "critical_condition": {
+      "state": "none_recorded",
+      "codes": [],
+      "as_of": "2026-12-01T12:00:00.000Z",
+      "text": "no critical condition recorded as of 2026-12-01"
+    },
     "class_label": "protocol_token",
     "coverage": {
       "value": 1,
@@ -94,7 +294,7 @@
     }
   },
   "export": {
-    "snapshot_id": "e2ae6ce0f99c4d8f3275ffb3e07efdf0e9f2080c16ba319c1cde29594bb7e0d3",
+    "snapshot_id": "6c2c2da8f955cf3119903ad764c0194de2c53c106c45e6481c56a8c19ea64178",
     "subject_type": "asset",
     "subject_id": "tok_ref",
     "published": {
@@ -210,6 +410,15 @@
         "type": "asset"
       }
     },
+    "overrides": [],
+    "overridden": false,
+    "override_ids": "",
+    "override_kinds": "",
+    "override_reason_codes": "",
+    "override_expires_at": "",
+    "critical_condition_state": "none_recorded",
+    "critical_condition_codes": "",
+    "critical_condition_text": "no critical condition recorded as of 2026-12-01",
     "model": {
       "family_id": "protocol-token-risk",
       "version": "0.1.0-draft",
@@ -315,7 +524,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "57d99c14fffd5dc45ff33c78f05a03a0f37aaf8a5df65b630410314090003bda",
+        "unit": "count",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "6b52aa44690498804ccbfd4c42ef40916ac6146fe3aeacc01dc69942806294c3",
+            "metric_key": "pt.circulating_sources",
+            "value_text": "2",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.circulating_spread",
@@ -323,7 +551,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "e5c314f67798c834b97c85095a3f0706d94481be675de2f7244c4b5594d6b1fe",
+        "unit": "fraction",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "5aad39605ed1b0e2c8fbe7822e1a0b327018ea818f37602072b82218dd46e1bf",
+            "metric_key": "pt.circulating_spread",
+            "value_text": "0.005",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.circulating_supply",
@@ -331,7 +578,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "3517363e4955a3e9d0820d03bc48c77ff9e80d1f9ac1a3bd19ccc1a6cadf87c9",
+        "unit": "token units",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "bd9384f88996a2cdced00fc126f3160036afa5898020b54c1461bb9a31ddc945",
+            "metric_key": "pt.circulating_supply",
+            "value_text": "1000000",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.controls_eoa_upgrade",
@@ -339,7 +605,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "cafe1d9e66b5d567536e4ee77e28be87c4104ecb851298ac9f69e253714d3fb2",
+        "unit": "1 EOA holds upgrade, 0 not",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "6ff11d0688132bf506b5b01589457ce67c7eed05fc564fb991023bb2f472e344",
+            "metric_key": "pt.controls_eoa_upgrade",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.controls_immutable",
@@ -347,7 +632,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "5093daf5a5b7eeb3eeb84ee40b2913069c6a35b88f706f1623380f78e515a4d0",
+        "unit": "1 verified immutable, 0 has controls",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "f0b360be5f43ec7bde894490865c13cefc09c1befa41077fb3703c69471bc0e6",
+            "metric_key": "pt.controls_immutable",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.controls_min_delay_seconds",
@@ -355,7 +659,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "0adda0724285ef7f4a1485e25e00d6f96bfb197e3c7c737cad1ad577cf6213bc",
+        "unit": "seconds",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "6cb80099fe4d05331d6f88a8e83fa4e49faf5614cd2f700ee33cafff273a141e",
+            "metric_key": "pt.controls_min_delay_seconds",
+            "value_text": "172800",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.incident_review_age_days",
@@ -363,7 +686,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "7f1393ad6ac333708d4f8d2496d95d7f9f37bd5ddd174d0cd25a98367de69885",
+        "unit": "days",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "56b55caf6929355bd34b97b191b357e4c1635a42cfeb6c81b03524e6f2a3f733",
+            "metric_key": "pt.incident_review_age_days",
+            "value_text": "10",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.incidents_in_lookback",
@@ -371,7 +713,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "58430b800321c1a688872e18f2594c66426b9e7a7ed9952e5ca58b73e19c069d",
+        "unit": "count",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "ea2c7727805a9eb85c515185c0ce8dfa426577188c44ba575da03c535a43b20b",
+            "metric_key": "pt.incidents_in_lookback",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.incidents_unremediated",
@@ -379,7 +740,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "b020e155a370500358a5886b537685871df87cf06dfdd27f2eb1c0becf679464",
+        "unit": "count",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "358a9b09abbeb44d08ab8b6051a522cb9e621fe28fe23c67b0e12cea8cd5e64d",
+            "metric_key": "pt.incidents_unremediated",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.liq_pol_share",
@@ -387,7 +767,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "efafcb6f8918430d52414b1af273417fecdbd1def40f896d6c73fae874281d66",
+        "unit": "fraction",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "9c9f2562cf56182d62ca9efd59533a9ac89aa58598f5e800361ac462f67f3c74",
+            "metric_key": "pt.liq_pol_share",
+            "value_text": "0.1",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.liq_ref_cost_bps",
@@ -395,7 +794,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "55c1b3620c382b70d97e61d5b2615cd80eb7df0c6ff9e388bb128123f535057b",
+        "unit": "basis points at the reference ladder size",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "2aa1acc03fd6434516683e217ec7746fbff918a0a1623d18e26a23d6667d7790",
+            "metric_key": "pt.liq_ref_cost_bps",
+            "value_text": "20",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.liq_ref_insufficient_depth",
@@ -403,7 +821,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "e34cd9eb8042621415efd4e0d7f71dc996065542a516f1041590d3ddf6c9ab8a",
+        "unit": "1 reference size not fillable",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "f2bb1230ecfa9a1732fe7ae776149d403016ce337f9f61718821cdeaa0d38c28",
+            "metric_key": "pt.liq_ref_insufficient_depth",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.liq_venue_coverage",
@@ -411,7 +848,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "4cedce7824a566e827d8bd3472225381158d24848ae95d6a604cda1bc4d81988",
+        "unit": "count",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "76a8225fffe9f6cc2580b1411defd162297d581df54a067a5b3dac5050e660af",
+            "metric_key": "pt.liq_venue_coverage",
+            "value_text": "3",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.mint_authority",
@@ -419,7 +875,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "863aec2d40312a24c69521f577776c99031cd3fac5f89c32eccd7450f45d6c10",
+        "unit": "code 0 none, 1 capped, 2 uncapped",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "99124cdb561fbf84a053e469a9eb3b69347493c9466a5b9089f9345cdc3c0982",
+            "metric_key": "pt.mint_authority",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.treasury_own_share",
@@ -427,7 +902,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "95e0da64f22fafb5c87c6a8465d1d58ed488e5687ca9746d5245496b7f97564e",
+        "unit": "fraction",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "1985900d711e37240b425a85d2a758806e8c894b0ea20ab83a56b132246549ac",
+            "metric_key": "pt.treasury_own_share",
+            "value_text": "0.2",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       },
       {
         "feature_key": "pt.unlock_share_in_horizon",
@@ -435,7 +929,26 @@
         "status": "observed",
         "computed_at": "2026-12-01T11:00:00.000Z",
         "window_end": "2026-12-01T11:00:00.000Z",
-        "subject_id": "tok_ref"
+        "subject_id": "tok_ref",
+        "feature_id": "778723bfe1125fb9d1f9762f3370e6bb9739b2e965b25777489ff1413710cecf",
+        "unit": "fraction of circulating",
+        "definition_version": "1",
+        "window_start": "2026-12-01T11:00:00.000Z",
+        "missingness": [],
+        "observations": [
+          {
+            "observation_id": "e99cb2f60dc93a64bad7d4083fab7a68d0771c64cdd432444d2c37bf0b057c12",
+            "metric_key": "pt.unlock_share_in_horizon",
+            "value_text": "0",
+            "status": "observed",
+            "source_id": "synthetic_collector",
+            "source_class": "indexer",
+            "observed_at": "2026-12-01T11:00:00.000Z",
+            "ingested_at": "2026-12-01T11:00:00.000Z",
+            "raw_pointer": "fixture:lineage/indexer",
+            "raw_hash": null
+          }
+        ]
       }
     ]
   },

@@ -1,0 +1,81 @@
+# Model history, coverage history and revision log: canonical payload (#252)
+
+Version: `1` (`HISTORY_PAYLOAD_VERSION` in `worker/lib/model-history.js`).
+
+**Ownership:**
+
+- **S08** owns the records and this payload.
+- **S10** owns the record rules and the validators (`validation/lib/history.js`, [history-records.md](../validation/history-records.md)).
+- **S11** owns the page.
+- **S03** owns the routes.
+
+**Fixture:** the canonical payload for the synthetic registry and cohort is `test/fixtures/model-history/payload.json`. `test/model-history.mjs` rebuilds the payload from stored rows and compares it with the fixture byte for byte. It also runs the shape check and S10's validators, and renders the payload with S10's `renderHistory`, comparing the HTML and JSON rows. To regenerate the fixture after a deliberate change, run `UPDATE_FIXTURES=1 node test/model-history.mjs`.
+
+## Builder
+
+```js
+historyPayload(db, { families: [{ family_id, class_label }], cohorts: [{ cohort_id, chain }],
+                     static_periods, reportFor, as_of })
+```
+
+- **Read-only.** The builder reads `model_versions`, `model_transitions`, `model_promotions`, `risk_snapshots`, `risk_snapshot_items`, and the proposed `risk_snapshot_revision_kinds` and `model_version_reviews` tables when they exist. It never writes.
+- **`static_periods`:** periods that are not in the registry. Today these are the wallet history, produced at build time by S10's `walletHistoryFromMethodology(methodology.md, SCORE_MODEL_VERSION)`. The worker cannot read `methodology.md`, so the page build passes them in. They stay undated (`effective_date_status: "not_recorded"`) and lossless.
+- **`reportFor(version_id)`:** returns S09's validation report record (`{ data_range, event_count, model_version, report_hash, status, metric? }`) or null. Nothing is linked unless that lookup returns a record. An `insufficient` report is passed through unchanged, and the renderer shows "Insufficient …, counts only". With no report, the page shows "No validation report yet".
+- **`as_of`:** the time the payload describes. Review states use it.
+
+## Payload
+
+```
+{ history_payload_version: "1", as_of, scope: { families, cohorts },
+  recording_started,            // first stored transition or snapshot date in scope
+  model_history: [period],      // S10 period shape + the fields below
+  coverage_history: [row],      // S10 coverage row shape
+  revisions: [revision],        // S10 revision shape
+  checks: { versions_without_period, revisions_without_kind, undated_periods },
+  records_hash }                // sha256 of canonical JSON of recording_started and the three lists
+```
+
+**Period:** the S10 fields (`subject_type, class, version, status, effective_from, effective_to, effective_date_status, summary, validation_report`) plus:
+
+- `version_id`, `from_at`, `to_at`;
+- `card_ref`, the model card link;
+- `expected_effect` with `expected_effect_status`. The value comes from the promotion changelog and is `recorded`, or it is null and `not_recorded`;
+- `governance`: `{ tier, review_by, review_state, retirement_conditions, review_interval, governance_status }`, from #526 ([tiers-and-review.md](../models/tiers-and-review.md)). A version without a review record shows null values and `governance_status: "not_recorded"`.
+
+**Coverage row:** as defined by S10. The mapping is described in "Coverage mapping" below.
+
+**Revision:** the S10 fields plus `reason_status` (`recorded` or `not_recorded`), `snapshot_id` and `revision_of`. A `model_rollback` revision also carries `rolled_back_version`, the version string of the withdrawn version, which matches a `rolled_back` period.
+
+**Shape:** `HISTORY_PAYLOAD_SHAPE` and `payloadShapeProblems(payload)` define the shape. Consumers can run the check before rendering.
+
+## Routes (requested from S03; none added here)
+
+| Route | Body (`historyRouteBody(payload, path)`) |
+| --- | --- |
+| `GET /api/v1/models/history` | `{ history_payload_version, as_of, recording_started, records_hash, model_history }` |
+| `GET /api/v1/coverage/history` | `… , coverage_history` |
+| `GET /api/v1/revisions` | `… , revisions` |
+
+`GET /api/v1/coverage` already exists (#167, `handlers/v1/coverage.js`). The history route is a separate path and does not duplicate it. The route paths follow #252's indicative names, pending S03's ruling on the "model and coverage history routes" overlap.
+
+## Revision reasons
+
+A revision's reason code is recorded with `recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id?, actor_role, at })` in the proposed append-only table `risk_snapshot_revision_kinds` (`test/fixtures/model-history/proposed-revision-kinds.sql`; migration slot requested).
+
+- **Codes:** `data_correction`, `source_restatement` and `model_rollback`, which are S10's `REVISION_REASONS`.
+- **Rollback:** a `model_rollback` must name a version in the `rolled_back` state.
+- **Snapshots unchanged:** `risk_snapshots` stays immutable, and no snapshot hash changes.
+- **No kind recorded:** the record shows `reason: null` and `reason_status: "not_recorded"`, and S10's `checkRevisions` reports `bad_reason`. A code is never inferred from the free-text `revision_reason`.
+
+**Still open:** S05's `publishRevision` does not yet require a kind. The kind is recorded beside the revision, as a second step.
+
+## Coverage mapping (S05 → S10, unchanged; confirmation requested from S10/S11)
+
+- `excluded` = `not_applicable` + withheld with `subject_excluded`.
+- `unranked` = 0, because every snapshot item is a cohort member.
+- `cap_weighted_coverage` = null. #111 owns that measure.
+- A date with only failed runs is `unknown`, with null counts, and names the last complete date.
+
+## Changelog
+
+- **1** (2026-12-14): First version. Adds the payload builder, route bodies, shape check, revision kinds, report links, expected effect, card link and governance fields.

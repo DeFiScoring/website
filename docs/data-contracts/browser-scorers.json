@@ -1,0 +1,667 @@
+{
+  "$comment": "#523 inventory of browser scorers. test/browser-scorers.mjs fails on any scorer, severity label use or wallet band class use the scan finds that is not listed here, and on stale entries. 'state' records what is true today; 'proposed' is not done. Relabelling is a risk-research decision; registry entries are S08's.",
+  "version": "0.1.0",
+  "states": {
+    "registered_retired": "in LEGACY_MODELS, outside the gate, target_state retired",
+    "private_copy": "a copy of another module's table, not registered",
+    "typed_cutoff": "a band floor or cut-off typed by hand instead of read from the shared table",
+    "unregistered": "a scorer with its own table and no registry entry"
+  },
+  "scorers": [
+    {
+      "site": "assets/js/ai-auditor.js#bandFor",
+      "cutoffs": [
+        80,
+        50
+      ],
+      "registry_param": null,
+      "scale": "0-100",
+      "direction": "higher_is_safer",
+      "quantity": "none (AI audit safetyScore)",
+      "output": "green/yellow/red band",
+      "model": "none",
+      "state": "unregistered",
+      "proposed": "register or retire (#181); 'Low risk'/'High risk' copy is a risk_severity label on a higher-is-safer number",
+      "note": "Cut-offs equal protocol-score.js band() but the number is an AI output, not protocol-safety."
+    },
+    {
+      "site": "assets/js/custody-por.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/custody-por.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/custody-por.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/dashboard-home.js#renderCredential",
+      "cutoffs": [
+        720
+      ],
+      "registry_param": null,
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "wallet_creditworthiness",
+      "output": "headline copy",
+      "model": "wallet-credit (typed copy)",
+      "state": "typed_cutoff",
+      "proposed": "read the Excellent floor from window.DefiBands",
+      "note": "720 is the Excellent floor in worker/lib/score.js BANDS, typed by hand."
+    },
+    {
+      "site": "assets/js/dashboard-risk.js#bandFor",
+      "cutoffs": [
+        85,
+        65,
+        40
+      ],
+      "registry_param": null,
+      "scale": "0-100",
+      "direction": "higher_is_more_aligned",
+      "quantity": "none (portfolio alignment)",
+      "output": "label and wallet band class",
+      "model": "none",
+      "state": "unregistered",
+      "proposed": "own class names; not defi-band--*",
+      "note": "Styles a non-wallet number with wallet band classes."
+    },
+    {
+      "site": "assets/js/issuer-due-diligence.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/issuer-due-diligence.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/issuer-due-diligence.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/legal-compliance.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/legal-compliance.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/legal-compliance.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/liquidity-redemption.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/liquidity-redemption.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/liquidity-redemption.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/onboarding.js#runFirstScan",
+      "cutoffs": [
+        670
+      ],
+      "registry_param": null,
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "wallet_creditworthiness",
+      "output": "copy and confetti",
+      "model": "wallet-credit (typed copy)",
+      "state": "typed_cutoff",
+      "proposed": "remove 'ahead of most wallets we score' or back it with a measured figure; use a band floor",
+      "note": "670 is not a band floor in BANDS; the comparative claim has no measured basis."
+    },
+    {
+      "site": "assets/js/oracle-integrity.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/oracle-integrity.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/oracle-integrity.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/portfolio-rwa-exposure.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/portfolio-rwa-exposure.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/portfolio-rwa-exposure.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/profiler.js#localSummary",
+      "cutoffs": [
+        85,
+        65,
+        40
+      ],
+      "registry_param": null,
+      "scale": "0-100",
+      "direction": "higher_is_more_aligned",
+      "quantity": "none (portfolio alignment)",
+      "output": "summary copy",
+      "model": "none",
+      "state": "unregistered",
+      "proposed": "share one table with dashboard-risk.js bandFor",
+      "note": "Same cut-offs as dashboard-risk.js bandFor, typed twice."
+    },
+    {
+      "site": "assets/js/risk-scanner.js#renderRows",
+      "cutoffs": [
+        80,
+        60,
+        50
+      ],
+      "registry_param": null,
+      "scale": "0-100",
+      "direction": "higher_is_safer",
+      "quantity": "protocol score (protocol-safety)",
+      "output": "fallback band and row highlight",
+      "model": "protocol-safety@legacy-2026 (typed copy)",
+      "state": "typed_cutoff",
+      "proposed": "use the API band only; 60 highlight matches the Worker exposure flag",
+      "note": "80/50 mirror protocol-score.js band(); 60 is the exposure high_risk cut-off."
+    },
+    {
+      "site": "assets/js/risk-scanner.js#scan",
+      "cutoffs": [
+        60
+      ],
+      "registry_param": null,
+      "scale": "0-100",
+      "direction": "higher_is_safer",
+      "quantity": "protocol score (protocol-safety)",
+      "output": "verdict copy",
+      "model": "protocol-safety@legacy-2026 (typed copy)",
+      "state": "typed_cutoff",
+      "proposed": "read high_risk from the API instead of < 60",
+      "note": ""
+    },
+    {
+      "site": "assets/js/rwa-asset-score.js#gradeOf",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "risk_severity (as registered; see direction note)",
+      "output": "letter grade",
+      "model": "rwa-asset-heuristic@browser-2026",
+      "registry_param": null,
+      "state": "registered_retired",
+      "proposed": "the shared RWA grade and tier table (one copy)",
+      "note": "Registered retired and unpublished pending #121. Its tier words are risk_severity labels on a higher-is-safer number."
+    },
+    {
+      "site": "assets/js/rwa-asset-score.js#tierOf",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "risk_severity (as registered; see direction note)",
+      "output": "tier label",
+      "model": "rwa-asset-heuristic@browser-2026",
+      "registry_param": "tier_floors",
+      "state": "registered_retired",
+      "proposed": "the shared RWA grade and tier table (one copy)",
+      "note": "Registered retired and unpublished pending #121. Its tier words are risk_severity labels on a higher-is-safer number."
+    },
+    {
+      "site": "assets/js/rwa-asset-score.js#gradeColor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "risk_severity (as registered; see direction note)",
+      "output": "colour",
+      "model": "rwa-asset-heuristic@browser-2026",
+      "registry_param": "tier_floors",
+      "state": "registered_retired",
+      "proposed": "the shared RWA grade and tier table (one copy)",
+      "note": "Registered retired and unpublished pending #121. Its tier words are risk_severity labels on a higher-is-safer number."
+    },
+    {
+      "site": "assets/js/rwa-chatbot.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/rwa-chatbot.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/rwa-report-snapshot.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/rwa-report-snapshot.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/yield-risk-adjusted.js#gradeFor",
+      "cutoffs": [
+        800,
+        750,
+        700,
+        650,
+        600,
+        550,
+        500
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "letter grade",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/yield-risk-adjusted.js#tierFor",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "tier label",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    },
+    {
+      "site": "assets/js/yield-risk-adjusted.js#color",
+      "cutoffs": [
+        750,
+        650,
+        550
+      ],
+      "scale": "300-850",
+      "direction": "higher_is_safer",
+      "quantity": "none (rwa heuristic number; not risk_severity, whose direction is higher_is_more_risk)",
+      "output": "colour",
+      "model": "none",
+      "registry_param": null,
+      "state": "private_copy",
+      "proposed": "replace with the shared RWA table, or retire with the module under #190",
+      "note": "Private copy of the rwa-asset-score table; parity is checked over every integer 300-850."
+    }
+  ],
+  "severity_label_files": {
+    "assets/js/ai-auditor.js": "conflict: 'Low risk'/'High risk' on a higher-is-safer AI audit score",
+    "assets/js/approvals-checker.js": "conflict: approval risk level (a different quantity) uses risk_severity labels",
+    "assets/js/asset-bands.js": "risk_severity: the shared asset band table",
+    "assets/js/asset-watchlist.js": "risk_severity: asset rating band labels",
+    "assets/js/custody-por.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/issuer-due-diligence.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/legal-compliance.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/liquidity-redemption.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/oracle-integrity.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/portfolio-rwa-exposure.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/rating-citation.js": "risk_severity: asset rating band labels",
+    "assets/js/research-asset.js": "risk_severity: published asset rating",
+    "assets/js/research-compare.js": "risk_severity: published asset rating",
+    "assets/js/research-index.js": "risk_severity: published asset rating",
+    "assets/js/research-rating.js": "risk_severity: published asset rating",
+    "assets/js/risk-badge.js": "conflict: 'Low risk'/'High risk' on the higher-is-safer protocol score",
+    "assets/js/risk-scanner.js": "conflict: 'High risk' on the higher-is-safer protocol score",
+    "assets/js/rwa-asset-score.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/rwa-chatbot.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/rwa-report-snapshot.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
+    "assets/js/yield-risk-adjusted.js": "conflict: RWA tier words on a higher-is-safer 300-850 number"
+  },
+  "wallet_band_class_files": {
+    "assets/js/dashboard-risk.js": "conflict: wallet band classes on the 0-100 portfolio alignment number",
+    "assets/js/dashboard-watchlist.js": "wallet: band from window.DefiBands.forScore on a wallet score (note: the class value includes the glyph and a space)"
+  }
+}

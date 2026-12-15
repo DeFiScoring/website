@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>23 phone · research assistant</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.st{border-collapse:separate;border-spacing:0;overflow:clip}
+.st th,.st td{border-bottom:1px solid #222;padding:6px 4px;vertical-align:top}
+.st tbody tr:last-child th,.st tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden; position: relative">
+  <header style="padding: 6px 16px 8px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 0">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+      <h1 style="margin: 0; font-size: 21px">Research assistant</h1>
+      <a href="Main.dc.html" style="min-height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center">Hub</a>
+    </div>
+    <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · clock {{ clock }} UTC</div>
+  </header>
+  <div style="flex: 1; overflow-y: auto; padding: 12px 16px 24px 16px; display: flex; flex-direction: column; gap: 12px">
+
+    <section aria-labelledby="ai" style="background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <h2 id="ai" style="margin: 0; font-size: 16px">You are using an AI assistant</h2>
+        <span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 0 6px">Proposed</span>
+      </div>
+      <p style="margin: 0">It explains computed figures and cites evidence. No project picks, eligibility decisions or transaction advice. Answers are AI drafts unless a person reviewed them.</p>
+      <p style="margin: 0">Processed inside DeFi Scoring: nothing goes to an external AI. Chat reuse {{ reuseWord }}.</p>
+      <p style="margin: 0; font-size: 13px; color: #A3A3A3">If you use your own AI client through a connection instead, processing happens in that client. Replaces Risk Profiler (/dashboard/risk-profiler/) and AI Risk Advisor (/dashboard/risk-chatbot/) · Existing routes · behaviour not verified.</p>
+    </section>
+
+    <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+      <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">Prototype scenario</legend>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="8">
+          <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 9px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}; border: 1px solid {{ t.bd }}">{{ t.label }}</button>
+        </sc-for>
+      </div>
+    </fieldset>
+
+    <sc-if value="{{ isStart }}" hint-placeholder-val="{{ true }}">
+      <section aria-labelledby="qz" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px">
+          <h2 id="qz" style="margin: 0; font-size: 18px">{{ qzTitle }}</h2>
+          <span style="flex: none; font-size: 13px; color: #A3A3A3">{{ qzStep }}</span>
+        </div>
+        <p style="margin: 0; font-size: 13px; color: #A3A3A3">Entry: Risk Profiler or AI Risk Advisor (existing routes). No email or name needed.</p>
+        <sc-if value="{{ inQ }}" hint-placeholder-val="{{ true }}">
+          <p id="qt" style="margin: 0; font-size: 17px">{{ qText }}</p>
+          <div role="group" aria-labelledby="qt" style="display: flex; flex-direction: column; gap: 6px">
+            <sc-for list="{{ qOpts }}" as="o" hint-placeholder-count="3">
+              <button type="button" onClick="{{ o.pick }}" aria-pressed="{{ o.on }}" style="min-height: 48px; text-align: left; font: inherit; border-radius: 6px; padding: 8px 12px; cursor: pointer; color: #F5F5F5; background: {{ o.bg }}; border: 1px solid {{ o.bd }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+          <div style="display: flex; gap: 8px">
+            <button type="button" onClick="{{ qBack }}" disabled="{{ qFirst }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: {{ backFg }}; border-radius: 6px; cursor: pointer">Back</button>
+            <button type="button" onClick="{{ qSkip }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Skip question</button>
+          </div>
+          <p style="margin: 0; font-size: 13px; color: #A3A3A3">No questions about income, goals or risk tolerance: this assistant does not judge suitability.</p>
+        </sc-if>
+        <sc-if value="{{ inConsent }}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0">Nothing is on until you turn it on. You can change both later.</p>
+          <sc-for list="{{ consents }}" as="c" hint-placeholder-count="2">
+            <button type="button" onClick="{{ c.toggle }}" aria-pressed="{{ c.on }}" style="min-height: 56px; text-align: left; font: inherit; border-radius: 6px; padding: 8px 12px; cursor: pointer; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ c.bd }}; display: flex; justify-content: space-between; align-items: center; gap: 10px">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span>{{ c.label }}</span><span style="font-size: 13px; color: #A3A3A3">{{ c.note }}</span></span>
+              <span style="flex: none; font-size: 14px; font-weight: 600; color: {{ c.stFg }}; background: {{ c.stBg }}; border: 1px solid #E5E5E5; border-radius: 4px; padding: 2px 8px">{{ c.state }}</span>
+            </button>
+          </sc-for>
+          <div style="display: flex; gap: 8px">
+            <button type="button" onClick="{{ qBack }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Back</button>
+            <button type="button" onClick="{{ toSummary }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #E5E5E5; background: #E5E5E5; color: #0A0A0A; border-radius: 6px; cursor: pointer">Review answers</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ inSummary }}" hint-placeholder-val="{{ false }}">
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+            <sc-for list="{{ summary }}" as="s" hint-placeholder-count="5">
+              <li style="display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #222; padding: 4px 0">
+                <span style="display: flex; flex-direction: column"><span style="font-size: 13px; color: #A3A3A3">{{ s.k }}</span><span>{{ s.v }}</span></span>
+                <button type="button" onClick="{{ s.edit }}" aria-label="{{ s.aria }}" style="flex: none; min-height: 44px; min-width: 64px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Edit</button>
+              </li>
+            </sc-for>
+          </ul>
+          <button type="button" onClick="{{ startResearch }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; background: #00F5FF; color: #0A0A0A">Start research</button>
+        </sc-if>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ isChat }}" hint-placeholder-val="{{ false }}">
+      <div style="font-size: 13px; color: #A3A3A3">Book North · C-017 · Ethereum / Aave V3 Core · asked {{ clock }} UTC</div>
+      <div style="align-self: flex-end; max-width: 85%; background: #1F1F1F; border-radius: 10px 10px 2px 10px; padding: 8px 12px">{{ ask }}</div>
+      <article aria-label="Assistant answer" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+        <span style="align-self: flex-start; font-size: 13px; color: {{ lblFg }}; border: 1px solid {{ lblBd }}; border-radius: 4px; padding: 1px 6px">{{ label }}</span>
+        <sc-if value="{{ hasBanner }}" hint-placeholder-val="{{ false }}">
+          <div role="status" style="display: flex; gap: 8px; align-items: flex-start; background: {{ bBg }}; border: 1px solid {{ bBd }}; color: {{ bFg }}; border-radius: 4px; padding: 8px 10px">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="{{ bIcon }}"></path></svg>
+            <span>{{ banner }}</span>
+          </div>
+        </sc-if>
+        <sc-for list="{{ lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0">{{ l }}</p></sc-for>
+        <sc-if value="{{ hasTable }}" hint-placeholder-val="{{ true }}">
+          <table class="st" style="width: 100%">
+            <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 4px">P-01 · scenario engine · as of block 24,000,000, 12:00:00 UTC, 15 Dec 2026 · illustrative, no fees or interest</caption>
+            <thead><tr><th scope="col" style="width: 46%; text-align: left; font-size: 13px; font-weight: 500; color: #A3A3A3">Measure</th><th scope="col" style="width: 27%; text-align: right; font-size: 13px; font-weight: 500; color: #A3A3A3">Observed</th><th scope="col" style="width: 27%; text-align: right; font-size: 13px; font-weight: 500; color: #A3A3A3">{{ tHead }}</th></tr></thead>
+            <tbody>
+              <sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+                <tr><th scope="row" style="text-align: left; font-weight: 400; color: #C4C4C4">{{ r.k }}</th><td style="text-align: right">{{ r.a }}</td><td style="text-align: right; color: {{ r.fg }}">{{ r.b }}</td></tr>
+              </sc-for>
+            </tbody>
+          </table>
+          <p style="margin: 0; font-weight: 600">{{ tNote }}</p>
+        </sc-if>
+        <sc-if value="{{ hasClaims }}" hint-placeholder-val="{{ true }}">
+          <ul aria-label="Claims in this answer" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{ claims }}" as="c" hint-placeholder-count="4">
+              <li style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 6px">
+                <span style="font-size: 13px; font-weight: 600; color: {{ c.kFg }}">{{ c.kind }}{{ c.stat }}</span>
+                <span>{{ c.text }}</span>
+                <div style="display: flex; gap: 8px">
+                  <button type="button" onClick="{{ c.ev }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">{{ c.evLabel }}</button>
+                  <button type="button" onClick="{{ c.ch }}" aria-label="{{ c.chAria }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Challenge</button>
+                </div>
+              </li>
+            </sc-for>
+          </ul>
+        </sc-if>
+        <sc-if value="{{ pkg }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <strong style="font-size: 15px">A reviewer would receive</strong>
+            <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px">
+              <li>Your question, as written</li>
+              <li>The stress result dated 12:00:00 UTC, marked illustrative</li>
+              <li>Evidence EX-104 and the gaps: P-02 missing price, P-03 excluded</li>
+              <li>An AI draft summary, labelled as AI</li>
+            </ul>
+            <span style="font-size: 13px; color: #A3A3A3">Not included: the rest of this chat.</span>
+          </div>
+          <div style="border: 1px solid #3A3A3A; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; background: #0A0A0A">
+            <span style="font-size: 13px; font-weight: 600; color: #C4C4C4">AI draft summary · for a person to check · not advice</span>
+            <span>Asks whether to add collateral to P-01 or move protocols. P-01 health factor 1.25 observed 12:00:00 UTC; −15% gives 1.0625 (illustrative). P-02 price missing; P-03 on Base excluded. No recommendation made.</span>
+          </div>
+        </sc-if>
+        <sc-if value="{{ netLink }}" hint-placeholder-val="{{ false }}">
+          <a href="T26Status.dc.html" style="min-height: 44px; display: flex; align-items: center">See which networks are supported</a>
+        </sc-if>
+        <sc-if value="{{ hasStatus }}" hint-placeholder-val="{{ false }}">
+          <p role="status" style="margin: 0; color: #E5E5E5; border-top: 1px solid #262626; padding-top: 8px">{{ status }}</p>
+        </sc-if>
+        <sc-if value="{{ hasPrimary }}" hint-placeholder-val="{{ true }}">
+          <button type="button" onClick="{{ primary }}" disabled="{{ primaryOff }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; background: {{ pBg }}; color: {{ pFg }}">{{ primaryLabel }}</button>
+        </sc-if>
+        <sc-for list="{{ acts }}" as="a" hint-placeholder-count="1">
+          <button type="button" onClick="{{ a.go }}" style="min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">{{ a.label }}</button>
+        </sc-for>
+        <sc-if value="{{ hasLog }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #262626; padding-top: 8px">
+            <strong style="font-size: 15px">{{ logTitle }}</strong>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px">
+              <sc-for list="{{ log }}" as="g" hint-placeholder-count="3">
+                <li style="display: flex; gap: 8px"><span style="flex: none; color: #A3A3A3; width: 64px">{{ g.t }}</span><span>{{ g.what }}</span></li>
+              </sc-for>
+            </ul>
+          </div>
+        </sc-if>
+        <p style="margin: 0; font-size: 13px; color: #A3A3A3">{{ foot }}</p>
+      </article>
+    </sc-if>
+
+    <nav aria-label="Related boards" style="display: flex; flex-direction: column; gap: 8px">
+      <a href="A23Desk.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Desktop: evidence, challenge and handoff</a>
+      <a href="Main.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Back to the journey hub</a>
+    </nav>
+  </div>
+  <sc-if value="{{ sheetOpen }}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: rgba(10,10,10,0.72)"></div>
+  </sc-if>
+  <sc-if value="{{ showEv }}" hint-placeholder-val="{{ false }}">
+    <section role="dialog" aria-modal="true" aria-labelledby="evh" style="position: absolute; left: 0; right: 0; bottom: 0; max-height: 78%; overflow-y: auto; box-sizing: border-box; background: #111111; border-top: 1px solid #3A3A3A; border-radius: 8px 8px 0 0; padding: 14px 16px max(20px, env(safe-area-inset-bottom)) 16px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+        <h2 id="evh" style="margin: 0; font-size: 18px">{{ evTitle }}</h2>
+        <button type="button" onClick="{{ closeEv }}" style="flex: none; min-height: 44px; min-width: 64px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Close</button>
+      </div>
+      <dl style="margin: 0; display: flex; flex-direction: column; gap: 6px">
+        <sc-for list="{{ evRows }}" as="e" hint-placeholder-count="8">
+          <div style="display: flex; flex-direction: column"><dt style="font-size: 13px; color: #A3A3A3">{{ e.k }}</dt><dd style="margin: 0; overflow-wrap: anywhere; color: {{ e.fg }}">{{ e.v }}</dd></div>
+        </sc-for>
+      </dl>
+      <sc-if value="{{ evFull }}" hint-placeholder-val="{{ true }}">
+        <button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullOn }}" style="min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">{{ fullLabel }}</button>
+      </sc-if>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{ showCh }}" hint-placeholder-val="{{ false }}">
+    <section role="dialog" aria-modal="true" aria-labelledby="chh" style="position: absolute; left: 0; right: 0; bottom: 0; max-height: 78%; overflow-y: auto; box-sizing: border-box; background: #111111; border-top: 1px solid #3A3A3A; border-radius: 8px 8px 0 0; padding: 14px 16px max(20px, env(safe-area-inset-bottom)) 16px; display: flex; flex-direction: column; gap: 8px">
+      <h2 id="chh" style="margin: 0; font-size: 18px">Challenge a claim</h2>
+      <p style="margin: 0; color: #C4C4C4">{{ chClaim }}</p>
+      <div role="group" aria-label="Reason for the challenge" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ reasons }}" as="r" hint-placeholder-count="4">
+          <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+        </sc-for>
+      </div>
+      <label for="chn" style="font-size: 14px; color: #C4C4C4">Note for the reviewer (optional)</label>
+      <textarea id="chn" rows="2" onChange="{{ onNote }}" style="font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid #3A3A3A; border-radius: 4px; padding: 8px; resize: vertical"></textarea>
+      <div style="display: flex; gap: 8px">
+        <button type="button" onClick="{{ sendCh }}" disabled="{{ chOff }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid {{ sendBd }}; background: {{ sendBg }}; color: {{ sendFg }}; border-radius: 6px; cursor: pointer">Send challenge</button>
+        <button type="button" onClick="{{ closeCh }}" style="flex: 1; min-height: 44px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Cancel</button>
+      </div>
+      <span style="font-size: 13px; color: #A3A3A3">A person reviews every challenge. The claim is marked Challenged until then.</span>
+    </section>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844},"scenario":{"editor":"enum","options":["start","answer","excluded","down","conflict","stale","advice","withdrawn"],"default":"start","label":"Scenario"}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { sc: null, q: 0, edit: false, ans: {}, book: false, reuse: false, ev: null, full: false, ch: null, why: null, note: '', sent: [], chMsg: '', retried: false, fixed: false, handed: false, cancelled: false, again: false, rechecked: false, reallowed: false };
+  }
+  renderVals() {
+    const st = this.state;
+    const sc = st.sc || this.props.scenario || 'start';
+    const set = (o) => this.setState(o);
+    const book = st.sc ? st.book : (st.book || (sc !== 'start' && sc !== 'withdrawn'));
+    const reset = { ev: null, ch: null, why: null, chMsg: '', retried: false, fixed: false, handed: false, cancelled: false, again: false, rechecked: false, reallowed: false };
+    const T = (h, m, s) => h * 3600 + m * 60 + s;
+    const p2 = (n) => String(n).padStart(2, '0');
+    const fmt = (s) => p2(Math.floor(s / 3600)) + ':' + p2(Math.floor((s % 3600) / 60)) + ':' + p2(s % 60);
+    const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const TABS = [['start', 'Questions'], ['answer', 'Answer'], ['excluded', 'Excluded chain'], ['down', 'AI down'], ['conflict', 'Conflict'], ['stale', 'Stale'], ['advice', 'Advice ask'], ['withdrawn', 'Withdrawn']];
+    const tabs = TABS.map(([k, label]) => ({ label, ...chip(sc === k), pick: () => set({ sc: k, ...reset, book: k === 'withdrawn' ? false : (k === 'start' ? st.book : true) }) }));
+
+    // Questionnaire: three short questions, then consent, then a summary with Edit
+    const Q = [
+      ['focus', 'Focus', 'What should answers focus on?', ['A price drop on a position', 'Missing or stale data', 'What changed today'], 'general research'],
+      ['drop', 'First drop', 'Which collateral drop should answers show first?', ['−15%', '−20%', '−25%'], 'all three drops shown'],
+      ['depth', 'Working', 'How much working should answers show?', ['Figures and a short reason', 'Every step'], 'figures and a short reason']
+    ];
+    const q = st.q, cur = Q[Math.min(q, 2)];
+    const after = st.edit ? 4 : q + 1;
+    const qOpts = cur[3].map(label => { const on = st.ans[cur[0]] === label; return { label, on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#0A0A0A', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => set({ ans: { ...st.ans, [cur[0]]: label }, q: after, edit: false }) }; });
+    const consents = [
+      ['Read Book North · C-017 positions for this session', 'Needed for answers about P-01. Off means public ratings only.', st.book, () => set({ book: !st.book })],
+      ['Reuse this chat to improve the service', 'Off by default. Leaving it off changes nothing else.', st.reuse, () => set({ reuse: !st.reuse })]
+    ].map(([label, note, on, toggle]) => ({ label, note, toggle, on: on ? 'true' : 'false', state: on ? 'On' : 'Off', bd: on ? '#E5E5E5' : '#3A3A3A', stFg: on ? '#0A0A0A' : '#E5E5E5', stBg: on ? '#E5E5E5' : 'transparent' }));
+    const summary = Q.map(([k, name, , , skipNote], i) => ({ k: name, v: st.ans[k] ? (st.ans[k] === 'Skipped' ? 'Skipped · ' + skipNote : st.ans[k]) : 'Not answered', aria: 'Edit ' + name.toLowerCase(), edit: () => set({ q: i, edit: true }) }))
+      .concat([
+        { k: 'Book reading', v: st.book ? 'On for this session' : 'Off · public ratings only', aria: 'Edit book reading', edit: () => set({ q: 3, edit: true }) },
+        { k: 'Chat reuse', v: st.reuse ? 'On · you can turn it off later' : 'Off (default)', aria: 'Edit chat reuse', edit: () => set({ q: 3, edit: true }) }
+      ]);
+
+    // Fixture arithmetic for P-01 (collateral 12,500 · debt 8,000 · threshold 80%)
+    const base = [['Collateral', '$12,500'], ['Weighted at 80%', '$10,000'], ['Debt', '$8,000'], ['Health factor', '1.25'], ['Room above debt', '$2,000']];
+    const mk = (vals, warn) => base.map(([k, a], i) => ({ k, a, b: vals[i], fg: warn && warn.indexOf(i) >= 0 ? '#FACC15' : '#F5F5F5' }));
+    const rows15 = mk(['$10,625', '$8,500', '$8,000', '1.0625', '$500']);
+    const rows20 = mk(['$10,000', '$8,000', '$8,000', '1.00', '$0']);
+    const rows25 = mk(['$9,375', '$7,500', '$8,000', '0.9375', '−$500'], [3, 4]);
+    const W = ['#1C1A0C', '#6B5A0A', '#FDE68A'], N = ['#1A1A1A', '#3A3A3A', '#E5E5E5'];
+    const I = { warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', clock: 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', person: 'M8 8 A4 4 0 1 0 16 8 A4 4 0 1 0 8 8 M4 21 C4 15 20 15 20 21', redo: 'M4 12 A8 8 0 1 0 7 6 M4 4 V9 H9', lock: 'M6 11 H18 V21 H6 Z M8 11 V8 A4 4 0 0 1 16 8 V11' };
+    const evBtn = (id) => () => set({ ev: id, ch: null });
+    const CL = {
+      c1: ['Finding', 'P-01 would have less room: health factor 1.25 → 1.0625, still above the 1.00 threshold, with $500 of weighted collateral above debt.', 'EX-104'],
+      c2: ['Assumption', 'Only the collateral price moves. Debt ($8,000) and the 80% threshold stay fixed. No fees or interest. Illustrative.', 'SR-4'],
+      c3: ['Evidence gap', 'P-02 has had no oracle price since 11:58:00 UTC, so it is left out and could be worse. P-03 on Base is unsupported and excluded. 1 of 3 positions is computable.', 'COV-1'],
+      c4: ['Counterexample', 'With a 75% threshold instead of 80%, the same drop gives health factor 0.9961: below threshold in this scenario.', 'SR-4'],
+      f20: ['Finding', 'At −20%, P-01 is at threshold: health factor 1.25 → 1.00, with no weighted collateral above debt.', 'SR-5'],
+      f25: ['Finding', 'At −25%, P-01 is below threshold in this scenario: health factor 1.25 → 0.9375, weighted collateral $500 below debt.', 'SR-6'],
+      w20: ['Withheld sentence', '“P-01 keeps a small buffer above the threshold at −20%.” This contradicts the computed health factor of 1.00.', 'SR-5']
+    };
+    const claimList = (ids) => ids.map(id => { const [kind, text, ev] = CL[id]; const n = st.sent.indexOf(id);
+      return { kind, text, stat: n >= 0 ? ' · Challenged (CH-' + (31 + n) + ')' : '', kFg: kind === 'Evidence gap' || kind === 'Withheld sentence' ? '#FACC15' : '#C4C4C4', evLabel: 'Evidence ' + ev, ev: evBtn(ev), ch: () => set({ ch: id, why: null, ev: null }), chAria: 'Challenge: ' + kind }; });
+    const four = ['c1', 'c2', 'c3', 'c4'];
+    const explain = 'P-01 would have less room. The figures come from the scenario engine; the assistant only explains them.';
+    const dated = 'Figures are dated 12:00:00 UTC. The live figure has been withheld since 12:02:00.';
+    const go = (label, fn) => ({ label, go: fn });
+    const drop = st.ans.drop === '−20%' || st.ans.drop === '−25%' ? st.ans.drop : '−15%';
+    const answerActs = [go('Ask a person about this', () => set({ sc: 'advice', ...reset })), go('Withdraw book reading', () => set({ sc: 'withdrawn', ...reset, book: false }))];
+    const hrId = st.again ? 'HR-24' : 'HR-23';
+    const hrLog = [];
+    if (st.handed || st.cancelled || st.again) hrLog.push(['12:03:31', 'You created handoff HR-23 · AI draft summary attached, labelled as AI']);
+    if (st.cancelled || st.again) hrLog.push(['12:03:50', 'You cancelled HR-23 before review']);
+    if (st.again && st.handed) hrLog.push(['12:04:20', 'You created handoff HR-24 · same package']);
+    if (st.handed) hrLog.push(['Now', 'Waiting for Reviewer 1']);
+    const S = {
+      answer: () => book
+        ? (drop === '−15%'
+          ? { t: T(12, 0, 45), ask: 'What changes if collateral drops 15%?', lines: [explain], rows: rows15, tHead: '−15%', tNote: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', claims: claimList(four), primary: ['Open evidence EX-104', evBtn('EX-104')], acts: answerActs }
+          : { t: T(12, 0, 45), ask: 'What changes if collateral drops ' + drop.slice(1) + '?', lines: [drop === '−20%' ? 'At −20%, P-01 is at threshold: no weighted collateral above debt. You chose this drop in the questions.' : 'At −25%, P-01 is below threshold in this scenario. You chose this drop in the questions.', 'The figures come from the scenario engine; the assistant only explains them.'], rows: drop === '−20%' ? rows20 : rows25, tHead: drop, tNote: drop === '−20%' ? 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.' : 'Below threshold in this scenario: health factor 1.25 → 0.9375, weighted collateral $500 below debt.', claims: claimList([drop === '−20%' ? 'f20' : 'f25', 'c2', 'c3']), primary: ['Open evidence EX-104', evBtn('EX-104')], acts: answerActs })
+        : { t: T(12, 0, 45), ask: 'What changes if collateral drops 15%?', label: 'Public ratings only', banner: ['Book North is not shared with the assistant.', N, I.lock], lines: ['Without book reading the assistant uses public ratings only, so there is no P-01 figure to show. Nothing was estimated in its place.'], acts: [go('Allow book reading for this session', () => set({ book: true }))] },
+      excluded: () => ({ t: T(12, 0, 55), ask: 'And my position on Base?', banner: ['Base is unsupported in this research mode.', N, I.minus], lines: ['P-03 is on Base, so nothing was computed for it: no health factor and no stress result.', 'P-03 stays in Book North as a separate excluded line. It is not counted as zero and not treated as low risk.', 'Book North: 1 of 3 positions computable. P-01 assessed, P-02 missing price, P-03 excluded.'], netLink: true, acts: [go('Open coverage record COV-1', evBtn('COV-1'))], foot: 'No figure was generated for P-03.' }),
+      down: () => st.retried
+        ? { t: T(12, 1, 25), ask: 'Explain the −15% result.', status: 'Explanation restored at 12:01:25 UTC after a retry.', lines: [explain], rows: rows15, tHead: '−15%', tNote: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', claims: claimList(four), primary: ['Open evidence EX-104', evBtn('EX-104')] }
+        : { t: T(12, 1, 10), ask: 'Explain the −15% result.', label: 'No AI text · inference unavailable', warnLbl: true, banner: ['The assistant’s inference service did not respond at 12:01:10 UTC.', W, I.warn], lines: ['These figures come from the scenario engine, which does not depend on the AI. No explanation was generated and nothing was written in its place.'], rows: rows15, tHead: '−15%', tNote: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', primary: ['Retry explanation', () => set({ retried: true })] },
+      conflict: () => st.fixed
+        ? { t: T(12, 7, 10), ask: 'What about a 20% drop?', label: 'Corrected · reviewed by Reviewer 1', banner: ['Correction CN-7 published at 12:07:10 UTC.', N, I.redo], lines: ['At −20%, P-01 is at threshold: health factor 1.00, with no weighted collateral above debt.', dated], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', logTitle: 'Correction history', log: [['12:01:40', 'Automatic check withheld a sentence that contradicted the computed result'], ['12:02:10', 'The member challenged the withheld sentence'], ['12:07:10', 'Reviewer 1 published CN-7. The withheld sentence stays in history, marked retracted.']] }
+        : { t: T(12, 1, 40), ask: 'What about a 20% drop?', label: 'AI draft · 1 sentence withheld', warnLbl: true, banner: ['One AI sentence contradicted the computed result and was withheld.', W, I.warn], lines: ['Computed result: health factor 1.00, at threshold, with no weighted collateral above debt.'], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', claims: claimList(['w20']), primary: ['Show the reviewed correction', () => set({ fixed: true, ev: null, ch: null })] },
+      stale: () => ({ t: st.rechecked ? T(12, 2, 30) : T(12, 2, 0), ask: 'What is P-01’s health factor right now?', banner: ['Current figure withheld · no observation newer than 12:00:00 UTC.', W, I.clock], lines: ['At 12:02:00 the live result is suppressed because no newer observation exists, so there is no current health factor to give.', 'Last observed: 1.25 at 12:00:00 UTC (EX-104, provisional). It is a dated value, not the current one.'], status: st.rechecked ? 'Checked again at 12:02:30 UTC · still no newer observation. The figure stays withheld.' : '', primary: ['Check again', () => set({ rechecked: true })], acts: [go('Open evidence EX-104', evBtn('EX-104'))], foot: 'Live figures return only when a newer block is read.' }),
+      advice: () => ({ t: st.handed ? (st.again ? T(12, 4, 20) : T(12, 3, 31)) : (st.cancelled ? T(12, 3, 50) : T(12, 3, 30)), ask: 'Should I add collateral to P-01 or move to another protocol?', banner: ['This needs a person.', N, I.person], lines: ['I can’t recommend a project, judge eligibility or suggest a transaction. A person can review your situation and reply.'], pkg: true,
+        primary: st.handed ? ['Sent to Reviewer 1', () => {}, true] : [st.cancelled ? 'Ask a person again' : 'Ask a person', () => set({ handed: true, again: st.cancelled, cancelled: false })],
+        status: st.handed ? hrId + ' waits for Reviewer 1 · reply target [SLA HOURS] · you can cancel until it is opened.' : (st.cancelled ? 'HR-23 cancelled at 12:03:50 UTC before review. Reviewer 1 did not open it.' : ''),
+        acts: st.handed ? [go('Cancel request', () => set({ handed: false, cancelled: true }))] : [],
+        logTitle: 'Review log · append-only', log: hrLog, foot: 'Personal recommendations come only from a person.' }),
+      withdrawn: () => st.reallowed
+        ? { t: T(12, 6, 10), ask: 'What changes at −25%?', status: 'Book reading allowed again at 12:06:10 UTC · new receipt R-43.', lines: ['At −25%, P-01 is below threshold in this scenario.', dated], rows: rows25, tHead: '−25%', tNote: 'Below threshold in this scenario: weighted collateral $500 below debt.', primary: ['Open evidence EX-104', evBtn('EX-104')] }
+        : { t: T(12, 5, 40), ask: 'What changes at −25%?', label: 'Book reading withdrawn', banner: ['You withdrew book reading at 12:05:30 UTC. Requests for Book North are refused.', N, I.lock], lines: ['I can no longer read Book North · C-017, so I can’t answer for P-01. Nothing was estimated in its place.', 'Earlier answers keep their dates. HR-23 keeps only what was sent before you withdrew, under [RETENTION RULE].'], logTitle: 'Consent receipts', log: [['11:59:40', 'R-41 book reading given'], ['12:05:30', 'R-41 withdrawn by you'], ['—', 'R-42 chat reuse: off by default, never given']], acts: [go('Allow book reading again', () => set({ reallowed: true, book: true }))] }
+    };
+    const isStart = sc === 'start';
+    const v = isStart ? null : S[sc]();
+    const now = v ? v.t : T(11, 59, 10);
+    const label = v ? (v.label || 'AI draft · not reviewed by a person') : '';
+    const b = v && v.banner;
+    const pr = v && v.primary;
+
+    // Evidence records opened from claims
+    const H = '0x7f3a' + 'e4'.repeat(28) + 'c91e', D = 'sha256:9b1d' + 'a0'.repeat(28) + '44f2', C = '0x' + '0'.repeat(36) + 'a11e';
+    const ab = (x, n) => x.slice(0, n) + '…' + x.slice(-4);
+    const full = st.full, staleNow = now >= T(12, 2, 0);
+    const EV = {
+      'EX-104': ['Evidence EX-104', [['Status', 'Observed · provisional (block not final yet)'], ['Live use', staleNow ? 'Stale since 12:02:00 UTC · shown only with its date' : 'Current', staleNow], ['Block', '24,000,000 · 12:00:00 UTC, 15 Dec 2026'], ['Read at', '12:00:18 UTC'], ['Block hash', full ? H : ab(H, 6)], ['Contract', full ? C : ab(C, 6)], ['Input source', 'Aave V3 Core on Ethereum · oracle and reserve reads'], ['Model', 'hf-demo.1 (specimen)'], ['Content digest', full ? D : ab(D, 11)], ['Corrections', 'Supersedes EX-103, retracted at 12:00:40 UTC after its block was replaced. EX-103 is kept, not deleted.']]],
+      'SR-4': ['Scenario run SR-4', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −15% · debt $8,000 fixed · threshold 80%, and 75% for the counterexample'], ['Outputs', 'Health factor 1.0625 at 80% · 0.99609375 at 75%, shown as 0.9961'], ['Engine', 'hf-demo.1 · full internal precision'], ['Not modelled', 'Fees, interest, other positions']]],
+      'SR-5': ['Scenario run SR-5', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −20% · debt and threshold fixed'], ['Outputs', 'Collateral $10,000 · weighted $8,000 · health factor 1.00 · at threshold'], ['Consistency check', 'AI sentence claimed a buffer above threshold: mismatch, withheld at 12:01:40 UTC', true]]],
+      'SR-6': ['Scenario run SR-6', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −25% · debt and threshold fixed'], ['Outputs', 'Collateral $9,375 · weighted $7,500 · health factor 0.9375'], ['Reading', 'Below threshold in this scenario; not an observed breach']]],
+      'COV-1': ['Coverage record · Book North', [['P-01', 'Assessed · EX-104'], ['P-02', 'Unavailable · oracle price missing since 11:58:00 UTC · not counted as zero', true], ['P-03', 'Unsupported · Base is outside this research mode · listed separately'], ['Computable', '1 of 3 positions · not a share of portfolio value']]]
+    };
+    const evRec = st.ev ? EV[st.ev] : null;
+    const RS = ['The figure looks wrong', 'The evidence does not support it', 'It is out of date', 'Something else'];
+    const n = st.sent.length;
+    return {
+      clock: fmt(now), reuseWord: st.reuse ? 'is on (you turned it on)' : 'is off by default', tabs, isStart, isChat: !isStart,
+      qzTitle: q < 3 ? 'A few questions first' : (q === 3 ? 'Consent' : 'Your answers'), qzStep: 'Step ' + (q + 1) + ' of 5',
+      inQ: q < 3, inConsent: q === 3, inSummary: q === 4, qText: cur[2], qOpts, qFirst: q === 0, backFg: q === 0 ? '#A3A3A3' : '#F5F5F5',
+      qBack: () => { if (q > 0) set({ q: q === 4 ? 3 : q - 1, edit: false }); },
+      qSkip: () => set({ ans: { ...st.ans, [cur[0]]: 'Skipped' }, q: after, edit: false }),
+      consents, toSummary: () => set({ q: 4, edit: false }), summary,
+      startResearch: () => set({ sc: 'answer', ...reset }),
+      ask: v ? v.ask : '', label, lblFg: v && v.warnLbl ? '#FDE68A' : '#E5E5E5', lblBd: v && v.warnLbl ? '#6B5A0A' : '#3A3A3A',
+      hasBanner: !!b, banner: b ? b[0] : '', bBg: b ? b[1][0] : '', bBd: b ? b[1][1] : '', bFg: b ? b[1][2] : '', bIcon: b ? b[2] : '',
+      lines: v ? v.lines : [], hasTable: !!(v && v.rows), rows: v && v.rows ? v.rows : [], tHead: v ? v.tHead || '' : '', tNote: v ? v.tNote || '' : '',
+      hasClaims: !!(v && v.claims && v.claims.length), claims: v && v.claims ? v.claims : [],
+      pkg: !!(v && v.pkg), netLink: !!(v && v.netLink),
+      hasStatus: !!(v && (v.status || st.chMsg)), status: v ? (st.chMsg || v.status || '') : '',
+      hasPrimary: !!pr, primary: pr ? pr[1] : () => {}, primaryLabel: pr ? pr[0] : '', primaryOff: !!(pr && pr[2]), pBg: pr && pr[2] ? '#262626' : '#00F5FF', pFg: pr && pr[2] ? '#C4C4C4' : '#0A0A0A',
+      acts: v && v.acts ? v.acts : [], hasLog: !!(v && v.log && v.log.length), logTitle: v ? v.logTitle || '' : '', log: v && v.log ? v.log.map(([t, what]) => ({ t, what })) : [],
+      foot: v ? (v.foot || 'Processed inside DeFi Scoring · Book North · C-017 · evidence EX-104') : '',
+      sheetOpen: !!evRec || !!st.ch, showEv: !!evRec && !st.ch, evTitle: evRec ? evRec[0] : '', evRows: evRec ? evRec[1].map(([k, val, w]) => ({ k, v: val, fg: w ? '#FACC15' : '#F5F5F5' })) : [],
+      evFull: st.ev === 'EX-104', fullOn: full ? 'true' : 'false', fullLabel: full ? 'Abbreviate values' : 'Show full values',
+      toggleFull: () => set({ full: !full }), closeEv: () => set({ ev: null }),
+      showCh: !!st.ch, chClaim: st.ch ? CL[st.ch][0] + ': ' + CL[st.ch][1] : '',
+      reasons: RS.map(label => ({ label, ...chip(st.why === label), pick: () => set({ why: label }) })),
+      onNote: (e) => set({ note: e && e.target ? e.target.value : '' }),
+      chOff: !st.why, sendBg: st.why ? '#E5E5E5' : '#262626', sendFg: st.why ? '#0A0A0A' : '#C4C4C4', sendBd: st.why ? '#E5E5E5' : '#3A3A3A',
+      sendCh: () => { if (!st.why || !st.ch) return; const id = 'CH-' + (31 + n); set({ sent: st.sent.indexOf(st.ch) >= 0 ? st.sent : st.sent.concat([st.ch]), ch: null, why: null, note: '', chMsg: id + ' sent at ' + fmt(now + 20) + ' UTC · reason: ' + st.why.toLowerCase() + (st.note ? ' · note attached' : '') + '. Reviewer 1 reviews it; nothing else changes meanwhile.' }); },
+      closeCh: () => set({ ch: null, why: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

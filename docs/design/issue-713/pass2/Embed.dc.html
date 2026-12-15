@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Partner embed preview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button:focus-visible,a:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 1100px; min-height: 560px; box-sizing: border-box; background: #1A1A1A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; padding: 28px 32px; display: flex; flex-direction: column; gap: 18px">
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
+    <h1 style="margin: 0; font-size: 20px">Partner embed · sandbox preview</h1>
+    <div style="display: flex; flex-wrap: wrap; gap: 6px">
+      <sc-for list="{{ ctrls }}" as="c" hint-placeholder-count="5">
+        <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 40px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+      </sc-for>
+    </div>
+  </div>
+  <div style="display: flex; gap: 32px; align-items: flex-start">
+    <div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #A3A3A3">280 px</span>
+      <div style="width: 280px; box-sizing: border-box; background: {{ bg }}; color: {{ fg }}; border: 1px solid {{ bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: {{ mu }}"><span>P-01 · health factor</span><span style="border: 1px solid {{ mu }}; border-radius: 3px; padding: 0 4px">Sandbox</span></div>
+        <div style="font-size: 26px; font-weight: 700; color: {{ valFg }}; text-decoration: {{ dec }}">{{ value }}</div>
+        <div style="font-size: 13px; color: {{ stFg }}">{{ status }}</div>
+        <div style="font-size: 12px; color: {{ mu }}">Higher is safer · block 24,000,000 · 12:00:00 UTC</div>
+        <a href="#m" style="font-size: 12px; color: {{ fg }}">Methodology</a>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #A3A3A3">390 px</span>
+      <div style="width: 390px; box-sizing: border-box; background: {{ bg }}; color: {{ fg }}; border: 1px solid {{ bd }}; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between; gap: 6px; font-size: 13px; color: {{ mu }}"><span>Position P-01 · health factor</span><span style="border: 1px solid {{ mu }}; border-radius: 3px; padding: 0 4px">Sandbox</span></div>
+        <div style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 30px; font-weight: 700; color: {{ valFg }}; text-decoration: {{ dec }}">{{ value }}</span><span style="font-size: 14px; color: {{ stFg }}">{{ status }}</span></div>
+        <div style="font-size: 13px; color: {{ mu }}">Higher is safer · 1.00 is the liquidation threshold · as of block 24,000,000, 12:00:00 UTC</div>
+        <div style="display: flex; justify-content: space-between; font-size: 12px"><a href="#m" style="color: {{ fg }}">Methodology hf-demo.1</a><span style="color: {{ mu }}">Evidence EX-104</span></div>
+      </div>
+    </div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #A3A3A3">Desktop · fluid</span>
+    <div style="box-sizing: border-box; background: {{ bg }}; color: {{ fg }}; border: 1px solid {{ bd }}; border-radius: 6px; padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px">
+      <div style="display: flex; flex-direction: column"><span style="font-size: 12px; color: {{ mu }}">Position P-01 · health factor</span><span style="font-size: 30px; font-weight: 700; color: {{ valFg }}; text-decoration: {{ dec }}">{{ value }}</span></div>
+      <div style="font-size: 14px; color: {{ stFg }}; min-width: 200px">{{ status }}</div>
+      <div style="font-size: 13px; color: {{ mu }}; flex: 1 1 260px">Higher is safer · 1.00 is the liquidation threshold · as of block 24,000,000, 12:00:00 UTC · methodology hf-demo.1</div>
+      <span style="font-size: 12px; color: {{ mu }}; border: 1px solid {{ mu }}; border-radius: 3px; padding: 0 6px">Sandbox</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1100,"height":560}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { theme: 'dark', st: 'ok' }; }
+  renderVals() {
+    const s = this.state, dark = s.theme === 'dark';
+    const T = dark ? { bg: '#0A0A0A', fg: '#F5F5F5', mu: '#A3A3A3', bd: '#333', warn: '#FACC15' } : { bg: '#FFFFFF', fg: '#141414', mu: '#525252', bd: '#D4D4D4', warn: '#854D0E' };
+    const S = {
+      ok: { value: '1.25', status: 'Observed · provisional', valFg: T.fg, stFg: T.fg, dec: 'none' },
+      missing: { value: 'Unavailable', status: 'Oracle price missing · no value shown', valFg: T.warn, stFg: T.warn, dec: 'none' },
+      retracted: { value: '1.25', status: 'Retracted 12:00:40 · replaced by EX-104', valFg: T.mu, stFg: T.warn, dec: 'line-through' }
+    }[s.st];
+    const btn = (on) => ({ fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', on: on ? 'true' : 'false' });
+    const ctrls = [['dark', 'Dark', 'theme'], ['light', 'Light', 'theme'], ['ok', 'Current', 'st'], ['missing', 'Missing data', 'st'], ['retracted', 'Retracted', 'st']].map(([v, label, k]) => ({ label, ...btn(s[k] === v), pick: () => this.setState({ [k]: v }) }));
+    return { ctrls, ...T, ...S };
+  }
+}
+</script>
+</body>
+</html>
