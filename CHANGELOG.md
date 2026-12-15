@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased — #200 queue integrated: ten suites, 0042, browser workflow, slots 0045–0052
+
+- After #649, #663 and #664 landed: `control-events` and `control-events-d1` (#649), `compute-run` (#663) and `validation-toolchain-spike` (#664) are registered. S09's `compute-run`, `advanced-model-entry` and `market-tail-risk` contracts are indexed as draft. Slots 0043 and 0044 stay planned: both PRs merged without a migration file.
+- `test/validation-advanced-entry.mjs` reads `docs/models/cards/` recursively. #667 (#524) moved the legacy cards into `cards/legacy/`, which crashed the suite (EISDIR) once it ran. The legacy cards are checked as before, and the suite is 22/22.
+- `test/run.mjs` now runs ten suites that were on `main` but in no runner, each requested on #200: `quota-api` (#642), `api-client` and `direct-fetch-baseline` (#646), `alert-missing-data`, `legacy-row-class` and `badge-score-cases` (#650), `derived-row-guards` (#657), `return-series` (#643), `validation-advanced-entry` (#653) and `validation-tail-risk` (#658). It also runs `browser-env` (#660).
+- Migration `0042_derived_row_guards.sql`: #657 merged with the triggers still under `test/fixtures/cap-d1/`. The file is moved to its allocated slot, and only its first two header lines are rewritten. `test/derived-row-guards.mjs` now compares the migrations without 0042 against the migrations with it.
+- `.github/workflows/tests.yml`:
+  - S12's Google sign-in browser step, after the workerd keyboard flow (#648, #566). The consent page is answered by the local HTTPS listener, because Playwright continues a 303 hop and never hands it to `context.route`. The email case clicks the form's submit button;
+  - S05's workflow patch (#660, #579, #597): a pinned runner, the shared `scripts/browser-install.sh`, a revision check, the `research_entry` control and flag-on rehearsal, and the first-failure artifact. Its last hunk was placed after the admin Health step, which landed after the patch was written.
+- `.github/workflows/deploy.yml`: S05's patch also gives the deploy job the shared browser install. The offline retry checks in `test/worker-release-contract.mjs` and `test/release-record.mjs` now run that script.
+- `docs/contract-index.json`:
+  - 0042 is promoted to main with its sha256;
+  - the new registrations are recorded;
+  - slots 0045–0052 are planned for S08's eight proposals on #670, in its request order with model monitoring first.
+
+## Unreleased — D1 evidence manifest for the release gate (#550)
+
+- `scripts/release-schema-gate.mjs --manifest` evaluates a reviewed evidence manifest instead of a slot list. The manifest holds the database id, capture time, `d1_migrations` names, the sha256 of each applied file, and the column rows with their fingerprint. The gate recomputes readiness itself and refuses with a named state:
+  - `missing`, `malformed`, `unconfigured` (no maximum age set) and `wrong-database` (not the `HEALTH_DB` id in `wrangler.jsonc`);
+  - `stale`, and `evidence-changed` (at the upload re-check);
+  - `renamed` (including a rename within the same slot), `changed` (an applied file was edited), `drift` and `pending`.
+- `scripts/schema-readiness.mjs --emit-manifest` writes the manifest from the same read-only dump. A file that does not apply in file order no longer crashes its table-naming pass.
+- `scripts/release-record.mjs finalize --schema-evidence` records the evidence sha256, capture time and database id.
+- `test/worker-release-contract.mjs` has one fixture per state, CLI exit codes, and the two probes from #550: 0012 with edited bytes, and 0020 renamed in its slot. The slot-list gate still returns `ready` for both; the manifest refuses them.
+- Not switched on. The `deploy.yml` change (`--require` in `candidate`, a re-check at the top of `upload`, and evidence in the release record) is prepared as `docs/handoffs/2026-12-14/S03-550-deploy.patch`. Applying it waits for the owner's choice of evidence source and maximum age, because until a manifest exists it stops every deploy.
+
+## Unreleased — Migrations 0040 and 0041 allocated; index promoted (#200)
+
+- Session 11's two schema proposals are now migrations, in request order:
+  - `0040_alert_store.sql` (#623): `alert_rule_state`, `alert_events`, `alert_observations`, and the `alert_deliveries` rebuild;
+  - `0041_portfolios.sql` (#624): `portfolios`, `portfolio_sources`, `portfolio_import_runs`, `portfolio_positions`.
+
+  Their statements are byte-identical to the proposals; only the header comments were rewritten. `test/alert-store-d1.mjs` and `test/portfolio-store-d1.mjs` read them from `migrations/`. Like every migration, they reach production only through the owner's `npm run migrate:remote`.
+- `test/migration-ledger.mjs` found that once 0040 exists, a second execution of 0011 (a lost ledger row) drops 0040's eight `alert_deliveries` columns and their values without an error. 0011 is now listed in `NOT_REPLAY_SAFE` next to 0017, and `docs/release-publisher.md` § 7 names both.
+- `docs/contract-index.json`:
+  - adds the two slots and their seven tables;
+  - promotes the 13 entries that had landed (the routing and chain-checkpoint tables, and four runner lines);
+  - registers `model-history` (S05) and `failover-rehearsal` (#634). Both suites are now in `test/run.mjs`.
+- `tests.yml` (Worker job): the #215 node readiness report is written to the
+  job summary and uploaded as the `node-readiness` artifact (session 08's
+  request); `npm test` stays the gate.
+
+## Unreleased — Populated upgrade compares values, not only counts (#594)
+
+- `test/migrations-order.mjs` `checkPopulatedUpgrade()` now snapshots every
+  row of every table before each post-baseline migration and compares it
+  afterwards over its original columns. A changed value is reported with the
+  table, the row's primary key and the column; a dropped or renamed column
+  on a populated table fails. Usage rows are compared per `(key_id, day)`.
+- `REVIEWED_TRANSFORMS` (empty on main) is the only way a migration may
+  change, drop or rename populated values; an entry that matches nothing
+  fails as stale.
+- A third seed stage, `test/fixtures/migrations/populated-0021.sql`, puts
+  rows in job state, registry and lineage tables. Tables that never hold rows
+  are printed as not compared.
+- The script prints a countable total and is registered in `test/run.mjs`.
+  On main's 33 migrations: 68/68 checks pass, with 3,922 row comparisons and
+  no transformation listed. With the comparison switched off, 20 of the new
+  self-test cases fail, including all ten value edits from #594.
+
 ## Unreleased — Size cut counts in the eligible coverage denominator (#169, #167)
 
 - Coverage rules 1.1.0 apply the owner's decision of 2026-12-10: in a

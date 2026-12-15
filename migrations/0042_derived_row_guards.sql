@@ -1,5 +1,5 @@
--- Proposed migration (#588, #587): database guards for derived cap and FDV rows.
--- Not in migrations/: it moves there unchanged once #200 allocates a slot.
+-- Migration 0042 (#588, #587; slot allocated on #200 for PR #657): database
+-- guards for derived cap and FDV rows. Moved from test/fixtures/cap-d1/.
 -- The helpers in worker/lib/observations.js already refuse these rows; the
 -- triggers cover rows inserted with SQL outside them. Additive: new triggers
 -- only, no table change, existing rows untouched.

@@ -115,10 +115,7 @@ The fields are stable at contract version 1.0.0.
 
 ## D1 persistence: `worker/lib/portfolio-store-d1.js` (#229)
 
-Status: **fixture-only.** The tables are a proposal in
-`test/fixtures/portfolio-d1/proposed-portfolios.sql`, not a migration. They
-move to `migrations/NNNN_portfolios.sql` unchanged once session 03 assigns a
-slot. No route uses the store yet.
+Status: **not wired.** The tables are migration `migrations/0041_portfolios.sql`. Session 03 allocated the slot on #200 and moved the proposal there; only its header comment changed. They exist in production once the owner runs `npm run migrate:remote`. No route uses the store yet.
 
 Tables (all `ON DELETE CASCADE` from `users`):
 
