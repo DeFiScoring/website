@@ -33,6 +33,7 @@ The same session also closed out S09 that day (#695, #701, #702). Those PRs are 
 | https://github.com/DeFiScoring/website/pull/835 | 3c1f68a5 | Refs #515 #231 #189 | reserve-ladder 33/33 (new suite; SUITES line requested); scenarios 73, class-gate 43, class-acceptance 79, class-stablecoin 89, claims 141 |
 | https://github.com/DeFiScoring/website/pull/836 | 080159da | Refs #232 #235 #116 | reviewer-api 103/103 (was 55; the race checks fail without the store's duplicate-cause guard); `npm test` 246/246 |
 | https://github.com/DeFiScoring/website/pull/837 | f5693401 | Refs #234 #116 | report-history 34/34 (new suite; SUITES line requested); reviewer-api 55, reviewer-incident 30; `npm test` 246/246. Merges cleanly with #836 (reviewer-api 105/105 on the merge). |
+| https://github.com/DeFiScoring/website/pull/842 | 7b00fee3 | Refs #540 #545 #539 #128 #181 #543 #223 | claims-register 40/40 (new suite; SUITES line deliberately **not** requested until the owner approves the policy); `npm test` 246/246 |
 | https://github.com/DeFiScoring/website/pull/838 | 2d186f6b | Refs #541 | facts 98/98 (all 3 new checks fail on main's footer); claims 141/141; `npm test` 246/246 |
 
 Requests and comments:
@@ -67,7 +68,7 @@ Requests and comments:
 | 14 | #223: access classes and quotas | **Proposed, not approved** | access-classes 39, quota-state 23, quota-api 26 | Owner approval of the map. Quota values (none approved; all proposed). Four pricing discrepancies. `billing_unavailable` fail-closed in `tiers.js` (worker owner). |
 | 15 | #246: release gates | **Six gates evaluated, fixture-proven** | release-contract 86, release-candidates 96, release-evidence 425 | Cost per gate (measured CI duration) and a calibration record for gates 5 and 6 are not recorded. CI and deploy wiring and the release-candidate report (S03, #107, #84). The M1 exit cannot pass while the features are unshipped. |
 | 16 | #539 #545: positioning and naming | **Decision cards in #703** | The #545 card records a repository search: 46 lines in 11 files | **Owner** decision. Legal review is not obtained; if none is obtained, the owner must record the risk as accepted. |
-| 17 | #540 #541: claims register, lint, trust page | **#541 footer fixed in #838; the rest not started** | Audit counts in source: real-time 10, probability 3, credit/FICO 43, AI 91, compliance 105, coverage 10 | Unblocked as a proposal: `docs/claims-policy.md`, `docs/claims-register.json` and a derived walk in `test/claims.mjs`, all pending owner approval. #541: #838 removes "System Status *soon*" and adds three checks that keep the footer and `api.md` in agreement. The trust page needs owner attestations and a vulnerability contact. |
+| 17 | #540 #541: claims register, lint, trust page | **#540 proposal in #842 (owner approval needed). #541 footer fixed in #838; the trust page not started** | Audit counts in source: real-time 10, probability 3, credit/FICO 43, AI 91, compliance 105, coverage 10 | **#842:** the policy, a register of all 96 matches in 209 published files (23 descriptive, 20 pending a named decision, 9 reword proposals with replacement text), and a derived-file lint (new suite; `test/claims.mjs` unchanged because #682 edits it). **Owner:** approve the policy and the rewordings. Then request the SUITES line. #541: #838 removes "System Status *soon*" and adds three checks that keep the footer and `api.md` in agreement. The trust page needs owner attestations and a vulnerability contact. |
 | 18 | #542: customer discovery | **Materials in #703** | Guide, task list (#253 task-time protocol), consent note, summary template with invented, labelled participants | **Owner:** option, segments, sessions and outreach. **No interview has been run.** |
 | 19 | #543 #544: owner decision cards | **In #703** | Outcomes-only live-config checklist; external-review options; regulatory options with regimes listed only as candidates | **Owner:** run the checklist in the live consoles (this session has no access and needs none); review decision; jurisdictions; legal review. |
 | 20 | #105 #116 #546: closeout ledger | **Register below** | — | Issues close only when their acceptance is met on main. None of the addendum issues is closeable today, except #517, which is already closed. |
@@ -137,15 +138,15 @@ States were checked 2026-12-15. "Open PRs" means PR bodies that reference the is
 - **Rule for closing an issue:** its acceptance is met on main, with a passing suite named in `test/run.mjs`. "Fixture-only" or "open PR" never closes an issue.
 
 ## Exact resume action
-1. Check the nine S10 PRs:
+1. Check the ten S10 PRs:
 
    ```bash
-   for n in 703 706 708 709 710 835 836 837 838; do gh api repos/DeFiScoring/website/pulls/$n --jq '"\(.number) \(.state) merged=\(.merged) \(.head.sha[0:8])"'; done
+   for n in 703 706 708 709 710 835 836 837 838 842; do gh api repos/DeFiScoring/website/pulls/$n --jq '"\(.number) \(.state) merged=\(.merged) \(.head.sha[0:8])"'; done
    ```
 
    #836 and #837 edit the same three reviewer files and merge cleanly together. Whichever lands second should change "runs 9 checks" in `docs/data-contracts/reviewer-api.md` to 11.
 2. Next unblocked work, in order:
-   - #540 claims register proposal (`docs/claims-policy.md`, `docs/claims-register.json`, a derived walk in `test/claims.mjs`), pending owner approval;
+   - after the owner approves #842: apply the nine rewordings (#128 ones with the RWA owner) and request the `claims-register` SUITES line. Any copy PR merged before then can change the pinned counts; re-run `node test/claims-register.mjs` on #842 before it merges;
    - #233 schemas for the other screens;
    - #226 pure watchlist store contract.
 3. Coordinate with S13 before #519, #520 and #521.
