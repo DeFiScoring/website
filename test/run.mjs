@@ -283,6 +283,13 @@ const SUITES = [
   ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
+  ["reliability-coverage", "reconcile scheduled coverage vs real service outcomes when telemetry is incomplete; error-budget replay; missing telemetry never improves the level (#753)"],
+  ["reliability-authority", "current publication authority before cached/conditional/historical reads; revoked packages never endorsed; tenant-isolated private variants (#754)"],
+  ["reliability-restore", "fence restored D1 timelines and revalidate duplicate evidence before publishing; stale writers fenced by generation (#755)"],
+  ["reliability-versions", "mixed-version job compatibility and correction order across retries and rollback; exactly-once; conflict on reused identity (#756)"],
+  ["reliability-alert-claim", "durable claim in the active alert scanner and reconcile uncertain sends; at-most-once; no auto-retry without idempotency (#757)"],
+  ["reliability-contention", "protect live reads and Pro report jobs from replay saturation and tenant contention; fair inter-tenant progress (#758)"],
+  ["reliability-release-gate", "gate release evidence on a seeded ranking journey; each semantic anomaly yields its own hold reason (#759)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
