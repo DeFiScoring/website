@@ -86,7 +86,8 @@ const routerRefusal = (res) => res.status === 503 && mime({ res }) === "applicat
 // Internal paths that must be a real 404 — not a 200 HTML fallback.
 const INTERNAL = ["/SECRETS.md", "/threat_model.md", "/AUDIT.md", "/CHANGELOG.md", "/README.md", "/package.json",
   "/package-lock.json", "/wrangler.jsonc", "/_config.yml", "/docs/DEPLOYMENT.md", "/scripts/build-site.mjs",
-  "/functions-src/pages-router.js", "/worker/index.js", "/migrations/", "/test/run.mjs", "/.github/workflows/pages.yml"];
+  "/functions-src/pages-router.js", "/worker/index.js", "/migrations/", "/test/run.mjs", "/.github/workflows/pages.yml",
+  "/_changelog/598-changelog-notes.md"];
 // Representative dynamic routes, one per API prefix the Pages router forwards.
 // Each is a path worker/index.js routes itself (test/pages-pipeline.mjs runs
 // them through the real Worker and fails if one lands on its static fallback).
