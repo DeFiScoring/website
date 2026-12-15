@@ -99,7 +99,7 @@ First recorded at main `727df06`; items 1, 2 and 5 are updated to what the harne
 
    `batch()` with a failing statement rolls back the whole batch on both; the shim used to keep the earlier statements. Also: D1 refuses `PRAGMA integrity_check` (`SQLITE_AUTH`); `quick_check` is allowed.
 3. **Versioned assets are never cached as immutable.** `withAssetCaching()` (`worker/index.js`) only sets `Cache-Control` when the response has none, on the premise that "the ASSETS binding sets no Cache-Control of its own". In workerd the binding always sends `public, max-age=0, must-revalidate`, so `/assets/*?v=` never gets `max-age=31536000, immutable`. The owner should confirm this against production response headers. Pinned as a known deviation.
-4. **Unknown `/api/*` paths get the SPA home page.** GET answers 200 with HTML, and POST falls through to the assets binding. This is documented in #86 and becomes the API's 404 with #81. Pinned as a known deviation.
+4. **Unknown `/api/*` paths return JSON 404s.** Group B checks both GET and POST through the Worker with its real static assets binding (#561).
 5. **Every cron records its run in `job_runs`,** and group C asserts the rows (see "`job_runs` in group C"). The re-score job records `failed` on the first tick and `skipped` on the replay when every provider is down; the owner has not yet confirmed that this is the intended record (#557).
 6. **The gas cache can never store.** `env.CACHE.put(..., { expirationTtl: 15 })` targets a KV binding that does not exist, and it would throw if one were added with that TTL.
 

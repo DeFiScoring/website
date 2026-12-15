@@ -4,7 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { releaseConfig, writeReleaseConfig, buildManifest, verifyAgainst, siteDigest, bundleDigest } from "../scripts/release-assets.mjs";
+import { spawnSync } from "node:child_process";
+import { releaseConfig, writeReleaseConfig, buildManifest, verifyAgainst, siteDigest, bundleDigest, publishProblems } from "../scripts/release-assets.mjs";
+import { MANIFEST, checkPublishManifest, fileHashes } from "../scripts/publish-manifest.mjs";
 import { parseJsonc, configFacts } from "../scripts/check-dryrun.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,7 +41,10 @@ try {
 
   // ---- a candidate: _site + bundle, as the build job leaves them ----
   const mk = (dir, files) => { for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), c); } return dir; };
-  const site = mk(path.join(tmp, "site"), { "index.html": "<html>home</html>", "release.json": `{"sha":"${SHA}"}\n`, ".well-known/security.txt": "x", "assets/app.js": "1" });
+  // assets/x.txt stands in for a file the artifact could drop. It used to be
+  // .well-known/security.txt, but the site publishes no dot-files (#555: the
+  // publish manifest refuses them); hidden-file counting is checked below.
+  const site = mk(path.join(tmp, "site"), { "index.html": "<html>home</html>", "release.json": `{"sha":"${SHA}"}\n`, "assets/x.txt": "x", "assets/app.js": "1" });
   const bundle = mk(path.join(tmp, "bundle"), { "index.js": "export default {}", "index.js.map": "{\"sources\":[\"/home/runner/a\"]}", "README.md": "generated at 2026-12-10T11:38:25.452Z" });
   const m = buildManifest({ sha: SHA, site, bundle });
   check("manifest: commit, stamp and both digests", m.sha === SHA && m.release_json.sha === SHA && m.site.files === 4 && m.bundle.files === 1, m);
@@ -50,9 +55,53 @@ try {
   // README timestamp and source-map paths.
   const bundle2 = mk(path.join(tmp, "bundle2"), { "index.js": "export default {}", "index.js.map": "{\"sources\":[\"/home/runner/b\"]}", "README.md": "generated at 2026-12-10T11:38:32.991Z" });
   check("bundle digest ignores wrangler's README timestamp and source maps", bundleDigest(bundle).sha256 === bundleDigest(bundle2).sha256);
-  check("site digest counts hidden files (.well-known)", siteDigest(site).files === 4);
+  const hidden = mk(path.join(tmp, "hidden"), { "index.html": "h", ".well-known/security.txt": "x" });
+  check("site digest counts hidden files (.well-known)", siteDigest(hidden).files === 2);
   check("verify: the same candidate passes", verifyAgainst(m, { sha: SHA, site, bundle: bundle2, config: cfgOut, source: path.join(root, "wrangler.jsonc") }).length === 0,
     verifyAgainst(m, { sha: SHA, site, bundle: bundle2, config: cfgOut, source: path.join(root, "wrangler.jsonc") }));
+
+  // ---- #555: the publish manifest, shared with the Pages build ----
+  check("manifest: names and sha256 of every published file, no contents",
+    Array.isArray(m.files) && m.files.length === 4 && m.files.every((f) => Object.keys(f).join() === "path,sha256" && /^[0-9a-f]{64}$/.test(f.sha256)), m.files);
+  check("manifest: file list is sorted and matches the files on disk",
+    JSON.stringify(m.files.map((f) => f.path)) === JSON.stringify(["assets/app.js", "assets/x.txt", "index.html", "release.json"]), m.files);
+  check("manifest: a file hash is the sha256 of its bytes",
+    m.files.find((f) => f.path === "assets/app.js").sha256 === "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b");
+  check("fileHashes(): same list the manifest records", JSON.stringify(fileHashes(site)) === JSON.stringify(m.files));
+  check("a clean site has no publish problems", publishProblems(site).length === 0, publishProblems(site));
+  const cli = (...a) => spawnSync(process.execPath, [path.join(root, "scripts/release-assets.mjs"), ...a], { encoding: "utf8" });
+  const ok = cli("check-publish", "--site", site);
+  check("check-publish: a clean site passes (exit 0)", ok.status === 0 && /4 files/.test(ok.stdout), ok);
+
+  const INTERNAL = { "docs/x.md": "runbook", "SECRETS.md": "names", "assets/dump.sql": "--", "assets/.env": "K=v" };
+  for (const [f, c] of Object.entries(INTERNAL)) {
+    const bad = mk(path.join(tmp, "bad-" + f.replace(/\W/g, "_")), { "index.html": "h", "release.json": `{"sha":"${SHA}"}\n`, [f]: c });
+    const r = cli("check-publish", "--site", bad);
+    check(`check-publish: a site holding ${f} fails (exit 1) and names it`, r.status === 1 && r.stderr.includes(f), { status: r.status, stderr: r.stderr });
+    let thrown = null; try { buildManifest({ sha: SHA, site: bad, bundle }); } catch (x) { thrown = x.message; }
+    check(`manifest: the build job refuses a site holding ${f}`, (thrown || "").includes(f), thrown);
+  }
+  const all = mk(path.join(tmp, "bad-all"), { "index.html": "h", "release.json": `{"sha":"${SHA}"}\n`, ...INTERNAL });
+  const rAll = cli("check-publish", "--site", all);
+  check("check-publish: all four at once are named, the count is given", rAll.status === 1 && /holds 4 file\(s\)/.test(rAll.stderr), rAll.stderr);
+  mk(site, { "SECRETS.md": "names" });
+  check("verify: the upload job refuses a _site that gained a file outside the manifest",
+    verifyAgainst(m, { sha: SHA, site, bundle: bundle2 }).some((p) => /outside the publish manifest/.test(p) && p.includes("SECRETS.md")));
+  fs.rmSync(path.join(site, "SECRETS.md"));
+  const withWorker = mk(path.join(tmp, "with-worker"), { "index.html": "h", "_worker.js": "export default {}" });
+  check("check-publish: _worker.js is Pages-only (only_pages), refused for the Worker's assets", cli("check-publish", "--site", withWorker).status === 1);
+  check("publish manifest: _worker.js allowed for pages, refused for worker",
+    checkPublishManifest(["_worker.js"], MANIFEST, "pages").length === 0 && checkPublishManifest(["_worker.js"], MANIFEST, "worker").length === 1);
+  check("publish manifest: only_pages/only_worker are top-level entries of the manifest",
+    [...MANIFEST.only_pages, ...MANIFEST.only_worker].every((t) => MANIFEST.top_level.includes(t)));
+  let badTarget = null; try { checkPublishManifest([], MANIFEST, "worke"); } catch (x) { badTarget = x.message; }
+  check("publish manifest: an unknown target is an error, not an empty allowlist", /unknown publish target/.test(badTarget || ""), badTarget);
+  check("check-publish: a missing site fails", cli("check-publish", "--site", path.join(tmp, "nope")).status === 1);
+  const pm = spawnSync(process.execPath, [path.join(root, "scripts/publish-manifest.mjs"), "--dir", site, "--target", "pages", "--out", path.join(tmp, "pages-files.json")], { encoding: "utf8" });
+  const pmOut = pm.status === 0 ? JSON.parse(fs.readFileSync(path.join(tmp, "pages-files.json"), "utf8")) : null;
+  check("publish-manifest CLI: writes the same {path, sha256} list for the Pages path", pmOut?.target === "pages" && JSON.stringify(pmOut.files) === JSON.stringify(m.files), pm);
+  check("publish-manifest CLI: refuses a tree outside the manifest",
+    spawnSync(process.execPath, [path.join(root, "scripts/publish-manifest.mjs"), "--dir", all, "--target", "pages"], { encoding: "utf8" }).status === 1);
 
   const bundle3 = mk(path.join(tmp, "bundle3"), { "index.js": "export default {x:1}" });
   check("verify: a different Worker bundle is refused", verifyAgainst(m, { sha: SHA, site, bundle: bundle3 }).some((p) => /Worker bundle digest/.test(p)));
@@ -61,9 +110,9 @@ try {
   fs.writeFileSync(path.join(site, "assets/app.js"), "2");
   check("verify: a _site that changed after the build is refused", verifyAgainst(m, { sha: SHA, site, bundle: bundle2 }).some((p) => /static site digest/.test(p)));
   fs.writeFileSync(path.join(site, "assets/app.js"), "1");
-  fs.rmSync(path.join(site, ".well-known"), { recursive: true });
-  check("verify: a _site missing a hidden file (artifact dropped it) is refused", verifyAgainst(m, { sha: SHA, site, bundle: bundle2 }).some((p) => /static site digest/.test(p)));
-  mk(site, { ".well-known/security.txt": "x" });
+  fs.rmSync(path.join(site, "assets/x.txt"));
+  check("verify: a _site missing a file (artifact dropped it) is refused", verifyAgainst(m, { sha: SHA, site, bundle: bundle2 }).some((p) => /static site digest/.test(p)));
+  mk(site, { "assets/x.txt": "x" });
   fs.writeFileSync(path.join(site, "release.json"), `{"sha":"${OLD}"}\n`);
   const stale = verifyAgainst(m, { sha: SHA, site, bundle: bundle2 });
   check("verify: a stale release.json is refused by name", stale.some((p) => /release\.json is \{"sha":"fedcba/.test(p)), stale);

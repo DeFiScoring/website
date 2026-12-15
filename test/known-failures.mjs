@@ -92,9 +92,9 @@ check("mutation: provider-matrix fails when an allowed defect returns a differen
 const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").expires = "2026-12-01"; });
 check("expiry: provider-scenarios fails on an expired entry, naming it",
   exp.code === 1 && /provider-scenarios:nft-moralis-cursor allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
-const gone = runWith("job-matrix", (es) => { es.splice(es.indexOf(find(es, "job-matrix", "rescore:http5xx:e")), 1); });
+const gone = runWith("job-matrix", (es) => { es.splice(es.indexOf(find(es, "job-matrix", "rescore:http5xx:f")), 1); });
 check("retirement: removing an entry whose case still fails turns it into an ordinary failing check (the fixed behaviour is asserted)",
-  gone.code === 1 && /FAIL  rescore × http5xx \(e\) subrequests per tick ≤ 50/.test(gone.out), gone.out.slice(-1500));
+  gone.code === 1 && /FAIL  rescore × http5xx \(f\) a tick stays within its configured subrequest budget/.test(gone.out), gone.out.slice(-1500));
 rmSync(tmp, { recursive: true, force: true });
 
 console.log(`\n${passed}/${passed + failed} passed`);

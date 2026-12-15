@@ -9,7 +9,9 @@
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import router from "../functions-src/pages-router.js";
-import { runSmoke, summarize, CHECKS, WWW_PROBES } from "../scripts/smoke.mjs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { runSmoke, summarize, smokeRecord, CHECKS, WWW_PROBES } from "../scripts/smoke.mjs";
 
 const BASE = "https://defiscoring.com";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -313,7 +315,10 @@ const faultyDb = (db, how, times = Infinity) => {
 
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: settlingHealth(["old", json({ ok: false, release: SHA }, 503)]), ...fast, retries: 0 });
   check("worker settling: a 503 carrying the new release never counts; fails worker-release naming the unhealthy answer",
-    failedNames(out).join() === "worker-release" && /unhealthy on the last re-check \(expected HTTP 200, got 503\)/.test(wrState(out).detail), wrState(out));
+    failedNames(out).join() === "worker-release" && /unhealthy on the last re-check \(no answer after 1 attempt\(s\): HTTP 503\)/.test(wrState(out).detail), wrState(out));
+  check("worker settling: a 503 after a healthy old answer stays a wrong release (assertion), not unreachable",
+    smokeRecord(out, { base: BASE, sha: SHA }).results.find((r) => r.name === "worker-release").kind === "assertion",
+    smokeRecord(out, { base: BASE, sha: SHA }).results);
 
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: settlingHealth(["old", json({ ok: true, release: SHA }, 200, "text/html")]), ...fast });
   check("worker settling: an HTML answer carrying the new release never counts (wrong MIME)",
@@ -425,6 +430,53 @@ const faultyDb = (db, how, times = Infinity) => {
   check("a host that never answers fails every check rather than hanging",
     !out.ok && out.results.every((r) => !r.ok), out.results.map((r) => r.ok));
   check("and says how many attempts it made", /2 attempt/.test(out.results[0].detail), out.results[0].detail);
+
+  // A platform that answers 5xx on every attempt has given no answer: the
+  // same as a host that is down, never a wrong release (#77, #584).
+  let served5xx = 0;
+  const all503 = async () => { served5xx++; return new Response("<html>service unavailable</html>", { status: 503, headers: { "content-type": "text/html" } }); };
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: all503, ...fast });
+  let rec = smokeRecord(out, { base: BASE, sha: SHA });
+  check("a persistent 503 on every path fails every check", !out.ok && out.results.every((r) => !r.ok), out.results.map((r) => r.ok));
+  check("…each saying it got no answer after its attempts, naming the status",
+    out.results.filter((r) => r.name !== "worker-release").every((r) => /^no answer after 2 attempt\(s\): HTTP 503$/.test(r.detail)), out.results);
+  check("…and it was retried, not judged on the first 503", served5xx >= 2 * (out.results.length - 1), served5xx);
+  check("a persistent 503 on every path is unreachable, not an assertion",
+    rec.unreachable === true && rec.results.every((r) => r.kind === "unreachable" || r.kind === "skipped") &&
+    !rec.results.some((r) => r.kind === "assertion"), rec);
+
+  // A 5xx only on the badge: that check got no answer; the rest pass.
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), (p, res) => p.startsWith("/badge/") ? new Response("bad gateway", { status: 502 }) : res), ...fast });
+  rec = smokeRecord(out, { base: BASE, sha: SHA });
+  check("a 502 on every attempt for the badge alone fails badge-svg as unreachable, and only that",
+    failedNames(out).join() === "badge-svg" && rec.results.find((r) => r.name === "badge-svg").kind === "unreachable" && rec.unreachable === true, rec.results);
+
+  // A 4xx is an answer, and a wrong one: not retried, an assertion.
+  let calls404 = 0;
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), (p, res) => { if (p === "/health") { calls404++; return new Response("{}", { status: 404, headers: { "content-type": "application/json" } }); } return res; }), ...fast });
+  rec = smokeRecord(out, { base: BASE, sha: SHA });
+  check("a 404 on /health is a wrong answer: asked once, an assertion",
+    calls404 === 1 && rec.results.find((r) => r.name === "worker-health").kind === "assertion" && rec.unreachable === false, { calls404, r: rec.results[0] });
+
+  // ---- the CLI: no run without the commit it must prove
+  const SCRIPT = fileURLToPath(new URL("../scripts/smoke.mjs", import.meta.url));
+  // The children get the net guard and an unroutable base: if the --sha gate
+  // were ever lost they would fail fast here, never reach a real host.
+  const NET_GUARD = fileURLToPath(new URL("./lib/net-guard.mjs", import.meta.url));
+  const cli = (...args) => spawnSync(process.execPath, ["--import", NET_GUARD, SCRIPT, ...args.map((a) => (a === BASE ? "http://127.0.0.1:9" : a))],
+    { encoding: "utf8", timeout: 20000, env: { ...process.env, GITHUB_STEP_SUMMARY: "", DEFI_NET_GUARD: "enforce" } });
+  for (const [label, args] of [
+    ["without --sha", ["--base", BASE]],
+    ["with an empty --sha", ["--base", BASE, "--sha", ""]],
+    ["with an abbreviated --sha", ["--base", BASE, "--sha", SHA.slice(0, 7)]],
+    ["with a 40-char --sha that is not hex", ["--base", BASE, "--sha", "g".repeat(40)]],
+    ["with an uppercase --sha", ["--base", BASE, "--sha", SHA.toUpperCase()]],
+    ["without --base", ["--sha", SHA]],
+  ]) {
+    const r = cli(...args);
+    check(`CLI ${label} exits 2 with the usage line, before any request`, r.status === 2 && /usage: smoke\.mjs --base <url> --sha <40-hex commit>/.test(r.stderr) && !/PASS|FAIL/.test(r.stdout),
+      { status: r.status, stderr: r.stderr, stdout: r.stdout });
+  }
 
   // ---- the summary a human reads
   const bad = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv({ workerSha: "f".repeat(40) })), ...fast });

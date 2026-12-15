@@ -527,12 +527,12 @@ await group("B", "static responses vs API fallback (assets binding, run_worker_f
   check("GET /api/auth/methods → JSON from the Worker, never the static page", apiOk, [api.res.status, api.type]); if (!apiOk) await capture("B_api_methods", api.res, api.body);
   const nonce = await get("/api/auth/nonce");
   check("GET /api/auth/nonce → JSON from the Worker (D1-backed), not the static page", /json/.test(nonce.type) && nonce.res.status < 500 && !isSpaHtml(nonce.type, nonce.body), [nonce.res.status, nonce.type]);
-  const unknownApi = await get("/api/does-not-exist");
-  known("GET /api/does-not-exist → today: 200 static index; intended: the API's JSON 404",
-    unknownApi.res.status === 200 && isSpaHtml(unknownApi.type, unknownApi.body), "#86 docs/pages-migration.md; becomes the API 404 with #81", [unknownApi.res.status, unknownApi.type]);
-  const post = await get("/api/does-not-exist", { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
-  known("POST /api/does-not-exist → today: falls through to the assets binding (non-JSON); intended: JSON 404/405",
-    !/json/.test(post.type), "#81", [post.res.status, post.type]);
+  for (const method of ["GET", "POST"]) {
+    const { res, type, body } = await get("/api/does-not-exist", { method });
+    check(`${method} /api/does-not-exist → JSON 404 from the Worker`,
+      res.status === 404 && /application\/json/.test(type) && JSON.parse(body).error === "not_found",
+      [res.status, type, body.slice(0, 120)]);
+  }
   const opt = await get("/api/auth/methods", { method: "OPTIONS", headers: { origin: "https://defiscoring.com", "access-control-request-method": "GET" } });
   check("OPTIONS preflight on an API route is answered by the Worker (2xx, no HTML)", opt.res.status >= 200 && opt.res.status < 300 && !isSpaHtml(opt.type, opt.body), [opt.res.status, opt.type]);
   check("no outbound request was needed to serve static or API-boundary responses", r.outbound.length === 0, r.outbound);

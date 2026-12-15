@@ -1,0 +1,55 @@
+// #187 coverage calculator for the first non-EVM adapter decision. Runs on a
+// SYNTHETIC snapshot (the real third-party snapshot is not committed; the
+// decision record holds its sha256). Checks the scenario arithmetic, that
+// unknown home chains are never covered, the TRON and XRPL reclassification,
+// and that the supported-EVM list matches worker/lib/chains.js.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { run, classify, parseCsv, covered } from "../scripts/coverage/non-evm-coverage.mjs";
+import { CHAINS } from "../worker/lib/chains.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const decision = JSON.parse(fs.readFileSync(path.join(root, "docs/decisions/first-non-evm-adapter.json"), "utf8"));
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail).slice(0, 400)));
+}
+const T = "2026-01-01T00:00:00Z", U = "synthetic://snapshot";
+const rows = [
+  [1, "syn-btc", "native_l1", 600, "Bitcoin", "bitcoin_utxo"],
+  [2, "syn-eth", "native_l1", 200, "Ethereum", "evm"],
+  [3, "syn-usd", "stablecoin", 100, "unknown", "unknown"],
+  [4, "syn-xrp", "native_l1", 50, "XRP Ledger", "other_account"],
+  [5, "syn-trx", "native_l1", 40, "TRON", "evm"],
+  [6, "syn-etc", "native_l1", 30, "Ethereum Classic", "evm"],
+  [7, "syn-tok", "protocol_token", 20, "Ethereum", "evm"],
+  [8, "syn-sol", "native_l1", 10, "Solana", "solana"],
+];
+const csv = "rank,coingecko_id,symbol,name,market_cap_usd,asset_type,home_chain,chain_family,retrieved_at_utc,source_url\n" +
+  rows.map(([r, id, t, cap, h, f]) => `${r},${id},${id},${id},${cap},${t},${h},${f},${T},${U}`).join("\n") + "\n";
+const out = run(csv, decision);
+const sc = (u, id) => out[u].scenarios.find((s) => s.id === id);
+const near = (a, b) => Math.abs(a - b) < 1e-12;
+
+check("native universe: 6 native assets (stablecoin and token excluded)", out.native_assets.n === 6);
+check("S0 (supported EVM today) covers only syn-eth: 200/930 of native cap", sc("native_assets", "S0").entities === 1 && near(sc("native_assets", "S0").cap_share, 200 / 930));
+check("S1 (any EVM) adds Ethereum Classic but not TRON (reclassified)", sc("native_assets", "S1").entities === 2 && near(sc("native_assets", "S1").cap_share, 230 / 930));
+check("S2 (+Bitcoin) = 830/930", near(sc("native_assets", "S2").cap_share, 830 / 930));
+check("S3 (+XRPL) adds only the XRPL row, not other account-model chains", near(sc("native_assets", "S3").cap_share, 280 / 930));
+check("S5 (+TRON) covers the TRON row", near(sc("native_assets", "S5").cap_share, 270 / 930));
+check("S6 (+BTC +XRPL +SOL) = 890/930", near(sc("native_assets", "S6").cap_share, 890 / 930));
+check("all rows: the unknown-home stablecoin is never covered and is listed", out.all_top_n.unknown_home_or_family.ids.includes("syn-usd") && out.all_top_n.scenarios.every((s) => s.cap_share < 1));
+const c = classify(parseCsv(csv), decision);
+check("TRON reclassified to 'tron', XRP Ledger to 'xrpl'", c.find((r) => r.coingecko_id === "syn-trx").chain_family === "tron" && c.find((r) => r.coingecko_id === "syn-xrp").chain_family === "xrpl");
+check("an unknown home chain is not covered even when 'any EVM' is on", !covered({ home_chain: "unknown", chain_family: "evm" }, { any_evm: true }, decision));
+check("the snapshot hash is the sha256 of the exact bytes", /^[0-9a-f]{64}$/.test(out.snapshot_sha256) && run(csv + " ", decision).snapshot_sha256 !== out.snapshot_sha256);
+check("supported-EVM list has one entry per chain in worker/lib/chains.js", decision.supported_evm_home_chains.length === CHAINS.length && CHAINS.length === 11, CHAINS.map((x) => x.name));
+check("decision JSON records that the third-party snapshot is not committed, with attribution", decision.snapshot.committed === false && /CoinGecko/.test(decision.snapshot.attribution) && /^[0-9a-f]{64}$/.test(decision.snapshot.sha256));
+const rec = fs.readFileSync(path.join(root, "docs/decisions/first-non-evm-adapter.md"), "utf8");
+check("decision record quotes the snapshot hash and makes no rating", rec.includes(decision.snapshot.sha256) && !/\b(rated|rating) (bitcoin|xrp|solana)\b/i.test(rec));
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // A lightweight CI baseline: how often suites fail, how long runs take, how
-// often runs are cancelled, how often the deploy is skipped, and how many
+// often runs are cancelled, how often the deploy is skipped, how Pages push
+// runs ended (published, superseded, not published, failed), and how many
 // releases were verified. Read-only over the Actions API; every function
 // takes its data injected, so test/ci-baseline.mjs runs offline.
 //
-//   node scripts/ci-baseline.mjs --repo o/n [--branch main] [--workflows deploy.yml,tests.yml]
+//   node scripts/ci-baseline.mjs --repo o/n [--branch main] [--workflows deploy.yml,tests.yml,pages.yml]
 //        [--limit 50] [--logs 20] [--records <dir of release-record.json>] [--out baseline.json]
 //
 // --logs N reads the logs of the last N failed test jobs to count which suite
@@ -100,6 +101,60 @@ export function deploySkips(deployRuns, jobsByRun) {
            no_jobs: count("no-jobs"), unread: count("jobs-unread"), rows };
 }
 
+// Pages push runs (#582): published, superseded, not-published or failed,
+// from job names, conclusions and the failing step the jobs API lists.
+// Superseded has three forms: the early "Still the current main" job found
+// a newer head (production skipped); the late in-job check did (production
+// green, its upload step skipped); and, for runs before that split, the
+// production job failing at "Pre-upload — still the current main" (legacy:
+// such a run also covers a head that could not be read, which the API does
+// not tell apart).
+const PAGES = { build: "Build site", parity: "Parity with Jekyll output", current: "Still the current main",
+  production: "Production upload (credentialed)", verify: "Verify production" };
+const PAGES_UPLOAD_STEP = /^Upload to Pages \(production branch\)/;
+const PAGES_LEGACY_SUPERSEDED_STEP = /^Pre-upload — still the current main/;
+export function pagesOutcomes(runs, jobsByRun) {
+  const rows = [];
+  for (const r of runs) {
+    const base = { run_id: r.id, head_sha: r.head_sha, created_at: r.created_at };
+    const jobs = jobsByRun[r.id];
+    const row = (outcome, why, extra = {}) => rows.push({ ...base, outcome, why, ...extra });
+    if (!jobs) { row("jobs-unread", "the run's jobs could not be read"); continue; }
+    if (r.status && r.status !== "completed") { row("pending", `run ${r.status}`); continue; }
+    if (!jobs.length) { row("not-published", r.conclusion === "cancelled" ? "run cancelled before any job started" : "no jobs"); continue; }
+    const job = (n) => jobs.find((j) => j.name === n);
+    const c = (n) => job(n)?.conclusion ?? null;
+    const failedStep = (n) => (job(n)?.steps || []).find((s) => s.conclusion === "failure")?.name ?? null;
+    const step = (n, re) => (job(n)?.steps || []).find((s) => re.test(s.name));
+    const gate = [PAGES.build, PAGES.parity].find((n) => c(n) !== "success");
+    if (gate) { row("not-published", `${gate} ${c(gate) ?? "absent"}`); continue; }
+    if (c(PAGES.current) === "failure") { row("not-published", "main's head could not be read (early check)"); continue; }
+    const prod = c(PAGES.production);
+    if (prod === "skipped" || prod == null) {
+      if (c(PAGES.current) === "success") row("superseded", "a newer head before pages-production (early check)");
+      else row("not-published", `production ${prod ?? "absent"}`);
+      continue;
+    }
+    if (prod === "failure") {
+      const at = failedStep(PAGES.production);
+      if (at && PAGES_LEGACY_SUPERSEDED_STEP.test(at)) row("superseded", `production failed at "${at}"`, { legacy: true });
+      else if (at && PAGES_UPLOAD_STEP.test(at)) row("failed", `production failed at "${at}"`);
+      else if (at) row("not-published", `production failed before the upload, at "${at}"`);
+      else row("failed", "production failed at an unlisted step");
+      continue;
+    }
+    if (prod !== "success") { row("failed", `production ${prod}: the upload may have started`); continue; }
+    const up = step(PAGES.production, PAGES_UPLOAD_STEP);
+    if (up?.conclusion === "skipped") { row("superseded", "a newer head while waiting for pages-production (late check)"); continue; }
+    const v = c(PAGES.verify);
+    if (v === "success") row("published", "uploaded and verified");
+    else row("failed", `uploaded; Verify production ${v ?? "absent"}`);
+  }
+  const count = (o) => rows.filter((x) => x.outcome === o).length;
+  return { runs: rows.length, published: count("published"), superseded: count("superseded"), not_published: count("not-published"),
+           failed: count("failed"), pending: count("pending"), unread: count("jobs-unread"), rows };
+}
+
 export function releaseCounts(records) {
   const by = {};
   for (const r of records) by[r.end_state] = (by[r.end_state] ?? 0) + 1;
@@ -113,8 +168,8 @@ export function releaseCounts(records) {
            basis: records.length ? "release-record artifacts" : "no release-record artifacts read: verified releases are unknown, not zero" };
 }
 
-export function buildBaseline({ repo, branch, workflows, deploy, suites, records, at = new Date().toISOString() }) {
-  return { schema: 1, repo, branch, generated_at: at, workflows, deploy, failing_suites: suites, releases: records };
+export function buildBaseline({ repo, branch, workflows, deploy, pages = null, suites, records, at = new Date().toISOString() }) {
+  return { schema: 1, repo, branch, generated_at: at, workflows, deploy, ...(pages ? { pages } : {}), failing_suites: suites, releases: records };
 }
 
 export function summaryMarkdown(b) {
@@ -124,6 +179,7 @@ export function summaryMarkdown(b) {
     lines.push(`| ${name} | ${w.completed}/${w.runs} | ${w.failure_rate ?? "—"} | ${w.cancellation_rate ?? "—"} | ${w.skip_rate ?? "—"} | ${w.elapsed_s.median ?? "—"} | ${w.elapsed_s.p90 ?? "—"} |`);
   }
   if (b.deploy) lines.push("", `**Deploy:** ${b.deploy.skipped} of ${b.deploy.runs} run(s) skipped publishing, ${b.deploy.ran} ran${b.deploy.no_jobs ? `, ${b.deploy.no_jobs} cancelled before any job` : ""}${b.deploy.unread ? `, ${b.deploy.unread} unread` : ""}.`);
+  if (b.pages) lines.push("", `**Pages (push):** ${b.pages.published} published, ${b.pages.superseded} superseded, ${b.pages.not_published} not published, ${b.pages.failed} failed of ${b.pages.runs} run(s)${b.pages.pending ? `, ${b.pages.pending} pending` : ""}${b.pages.unread ? `, ${b.pages.unread} unread` : ""}.`);
   if (b.failing_suites) lines.push("", `**Failing suites** (${b.failing_suites.logs_read} log(s) read):`,
     ...b.failing_suites.frequency.map((s) => `- \`${s.suite}\`: ${s.runs} run(s); ${s.checks.slice(0, 3).join("; ")}`));
   if (b.releases) lines.push("", `**Verified releases:** ${b.releases.verified} (${b.releases.basis}).`);
@@ -141,7 +197,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (!res.ok) throw new Error(`${p}: HTTP ${res.status}`);
     return text ? res.text() : res.json();
   };
-  const names = arg("--workflows", "deploy.yml,tests.yml").split(",").filter(Boolean);
+  const names = arg("--workflows", "deploy.yml,tests.yml,pages.yml").split(",").filter(Boolean);
   const workflows = {}, runsBy = {};
   for (const w of names) {
     runsBy[w] = (await get(`/repos/${repo}/actions/workflows/${w}/runs?branch=${branch}&per_page=${limit}`)).workflow_runs;
@@ -152,6 +208,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const jobsByRun = {};
     for (const r of runsBy["deploy.yml"]) { try { jobsByRun[r.id] = (await get(`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`)).jobs; } catch { /* unread */ } }
     deploy = deploySkips(runsBy["deploy.yml"], jobsByRun);
+  }
+  let pages = null;
+  if (runsBy["pages.yml"]) {
+    const push = runsBy["pages.yml"].filter((r) => r.event === "push"), jobsByRun = {};
+    for (const r of push) { try { jobsByRun[r.id] = (await get(`/repos/${repo}/actions/runs/${r.id}/jobs?per_page=100&filter=latest`)).jobs; } catch { /* unread */ } }
+    pages = pagesOutcomes(push, jobsByRun);
   }
   let suites = null;
   const nLogs = Number(arg("--logs", "0"));
@@ -170,7 +232,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const recDir = arg("--records");
   const recs = recDir && fs.existsSync(recDir) ? fs.readdirSync(recDir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(recDir, f), "utf8"))) : [];
-  const b = buildBaseline({ repo, branch, workflows, deploy, suites, records: releaseCounts(recs) });
+  const b = buildBaseline({ repo, branch, workflows, deploy, pages, suites, records: releaseCounts(recs) });
   if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(b, null, 2) + "\n");
   const md = summaryMarkdown(b);
   console.log(md);

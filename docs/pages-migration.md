@@ -6,11 +6,17 @@ Tracks: #79 (frontend build) · #80 (API boundary) · #81 (release pipeline) ·
 #78 (protection). Workflow repair: #467 (stacked on #86). The `www` host
 after the cutover: #570.
 
-> **Status: candidate, not cut over.** The apex is served by the
-> `defiscoring` Worker from Jekyll's `_site`. No Pages preview or production
-> upload has run with real credentials, and no live publisher is enabled by
-> this branch. The target is Node `dist/` on Cloudflare Pages, with dynamic
-> routes reaching the Worker through the `API` service binding.
+> **Status (2026-12-14): candidate, not cut over.** The apex is served by the
+> `defiscoring` Worker from Jekyll's `_site`. `pages.yml` is on `main` and
+> publishes every push to the `defiscoring-web` project with real credentials:
+> production upload and verify succeeded for `2bef7707` (run 49277670514) and
+> for `df2de95d` (run 49398245492). That project has no custom domain, so it
+> serves `defiscoring-web.pages.dev` only. One `pages-preview` deployment
+> succeeded on 2026-12-12 (run 49009745658); the *Real-preview evidence*
+> checklist below has not been filled in from it. The
+> target is Node `dist/` on Cloudflare Pages, with dynamic routes reaching the
+> Worker through the `API` service binding. Every publisher, with its role,
+> gate and dated evidence: [`docs/publishers.json`](publishers.json).
 
 ## What exists now
 
@@ -25,19 +31,22 @@ after the cutover: #570.
 | Publish once, verify, keep bytes identical | `.github/workflows/pages.yml` | `test/pages-workflow.mjs` (structure + the workflow's shell on fixtures) |
 | One identity end to end: event SHA = release marker = upload commit; build digest = upload subject | same | `test/pages-pipeline.mjs`: the workflow's steps in order, fake Wrangler, uploaded `_worker.js` serving the uploaded bytes |
 | Stop cases: fork, disabled, missing credential, wrong artifact, wrong commit, unexpected binding | same | `test/pages-pipeline.mjs`, `test/pages-workflow.mjs` |
-| Nothing unlisted is published | `scripts/publish-manifest.json` | `test/site-build.mjs` |
+| Nothing unlisted is published, by either build: one allowlist for `dist/` (Pages) and `_site/` (the Worker's assets), whose only reviewed difference is `_worker.js` (`only_pages`); each build records every published file's name and sha256 | `scripts/publish-manifest.json`, `scripts/publish-manifest.mjs`; `_site` via `scripts/release-assets.mjs check-publish` and its manifest's `files` list | `test/site-build.mjs`, `test/release-assets.mjs`; `scripts/parity.mjs` fails on any other file-list difference |
+| The Worker answers internal paths (`/SECRETS.md`, `/docs/*`, `/package.json`, source-type extensions, dot-files) with a real 404, not the home page | `worker/lib/internal-paths.js` | `test/internal-paths.mjs` |
 | Read-only public smoke matrix | `docs/pages-smoke-matrix.json`, `scripts/pages-smoke-matrix.mjs` | `test/pages-pipeline.mjs` (unbound and bound stages) |
 
-## Publishers and ownership today (main `727df06`)
+## Publishers and ownership today (main `df2de95d`, 2026-12-14)
 
-Derived from `wrangler.jsonc`, the workflows and the check runs on `727df06`.
+Summary of [`docs/publishers.json`](publishers.json), which is the source
+(`test/publishers.mjs` fails when a publishing workflow job is missing from
+it). Evidence and owner steps: `docs/release-evidence-record-2026-12-14.md`.
 
-| Publisher | What it publishes | Trigger | Owner lane | State |
+| Publisher | What it publishes | Trigger | Role | State (2026-12-14) |
 |---|---|---|---|---|
-| Worker `defiscoring` via `.github/workflows/deploy.yml` | API **and** the Jekyll `_site` (assets binding, SPA fallback) on `defiscoring.com/*` and `www.defiscoring.com/*` routes | push to main | Worker deploy: #284, #285, #468 | live |
-| Workers Builds (Cloudflare Git integration, check run "Workers Builds: defiscoring") | the same Worker, again, with no `RELEASE_SHA` | push to main (and PR previews) | owner decision in #468 (`docs/release-publisher.md`) | live; succeeded on `727df06` while Tests was red |
-| GitHub Pages (`pages-build-deployment`) | Jekyll build of the repository | push to main | owner (repository Settings › Pages) | live |
-| Cloudflare Pages `defiscoring-web` via `.github/workflows/pages.yml` | Node `dist/` + `_worker.js` router | PR (opt-in preview), push to main | this runbook: #86, #467 | **not on main**; never uploaded |
+| Worker `defiscoring` via `.github/workflows/deploy.yml` | API **and** the Jekyll `_site` (assets binding, SPA fallback) on `defiscoring.com/*` and `www.defiscoring.com/*`, stamped | push to main | primary | live: `2bef7707` published-verified (run 49277670545), attestation `match` at 17:43:57Z; `df2de95d` verified at 21:40:55Z (run 49398245653) |
+| Workers Builds (Cloudflare Git integration, check run "Workers Builds: defiscoring") | the same Worker, again, with no `RELEASE_SHA` and no `release.json`; preview builds of other branches with production bindings | push to main, every branch head | second publisher, to be removed (#548) | live: production build on `df2de95d` finished at 21:41:30Z, about 49 s after the Actions deploy |
+| Cloudflare Pages `defiscoring-web` via `.github/workflows/pages.yml` | Node `dist/` + `_worker.js` router | push to main; labelled same-repo PR (preview) | candidate | live on `pages.dev` only: production upload and verify green on `2bef7707` and `df2de95d` |
+| GitHub Pages (`pages-build-deployment`) | Jekyll build of the repository to the `github.io` project address | push to main | legacy; role undecided (#583) | building: deployment for `df2de95d` at 21:33:46Z; not seen answering the apex |
 
 After the cutover, ownership by path is what `routeFor()` in
 `functions-src/pages-router.js` decides, and what every row's `owner` in
@@ -253,12 +262,13 @@ fail the row.
 | `GET /badge/` | **400 SVG** — the badge handler claims all of `/badge/`, so the embed page was unreachable | the embed page |
 | unknown page | home page, **200** (SPA fallback) | `404.html`, **404** |
 | `HEAD /badge/<addr>.svg`, `/card/*`, `/share/*` | HTML fallback (why the old smoke test failed) | GET's status and headers, empty body |
-| `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | **published** | not published |
+| `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | not published (`_config.yml` excludes them and `release-assets.mjs check-publish` refuses a `_site` holding them); the Worker answers **404** `text/plain`, not the home page, once its `isInternalPath()` guard is deployed (#555) | not published, `404.html` |
 | dashboard pages | no `noindex` meta (fixed in the templates, so both builds now carry it) | `noindex, nofollow` |
 
-Unknown `/api/` paths are *routed* to the API Worker on Pages but answered
-identically today, because the Worker still has its own copy of the site. Once
-that copy is removed (below) they become the API's 404.
+Unknown `/api/*` paths return JSON 404s through the Worker and through
+Pages with its API binding. Unbound Pages returns 503 `api_not_bound`.
+For example, `HEAD /api/auth/methods` reaches the Worker's fallback on both
+paths and returns the JSON 404 headers with an empty response body.
 
 ## Staging rehearsal — owner, before the cutover (not yet done)
 
@@ -381,7 +391,7 @@ own PR, in this order, and each is gated:
 
 | # | Retire | Gate | Rollback impact |
 |---|---|---|---|
-| R1 | GitHub Pages publishing (Settings › Pages: unpublish) | apex on Pages and the `pages_bound` matrix green for 7 days | none: it never served the apex |
+| R1 | GitHub Pages publishing (Settings › Pages: source None) | The gate in the `github-pages-legacy` row of `docs/publishers.json` (#583). If the owner records it as **unused**, it does not wait for this cutover: DNS and Pages-settings confirmation, then unpublish, then 14 quiet days while main moves and 7 days with no GitHub Pages answer. Only if the owner keeps it as a **fallback** does it wait for the apex on Pages with the `pages_bound` matrix green for 7 days | none on record: no evidence shows it serving the apex, and the rollback below goes to the Worker, not to GitHub Pages |
 | R2 | The Worker's `assets` binding and `build.command` (`bundle exec jekyll build`) in `wrangler.jsonc` | R1, plus the decision that whole-frontend rollback to the Worker is no longer needed | **removes** the instant whole-frontend rollback below; after R2, rollback is Pages deployment rollback only |
 | R3 | The `parity` job, `scripts/parity.mjs`, Jekyll's `_config.yml` exclusions that only parity needs | R2 (nothing left to be at parity with) | none |
 | R4 | Ruby: `Gemfile`, `Gemfile.lock`, `.ruby-version`, the Jekyll steps in `tests.yml` and `deploy.yml` | R3, plus no workflow still installing Ruby | none |
