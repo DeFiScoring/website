@@ -11,7 +11,7 @@
 //
 // Principals (all synthetic keys generated here; no output describes a real
 // account): signed out · signed in without a role · one per role · expired
-// assignment · revoked assignment · expired session.
+// assignment · revoked assignment · expired session · suspended account.
 //
 // Library-level cells (S09) cover the four classes the route matrix cannot
 // reach yet, through the handler modules and libraries directly:
@@ -162,6 +162,11 @@ const assign = (p, role, extra = {}) => db.prepare(
   const lapsed = await signIn(n++); await assign(lapsed, "support");
   await db.prepare("UPDATE sessions SET expires_at = ? WHERE user_id = ?").bind(Date.now() - 1, lapsed.id).run();
   principals.push({ name: "expired session (support)", cookie: lapsed.cookie, roles: [], expect: "401" });
+  // #127 (public part only): a suspended account holding a role is denied on every route, as is a
+  // revoked assignment and an expired session above. Review details stay in private triage.
+  const suspended = await signIn(n++); await assign(suspended, "support");
+  await db.prepare("UPDATE users SET suspended_at = ? WHERE id = ?").bind(Date.now(), suspended.id).run();
+  principals.push({ name: "suspended account (support)", cookie: suspended.cookie, roles: [], expect: "401" });
   const legacy = await signIn(n++); await db.prepare("UPDATE users SET is_admin = 1 WHERE id = ?").bind(legacy.id).run();
   principals.push({ name: "legacy is_admin, no role", cookie: legacy.cookie, roles: [] });
 

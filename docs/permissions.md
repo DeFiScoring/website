@@ -147,7 +147,7 @@ every request.
 ## Authorization matrix tests (#240)
 
 `test/admin-authz.mjs` runs every principal fixture against every routed
-`/api/admin/*` endpoint (247 cells today). Four classes cannot be reached
+`/api/admin/*` endpoint (266 cells today, 14 principals × 19 routes). Four classes cannot be reached
 through routes yet, so they run at library level against the handler modules:
 step-up required (#242), email never an authorization source (#238, the part
 that needs no owner decision), the last-owner 409 (#243) and console parity
