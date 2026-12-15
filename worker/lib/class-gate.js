@@ -100,8 +100,79 @@ export function exclusionsProblems(x) {
     ids.add(e.id);
     if (!e.description || e.description.length < 10) p.push(`exclusion_description_missing:${e.id}`);
     if (!REASON_CODES.includes(e.reason_code)) p.push(`exclusion_reason_code_unknown:${e.id}`);
+    if (e.match !== undefined && matchProblems(e.match).length) p.push(`exclusion_match_invalid:${e.id}`);
   }
   return p;
+}
+
+// ── exclusion matching (#186) ───────────────────────────────────────────────
+//
+// An exclusion item may carry a declarative `match` over subject facts:
+//   { field, equals }        fact equals a value
+//   { field, in: [...] }     fact is one of the values
+//   { all: [match, ...] }    every match holds
+//   { any: [match, ...] }    at least one holds
+// Facts are a flat object supplied by the class module / registry metadata
+// (S09, S07). An item without `match` is descriptive only: it cannot be
+// matched automatically and still needs the caller's `excluded_by`.
+
+export function matchProblems(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return ['match_not_object'];
+  if (Array.isArray(m.all) || Array.isArray(m.any)) {
+    const list = m.all || m.any;
+    if (!list.length) return ['match_empty_list'];
+    return list.flatMap(matchProblems);
+  }
+  if (typeof m.field !== 'string' || !m.field) return ['match_field_missing'];
+  if ('equals' in m === 'in' in m) return ['match_needs_equals_or_in'];
+  if ('in' in m && (!Array.isArray(m.in) || !m.in.length)) return ['match_in_empty'];
+  return [];
+}
+
+/** 'match' | 'no_match' | 'undetermined' (a fact the match needs is absent). */
+function evalMatch(m, facts) {
+  if (Array.isArray(m.all) || Array.isArray(m.any)) {
+    const r = (m.all || m.any).map((x) => evalMatch(x, facts));
+    if (m.all) return r.includes('no_match') ? 'no_match' : r.includes('undetermined') ? 'undetermined' : 'match';
+    return r.includes('match') ? 'match' : r.includes('undetermined') ? 'undetermined' : 'no_match';
+  }
+  if (!facts || !(m.field in facts) || facts[m.field] === null || facts[m.field] === undefined) return 'undetermined';
+  const v = facts[m.field];
+  return ('equals' in m ? v === m.equals : m.in.includes(v)) ? 'match' : 'no_match';
+}
+
+/**
+ * Match subject facts against an exclusions artifact. Fails closed: when a
+ * fact an exclusion needs is absent, the subject is treated as excluded by it
+ * with `undetermined: true`, so a missing fact never lets a subject be rated.
+ * Returns null when no exclusion applies, else
+ * { excluded_by, exclusion_reason, undetermined, missing_facts }.
+ */
+export function matchExclusion(facts, exclusions) {
+  let pending = null;
+  for (const e of exclusions?.items || []) {
+    if (e.match === undefined || matchProblems(e.match).length) continue;
+    const r = evalMatch(e.match, facts);
+    if (r === 'match') return { excluded_by: e.id, exclusion_reason: e.reason_code, undetermined: false, missing_facts: [] };
+    if (r === 'undetermined' && !pending) pending = { excluded_by: e.id, exclusion_reason: e.reason_code, undetermined: true, missing_facts: neededFacts(e.match).filter((f) => facts?.[f] == null) };
+  }
+  return pending;
+}
+
+function neededFacts(m) {
+  return Array.isArray(m.all) || Array.isArray(m.any) ? [...new Set((m.all || m.any).flatMap(neededFacts))] : [m.field];
+}
+
+/**
+ * Exclusion for one subject under a version, from the latest stored
+ * exclusions artifact. The result's `excluded_by` and `exclusion_reason` are
+ * what decide() takes on `subject`. Null when nothing applies or no artifact
+ * is stored.
+ */
+export async function exclusionFor(db, version_id, facts) {
+  const r = (await latestArtifacts(db, version_id)).exclusions;
+  if (!r) return null;
+  return matchExclusion(facts, JSON.parse(r.content_json));
 }
 
 export function hierarchyProblems(h) {

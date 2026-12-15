@@ -1,0 +1,608 @@
+{
+ "note": "Synthetic table for #535: row 4 withheld, row 8 has no cap (unavailable cell), USDX is shared by rows 1 and 4, 60 rows = 3 pages of 25. Demo only.",
+ "snapshot_id": "snp_demo_2026_12_01",
+ "as_of": "2026-12-01T00:00:00Z",
+ "model_version": "demo-0.1",
+ "rows": [
+  {
+   "asset_id": "ast_demo000",
+   "name": "Demo asset 1",
+   "symbol": "USDX",
+   "rank": 1,
+   "cap_usd": "5000000000.25",
+   "severity": 0,
+   "coverage": 1,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo001",
+   "name": "Demo asset 2",
+   "symbol": "ETHX",
+   "rank": 2,
+   "cap_usd": "4963000000.25",
+   "severity": 13,
+   "coverage": 0.95,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo002",
+   "name": "Demo asset 3",
+   "symbol": "BTCX",
+   "rank": 3,
+   "cap_usd": "4926000000.25",
+   "severity": 26,
+   "coverage": 0.9,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo003",
+   "name": "Demo asset 4",
+   "symbol": "USDX",
+   "rank": null,
+   "cap_usd": "4889000000.25",
+   "severity": null,
+   "coverage": 0.85,
+   "withheld": "pending_review"
+  },
+  {
+   "asset_id": "ast_demo004",
+   "name": "Demo asset 5",
+   "symbol": "SOLX",
+   "rank": 5,
+   "cap_usd": "4852000000.25",
+   "severity": 52,
+   "coverage": 0.8,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo005",
+   "name": "Demo asset 6",
+   "symbol": "D5",
+   "rank": 6,
+   "cap_usd": "4815000000.25",
+   "severity": 65,
+   "coverage": 0.75,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo006",
+   "name": "Demo asset 7",
+   "symbol": "D6",
+   "rank": 7,
+   "cap_usd": "4778000000.25",
+   "severity": 78,
+   "coverage": 0.7,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo007",
+   "name": "Demo asset 8",
+   "symbol": "D7",
+   "rank": 8,
+   "cap_usd": null,
+   "severity": 91,
+   "coverage": 0.65,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo008",
+   "name": "Demo asset 9",
+   "symbol": "D8",
+   "rank": 9,
+   "cap_usd": "4704000000.25",
+   "severity": 4,
+   "coverage": 0.6,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo009",
+   "name": "Demo asset 10",
+   "symbol": "D9",
+   "rank": 10,
+   "cap_usd": "4667000000.25",
+   "severity": 17,
+   "coverage": 0.55,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo010",
+   "name": "Demo asset 11",
+   "symbol": "D10",
+   "rank": 11,
+   "cap_usd": "4630000000.25",
+   "severity": 30,
+   "coverage": 1,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo011",
+   "name": "Demo asset 12",
+   "symbol": "D11",
+   "rank": 12,
+   "cap_usd": "4593000000.25",
+   "severity": 43,
+   "coverage": null,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo012",
+   "name": "Demo asset 13",
+   "symbol": "D12",
+   "rank": 13,
+   "cap_usd": "4556000000.25",
+   "severity": 56,
+   "coverage": 0.9,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo013",
+   "name": "Demo asset 14",
+   "symbol": "D13",
+   "rank": 14,
+   "cap_usd": "4519000000.25",
+   "severity": 69,
+   "coverage": 0.85,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo014",
+   "name": "Demo asset 15",
+   "symbol": "D14",
+   "rank": 15,
+   "cap_usd": "4482000000.25",
+   "severity": 82,
+   "coverage": 0.8,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo015",
+   "name": "Demo asset 16",
+   "symbol": "D15",
+   "rank": 16,
+   "cap_usd": "4445000000.25",
+   "severity": 95,
+   "coverage": 0.75,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo016",
+   "name": "Demo asset 17",
+   "symbol": "D16",
+   "rank": 17,
+   "cap_usd": "4408000000.25",
+   "severity": 8,
+   "coverage": 0.7,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo017",
+   "name": "Demo asset 18",
+   "symbol": "D17",
+   "rank": 18,
+   "cap_usd": "4371000000.25",
+   "severity": 21,
+   "coverage": 0.65,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo018",
+   "name": "Demo asset 19",
+   "symbol": "D18",
+   "rank": 19,
+   "cap_usd": "4334000000.25",
+   "severity": 34,
+   "coverage": 0.6,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo019",
+   "name": "Demo asset 20",
+   "symbol": "D19",
+   "rank": 20,
+   "cap_usd": "4297000000.25",
+   "severity": 47,
+   "coverage": 0.55,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo020",
+   "name": "Demo asset 21",
+   "symbol": "D20",
+   "rank": 21,
+   "cap_usd": "4260000000.25",
+   "severity": 60,
+   "coverage": 1,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo021",
+   "name": "Demo asset 22",
+   "symbol": "D21",
+   "rank": 22,
+   "cap_usd": "4223000000.25",
+   "severity": 73,
+   "coverage": 0.95,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo022",
+   "name": "Demo asset 23",
+   "symbol": "D22",
+   "rank": 23,
+   "cap_usd": "4186000000.25",
+   "severity": 86,
+   "coverage": 0.9,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo023",
+   "name": "Demo asset 24",
+   "symbol": "D23",
+   "rank": 24,
+   "cap_usd": "4149000000.25",
+   "severity": 99,
+   "coverage": 0.85,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo024",
+   "name": "Demo asset 25",
+   "symbol": "D24",
+   "rank": 25,
+   "cap_usd": "4112000000.25",
+   "severity": 12,
+   "coverage": 0.8,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo025",
+   "name": "Demo asset 26",
+   "symbol": "D25",
+   "rank": 26,
+   "cap_usd": "4075000000.25",
+   "severity": 25,
+   "coverage": 0.75,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo026",
+   "name": "Demo asset 27",
+   "symbol": "D26",
+   "rank": 27,
+   "cap_usd": "4038000000.25",
+   "severity": 38,
+   "coverage": 0.7,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo027",
+   "name": "Demo asset 28",
+   "symbol": "D27",
+   "rank": 28,
+   "cap_usd": "4001000000.25",
+   "severity": 51,
+   "coverage": 0.65,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo028",
+   "name": "Demo asset 29",
+   "symbol": "D28",
+   "rank": 29,
+   "cap_usd": "3964000000.25",
+   "severity": 64,
+   "coverage": 0.6,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo029",
+   "name": "Demo asset 30",
+   "symbol": "D29",
+   "rank": 30,
+   "cap_usd": "3927000000.25",
+   "severity": 77,
+   "coverage": 0.55,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo030",
+   "name": "Demo asset 31",
+   "symbol": "D30",
+   "rank": 31,
+   "cap_usd": "3890000000.25",
+   "severity": 90,
+   "coverage": 1,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo031",
+   "name": "Demo asset 32",
+   "symbol": "D31",
+   "rank": 32,
+   "cap_usd": "3853000000.25",
+   "severity": 3,
+   "coverage": 0.95,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo032",
+   "name": "Demo asset 33",
+   "symbol": "D32",
+   "rank": 33,
+   "cap_usd": "3816000000.25",
+   "severity": 16,
+   "coverage": 0.9,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo033",
+   "name": "Demo asset 34",
+   "symbol": "D33",
+   "rank": 34,
+   "cap_usd": "3779000000.25",
+   "severity": 29,
+   "coverage": 0.85,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo034",
+   "name": "Demo asset 35",
+   "symbol": "D34",
+   "rank": 35,
+   "cap_usd": "3742000000.25",
+   "severity": 42,
+   "coverage": 0.8,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo035",
+   "name": "Demo asset 36",
+   "symbol": "D35",
+   "rank": 36,
+   "cap_usd": "3705000000.25",
+   "severity": 55,
+   "coverage": 0.75,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo036",
+   "name": "Demo asset 37",
+   "symbol": "D36",
+   "rank": 37,
+   "cap_usd": "3668000000.25",
+   "severity": 68,
+   "coverage": 0.7,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo037",
+   "name": "Demo asset 38",
+   "symbol": "D37",
+   "rank": 38,
+   "cap_usd": "3631000000.25",
+   "severity": 81,
+   "coverage": 0.65,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo038",
+   "name": "Demo asset 39",
+   "symbol": "D38",
+   "rank": 39,
+   "cap_usd": "3594000000.25",
+   "severity": 94,
+   "coverage": 0.6,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo039",
+   "name": "Demo asset 40",
+   "symbol": "D39",
+   "rank": 40,
+   "cap_usd": "3557000000.25",
+   "severity": 7,
+   "coverage": 0.55,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo040",
+   "name": "Demo asset 41",
+   "symbol": "D40",
+   "rank": 41,
+   "cap_usd": "3520000000.25",
+   "severity": 20,
+   "coverage": 1,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo041",
+   "name": "Demo asset 42",
+   "symbol": "D41",
+   "rank": 42,
+   "cap_usd": "3483000000.25",
+   "severity": 33,
+   "coverage": 0.95,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo042",
+   "name": "Demo asset 43",
+   "symbol": "D42",
+   "rank": 43,
+   "cap_usd": "3446000000.25",
+   "severity": 46,
+   "coverage": 0.9,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo043",
+   "name": "Demo asset 44",
+   "symbol": "D43",
+   "rank": 44,
+   "cap_usd": "3409000000.25",
+   "severity": 59,
+   "coverage": 0.85,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo044",
+   "name": "Demo asset 45",
+   "symbol": "D44",
+   "rank": 45,
+   "cap_usd": "3372000000.25",
+   "severity": 72,
+   "coverage": 0.8,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo045",
+   "name": "Demo asset 46",
+   "symbol": "D45",
+   "rank": 46,
+   "cap_usd": "3335000000.25",
+   "severity": 85,
+   "coverage": 0.75,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo046",
+   "name": "Demo asset 47",
+   "symbol": "D46",
+   "rank": 47,
+   "cap_usd": "3298000000.25",
+   "severity": 98,
+   "coverage": 0.7,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo047",
+   "name": "Demo asset 48",
+   "symbol": "D47",
+   "rank": 48,
+   "cap_usd": "3261000000.25",
+   "severity": 11,
+   "coverage": 0.65,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo048",
+   "name": "Demo asset 49",
+   "symbol": "D48",
+   "rank": 49,
+   "cap_usd": "3224000000.25",
+   "severity": 24,
+   "coverage": 0.6,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo049",
+   "name": "Demo asset 50",
+   "symbol": "D49",
+   "rank": 50,
+   "cap_usd": "3187000000.25",
+   "severity": 37,
+   "coverage": 0.55,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo050",
+   "name": "Demo asset 51",
+   "symbol": "D50",
+   "rank": 51,
+   "cap_usd": "3150000000.25",
+   "severity": 50,
+   "coverage": 1,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo051",
+   "name": "Demo asset 52",
+   "symbol": "D51",
+   "rank": 52,
+   "cap_usd": "3113000000.25",
+   "severity": 63,
+   "coverage": 0.95,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo052",
+   "name": "Demo asset 53",
+   "symbol": "D52",
+   "rank": 53,
+   "cap_usd": "3076000000.25",
+   "severity": 76,
+   "coverage": 0.9,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo053",
+   "name": "Demo asset 54",
+   "symbol": "D53",
+   "rank": 54,
+   "cap_usd": "3039000000.25",
+   "severity": 89,
+   "coverage": 0.85,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo054",
+   "name": "Demo asset 55",
+   "symbol": "D54",
+   "rank": 55,
+   "cap_usd": "3002000000.25",
+   "severity": 2,
+   "coverage": 0.8,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo055",
+   "name": "Demo asset 56",
+   "symbol": "D55",
+   "rank": 56,
+   "cap_usd": "2965000000.25",
+   "severity": 15,
+   "coverage": 0.75,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo056",
+   "name": "Demo asset 57",
+   "symbol": "D56",
+   "rank": 57,
+   "cap_usd": "2928000000.25",
+   "severity": 28,
+   "coverage": 0.7,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo057",
+   "name": "Demo asset 58",
+   "symbol": "D57",
+   "rank": 58,
+   "cap_usd": "2891000000.25",
+   "severity": 41,
+   "coverage": 0.65,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo058",
+   "name": "Demo asset 59",
+   "symbol": "D58",
+   "rank": 59,
+   "cap_usd": "2854000000.25",
+   "severity": 54,
+   "coverage": 0.6,
+   "withheld": null
+  },
+  {
+   "asset_id": "ast_demo059",
+   "name": "Demo asset 60",
+   "symbol": "D59",
+   "rank": 60,
+   "cap_usd": "2817000000.25",
+   "severity": 67,
+   "coverage": 0.55,
+   "withheld": null
+  }
+ ]
+}

@@ -30,6 +30,21 @@ const CANDIDATES = ["paid-platform-features", "isolated-environment", "market-da
   "production-credentials", "indexer-capacity", "non-evm-node", "staff-step-up-authenticator", "licensed-historical-data",
   "peer-comparison-access", "device-testing-service", "operations-cover", "hosted-rpc-contract"];
 check("every candidate item named in #202 and #115 has a row", CANDIDATES.every((c) => reg.rows.some((r) => r.id === c)), CANDIDATES.filter((c) => !reg.rows.some((r) => r.id === c)));
+// #115 "Later infrastructure prerequisites", items 1–8, each recorded exactly once: items 1–7
+// as register rows, item 8 (shadow period on real traffic) as the activation path's shadow
+// gate through #214 — a gate, not a separate row, so it is not counted twice.
+{
+  const EPIC_115 = { 1: "owner-operated-nodes", 2: "connector-network-path", 3: "hosted-rpc-contract", 4: "production-credentials",
+    5: "indexer-capacity", 6: "non-evm-node", 7: "operations-cover", 8: { gate: "shadow" } };
+  const placed = Object.entries(EPIC_115).map(([n, where]) => {
+    const rows = typeof where === "string" ? reg.rows.filter((r) => r.id === where).length : 0;
+    const gates = typeof where === "object" ? reg.activation_path.filter((g) => g.gate === where.gate && g.issues.includes("#214")).length : 0;
+    const shadowRows = reg.rows.filter((r) => /shadow/i.test(r.id)).length;
+    return { n, ok: rows + gates === 1 && shadowRows === 0 };
+  });
+  check("#115 items 1–8 each appear exactly once: items 1–7 as rows, item 8 as the #214 shadow gate (no duplicate shadow row)",
+    placed.every((p) => p.ok), placed.filter((p) => !p.ok));
+}
 check("owner-operated items are flagged", ["owner-operated-nodes", "connector-network-path", "non-evm-node"].every((id) => reg.rows.find((r) => r.id === id).owner_operated_node === true));
 check("the activation path names evidence and an approver at every gate, and the owner decides last",
   reg.activation_path.map((g) => g.gate).join(">") === "simulator>shadow>canary>primary" && /designated owner/.test(reg.activation_path.at(-1).approver));

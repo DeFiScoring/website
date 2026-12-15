@@ -18,6 +18,8 @@
 //
 // Run directly (`node test/chain-conformance.mjs`) it checks itself against
 // an in-memory stub adapter, including a stub that misbehaves.
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { OPERATIONS, ERROR_CODES, defineAdapter, ChainError } from "../worker/lib/chain/interface.js";
 
 export async function runConformance({ name, adapter, fixture, failing = null }) {
@@ -90,7 +92,7 @@ export async function runConformance({ name, adapter, fixture, failing = null })
 }
 
 // ---- self-test against stub adapters --------------------------------------------
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (isMain) {
   const results = [];
   const record = (rs) => { for (const r of rs) { results.push(r); console.log((r.ok ? "PASS  " : "FAIL  ") + r.name + (r.ok ? "" : "  →  " + JSON.stringify(r.detail))); } };

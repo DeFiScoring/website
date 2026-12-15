@@ -110,7 +110,7 @@ A source whose recorded terms explicitly allow internal storage is registered as
 - **Header line:** `{format, from, to, knowledge_time, first_archive_date, count, entries_hash, note}`.
 - **Body:** one canonical JSON entry per line, in archive order.
 - **Determinism:** the export is byte-identical for any delivery order.
-- **Window start:** windows cannot start before `first_archive_date`, and no historical backfill is claimed.
+- **Window start:** windows cannot start before `first_archive_date` unless a licensed historical dataset is added (DeFiScoring/website#245), and no historical backfill is claimed. The header `note` states this.
 
 ## Acceptance status for #245
 

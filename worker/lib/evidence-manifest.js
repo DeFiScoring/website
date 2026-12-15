@@ -55,6 +55,18 @@ export function manifestGaps(m) {
   })).filter((x) => x.gaps.length);
 }
 
+/**
+ * Entries of a class with no collection contract (#182): no `collection` block
+ * naming the features it feeds, the datasets a collector must deliver and the
+ * fixture pages that exercise it. A contract is not a running collector; the
+ * collector status and the licence and budget gaps are reported by manifestGaps.
+ */
+export function uncoveredCollectors(m, class_label) {
+  return m.entries.filter((e) => e.class_label === class_label)
+    .filter((e) => !(Array.isArray(e.collection?.features) && e.collection.features.length && Array.isArray(e.collection?.metric_keys) && e.collection.metric_keys.length && e.collection?.fixture_pages))
+    .map((e) => e.id);
+}
+
 /** Factor groups a class card requires that have no manifest entry. */
 export function uncoveredFactors(m, class_label, factorGroups) {
   const have = new Set(m.entries.filter((e) => e.class_label === class_label).map((e) => e.factor));
@@ -97,18 +109,30 @@ export function licensed(e, o, grant) {
   return Array.isArray(grant) && grant.includes(src);
 }
 
+/**
+ * State of one observation `o` of entry `e` at `as_of`, by the rules above, in
+ * this order: missing, unavailable, read_unpublished, licence_missing,
+ * budget_unset, stale, observed_zero / present. A curated record (#182) whose
+ * `review_by` date has passed at `as_of` is stale whatever its budget.
+ * Shared by coverageRecord and the feature computation (worker/lib/risk-features.js),
+ * so a feature never counts an input the coverage record would not.
+ */
+export function inputState(e, o, { as_of, budget, grant, chain_family = null, published_reads = [] }) {
+  if (!o) return 'missing';
+  if (o.state === 'unavailable') return 'unavailable';
+  if (CHAIN_READ_CLASSES.includes(o.source_class) && !(chain_family && published_reads.includes(chain_family))) return 'read_unpublished';
+  if (!licensed(e, o, grant)) return 'licence_missing';
+  if (!Number.isFinite(budget)) return 'budget_unset';
+  if ((Date.parse(as_of) - Date.parse(o.as_of)) / 1000 > budget) return 'stale';
+  if (o.review_by && Date.parse(o.review_by) < Date.parse(as_of)) return 'stale';
+  return o.value === 0 ? 'observed_zero' : 'present';
+}
+
 export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {}, chain_family = null, published_reads = [] }) {
   const entries = m.entries.filter((e) => e.class_label === class_label);
   const inputs = entries.map((e) => {
     const o = observations[e.id];
-    let state;
-    if (!o) state = 'missing';
-    else if (o.state === 'unavailable') state = 'unavailable';
-    else if (CHAIN_READ_CLASSES.includes(o.source_class) && !(chain_family && published_reads.includes(chain_family))) state = 'read_unpublished';
-    else if (!licensed(e, o, licences[e.id])) state = 'licence_missing';
-    else if (!Number.isFinite(budgets[e.id])) state = 'budget_unset';
-    else if ((Date.parse(as_of) - Date.parse(o.as_of)) / 1000 > budgets[e.id]) state = 'stale';
-    else state = o.value === 0 ? 'observed_zero' : 'present';
+    const state = inputState(e, o, { as_of, budget: budgets[e.id], grant: licences[e.id], chain_family, published_reads });
     return { id: e.id, factor: e.factor, state, as_of: o?.as_of || null };
   });
   const factors = {};

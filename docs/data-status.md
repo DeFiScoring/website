@@ -180,9 +180,9 @@ kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 
 | read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |
 |---|---|---|---|---|
-| a row | the score and its band | the score card | `public`, 300 s | absent |
+| an integer score in 300–850, eligible under #590 | the score and its band | the score card | `public`, 300 s | absent |
 | succeeded, no row | "no scan yet" | "Not scored"; "has not been scored yet" | `public`, 60 s (badge) or 300 s | absent |
-| could not be made: no database binding, or the query failed | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
+| could not be made, or stored score is invalid | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
 
 The header is the machine-readable form of the third row. `scripts/smoke.mjs`
 fails its `badge-svg` check on the header or on the word in the label, so a
@@ -208,13 +208,16 @@ still there. `test/legacy-row-carryover.mjs` starts from one: the row and the
 | the stored row | byte-identical afterwards; nothing edits or deletes history |
 | `GET /api/health-score/{wallet}/history` | lists the row with `model: null` |
 | after a later successful scan | a second, versioned row; the badge shows that one |
-| `/badge/{wallet}.svg`, `/card/{wallet}.svg`, `/share/{wallet}` until then | **still present the 575** as the wallet's score (#590) |
+| `/badge/{wallet}.svg`, `/card/{wallet}.svg`, `/share/{wallet}` until then | unscored state; no 575 as current (#590) |
 
-The last line is a known gap, not a rule. The suite lists the three readers
-as strict expected failures against #590: it passes while they show the
-number and fails, asking for the entry to be removed, once one stops. What
-they should show is open decision 7. How many stored rows have this shape is
-not known; counting them needs read access to the production database.
+The owner chose on 15 December 2026 to withhold only unversioned rows whose
+four legacy source flags are explicitly `real: false`. The same rule applies
+to explanations (before their cache), watched-wallet enrichment and alert
+scans. No older-row fallback is used. The classifier runs on read; history,
+exports and retention keep their existing behavior. Corrupt blobs, missing
+flags and legacy observed rows are not evidence of a total outage and keep
+their existing display behavior. See `docs/legacy-row-options.md` for the
+read-only row-class count query. Production aggregate counts were recorded read-only on #590 on 15 December 2026.
 
 ## Open decisions
 
@@ -236,32 +239,18 @@ Recorded here so that the code does not take them silently.
    step is not done here: the registry still lists `protocol-safety@legacy-2026`
    and `wallet-health-legacy@legacy` as active, and the protocol payload
    carries no model identifier.
-4. **HTTP status of an unreadable badge (#591).** A badge, card or share page
-   whose score could not be read still answers HTTP 200, as those routes did
-   before; only the wording, `no-store` and the status header changed. The
-   alternative is HTTP 503: monitors see an error status without reading the
-   label, and embeds on other sites may show a broken image during an outage.
-5. **A stored score outside the scale (#591).** Both writers clamp to an
-   integer from 300 through 850, and the column does not enforce it. A row
-   holding anything else that is a finite number is still rendered as stored;
-   the smoke check fails on it. Whether the badge should show the unavailable
-   state instead is not decided.
+4. **Resolved: HTTP status of an unreadable badge (#591).** Owner decision,
+   15 December 2026: HTTP 200 with an unavailable label, `no-store` and the
+   status header, for badge, card and share page.
+5. **Resolved: invalid stored scores (#591).** Non-integers and values outside
+   300–850 use the same unavailable response; a successful read without a
+   row retains the unscored state and normal cache lifetime.
 6. **Production canary row (#591).** The smoke check's address may have no row
    in production, in which case the check proves "not unavailable" and cannot
    prove "reads a real score". Seeding a known row is a production data change.
-7. **Rows stored before the fix (#590).** The badge, share card and share page
-   show the newest stored row whatever produced it. Not decided: which rows
-   are held back (only legacy rows whose own signals say nothing was observed;
-   also legacy rows where every source answered "nothing found"; or every row
-   without a model id, which would change what existing tests require of
-   pre-coverage and malformed rows); whether a held-back row shows the
-   unscored state or its number with an explicit unverified label; whether an
-   older versioned row is shown in its place; whether the class is computed
-   on read or stored in a new column; and whether such rows are exempt from
-   the retention prune (180 days by default). The explanation endpoint, the
-   watched-wallet list and the alert scan read the newest row too: each needs
-   the same rule or a stated reason for its exemption. No option edits or
-   deletes a row.
+7. **Resolved: prior outage rows (#590).** The policy in "A score stored
+   before the fix" applies to all current-score readers. Production row-class
+   counts were recorded read-only on #590; no production rows were changed here.
 8. **A score computed while the explorer was down.** When DeFiLlama answers
    and both Etherscan reads fail (timeout, HTTP error, quota, or no API key),
    the protocol route returns a number without contract age or source

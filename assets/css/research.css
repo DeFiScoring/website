@@ -330,3 +330,41 @@ html { scroll-padding-top: 88px; }
   /* Nothing to sort: no empty "Sort by" bar; each stacked cell carries its data-label. */
   .rs-table.dx-nosort thead { display: none; }
 }
+
+/* ---- Shared table (#535, assets/js/data-table.js) --------------------------
+ * Wide tables scroll inside their own focusable region, never the page.
+ * Sticky header needs the region to bound its height; the pinned column is
+ * the identifying (first) column. Density is a class, set from ?density=. */
+.dt-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
+.dt-btn { min-height: 32px; padding: 4px 10px; border: 1px solid var(--ds-border, rgba(255,255,255,0.16)); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.dt-btn[aria-pressed="true"] { background: var(--ds-surface-2, rgba(255,255,255,0.08)); font-weight: 600; }
+.dt-btn:focus-visible, .dt-sort:focus-visible, .dt-page:focus-visible, .dt-scroll:focus-visible, .dt-chooser input:focus-visible { outline: 2px solid var(--ds-focus, #7aa7ff); outline-offset: 2px; }
+.dt-density { display: inline-flex; gap: 4px; }
+.dt-chooser { position: relative; }
+.dt-chooser > summary { list-style: none; display: inline-flex; align-items: center; }
+.dt-chooser > summary::-webkit-details-marker { display: none; }
+.dt-chooser fieldset { position: absolute; z-index: 3; margin: 4px 0 0; padding: 8px 10px; min-width: 180px; border: 1px solid var(--ds-border, rgba(255,255,255,0.16)); border-radius: 8px; background: var(--ds-surface, #15151d); }
+.dt-chooser legend { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim, #8b8b99); }
+.dt-chooser label { display: flex; gap: 6px; align-items: center; min-height: 28px; font-size: 13px; }
+.dt-scroll { overflow-x: auto; max-width: 100%; }
+.dt-scroll:has(.dt--sticky) { overflow: auto; max-height: 70vh; }
+.dt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.dt caption { caption-side: top; text-align: left; padding: 0 0 8px; color: var(--ds-text-dim, #8b8b99); font-size: 12px; }
+.dt th, .dt td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--ds-border, rgba(255,255,255,0.08)); }
+.dt--compact th, .dt--compact td { padding: 3px 6px; }
+.dt thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim, #8b8b99); font-weight: 600; white-space: nowrap; }
+.dt .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dt--sticky thead th { position: sticky; top: 0; z-index: 2; background: var(--ds-surface, #15151d); }
+.dt--pin .dt-pin { position: sticky; left: 0; z-index: 1; background: var(--ds-surface, #15151d); }
+.dt--sticky thead th.dt-pin { z-index: 3; }
+.dt-sort { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; min-height: 24px; }
+.dt th[aria-sort="ascending"] .dt-sort__dir::after { content: "\25B2"; font-size: 9px; }
+.dt th[aria-sort="descending"] .dt-sort__dir::after { content: "\25BC"; font-size: 9px; }
+.dt-reason { display: block; color: var(--ds-text-dim, #8b8b99); font-size: 12px; white-space: normal; }
+.dt-paging { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; font-size: 13px; }
+.dt-page { min-height: 32px; display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--ds-border, rgba(255,255,255,0.16)); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.dt-page--off { opacity: .5; }
+.dt-empty { margin: 8px 0; }
+@media (pointer: coarse) {
+  .dt-btn, .dt-page, .dt-sort, .dt-chooser label { min-height: 44px; }
+}

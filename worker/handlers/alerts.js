@@ -39,10 +39,15 @@ const VALID_KINDS = new Set([
  * inert. Delete an entry here the moment its evaluator has real inputs —
  * nothing else needs to change.
  */
-// Empty since the cron gained a live price feed and the approval scanner —
-// both kinds now have real evaluator inputs. The mechanism stays: any future
-// kind added before its data source ships goes here, not into silent limbo.
-const UNSUPPORTED_KINDS = {};
+// price and approval_change left this list when the cron gained a live price
+// feed and the approval scanner. protocol_event is back on it (#227,
+// 2026-12-15): its evaluator exists (lib/alerts.js), but the scan loop passes
+// `protocol_events: []` (handlers/cron.js) and nothing calls
+// control-events.js protocolEventsForAlerts, so such a rule can never fire.
+// Remove the entry when the scan loop feeds it (#293).
+const UNSUPPORTED_KINDS = {
+  protocol_event: "Protocol-event alerts are not available yet: the alert scan has no protocol-event feed, so such a rule could never fire.",
+};
 
 const VALID_CHANNELS = new Set(["email", "telegram", "webhook"]);
 const WEBHOOK_MIN_TIER = "plus"; // matches the pricing table: Plus and Enterprise

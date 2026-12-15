@@ -104,9 +104,28 @@ function walk(dir) {
   return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith(".js") ? [path.join(dir, d.name)] : []);
 }
-const offenders = walk("worker").filter((f) => f !== path.join("worker", "lib", "freshness.js"))
-  .filter((f) => /\b(stale_after_ms|withhold_after_ms)\b/.test(fs.readFileSync(path.join(root, f), "utf8")));
-check("no worker file other than freshness.js reads stale_after_ms / withhold_after_ms", offenders.length === 0, offenders);
+// Case-insensitive, and also catches local threshold identifiers such as
+// STALE_AFTER_MS / staleAfter / withholdAfter / stale_after (#146): a file
+// that names one is keeping its own freshness threshold.
+const THRESHOLD_RE = /(stale|withhold)_?after/i;
+// Explicit, reviewed exceptions. Each entry must still match (checked below),
+// so a fixed file cannot leave a stale allowlist behind.
+const THRESHOLD_ALLOWLIST = new Map([
+  // #146: rankings compares the published ranking snapshot's cache age, in
+  // seconds, against opts.staleAfterSeconds supplied by its caller. That is
+  // the /v1 rankings envelope's own `stale` status (a separate surface with
+  // its own contract), not one of the registry's per-dataset budgets.
+  [path.join("worker", "handlers", "v1", "rankings.js"), "#146 rankings snapshot cache age (seconds), separate surface"],
+]);
+const matching = walk("worker").filter((f) => f !== path.join("worker", "lib", "freshness.js"))
+  .filter((f) => THRESHOLD_RE.test(fs.readFileSync(path.join(root, f), "utf8")));
+const offenders = matching.filter((f) => !THRESHOLD_ALLOWLIST.has(f));
+check("no worker file other than freshness.js names a stale/withhold threshold (case-insensitive)", offenders.length === 0, offenders);
+const staleAllow = [...THRESHOLD_ALLOWLIST.keys()].filter((f) => !matching.includes(f));
+check("threshold allowlist holds only files that still match (no stale entries)", staleAllow.length === 0, staleAllow);
+check("the lint pattern catches the identifiers it is meant to",
+  ["STALE_AFTER_MS", "staleAfter", "withholdAfter", "stale_after_ms", "WITHHOLD_AFTER_MS"].every((w) => THRESHOLD_RE.test(w))
+  && !THRESHOLD_RE.test("stale") && !THRESHOLD_RE.test("withheld_after"));
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} freshness checks passed`);

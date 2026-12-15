@@ -13,7 +13,7 @@ import {
 } from "../worker/lib/class-gate.js";
 import { decide } from "../worker/lib/asset-bands.js";
 import {
-  PEER_GROUPS, DIMENSIONS, assignGroup, pegFeatures, evaluateStablecoin, toDecideInput, crossGroupView, unsetThresholds,
+  PEER_GROUPS, DIMENSIONS, assignGroup, pegFeatures, evaluateStablecoin, toDecideInput, crossGroupView, unsetThresholds, collateralFeature,
 } from "../worker/lib/class-stablecoin.js";
 import { FIXTURES, FIXTURE_PARAMS, DECIDE_PARAMS, HYBRID_RULES, AS_OF, hoursBefore, series, negativesFor, GROUP_OF_FIXTURE } from "./fixtures/class-stablecoin/dossiers.mjs";
 
@@ -225,6 +225,29 @@ for (const g of PEER_GROUPS) {
     check("peg gap: unobserved peg time lowers confidence and never improves severity",
       ev.confidence_level !== "High confidence" && ev.features.peg.seconds_unobserved > 0, { conf: ev.confidence_level, unobserved: ev.features.peg.seconds_unobserved });
   } else check("peg gap: a high-confidence fiat fixture exists for the confidence check", false);
+}
+
+// ── #621 regressions: future facts, redelivered venue points, collateral order ──
+{
+  const fiat = FIXTURES.find((f) => f.id === "fiat_ok").dossier;
+  const E = (d) => evaluateStablecoin(d, FIXTURE_PARAMS, { as_of: AS_OF });
+  const dimOf = (o, k) => o.dimensions.find((x) => x.key === k);
+  const futureRed = E({ ...fiat, redemption: { ...fiat.redemption, as_of: hoursBefore(-48) } });
+  check("#621: a redemption fact dated after the evaluation time is insufficient, with its reason",
+    dimOf(futureRed, "redemption").state === "insufficient" && dimOf(futureRed, "redemption").reason === "fact_after_evaluation_time", dimOf(futureRed, "redemption"));
+  const futureFrz = E({ ...fiat, freeze: { ...fiat.freeze, as_of: hoursBefore(-48) } });
+  check("#621: a freeze fact dated after the evaluation time is not used", !dimOf(futureFrz, "freeze_controls"), futureFrz.dimensions.map((x) => x.key));
+  const P = { reference_currency: "USD", reference_value: 1, tolerance: 0.005, window: { start: hoursBefore(2), end: AS_OF }, min_venues: 2, max_venue_spread: 0.02, max_age_seconds: 7200, as_of: AS_OF };
+  const pts = [{ t: hoursBefore(1), venue: "a", price: 0.990, quote: "USD" }, { t: hoursBefore(1), venue: "b", price: 1.0, quote: "USD" }, { t: hoursBefore(1), venue: "c", price: 1.004, quote: "USD" }];
+  const once = pegFeatures(pts, P), twice = pegFeatures([...pts, pts[0]], P);
+  check("#621: an identical redelivered venue point does not weight the median", once.max_deviation === twice.max_deviation && once.state === twice.state, { once: once.max_deviation, twice: twice.max_deviation });
+  const clash = pegFeatures([...pts, { ...pts[0], price: 0.95 }], P);
+  check("#621: two different prices from one venue at one time are conflicting, not averaged", clash.state === "conflicting", clash.state);
+  const series = [{ t: hoursBefore(30), ratio: 1.4, source: "s1" }, { t: hoursBefore(20), ratio: 1.8, source: "s2" }, { t: hoursBefore(10), ratio: 1.3, source: "s3" }];
+  const W = { window: { start: hoursBefore(48), end: AS_OF }, threshold: 1.5 };
+  const fwd = collateralFeature(series, W), rev = collateralFeature([...series].reverse(), W);
+  check("#621: collateral as_of, source and first breach follow time, not input order",
+    JSON.stringify(fwd) === JSON.stringify(rev) && fwd.as_of === hoursBefore(10) && fwd.source === "s3" && fwd.first_breach === hoursBefore(30), { fwd, rev });
 }
 
 const failed = results.filter((r) => !r.ok);

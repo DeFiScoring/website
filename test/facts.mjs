@@ -504,6 +504,21 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
   }
 }
 
+/* ---------- footer promises nothing unshipped (#541) ----------
+ * The footer rendered an entry with an empty link as "System Status soon",
+ * while api.md said there is no status page. Every footer entry now needs a
+ * link, the template has no "soon" branch, and the footer and api.md agree
+ * on whether a status page exists.
+ */
+{
+  const emptyLinks = [...footerData.matchAll(/-\s*name:\s*(.+)\n\s*(?:icon:.*\n\s*)?link:\s*(?:""|''|~|null)?\s*$/gm)].map((m) => m[1].trim());
+  check("every _data/footer.yml entry has a link (no empty 'soon' entries)", emptyLinks.length === 0, emptyLinks);
+  check("site-footer.html has no 'soon' placeholder", !/\bsoon\b/i.test(footerInc), null);
+  const footerStatus = /-\s*name:\s*[^\n]*\bstatus\b/i.test(footerData);
+  const apiNoStatus = /no separate status page/i.test(read("api.md"));
+  check("footer and api.md agree on whether a status page exists", footerStatus !== apiNoStatus, { footerStatus, apiNoStatus });
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
