@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Re-score subrequests use the confirmed platform limit (#143)
+
+- `test/job-matrix.mjs` compares a re-score tick with the confirmed Workers
+  Paid subrequest limit (10,000). A tick of 64 fits, so the Free-plan
+  allowances for assertion (e) are retired. The same tick still overruns its
+  configured budget of 45; those assertion (f) cases are registered in
+  `test/known-failures.json` until a recorded baseline sets the scan cost
+  (#143, #203).
+
 ## Unreleased — #200 queue integrated: ten suites, 0042, browser workflow, slots 0045–0052
 
 - After #649, #663 and #664 landed: `control-events` and `control-events-d1` (#649), `compute-run` (#663) and `validation-toolchain-spike` (#664) are registered. S09's `compute-run`, `advanced-model-entry` and `market-tail-risk` contracts are indexed as draft. Slots 0043 and 0044 stay planned: both PRs merged without a migration file.
