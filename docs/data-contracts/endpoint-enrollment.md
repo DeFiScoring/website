@@ -77,3 +77,5 @@ test reproduces that case.
   `traffic_bps = 0`. Removed the stale "not in this slice" line on credential revocation: retire has revoked the
   endpoint's live references in the same batch since 9f9122ea. The rehearsal on the simulator is recorded in
   `docs/ops/enrollment-rehearsal.md`.
+- 2026-12-15 (S09): verification through an adapter that gates identity itself (#212 HTTPS) records `wrong_genesis` or
+  `wrong_network` from the adapter's refusal, instead of `identity_unavailable`. Found by the rehearsal.

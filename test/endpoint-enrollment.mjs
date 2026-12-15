@@ -15,7 +15,7 @@ import { verifyAuditChain } from "../worker/lib/audit.js";
 import { issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
 import {
   register, startVerification, recordVerification, runShadow, approveCanary, increase, rollBack, quarantine, guard, retire,
-  workflowState, history, endpointSummary, applyNodeOperation, TRANSITIONS, EnrollmentError, WORKFLOW_STATES,
+  workflowState, history, endpointSummary, applyNodeOperation, TRANSITIONS, EnrollmentError, WORKFLOW_STATES, probe,
 } from "../worker/lib/chain/enrollment.js";
 import { reapplyCredentialEndsAfterRestore, resolveCredential } from "../worker/lib/chain/credentials.js";
 import { createPolicyRouter } from "../worker/lib/chain/routing-policy.js";
@@ -446,6 +446,18 @@ delete env.STEP_UP_ENFORCE;
     (await credState("cred:ret-active")) === "revoked" && (await credState("cred:ret-next")) === "revoked"
     && g.lowered.filter((x) => x.ref.startsWith("cred:ret-")).every((x) => x.to === "revoked" && x.by_audit_seq === ra.chain_seq)
     && g.lowered.filter((x) => x.ref.startsWith("cred:ret-")).length === 2 && (await credState("cred:other-active")) === "active", g);
+}
+
+// ---- an adapter that gates identity itself (#212 HTTPS) refuses instead of reporting ------------
+{
+  const gated = (detail) => ({ async identifyNetwork() { return { ok: false, error: { code: "wrong_network", detail } }; }, async getHead() { return { ok: false, error: { code: "wrong_network", detail } }; } });
+  const chainRow = { expected_network_id: NET, expected_genesis_hash: G };
+  const g = await probe(gated("wrong_genesis"), { chain: chainRow, capabilities: [] });
+  const n = await probe(gated("wrong_network_id"), { chain: chainRow, capabilities: [] });
+  const u = await probe({ async identifyNetwork() { return { ok: false, error: { code: "timeout" } }; } }, { chain: chainRow, capabilities: [] });
+  check("probe: an adapter's own wrong_network refusal is recorded as wrong_genesis / wrong_network, not identity_unavailable",
+    JSON.stringify([g.identity.problems, n.identity.problems, u.identity.problems]) === JSON.stringify([["wrong_genesis"], ["wrong_network"], ["identity_unavailable"]]),
+    [g.identity.problems, n.identity.problems, u.identity.problems]);
 }
 
 // ---- summary for the console, policy table, audit chain ------------------------------------

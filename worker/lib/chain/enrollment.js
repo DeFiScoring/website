@@ -244,7 +244,9 @@ export async function probe(adapter, { chain, capabilities }) {
   const id = await call("identifyNetwork", {});
   const net = id.ok ? id.value : null;
   const identityProblems = [];
-  if (!id.ok) identityProblems.push("identity_unavailable");
+  // An adapter with its own identity gate (#212 HTTPS, #213 connector) refuses a wrong
+  // network instead of reporting the observed identity; keep that verdict specific.
+  if (!id.ok) identityProblems.push(id.error && id.error.code === "wrong_network" ? (id.error.detail === "wrong_genesis" ? "wrong_genesis" : "wrong_network") : "identity_unavailable");
   else {
     if (net.networkId !== chain.expected_network_id) identityProblems.push("wrong_network");
     if (!chain.expected_genesis_hash) identityProblems.push("chain_genesis_unrecorded");
