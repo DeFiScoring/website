@@ -23,6 +23,9 @@
  *     `analysis_id` and byte-identical output.
  *   - Uncertainty is explicit: every reason a figure is partial is listed,
  *     and every scenario result has a range or "range not available".
+ *   - A failed read is never a zero total. When every stored position is a
+ *     failed read, totals.valued is null, with valued_status "unavailable"
+ *     and a reason; "0" is reserved for holdings that were read.
  *   - The output is deeply frozen.
  */
 
@@ -31,7 +34,9 @@ import * as D from "./decimal.js";
 import { lookThrough, concentration, DEFAULT_MAX_DEPTH } from "./lookthrough.js";
 import { runScenario, canonicalJson } from "./scenarios.js";
 
-export const ANALYSIS_CONTRACT_VERSION = "1.0.0";
+// 1.1.0 (#229): when no position was read at all (every read failed), the
+// valued total is null with valued_status "unavailable" and a reason, never "0".
+export const ANALYSIS_CONTRACT_VERSION = "1.1.0";
 export const READ_METHODS = Object.freeze(["getPortfolio", "listPositions", "getPrices", "getGraph"]);
 export const DEFAULT_DIMENSIONS = Object.freeze(["underlying", "issuer", "bridge", "chain"]);
 export const DEFAULT_MAX_PRICE_AGE_MS = 24 * 3600_000;
@@ -168,13 +173,15 @@ export async function analyzePortfolio(reader, opts) {
       [...stored].sort((a, b) => (a.position_id < b.position_id ? -1 : 1)))))),
     position_count: stored.length,
   };
+  const nothingRead = stored.length > 0 && stored.every((x) => x.read === "failed");
   const analysis = {
     contract_version: ANALYSIS_CONTRACT_VERSION,
     analysis_id: null,
     kind: "portfolio_analysis",
     inputs,
     totals: {
-      valued: lt.totals.valued, opaque: lt.totals.opaque,
+      valued: nothingRead ? null : lt.totals.valued, opaque: lt.totals.opaque,
+      ...(nothingRead ? { valued_status: "unavailable", valued_reason: "every source read failed: nothing was read, so there is no total" } : {}),
       unpriced_count: lt.totals.unpriced_count, unknown_count: lt.totals.unknown_count,
       unavailable_count: lt.totals.unavailable_count, duplicate_count: lt.totals.duplicate_count,
     },

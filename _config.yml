@@ -101,8 +101,13 @@ defaults:
 exclude:
   - README.md
   - SECURITY.md
-  - docs/release-publisher.md
-  - docs/handoffs
+  - docs
+  - SECRETS.md
+  - threat_model.md
+  - AUDIT.md
+  - CHANGELOG.md
+  - package.json
+  - package-lock.json
   - Gemfile
   - Gemfile.lock
   - vendor

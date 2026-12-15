@@ -111,7 +111,8 @@ function bash(script, env, cwd = tmp) {
   return { code: r.status, outputs, log: r.stdout + r.stderr, summary: fs.readFileSync(sum, "utf8") };
 }
 const intent = step("intent", "Decide").run;
-const mode = (env) => bash(intent, { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "86", ...env });
+// STATE: the PR's state, read by the intent step once closed PRs start runs (#569).
+const mode = (env) => bash(intent, { SAME_REPO: "true", LABELLED: "true", ENABLED: "true", NUMBER: "86", STATE: "open", ...env });
 let r = mode({});
 check("intent: same repo + label + variable → requested, branch pr-86", r.code === 0 && r.outputs.mode === "requested" && r.outputs.branch === "pr-86", r);
 r = mode({ SAME_REPO: "false" });

@@ -1,5 +1,77 @@
 # Changelog
 
+## Unreleased — S02 release evidence, Pages cutover and publication integrity (#107)
+
+Release scripts, tests and documents only; every workflow, `wrangler.jsonc`
+and `worker/index.js` change is in
+`docs/handoffs/2026-12-14/S02-S03-integration.patch`, for session 03 (#200).
+
+- **Served-release evidence (#584, #585, #586, #573, #548):**
+  `scripts/release-evidence.mjs`
+  - Judges the release production serves, never an older verified one.
+  - Unknown: check times that are not strict ISO with a zone, or are in the
+    future; invalid limits.
+  - A served Worker version with no id on record is reported as
+    `version identity unverified`.
+  - A `schedule` subcommand watches the scheduled attestation from another
+    trigger.
+  - `--second-publisher` reads Workers Builds check runs:
+    `second-publisher-build`, `release-displaced`, and
+    `second-publisher-unread` (unread, incomplete or short commit).
+  - `scripts/attest.mjs` takes `--offset-minutes` and `--after-run` for the
+    +5 and +30 minute settle checks.
+- **Publication-ordered ledger and rollback (#553, #132, #81, #554):**
+  - One rollback rule. A target is verified against its own upload, has a
+    version (or Pages deployment) id and an artifact digest, and its latest
+    check did not fail or leave no result.
+  - New `release-ledger.mjs rollback-target`.
+  - Pages records (`pages-upload`, `pages-verify`, `pages-finalize`, now
+    with `--superseded`) are kept as a separate Pages identity.
+  - Validation sections claimed by an enabled feature fail on an error.
+- **Smoke and Pages verification (#77, #552):**
+  - A 5xx on the last attempt is unreachable, never a pass.
+  - `--sha` must be the full 40-character SHA.
+  - Bound-mode badge, onchain, card and share contracts.
+  - The smoke matrix states a body form for each row.
+- **Workflow guards (#78, #134, #569, #582):** offline tests, as strict
+  known gaps that the S03 patch closes.
+  - `scripts/preview-consent.mjs` re-checks consent after approval,
+    against the commit the build merged onto.
+  - `scripts/pages-outcome.mjs` gives one Pages end state, including
+    `superseded` and `record-failed`.
+  - `test/workflow-guards.mjs` runs workflow steps through stand-ins.
+  - `workflow_run` is allowed only for read-only observers of the deploy
+    workflow on main.
+  - Rehearsals are in `docs/release-guards.md`.
+- **Publish allowlist and routing (#555, #563, #79, #80, #570):**
+  - `scripts/publish-manifest.json` is shared by both builds, with
+    filename/hash manifests.
+  - `worker/lib/internal-paths.js` names the paths never served.
+  - Parity drops nothing silently.
+  - The API migration notes are published at `/api/migration/`.
+    `docs/` is not published.
+  - `test/site-build.mjs` resolves every internal link on every page. One
+    dead link already on main is recorded by name.
+- **Publishers (#126, #133, #548, #583):**
+  - `docs/publishers.json` and `test/publishers.mjs` are the one publisher
+    inventory.
+  - `npm run deploy` is disabled.
+  - `docs/release-evidence-record-2026-12-14.md` is the dated read-only
+    identity and prerequisite record, with observation windows marked
+    OUTSTANDING.
+- **New suites requested for `test/run.mjs` (#200):** preview-consent,
+  pages-outcome, workflow-guards, internal-paths and publishers, plus attest,
+  release-ledger and ci-baseline, which until now ran only in attest.yml.
+
+## Unreleased — Re-score subrequests use the confirmed platform limit (#143)
+
+- `test/job-matrix.mjs` compares a re-score tick with the confirmed Workers
+  Paid subrequest limit (10,000). A tick of 64 fits, so the Free-plan
+  allowances for assertion (e) are retired. The same tick still overruns its
+  configured budget of 45; those assertion (f) cases are registered in
+  `test/known-failures.json` until a recorded baseline sets the scan cost
+  (#143, #203).
+
 ## Unreleased — #200 queue integrated: ten suites, 0042, browser workflow, slots 0045–0052
 
 - After #649, #663 and #664 landed: `control-events` and `control-events-d1` (#649), `compute-run` (#663) and `validation-toolchain-spike` (#664) are registered. S09's `compute-run`, `advanced-model-entry` and `market-tail-risk` contracts are indexed as draft. Slots 0043 and 0044 stay planned: both PRs merged without a migration file.
