@@ -74,12 +74,50 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
 - **No time or network of its own:** no wall clock, randomness, network or test
   imports (asserted).
 
+## Durable store (proposed tables)
+
+`worker/lib/chain/ha-store-d1.js` makes `store` durable without changing the
+controller, as `checkpoint-store-d1.js` does for the checkpointer:
+
+```js
+const durable = createD1HaStore(env.HEALTH_DB, chainId);
+const store = await durable.load();     // empty, or the last commit
+const co = createHaController({ ..., store });
+await co.startDrain("a1", { reason: "os-update" });
+await durable.commit(store);            // one atomic batch per action
+```
+
+- **Tables** (proposed, `test/fixtures/ha/proposed-ha-controller-state.sql`):
+  `ha_routes` (serving, epoch, preferred, routing, session sequence, version),
+  `ha_drains` (current drain per instance, reason, forced) and
+  `ha_drain_events` (every drain state change, append-only).
+- **Single writer per chain:** each statement is guarded on the commit id that
+  only the winning `ha_routes` write sets. A writer that loaded an older
+  version gets `version_conflict` and writes nothing.
+- **Database guards:** the epoch and the session sequence never decrease; a
+  cancelled or complete drain only reopens as `draining`; history cannot be
+  updated or deleted.
+- **Refused before writing:** an unknown store key (`unknown_key`), an invalid
+  drain state (`invalid_drain`), and a store that lost a drain record
+  (`drain_removed`).
+- `test/ha-store-d1.mjs` applies the proposed SQL on top of every real
+  migration in the D1 shim. It restarts the controller from D1 (epoch, session
+  ids, disabled routing and an in-force drain survive), cancels a drain across
+  a restart, and injects a failed batch.
+
 ## Not in this slice
 
-- The Durable Object or D1 backing for `store` (needs a #200 slot).
+- The deployed D1 backing for `store`. The store module exists
+  (`worker/lib/chain/ha-store-d1.js`, below) but its tables wait for a
+  migration slot on #200, and nothing in the Worker constructs it yet.
 - The Worker route, and wiring to live connector sessions (#213 platform
   handler).
 - The Super Admin drain and failback actions with step-up and audit (#214,
   #244).
 - Node OS updates, disks, restarts and VM lifecycle. These stay with the external
   operator.
+
+## History
+
+- 2026-12-15: durable store over proposed tables (`ha-store-d1.js`); the
+  migration slot is requested on #200.
