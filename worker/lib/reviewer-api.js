@@ -10,6 +10,7 @@
  *   verifyReportPublic  hash check, no content (#234)
  *   regenerateReport    regenerate-and-compare from stored identifiers (#234)
  *   incidentAction      scoped acknowledge / disposition / reopen / assign (#232)
+ *   readIncident        one incident for the detail page (#232)
  *   assignIncident      set or clear the assignee under an assign policy (#232/#225)
  *   attachReport        attach a stored, hash-verified report to an incident (#232/#234)
  *   incidentReports     the incident's attached reports, each re-verified (#232/#234)
@@ -137,6 +138,21 @@ export async function incidentAction(store, { incident_id, action, session, if_m
     return err(409, "stale_version", { current_version: cur.version, status: cur.status });
   }
   return res(200, { incident: out.incident, audit: out.audit });
+}
+
+/**
+ * GET /api/v1/review/incidents/{id} → { incident }
+ * In-scope reviewer only; anyone else gets 404, the same as a missing id.
+ * The stored incident as is (status, version, assignee, attribution,
+ * snapshots, history, dispositions, attached reports); the page sends the
+ * version back as If-Match.
+ */
+export async function readIncident(store, { incident_id, session, now }) {
+  const bad = sessionError(session, now);
+  if (bad) return bad;
+  const incident = await store.getIncident(incident_id);
+  if (!incident || !isReviewer(session) || !inScope(session, incident.subject)) return err(404, "not_found");
+  return res(200, { incident: { ...incident, assignee: incident.assignee ?? null, reports: incident.reports ?? [] } });
 }
 
 /**

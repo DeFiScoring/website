@@ -11,7 +11,7 @@ import { MemoryReviewerStore, checkReviewerStoreContract, GENESIS } from "../wor
 import {
   readReport, verifyReportPublic, regenerateReport, incidentAction, replayAttribution,
   itemAction, recordHistory, inScope, listIncidentQueue, bulkAcknowledge, listReviewItems, submitItem,
-  assignIncident, attachReport, incidentReports,
+  assignIncident, attachReport, incidentReports, readIncident,
 } from "../worker/lib/reviewer-api.js";
 import { buildReportRecord } from "../worker/lib/report-record.js";
 import { groupIncidents, attribute } from "../worker/lib/incidents.js";
@@ -459,6 +459,22 @@ async function freshStore(hooks) {
   const f = await submitItem(failing, { request: { ...REQ, subject_id: "ast_p9" }, now: NOW });
   check("producer: if the history append fails, nothing is inserted",
     f.status === 500 && !(await failing.scanItems()).some((i) => i.subject_id === "ast_p9"), f);
+}
+
+/* ---------- #232 incident detail read ---------- */
+{
+  const s = await freshStore();
+  const r = await readIncident(s, { incident_id: INCIDENT.id, session: S.reviewer, now: NOW });
+  check("detail read: an in-scope reviewer gets the incident with version, attribution, assignee (null) and reports ([])",
+    r.status === 200 && r.body.incident.id === INCIDENT.id && r.body.incident.version === 1 && r.body.incident.assignee === null &&
+    Array.isArray(r.body.incident.reports) && r.body.incident.attribution.status === INCIDENT.attribution.status, r);
+  const denied = await Promise.all(["owner", "outScope", "noScope"].map((w) => readIncident(s, { incident_id: INCIDENT.id, session: S[w], now: NOW })));
+  const missing = await readIncident(s, { incident_id: "inc_missing", session: S.reviewer, now: NOW });
+  check("detail read: non-reviewer, out of scope and no scope get the same 404 as a missing id",
+    denied.every((d) => d.status === 404 && JSON.stringify(d.body) === JSON.stringify(missing.body)), denied);
+  check("detail read: revoked and expired sessions are 401",
+    (await readIncident(s, { incident_id: INCIDENT.id, session: S.revoked, now: NOW })).status === 401 &&
+    (await readIncident(s, { incident_id: INCIDENT.id, session: S.expired, now: NOW })).status === 401);
 }
 
 /* ---------- #232/#225 assignment through the store ---------- */
