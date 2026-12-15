@@ -32,21 +32,37 @@
   var REASONS = ["sign_in_required", "tier_required", "quota_exhausted", "rate_limited", "subscription_lapsed", "billing_unavailable", "not_permitted"];
   // Legacy and per-feature error words that mean one of the typed reasons:
   // requireTier()'s upgrade_required; #226 limit_reached; #227 alert_limit_reached.
+  // The worker's existing words (unchanged so older clients keep working):
+  // watchlist_limit_reached, wallet_limit_reached and channel_limit_reached
+  // (402 size limits), api_quota_exceeded (429 key budget) and
+  // api_access_not_in_plan (402, no allowance on the plan).
   var ALIAS = { upgrade_required: "tier_required", limit_reached: "quota_exhausted", alert_limit_reached: "quota_exhausted",
+    watchlist_limit_reached: "quota_exhausted", wallet_limit_reached: "quota_exhausted", channel_limit_reached: "quota_exhausted",
+    api_quota_exceeded: "quota_exhausted", api_access_not_in_plan: "tier_required",
     // A signed-in account the server will not let do this (worker 403 "forbidden").
     forbidden: "not_permitted", role_required: "not_permitted" };
+  // The quota a legacy limit word refers to, when its body does not name one.
+  var LEGACY_KEY = { watchlist_limit_reached: "watchlist.size", wallet_limit_reached: "wallets.linked", alert_limit_reached: "alerts.rules",
+    channel_limit_reached: "alerts.channels", api_quota_exceeded: "bulk_api.requests.day" };
   var TIER = { free: "Free", pro: "Pro", plus: "Plus", enterprise: "Enterprise" };
   var KEY = {
-    "watchlist.size": "assets on watchlists", "alerts.rules": "alert rules", "simulator.runs.day": "stress-lab runs a day",
+    "watchlist.size": "watched wallets", "wallets.linked": "linked wallets", "alerts.channels": "alert channels", "alerts.rules": "alert rules", "simulator.runs.day": "stress-lab runs a day",
     "bulk_api.requests.day": "API requests a day", "asset_watchlist.size": "assets on asset watchlists", "history.days": "days of history", "portfolio.imports": "portfolio imports", "saved_views.count": "saved views",
   };
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function bodyOf(e) { return (e && e.body) || e || {}; }
+  function statusOf(e) { return e && (e.status != null ? e.status : e.__status); }
   function reason(e) {
-    var r = bodyOf(e).error;
+    var b = bodyOf(e), r = b.error;
+    // requireSession()'s 401 { error: "unauthorized" }: signing in is the remedy,
+    // except when the server cannot issue sessions at all.
+    if (r === "unauthorized") return b.reason === "session_hmac_key_unset" ? "unknown" : "sign_in_required";
     r = ALIAS[r] || r;
-    return REASONS.indexOf(r) >= 0 ? r : "unknown";
+    if (REASONS.indexOf(r) >= 0) return r;
+    // The shared per-IP limiter answers 429 with a sentence, not a word.
+    if (statusOf(e) === 429) return "rate_limited";
+    return "unknown";
   }
   function tier(t) { return TIER[t] || t || "a paid"; }
   function when(iso) {
@@ -85,15 +101,17 @@
           action: { label: "Sign in or create a free account", href: signInHref(b.sign_in_url) } };
       case "tier_required":
         return { label: b.required_tier ? tier(b.required_tier) + " plan feature" : "Not on your plan", text: b.required_tier ? f + " is included from the " + tier(b.required_tier) + " plan. Your plan: " + tier(b.current_tier || "free") + "."
-            : f + " is not included on your plan." + (b.current_tier ? " Your plan: " + tier(b.current_tier) + "." : ""),
+            : f + " is not included on your plan." + ((b.current_tier || b.tier) ? " Your plan: " + tier(b.current_tier || b.tier) + "." : ""),
           rely: "Published ratings and evidence are the same on every plan; plans change personal features, history depth and request budgets.",
           action: { label: "Compare plans", href: b.pricing_url || b.upgrade_url || "/pricing/" } };
       case "quota_exhausted": {
-        var at = when(b.reset_at), noun = KEY[b.quota_key] || b.quota_key || "";
-        return { label: "Limit reached", text: (whole(b.used) && whole(b.limit) ? "You are using " + b.used + " of " + b.limit + " " + noun + " on your plan."
+        var used = b.used != null ? b.used : b.current, qk = b.quota_key || LEGACY_KEY[b.error];
+        var resetAt = b.reset_at || (typeof b.retry_at === "number" ? new Date(b.retry_at).toISOString() : b.retry_at) || null;
+        var at = when(resetAt), noun = KEY[qk] || qk || "";
+        return { label: "Limit reached", text: (whole(used) && whole(b.limit) ? "You are using " + used + " of " + b.limit + " " + noun + " on your plan."
             : "You have reached the limit" + (noun ? " for " + noun : "") + " on your plan.") +
           (at ? " The allowance resets at " + at + "." : " This limit does not reset by itself; remove an item to add another."),
-          rely: "Nothing you saved was removed.", action: { label: "Compare plans", href: "/pricing/" }, reset: b.reset_at || null };
+          rely: "Nothing you saved was removed.", action: { label: "Compare plans", href: "/pricing/" }, reset: resetAt };
       }
       case "rate_limited": {
         var s = retryAfter(e);

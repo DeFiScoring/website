@@ -55,7 +55,7 @@ check("refusal: not included names the tiers only when the server sends them", /
 
 // The refusal envelope with no numbers (server sent none)
 const bare = A.html({ body: { error: "quota_exhausted", quota_key: "watchlist.size" } });
-check("quota_exhausted envelope without counts names no numbers", /You have reached the limit for assets on watchlists/.test(text(bare)) && !/undefined/.test(bare), text(bare));
+check("quota_exhausted envelope without counts names no numbers", /You have reached the limit for watched wallets/.test(text(bare)) && !/undefined/.test(bare), text(bare));
 const tierBare = A.html({ body: { error: "tier_required" } }, { feature: "Exports" });
 check("tier_required envelope without tiers invents none", /Exports is not included on your plan\./.test(text(tierBare)) && !/a paid|Your plan: Free/.test(text(tierBare)), text(tierBare));
 
