@@ -1,5 +1,7 @@
 # Control-plane permissions (#239)
 
+Version 2 (2026-12-15). History is at the end.
+
 Source of truth: `worker/lib/permissions.js`. The table below is generated from
 it, and `test/roles.mjs` fails when the two differ.
 
@@ -7,8 +9,8 @@ it, and `test/roles.mjs` fails when the two differ.
 
 | Role | Purpose |
 |---|---|
-| `owner` | Role grants and revocations, recovery and policy. Not needed for day-to-day operation. |
-| `infra_operator` | Node/provider registry, credentials by reference, source routing, traffic allocation, quarantine. |
+| `owner` | Super Admin: role grants and revocations, recovery and policy, and every node action (register, verify, canary, allocation, drain, routing publish, rollback, quarantine, credential rotation, retire), each behind step-up. |
+| `infra_operator` | Node/provider registry: register a node, verify and start shadow. No canary, allocation, routing publish, rollback, quarantine, credential rotation or retire. |
 | `model_publisher` | Propose, promote and roll back model versions. Never promotes their own proposal. |
 | `data_steward` | Universe configuration, inclusion/exclusion, corrections, source licences, evidence overrides. |
 | `analyst` | Reads console data and records dispositions. No configuration changes. |
@@ -21,6 +23,44 @@ work: suspending, refunding, cancelling, tier overrides and lead erasure.
 Giving that work to the owner would make the owner a day-to-day role, and
 giving it to the infrastructure operator would mix duties. A separate set is
 the least-privilege mapping.
+
+## Node actions (owner decisions on #214)
+
+The #214 design role map is authoritative, and Super Admin is the `owner`
+role. Two owner decisions are recorded on #214:
+
+> **Owner decision recorded: the design role map is authoritative (2026-12-10, answer 1a).**
+> - `owner` gains `registry.read`, `registry.endpoint.update`, `traffic.allocate`, `endpoint.quarantine` and `credentials.rotate`, all behind step-up.
+> - `infra_operator` loses `traffic.allocate`, `endpoint.quarantine` and `credentials.rotate`.
+> - Retire needs its own permission. Today it shares `registry.endpoint.update` with register, and the operator may register but not retire.
+
+> **Owner decision recorded (2026-12-13): publishing a routing revision and draining are Super Admin only, behind step-up.**
+> - `owner` gains `routing.publish`;
+> - `infra_operator` loses `routing.publish`.
+
+| Node action | Permission (`NODE_PERMISSIONS` key) | owner | infra_operator | auditor |
+|---|---|---|---|---|
+| Read evidence, revisions, receipts | `registry.read` (`read`) | yes | yes | yes |
+| Register, pairing code, verify, start shadow | `registry.endpoint.update` (`register`) | yes | yes | no |
+| Retire | `registry.endpoint.retire` (`retire`) | yes | no | no |
+| Approve canary, change allocation, drain | `traffic.allocate` (`allocate`) | yes | no | no |
+| Publish a routing revision | `routing.publish` (`routing`) | yes | no | no |
+| Roll back, quarantine | `endpoint.quarantine` (`quarantine`) | yes | no | no |
+| Rotate a credential reference, revoke one connector instance | `credentials.rotate` (`credentials`) | yes | no | no |
+
+Code that checks the retire permission imports `RETIRE_PERMISSION` (or
+`NODE_PERMISSIONS.retire`) from `worker/lib/permissions.js` instead of
+spelling the string. `test/node-ops-payloads.mjs` compares this table with
+the design map and fails on any difference.
+
+Consequences to note:
+- Rollback and quarantine now have one holder, the owner. The earlier
+  constraint in `docs/dev/node-ops-role-decision.md` ("keep at least one
+  holder that does not need the owner") is superseded by the decision.
+- The decision puts every owner node action behind step-up. The step-up
+  policy table (`worker/lib/step-up.js`) is maintained separately; its row for
+  `registry.endpoint.retire` and its treatment of `endpoint.quarantine` follow
+  from this decision there.
 
 ## Matrix
 
@@ -45,12 +85,13 @@ the least-privilege mapping.
 | `backfill.run` | operations | yes | existing |  | ✓ |  |  |  |  |  |
 | `health.read` | operations | no | existing | ✓ | ✓ |  |  | ✓ | ✓ |  |
 | `audit.read` | audit | no | existing | ✓ | ✓ |  |  |  | ✓ |  |
-| `registry.read` | registry | no | existing |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `registry.endpoint.update` | registry | yes | planned |  | ✓ |  |  |  |  |  |
-| `credentials.rotate` | credentials | yes | planned |  | ✓ |  |  |  |  |  |
-| `routing.publish` | routing | yes | planned |  | ✓ |  |  |  |  |  |
-| `traffic.allocate` | routing | yes | planned |  | ✓ |  |  |  |  |  |
-| `endpoint.quarantine` | registry | yes | planned |  | ✓ |  |  |  |  |  |
+| `registry.read` | registry | no | existing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `registry.endpoint.update` | registry | yes | planned | ✓ | ✓ |  |  |  |  |  |
+| `registry.endpoint.retire` | registry | yes | planned | ✓ |  |  |  |  |  |  |
+| `credentials.rotate` | credentials | yes | planned | ✓ |  |  |  |  |  |  |
+| `routing.publish` | routing | yes | planned | ✓ |  |  |  |  |  |  |
+| `traffic.allocate` | routing | yes | planned | ✓ |  |  |  |  |  |  |
+| `endpoint.quarantine` | registry | yes | planned | ✓ |  |  |  |  |  |  |
 | `model.read` | models | no | planned |  |  | ✓ | ✓ | ✓ | ✓ |  |
 | `model.propose` | models | yes | planned |  |  | ✓ |  |  |  |  |
 | `model.promote` | models | yes | planned |  |  | ✓ |  |  |  |  |
@@ -113,3 +154,10 @@ The role routes (`/api/admin/roles…`) are handler modules
 (`worker/handlers/admin/roles.js`). Wiring them in `worker/index.js`, and
 adding effective permissions to `/api/auth/me`, wait for #86 and #256, which
 edit those files (#200).
+
+## History
+
+- Version 2 (2026-12-15, S09): applied the 14 owner-decided node changes from
+  #214 (2026-12-10 answer 1a, 2026-12-13). Added `registry.endpoint.retire`
+  (`RETIRE_PERMISSION`) separate from register. Owner description updated.
+- Version 1 (#359): role catalogue, matrix, constraints, cut-over modes.
