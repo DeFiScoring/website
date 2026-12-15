@@ -430,6 +430,23 @@ export async function verifySiwe(env, { message, signature, expectedDomains, lin
 }
 
 /** Reduce "https://host:port/path" | "host:port" | "HOST" to a bare lowercase host[:port]. */
+// The SIWE domains one request may verify (#80). A browser sends Origin: the
+// page the visitor signed on. The message must name THAT host, and it must be
+// allowlisted, so a signature made for the apex cannot open a session from a
+// page on another allowlisted or bound host (a pages.dev alias forwarding to
+// this Worker, say). The request's own host does not decide: the site may
+// call the API cross-site (apex page → workers.dev API, see test/flow2.mjs).
+// Without Origin (a non-browser client) any allowlisted domain verifies, as
+// before. null: refuse with domain_mismatch.
+export function siweDomainsFor(request, allowed) {
+  const list = (allowed || []).map(normalizeDomain).filter(Boolean);
+  const origin = request.headers.get("origin");
+  if (origin == null) return list;
+  let host = null;
+  try { host = new URL(origin).host.toLowerCase(); } catch { /* "null" or garbage */ }
+  return host && list.includes(host) ? [host] : null;
+}
+
 function normalizeDomain(d) {
   if (typeof d !== "string") return null;
   let s = d.trim().toLowerCase();
