@@ -40,7 +40,11 @@ in the table is refused with `invalid_transition`. For example, registered → c
    yet and are never marked verified. A pass needs correct identity and at least one verified capability. Every
    capability's verdict is recorded, and a failed capability never becomes routable.
 4. **Shadow** sends the same read-only requests to the candidate and the reference at finalized blocks, comparing
-   block hash and balance. Nothing the candidate returns is served. The report is checked against stored criteria:
+   block hash and balance. Nothing the candidate returns is served: the test drives 500 user reads through the
+   routing-policy router (#258) with a revision that wrongly lists the shadow endpoint as a primary, and asserts on
+   each result's `routing.servedEndpointId` (never the shadow endpoint), on the router's exclusion reasons
+   (`state_shadow`, `no_traffic_allocation`), and that the shadow adapter is never called, even when the reference
+   is down. A mutation (the same registry with the endpoint routable) serves it, so the check is not vacuous. The report is checked against stored criteria:
    minimum samples, zero finalized mismatches, maximum error ratio and maximum head lag. The seeded values are
    provisional (`provisional = 1`); the real numbers come after baseline measurement under #209.
 5. **The automatic guard** quarantines a shadow, canary or serving endpoint on `finalized_divergence`,
@@ -66,4 +70,10 @@ test reproduces that case.
   Until then these are library calls driven by simulator adapters (#206).
 - **Health-driven guard input** (#209) and the per-request-key deterministic split, which belongs to the routing
   revisions in #258. `traffic_bps` here is the endpoint's ceiling, and #258 allocates within it.
-- **Credential revocation by reference** on retire (#210). This slice only clears the locator reference.
+
+## History
+
+- 2026-12-15 (S09): shadow is proven unserved by response lineage (`routing.servedEndpointId`), not only by
+  `traffic_bps = 0`. Removed the stale "not in this slice" line on credential revocation: retire has revoked the
+  endpoint's live references in the same batch since 9f9122ea. The rehearsal on the simulator is recorded in
+  `docs/ops/enrollment-rehearsal.md`.

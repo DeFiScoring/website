@@ -18,6 +18,7 @@ import {
   workflowState, history, endpointSummary, applyNodeOperation, TRANSITIONS, EnrollmentError, WORKFLOW_STATES,
 } from "../worker/lib/chain/enrollment.js";
 import { reapplyCredentialEndsAfterRestore, resolveCredential } from "../worker/lib/chain/credentials.js";
+import { createPolicyRouter } from "../worker/lib/chain/routing-policy.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -101,6 +102,57 @@ check("shadow endpoint is not routable", !(await routableFor(H)));
 const rep = await runShadow(env, O, H, { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
 check("shadow report passes on 25 matching finalized samples", rep.passed && rep.samples === 25 && rep.mismatches === 0, rep);
 check("shadow results are never served (still traffic 0)", (await bps(H)) === 0);
+
+// ---- response lineage: a shadow endpoint is never the served endpoint ------------------
+// traffic_bps == 0 is the allocation; this checks the answer itself. The routed result
+// names the endpoint that produced it (routing.servedEndpointId). A revision that wrongly
+// lists the shadow endpoint as a primary must still never serve from it: the router
+// re-checks routability against the live registry for every read.
+{
+  const KEYS = 500;
+  const calls = { [H]: 0, REF: 0 };
+  const counted = (id, inner) => ({ async getBalanceAt(req) { calls[id]++; return inner.getBalanceAt(req); } });
+  let refFails = false;
+  const refAdapter = { async getBalanceAt(req) { calls.REF++; return refFails ? { ok: false, error: { code: "unavailable", detail: "fixture_down" } } : reference.getBalanceAt(req); } };
+  const adapters = { REF: refAdapter, [H]: counted(H, sim()) };
+  const liveReg = await loadRegistry(db);
+  const ver = (id) => liveReg.endpoints.find((e) => e.id === id).version;
+  const revision = {
+    id: "rev-lineage", env: "test", chain_id: "fixture-evm", capability: "state_at_block", workload: "default", content_hash: "fixture",
+    content: { allocations: [
+      { endpoint_id: "REF", endpoint_version: ver("REF"), traffic_bps: 9000, failure_domain: "a" },
+      { endpoint_id: H, endpoint_version: ver(H), traffic_bps: 1000, failure_domain: "b" },
+    ] },
+  };
+  const t0 = Date.now();
+  const routeAll = async (registry) => {
+    const router = createPolicyRouter({ registry, adapters, revision, revocation: { asOf: t0 }, now: () => t0, profile: "test" });
+    const out = [];
+    for (let k = 0; k < KEYS; k++) out.push(await router.read("getBalanceAt", { address: "0x" + "ab".repeat(20), block: 950 }, { routingKey: "user-" + k }));
+    return out;
+  };
+  let res = await routeAll(liveReg);
+  const servedBy = (rs, id) => rs.filter((x) => x.routing && x.routing.servedEndpointId === id).length;
+  check(`lineage: ${KEYS} routed reads, none served by the shadow endpoint`, servedBy(res, H) === 0 && servedBy(res, "REF") === KEYS,
+    { shadow: servedBy(res, H), ref: servedBy(res, "REF") });
+  check("lineage: every served answer is a primary from REF; the shadow endpoint is never servedAs anything",
+    res.every((x) => x.ok && x.routing.servedAs === "primary" && x.routing.trace.endpointId === "REF"));
+  const ex = res[0].routing.excluded.find((e) => e.endpoint_id === H);
+  check("lineage: the router excludes the shadow endpoint by its state (state_shadow, no_traffic_allocation)",
+    ex && ex.reasons.includes("state_shadow") && ex.reasons.includes("no_traffic_allocation"), res[0].routing.excluded);
+  check("lineage: the shadow adapter was never called to answer a user read", calls[H] === 0, calls);
+  refFails = true;
+  res = await routeAll(liveReg);
+  check("lineage: with the reference down, reads fail rather than fall back to the shadow endpoint",
+    res.every((x) => !x.ok && x.routing.servedEndpointId === null) && calls[H] === 0, { shadowCalls: calls[H], first: res[0].routing });
+  refFails = false;
+  // Mutation: the same revision against a registry where the endpoint were routable
+  // serves it for some keys, so the assertions above are not vacuous.
+  const mutated = { ...liveReg, endpoints: liveReg.endpoints.map((e) => (e.id === H ? { ...e, enrollment_state: "canary", traffic_bps: 1000 } : e)) };
+  res = await routeAll(mutated);
+  check("lineage mutation: were the endpoint routable, the same reads would be served by it", servedBy(res, H) > 0 && calls[H] > 0, { served: servedBy(res, H) });
+  check("lineage: the live registry row is still shadow at 0 bps after routing", (await state(H)) === "shadow" && (await bps(H)) === 0);
+}
 
 check("registrant cannot approve their own endpoint", (await code(() => approveCanary(env, O, H, { reason: "self" }))) === "approver_is_registrant");
 check("analyst cannot approve", (await code(() => approveCanary(env, N, H, { reason: "x" }))) === "forbidden");
