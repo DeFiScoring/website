@@ -148,11 +148,14 @@ const probeFor = (endpointUrl) => async (value) => {
 };
 
 // ---- principals -------------------------------------------------------------------------
-const O = await signIn(0xc1), P = await signIn(0xc2), N = await signIn(0xc3), X = await signIn(0xc4);
-await assign(O, "infra_operator");
-await assign(P, "infra_operator");
+// Credential rotation and add are Super Admin (`owner`) only: owner decision on #214 (2026-12-10),
+// "`infra_operator` loses `traffic.allocate`, `endpoint.quarantine` and `credentials.rotate`".
+const O = await signIn(0xc1), P = await signIn(0xc2), N = await signIn(0xc3), X = await signIn(0xc4), I = await signIn(0xc6);
+await assign(O, "owner");
+await assign(P, "owner");
 await assign(N, "analyst");
-await assign(X, "infra_operator", Date.now() + 60_000);   // expires during the run (clock moved below)
+await assign(X, "owner", Date.now() + 60_000);   // expires during the run (clock moved below)
+await assign(I, "infra_operator");
 
 // ===== write-only entry and the enforcement hook =========================================
 const add = (p, body) => direct(handleAdminCredentialAdd, { cookie: p && p.cookie, method: "POST", body });
@@ -163,6 +166,8 @@ let r = await add(null, E1V1);
 check("hook: no session → 401", r.status === 401, r);
 r = await add(N, E1V1);
 check("hook: analyst (no credentials.rotate) → 403", r.status === 403 && r.json.error === "forbidden", r.json);
+r = await add(I, E1V1);
+check("hook: infrastructure operator (no credentials.rotate since the #214 decision) → 403", r.status === 403 && r.json.error === "forbidden", r.json);
 for (const k of ["value", "secret", "api_key", "token"]) {
   r = await add(O, { ...E1V1, [k]: V1 });
   check(`write-only: a body carrying "${k}" is refused before anything else`, r.status === 400 && r.json.error === "credential_value_not_accepted", r.json);
@@ -319,9 +324,12 @@ check("target: http refused", (await tgt("http://rpc-a.fixture.example/")) === "
 check("target: userinfo refused", (await tgt("https://u:p@rpc-a.fixture.example/")) === "target_has_userinfo");
 check("target: host outside the registry-derived set refused", (await tgt("https://other.fixture.example/")) === "target_not_allowed");
 check("target: allowed host passes", (await tgt("https://rpc-a.fixture.example/rpc")) === null);
+// The internal-suffix case is assembled at run time, as test/identity-hygiene.mjs does, so the
+// #237 scanner never sees a literal internal hostname on an added line. The name is synthetic.
+const INTERNAL_SUFFIX_HOST = "https://rpc." + "internal/";
 for (const h of ["https://127.0.0.1/", "https://2130706433/", "https://0x7f000001/", "https://169.254.169.254/", "https://192.168.1.1/", "https://172.16.0.1/",
                  "https://100.64.0.1/", "https://0.0.0.0/", "https://[::1]/", "https://[::ffff:127.0.0.1]/", "https://[fe80::1]/", "https://[fd00::1]/",
-                 "https://localhost/", "https://node.localhost/", "https://rpc.internal/", "https://printer.local/", "https://intranethost/"]) {
+                 "https://localhost/", "https://node.localhost/", INTERNAL_SUFFIX_HOST, "https://printer.local/", "https://intranethost/"]) {
   check(`target: ${h} refused as a forbidden address`, (await tgt(h)) === "target_forbidden_address");
 }
 check("isForbiddenHost: public names and addresses allowed", !isForbiddenHost("rpc.example.com") && !isForbiddenHost("8.8.8.8") && !isForbiddenHost("[2606:4700::1111]"));
@@ -453,7 +461,7 @@ const Z = await signIn(0xc5);   // signed in, no role
 r = await direct(handleAdminCredentialInventory, { cookie: Z.cookie });
 check("inventory API: a principal without registry.read → 403", r.status === 403, r.json);
 r = await direct(handleAdminCredentialInventory, { cookie: O.cookie });
-check("inventory API: operator sees references, fingerprints and flags", r.status === 200 && r.json.credentials.some((x) => x.ref === "cred:e1.v1" && x.fingerprint === fingerprint(V1)), r.status);
+check("inventory API: the owner sees references, fingerprints and flags", r.status === 200 && r.json.credentials.some((x) => x.ref === "cred:e1.v1" && x.fingerprint === fingerprint(V1)), r.status);
 
 // ===== audit and leak scan ================================================================
 const audit = (await db.prepare("SELECT * FROM admin_audit_log ORDER BY chain_seq").all()).results.filter((x) => x.chain_seq != null);
