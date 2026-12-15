@@ -1,18 +1,11 @@
 (function () {
   function fmtUsd(n) { return "$" + (Math.round((n || 0) * 100) / 100).toLocaleString(); }
 
-  // P5 stub — single-source fiat formatter. Reads localStorage('defi.fiat')
-  // when present so the future fiat-pref widget can change display without
-  // touching every renderer. Falls back to USD which matches today's API
-  // default. Currency-aware via Intl.NumberFormat (handles CHF, EUR, etc.).
-  function fiatPref() {
-    try {
-      const v = (localStorage.getItem("defi.fiat") || "USD").toUpperCase();
-      return /^[A-Z]{3}$/.test(v) ? v : "USD";
-    } catch (_e) { return "USD"; }
-  }
+  // Currency-aware formatter (Intl.NumberFormat). The currency is always the
+  // one the figures are in (the response `fiat`), never the local preference
+  // (#73): the preference is what was asked for, not what came back.
   function fmtFiat(n, currency) {
-    const ccy = (currency || fiatPref()).toUpperCase();
+    const ccy = (currency || "USD").toUpperCase(); // #73: a figure with no stated currency is USD
     try {
       return new Intl.NumberFormat(undefined, {
         style: "currency", currency: ccy, maximumFractionDigits: 2,
@@ -56,7 +49,7 @@
   // #73: the currency the worker actually priced in (it falls back to USD when
   // the requested rate is unavailable). Never the local preference alone.
   function ccyOf(portfolio) {
-    return ((portfolio && portfolio.fiat) || fiatPref() || "USD").toUpperCase();
+    return ((portfolio && portfolio.fiat) || "USD").toUpperCase();
   }
 
   function renderPortfolioStatus(portfolio) {
@@ -454,7 +447,7 @@
       // present (e.g. snapshot fallback in DefiAPI.getPortfolio).
       const total = Number(portfolio.portfolioFiat != null ? portfolio.portfolioFiat
                                                            : portfolio.total_value_usd || 0);
-      const fiat = (portfolio.fiat || fiatPref() || "USD").toUpperCase();
+      const fiat = (portfolio.fiat || "USD").toUpperCase();
       document.getElementById("stat-value").textContent = fmtFiat(total, fiat);
       const metaEl = document.getElementById("stat-value-meta");
       if (metaEl) {
@@ -532,7 +525,6 @@
   // from the dropdown without changing the connected EIP-1193 account.
   window.addEventListener("defi:wallet-picked", refresh);
   // P5 — re-fetch the portfolio so prices/totals come back in the new
-  // currency. fmtFiat already reads localStorage on each call, so any
-  // values rendered locally update on next paint.
+  // currency. Values are formatted in the currency the response reports (#73).
   document.addEventListener("defi:fiat-changed", refresh);
 })();

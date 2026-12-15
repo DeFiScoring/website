@@ -5,17 +5,10 @@
     const hue = (1 - t) * 130;
     return "hsl(" + hue + ", 70%, 65%)";
   }
-  // P5 — fiat-aware formatter. Reads the same localStorage key as
-  // dashboard-home.js / dashboard.js so all dashboards agree on the user's
-  // selected currency. Falls back to USD for older browsers / private mode.
-  function fiatPref() {
-    try {
-      const v = (localStorage.getItem("defi.fiat") || "USD").toUpperCase();
-      return /^[A-Z]{3}$/.test(v) ? v : "USD";
-    } catch (_e) { return "USD"; }
-  }
+  // Currency-aware formatter. The currency is the response `fiat` (what the
+  // figures are in), never the local preference (#73).
   function fmtFiat(n, currency) {
-    const ccy = (currency || fiatPref()).toUpperCase();
+    const ccy = (currency || "USD").toUpperCase(); // #73: a figure with no stated currency is USD
     try {
       return new Intl.NumberFormat(undefined, {
         style: "currency", currency: ccy, maximumFractionDigits: 2,
@@ -48,7 +41,7 @@
       // emits dollar-denominated numbers from public RPC reads.
       const total = Number(data.portfolioFiat != null ? data.portfolioFiat
                                                        : data.total_value_usd || 0);
-      const fiat = (data.fiat || fiatPref() || "USD").toUpperCase();
+      const fiat = (data.fiat || "USD").toUpperCase();
       document.getElementById("port-total").textContent = fmtFiat(total, fiat);
       document.getElementById("port-count").textContent = data.positions.length;
 
