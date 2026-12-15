@@ -18,7 +18,9 @@
 //     row with actor and reason (updateChain / updateProvider / updateEndpoint),
 //     and a past read can be attributed to the configuration in force at its time;
 //   * free text — names, versions, regions, units, licence ids and reasons never
-//     carry a URL, host, IP or credential-shaped value (assertFreeText).
+//     carry a URL, host, IP or credential-shaped value (assertFreeText);
+//   * family gaps — capabilities a chain family cannot offer are explicit
+//     (FAMILY_CAPABILITY_PROFILES) and fail closed in routability (#211).
 // ----------------------------------------------------------------------------
 
 export const CAPABILITIES = Object.freeze([
@@ -40,6 +42,48 @@ export const CAPABILITY_STATES = Object.freeze(["declared", "verified", "failed_
 export const ENDPOINT_STATES = Object.freeze(["registered", "verifying", "shadow", "canary", "serving", "quarantined", "retired"]);
 export const TRAFFIC_STATES = Object.freeze(["canary", "serving"]);
 export const PROVIDER_KINDS = Object.freeze(["managed", "https_rpc", "connector", "simulator"]);
+
+/**
+ * Capabilities a chain family cannot offer by construction (#211). Data, not
+ * a branch: a family with no entry has no structural restriction. Listed here
+ * so that a non-EVM chain's gaps are explicit in the registry instead of being
+ * an absent row that reads like "not declared yet":
+ *   * finalized_block — the UTXO profile has no native `finalized` head; its
+ *     finality is a #208 `confirmation_depth` policy over `latest_block`;
+ *   * logs — the UTXO profile has no contract event logs.
+ * Every other key stays `undetermined` for the family until the owner records
+ * the first non-EVM network (#187) and its read source passes licence review
+ * (#195); nothing network-specific is assumed here.
+ */
+export const FAMILY_CAPABILITY_PROFILES = Object.freeze({
+  utxo: Object.freeze({
+    unsupported: Object.freeze({
+      finalized_block: "no_native_finalized_tag",
+      logs: "no_contract_event_logs",
+    }),
+  }),
+});
+
+/** Each of the eight capability keys for a family: supported | unsupported (with why) | undetermined. */
+export function familyCapabilities(family) {
+  const prof = FAMILY_CAPABILITY_PROFILES[family] || null;
+  return CAPABILITIES.map((capability) => {
+    const why = prof && prof.unsupported[capability];
+    return why
+      ? { capability, kind: CAPABILITY_KINDS[capability], status: "unsupported", reason: why }
+      : { capability, kind: CAPABILITY_KINDS[capability], status: prof ? "undetermined" : "per_endpoint", reason: null };
+  });
+}
+
+/**
+ * The explicit `not_offered` capability rows an endpoint on this family must
+ * carry, so the registry states the gap rather than leaving it undeclared.
+ */
+export function familyNotOfferedRows(family, endpointId) {
+  const prof = FAMILY_CAPABILITY_PROFILES[family];
+  if (!prof) return [];
+  return Object.keys(prof.unsupported).map((capability) => ({ endpoint_id: endpointId, capability, state: "not_offered" }));
+}
 
 // ---- free-text guard ----------------------------------------------------------------
 //
@@ -134,6 +178,8 @@ export function routability({ chain, provider, endpoint, capabilities = [] }, re
   const caps = new Map(capabilities.map((c) => [c.capability, c]));
   for (const r of required) {
     if (!CAPABILITIES.includes(r)) { reasons.push("unknown_capability:" + r); continue; }
+    const unsupported = (FAMILY_CAPABILITY_PROFILES[chain.family] || { unsupported: {} }).unsupported[r];
+    if (unsupported) { reasons.push("capability_unsupported_for_family:" + r); continue; }
     const c = caps.get(r);
     if (!c) reasons.push("capability_undeclared:" + r);
     else if (c.state !== "verified") reasons.push(`capability_${c.state}:` + r);

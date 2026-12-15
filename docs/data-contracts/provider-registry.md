@@ -3,7 +3,7 @@
 Owner: #204 · Parent: #115 · Index: #200 · Migration: `0017_provider_registry.sql`
 Code: `worker/lib/provider-registry.js` · Admin read: `worker/handlers/admin/provider-registry.js`
 Test: `test/provider-registry.mjs`
-Version: 1.1.0 (see History)
+Version: 1.2.0 (see History)
 
 The registry records which chains the platform reads, which sources can
 answer for them, and what each source has been **verified** to do. It is
@@ -43,6 +43,32 @@ Six kinds, eight keys: `latest_block`, `finalized_block`, `archive` (with
 `earliest_block`), `logs` (with `max_log_range`), `state_at_block`, and indexer
 support as `index_token_discovery`, `index_transfer_history` and
 `index_first_tx`. An absent row means not declared.
+
+### Family gaps (#211)
+
+`FAMILY_CAPABILITY_PROFILES` lists the capabilities a chain family cannot offer
+by construction, so a non-EVM chain's gaps are stated rather than left as
+absent rows. It is data keyed by family; no module branches on the family.
+
+| Family | Unsupported | Why |
+|---|---|---|
+| `utxo` | `finalized_block` | No native `finalized` head. Finality is a #208 `confirmation_depth` policy over `latest_block`. |
+| `utxo` | `logs` | No contract event logs. |
+
+- `familyCapabilities(family)` lists all eight keys as `unsupported` (with the
+  reason) or `undetermined`. A family with no profile, such as `evm`, has no
+  structural gap: its capabilities are `per_endpoint`.
+- `familyNotOfferedRows(family, endpointId)` gives the explicit `not_offered`
+  rows an endpoint of that family must carry.
+- `routability` refuses a family-unsupported capability with
+  `capability_unsupported_for_family:<key>`, even if a row claims `verified`.
+
+The other six keys stay `undetermined` for `utxo`. Deciding them needs the
+owner's choice of the first non-EVM network (decision record
+`docs/decisions/first-non-evm-adapter.md`, status proposed, via #187) and a
+licence review of its read source (#195). Until then nothing network-specific
+is registered: no chain row, provider, endpoint, genesis hash or capability
+claim for a real non-EVM network.
 
 ## Rules
 
@@ -126,6 +152,9 @@ when #212 registers it.
 
 ## History
 
+- 1.2.0 (S09, #211): family gaps. The UTXO profile's `finalized_block` and
+  `logs` are explicitly unsupported and fail closed in routability; the rest
+  stay undetermined until the owner decides the network.
 - 1.1.0 (S09, #204): free-text guard on names, versions, regions, units,
   licence ids and reasons (rule 7); versioned, attributed writers for chains and
   providers (`updateChain`, `updateProvider`), so every registry change writes a

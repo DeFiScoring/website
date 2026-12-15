@@ -15,6 +15,7 @@ import {
   routability, compareEndpoints, candidates, datasetAvailability,
   loadRegistry, updateEndpoint, versionAt, RegistryError,
   updateChain, updateProvider, assertFreeText, FREE_TEXT_LIMITS,
+  familyCapabilities, familyNotOfferedRows, FAMILY_CAPABILITY_PROFILES, CAPABILITY_KINDS,
 } from "../worker/lib/provider-registry.js";
 import { findOrCreateUser, createSession, signSessionToken, buildSessionCookie } from "../worker/lib/auth.js";
 import { handleAdminProviderRegistry } from "../worker/handlers/admin/provider-registry.js";
@@ -356,6 +357,29 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
   await updateProvider(db, { id: "alchemy", baseVersion: 2, patch: { credential_ref: "cred:ALCHEMY_KEY" }, actor: ACTOR, reason: "fixture: restore reference", now: 5_001 });
   const openPer = await all(`SELECT entity_type, entity_id, COUNT(*) AS n FROM provider_registry_versions WHERE valid_to IS NULL GROUP BY 1, 2 HAVING n <> 1`);
   check("history: still exactly one open version per chain, provider and endpoint", openPer.length === 0, openPer);
+
+  // ---- explicit family gaps (#211, decision-independent) -----------------------------------
+  const fam = familyCapabilities("utxo");
+  check("family: the UTXO profile lists all eight capability keys (six kinds), each supported, unsupported or undetermined",
+    fam.length === 8 && new Set(fam.map((c) => c.kind)).size === 6 && fam.every((c) => ["unsupported", "undetermined"].includes(c.status)), fam);
+  check("family: finalized_block and logs are explicitly unsupported on UTXO, with a reason; nothing else is asserted",
+    JSON.stringify(fam.filter((c) => c.status === "unsupported").map((c) => [c.capability, c.reason])) === JSON.stringify([["finalized_block", "no_native_finalized_tag"], ["logs", "no_contract_event_logs"]]), fam);
+  check("family: a family without a profile (evm) has no structural gap; capabilities stay per endpoint",
+    familyCapabilities("evm").every((c) => c.status === "per_endpoint") && !("evm" in FAMILY_CAPABILITY_PROFILES), null);
+  for (const row of familyNotOfferedRows("utxo", "fx-utxo:fixture-utxo")) await cap(row.endpoint_id, row.capability, row.state);
+  const utxoCaps = await all("SELECT capability, state FROM provider_endpoint_capabilities WHERE endpoint_id='fx-utxo:fixture-utxo' ORDER BY capability");
+  check("family: the registry records the gaps as explicit not_offered rows on a UTXO endpoint",
+    JSON.stringify(utxoCaps) === JSON.stringify([{ capability: "finalized_block", state: "not_offered" }, { capability: "latest_block", state: "verified" }, { capability: "logs", state: "not_offered" }]), utxoCaps);
+  // Fail closed even if a row wrongly claims the capability as verified.
+  const utxoReg = await loadRegistry(db);
+  const uEp = { ...utxoReg.endpoints.find((e) => e.id === "fx-utxo:fixture-utxo"), enrollment_state: "serving", traffic_bps: 10000 };
+  const uCtx = (capabilities) => ({ chain: utxoReg.chains.find((c) => c.id === "fixture-utxo"), provider: utxoReg.providers.find((p) => p.id === "fx-utxo"), endpoint: uEp, capabilities });
+  const lying = uCtx([{ capability: "latest_block", state: "verified" }, { capability: "logs", state: "verified" }, { capability: "finalized_block", state: "verified" }]);
+  const lr = routability(lying, ["logs", "finalized_block"]);
+  check("family: a UTXO endpoint is never routable for logs or finalized_block, even with a row claiming verified",
+    !lr.ok && lr.reasons.includes("capability_unsupported_for_family:logs") && lr.reasons.includes("capability_unsupported_for_family:finalized_block"), lr);
+  check("family: the same UTXO endpoint stays routable for latest_block", routability(lying, ["latest_block"]).ok, routability(lying, ["latest_block"]));
+  check("family: no capability key is missing a kind", Object.keys(CAPABILITY_KINDS).length === CAPABILITIES.length, null);
 
   // ---- read-only admin listing --------------------------------------------------
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key", ALCHEMY_KEY: "FIXTURE_SECRET_VALUE_A1" };
