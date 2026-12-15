@@ -85,7 +85,8 @@ Each refusal returns a typed `error` and renders distinctly through
 The Worker's own words are unchanged, so older clients keep working.
 `assets/js/access-state.js` maps each one to a typed reason.
 `test/access-refusals-worker.mjs` sends real requests to the routes in
-`worker/index.js` and feeds the actual responses to the reader.
+`worker/index.js` and feeds the actual responses to the reader. The suite is
+not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200.
 
 | Worker answer | Where | Read as |
 |---|---|---|

@@ -24,7 +24,7 @@ it. No outcome is assumed.
 The inventory is [`docs/publishers.json`](publishers.json); `test/publishers.mjs`
 validates it and fails when a workflow job that deploys or uploads (a
 `--dry-run` excepted), an npm script or a repository script that publishes is
-not listed.
+not listed. The suite is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200.
 
 | id | Role | State on 2026-12-14 | Identity it reports | Retirement gate |
 |---|---|---|---|---|

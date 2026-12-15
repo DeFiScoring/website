@@ -242,6 +242,11 @@ check("_data/scores.yml: header claims no schedule (no workflow refreshes it)",
   !/every\s+\d+\s+hours|scheduled|refresh-scores\.yml/i.test(scoresHead), scoresHead);
 check("refresh_scores.py: the header it writes claims no schedule either",
   !/Refreshed every|refresh-scores\.yml/.test(refresher));
+// The docstring used to promise the content "stays fresh" on the next build,
+// beside the line saying nothing runs it (#84).
+check("refresh_scores.py: claims no freshness (nothing runs it, nothing reads its output)",
+  !/stays? fresh|kept fresh|always (?:up[- ]to[- ]date|current)|picks up the file/i.test(refresher) && /No scheduler runs this/.test(refresher),
+  refresher.split("\n").slice(0, 16).join("\n"));
 
 // ---- the script itself, end to end, with a Node the fixture repo refuses ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "toolchain-"));

@@ -43,7 +43,8 @@ unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
 > **Inventory.** Every publishing path, with its role, dated state, retirement
 > gate and rollback owner, is in [`docs/publishers.json`](publishers.json)
 > (#583; `test/publishers.mjs` fails when a publishing workflow job, npm
-> script or repository script is missing from it). The consolidated dated
+> script or repository script is missing from it; the suite is
+> not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). The consolidated dated
 > record for 2026-12-14 is
 > [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
 
