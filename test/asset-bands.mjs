@@ -5,11 +5,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  REFERENCE_BANDS, BAND_KEYS, BAND_LABELS, REASON_CODES, ABSENT_LABEL, STATES,
-  bandFor, bandRanges, bandWithHysteresis, bandTableProblems, unsetThresholds, decide,
+  REFERENCE_BANDS, BAND_KEYS, BAND_LABELS, REASON_CODES, ABSENT_LABEL, STATES, DIMENSION_STATES, HARD_REASONS,
+  ABSTENTION_CONTRACT, ABSTENTION_CONTRACT_BODY, ABSTENTION_CONTRACT_VERSION,
+  bandFor, bandRanges, bandWithHysteresis, bandTableProblems, unsetThresholds, decide, aggregationProblems,
 } from "../worker/lib/asset-bands.js";
+import { applyOverrides } from "../worker/lib/overrides.js";
 import { QUANTITIES } from "../worker/lib/quantity.js";
 import { UNKNOWN_BAND, BAND_META } from "../worker/lib/bands.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -41,6 +45,68 @@ check("worker and browser agree on the band of every integer from -2 to 102", !m
 const odd = [NaN, Infinity, null, undefined, "50", {}];
 check("non-numeric severities have no band in either half", odd.every((v) => bandFor(v) === null && A.bandFor(v) === null));
 check("browser absent label equals the worker absent label", A.ABSENT_LABEL === ABSENT_LABEL && ABSENT_LABEL === UNKNOWN_BAND.label);
+
+check("browser labelFor gives the absent label outside the scale and for non-numbers",
+  [-1, 101, NaN, null, "50"].every((v) => A.labelFor(v) === ABSENT_LABEL) && A.labelFor(0) === BAND_LABELS.low);
+
+// Parity on every valid parameter band table, not only the reference: every
+// non-empty subset of band keys (kept in severity order) with floors spread
+// over the scale, on every integer of the scale, for bandFor, labelFor and
+// hysteresis h = 0..3 from every previous band.
+const tables = [];
+for (let mask = 1; mask < 1 << BAND_KEYS.length; mask++) {
+  const keys = BAND_KEYS.filter((_, i) => mask & (1 << i)).reverse(); // worst first
+  for (const step of [1, 7, 19]) {
+    const n = keys.length;
+    if ((n - 1) * step > 100) continue;
+    tables.push({ scale: { min: 0, max: 100 }, bands: keys.map((key, i) => ({ key, floor: (n - 1 - i) * step })) });
+  }
+}
+tables.push({ scale: { min: 0, max: 10 }, bands: [{ key: "high", floor: 7 }, { key: "low", floor: 0 }] });
+const invalidTables = tables.filter((t) => bandTableProblems(t).length);
+check(`generated parameter tables are all valid (${tables.length})`, invalidTables.length === 0, invalidTables[0]);
+let tMismatch = null;
+for (const t of tables) {
+  for (let s = t.scale.min - 2; s <= t.scale.max + 2 && !tMismatch; s++) {
+    const wk = bandFor(s, t);
+    if (A.bandFor(s, t) !== wk || A.labelFor(s, t) !== (wk ? BAND_LABELS[wk] : ABSENT_LABEL)) tMismatch = { t, s, kind: "band/label" };
+    for (const prevK of [null, ...t.bands.map((b) => b.key)]) for (let h = 0; h <= 3; h++) {
+      if (A.bandWithHysteresis(s, prevK, h, t) !== bandWithHysteresis(s, prevK, h, t)) tMismatch = { t, s, prevK, h, kind: "hysteresis" };
+    }
+  }
+  if (tMismatch) break;
+}
+check("worker and browser agree on band, label and hysteresis for every valid parameter table and every integer of its scale", !tMismatch, tMismatch);
+
+// The class parameter drafts (S09) either name the reference table or carry a table the two halves agree on.
+const draftDir = path.join(root, "docs/models/classes");
+const drafts = fs.readdirSync(draftDir).map((c) => path.join(draftDir, c, "params.draft.json")).filter((f) => fs.existsSync(f));
+const draftIssues = [];
+for (const f of drafts) {
+  const d = JSON.parse(fs.readFileSync(f, "utf8"));
+  const b = d.bands ?? d.params?.bands;
+  if (b === undefined || typeof b === "string") { if (b !== undefined && !/REFERENCE_BANDS/.test(b)) draftIssues.push([f, "names an unknown table"]); continue; }
+  const t = { scale: d.severity_scale || REFERENCE_BANDS.scale, bands: b };
+  if (bandTableProblems(t).length) { draftIssues.push([f, bandTableProblems(t)]); continue; }
+  for (let s = t.scale.min; s <= t.scale.max; s++) if (A.bandFor(s, t) !== bandFor(s, t)) { draftIssues.push([f, s]); break; }
+}
+check(`every class parameter draft (${drafts.length}) names the reference table or carries a table both halves agree on`, drafts.length > 0 && draftIssues.length === 0, draftIssues);
+
+// ── 1b. versioned abstention contract ───────────────────────────────────────
+// Pinned: changing a reason code, its text or order, a state, a dimension state
+// or the absent label changes this hash. Bump ABSTENTION_CONTRACT_VERSION, update
+// docs/models/bands-and-abstention.md §5 and the browser mirror, then re-pin.
+const PINNED_CONTRACT = { version: "1", hash: "df3d40cd9f247584a0f061208519bc79728605f2159de6b04b416bb209f63a60" };
+check("abstention contract version and hash are pinned", ABSTENTION_CONTRACT.version === PINNED_CONTRACT.version && ABSTENTION_CONTRACT.hash === PINNED_CONTRACT.hash,
+  { version: ABSTENTION_CONTRACT.version, hash: ABSTENTION_CONTRACT.hash });
+check("the contract carries every reason code in precedence order, the states and the absent label",
+  eq(ABSTENTION_CONTRACT.reasons.map((r) => r.code), [...REASON_CODES]) && eq(ABSTENTION_CONTRACT.states, [...STATES]) &&
+  eq(ABSTENTION_CONTRACT.dimension_states, [...DIMENSION_STATES]) && ABSTENTION_CONTRACT.absent_label === ABSENT_LABEL);
+check("the contract says which reasons hide dimensions", ABSTENTION_CONTRACT.reasons.filter((r) => !r.shows_dimensions).map((r) => r.code).join() === HARD_REASONS.join());
+check("the stored hash is the SHA-256 of the canonical contract body", ABSTENTION_CONTRACT.hash === bytesToHex(sha256(utf8ToBytes(JSON.stringify(ABSTENTION_CONTRACT_BODY))))
+  && JSON.stringify({ ...ABSTENTION_CONTRACT, hash: undefined }) === JSON.stringify(ABSTENTION_CONTRACT_BODY));
+check("the contract is frozen", Object.isFrozen(ABSTENTION_CONTRACT) && (() => { try { ABSTENTION_CONTRACT.version = "2"; } catch {} return ABSTENTION_CONTRACT.version === "1"; })());
+check("browser mirror names the same contract version", A.CONTRACT_VERSION === ABSTENTION_CONTRACT_VERSION);
 
 // Boundaries: each floor and the value just below it.
 for (const b of REFERENCE_BANDS.bands) {
@@ -100,6 +166,62 @@ const wm = decide(base, { ...params, aggregation: { method: "weighted_mean", wei
 check("positive: weighted mean uses declared weights only ((70+52+20)/4 = 36 → Moderate risk)", wm.overall?.severity === 36 && wm.overall.label === "Moderate risk", wm.overall);
 const wmMissing = decide(base, { ...params, aggregation: { method: "weighted_mean", weights: { liquidity: 1 } } });
 check("a required dimension without a weight refuses aggregation", wmMissing.state === "withheld" && wmMissing.reasons[0] === "class_model_not_ready", wmMissing);
+
+
+// ── #525: non-compensating declaration for weighted_mean ────────────────────
+const doc = (aggregation, dimensions = params.dimensions) => ({ ...params, dimensions, aggregation });
+const W = { liquidity: 2, concentration: 1, governance: 1 };
+check("#525: a weighted_mean document without non-compensating dimensions is refused with a named problem",
+  aggregationProblems(doc({ method: "weighted_mean", weights: W })).includes("aggregation_non_compensating_undeclared"));
+check("#525: an empty non-compensating list is refused the same way",
+  aggregationProblems(doc({ method: "weighted_mean", weights: W, non_compensating: [] })).includes("aggregation_non_compensating_undeclared"));
+check("#525: a non-compensating dimension that is not a weighted required dimension is refused",
+  aggregationProblems(doc({ method: "weighted_mean", weights: W, non_compensating: ["volatility"] })).includes("aggregation_non_compensating_unknown:volatility"));
+check("#525: a required dimension without a weight is refused at registration, not only at publication",
+  aggregationProblems(doc({ method: "weighted_mean", weights: { liquidity: 1 }, non_compensating: ["liquidity"] })).includes("aggregation_weight_missing:governance"));
+check("#525: a declared weighted_mean document is accepted", aggregationProblems(doc({ method: "weighted_mean", weights: W, non_compensating: ["governance"] })).length === 0);
+check("#525: worst_of needs no declaration, and a declaration on worst_of is refused as meaningless",
+  aggregationProblems(doc({ method: "worst_of" })).length === 0 &&
+  aggregationProblems(doc({ method: "worst_of", non_compensating: ["liquidity"] })).includes("aggregation_non_compensating_without_weighted_mean"));
+const draftAgg = drafts.map((f) => JSON.parse(fs.readFileSync(f, "utf8"))).filter((d) => d.aggregation).map((d) => aggregationProblems(d));
+check("#525: no class parameter draft is invalidated by the rule", draftAgg.every((p) => p.length === 0), draftAgg);
+
+// Held-dimension fixture: governance held at 85 by an override cap, declared non-compensating.
+const held = applyOverrides(dims, [{ override_id: "ovr_fixture", kind: "cap_dimension", dimension_key: "governance", min_severity: 85, reason_code: "material_incident", expires_at: "2026-12-31T00:00:00Z" }]).dims;
+const ncDoc = doc({ method: "weighted_mean", weights: W, non_compensating: ["governance"] });
+const heldOut = decide({ ...base, dimensions: held }, ncDoc);
+check("#525: with a declared dimension held at a minimum, the overall severity is at least the held severity (85 → Severe risk)",
+  heldOut.state === "rated" && heldOut.overall.severity >= 85 && heldOut.overall.label === "Severe risk", heldOut.overall);
+const meanOnly = decide({ ...base, dimensions: held }, doc({ method: "weighted_mean", weights: W }));
+check("#525: the same inputs under an undeclared (historical) document keep the original mean, so old snapshots reconstruct unchanged",
+  meanOnly.overall?.severity === Math.round((2 * 35 + 52 + 85) / 4), meanOnly.overall);
+const ncNoEffect = decide(base, doc({ method: "weighted_mean", weights: W, non_compensating: ["governance"] }));
+check("#525: when the mean is already worse than every declared dimension, the declaration changes nothing", ncNoEffect.overall?.severity === 36, ncNoEffect.overall);
+const ncBad = decide(base, doc({ method: "weighted_mean", weights: W, non_compensating: ["volatility"] }));
+check("#525: a malformed declaration reaching publication refuses aggregation", ncBad.state === "withheld" && ncBad.reasons[0] === "class_model_not_ready", ncBad);
+
+// ── #186: explicitly supported (standalone) dimensions ──────────────────────
+const stDoc = { ...params, dimensions: { ...params.dimensions, standalone: ["liquidity", "volatility"] } };
+check("#186: standalone dimensions must be declared dimensions",
+  aggregationProblems({ ...params, dimensions: { ...params.dimensions, standalone: ["peg"] } }).includes("dimensions_standalone_unknown:peg") &&
+  aggregationProblems(stDoc).length === 0);
+const notReady = decide({ ...base, model: { ...model, gate_passed: false } }, stDoc);
+check("#186: class not ready → only the standalone dimensions are shown, overall withheld",
+  notReady.state === "partially_assessed" && notReady.overall === null && eq(notReady.dimensions.map((d) => d.key), ["liquidity", "volatility"]), notReady);
+check("#186: with thresholds set and in effect, standalone dimensions keep their band label", notReady.dimensions[0].label === "Moderate risk");
+const notReadyUnset = decide(base, { ...stDoc, onboarding: { ...params.onboarding, effective_from: null } });
+check("#186: with thresholds not in effect, standalone dimensions show severity but no band label",
+  notReadyUnset.reasons[0] === "class_model_not_ready" && notReadyUnset.dimensions.every((d) => d.band === null && d.label === null) && notReadyUnset.dimensions[0].severity === 35, notReadyUnset);
+const noneSt = decide({ ...base, model: { ...model, gate_passed: false } }, { ...params, dimensions: { ...params.dimensions, standalone: [] } });
+check("#186: a version declaring no standalone dimension shows none while not ready", noneSt.state === "withheld" && noneSt.dimensions.length === 0, noneSt);
+check("#186: the declaration does not change a rated result", eq(decide(base, stDoc), decide(base, params)));
+check("#186: an excluded subject shows nothing, whatever the declaration",
+  decide({ ...base, subject: { ...base.subject, excluded_by: "x" } }, stDoc).dimensions.length === 0);
+check("#186: an exclusion may name a hard reason code of its own; a soft code cannot turn an exclusion into a partial result",
+  decide({ ...base, subject: { ...base.subject, excluded_by: "wrapped", exclusion_reason: "subject_model_mismatch" } }, params).reasons[0] === "subject_model_mismatch" &&
+  (() => { const r = decide({ ...base, subject: { ...base.subject, excluded_by: "x", exclusion_reason: "input_stale" } }, params); return r.reasons[0] === "subject_excluded" && r.dimensions.length === 0; })());
+check("#186: other withholding reasons still show every declared dimension",
+  decide({ ...base, history_days: 5 }, stDoc).dimensions.length === 4);
 
 // One fixture per abstention code.
 const cases = [
@@ -179,6 +301,8 @@ const surfaces = ["methodology.md", "assets/js/defi-onchain.js", "assets/js/ai-a
 const unscoredLabel = surfaces.filter((f) => /["*>]Unscored["*<]/.test(read(f)));
 check('no surface labels the absent state "Unscored"', unscoredLabel.length === 0, unscoredLabel);
 check('methodology band table uses "Not scored"', meth.includes("**Not scored** | — | See §1.7"));
+check("spec states the abstention contract version and hash", spec.includes("Contract version: `" + ABSTENTION_CONTRACT.version + "`") && spec.includes(ABSTENTION_CONTRACT.hash));
+check("spec describes non_compensating and standalone", spec.includes("`non_compensating`") && spec.includes("`aggregation_non_compensating_undeclared`") && spec.includes("`standalone`"));
 check('the legacy API value score_band: "unscored" is still documented', read("api.md").includes('"unscored"'));
 
 const failed = results.filter((r) => !r.ok).length;

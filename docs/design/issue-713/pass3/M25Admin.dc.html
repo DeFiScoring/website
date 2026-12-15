@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>25 desktop · restricted administration</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{border-bottom:1px solid #222;padding:7px 10px;vertical-align:top;text-align:left}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+  <div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+    <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px">
+      <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
+      <a href="M25Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: restricted admin and denials</a>
+      <a href="M25Registry.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Model registry</a>
+      <a href="M25Usage.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Usage and cost console</a>
+      <a href="O24Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Source operations (Health)</a>
+    </nav>
+    <header style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+        <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Administration</h1>
+        <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 8px">Existing route · behaviour not verified</span>
+        <span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 8px">Proposed: role scoping, grants, denials</span>
+      </div>
+      <p style="margin: 0; color: #A3A3A3; font-size: 14px">Research prototype · simulated data · /admin/ · simulated clock 12:02:00 UTC, 15 Dec 2026 · signed in as {{ roleName }}</p>
+    </header>
+    <div role="note" style="background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 10px 14px">No real billing or personal data. Every account, contact and invoice reference is synthetic and masked. Buttons here record a prototype decision only; none changes a real account.</div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end">
+      <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+        <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">View as (prototype)</legend>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ roles }}" as="r" hint-placeholder-count="5">
+            <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}">{{ r.label }}</button>
+          </sc-for>
+        </div>
+      </fieldset>
+      <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+        <legend style="font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0">Data scenario</legend>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ scens }}" as="s" hint-placeholder-count="3">
+            <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
+          </sc-for>
+        </div>
+      </fieldset>
+    </div>
+
+    <nav aria-label="Admin views" style="display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #262626; padding-bottom: 10px">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="7">
+        <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="min-height: 48px; font: inherit; border-radius: 4px; padding: 4px 12px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}; border: 1px solid {{ t.bd }}; display: flex; flex-direction: column; align-items: flex-start"><span style="font-weight: 600">{{ t.name }}</span><span style="font-size: 12px; color: {{ t.subFg }}">{{ t.acc }}</span></button>
+      </sc-for>
+    </nav>
+
+    <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="dn" role="alert" style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 10px; max-width: 760px">
+        <div style="display: flex; gap: 10px; align-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E5E5E5" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg><h2 id="dn" style="margin: 0; font-size: 20px">403 · {{ tabName }} is not part of the {{ roleName }} role</h2></div>
+        <p style="margin: 0">{{ denyText }} No rows, counts or names from this view were sent to your browser.</p>
+        <p style="margin: 0; color: #A3A3A3; font-size: 14px">Refusal logged as {{ denyRef }} at 12:02:00 UTC. You can still use the views marked in the rail above.</p>
+        <sc-if value="{{ grantable }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+            <button type="button" onClick="{{ askGrant }}" disabled="{{ grantAsked }}" style="min-height: 44px; font: inherit; font-weight: 600; background: {{ askBg }}; color: {{ askFg }}; border: 0; border-radius: 6px; padding: 0 16px; cursor: pointer">{{ askLabel }}</button>
+            <span style="font-size: 14px; color: #C4C4C4">{{ askNote }}</span>
+          </div>
+        </sc-if>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <section aria-labelledby="ls" style="flex: 1 1 680px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px">
+          <div style="padding: 12px 12px 0 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
+            <h2 id="ls" style="margin: 0; font-size: 18px">{{ tabName }}</h2>
+            <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">{{ accLabel }}</span>
+          </div>
+          <p style="margin: 6px 12px 0 12px; color: #C4C4C4; font-size: 14px">{{ tabLead }}</p>
+          <sc-if value="{{ failing }}" hint-placeholder-val="{{ false }}">
+            <div role="alert" style="margin: 12px; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start">
+              <strong>{{ tabName }} is unavailable</strong>
+              <span>The admin service did not answer at 12:02:00 UTC. Nothing is shown and nothing is counted as zero. No change was made.</span>
+              <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; background: transparent; color: #FDE68A; border: 1px solid #6B5A0A; border-radius: 6px; padding: 0 14px; cursor: pointer">Try again</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+            <div style="margin: 12px; border: 1px solid #262626; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+              <strong>{{ emptyTitle }}</strong>
+              <span style="color: #C4C4C4">{{ emptyText }}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ hasRows }}" hint-placeholder-val="{{ true }}">
+            <div style="overflow-x: auto">
+              <table class="t" style="width: 100%; font-size: 14px">
+                <caption style="text-align: left; padding: 10px 10px 6px 10px; color: #A3A3A3; font-size: 13px">{{ caption }}</caption>
+                <thead><tr><th scope="col" style="width: 30%; color: #A3A3A3">{{ h1 }}</th><th scope="col" style="width: 16%; color: #A3A3A3">Status</th><th scope="col" style="width: 54%; color: #A3A3A3">{{ h3 }}</th></tr></thead>
+                <tbody>
+                  <sc-for list="{{ rows }}" as="w" hint-placeholder-count="4">
+                    <tr style="background: {{ w.rowBg }}">
+                      <th scope="row" style="padding: 2px 6px"><button type="button" onClick="{{ w.pick }}" aria-pressed="{{ w.on }}" style="min-height: 44px; width: 100%; text-align: left; font: inherit; font-weight: 600; background: transparent; color: #F5F5F5; border: 1px solid {{ w.bd }}; border-radius: 4px; padding: 0 8px; cursor: pointer">{{ w.a }}</button></th>
+                      <td style="color: {{ w.sFg }}">{{ w.s }}</td>
+                      <td style="overflow-wrap: anywhere">{{ w.b }}</td>
+                    </tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </sc-if>
+        </section>
+
+        <section aria-labelledby="dt" style="flex: 1 1 400px; min-width: 0; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="dt" style="margin: 0; font-size: 18px">{{ dTitle }}</h2>
+          <dl style="margin: 0; display: flex; flex-direction: column">
+            <sc-for list="{{ dFields }}" as="d" hint-placeholder-count="5">
+              <div style="display: flex; gap: 12px; border-top: 1px solid #222; padding: 6px 0"><dt style="flex: 0 0 140px; color: #A3A3A3; font-size: 14px">{{ d.k }}</dt><dd style="margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere">{{ d.v }}</dd></div>
+            </sc-for>
+          </dl>
+          <sc-if value="{{ hasRef }}" hint-placeholder-val="{{ true }}">
+            <div style="border: 1px solid #262626; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 6px">
+              <span style="font-size: 13px; color: #A3A3A3">Masked reference</span>
+              <code style="font-size: 14px; overflow-wrap: anywhere; color: #E5E5E5">{{ refShown }}</code>
+              <button type="button" onClick="{{ toggleRef }}" aria-expanded="{{ refOpen }}" style="align-self: flex-start; min-height: 44px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 12px; cursor: pointer">{{ refBtn }}</button>
+              <span style="font-size: 13px; color: #A3A3A3">{{ refNote }}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ isHealth }}" hint-placeholder-val="{{ false }}">
+            <a href="O24Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Source freshness lives in source operations</a>
+          </sc-if>
+          <sc-if value="{{ readOnly }}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0; font-size: 14px; color: #C4C4C4">{{ readOnlyText }}</p>
+          </sc-if>
+        </section>
+      </div>
+    </sc-if>
+
+    <section aria-labelledby="pm" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="pm" style="margin: 0; font-size: 20px">Admin roles · who can see what</h2>
+      <p style="margin: 0; color: #C4C4C4; max-width: 880px">Five separate roles. No role combines financial administration with model publishing, and the auditor can change nothing. A person can hold more than one role only after an access review [REVIEW RULE NOT SET].</p>
+      <div style="overflow-x: auto; background: #111111; border: 1px solid #262626; border-radius: 6px">
+        <table class="t" style="width: 100%; font-size: 14px">
+          <caption style="text-align: left; padding: 10px 10px 6px 10px; color: #A3A3A3; font-size: 13px">Permission matrix · Proposed · masked means references only, full values need a logged grant</caption>
+          <thead><tr><th scope="col" style="width: 16%; color: #A3A3A3">View</th><th scope="col" style="width: 17%; color: #A3A3A3">Support</th><th scope="col" style="width: 17%; color: #A3A3A3">Financial admin</th><th scope="col" style="width: 17%; color: #A3A3A3">Risk research</th><th scope="col" style="width: 16%; color: #A3A3A3">Publisher</th><th scope="col" style="width: 17%; color: #A3A3A3">Auditor</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Users</th><td>Masked</td><td>Masked</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td>Masked, read-only</td></tr>
+            <tr><th scope="row">Subscriptions</th><td style="color: #A3A3A3">No access · grant</td><td>Full</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td>Read-only</td></tr>
+            <tr><th scope="row">Alert cases</th><td>Read-only</td><td style="color: #A3A3A3">No access</td><td>Full</td><td>Read-only</td><td>Read-only</td></tr>
+            <tr><th scope="row">Chatbot leads</th><td>Masked, consented only</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td>Masked, read-only</td></tr>
+            <tr><th scope="row">Retention</th><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td>Read-only</td></tr>
+            <tr><th scope="row">Health</th><td>Read-only</td><td>Read-only</td><td>Read-only</td><td>Read-only</td><td>Read-only</td></tr>
+            <tr><th scope="row">Audit log</th><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td>Read-only</td></tr>
+            <tr><th scope="row">Model registry</th><td style="color: #A3A3A3">No access</td><td style="color: #A3A3A3">No access</td><td>Read, propose</td><td>Propose, second approval</td><td>Read-only</td></tr>
+            <tr><th scope="row">Usage and cost</th><td style="color: #A3A3A3">No access</td><td>Full, draft limits</td><td>Usage, no cost</td><td style="color: #A3A3A3">No access</td><td>Read-only</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section aria-labelledby="gr" style="flex: 1 1 520px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><h2 id="gr" style="margin: 0; font-size: 18px">Time-limited grants</h2><span style="font-size: 14px; color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed</span></div>
+        <div style="overflow-x: auto">
+          <table class="t" style="width: 100%; font-size: 14px">
+            <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Grants need a ticket and a second person; none lasts beyond 30 minutes</caption>
+            <thead><tr><th scope="col" style="width: 14%; color: #A3A3A3">Grant</th><th scope="col" style="width: 34%; color: #A3A3A3">Scope</th><th scope="col" style="width: 26%; color: #A3A3A3">Approved by</th><th scope="col" style="width: 26%; color: #A3A3A3">State</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">{{ g31.id }}</th><td>Support · Subscriptions, read-only · SUP-208</td><td>{{ g31.by }}</td><td style="color: {{ g31.fg }}">{{ g31.state }}</td></tr>
+              <tr><th scope="row">TG-29</th><td>Support · Member 41 full contact value · SUP-199</td><td>Reviewer 1</td><td>Expired 11:20:00 UTC</td></tr>
+              <tr><th scope="row">TG-27</th><td>Financial admin · invoice INV-••••204 detail</td><td>Refused by Reviewer 2</td><td>Refused · reason recorded</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <sc-if value="{{ hasStep }}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{ grantStep }}" style="align-self: flex-start; min-height: 44px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 14px; cursor: pointer">{{ stepLabel }}</button>
+        </sc-if>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Try it: as Support, open Subscriptions and request a grant.</p>
+      </section>
+      <section aria-labelledby="rv" style="flex: 1 1 520px; min-width: 0; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="rv" style="margin: 0; font-size: 18px">Access review history</h2>
+        <div style="overflow-x: auto">
+          <table class="t" style="width: 100%; font-size: 14px">
+            <caption style="text-align: left; padding: 0 0 6px 0; color: #A3A3A3; font-size: 13px">Cadence [REVIEW CADENCE] · reviewer must not review their own access</caption>
+            <thead><tr><th scope="col" style="width: 20%; color: #A3A3A3">Review</th><th scope="col" style="width: 22%; color: #A3A3A3">Date</th><th scope="col" style="width: 58%; color: #A3A3A3">Outcome</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">AR-6</th><td>01 Dec 2026</td><td>Auditor 1 reviewed 9 staff role holders · 1 role removed (Support 3 left the team)</td></tr>
+              <tr><th scope="row">AR-5</th><td>01 Sep 2026</td><td>Found Publisher 2 also held Financial admin · split into two accounts</td></tr>
+              <tr><th scope="row">AR-7</th><td>[NOT SET]</td><td>Not scheduled · owner must set the cadence</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section aria-labelledby="stt" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="stt" style="margin: 0; font-size: 20px">State table</h2>
+      <div style="overflow-x: auto; background: #111111; border: 1px solid #262626; border-radius: 6px">
+        <table class="t" style="width: 100%; font-size: 14px">
+          <caption style="text-align: left; padding: 10px 10px 6px 10px; color: #A3A3A3; font-size: 13px">State table · admin views, denials and grants</caption>
+          <thead><tr><th scope="col" style="width: 16%; color: #A3A3A3">State</th><th scope="col" style="width: 30%; color: #A3A3A3">Trigger</th><th scope="col" style="width: 30%; color: #A3A3A3">What the view shows</th><th scope="col" style="width: 24%; color: #A3A3A3">Recovery</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Allowed</th><td>Role includes the view</td><td>List and detail, masked references</td><td>Not needed</td></tr>
+            <tr><th scope="row">Denied</th><td>Role lacks the view (403)</td><td>Explicit refusal naming the role needed; no data sent</td><td>Ticket-backed grant, or ask a role holder</td></tr>
+            <tr><th scope="row">Grant pending</th><td>Grant requested</td><td>Still denied; request ID shown</td><td>Second person approves or refuses</td></tr>
+            <tr><th scope="row">Grant expired</th><td>30 minutes passed</td><td>View cleared, back to Denied</td><td>Request again with the ticket</td></tr>
+            <tr><th scope="row">Empty</th><td>Query returns no rows</td><td>Says what is empty; never “all clear”</td><td>Clear filters</td></tr>
+            <tr><th scope="row">Unavailable</th><td>Service error or timeout</td><td>No rows, no zero counts</td><td>Try again; nothing changed</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section aria-labelledby="en" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+      <h2 id="en" style="margin: 0; font-size: 18px">Notes for engineering</h2>
+      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; color: #E5E5E5">
+        <li>Authorise on the server per view and per field: GET /admin/api/{view} returns 403 with {role_required, audit_id} and no body data. Hiding a tab in the client is not access control.</li>
+        <li>Masked fields arrive masked; the full value comes only from GET /admin/api/reveal/{ref} with an active grant_id, and each reveal writes an audit entry.</li>
+        <li>Grant record: {grant_id, holder_role, scope_view, ticket, approver, approved_at, expires_at ≤ +30 min}; approver ≠ requester is enforced server-side.</li>
+        <li>Chatbot leads: store a lead only with consent_version and consented_at; withdrawal deletes the contact reference and keeps a tombstone.</li>
+        <li>Acceptance: each role sees exactly the matrix above; a denied request leaves no rows in the network response; empty and unavailable never render 0.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { role: 'support', scen: 'normal', tab: 'users', sel: 0, refOpen: false, grant: 'none', retried: false }; }
+  renderVals() {
+    const st = this.state;
+    const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const R = [['support', 'Support'], ['finance', 'Financial admin'], ['research', 'Risk research'], ['publisher', 'Publisher'], ['auditor', 'Auditor']];
+    const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k, sel: 0, refOpen: false, retried: false }) }));
+    const SC = [['normal', 'Normal'], ['empty', 'Empty'], ['fail', 'Unavailable']];
+    const scens = SC.map(([k, label]) => ({ label, ...chip(st.scen === k), pick: () => this.setState({ scen: k, retried: false }) }));
+    const M = {
+      support:   { users: 'masked', subs: 'none', alerts: 'read', leads: 'masked', ret: 'none', health: 'read', audit: 'none' },
+      finance:   { users: 'masked', subs: 'full', alerts: 'none', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
+      research:  { users: 'none', subs: 'none', alerts: 'full', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
+      publisher: { users: 'none', subs: 'none', alerts: 'read', leads: 'none', ret: 'none', health: 'read', audit: 'none' },
+      auditor:   { users: 'masked', subs: 'read', alerts: 'read', leads: 'masked', ret: 'read', health: 'read', audit: 'read' }
+    };
+    const AL = { full: 'Full', read: 'Read-only', masked: 'Masked', none: 'No access' };
+    const T = [['users', 'Users'], ['subs', 'Subscriptions'], ['alerts', 'Alert cases'], ['leads', 'Chatbot leads'], ['ret', 'Retention'], ['health', 'Health'], ['audit', 'Audit log']];
+    const role = st.role, m = M[role];
+    const granted = role === 'support' && st.tab === 'subs' && st.grant === 'granted';
+    const acc = m[st.tab] === 'none' && granted ? 'read' : m[st.tab];
+    const tabs = T.map(([k, name]) => { const on = st.tab === k; const a = m[k] === 'none' && role === 'support' && k === 'subs' && st.grant === 'granted' ? 'read' : m[k]; return { name, acc: AL[a], ...chip(on), subFg: on ? '#262626' : (a === 'none' ? '#A3A3A3' : '#C4C4C4'), pick: () => this.setState({ tab: k, sel: 0, refOpen: false, retried: false }) }; });
+    const D = {
+      users: { lead: 'Synthetic member accounts. Contact details are references only.', h1: 'Account', h3: 'Detail', cap: '3 synthetic accounts', e: ['No accounts match', 'Clear the search to see all synthetic accounts.'],
+        rows: [
+          { a: 'Member 41', s: 'Active', b: 'Plan Pro · acct_••••7c21 · last sign-in 14 Dec', ref: 'acct_00000000000000000000000000007c21', f: [['Account', 'acct_••••7c21'], ['Contact', 'CT-••••19 · in-app message only'], ['Plan', 'Pro · renews [RENEWAL DATE]'], ['Open tickets', 'SUP-199 closed 11:20 UTC']] },
+          { a: 'Member 58', s: 'Locked', b: 'Locked after 5 failed sign-ins at 11:52 UTC · SUP-208', ref: 'acct_0000000000000000000000000000a310', f: [['Account', 'acct_••••a310'], ['Lock', '5 failed sign-ins · 11:52 UTC'], ['Unlock', 'Member self-service recovery; staff cannot set a password'], ['Ticket', 'SUP-208 open']] },
+          { a: 'Book North owner', s: 'Active', b: 'Workspace C-017 · Plus · 3 seats', ref: 'acct_000000000000000000000000000c0017', f: [['Account', 'acct_••••0017'], ['Workspace', 'Book North · C-017'], ['Seats', '3 of [SEAT LIMIT]'], ['Positions', 'P-01 assessed · P-02 unavailable · P-03 unsupported']] }
+        ] },
+      subs: { lead: 'Plan status from the existing Free, Pro, Plus and Enterprise structure. Prices are placeholders.', h1: 'Subscription', h3: 'Detail', cap: '3 synthetic subscriptions · no real billing', e: ['No subscriptions', 'No synthetic subscriptions match this filter.'],
+        rows: [
+          { a: 'Book North · Plus', s: 'Active', b: 'Renews [RENEWAL DATE] · [TEST PRICE] · INV-••••204', ref: 'inv_000000000000000000000000000000204', f: [['Plan', 'Plus'], ['Price', '[TEST PRICE]'], ['Invoice', 'INV-••••204 · paid'], ['Changes', 'Plan changes are made in billing, not here']] },
+          { a: 'Member 58 · Pro', s: 'Past due', b: 'Payment issue reported 10 Dec · grace [GRACE DAYS]', ref: 'inv_000000000000000000000000000000231', f: [['Plan', 'Pro'], ['Price', '[TEST PRICE]'], ['State', 'Past due · access kept during grace [GRACE DAYS]'], ['Invoice', 'INV-••••231 · unpaid']] },
+          { a: 'Partner sandbox · Enterprise', s: 'Quote', b: 'Quote Q-12 · price [NOT SET] · sandbox only', ref: 'quo_00000000000000000000000000000012', f: [['Plan', 'Enterprise · sandbox'], ['Price', '[NOT SET]'], ['Quote', 'Q-12 · draft'], ['Note', 'No price is shown as USD 0']] }
+        ] },
+      alerts: { lead: 'Alert cases on Book North. Cases describe data and rule states, not advice.', h1: 'Case', h3: 'Detail', cap: '3 cases · 2 open', e: ['No open alert cases', 'Nothing is waiting for review. Closed cases stay in history. This is not a statement that the book is safe.'],
+        rows: [
+          { a: 'AC-311 · P-02 price missing', s: 'Open', b: 'Oracle price missing since 11:58:00 UTC · P-02 Unavailable, not 0', f: [['Position', 'P-02 · Book North C-017'], ['State', 'Unavailable since 11:58:00 UTC'], ['Assignee', 'Analyst 2'], ['Next step', 'Wait for a valid price; do not estimate']] },
+          { a: 'AC-312 · live result stale', s: 'Open', b: 'At 12:02:00 no observation newer than 12:00:00 · suppressed', f: [['Evidence', 'EX-104 · block 24,000,000 · 12:00:00 UTC'], ['Observed', '12:00:18 UTC · provisional'], ['State', 'Stale at 12:02:00 · live result suppressed'], ['Model', 'hf-demo.1']] },
+          { a: 'AC-309 · EX-103 retracted', s: 'Closed', b: 'Retracted 12:00:40 UTC · superseded by EX-104', f: [['Evidence', 'EX-103 retracted'], ['Replacement', 'EX-104'], ['Correction', 'Published on the status page'], ['Closed by', 'Analyst 2 · 12:01:10 UTC']] }
+        ] },
+      leads: { lead: 'Only conversations where the visitor gave explicit consent to be contacted become leads.', h1: 'Lead', h3: 'Consent and detail', cap: '2 records · 2 non-consented conversations are not stored as leads', e: ['No consented leads', 'Two conversations ended without consent. They are not leads, not shown and not counted.'],
+        rows: [
+          { a: 'L-77', s: 'Consented', b: 'Consent text CV-2 accepted 11:40 UTC · asked about Enterprise', ref: 'ct_00000000000000000000000000000044', f: [['Consent', 'CV-2 · 11:40:12 UTC · explicit checkbox'], ['Purpose', 'One follow-up about plans'], ['Contact', 'CT-••••44'], ['Withdraw', 'Visitor can withdraw from the chat or by message']] },
+          { a: 'L-79', s: 'Withdrawn', b: 'Withdrawn 11:55 UTC · contact reference deleted', f: [['Consent', 'CV-2 · withdrawn 11:55:03 UTC'], ['Contact', 'Deleted · tombstone kept'], ['Follow-up', 'None allowed']] }
+        ] },
+      ret: { lead: 'Retention periods are owner decisions. None is invented here.', h1: 'Record type', h3: 'Rule', cap: '4 record types · rule owner [OWNER ROLE NOT SET]', e: ['Nothing due for deletion', 'No records are due under the current placeholder rules.'],
+        rows: [
+          { a: 'Chat transcripts', s: 'Rule not set', b: '[RETENTION RULE] · next deletion run [NOT SET]', f: [['Rule', '[RETENTION RULE]'], ['Owner', '[OWNER ROLE NOT SET]'], ['Deletion', 'Not scheduled']] },
+          { a: 'Chatbot leads', s: 'Rule not set', b: 'Deleted on withdrawal · otherwise [RETENTION RULE]', f: [['Rule', 'On withdrawal, immediate; otherwise [RETENTION RULE]']] },
+          { a: 'Evidence records', s: 'Kept, dated', b: 'Historical evidence stays dated; corrections are added, never overwritten', f: [['Rule', '[RETENTION RULE]'], ['Corrections', 'Appended, e.g. EX-103 retracted']] },
+          { a: 'Audit log', s: 'Rule not set', b: '[RETENTION RULE] · deletion blocked during an open audit', f: [['Rule', '[RETENTION RULE]'], ['Hold', 'Blocked while audit AU-2 is open']] }
+        ] },
+      health: { lead: 'Existing Platform health tab. Application checks only.', h1: 'Check', h3: 'Detail', cap: '2 checks · behaviour not verified', e: ['No checks reported', 'The health service returned an empty list. That is not the same as healthy.'],
+        rows: [
+          { a: 'Website', s: 'Up', b: 'Last check 12:01:30 UTC', f: [['Check', 'Website · 12:01:30 UTC'], ['Route', 'Existing route · behaviour not verified']] },
+          { a: 'Ethereum source freshness', s: 'Stale', b: 'No block newer than 24,000,000 at 12:02:00 · see source operations', f: [['Last block', '24,000,000 · 12:00:00 UTC'], ['State', 'Stale at 12:02:00'], ['Owner', 'Source operations']] }
+        ] },
+      audit: { lead: 'Access audit: every view, refusal, reveal and grant. Entries cannot be edited or deleted here.', h1: 'Time · actor', h3: 'Event', cap: '5 entries · 15 Dec 2026 · filtered to access events', e: ['No entries for this filter', 'Widen the time range. An empty result does not mean nothing happened.'],
+        rows: [
+          { a: '12:02:00 · Support 2', s: 'Denied', b: 'Opened Subscriptions · role lacks financial administration · AUD-5521', f: [['Audit ID', 'AUD-5521'], ['Actor', 'Support 2 · role Support'], ['Result', '403 · no data returned']] },
+          { a: '12:01:05 · Support 2', s: 'Allowed', b: 'Viewed Users · Member 58 masked · SUP-208', f: [['Audit ID', 'AUD-5519'], ['Fields', 'Masked only']] },
+          { a: '11:50:00 · Publisher 1', s: 'Proposed', b: 'Proposed hf-demo.2 for promotion · PR-14 · needs a second publisher', f: [['Audit ID', 'AUD-5510'], ['Link', 'Model registry PR-14']] },
+          { a: '11:20:00 · system', s: 'Expired', b: 'Grant TG-29 expired · reveal access removed', f: [['Audit ID', 'AUD-5502'], ['Grant', 'TG-29']] },
+          { a: '11:08:44 · Support 2', s: 'Revealed', b: 'Full value of CT-••••19 under TG-29 · SUP-199', f: [['Audit ID', 'AUD-5497'], ['Grant', 'TG-29 · approved by Reviewer 1']] }
+        ] }
+    };
+    const d = D[st.tab];
+    const denied = acc === 'none';
+    const failing = !denied && st.scen === 'fail' && !st.retried;
+    const empty = !denied && !failing && st.scen === 'empty';
+    const hasRows = !denied && !failing && !empty;
+    const amber = { Locked: 1, 'Past due': 1, Open: 1, 'Rule not set': 1, Stale: 1, Denied: 1, Quote: 1 };
+    const sel = Math.min(st.sel, d.rows.length - 1);
+    const rows = d.rows.map((r, i) => ({ a: r.a, s: r.s, b: r.b, sFg: amber[r.s] ? '#FACC15' : '#C4C4C4', on: i === sel ? 'true' : 'false', bd: i === sel ? '#E5E5E5' : 'transparent', rowBg: i === sel ? '#1A1A1A' : 'transparent', pick: () => this.setState({ sel: i, refOpen: false }) }));
+    const r = d.rows[sel];
+    const show = hasRows;
+    const tabName = (T.find(t => t[0] === st.tab) || T[0])[1];
+    const roleName = (R.find(x => x[0] === role) || R[0])[1];
+    const denyFor = { users: 'support, financial administration or auditor', subs: 'financial administration or auditor', alerts: 'risk research, support, publisher or auditor', leads: 'support or auditor', ret: 'auditor', audit: 'auditor', health: 'any staff role' };
+    const grantable = denied && role === 'support' && st.tab === 'subs';
+    const grantAsked = st.grant === 'pending';
+    const canReveal = granted;
+    const hasRef = show && !!r.ref;
+    const g31 = st.grant === 'expired' ? { id: 'TG-31', by: 'Reviewer 1 · 12:02:40', state: 'Expired 12:32:40 UTC · view cleared', fg: '#C4C4C4' } : st.grant === 'granted' ? { id: 'TG-31', by: 'Reviewer 1 · 12:02:40', state: 'Active until 12:32:40 UTC', fg: '#F5F5F5' } : st.grant === 'pending' ? { id: 'TG-31', by: 'Waiting for a second person', state: 'Pending', fg: '#FACC15' } : { id: 'TG-31', by: 'Not requested', state: 'Not requested', fg: '#A3A3A3' };
+    return {
+      roles, scens, tabs, roleName, tabName, denied, allowed: !denied,
+      denyText: tabName + ' needs ' + denyFor[st.tab] + '.', denyRef: role === 'support' && st.tab === 'subs' ? 'AUD-5521' : 'AUD-5524',
+      grantable, grantAsked, askGrant: () => this.setState({ grant: 'pending' }),
+      askBg: grantAsked ? '#262626' : '#00F5FF', askFg: grantAsked ? '#C4C4C4' : '#0A0A0A',
+      askLabel: grantAsked ? 'Grant TG-31 pending' : (st.grant === 'expired' ? 'TG-31 expired · request a new grant' : 'Request a 30-minute read-only grant'),
+      askNote: grantAsked ? 'Reviewer 1 must approve. See Time-limited grants below.' : 'Needs ticket SUP-208 and a second person.',
+      accLabel: AL[acc] + (granted ? ' · grant TG-31 until 12:32:40' : ''), tabLead: d.lead,
+      failing, retry: () => this.setState({ retried: true }), empty, emptyTitle: d.e[0], emptyText: d.e[1],
+      hasRows, caption: d.cap, h1: d.h1, h3: d.h3, rows,
+      dTitle: show ? r.a : (denied ? 'Nothing to show' : 'No selection'),
+      dFields: show ? r.f.map(([k, v]) => ({ k, v })) : [{ k: 'Detail', v: denied ? 'Denied: no data was loaded.' : (failing ? 'Unavailable: try again.' : 'Nothing selected because the list is empty.') }],
+      hasRef, refOpen: st.refOpen ? 'true' : 'false',
+      refShown: hasRef ? (st.refOpen && canReveal ? r.ref : r.ref.slice(0, 5) + '••••' + r.ref.slice(-4)) : '',
+      refBtn: st.refOpen ? (canReveal ? 'Hide full value' : 'Close') : 'Show full value',
+      refNote: !st.refOpen ? 'Showing the full value is logged.' : (canReveal ? 'Shown under grant TG-31 · logged as reveal AUD-5530 · synthetic value.' : 'Not shown: a reveal needs an active grant for this record. Request one from the ticket.'),
+      toggleRef: () => this.setState({ refOpen: !st.refOpen }),
+      isHealth: show && st.tab === 'health', readOnly: show && acc !== 'full',
+      readOnlyText: role === 'auditor' ? 'Auditor: read-only. Every change control is absent for this role.' : (acc === 'masked' ? 'Masked view: references only. Full values need a logged, ticket-backed grant.' : 'Read-only for your role. Changes are made by the role that owns this view.'),
+      g31, hasStep: st.grant === 'pending' || st.grant === 'granted',
+      stepLabel: st.grant === 'pending' ? 'Simulate: Reviewer 1 approves TG-31' : 'Simulate: clock passes 12:32:40 (grant expires)',
+      grantStep: () => this.setState({ grant: st.grant === 'pending' ? 'granted' : 'expired', refOpen: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

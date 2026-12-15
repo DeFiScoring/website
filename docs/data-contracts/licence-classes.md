@@ -16,4 +16,23 @@ The licence register (#195) is awaiting an owner decision. Until it is approved,
 - `test/evidence-store.mjs` checks that the archive mapping in `validation/lib/pit-archive.js` covers exactly these classes.
 - The replay harness (#332, `test/lib/replay.mjs`) labels **datasets** with its own classes: `synthetic`, `redistributable`, `owner-cleared` and `restricted`. Reconciling the two lists is part of the #195 register decision. Until then, neither list is translated into the other.
 
+## Redistribution channels (provisional, #195)
+
+**No licence is approved.** The channel classes below are provisional, pending the #195 owner decision on the licence register. They decide nothing about what any real source allows; they fix only how code asks the question.
+
+`fieldPermitted({ redistribution_class, expires_at }, channel, at)` in `worker/lib/licence-class.js` is pure and returns `{ permitted, reason, attribution_required, attribution }`. Channels are `page`, `export` and `api`.
+
+| Redistribution class | `page` | `export` | `api` |
+|---|---|---|---|
+| `none` | no | no | no |
+| `display` | yes | no | no |
+| `display_export` | yes | yes | no |
+| `api` | yes | yes | yes |
+
+- A missing record, an unknown class, an unknown channel, an unreadable time or an expired record (`expires_at` <= `at`) withholds the field on every channel. Each case has its own reason (`PERMIT_REASON`).
+- A record's `attribution` text, or the `open_attribution` licence class, surfaces `attribution_required: true` on a permitted result. The page must show it.
+- `REDISTRIBUTION_CLASS_FOR_LICENCE` maps the licence classes above to a channel class for callers that hold only a `licence_class`: `synthetic`, `public_domain` and `open_attribution` map to `api`; `vendor_terms_restricted` and `unknown` map to `none` until the register records what they allow.
+- Channel permission and source independence are separate questions. Two sources that share an upstream are not independent (`independent` in `worker/lib/evidence.js`) whatever each one's class allows.
+- `test/evidence-types.mjs` holds the synthetic fixtures: display-only, expired, missing or unknown, and a shared upstream.
+
 Adding, removing or renaming a class is a contract change. Update this table, the pit-archive mapping and `CHANGELOG.md` together.

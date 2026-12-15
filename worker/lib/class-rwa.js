@@ -114,14 +114,23 @@ function notReadable(e, as_of) {
  * Counterevidence is an item with `contradicts: <evidence id>`; it is resolved only when
  * two distinct reviewers recorded a resolution.
  */
+// Key-order-free JSON, so two findings are compared by content only.
+const stable = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`) : JSON.stringify(v ?? null));
+
 function factorEvidence(all, factor) {
-  const items = all.filter((e) => e.factor === factor && !e.contradicts);
+  const items = all.filter((e) => e.factor === factor && !e.contradicts).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const counter = all.filter((e) => e.factor === factor && e.contradicts && items.some((i) => i.id === e.contradicts));
   if (!items.length) return { state: 'undocumented', items: [], counter };
-  const latest = [...items].sort((a, b) => ms(b.document_date) - ms(a.document_date))[0];
+  // Latest by document date; ties broken by id so input order never decides (#621).
+  // Two items on the latest date with different findings are a conflict, not a pick.
+  const top = Math.max(...items.map((e) => ms(e.document_date)));
+  const sameDay = items.filter((e) => ms(e.document_date) === top);
+  const latest = sameDay[0];
+  const same_day_conflict = new Set(sameDay.map((e) => stable(e.finding))).size > 1 ? sameDay.map((e) => e.id) : null;
   const unresolved = counter.filter((c) => !(c.resolution && reviewers(c.resolution).size >= 2));
   const second_review_missing = items.some((e) => e.material && reviewers(e).size < 2);
-  return { state: counter.length ? 'evidenced_with_counterevidence' : 'evidenced', items, latest, counter, unresolved_counter: unresolved.length, second_review_missing };
+  return { state: counter.length ? 'evidenced_with_counterevidence' : 'evidenced', items, latest, counter, unresolved_counter: unresolved.length, second_review_missing, same_day_conflict };
 }
 
 function exclusion(d) {
@@ -147,7 +156,20 @@ export function evaluateRwa(d, P, { as_of }) {
   if (unset.length) return { ...base, subject_state: 'withheld', reason: 'class_model_not_ready', unset };
 
   const ignored_evidence = [];
-  const ev = (d.evidence || []).filter((e) => usable(e, d.subject_id, as_of)).filter((e) => {
+  // Redelivery (#621): an identical item delivered twice collapses to one. Two
+  // different items under one id cannot both be the record: all copies are ignored.
+  const byId = new Map();
+  for (const e of d.evidence || []) {
+    if (!e || e.id == null) continue;
+    if (!byId.has(e.id)) byId.set(e.id, new Map());
+    byId.get(e.id).set(stable(e), e);
+  }
+  const deduped = [];
+  for (const [id, versions] of byId) {
+    if (versions.size === 1) deduped.push([...versions.values()][0]);
+    else { const e = [...versions.values()][0]; ignored_evidence.push({ id, factor: e.factor, source_class: e.source_class, reason: 'duplicate_id_conflicting_content' }); }
+  }
+  const ev = deduped.filter((e) => usable(e, d.subject_id, as_of)).filter((e) => {
     const why = notReadable(e, as_of);
     if (why) ignored_evidence.push({ id: e.id, factor: e.factor, source_class: e.source_class, reason: why });
     return !why;
@@ -158,17 +180,23 @@ export function evaluateRwa(d, P, { as_of }) {
   const notes = [];
 
   // Review status: expired past next_review_at; withheld past the grace period.
-  const rv = d.review || {};
+  // A review recorded after the evaluation time is not known yet (#621): the subject is
+  // review_pending, and the display keeps showing no review rather than the later one.
+  const rvRaw = d.review || {};
+  const reviewFuture = !!(rvRaw.reviewed_at && !Number.isNaN(ms(rvRaw.reviewed_at)) && ms(rvRaw.reviewed_at) > ms(as_of));
+  const rv = reviewFuture ? {} : rvRaw;
   let review_state = 'current';
   if (!rv.reviewed_at || !rv.next_review_at || reviewers(rv).size < 1) review_state = 'pending';
   else if (ms(as_of) > ms(rv.next_review_at)) review_state = days(rv.next_review_at, as_of) > P.review.expiry_grace_days ? 'expired_withhold' : 'expired_grace';
   if (review_state === 'expired_grace') { lower++; notes.push('review_expired_within_grace'); }
+  if (reviewFuture) notes.push('review_recorded_after_evaluation_time');
 
   const dims = [];
   const dim = (key, f, severity, { missing_indicators = [], ...extra } = {}) => {
     let state = { evidenced: 'assessed', evidenced_with_counterevidence: 'assessed', undocumented: 'insufficient', stale: 'stale' }[f.state];
     // An indicator the document does not state is never defaulted (S05-036).
     if (state === 'assessed' && missing_indicators.length) { state = 'insufficient'; notes.push(`${key}_indicator_unstated`); extra.missing_indicators = missing_indicators; }
+    if (f.same_day_conflict) { state = 'conflicting'; notes.push(`${key}_same_day_conflicting_findings`); extra.same_day_conflict = f.same_day_conflict; }
     if (f.state === 'evidenced_with_counterevidence') {
       if (f.unresolved_counter) state = 'conflicting';
       else { lower++; notes.push(`${key}_counterevidence_resolved`); }

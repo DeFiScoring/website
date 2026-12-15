@@ -199,6 +199,15 @@ async function readBalances(ids = balanceIds) {
   const rb = await applyBatch(store, [blockItem((await getJson(rp.fetch, urlOf(blockId))).result)], { run_id: "chain-4", attempt_id: "c4", ingested_at: "2026-01-01T00:04:00Z" });
   const rec2 = await reconcileReorg(store, { chain_id: 1, canonical: { [ex.reorg_at]: ex.by }, from_block: ex.reorg_at - 1, to_block: ex.reorg_at, run_id: "chain-4" });
   check("[reorg-replaced-block] a second replay changes nothing", rb.counts.duplicate === 1 && rec2.orphaned === 0 && store.export() === before, { rb: rb.counts, rec2 });
+  const keyOf = (b) => observationKey(blockItem(b).envelope);
+  check("[reorg-replaced-block] every key (replaced and replacement) was applied exactly once",
+    store.applyCount.size === 2 && store.applyCount.get(keyOf(b1)) === 1 && store.applyCount.get(keyOf(b2)) === 1 && keyOf(b1) !== keyOf(b2),
+    Object.fromEntries(store.applyCount));
+  const countsBefore = JSON.stringify([...store.applyCount]);
+  const rc = await applyBatch(store, [blockItem((await getJson(rp.fetch, urlOf(blockId))).result)], { run_id: "chain-5", attempt_id: "c5", ingested_at: "2026-01-01T00:05:00Z" });
+  await reconcileReorg(store, { chain_id: 1, canonical: { [ex.reorg_at]: ex.by }, from_block: ex.reorg_at - 1, to_block: ex.reorg_at, run_id: "chain-5" });
+  check("[reorg-replaced-block] a further replay leaves every per-key apply count unchanged", rc.counts.duplicate === 1 && JSON.stringify([...store.applyCount]) === countsBefore,
+    { before: countsBefore, after: Object.fromEntries(store.applyCount) });
 }
 
 /* ---------- 5. a protocol TVL is restated (restatement) ---------- */
@@ -289,16 +298,40 @@ function walk(dir) {
   return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? walk(path.join(dir, d.name)) : d.name.endsWith(".js") ? [path.join(dir, d.name)] : []);
 }
-const WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?observations\b/i;
-check("lint pattern catches a raw observation write", WRITE_RE.test("INSERT INTO observations (key) VALUES (?)") && WRITE_RE.test("update `observations` set") && !WRITE_RE.test("INSERT INTO observation_sources"));
-// The contract stays free of SQL. Persistence lives in the D1 adapter, which
-// nothing calls except applyBatch and reconcileReorg.
-const ALLOWED_WRITERS = new Set([
-  path.join("worker", "lib", "ingest-contract.js"),
-  path.join("worker", "lib", "observation-store-d1.js"),
+// Any write (INSERT / UPDATE / DELETE / REPLACE) into a table whose name
+// contains "observations": observations, price_observations,
+// chain_observations_applied, alert_observations, ...
+const WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?\w*observations\w*["`]?(?=[\s(,;`"]|$)/i;
+// A write whose target table is interpolated hides its table from WRITE_RE,
+// so every such file is listed as well.
+const DYNAMIC_WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?\$\{/i;
+check("lint pattern catches a raw observation write", WRITE_RE.test("INSERT INTO observations (key) VALUES (?)") && WRITE_RE.test("update `observations` set") && WRITE_RE.test("INSERT OR IGNORE INTO price_observations (obs_id) VALUES (?)")
+  && WRITE_RE.test("DELETE FROM chain_observations WHERE chain_id = ?") && WRITE_RE.test("REPLACE INTO supply_observations VALUES (?)") && WRITE_RE.test("UPDATE tvl_observations SET status = ?")
+  && !WRITE_RE.test("INSERT INTO observation_sources") && !WRITE_RE.test("SELECT * FROM price_observations"));
+check("lint pattern catches an interpolated table name", DYNAMIC_WRITE_RE.test("INSERT INTO ${table} (a) VALUES (?)") && !DYNAMIC_WRITE_RE.test("INSERT INTO t (${cols})"));
+// Today's legitimate writers, each with the tables it writes. The contract
+// (worker/lib/ingest-contract.js) stays free of SQL; persistence for the
+// #197 `observations` table lives in the D1 adapter, which nothing calls
+// except applyBatch and reconcileReorg.
+const ALLOWED_WRITERS = new Map([
+  // observations (#197 store adapter behind applyBatch / reconcileReorg)
+  [path.join("worker", "lib", "observation-store-d1.js"), WRITE_RE],
+  // chain_observations, chain_observations_applied, chain_observations_orphaned (#283 checkpoint store)
+  [path.join("worker", "lib", "chain", "checkpoint-store-d1.js"), WRITE_RE],
+  // alert_observations (alert rule history)
+  [path.join("worker", "lib", "alert-store-d1.js"), WRITE_RE],
+  // price_, supply_, fx_, tvl_observations through insert(db, table, row) (#160)
+  [path.join("worker", "lib", "observations.js"), DYNAMIC_WRITE_RE],
+  // registry tables through an interpolated UPDATE (no observations table)
+  [path.join("worker", "lib", "registry.js"), DYNAMIC_WRITE_RE],
 ]);
-const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && WRITE_RE.test(fs.readFileSync(path.join(root, f), "utf8")));
-check("no worker file writes the observations table except through worker/lib/ingest-contract.js", offenders.length === 0, offenders);
+const isWriter = (src) => WRITE_RE.test(src) || DYNAMIC_WRITE_RE.test(src);
+const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && isWriter(fs.readFileSync(path.join(root, f), "utf8")));
+check("no worker file writes an observations table outside the allowlisted writers", offenders.length === 0, offenders);
+check("a synthetic offending source is flagged by the lint", isWriter("await db.prepare(`INSERT OR REPLACE INTO price_observations (obs_id) VALUES (?)`).run();")
+  && isWriter("db.prepare('UPDATE supply_observations SET status = ? WHERE obs_id = ?')"));
+const stale = [...ALLOWED_WRITERS].filter(([f, re]) => !fs.existsSync(path.join(root, f)) || !re.test(fs.readFileSync(path.join(root, f), "utf8"))).map(([f]) => f);
+check("every allowlisted writer still writes (no stale allowlist entry)", stale.length === 0, stale);
 
 /* ---------- contract document names each rule's fixture ---------- */
 const doc = fs.readFileSync(path.join(root, "docs/data-contracts/ingestion-idempotency.md"), "utf8");

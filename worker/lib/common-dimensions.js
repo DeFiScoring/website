@@ -15,6 +15,7 @@
  *  - Ladders, windows and limits are parameters of a model version (#176).
  */
 
+
 export const COMMON_DIMENSIONS = Object.freeze([
   'liquidity', 'volatility_drawdown', 'concentration', 'governance', 'operational_dependencies', 'data_oracle_quality',
 ]);
@@ -196,18 +197,57 @@ export function maxPegDeviation(prices, reference_value) {
 }
 
 /**
+ * Holder key under the chain's documented address policy
+ * (docs/data-contracts/identifiers.md, #621):
+ *   eip155   lower case; all-lower and all-upper accepted; mixed case must be a valid EIP-55 checksum
+ *   bip122   hex lower-cased; other (base58/bech32) strings compared exactly
+ *   solana   base58 is case-sensitive: never folded
+ *   (none)   no chain stated: compared exactly, never folded, for holders and exclusions alike
+ * Returns the key, or null for an EVM spelling that fails (or cannot be given) the checksum.
+ * `checksum` is the EIP-55 speller from worker/lib/ids.js (toChecksumAddress), passed in by
+ * the caller: this module is imported widely and must not pull a hash package into them.
+ * Without it, a mixed-case EVM spelling cannot be verified and is refused, never guessed.
+ */
+export function holderKey(address, chain_namespace = null, checksum = null) {
+  const a = String(address ?? '').trim();
+  if (chain_namespace === 'eip155') {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(a)) return null;
+    const body = a.slice(2), lower = '0x' + body.toLowerCase();
+    const mixed = body !== body.toLowerCase() && body !== body.toUpperCase();
+    if (!mixed) return lower;
+    return typeof checksum === 'function' && checksum(lower) === a ? lower : null;
+  }
+  if (chain_namespace === 'bip122') return /^[0-9a-fA-F]+$/.test(a) ? a.toLowerCase() : a;
+  return a;
+}
+
+/**
  * Share of the top `n` balances after stated exclusions. Each exclusion needs a reason
  * from EXCLUSION_REASONS; an exclusion without one is refused rather than applied.
+ * Addresses are keyed by holderKey(chain_namespace). Rows that resolve to one holder
+ * collapse when their amounts agree (a redelivery) and are refused when they differ:
+ * one address has one balance, so summing two spellings would double-count it.
  */
-export function topNShare(balances, { n, excluded = [] }) {
+export function topNShare(balances, { n, excluded = [], chain_namespace = null, checksum = null }) {
   const bad = excluded.filter((e) => !e.address || !EXCLUSION_REASONS.includes(e.reason));
   if (bad.length) return { state: 'insufficient', reason: 'exclusion_without_reason', bad };
   if (!Number.isInteger(n) || n < 1 || !Array.isArray(balances)) return { state: 'insufficient', reason: 'bad_parameters' };
-  const ex = new Set(excluded.map((e) => e.address.toLowerCase()));
-  const kept = balances.filter((b) => finite(b.amount) && b.amount > 0 && !ex.has(String(b.address).toLowerCase())).sort((a, b) => b.amount - a.amount);
-  const total = kept.reduce((s, b) => s + b.amount, 0);
+  const badAddr = [...balances.map((b) => b.address), ...excluded.map((e) => e.address)].filter((a) => holderKey(a, chain_namespace, checksum) === null);
+  if (badAddr.length) return { state: 'insufficient', reason: 'address_not_valid_for_chain', chain_namespace, bad: badAddr };
+  const ex = new Set(excluded.map((e) => holderKey(e.address, chain_namespace, checksum)));
+  const holders = new Map();
+  for (const b of balances) {
+    if (!(finite(b.amount) && b.amount > 0)) continue;
+    const k = holderKey(b.address, chain_namespace, checksum);
+    if (ex.has(k)) continue;
+    if (holders.has(k) && holders.get(k) !== b.amount) return { state: 'insufficient', reason: 'conflicting_balances_for_one_holder', holder: k };
+    holders.set(k, b.amount);
+  }
+  const kept = [...holders.values()].sort((a, b) => b - a);
+  const total = kept.reduce((s, x) => s + x, 0);
   if (!total || kept.length < n) return { state: 'insufficient', reason: 'too_few_holders', holders: kept.length };
-  return { state: 'assessed', share: round(kept.slice(0, n).reduce((s, b) => s + b.amount, 0) / total, 12), n, holders: kept.length,
+  return { state: 'assessed', share: round(kept.slice(0, n).reduce((s, x) => s + x, 0) / total, 12), n, holders: kept.length,
+    address_policy: chain_namespace || 'exact_unspecified_chain',
     excluded: excluded.map((e) => ({ address: e.address, reason: e.reason })) };
 }
 
@@ -243,9 +283,12 @@ export function dependencyList(deps) {
  */
 export function observationQuality(obs, { as_of, max_age_seconds, max_spread, min_sources }) {
   if (![max_age_seconds, max_spread, min_sources].every(finite)) return { state: 'insufficient', reason: 'parameters_unset', feeds: 'confidence' };
-  const fresh = (obs || []).filter((o) => finite(o.value) && o.source && (Date.parse(as_of) - Date.parse(o.as_of)) / 1000 <= max_age_seconds);
+  // An observation dated after as_of is not known yet (#621): a negative age is not "fresh".
+  const known = (obs || []).filter((o) => !(Date.parse(o.as_of) > Date.parse(as_of)));
+  const future_observations = (obs || []).length - known.length;
+  const fresh = known.filter((o) => finite(o.value) && o.source && (Date.parse(as_of) - Date.parse(o.as_of)) / 1000 <= max_age_seconds);
   const sources = [...new Set(fresh.map((o) => o.source))];
-  if (!fresh.length) return { state: (obs || []).length ? 'stale' : 'insufficient', source_count: 0, feeds: 'confidence' };
+  if (!fresh.length) return { state: known.length ? 'stale' : 'insufficient', source_count: 0, feeds: 'confidence', ...(future_observations ? { future_observations } : {}) };
   const vals = fresh.map((o) => o.value), lo = Math.min(...vals), hi = Math.max(...vals);
   const spread = round((hi - lo) / lo, 12);
   if (sources.length < min_sources) return { state: 'insufficient', reason: 'too_few_sources', source_count: sources.length, spread, feeds: 'confidence' };

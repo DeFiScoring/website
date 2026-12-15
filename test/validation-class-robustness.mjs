@@ -7,7 +7,8 @@
 // Part 2 runs each case set when its module is present: worker/lib/<name>.js,
 // or a directory given in CLASS_ROBUSTNESS_MODULES, which is used for pinned
 // runs against unmerged drafts. A failure listed in known-findings.json is
-// reported as KNOWN; any other failure fails the suite.
+// reported as KNOWN; any other failure fails the suite, and so does a listed
+// finding that now passes. Resolved findings are kept as named regressions.
 //
 // SYNTHETIC DATA ONLY. Nothing here rates a real asset.
 import { existsSync, readFileSync } from "node:fs";
@@ -77,7 +78,8 @@ function check(name, cond, detail) {
 }
 
 // ── Part 2: the class drafts, where present ──────────────────────────────────
-const known = JSON.parse(readFileSync(path.join(here, "../validation/fixtures/class-robustness/known-findings.json"), "utf8")).findings;
+const register = JSON.parse(readFileSync(path.join(here, "../validation/fixtures/class-robustness/known-findings.json"), "utf8"));
+const known = register.findings, regressions = register.resolved_regressions || [];
 const dir = process.env.CLASS_ROBUSTNESS_MODULES ? path.resolve(process.env.CLASS_ROBUSTNESS_MODULES) : path.join(here, "../worker/lib");
 const sets = [["class-stablecoin", stablecoinCases, 379], ["class-rwa", rwaCases, 383], ["common-dimensions", commonCases, 395]];
 for (const [name, build, pr] of sets) {
@@ -89,8 +91,9 @@ for (const [name, build, pr] of sets) {
   console.log(`INFO  ${name} (${process.env.CLASS_ROBUSTNESS_MODULES ? "pinned dir" : "worker/lib"}): ${Object.keys(res).length} relations; ` +
     `${tri.passed.length} hold, ${tri.known.length} known findings, ${tri.resolved.length} resolved`);
   for (const k of tri.known) console.log(`KNOWN ${k.id}  →  ${JSON.stringify(k.failures[0]).slice(0, 240)}`);
-  for (const r of tri.resolved) console.log(`INFO  resolved: ${r} — remove it from known-findings.json`);
   check(`${name}: no relation fails outside known-findings.json`, tri.unexpected.length === 0, tri.unexpected);
+  check(`${name}: no finding that now passes is still listed as KNOWN (remove it and keep it as a regression)`, tri.resolved.length === 0, tri.resolved);
+  for (const r of regressions.filter((x) => x.pr === pr)) check(`${name}: #621 regression ${r.id} holds`, res[r.id]?.ok === true, res[r.id]?.failures?.slice(0, 2) ?? "case not run");
   check(`${name}: every case ran (no exception escaped the harness)`, Object.values(res).every((r) => !r.failures.some((f) => f.kind === "base_threw" || f.kind === "threw")),
     Object.entries(res).filter(([, r]) => r.failures.some((f) => /threw/.test(f.kind))).map(([id]) => id));
 }

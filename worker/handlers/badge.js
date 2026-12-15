@@ -17,6 +17,7 @@
  */
 
 import { bandMeta, markSvg, UNKNOWN_BAND } from "../lib/bands.js";
+import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import { STATUS } from "../lib/data-status.js";
 
 // How a monitor tells "the score could not be read" from "this wallet has no
@@ -109,7 +110,7 @@ function badgeResponse(body, { cacheSecs = 300, status = 200, unavailable = fals
 // does. Two readers deriving a score independently is how a badge and a
 // share card end up disagreeing about the same wallet.
 export async function latestScoreFor(env, addr) {
-  // `null` from here means one thing: the read succeeded and found no row.
+  // `null` means the read succeeded with no eligible current score (#590).
   // A missing binding used to return null as well, which made a release
   // deployed without its database look like a site nobody had ever scanned.
   if (!env.HEALTH_DB) throw new Error("HEALTH_DB is not bound");
@@ -117,6 +118,8 @@ export async function latestScoreFor(env, addr) {
     .prepare("SELECT score, computed_at, source_json FROM health_scores WHERE wallet = ? ORDER BY computed_at DESC LIMIT 1")
     .bind(addr).first();
   if (!row) return null;
+  if (!scoreInScale(row.score)) throw new TypeError("Stored score is outside the integer 300–850 scale");
+  if (holdBackCurrentScore(row)) return null;
   // Coverage rode into source_json later than the score did, so old rows
   // have no key and the blob is free-form — both degrade to null rather
   // than breaking the badge. Same defensive shape as the history endpoint.
@@ -182,9 +185,8 @@ export async function handleScoreBadge(request, env, walletPath) {
 
   const { row, unavailable } = await readLatestScore(env, addr);
   if (unavailable) {
-    // Still HTTP 200, as this route answered before: whether a failed read
-    // should be a 503 (monitors see it, embeds may break) is an open decision
-    // in #591. Until then the label, the header and no-store carry it.
+    // Owner decision (#591): HTTP 200 keeps embeds rendering; the label,
+    // status header and no-store distinguish an unavailable score.
     return badgeResponse(
       svg({ score: "—", meta: UNKNOWN_BAND, label: "DeFi Score", sublabel: "unavailable" }),
       { unavailable: true },

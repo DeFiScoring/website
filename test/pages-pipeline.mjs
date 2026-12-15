@@ -177,7 +177,7 @@ const call = ok.calls[0] || {};
 check("preview: artifact check, preflight, upload and record check all pass", ok.failedAt === null, ok.failedAt && ok.ran[ok.failedAt]?.log);
 check("upload subject: Wrangler was handed exactly the build's tree (digest equal)", ok.calls.length === 1 && call.digest === DIGEST, call);
 check("upload subject: commit hash = build revision, branch pr-467, --no-bundle, outside the checkout",
-  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && path.resolve(call.cwd) === path.resolve(RUNNER_TEMP), call);
+  call.commit === REVISION && call.branch === "pr-467" && call.noBundle && call.project === "defiscoring-web" && fs.realpathSync(call.cwd) === fs.realpathSync(RUNNER_TEMP), call);
 check("record: immutable URL and alias come from the validated record",
   /^url=https:\/\/[0-9a-f]{8}\.defiscoring-web\.pages\.dev$/m.test(Object.entries(ok.ran.meta?.outputs || {}).map(([k, v]) => `${k}=${v}`).join("\n")) &&
     ok.ran.meta.outputs.alias === "https://pr-467.defiscoring-web.pages.dev", ok.ran.meta?.outputs);

@@ -167,3 +167,11 @@ Run `./scripts/setup-worker-secrets.sh` for the full interactive sequence, or ru
 ## Rotation runbook
 
 See `threat_model.md` § "Rotation runbook" — covers `SESSION_HMAC_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TELEGRAM_BOT_TOKEN`, `GOOGLE_SA_PRIVATE_KEY`, `IP_HASH_PEPPER`, `INTEL_SALT`.
+
+## External attestation heartbeat (#573)
+
+`ATTEST_HEARTBEAT_URL` is an optional repository Actions secret containing the
+external monitor's HTTPS completion-ping URL. Only the scheduled attestation's
+final heartbeat step reads it, after required evidence is uploaded. It grants
+no deployment access. Do not log or commit the URL. Service provisioning and
+the missed-ping/recovery exercise are pending; see `docs/release-evidence.md`.
