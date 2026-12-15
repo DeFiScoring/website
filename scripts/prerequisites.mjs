@@ -48,6 +48,17 @@ export function validate(reg) {
   if (gates !== "simulator>shadow>canary>primary") problems.push("activation_path:gates");
   for (const g of reg.activation_path || []) if (!g.evidence || !g.approver || !(g.issues || []).length) problems.push(`activation_path:${g.gate}:incomplete`);
   if (!/designated owner/.test(reg.activation_path?.at(-1)?.approver || "")) problems.push("activation_path:final_decision_not_owner");
+  // What is proven offline names a suite and a check in it; what only the owner can do is listed.
+  const proofOk = (e) => e && e.claim && e.suite && e.check;
+  for (const g of reg.activation_path || []) {
+    if (!Array.isArray(g.proven_offline) || !g.proven_offline.every(proofOk)) problems.push(`activation_path:${g.gate}:proven_offline_incomplete`);
+    if (!Array.isArray(g.owner_only) || !g.owner_only.length) problems.push(`activation_path:${g.gate}:owner_only_missing`);
+  }
+  for (const r of rows) {
+    if (!r.readiness) continue;
+    if (!Array.isArray(r.readiness.proven_offline) || !r.readiness.proven_offline.every(proofOk)) problems.push(`${r.id}:readiness_proof_incomplete`);
+    if (!r.readiness.owner_only) problems.push(`${r.id}:readiness_owner_only_missing`);
+  }
   if (["M1", "M2", "M3"].some((m) => !(reg.reviews || []).some((v) => v.gate === m))) problems.push("reviews:missing_gate");
   for (const v of reg.reviews || []) if (v.status === "done" && !(v.date && v.by)) problems.push(`reviews:${v.gate}:done_without_record`);
   return problems;
@@ -86,6 +97,20 @@ ${row(Array(4).fill("---"))}
 ${reg.activation_path.map((g) => row([g.gate, g.issues.join(", "), g.evidence, g.approver])).join("\n")}
 
 The designated owner makes the final activation decision. The details live in the cited issues and are not restated here.
+
+## What is proven offline, and what only the owner can do
+
+Proven offline means a named check in a named suite passes on the fixture chain with no real node, credential or network. It is evidence for the platform side only: nothing here is a real node, and no row or gate is approved by it. Owner-only steps need the designated owner (or the role named at the gate) and cannot be done by a contributor or by CI.
+
+${row(["Gate", "Proven offline (suite: check)", "Owner-only"])}
+${row(Array(3).fill("---"))}
+${reg.activation_path.map((g) => row([g.gate, (g.proven_offline || []).map((e) => `${e.claim} (\`${e.suite}\`: "${e.check}"${e.ci ? `; ${e.ci}` : ""})`).join("; ") || "Nothing yet", (g.owner_only || []).join("; ")])).join("\n")}
+
+${row(["Row", "Status", "Proven offline (suite: check)", "Owner-only"])}
+${row(Array(4).fill("---"))}
+${reg.rows.filter((r) => r.readiness).map((r) => row([`\`${r.id}\``, r.status, r.readiness.proven_offline.map((e) => `${e.claim} (\`${e.suite}\`: "${e.check}")`).join("; ") || "Nothing yet", r.readiness.owner_only])).join("\n")}
+
+\`test/prerequisites.mjs\` checks that every cited check exists in its suite, and that every cited suite is in \`test/run.mjs\` SUITES unless the entry says it is not yet.
 
 ## Reviews at milestone gates
 

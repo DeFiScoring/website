@@ -66,7 +66,13 @@
         { "issue": "#112", "milestone": null, "relation": "later" },
         { "issue": "#113", "milestone": null, "relation": "later" },
         { "issue": "#116", "milestone": null, "relation": "later" }
-      ]
+      ],
+      "readiness": {
+        "proven_offline": [
+          { "claim": "The platform side accepts a node through the connector and the production adapters on the fixture chain", "suite": "node-acceptance", "check": "#208 checkpointer: canonical rows are byte-identical across the two adapter kinds" }
+        ],
+        "owner_only": "Acquiring, hosting and operating the node; the decision on this row"
+      }
     },
     {
       "id": "connector-network-path",
@@ -81,7 +87,13 @@
       "consumers": [
         { "issue": "#207", "milestone": "M1", "relation": "later" },
         { "issue": "#213", "milestone": "M3", "relation": "later" }
-      ]
+      ],
+      "readiness": {
+        "proven_offline": [
+          { "claim": "The connector protocol runs between separate processes over loopback TCP", "suite": "connector", "check": "10 process: a separate connector process completes the handshake over loopback TCP" }
+        ],
+        "owner_only": "Choosing and provisioning the network path, and reading current Cloudflare documentation for it; the decision on this row"
+      }
     },
     {
       "id": "hosted-rpc-contract",
@@ -92,7 +104,13 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
-      "consumers": [{ "issue": "#212", "milestone": "M3", "relation": "enhancement" }]
+      "consumers": [{ "issue": "#212", "milestone": "M3", "relation": "enhancement" }],
+      "readiness": {
+        "proven_offline": [
+          { "claim": "The scoped HTTPS adapter passes the #205 conformance kit against the loopback shim", "suite": "https-rpc-adapter", "check": "kit ground truth is non-trivial" }
+        ],
+        "owner_only": "Choosing and contracting a provider; the decision on this row"
+      }
     },
     {
       "id": "production-credentials",
@@ -107,7 +125,11 @@
         { "issue": "#117", "milestone": null, "relation": "later" },
         { "issue": "#237", "milestone": "M2", "relation": "later" },
         { "issue": "#244", "milestone": "M3", "relation": "later" }
-      ]
+      ],
+      "readiness": {
+        "proven_offline": [],
+        "owner_only": "Issuing real connector identities and RPC credentials; the private owner identity record. The credential module (#210) is not on this base yet (#359), so nothing is proven offline here"
+      }
     },
     {
       "id": "indexer-capacity",
@@ -118,7 +140,11 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
-      "consumers": [{ "issue": "#115", "milestone": "M3", "relation": "later" }]
+      "consumers": [{ "issue": "#115", "milestone": "M3", "relation": "later" }],
+      "readiness": {
+        "proven_offline": [],
+        "owner_only": "Sizing from #203 results; the decision on this row"
+      }
     },
     {
       "id": "non-evm-node",
@@ -130,7 +156,11 @@
       "status": "undecided",
       "decision": null,
       "owner_operated_node": true,
-      "consumers": [{ "issue": "#211", "milestone": "M2", "relation": "enhancement" }]
+      "consumers": [{ "issue": "#211", "milestone": "M2", "relation": "enhancement" }],
+      "readiness": {
+        "proven_offline": [],
+        "owner_only": "The #211 network and the decision on this row"
+      }
     },
     {
       "id": "staff-step-up-authenticator",
@@ -141,7 +171,11 @@
       "owner": "designated owner",
       "status": "undecided",
       "decision": null,
-      "consumers": [{ "issue": "#117", "milestone": null, "relation": "later" }]
+      "consumers": [{ "issue": "#117", "milestone": null, "relation": "later" }],
+      "readiness": {
+        "proven_offline": [],
+        "owner_only": "Choosing an authenticator; the step-up freshness value stays an owner decision"
+      }
     },
     {
       "id": "licensed-historical-data",
@@ -188,7 +222,13 @@
       "consumers": [
         { "issue": "#115", "milestone": "M3", "relation": "later" },
         { "issue": "#254", "milestone": "M3", "relation": "later" }
-      ]
+      ],
+      "readiness": {
+        "proven_offline": [
+          { "claim": "A failover rehearsal on simulated nodes traces the fallback read to the managed provider, with both attempts", "suite": "failover-rehearsal", "check": "R2d lineage: the fallback read is traced to INC" }
+        ],
+        "owner_only": "On-call, backup and restore arrangements; the decision on this row"
+      }
     }
   ],
   "pending_before_gate": [
@@ -198,10 +238,45 @@
     }
   ],
   "activation_path": [
-    { "gate": "simulator", "issues": ["#206", "#213"], "evidence": "The connector and adapters pass the fixture-chain simulator and the replay datasets (#199), including wrong-network and reorg scenarios", "approver": "release/infra owner" },
-    { "gate": "shadow", "issues": ["#214"], "evidence": "A real node answers in parallel with managed providers. Disagreement rate, latency and availability are recorded over the shadow period, and nothing it returns is published", "approver": "data steward with release/infra owner" },
-    { "gate": "canary", "issues": ["#214"], "evidence": "The smallest traffic allocation serves published reads. Failback to managed providers is tested per chain, and operations cover is in place (row operations-cover)", "approver": "release/infra owner" },
-    { "gate": "primary", "issues": ["#215"], "evidence": "Canary objectives are met over the agreed window and a rollback was rehearsed", "approver": "designated owner (final activation decision)" }
+    {
+      "gate": "simulator",
+      "issues": ["#206", "#213"],
+      "evidence": "The connector and adapters pass the fixture-chain simulator and the replay datasets (#199), including wrong-network and reorg scenarios",
+      "approver": "release/infra owner",
+      "proven_offline": [
+        { "claim": "Acceptance outcomes 1 to 5 pass on production checks: the #208 checkpointer over the #205 interface and the #212 HTTPS adapter, and #209 freshness", "suite": "node-acceptance", "check": "#208 lineage: no gap, overlap or unattributed row" },
+        { "claim": "A wrong-network node is refused by the production adapters and the checkpointer stores nothing", "suite": "node-acceptance", "check": "production handshake refuses the wrong network" },
+        { "claim": "The reference connector runs as its own process over loopback; a revoked identity is refused before serving", "suite": "connector", "check": "10 process: a new process with the revoked identity is refused before serving and exits" },
+        { "claim": "Wrong genesis is rejected by the #209 probe and halts the #208 checkpointer", "suite": "node-journey", "check": "1c #208 checkpointer: anchoring on the wrong genesis halts with genesis_mismatch and stores nothing" },
+        { "claim": "The HA controller never reuses a fencing epoch across a restart", "suite": "ha-controller", "check": "restart over the same store keeps the fencing epoch (never reused)" },
+        { "claim": "The HA controller's state survives a restart from D1 over the proposed tables", "suite": "ha-store-d1", "check": "restart from D1 keeps the fencing epoch (never reused)", "ci": "not in SUITES yet: line requested from S03" },
+        { "claim": "Reviewed node manifests pass the CI preflight", "suite": "control-plane-observe", "check": "CI preflight: the reviewed manifests pass" }
+      ],
+      "owner_only": ["Sign-off of the simulator gate by the release/infra owner"]
+    },
+    {
+      "gate": "shadow",
+      "issues": ["#214"],
+      "evidence": "A real node answers in parallel with managed providers. Disagreement rate, latency and availability are recorded over the shadow period, and nothing it returns is published",
+      "approver": "data steward with release/infra owner",
+      "proven_offline": [
+        { "claim": "A verified endpoint in shadow is not routable and gets no allocation", "suite": "node-journey", "check": "2b verified but in shadow: still not routable" }
+      ],
+      "owner_only": ["A real node exists and is enrolled (row owner-operated-nodes or hosted-rpc-contract)", "Production credentials issued through enrollment with step-up (row production-credentials)", "The shadow period on real traffic and its approval"]
+    },
+    {
+      "gate": "canary",
+      "issues": ["#214"],
+      "evidence": "The smallest traffic allocation serves published reads. Failback to managed providers is tested per chain, and operations cover is in place (row operations-cover)",
+      "approver": "release/infra owner",
+      "proven_offline": [
+        { "claim": "A canary allocation serves a small share and every answer equals the chain's value at the checkpoint", "suite": "node-journey", "check": "4d every canary answer equals the chain's own value at the checkpoint" },
+        { "claim": "Failback happens only after consecutive eligible rounds at a matching checkpoint hash", "suite": "node-journey", "check": "6a failback to OWN only after 3 consecutive eligible rounds" },
+        { "claim": "A routing rollback needs a second person", "suite": "routing-revisions", "check": "rollback still needs a second person" }
+      ],
+      "owner_only": ["Operations cover in place (row operations-cover)", "Canary traffic on a real node and its approval"]
+    },
+    { "gate": "primary", "issues": ["#215"], "evidence": "Canary objectives are met over the agreed window and a rollback was rehearsed", "approver": "designated owner (final activation decision)", "proven_offline": [], "owner_only": ["Canary objectives met over the agreed window on a real node", "A rollback rehearsed on the real node", "The final activation decision (designated owner)"] }
   ],
   "reviews": [
     { "gate": "M1", "status": "pending", "date": null, "by": null },
