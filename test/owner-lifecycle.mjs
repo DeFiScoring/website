@@ -36,6 +36,7 @@ const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyF
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
   ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles", ADMIN_BOOTSTRAP_ADDRESS: addrFor(0xd1),
+  STEP_UP_FRESHNESS_MS: "300000",   // fixture value; the real window is an owner decision (#242)
 };
 const db = env.HEALTH_DB;
 const ctx = { waitUntil() {} };

@@ -22,7 +22,7 @@ async function guarded(fn) {
   try { return await fn(); }
   catch (e) {
     if (e instanceof AuditError) return auditErrorResponse(e);
-    if ((e instanceof OwnerError || e instanceof RoleError) && e.code === "step_up_required" && e.detail) return json(e.detail, e.status);
+    if ((e instanceof OwnerError || e instanceof RoleError) && /^step_up_(required|unavailable)$/.test(e.code) && e.detail && typeof e.detail === "object") return json(e.detail, e.status);
     if (e instanceof OwnerError || e instanceof RoleError) return json({ success: false, error: e.code, reason: e.detail || undefined }, e.status);
     throw e;
   }

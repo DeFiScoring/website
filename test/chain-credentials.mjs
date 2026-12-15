@@ -53,6 +53,8 @@ const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyF
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
   ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles",
+  // Step-up freshness is an owner decision (#242) with no default; a fixture value here.
+  STEP_UP_FRESHNESS_MS: "300000",
   FIXTURE_E1_V1: V1, FIXTURE_E1_V2: V2, FIXTURE_E1_V3: V3, FIXTURE_E2: VB, FIXTURE_PROD: VP, FIXTURE_SWAP: VX,
   fixture_e1: "https://rpc-a.fixture.example/rpc", fixture_e1b: "https://rpc-a2.fixture.example/rpc",
   fixture_e2: "https://rpc-b.fixture.example/rpc", fixture_redir: "https://redir.fixture.example/rpc",

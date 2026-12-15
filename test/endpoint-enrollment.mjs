@@ -27,7 +27,8 @@ function check(name, cond, detail) {
 async function code(fn) { try { await fn(); return null; } catch (e) { return e.code && !String(e.code).startsWith("ERR_") ? e.code : e.message; } }
 
 const G = "0x" + "11".repeat(32), BAD_G = "0x" + "99".repeat(32), NET = "eip155:999999001";
-const env = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles" };
+// Step-up freshness is an owner decision (#242) with no default; a fixture value here.
+const env = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles", STEP_UP_FRESHNESS_MS: "300000" };
 const db = env.HEALTH_DB;
 const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
 await run(`INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fixture-evm','evm',?,?,'FIX',0,0)`, NET, G);

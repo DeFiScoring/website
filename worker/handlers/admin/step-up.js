@@ -24,7 +24,7 @@ async function readBody(request) { try { return await request.json(); } catch { 
 async function guarded(fn) {
   try { return await fn(); }
   catch (e) {
-    if (e instanceof StepUpError) return json({ success: false, error: e.code }, e.status);
+    if (e instanceof StepUpError) return json({ success: false, error: e.code, ...(e.detail ? { reason: e.detail } : {}) }, e.status);
     throw e;
   }
 }

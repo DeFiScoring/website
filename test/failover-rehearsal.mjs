@@ -96,7 +96,8 @@ const A = {
   OWN: spy("OWN", createSimulator205Adapter(iface, E.OWN, { expected: expected.evm })),
   SB: spy("SB", createSimulator205Adapter(iface, E.SB, { expected: expected.evm })),
 };
-const env = { HEALTH_DB: new TxD1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles" };
+// Step-up freshness is an owner decision (#242) with no default; a fixture value here.
+const env = { HEALTH_DB: new TxD1("./migrations"), AUDIT_ENV: "test", AUTHZ_MODE: "roles", STEP_UP_FRESHNESS_MS: "300000" };
 const db = env.HEALTH_DB;
 const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
 await run(`INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('jx-evm','evm',?,?,'FIX',0,0)`, evm.networkId, evm.genesisHash);
