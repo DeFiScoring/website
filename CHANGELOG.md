@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — registry query plans, as-published lifecycle checks, v1 read limit (#150, #152, #166)
+
+- **#150:** `test/registry.mjs` records the SQL and bindings that `resolveDeployment`, `resolveContract`, `listDeployments` and `publishedDeployments` actually send, and asserts each uses an index with `EXPLAIN QUERY PLAN`. With the index disabled in the library (`+asset_id`, `+natural_key`), these checks fail while the older hand-written plan checks still pass.
+- **#152:** fixture 05 checks the current deployment list and the list as published before the fourth deployment was recorded. Fixture 07 checks, in both arrival orders, the ticker and the migrated contract as published before each change was recorded.
+- **#166:** `handleV1` takes an optional `readRateLimit` (the router's per-IP limiter). A refused read gets the typed v1 `rate_limited` error with 429, `Retry-After` and `no-store`. Reads fail open, and corrections keep their own limit. The router line is for session 03.
+
 ## Unreleased — stored score continuity (#590, #591)
 
 - Current-score readers withhold unversioned legacy rows whose four source flags are explicitly `real:false`; history remains intact and a later versioned scan restores display. Explanations, watched wallets and alerts follow the same rule.

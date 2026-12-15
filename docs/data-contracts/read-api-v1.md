@@ -61,7 +61,7 @@ All routes take `as_of` and `known_at` (ISO-8601 or unix ms; `known_at` defaults
   - A current read is `public, max-age=60, must-revalidate`.
   - Errors from 503 are `no-store`.
 - **Licence withholding.** `opts.withheldFields` lists fields a source licence forbids publishing (#114, #195), for example `deployments.decimals`. They are returned `null` with reason `licence`.
-- **Public.** The handler reads no cookie, session or key. Rate limiting stays with the router's per-IP mechanism.
+- **Public.** The handler reads no cookie, session or key. Rate limiting stays with the router's per-IP mechanism. The router passes it as `handleV1`'s `readRateLimit` option, and every GET/HEAD is counted before dispatch. Over the limit, the answer is the typed error `rate_limited`: HTTP 429 with the v1 envelope, `Retry-After` and `cache-control: no-store`. Reads fail open: with no option, or a limiter error, nothing is refused. `POST /api/v1/corrections` keeps its own fail-closed limit (#166, `test/v1-dispatch.mjs`).
 
 ### Errors
 

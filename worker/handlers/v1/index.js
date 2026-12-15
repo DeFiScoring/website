@@ -16,6 +16,16 @@
 // Reads are public: no cookie, session or key is read. Only
 // POST /api/v1/corrections writes, and it fails closed without a limiter
 // or without the KV store the limiter needs.
+//
+// Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
+// when the router passes opts.readRateLimit (the site's rateLimit() bound to
+// a v1 read key), every GET/HEAD is counted per IP before dispatch. A refusal
+// is the typed v1 error `rate_limited` (HTTP 429, Retry-After, no-store), not
+// the site's legacy JSON. Reads fail open like every other read limit here:
+// without the option, or when the limiter itself has no KV, nothing is
+// refused. Router line for Session 03:
+//
+//   handleV1(request, env, { rateLimit: ..., readRateLimit: (r) => rateLimit(r, env, "/api/v1:read", 120, 60) })
 // ----------------------------------------------------------------------------
 
 import { handleV1Corrections } from './corrections.js';
@@ -48,6 +58,19 @@ const ORDER = [
   ['handleV1Directory', handleV1Directory],
 ];
 
+// The typed v1 refusal for a read over its limit. Never cached: the next
+// request after the window must reach the dispatcher.
+function rateLimited(url, refused, opts) {
+  const now = (opts.now || Date.now)();
+  const body = errorBody('rate_limited', 'too many requests from this address; retry after the window', { now, self: url.pathname + url.search });
+  const retry = refused.headers && refused.headers.get('retry-after');
+  return new Response(JSON.stringify(body), {
+    status: ERROR_CODES.rate_limited,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      ...(retry && /^\d+$/.test(retry) ? { 'retry-after': retry } : {}) },
+  });
+}
+
 export async function handleV1(request, env, opts = {}) {
   const url = new URL(request.url);
   if (url.pathname !== '/api/v1' && !url.pathname.startsWith('/api/v1/')) return null;
@@ -58,6 +81,11 @@ export async function handleV1(request, env, opts = {}) {
   // The site's rateLimit() fails open without KV; submissions must not, so
   // without DEFI_CACHE no limiter is passed and corrections answers 503.
   const limiter = typeof opts.rateLimit === 'function' && env?.DEFI_CACHE ? opts.rateLimit : undefined;
+  if ((request.method === 'GET' || request.method === 'HEAD') && typeof opts.readRateLimit === 'function') {
+    let refused = null;
+    try { refused = await opts.readRateLimit(request); } catch { refused = null; }   // fail open
+    if (refused && refused.status === 429) return rateLimited(url, refused, opts);
+  }
   for (const [name, h] of ORDER) {
     const res = await h(request, env, { ...opts, rateLimit: limiter });
     if (res) {

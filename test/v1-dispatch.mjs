@@ -57,6 +57,32 @@ for (const r of V1_ROUTES) {
   check("POST over the limit: 429", lim.status === 429);
   const del = await handleV1(new Request("https://x.test/api/v1/assets", { method: "DELETE" }), { HEALTH_DB: db }, {});
   check("non-GET on a read route: 405", del.status === 405);
+
+  // ---- Read rate limit (#166): the router's per-IP limiter, typed v1 refusal ----
+  const get = (u = "https://x.test/api/v1/assets") => new Request(u, { headers: { "CF-Connecting-IP": "203.0.113.7" } });
+  const fixed = () => Date.parse("2026-12-15T00:00:00Z");
+  const plain = await handleV1(get(), { HEALTH_DB: db }, { now: fixed });
+  const seen = [];
+  const pass = await handleV1(get(), { HEALTH_DB: db }, { now: fixed, readRateLimit: async (r) => { seen.push(r.method); return null; } });
+  check("read limiter consulted for GET, and passing it changes nothing", seen.join() === "GET" && pass.status === plain.status &&
+    (await pass.text()) === (await plain.text()));
+  const over = await handleV1(get("https://x.test/api/v1/rankings/fungible?limit=5"), { HEALTH_DB: db },
+    { now: () => Date.parse("2026-12-15T00:00:00Z"), readRateLimit: async () => new Response("{}", { status: 429, headers: { "Retry-After": "60" } }) });
+  const ob = await over.json();
+  check("over the read limit: typed v1 error rate_limited, 429", over.status === 429 && ob.status === "error" && ob.data.error.code === "rate_limited" &&
+    ob.meta && typeof ob.meta.schema_version === "string" && ob.links.self === "/api/v1/rankings/fungible?limit=5", ob);
+  check("over the read limit: no-store, Retry-After kept, JSON", over.headers.get("cache-control") === "no-store" && over.headers.get("retry-after") === "60" &&
+    over.headers.get("content-type").startsWith("application/json"));
+  const head = await handleV1(new Request("https://x.test/api/v1/assets", { method: "HEAD" }), { HEALTH_DB: db }, { readRateLimit: async () => new Response("", { status: 429 }) });
+  check("HEAD counts as a read", head.status === 429 && head.headers.get("retry-after") === null);
+  const thrown = await handleV1(get(), { HEALTH_DB: db }, { readRateLimit: async () => { throw new Error("KV down"); } });
+  check("read limiter failure fails open (the read is served)", thrown.status === plain.status);
+  const non429 = await handleV1(get(), { HEALTH_DB: db }, { readRateLimit: async () => new Response("", { status: 500 }) });
+  check("only a 429 from the limiter refuses", non429.status === plain.status);
+  let postSeen = 0;
+  const post = await handleV1(new Request("https://x.test/api/v1/corrections", { method: "POST", body }), { HEALTH_DB: db, DEFI_CACHE: KV },
+    { rateLimit: async () => null, readRateLimit: async () => { postSeen++; return new Response("", { status: 429 }); } });
+  check("POST is not counted by the read limiter (corrections keep their own)", postSeen === 0 && post.status !== 429, post.status);
 }
 const failed = results.filter((x) => !x.ok);
 console.log(`\n${results.length - failed.length}/${results.length} v1-dispatch checks passed`);
