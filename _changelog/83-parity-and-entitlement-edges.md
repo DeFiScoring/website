@@ -12,3 +12,7 @@
   Stripe's deleted event; `past_due` keeps Pro inside the paid period and is
   free after it; checkout to Pro, an upgrade to Plus and a downgrade back each
   take effect on the next request.
+- `worker/lib/tiers.js` (owner decision 2026-12-15): an `active` subscription
+  with `cancel_at_period_end` reads as free once `current_period_end` has
+  passed, even if Stripe's `customer.subscription.deleted` never arrives. A
+  missed webhook can no longer keep a paid tier past the paid period.

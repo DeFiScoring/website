@@ -367,6 +367,13 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     check("entitlement: …and keeps Pro's limits (alerts.rules 10, history 30 days)",
       tierLimit(ent.tier, "alerts.rules") === 10 && tierLimit(ent.tier, "history.days") === 30);
 
+    // Missed deleted webhook: the row still says active + cancel_at_period_end, but the period is over.
+    r = await apply("evt_ent_cancel_end_passed", { status: "active", price: "price_pro", periodEnd: nowS - 60, cancelAtEnd: true });
+    ent = await getSubscription(env, "u1");
+    g = await gate("pro");
+    check("entitlement: active + cancel_at_period_end after the period end is free even without a deleted event (402)",
+      r.status === 200 && ent.tier === "free" && ent.status === "active" && g.status === 402 && g.body.current_tier === "free", { r, ent, g });
+
     stripe.next = sub({ status: "canceled", price: "price_pro", periodEnd: nowS - 60, cancelAtEnd: true });
     r = await deliver({ id: "evt_ent_cancel_deleted", type: "customer.subscription.deleted",
       data: { object: sub({ status: "canceled", price: "price_pro", periodEnd: nowS - 60, cancelAtEnd: true }) } });
