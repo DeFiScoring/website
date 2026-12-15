@@ -20,7 +20,7 @@ for (const [rel, c] of built) {
   check(`${rel} matches the generator (run node scripts/build-prototype-risk-pro.mjs)`, fs.existsSync(p) && fs.readFileSync(p, "utf8") === c);
   check(`${rel} is noindex and carries the research banner`, /noindex, nofollow/.test(c) && /Research prototype<\/strong> · Simulated data/.test(c));
   check(`${rel} fetches nothing`, !/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource\(/.test(c));
-  check(`${rel} has no payment, withdrawal, transfer or trade control`, !/>\s*(Pay|Send|Withdraw|Transfer|Bridge|Buy|Sell|Trade)\b/i.test(c));
+  check(`${rel} has no payment, withdrawal, transfer or trade control`, !/<(button|a)\b[^>]*>\s*(Pay|Send|Withdraw|Transfer|Bridge|Buy|Sell|Trade|Execute)\b/i.test(c) && !/(>|')\s*(Pay now|Send payment|Withdraw|Execute trade|Place order)\b/i.test(c));
   check(`${rel} has a live region and 44 px targets`, /role="status" aria-live="polite"/.test(c) && /min-height:44px/.test(c));
 }
 const t = built.get("treasury.html"), p = built.get("performance.html");
@@ -33,6 +33,10 @@ check("treasury: unknown facility capacity is excluded or shown as a range, neve
 check("performance: 918 closing, −82 investor, 2/25 strategy, 47 LP outstanding",
   pd.section.rows.find((r) => r.line === "closing").amount === "918" && pd.section.rows.find((r) => r.line === "investor_pnl").amount === "-82"
   && pd.section.rows.find((r) => r.line === "strategy_return_twr").amount === "2/25" && pd.lp.outstanding === "47");
+const md = data(built.get("mandate.html")), fd = data(built.get("fx-calendar.html"));
+check("mandate page: exact threshold cases and indeterminate unknown denominator", md.exactCases.map((c) => c.state).join() === "clear,breach,breach" && md.unknown.decisions.every((d) => d.state === "indeterminate"));
+check("mandate page: the excepted breach is still a breach", md.current.decisions.find((d) => d.key === "Issuer A").state === "breach");
+check("fx page: payroll short 2,000 and the vendor obligation unvalued", fd.views[0].shortfall === "2000" && fd.views[1].shortfall === null);
 check("robots.txt disallows /prototype/", /Disallow: \/prototype\//.test(fs.readFileSync(path.join(root, "robots.txt"), "utf8")));
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

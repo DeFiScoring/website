@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { allocate, localInstant } from "../worker/lib/risk/cash-allocator.js";
 import { returns, pathFromReturns } from "../worker/lib/risk/performance-ledger.js";
 import { treasurySection, performanceSection, freePreview } from "../worker/lib/risk/pro-report-sections.js";
+import { validatePolicy, evaluatePolicy, withExceptions, dryRun } from "../worker/lib/risk/mandate.js";
+import { obligationView } from "../worker/lib/risk/fx-treasury.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "prototype/risk-pro");
@@ -210,8 +212,93 @@ reportControls("performance_attribution");
   return page({ title: "#784 performance attribution · research prototype", body, data, script });
 }
 
+function mandateData() {
+  const at = "2026-12-10T00:00:00Z";
+  const base = { id: "POL-7", owner: "Portfolio manager M-2", effective_from: "2026-01-01T00:00:00Z", scope: { group_by: "issuer" }, denominator: "portfolio_value", severity: "breach", override_expiry_days: 30, required_review: "Risk committee" };
+  const prior = validatePolicy({ ...base, version: "v3", threshold: { percent: "80", op: "gt" } }).policy;
+  const next = validatePolicy({ ...base, version: "v4 (proposed)", threshold: { percent: "60", op: "gt" } }).policy;
+  const positions = [
+    { position_id: "Issuer A notes", value: "8004", groups: { issuer: "Issuer A", custodian: "Custodian K", oracle: "Oracle O1", bridge: "none", market: "Market M1" } },
+    { position_id: "Issuer B fund", value: "1996", groups: { issuer: "Issuer B", custodian: "Custodian K", oracle: "Oracle O2", bridge: "Bridge X", market: "Market M2" } },
+  ];
+  const frozen = [...positions];
+  const unknownDenom = [...positions, { position_id: "Unpriced vault share", value: null, groups: { issuer: "Issuer C" } }];
+  const ev = evaluatePolicy(prior, frozen, { at });
+  const ex = withExceptions(ev, [{ id: "EX-12", key: "Issuer A", policy_version: "v3", assigned_to: "Reviewer R-4", state: "approved", expires_at: "2026-12-31T00:00:00Z", trace: [{ at: "2026-12-02", by: "M-2", action: "requested" }, { at: "2026-12-03", by: "R-4", action: "approved" }] }], { now: at });
+  return { at, prior, next, positions, current: ex, dry: dryRun(prior, next, frozen, { at }), unknown: evaluatePolicy(prior, unknownDenom, { at }), preview: freePreview("treasury_schedule"),
+    exactCases: ["8000", "8004", "8006"].map((a) => ({ share: (Number(a) / 100).toFixed(2) + "%", state: evaluatePolicy(prior, [{ position_id: "a", value: a, groups: { issuer: "A" } }, { position_id: "b", value: String(10000 - Number(a)), groups: { issuer: "B" } }], { at }).decisions[0].state })) };
+}
+
+function fxData() {
+  const at = "2026-12-20T00:00:00Z";
+  const NY = { holidays: ["2026-12-25"] }, TGT = { holidays: ["2026-12-25", "2026-12-28"] };
+  const usdRoute = { id: "US wire", tz: "America/New_York", cutoff: "15:00", credit_time: "17:00", min_bd: 0, max_bd: 1, calendar: NY, guaranteed: true };
+  const eurRoute = { id: "EUR transfer", tz: "Europe/Berlin", cutoff: "14:00", credit_time: "16:00", min_bd: 1, max_bd: 2, calendar: TGT, guaranteed: false };
+  const rates = [{ pair: "EUR/USD", bid: "1.08", ask: "1.09", as_of: "2026-12-17T00:00:00Z", version: "FX-17DEC", executable: true }];
+  const payroll = obligationView({ id: "Payroll (USD)", ccy: "USD", amount: "5000", due_local: { date: "2026-12-22", time: "17:00", tz: "America/New_York" } }, [
+    { id: "Settled USD balance", ccy: "USD", amount: "2000", credited_at: "2026-12-18T15:00:00Z" },
+    { id: "Friday USD wire (after cutoff)", ccy: "USD", amount: "1000", instruction_at: "2026-12-18T21:00:00Z", route: usdRoute },
+    { id: "EUR receipt 1,000 (partial, uncertain FX)", ccy: "EUR", amount: "1000", instruction_at: "2026-12-18T12:00:00Z", route: eurRoute },
+    { id: "Late beneficiary credit", ccy: "USD", amount: "500", credited_at: "2026-12-23T14:00:00Z" },
+  ], rates, { at });
+  const vendor = obligationView({ id: "Vendor (EUR)", ccy: "EUR", amount: "2000", due_local: { date: "2026-12-29", time: "16:00", tz: "Europe/Berlin" } }, [
+    { id: "Settled EUR balance", ccy: "EUR", amount: "800", credited_at: "2026-12-18T10:00:00Z" },
+    { id: "CHF receipt (no FX route)", ccy: "CHF", amount: "300", credited_at: "2026-12-18T10:00:00Z" },
+  ], rates, { at });
+  return { at, views: [payroll, vendor], rates, preview: freePreview("treasury_schedule") };
+}
+
+function mandatePage() {
+  const data = mandateData();
+  const body = `
+<h1>Investment policy limits</h1>
+<p class="k">As of <time datetime="${data.at}">10 Dec 2026</time> · frozen exposure · policy owner ${data.prior.owner} · review ${data.prior.required_review}</p>
+<div role="status" aria-live="polite" id="live"></div>
+<div class="grid">
+<section class="card" aria-labelledby="h-prior"><h2 id="h-prior">Current policy ${data.prior.version}</h2><p>Single issuer above ${data.prior.threshold.percent}% of portfolio value is a breach.</p><ul id="prior"></ul></section>
+<section class="card" aria-labelledby="h-next"><h2 id="h-next">Proposed ${data.next.version}</h2><p>Single issuer above ${data.next.threshold.percent}% (dry run on the same frozen exposure).</p><ul id="next"></ul></section>
+</div>
+<section aria-labelledby="h-exp"><h2 id="h-exp">Exposure by group</h2><div class="toolbar"><label for="grp">Group by </label><select id="grp">${["issuer", "custodian", "oracle", "bridge", "market"].map((g) => `<option>${g}</option>`).join("")}</select></div>
+<div class="tablewrap"><table id="exp"><caption class="k">Values in USD. Unassessed positions are listed, never dropped.</caption><thead><tr><th scope="col">Group</th><th scope="col">Position</th><th scope="col" class="num">Value</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-exact"><h2 id="h-exact">Exact threshold check</h2><ul>${data.exactCases.map((c) => `<li>${c.share}: <span class="${c.state === "breach" ? "s-bad" : "s-ok"}">${c.state}</span></li>`).join("")}</ul>
+<p class="s-warn">With an unpriced vault share the result is <strong>${data.unknown.decisions[0].state}</strong> (${data.unknown.decisions[0].reason.replace(/_/g, " ")}), not clear.</p></section>
+<section aria-labelledby="h-ex"><h2 id="h-ex">Exception</h2><div id="exc"></div></section>
+<section aria-labelledby="h-rep"><h2 id="h-rep">Pro report</h2><div id="report"></div></section>`;
+  const script = commonScript + `
+const currentSection = () => ({ section_hash: "sha256:policy-comparison-preview", rows: DATA.dry.changes });
+const li = (d) => '<li><span class="' + (d.state === "breach" ? "s-bad" : d.state === "clear" ? "s-ok" : "s-warn") + '">' + esc(d.key) + ': ' + esc(d.state) + (d.excepted ? ' (exception EX-12 active, breach still shown)' : '') + '</span></li>';
+document.getElementById("prior").innerHTML = DATA.current.decisions.map(li).join("");
+document.getElementById("next").innerHTML = DATA.dry.proposed.decisions.map(li).join("");
+function exp(){ const g = document.getElementById("grp").value; document.querySelector("#exp tbody").innerHTML = DATA.positions.map((p) => '<tr><td>' + esc(p.groups[g]) + '</td><td>' + esc(p.position_id) + '</td><td class="num">' + fmt(p.value) + '</td></tr>').join(""); say("Grouped by " + g + "."); }
+document.getElementById("grp").onchange = exp; exp();
+const e = DATA.current.decisions.find((d) => d.exception);
+document.getElementById("exc").innerHTML = '<p>' + esc(e.exception.id) + ' assigned to ' + esc(e.exception.assigned_to) + ', ' + esc(e.exception.state) + ', expires ' + esc(e.exception.expires_at.slice(0,10)) + '. When it expires or is rejected the breach is shown again.</p><ol>' + e.exception.trace.map((t) => '<li>' + esc(t.at) + ' ' + esc(t.by) + ' ' + esc(t.action) + '</li>').join("") + '</ol>';
+reportControls("policy_comparison");
+`;
+  return page({ title: "#827 investment policy limits · research prototype", body, data, script });
+}
+
+function fxPage() {
+  const data = fxData();
+  const body = `
+<h1>Treasury calendar · two currencies</h1>
+<p class="k">Valued at <time datetime="${data.at}">20 Dec 2026</time> · rate EUR/USD bid ${data.rates[0].bid} / ask ${data.rates[0].ask} (${data.rates[0].version}) · conditional and late amounts are never spendable</p>
+<div role="status" aria-live="polite" id="live"></div>
+<section aria-labelledby="h-agenda"><h2 id="h-agenda">Agenda by due date</h2><div id="agenda"></div></section>
+<section aria-labelledby="h-print"><h2 id="h-print">Print table</h2><div class="tablewrap"><table id="tbl"><caption class="k">Amounts in each obligation's currency.</caption><thead><tr><th scope="col">Obligation</th><th scope="col">Due (UTC)</th>${["settled", "guaranteed by deadline", "conditional", "restricted", "late", "unknown"].map((b) => `<th scope="col" class="num">${b}</th>`).join("")}<th scope="col" class="num">Shortfall</th></tr></thead><tbody></tbody></table></div></section>
+<section aria-labelledby="h-rep"><h2 id="h-rep">Pro annex</h2><div id="report"></div></section>`;
+  const script = commonScript + `
+const currentSection = () => ({ section_hash: "sha256:fx-annex-preview", rows: DATA.views });
+document.getElementById("agenda").innerHTML = DATA.views.map((v) => '<details><summary><span class="' + (v.shortfall === "0" ? "s-ok" : v.shortfall == null ? "s-warn" : "s-bad") + '">' + esc(v.obligation) + ': ' + (v.shortfall == null ? "not valued (missing FX route)" : "short " + fmt(v.shortfall) + " " + v.ccy) + '</span> · due ' + esc(v.due_utc) + '</summary><div><ul>'
+  + v.rows.map((r) => '<li>' + esc(r.leg) + ': ' + esc(r.bucket.replace(/_/g, " ")) + (r.amount ? ' ' + esc(r.amount) + ' ' + v.ccy + (r.rate && r.rate !== "1" ? ' at ' + esc(r.rate) + ' (' + esc(r.side.replace(/_/g, " ")) + ')' : '') : '') + '</li>').join("") + '</ul></div></details>').join("");
+document.querySelector("#tbl tbody").innerHTML = DATA.views.map((v) => '<tr><th scope="row">' + esc(v.obligation) + '</th><td>' + esc(v.due_utc) + '</td>' + ["settled","guaranteed_by_deadline","conditional","restricted","late","unknown"].map((b) => '<td class="num">' + esc(v.buckets[b]) + '</td>').join("") + '<td class="num">' + (v.shortfall == null ? "not valued" : esc(v.shortfall)) + '</td></tr>').join("");
+reportControls("fx_annex");
+`;
+  return page({ title: "#829 two-currency treasury calendar · research prototype", body, data, script });
+}
+
 export function buildAll() {
-  return new Map([["treasury.html", treasuryPage()], ["performance.html", performancePage()]]);
+  return new Map([["treasury.html", treasuryPage()], ["performance.html", performancePage()], ["mandate.html", mandatePage()], ["fx-calendar.html", fxPage()]]);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
