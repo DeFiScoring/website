@@ -189,6 +189,51 @@
         { "issue": "#115", "milestone": "M3", "relation": "later" },
         { "issue": "#254", "milestone": "M3", "relation": "later" }
       ]
+    },
+    {
+      "id": "outside-cpu-batch-compute",
+      "item": "Managed CPU batch compute for offline model runs (Cloudflare Containers or an outside provider), dispatched through the offline run manifest and result envelope (#529)",
+      "unlocks": "Offline runs whose measured run time or memory does not fit in-repository tooling, CI or Cloudflare-hosted jobs",
+      "without_it": "Offline model research runs in in-repository JavaScript, in CI and on the local runner (#529); every fit measured so far completes in milliseconds (#530 spike), so no workload needs it today (#528)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#528", "milestone": null, "relation": "later" },
+        { "issue": "#529", "milestone": "M2", "relation": "later" },
+        { "issue": "#516", "milestone": null, "relation": "later" },
+        { "issue": "#509", "milestone": null, "relation": "later" }
+      ]
+    },
+    {
+      "id": "outside-accelerator-compute",
+      "item": "Accelerator (GPU) compute for offline model research",
+      "unlocks": "Model families whose measured CPU run does not complete in an acceptable time, benchmarked on the same job and dataset on CPU and accelerator",
+      "without_it": "No model family that needs an accelerator is admitted; advanced families stay gate_unmet in the entry table (#516), and CPU tooling covers every estimator in use (#528)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#528", "milestone": null, "relation": "later" },
+        { "issue": "#516", "milestone": null, "relation": "later" }
+      ]
+    },
+    {
+      "id": "outside-analytical-store",
+      "item": "A columnar analytical store for history scans outside D1 and the evidence store",
+      "unlocks": "History and backtest scans whose measured D1 size or scan time exceeds the limits recorded in the data-plane decision (#193)",
+      "without_it": "History scans are limited to D1 and the evidence store (#196); walk-forward runs read point-in-time archives offline (#245, #248) (#528)",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        { "issue": "#528", "milestone": null, "relation": "later" },
+        { "issue": "#203", "milestone": null, "relation": "later" },
+        { "issue": "#248", "milestone": "M2", "relation": "later" }
+      ]
     }
   ],
   "pending_before_gate": [
