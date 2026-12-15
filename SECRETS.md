@@ -94,7 +94,10 @@ Visible in the deployed bundle. Not secret. Edit `wrangler.jsonc` and redeploy.
 
 | Name | Purpose |
 |---|---|
-| `ADMIN_BOOTSTRAP_ADDRESS` | Public 0x address that auto-grants `admin` on first SIWE login. ⚠️ moved here from secrets — see "Migration steps" below |
+| `ADMIN_BOOTSTRAP_ADDRESS` | Public 0x address *nominated* for the owner bootstrap ceremony (#243, `docs/owner-lifecycle.md`). Nomination grants no role: the nominee must complete the step-up-protected ceremony, once per environment. **Retiring:** until cut-over it still sets the legacy admin flag on that wallet's first SIWE login. That path is removed only after a successful ceremony and rehearsal. ⚠️ moved here from secrets — see "Migration steps" below |
+| `STEP_UP_ENFORCE`, `STEP_UP_METHODS`, `STEP_UP_FRESHNESS_MS` | Step-up rollout (#242, `docs/step-up.md`). The freshness window is an owner decision with **no default**: unset means step-up is unavailable and enforced actions fail closed. Not set in `wrangler.jsonc` today. |
+| `OWNER_RECOVERY_WAIT_MS` | Owner-recovery waiting period (#243). An owner decision with **no default**: unset means every recovery step is refused (cancel still works). Not set today. |
+| `IDENTITY_LINK_OPTION`, `IDENTITY_LINK_LIFETIME_MS`, `IDENTITY_LINK_MODE` | Verified identity link (#238). The option and the lifetime are owner decisions with **no default**: unset means no link can be created. Mode defaults to `off`. Not set today. |
 | `ALLOWED_ORIGINS` | CORS allow-list (comma-separated) |
 | `ETH_RPC_URL` | Public RPC fallback |
 | `PROTOCOL_CATALOG_URL`, `SNAPSHOT_API_URL` | Public data sources |
@@ -172,7 +175,7 @@ Copy `.env.example` to `.env` and edit. `.env` is gitignored.
 To execute the destination changes documented above:
 
 1. **Set `CLOUDFLARE_API_TOKEN` in GitHub Actions Secrets** so the new workflow can deploy.
-2. **Paste your real admin address** into `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently `0x0000…0000` placeholder).
+2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently a `0x0000…0000` placeholder). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
 3. **Deploy once** (manually or via a push) so the new var is live.
 4. **Remove the old secret** so it can't drift:
    ```sh
