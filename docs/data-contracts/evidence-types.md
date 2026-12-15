@@ -7,7 +7,7 @@ Version: `1`. Changing a type, sub-kind or mandatory field is a contract change:
 
 | Type | Can attest | Cannot attest | Sub-kinds | Type-specific mandatory fields |
 |---|---|---|---|---|
-| `chain_state` | contract or account state at a specific block | market value; any legal claim | `account_balance`, `contract_call`, `tx_count`, `block_tip`, `gas_price` | `chain_id`, `block_number`, `block_hash`, `finality` |
+| `chain_state` | contract or account state at a specific block, and the logs a block emitted | market value; any legal claim; that an event was an incident | `account_balance`, `contract_call`, `tx_count`, `block_tip`, `gas_price`, `event_log` (#508) | `chain_id`, `block_number`, `block_hash`, `finality` |
 | `chain_index` | a third party's derived view of history (transfers, token discovery, ownership, off-chain signed votes) | completeness; finality | `token_discovery`, `transfer_history`, `nft_ownership`, `event_logs`, `offchain_governance` | — |
 | `market_feed` | a vendor's aggregated price, supply or rate | executable liquidity; independence from other figures of the same vendor | `spot_price`, `fx_rate`, `supply`, `identifier_lookup` | — |
 | `protocol_aggregate` | a vendor's computed aggregate (e.g. TVL) | the holdings of any party | `tvl`, `protocol_metadata` | — |

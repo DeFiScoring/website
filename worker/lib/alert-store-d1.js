@@ -2,9 +2,8 @@
  * worker/lib/alert-store-d1.js — D1 implementation of the AlertRepository
  * contract in worker/lib/alert-store.js (#221, #228).
  *
- * Not wired: no cron or route uses it yet, and the tables it needs are a
- * proposal (test/fixtures/alert-d1/proposed-alert-store.sql) until session 03
- * allocates a migration slot on #200. It passes checkRepositoryContract()
+ * Not wired: no cron or route uses it yet. Its tables are migration
+ * 0040_alert_store.sql (slot allocated by session 03 on #200). It passes checkRepositoryContract()
  * unchanged, the same checks the in-memory store passes.
  *
  * Atomic commit without branching. A D1 batch is one transaction but cannot

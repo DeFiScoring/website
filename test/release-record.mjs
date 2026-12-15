@@ -671,7 +671,7 @@ check("deploy.yml: every checkout drops the Git credential (persist-credentials:
 check("deploy.yml: workflow token stays contents: read", /^permissions:\n  contents: read\n/m.test(wf) && !/contents: write/.test(wf));
 check("deploy.yml: Ruby stays pinned to 3.3.14", /ruby-version: '3\.3\.14'/.test(build));
 check("deploy.yml: the build job runs every PR gate on the candidate — dry-run, its negative fixtures and the browser checks",
-  /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /playwright install/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
+  /check-dryrun\.mjs --run/.test(build) && /test\/dryrun\.mjs --live/.test(build) && /scripts\/browser-install\.sh chromium/.test(build) && /test\/onboarding-a11y\.cjs/.test(build));
 check("deploy.yml: the build job proves the checks left the candidate unchanged, after the browser checks",
   build.indexOf("release-assets.mjs verify") > build.indexOf("onboarding-a11y"));
 check("deploy.yml: build exports the digests as job outputs and upload verifies the artifact against them",
@@ -691,7 +691,9 @@ check("deploy.yml: the schema gate reads the owner's attestation variable, never
 check("deploy.yml: upload downloads the candidate by immutable artifact id, failing on a digest mismatch",
   /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/.test(upload) && /digest-mismatch: error/.test(upload) && /artifact_id: \$\{\{ steps\.candidate-artifact\.outputs\.artifact-id \}\}/.test(build));
 check("deploy.yml: only the browser INSTALL is retried, never the browser check",
-  /for i in 1 2 3; do\n\s+npx playwright install/.test(build) && /- name: Onboarding and drawer accessibility \(browser\)\n\s+run: node test\/onboarding-a11y\.cjs\n/.test(build));
+  // #579: the shared scripts/browser-install.sh retries the install only.
+  /run: scripts\/browser-install\.sh chromium\n/.test(build) && /node scripts\/browser-revision\.mjs chromium/.test(build) &&
+  !/continue-on-error/.test(build) && /- name: Onboarding and drawer accessibility \(browser\)\n\s+run: node test\/onboarding-a11y\.cjs\n/.test(build));
 check("deploy.yml: the record carries candidate, schema and artifact evidence",
   /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
 check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));

@@ -241,6 +241,17 @@ await section("table facts", async () => {
     const t = await tablesByMigration(tmp);
     check("facts: a rebuild (temp table, drop, rename) leaves the table with its first migration; drops and temp names vanish",
       t["0001_init.sql"].join() === "sessions" && t["0002_rebuild.sql"].join() === "identities", t);
+    // #560: a file whose prerequisite was removed is named, not a crash.
+    fs.writeFileSync(path.join(tmp, "migrations/0003_needs_gone.sql"), "ALTER TABLE gone ADD COLUMN x TEXT;");
+    fs.writeFileSync(path.join(tmp, "migrations/0004_later.sql"), "CREATE TABLE later (id TEXT);");
+    const errs = [];
+    const t2 = await tablesByMigration(tmp, undefined, (e) => errs.push(e));
+    check("facts (#560): a file that fails after its predecessors is reported with its error; it and later files get no tables",
+      errs.length === 1 && errs[0].file === "0003_needs_gone.sql" && /no such table: gone/.test(errs[0].message)
+      && t2["0004_later.sql"].length === 0 && t2["0001_init.sql"].join() === "sessions", { errs, t2 });
+    let threw = false;
+    try { await tablesByMigration(tmp); } catch { threw = true; }
+    check("facts: without an error callback the failure still throws (callers that expect a full replay)", threw);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -387,6 +398,29 @@ await section("repository", async () => {
   const facts = await readFacts(root);
   const repo = checkIndex(index, facts);
   check("repo: docs/contract-index.json agrees with migrations/, worker/ and the contract docs", repo.ok, repo.problems);
+  {
+    // #560: an early migration removed from a candidate (0007, which later
+    // files alter) is named three ways, never a crash or a cascade of
+    // table-missing for every table after it.
+    const tmp = temp("removed");
+    try {
+      fs.mkdirSync(path.join(tmp, "migrations"));
+      const kept = facts.migrationFiles.filter((f) => !f.startsWith("0007_"));
+      for (const f of kept) fs.copyFileSync(path.join(root, "migrations", f), path.join(tmp, "migrations", f));
+      let replayError = null;
+      const tables = await tablesByMigration(tmp, kept, (e) => { replayError = e; });
+      const removed = checkIndex(index, { ...facts, migrationFiles: kept,
+        checksums: Object.fromEntries(kept.map((f) => [f, facts.checksums[f]])), tables, replayError });
+      const codes = removed.problems.map((p) => p.code);
+      const base = checkAgainstBase({ ...facts, migrationFiles: kept, checksums: Object.fromEntries(kept.map((f) => [f, facts.checksums[f]])) },
+        { ref: "fixture", commit: "fixture", migrations: facts.checksums });
+      check("repo (#560): removing 0007 from a candidate is named (migration-missing, migration-unreplayable, migration-removed-since-base) without a table-missing cascade",
+        codes.includes("migration-missing") && codes.includes("migration-unreplayable") && !codes.includes("table-missing")
+        && base.problems.some((p) => p.code === "migration-removed-since-base" && /0007_alerts/.test(p.detail)), { codes, base: base.problems });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
   // Stale tables, routes and runner lines are listed, not failed
   // (rules.promotion): a SUITES line applied by the integrator, or a table
   // whose migration lands, does not turn `npm test` red on its own.

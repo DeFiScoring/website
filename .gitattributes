@@ -1,3 +1,2 @@
-# A patch file's blank context lines are a single space by format; the
-# whitespace check (security-quality.yml) must not reject them.
-docs/handoffs/**/*.patch -whitespace
+# A blank context line in a unified diff is one space. That is the diff format, not a mistake.
+docs/handoffs/**/*.patch whitespace=-blank-at-eol
