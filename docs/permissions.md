@@ -134,6 +134,30 @@ built.
 - `GET /api/admin/roles/me` returns the caller's effective permissions so the
   console can render. The server never trusts that list back.
 
+## Console sections
+
+`CONSOLE_SECTIONS` maps each console section to the permission that shows it
+and the actions it may offer. `consoleView(permissions)` returns only the
+sections the caller may read and, within them, only the actions the caller
+holds. The node console (`nodes`, `admin/nodes.html`) offers no action for any
+role (owner decision on #244). The console is meant to render from
+`GET /api/admin/roles/me` through `consoleView`; the server still decides
+every request.
+
+## Authorization matrix tests (#240)
+
+`test/admin-authz.mjs` runs every principal fixture against every routed
+`/api/admin/*` endpoint (247 cells today). Four classes cannot be reached
+through routes yet, so they run at library level against the handler modules:
+step-up required (#242), email never an authorization source (#238, the part
+that needs no owner decision), the last-owner 409 (#243) and console parity
+(#244). The route-level versions, and the `identity_link_required` cell that
+needs the #238 decision, are printed as pending.
+
+Runtime baseline: about 0.3 s for the whole suite on a developer machine
+(2026-12-15). Proposed budget: 5 s. This is a proposal for the owner, not a
+recorded decision.
+
 ## Cut-over (`AUTHZ_MODE`)
 
 | Mode | Decision | Use |
@@ -160,4 +184,6 @@ edit those files (#200).
 - Version 2 (2026-12-15, S09): applied the 14 owner-decided node changes from
   #214 (2026-12-10 answer 1a, 2026-12-13). Added `registry.endpoint.retire`
   (`RETIRE_PERMISSION`) separate from register. Owner description updated.
+  Added `CONSOLE_SECTIONS` and `consoleView` (#240 UI parity) and the
+  library-level authorization cells.
 - Version 1 (#359): role catalogue, matrix, constraints, cut-over modes.

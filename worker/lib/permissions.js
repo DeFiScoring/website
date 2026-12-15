@@ -238,3 +238,30 @@ export function authorize(principal, action, resource = {}, { mode = "legacy", n
 export function effectivePermissions(principal, { mode = "legacy", now } = {}) {
   return Object.keys(PERMISSIONS).filter((a) => authorize(principal, a, {}, { mode, now }).allow);
 }
+
+/**
+ * Console sections and the permissions behind them (#240 UI parity, #244).
+ * A section is shown only when the caller holds its `read` permission, and
+ * offers only the `actions` the caller holds. `nodes` (admin/nodes.html) is
+ * read-only for every role (owner decision on #244), so it has no actions.
+ * The console renders from GET /api/admin/roles/me through consoleView(); the
+ * server still decides every request.
+ */
+export const CONSOLE_SECTIONS = Object.freeze({
+  users:         { read: "users.read",         actions: ["users.suspend", "users.note", "users.admin_flag"] },
+  subscriptions: { read: "subscriptions.read", actions: ["subscriptions.cancel", "subscriptions.refund", "subscriptions.tier_override"] },
+  alerts:        { read: "alerts.read",        actions: ["alerts.replay"] },
+  leads:         { read: "leads.read",         actions: ["leads.opt_out", "leads.delete"] },
+  retention:     { read: "retention.run",      actions: ["retention.run"] },
+  health:        { read: "health.read",        actions: [] },
+  audit:         { read: "audit.read",         actions: [] },
+  nodes:         { read: "registry.read",      actions: [] },
+});
+
+/** The sections (and actions within them) a permission list may see. Unknown permissions are ignored. */
+export function consoleView(permissions = []) {
+  const held = new Set(permissions);
+  return Object.entries(CONSOLE_SECTIONS)
+    .filter(([, s]) => held.has(s.read))
+    .map(([section, s]) => ({ section, actions: s.actions.filter((a) => held.has(a)) }));
+}
