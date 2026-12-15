@@ -89,6 +89,12 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
     usable.push({ t, dev: Number(Math.abs(median(prices) / reference_value - 1).toFixed(10)) });
   }
   const base = { venues, as_of: ts.length ? ts[ts.length - 1] : null };
+  // Prices that exist but have all aged out of the window are stale, not missing venues (#621):
+  // the stale reason must persist as the clock moves on with no new data.
+  const earlier = inWin.length ? [] : points.filter((p) => p && !Number.isNaN(ms(p.t)) && ms(p.t) < ms(window.start)).map((p) => p.t).sort((a, b) => ms(a) - ms(b));
+  if (as_of && earlier.length) {
+    return { venues, as_of: earlier[earlier.length - 1], state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
+  }
   if (!usable.length) return { ...base, state: conflicted ? 'conflicting' : 'insufficient_venues', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
   if (as_of && ms(as_of) - ms(usable[usable.length - 1].t) > max_age_seconds * 1000) {
     return { ...base, state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
