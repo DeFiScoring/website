@@ -45,6 +45,10 @@ Values are set after baseline measurement (#247) and published with their effect
 
 ## 5. Abstention reason codes
 
+Contract version: `1`. Contract hash: `df3d40cd9f247584a0f061208519bc79728605f2159de6b04b416bb209f63a60` (SHA-256 of the contract body in `ABSTENTION_CONTRACT`: version, reason codes with their text and whether dimensions are shown, publication states, dimension states and the absent label).
+
+The codes below, the states in §6 and the label in §7 form one versioned contract. Adding, removing, renaming or reordering any of them needs a new contract version, a new hash and an update to this table; `test/asset-bands.mjs` pins the hash, and the browser mirror carries the same version. A published item records the version it was decided under (see §8).
+
 Stable codes, in precedence order. The first that applies is the primary reason; the rest are secondary.
 
 | Code | Condition | Dimensions shown? |
@@ -66,9 +70,21 @@ Stable codes, in precedence order. The first that applies is the primary reason;
 Rules:
 1. An overall rating is computed only when every required dimension is `assessed`. A missing dimension is never replaced by a neutral value.
 2. Aggregation is a parameter: `worst_of`, or `weighted_mean` with a declared weight for every required dimension. A required dimension without a weight refuses aggregation (`class_model_not_ready`).
+   - **Non-compensating dimensions (#525).** A `weighted_mean` document must also declare `aggregation.non_compensating`: a non-empty list of weighted required dimensions. The overall severity is then `max(rounded weighted mean, severity of each declared dimension)`, so a dimension held at a minimum severity (for example by an override cap, [overrides.md](overrides.md)) cannot be averaged into a more favourable overall value. `aggregationProblems(doc)` returns `aggregation_non_compensating_undeclared` for a document without the list, `aggregation_non_compensating_unknown:<dim>` for a name that is not a weighted required dimension, and `aggregation_weight_missing:<dim>` for a required dimension without a weight. Registration calls it, so a new document without the declaration is refused.
+   - **Historical documents.** A `weighted_mean` document registered before the declaration existed has no `non_compensating` key. Parameters are immutable, so `decide()` keeps its original arithmetic and its snapshots reconstruct unchanged (#179). It cannot be re-registered without the declaration; changing the rule for that model means a new version.
+   - `worst_of` already never compensates and takes no declaration.
 3. A stale, conflicting or insufficient dimension is shown with its state and no value.
 4. Every withheld or partial result carries exactly one primary reason code from §5.
+5. **Explicitly supported dimensions (#186).** A version may declare `dimensions.standalone`, a subset of its declared dimensions. While the overall rating is withheld with `class_model_not_ready` (the gate has not passed, the version is not active, or its thresholds are unset or not yet effective), only those dimensions are shown. If the thresholds are not set and in effect, they are shown with their severity but without a band label, because a band table that is not in effect is not presented as one. A version that declares an empty list shows no dimension while not ready. A version without the key shows every assessed dimension, as before. Hard reasons (§5, "no") still show nothing, and other reasons are unaffected.
 
 ## 7. The absent-score label
 
 One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
+
+## 8. Version and history
+
+Each newly published snapshot item names the contract version it was decided under in `abstention_contract` (inside the hashed item). Items stored before the key existed keep their bytes and hash and carry no `abstention_contract`. The reconstruction comparison is unaffected because it compares state, overall, dimensions and reasons. Registration refuses a gated parameter document whose aggregation or standalone declaration fails these rules (`aggregationProblems`).
+
+History:
+- Contract `1` (2026-12-14): first versioned form of the reason codes, states and absent label (unchanged from the draft). Added the `non_compensating` declaration for `weighted_mean` (#525) and the `standalone` dimension declaration (#186). Wallet bands unchanged.
+- 2026-12-14: snapshot items record `abstention_contract`; registration checks the aggregation declarations.
