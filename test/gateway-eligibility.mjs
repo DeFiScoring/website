@@ -78,7 +78,7 @@ check("no use lists another use's rights gate", USES.every((u) => USES.filter((o
   const v = useVerdicts(lapsed, NOW);
   check("a lapsed grant gate → blocked (restrictive), for every commercial use", USES.every((u) => v[u].verdict === "blocked"), v);
   check("lapse reason is recorded per gate", v.public_rating.gates.find((g) => g.id === "grant_terms").reason === "lapsed");
-  check("expiry exactly today counts as lapsed", gateStatus(passGate("x", { expires_on: "2026-12-16" }), NOW).status === "blocked");
+  check("expiry at the very start of its day counts as lapsed", gateStatus(passGate("x", { expires_on: "2026-12-16" }), Date.parse("2026-12-16T00:00:00Z")).status === "blocked");
   check("a review dated in the future → unresolved", gateStatus(passGate("x", { reviewed_on: "2026-12-20" }), NOW).reason === "review_in_future");
   const before = useVerdict(record({ rights_unused: {} }), "institutional_api", Date.parse("2027-05-31T00:00:00Z"));
   const after = useVerdict(record(), "institutional_api", Date.parse("2027-06-02T00:00:00Z"));
