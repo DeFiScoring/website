@@ -1,0 +1,90 @@
+{
+  "schema": "non-evm-coverage-decision/1",
+  "issue": 187,
+  "snapshot": {
+    "source": "CoinGecko coins/markets, top 100 by market cap, vs_currency=usd",
+    "attribution": "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
+    "retrieved_at_utc": "2026-12-15T10:45:22Z",
+    "sha256": "684b02dd1c272f44258eed4bd0428fe99db6542e99a55e3af0e5368c5d31077e",
+    "committed": false,
+    "why_not_committed": "Third-party market data retrieved without a commercial licence; CoinGecko's terms require separately agreed rights for redistribution, and this repository is public. Licence review is an open dependency (#195)."
+  },
+  "supported_evm_home_chains": [
+    "Ethereum",
+    "Optimism",
+    "Arbitrum One",
+    "Base",
+    "Polygon PoS",
+    "BNB Smart Chain",
+    "Avalanche",
+    "Gnosis",
+    "Linea",
+    "Scroll",
+    "zkSync Era"
+  ],
+  "supported_evm_source": "worker/lib/chains.js on main (11 networks)",
+  "family_by_home_chain": {
+    "TRON": "tron",
+    "XRP Ledger": "xrpl"
+  },
+  "overrides": {},
+  "override_reasons": {
+    "TRON": "Reclassified from 'evm' to 'tron'. TRON's virtual machine is EVM-derived, but addresses are base58check with a 0x41 prefix and its node API is not Ethereum JSON-RPC, so the existing EVM adapter cannot read it (https://developers.tron.network/docs/tvm-vs-evm). Applies to every row whose home chain is TRON.",
+    "XRP Ledger": "Given its own family 'xrpl' (from 'other_account') so the XRPL scenario adds only XRP Ledger, not every account-model network."
+  },
+  "scenarios": [
+    {
+      "id": "S0",
+      "label": "Supported EVM chains only (today)",
+      "adds": []
+    },
+    {
+      "id": "S1",
+      "label": "Any EVM chain (registry extension, no new adapter family)",
+      "any_evm": true,
+      "adds": []
+    },
+    {
+      "id": "S2",
+      "label": "S1 + Bitcoin",
+      "any_evm": true,
+      "adds": [
+        "bitcoin_utxo"
+      ]
+    },
+    {
+      "id": "S3",
+      "label": "S1 + XRP Ledger",
+      "any_evm": true,
+      "adds": [
+        "xrpl"
+      ]
+    },
+    {
+      "id": "S4",
+      "label": "S1 + Solana",
+      "any_evm": true,
+      "adds": [
+        "solana"
+      ]
+    },
+    {
+      "id": "S5",
+      "label": "S1 + TRON",
+      "any_evm": true,
+      "adds": [
+        "tron"
+      ]
+    },
+    {
+      "id": "S6",
+      "label": "S1 + Bitcoin + XRP Ledger + Solana",
+      "any_evm": true,
+      "adds": [
+        "bitcoin_utxo",
+        "xrpl",
+        "solana"
+      ]
+    }
+  ]
+}
