@@ -68,6 +68,18 @@ const events = (store, type) => store.events.filter((e) => e.type === type);
     && seedCov.every((c) => c.published === "unavailable" && c.reason === "no_policy"), { seeded: seeded.length, seedCov });
   check("seeded registry carries no finality policy reference yet (approving one is an owner action)",
     seeded.every((c) => c.finality_policy_ref == null));
+
+  // Real per-chain policy values are owner-only (#208): nothing shipped may carry one,
+  // and the tests use fixture chains with fixture values only.
+  const fsm = await import("node:fs"), pathm = await import("node:path");
+  const walk = (d) => fsm.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(pathm.join(d, e.name)) : [pathm.join(d, e.name)]);
+  const shipped = [...walk("worker").filter((f) => /\.(m?js|ts)$/.test(f)), ...walk("migrations").filter((f) => f.endsWith(".sql"))];
+  const POLICY_VALUE = /\b(?:(?:max_reorg_depth|confirmation_depth|rollup_notion)["']?\s*[:=,]\s*["']?(?:\d+|l[12]_finalized|sequencer_soft)|depth["']?\s*:\s*\d+)\b/;
+  const carriers = shipped.filter((f) => fsm.readFileSync(f, "utf8").split("\n").some((l) => !/^\s*(\/\/|\*|--)/.test(l) && POLICY_VALUE.test(l)));
+  check("owner-only values: no worker module or migration ships a finality policy value (depth, max reorg depth, rollup notion)", carriers.length === 0, carriers);
+  const self = fsm.readFileSync(new URL(import.meta.url), "utf8");
+  const realIds = CHAINS.map((c) => c.id).filter((id) => new RegExp(`(policy\\(|chain_id:\\s*)"${id}"`).test(self));
+  check("owner-only values: every policy in this suite is on a fixture chain, never a chains.js chain", realIds.length === 0, realIds);
 }
 
 // ===== published data only up to the finalized pointer ===================================
