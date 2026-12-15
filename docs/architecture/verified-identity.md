@@ -1,6 +1,10 @@
 # Verified identity linked to the SIWE principal (#238)
 
-Status: **design for the owner's decision.** No schema or enforcement ships with this document. It ships with one contract test, `test/authz-identity-fields.mjs`, which pins the rule that already holds: email and display name are never an authorization source.
+Version 2 (2026-12-15). History at the end.
+
+Status: **design for the owner's decision.** No schema, route or enforcement is wired. What ships:
+- the contract test `test/authz-identity-fields.mjs`, which pins the rule that already holds: email and display name are never an authorization source;
+- `worker/lib/identity-link.js`, an option-neutral contract for the link. It refuses to link anyone until the owner records an option (see "Option-neutral contract" below).
 
 People are named by role only: the designated owner, the verifier, the candidate. Identity details live only in the private record described in `docs/identity-hygiene.md` (#237).
 
@@ -112,6 +116,43 @@ The header shows the session's email beside "admin" today. It should read as a c
   - The principal handed to `authorize()` holds only `id`, `is_admin` and `assignments`.
 - **Mutations.** Four mutations to `requirePrincipal` are each caught: a principal carrying email; display name granting admin; and two that hide the field name from the static check (email granting admin, inheriting a same-email principal's roles).
 
+## Option-neutral contract (`worker/lib/identity-link.js`)
+
+This is the part every option shares. It is tested in section 3 of `test/authz-identity-fields.mjs`. Each case runs
+once under each of A, B and C with a fake adapter, and the outcomes must be identical.
+
+| Recorded unknown | Configuration | While unset |
+| --- | --- | --- |
+| The option (A, B or C), `IDENTITY_OPTION` | `IDENTITY_LINK_OPTION` = `passkey`, `second_signer` or `external_idp` | No link can be proposed or activated: `identity_option_unrecorded` (503). Revocation and suspension still work. |
+| Link lifetime, `LINK_LIFETIME` | `IDENTITY_LINK_LIFETIME_MS` | Activation refused: `link_lifetime_unset` (503). |
+
+Enforcement switch `IDENTITY_LINK_MODE`: `off` (default, today's behaviour), `warn`, `enforce`. An unrecognised value
+is treated as `enforce`.
+
+- **Privileged actions.** Every mutating permission counts as privileged, until `permissions.js` marks
+  `requires_identity_link` per action. Unknown actions fail closed.
+- **Lifecycle.** The transitions are data (`LINK_TRANSITIONS`): none → pending → active → expired, suspended or
+  revoked. A suspended link can be re-activated. An expired link is re-verified as a new pending link. `revoked` is
+  terminal.
+- **Expiry.** An active link is expired from `expires_at` onwards (`now >= expires_at`). `expireLink` marks it and
+  records `system:expiry` as the actor.
+- **Decision.** `requireActiveLink(env, store, principalId, action)` answers 403 with a stable code from
+  `LINK_REFUSALS`: `identity_link_required`, `identity_link_pending`, `identity_link_expired`,
+  `identity_link_suspended` or `identity_link_revoked`.
+- **Separation of duties.** The verifier is never the candidate. Activation is done by the same verifier, under
+  step-up. Suspension and revocation need someone other than the link holder, and a reason.
+- **Reference only.** `record_ref` must be opaque: 8–128 characters from `[A-Za-z0-9._:-]`. A value containing
+  `@`, a wallet address or a run of six or more digits is refused.
+- **The option's own step** is an adapter `{ option, methodClass, verify(evidence) }`, which the chosen option
+  supplies. Its `option` must equal the recorded one, and its method class must belong to that option.
+- **Audit.** Each write returns the audit record to commit with it: `identity.link_propose`, `_activate`, `_expire`,
+  `_suspend` or `_revoke`.
+- **Storage.** Storage is an interface with compare-and-set on `version`. `memoryLinkStore` is the reference. The D1
+  table waits for the option.
+
+Not wired: no route, no migration, and no call from `requirePermission`. Those are requests to S03 and the roles
+owner, made once the option is recorded.
+
 ## Open decisions for the owner
 
 1. Option A, B or C (recommendation: A).
@@ -119,4 +160,9 @@ The header shows the session's email beside "admin" today. It should read as a c
 3. Link lifetime before re-verification (no default proposed).
 4. Who may act as verifier for roles other than owner.
 
-`threat_model.md` is updated in the implementation PR, once the option is chosen.
+`threat_model.md` describes the link contract and its fail-closed state. The option-specific threat notes are added once the option is chosen.
+
+## History
+
+- Version 2 (2026-12-15): added the option-neutral contract `worker/lib/identity-link.js`. It refuses to link until an option is recorded, and the link lifetime has no default.
+- Version 1 (#359): options, recommendation, proposed schema, contract test for identity-like fields.
