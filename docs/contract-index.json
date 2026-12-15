@@ -2889,6 +2889,22 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "action-pins",
+      "test": "test/action-pins.mjs",
+      "pr": 656,
+      "status": "main",
+      "note": "test file merged in #656 (deferred in test/manifest.json until now); runner line applied by the S01 CI session with the #574 pin fixes (2026-12-15)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "crypto-known-answers",
+      "test": "test/crypto-known-answers.mjs",
+      "pr": 655,
+      "status": "main",
+      "note": "test file merged in #655 (deferred in test/manifest.json until now); runner line applied by the S01 CI session with the #578 sign-in known answers (2026-12-15)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "sim-chain",
       "test": "test/sim-chain.mjs",
       "pr": 312,

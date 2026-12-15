@@ -277,6 +277,9 @@ const SUITES = [
   ["financial-deps", "golden-fixture review flag for dependency and runtime changes (#84)"],
   ["identity-hygiene", "identity hygiene: pattern-only, added lines only, values never printed (#237)"],
   ["dependabot-config", "Dependabot config against the repository: ecosystems, limits, cooldowns, no major groups"],
+  ["action-pins", "every action reference in every workflow pinned to a full SHA with an exact, consistent version (#574)"],
+  ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
+  ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
 ];

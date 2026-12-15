@@ -34,7 +34,6 @@ function check(name, cond, detail) {
 
 // Listed 2026-12-14 against main df2de95d. id → owning issue.
 const KNOWN_GAPS = {
-  "pin:tests.yml:ruby/setup-ruby@v1": "#78",          // floating tag in tests.yml jekyll-build
   "aggregate:tests.yml": "#78",                      // no "Tests result" job to require
   "aggregate:pages.yml": "#78",                      // no "Pages result" job to require
   "deploy:candidate/head:null": "#582",              // gh printing `null` records superseded=null

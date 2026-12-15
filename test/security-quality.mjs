@@ -107,6 +107,29 @@ check("pin failure names the line and the fix", /\+\s+- uses: actions\/checkout@
 const synFail = run({ "test/browser-a11y.cjs": "const x = require('node:path'\n" });
 check("syntax failure names the file", /test\/browser-a11y\.cjs/.test(synFail.syntaxOut), synFail.syntaxOut);
 
+// Whole-tree checks that need no install: they run on every PR and in a
+// merge queue, whatever the diff touches (#574, #578).
+const TREE = {
+  "Check every action reference is pinned": "node scripts/action-pins.mjs",
+  "Check action releases and major updates": "node scripts/action-compat.mjs --base HEAD^1",
+  "Check the Dependabot config against the repository": "node test/dependabot-config.mjs",
+};
+for (const [name, cmd] of Object.entries(TREE)) {
+  let script = null;
+  try { script = stepScript(name); } catch { /* reported below */ }
+  check(`step "${name}" runs \`${cmd}\``, script === cmd, script);
+  if (script !== cmd) continue;
+  // The npm test checkout may hold one commit: compare with HEAD there.
+  const o = sh(ROOT, script.replace("HEAD^1", "HEAD"));
+  check(`this tree: "${name}" passes`, o.status === 0, (o.stdout + o.stderr).slice(-600));
+}
+const order = ["Check new action references are pinned", ...Object.keys(TREE), "Lint workflow files"].map((n) => WF.indexOf("- name: " + n));
+check("whole-tree steps run after the added-lines pin message and before workflow lint", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), order);
+for (const f of ["scripts/action-pins.mjs", "scripts/action-compat.mjs", "test/dependabot-config.mjs"]) {
+  const imports = [...readFileSync(join(ROOT, f), "utf8").matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+  check(`${f} imports only node: built-ins and local files (Source quality runs no npm ci)`, imports.every((i) => i.startsWith("node:") || i.startsWith("./") || i.startsWith("../")), imports);
+}
+
 // ── Repository: the real tree passes its own checks ────────────────────────
 const real = sh(ROOT, S.syntax);
 check("this tree: every tracked first-party script parses", real.status === 0, (real.stdout + real.stderr).slice(0, 400));
