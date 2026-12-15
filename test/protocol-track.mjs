@@ -1,9 +1,17 @@
 // Protocol-risk research track (#505). Synthetic dossiers only: no fixture
 // describes a real protocol's state. No network.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { D1 } from "./d1.mjs";
+import { registerFamily, registerVersion, transition } from "../worker/lib/model-registry.js";
+import { REFERENCE_BANDS } from "../worker/lib/asset-bands.js";
+import { FIXTURES as GATE_FIXTURES, PRT as GATE_PRT, AS_OF as GATE_AS_OF } from "./fixtures/protocol-track/gate-fixtures.mjs";
 import { load as yamlLoad } from "js-yaml";
 import { mintId } from "../worker/lib/ids.js";
-import { cardProblems } from "../worker/lib/class-gate.js";
+import {
+  cardProblems, exclusionsProblems, hierarchyProblems, fixturesProblems, confidenceProblems, matchExclusion,
+  NEGATIVE_FIXTURE_KINDS, SOURCE_CLASSES, recordArtifact, gateMissing, gateFor,
+} from "../worker/lib/class-gate.js";
 import { COMMON_DIMENSIONS, AVAILABILITY } from "../worker/lib/common-dimensions.js";
 import { QUANTITIES } from "../worker/lib/quantity.js";
 import { REASON_CODES } from "../worker/lib/asset-bands.js";
@@ -12,7 +20,8 @@ import { TAXONOMY_VERSION } from "../worker/lib/loss-events.js";
 import {
   PROTOCOL_TRACK_VERSION, QUANTITY, CATEGORY_NAMES, FACTORS, FACTOR_KEYS, FACTOR_STATES, PROTOCOL_STATES, DRAFT_THRESHOLDS, DRAFT_ACTIVATION,
   ENTRY_GATE, NEVER_INPUTS, applicabilityMatrix, subjectKindOf, evaluateProtocol, catalogStatus,
-  renderMatrix, renderFactors, renderThresholds, renderCatalog, renderEntryGate,
+  renderMatrix, renderFactors, renderThresholds, renderCatalog, renderEntryGate, renderFixtures,
+  EXCLUSIONS, EXCLUSION_IDS, gateArtifacts, sourceHierarchy, SOURCE_CLASS_OF,
 } from "../worker/lib/protocol-track.js";
 
 const results = [];
@@ -199,6 +208,80 @@ const protocols = Array.isArray(yml) ? yml : yml.protocols;
   check("track document states the subject id rule and the class-gate follow-up",
     /`prt_` id/.test(doc) && /`ast_` id/.test(doc) && /no position id kind/.test(doc) && /CLASS_TRACKS/.test(doc) && ENTRY_GATE.some((g) => g.id === "class_track_registered"));
   check("track document lists #195 source admission for The Graph, the Aave API and Compound data", /The Graph/.test(doc) && /Aave GraphQL API/.test(doc) && /Compound data/.test(doc));
+}
+
+// ── #186 gate artifacts: fixtures set, exclusions, source hierarchy, confidence rules ──
+{
+  const ARTIFACT_FILE = "docs/models/tracks/protocol.artifacts.json";
+  const outcome = new Map();
+  for (const f of GATE_FIXTURES) {
+    let r = null, ok = false;
+    try { r = evaluateProtocol(f.dossier, { as_of: GATE_AS_OF, ...(f.opts || {}) }); ok = !!f.expect(r); } catch (e) { r = { error: String(e) }; }
+    outcome.set(f.id, { ok, r });
+    if (!ok) console.log(`      fixture ${f.id} → ${JSON.stringify(r)}`);
+  }
+  const tally = (k) => { const xs = GATE_FIXTURES.filter((f) => f.kind === k); const passed = xs.filter((f) => outcome.get(f.id).ok).length; return { count: xs.length, passed, failed: xs.length - passed }; };
+  const fixturesArtifact = { positive: tally("positive"), negative: Object.fromEntries(NEGATIVE_FIXTURE_KINDS.map((k) => [k, tally(k)])) };
+  check("gate fixtures: ids unique and every kind is a #186 kind", new Set(GATE_FIXTURES.map((f) => f.id)).size === GATE_FIXTURES.length
+    && GATE_FIXTURES.every((f) => f.kind === "positive" || NEGATIVE_FIXTURE_KINDS.includes(f.kind)));
+  for (const k of ["positive", ...NEGATIVE_FIXTURE_KINDS]) {
+    const t = k === "positive" ? fixturesArtifact.positive : fixturesArtifact.negative[k];
+    check(`gate fixtures ${k}: ${t.passed}/${t.count} behave as stated`, t.count >= 2 && t.failed === 0, GATE_FIXTURES.filter((f) => f.kind === k && !outcome.get(f.id).ok).map((f) => f.id));
+  }
+  check("fixtures artifact passes the #186 fixtures check", fixturesProblems(fixturesArtifact).length === 0, fixturesProblems(fixturesArtifact));
+  check("no gate fixture output carries a severity, score, rating value or probability",
+    [...outcome.values()].every(({ r }) => !/"(severity|score|rating|overall|probability|level|band)"\s*:/.test(JSON.stringify(r))));
+  check("every gate fixture reason is a #178 reason code", [...outcome.values()].every(({ r }) => (r.reasons || []).every((c) => REASON_CODES.includes(c))));
+  check("an upper-case prt_ id is the same subject: its own evidence is not treated as another protocol's", outcome.get("pos-uppercase-id").ok && outcome.get("pos-uppercase-id").r.subject_id === GATE_PRT);
+
+  const art = gateArtifacts();
+  check("exclusions artifact passes the #186 check", exclusionsProblems(art.exclusions).length === 0, exclusionsProblems(art.exclusions));
+  check("source hierarchy artifact passes the #186 check and covers every factor",
+    hierarchyProblems(art.source_hierarchy).length === 0 && FACTOR_KEYS.every((k) => art.source_hierarchy.features.some((f) => f.feature === k)), hierarchyProblems(art.source_hierarchy));
+  check("confidence rules artifact passes the #186 check", confidenceProblems(art.confidence_rules).length === 0, confidenceProblems(art.confidence_rules));
+  check("source hierarchy: every evidence type maps to a #186 source class; max age unset; required factors withhold on disagreement",
+    Object.values(SOURCE_CLASS_OF).every((c) => SOURCE_CLASSES.includes(c)) && FACTORS.every((f) => f.evidence_types.every((t) => SOURCE_CLASS_OF[t]))
+    && sourceHierarchy().features.every((x) => x.max_age_days === null && (FACTORS.find((f) => f.key === x.feature).required ? x.on_disagreement === "withhold" : true)));
+  check("every exclusion withholds with its own reason code (the evaluator, fixtures and artifact agree)",
+    EXCLUSIONS.every((e) => {
+      const ids = [...outcome.values()].map(({ r }) => r).filter((r) => (r.details || []).includes(e.id));
+      return ids.length > 0 && ids.every((r) => r.reasons.join() === e.reason_code);
+    }), EXCLUSION_IDS);
+  {
+    const items = { items: EXCLUSIONS.map((x) => ({ ...x, match: { field: "fixture_exclusion", equals: x.id } })) };
+    check("each exclusion is matchable by the #186 matcher", EXCLUSIONS.every((e) => { const m = matchExclusion({ fixture_exclusion: e.id }, items); return m?.excluded_by === e.id && m.exclusion_reason === e.reason_code; }));
+  }
+  // The stored artifact file is the rendered form of gateArtifacts() plus the fixtures tally.
+  const stored = { ...art, fixtures: fixturesArtifact };
+  const rendered = JSON.stringify(stored, null, 2) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(ARTIFACT_FILE, rendered);
+  check(`${ARTIFACT_FILE} matches the library and the fixture results (UPDATE_FIXTURES=1 regenerates)`, readFileSync(ARTIFACT_FILE, "utf8") === rendered);
+
+  let doc = readFileSync("docs/models/tracks/protocol.md", "utf8");
+  const re = /<!-- generated:fixtures -->\n[\s\S]*?\n<!-- \/generated:fixtures -->/;
+  const block = `<!-- generated:fixtures -->\n${renderFixtures(fixturesArtifact)}\n<!-- /generated:fixtures -->`;
+  if (process.env.UPDATE_FIXTURES && re.test(doc)) { doc = doc.replace(re, block); writeFileSync("docs/models/tracks/protocol.md", doc); }
+  check("track document's fixture table matches the fixtures artifact", re.exec(doc)?.[0] === block);
+  check("track document names every exclusion id", EXCLUSION_IDS.every((id) => doc.includes("`" + id + "`")), EXCLUSION_IDS.filter((id) => !doc.includes("`" + id + "`")));
+
+  // All five artifacts recorded against a registered draft version: each passes structurally; only sign-off is missing.
+  const T0 = "2026-12-10T00:00:00.000Z";
+  const db = new D1(path.join(process.cwd(), "migrations"));
+  await registerFamily(db, { family_id: "protocol-risk", quantity: "risk_severity", description: "#505 research draft", outside_gate: 0 }, T0);
+  // Test-only registration parameters: the shipped draft has every threshold null and is never registered by this test's caller.
+  const params = { quantity: "risk_severity", direction: "higher_is_more_risk", horizon: "P90D", severity_scale: { min: 0, max: 100 },
+    bands: REFERENCE_BANDS.bands.map((b) => ({ ...b })), hysteresis: 0, dimensions: { required: FACTORS.filter((f) => f.required).map((f) => f.key), optional: [] },
+    aggregation: { method: "worst_of" }, onboarding: { min_required_assessed: null, min_coverage: null, min_sources: null, max_input_age_days: null, min_history_days: null, effective_from: null } };
+  const v = await registerVersion(db, { family_id: "protocol-risk", version: "0.1.0-draft", class_label: "protocol", subject_types: ["protocol"], params,
+    author_role: "risk_research", card_ref: "docs/models/tracks/protocol.md" }, T0);
+  await transition(db, v.version_id, "shadow", { actor_role: "model_owner", reason: "draft", at: T0 });
+  const content = { model_card: { markdown: doc }, exclusions: art.exclusions, source_hierarchy: art.source_hierarchy, fixtures: fixturesArtifact, confidence_rules: art.confidence_rules };
+  for (const [k, c] of Object.entries(content)) await recordArtifact(db, v.version_id, k, c, { author_role: "risk_research", at: T0 });
+  const missing = await gateMissing(db, v.version_id);
+  check("all five #186 artifacts pass structurally; only reviewer sign-off is missing", missing.length === 5 && missing.every((m) => m.endsWith("(no reviewer sign-off)")), missing);
+  let err = null;
+  try { await transition(db, v.version_id, "canary", { actor_role: "model_owner", reason: "attempt", at: T0, gate: gateFor(db) }); } catch (e) { err = e; }
+  check("promotion to canary is refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 
 const failed = results.filter((r) => !r.ok).length;
