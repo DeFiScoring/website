@@ -136,6 +136,15 @@ success statistics. The release-evidence gate fails on a missing applicable
 result or an inconsistent revision identity, attaching route verdicts and the
 seeded-clock configuration.
 
+## Operator frames
+
+Phone (390 px) and desktop (1440 px) frames for the Health view, the
+publication-authority denial, the alert-claim recovery and the release-gate
+hold are **not run**. They belong to the #713 / #716 design boards. This
+record does not treat a missing frame as a passing keyboard, reflow or
+recovery test. The working and denied paths that are tested are the offline
+suites named above.
+
 ## Fixtures and scope
 
 Every fixture is synthetic: invented request streams, a `Map`-backed object
