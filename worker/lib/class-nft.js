@@ -21,6 +21,7 @@
  *  - Unknown inputs are `insufficient`, never a neutral default; any unset
  *    threshold abstains with `class_model_not_ready`.
  */
+import { largestShare } from './concentration.js';
 
 export const DIMENSIONS = Object.freeze(['sales_activity', 'ownership_concentration', 'bid_depth', 'metadata_mutability']);
 /** #177 common keys these map to; fungible-token dimensions are not applicable. */
@@ -146,7 +147,8 @@ export function holderConcentration(balances) {
   const excluded = (balances || []).filter((b) => EXCLUDED_HOLDER_KINDS.includes(b.kind)).reduce((s, b) => s + (b.count || 0), 0);
   const tot = xs.reduce((s, b) => s + b.count, 0);
   if (!tot) return null;
-  return { top_share: Math.max(...xs.map((b) => b.count)) / tot, unique_holders: xs.length, items_counted: tot, items_excluded: excluded };
+  // Shared library (#513). Counts are positive integers, so the sum is exact in any order.
+  return { top_share: largestShare(xs.map((b) => b.count)), unique_holders: xs.length, items_counted: tot, items_excluded: excluded };
 }
 
 /** Floor provenance: per-source floors, with a 0 beside executed sales marked unavailable. Display only. */

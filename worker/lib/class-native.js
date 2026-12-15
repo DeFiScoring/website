@@ -24,6 +24,7 @@
  *    security derives from another network and is excluded here.
  *  - Any unset threshold abstains with `class_model_not_ready`.
  */
+import { topNSum } from './concentration.js';
 
 export const FACTOR_GROUPS = Object.freeze(['consensus_finality', 'concentration', 'liveness', 'custody', 'market_liquidity']);
 export const FACTOR_STATES = Object.freeze(['assessed', 'observed_none', 'later_first_party', 'insufficient', 'stale', 'conflicting']);
@@ -73,9 +74,7 @@ function exclusion(d) {
 
 /** Combined share of the top n operators (pools, validators or entities). */
 export function topShare(shares, n) {
-  const xs = (shares || []).filter((x) => fin(x) && x >= 0).sort((a, b) => b - a);
-  if (!xs.length) return null;
-  return xs.slice(0, n).reduce((s, x) => s + x, 0);
+  return topNSum(shares, n); // shared library (#513): the same filter, sort and sum
 }
 
 /** Halt and degraded hours inside the window, clipped to it. */
