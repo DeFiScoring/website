@@ -1,6 +1,6 @@
 # Owner lifecycle (#243)
 
-Version 2 (2026-12-15). History at the end.
+Version 3 (2026-12-15). History at the end.
 
 Code: `worker/lib/owner.js`, `worker/handlers/admin/owner.js`, `worker/lib/roles.js` (revocation).
 Schema: `migrations/0031_owner_lifecycle.sql`; recovery table proposed in
@@ -141,8 +141,10 @@ re-grants the beneficiary. If revoking the subject would leave no owner, the las
 case the subject's sessions are still ended and the result lists the case under `needs_owner_decision`.
 
 **Audit.** The rows are `owner.recovery_request`, `_verify`, `_cancel`, `_complete` and `_restore_guard`. They hold
-ids, states and times only. These actions are requested for `audit.js` `ACTIONS`. Until they land,
-`recoveryAuditRow` applies the same field allowlist.
+ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `RECOVERY_AUDIT_ACTIONS` in `owner.js`
+(`test/admin-audit.mjs` compares them). The request table's triggers (`recovery_not_ready`, `recovery_closed`,
+`recovery_binding_immutable`) are audit guards: the batch aborts with nothing written and the caller gets 409. A
+`recovery_closed` race reads back as the request's current status, as a lost compare-and-set does.
 
 **Decisions left to the owner:**
 - the waiting period;
@@ -167,6 +169,8 @@ ids, states and times only. These actions are requested for `audit.js` `ACTIONS`
 
 ## History
 
+- Version 3 (2026-12-15): the recovery audit actions are `ACTIONS` rows, and the recovery triggers are audit guards
+  (409).
 - Version 2 (2026-12-15): recovery with the waiting period as a recorded unknown, the proposed request table,
   restore guards for recovery, and the rehearsal runbook.
 - Version 1 (#358): bootstrap ceremony, last-owner guard, revocation.

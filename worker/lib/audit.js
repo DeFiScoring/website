@@ -53,6 +53,12 @@ export const ACTIONS = Object.freeze({
   // provider_registry_versions and also audited here once routes exist.
   "owner.bootstrap":   { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "env", "error"] },
   "role.revoke_all":   { criticality: "critical", resource: "principal",       fields: ["principal_id", "role_ids", "revoked", "sessions_ended", "grants_cancelled", "error"] },
+  // Owner recovery (#243, worker/lib/owner.js RECOVERY_AUDIT_ACTIONS): ids, states and times only.
+  "owner.recovery_request":  { criticality: "critical", resource: "owner_recovery", fields: ["kind", "beneficiary_id", "subject_owner_id", "status", "wait_ms", "earliest_completion_at", "notified", "env", "error"] },
+  "owner.recovery_verify":   { criticality: "critical", resource: "owner_recovery", fields: ["status", "method", "verified_by", "error"] },
+  "owner.recovery_cancel":   { criticality: "critical", resource: "owner_recovery", fields: ["status", "cancelled_by", "error"] },
+  "owner.recovery_complete": { criticality: "critical", resource: "owner_recovery", fields: ["status", "kind", "beneficiary_id", "assignment_id", "revoked_assignment_ids", "subject_access_ended", "error"] },
+  "owner.recovery_restore_guard": { criticality: "critical", resource: "owner_recovery", fields: ["status", "closed_by_audit", "from_status"] },
   // A revocation re-applied after a database restore (S08-25): the restored
   // assignment row was active although the audit log records it revoked.
   "credential.restore_guard": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "from_state", "to_state", "by_audit_seq", "version"] },
@@ -241,7 +247,14 @@ const GUARDS = [
   { re: /already_bootstrapped/, code: "already_bootstrapped", status: 409, recordRefusal: true },
   { re: /cas_conflict/, code: "version_conflict", status: 409 },   // a batch guard (migration 0035) saw a lost CAS
   { re: /credential_(immutable|transition|unverified)/, code: "credential_conflict", status: 409 },   // migration 0033
+  // Owner recovery (#243): triggers in the proposed owner_recovery_requests table
+  // (test/fixtures/owner/proposed-owner-recovery.sql).
+  { re: /\brecovery_not_ready\b/, code: "recovery_not_ready", status: 409 },
+  { re: /\brecovery_closed\b/, code: "recovery_closed", status: 409 },
+  { re: /\brecovery_binding_immutable\b/, code: "recovery_binding_immutable", status: 409 },
 ];
+/** The trigger guards commitAudited maps to a typed refusal (code → status). */
+export const AUDIT_GUARDS = Object.freeze(GUARDS.map((g) => Object.freeze({ code: g.code, status: g.status, recordRefusal: !!g.recordRefusal })));
 
 async function recordRefusal(env, row, code) {
   const refused = {

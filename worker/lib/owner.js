@@ -152,10 +152,11 @@ export const RECOVERY_ACTION = "recovery.execute";
 const RECOVERY_TABLE = "owner_recovery_requests";
 
 /**
- * Audit rows for recovery. These are requested as rows in audit.js ACTIONS
- * (owner of audit.js). Until they land, recoveryAuditRow builds the same
- * row through buildAuditRow and applies this allowlist itself. The fields are
- * ids, states and times only.
+ * Audit rows for recovery. audit.js ACTIONS carries the same rows (S09
+ * integration), so recoveryAuditRow builds them with buildAuditRow; this table
+ * stays as the specification test/admin-audit.mjs compares ACTIONS against,
+ * and as the fallback for a base without them. The fields are ids, states and
+ * times only.
  */
 export const RECOVERY_AUDIT_ACTIONS = Object.freeze({
   "owner.recovery_request":  { criticality: "critical", resource: "owner_recovery", fields: ["kind", "beneficiary_id", "subject_owner_id", "status", "wait_ms", "earliest_completion_at", "notified", "env", "error"] },
@@ -252,10 +253,13 @@ async function commitRecovery(env, row, muts, requestId) {
   try {
     await commitAudited(env, row, muts);
   } catch (e) {
-    if (e instanceof AuditError && (e.code === "version_conflict" || e.code === "audit_unavailable")) {
+    // A lost race reads back as the request's current status. recovery_closed (a trigger in the
+    // request table, mapped by audit.js GUARDS) is the same race seen by the database.
+    if (e instanceof AuditError && (e.code === "version_conflict" || e.code === "audit_unavailable" || e.code === "recovery_closed")) {
       const cur = await env.HEALTH_DB.prepare(`SELECT status FROM ${RECOVERY_TABLE} WHERE id = ?`).bind(requestId).first();
       if (cur) throw new OwnerError("recovery_" + cur.status, 409);
     }
+    if (e instanceof AuditError && (e.code === "recovery_not_ready" || e.code === "recovery_binding_immutable")) throw new OwnerError(e.code, 409);
     throw e;
   }
 }

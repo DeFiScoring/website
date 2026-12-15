@@ -18,8 +18,9 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
-import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash,
+import { ACTIONS, redact, verifyAuditChain, commitAudited, buildAuditRow, rowHash, AuditError, AUDIT_GUARDS,
   actorWalletStatus, presentAuditRow, storedActorWallet, forgetAuditSchema } from "../worker/lib/audit.js";
+import { RECOVERY_AUDIT_ACTIONS, recoveryAuditRow } from "../worker/lib/owner.js";
 import { SYSTEM_EXPIRY_ACTOR } from "../worker/lib/roles.js";
 import worker from "../worker/index.js";
 
@@ -363,6 +364,42 @@ function wellFormed(r, action, outcome) {
     check("after the migration: a duplicate chain position is still refused (unique chain_seq)",
       (() => { try { wdb.db.prepare("INSERT INTO admin_audit_log (id, actor_id, action, created_at, chain_seq) VALUES ('dup', 'x', 'lead.opt_out', 1, 1)").run(); return false; } catch { return true; } })(), null);
     check("storedActorWallet: keeps a real wallet whatever the column", (await storedActorWallet(wdb, withWallet.primary_wallet)) === withWallet.primary_wallet, null);
+  }
+
+  // ---- owner recovery (#243): ACTIONS rows and trigger guards -----------------------------
+  {
+    const names = Object.keys(RECOVERY_AUDIT_ACTIONS);
+    check("recovery: ACTIONS has owner.recovery_{request,verify,cancel,complete,restore_guard}",
+      ["request", "verify", "cancel", "complete", "restore_guard"].every((k) => ACTIONS["owner.recovery_" + k]) && names.length === 5, names);
+    for (const a of names) {
+      check(`recovery: ACTIONS["${a}"] matches owner.js RECOVERY_AUDIT_ACTIONS (criticality, resource, fields)`,
+        JSON.stringify(ACTIONS[a]) === JSON.stringify(RECOVERY_AUDIT_ACTIONS[a]), [ACTIONS[a], RECOVERY_AUDIT_ACTIONS[a]]);
+    }
+    const renv = { HEALTH_DB: new D1("./migrations"), AUDIT_ENV: "test" };
+    const actor = { id: "u_fx_recovery", primary_wallet: "0x" + "ab".repeat(20), role: "recovery_beneficiary" };
+    const row = recoveryAuditRow(renv, { actor, action: "owner.recovery_request", targetId: "rcv_fx", before: null,
+      after: { kind: "lost_key", status: "requested", beneficiary_id: actor.id, record_ref: "fake-private-record", note: "dropped" }, reason: "fixture", now: 1 });
+    check("recovery: a row keeps only its allowlisted fields (no record reference, no free text)",
+      row.action === "owner.recovery_request" && row.criticality === "critical" && row.target_type === "owner_recovery"
+        && JSON.stringify(JSON.parse(row.after_json)) === JSON.stringify({ kind: "lost_key", beneficiary_id: actor.id, status: "requested" }), row.after_json);
+    await commitAudited(renv, row);
+    check("recovery: the row commits and the chain verifies", verifyAuditChain((await renv.HEALTH_DB.prepare("SELECT * FROM admin_audit_log").all()).results).ok);
+    // Each recovery trigger message is refused as its own 409, with nothing written.
+    const gdb = renv.HEALTH_DB;
+    gdb.db.exec("CREATE TABLE fx_guard (k TEXT)");
+    for (const code of ["recovery_not_ready", "recovery_closed", "recovery_binding_immutable"]) {
+      check(`recovery: ${code} is a declared audit guard (409)`, AUDIT_GUARDS.some((g) => g.code === code && g.status === 409), AUDIT_GUARDS);
+      gdb.db.exec(`CREATE TRIGGER fx_guard_t BEFORE INSERT ON fx_guard BEGIN SELECT RAISE(ABORT, '${code}'); END;`);
+      const before = (await gdb.prepare("SELECT COUNT(*) n FROM admin_audit_log").first()).n;
+      let err = null;
+      try { await commitAudited(renv, recoveryAuditRow(renv, { actor, action: "owner.recovery_complete", targetId: "rcv_fx", before: null, after: { status: "completed" }, reason: "fixture", now: 2 }),
+        [gdb.prepare("INSERT INTO fx_guard (k) VALUES ('x')")]); } catch (e) { err = e; }
+      const after = (await gdb.prepare("SELECT COUNT(*) n FROM admin_audit_log").first()).n;
+      check(`recovery: a trigger raising ${code} → AuditError ${code} (409), no audit row and no change`,
+        err instanceof AuditError && err.code === code && err.status === 409 && after === before
+          && (await gdb.prepare("SELECT COUNT(*) n FROM fx_guard").first()).n === 0, [err && err.code, err && err.status, before, after]);
+      gdb.db.exec("DROP TRIGGER fx_guard_t");
+    }
   }
 
   const failed = results.filter((x) => !x.ok);
