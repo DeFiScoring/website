@@ -210,16 +210,23 @@
         detail: snap.rating.withheld_reason === "override_withholding" ? "Evidence is not shown while a reviewer withholds this rating." : "No evidence has been collected for this asset yet." }));
       return h.join("") + "</section>";
     }
-    h.push('<div class="ra-scroll"><table class="rs-table ra-table"><caption>' + items.length + " evidence item" + (items.length === 1 ? "" : "s") +
-      " behind the snapshot of " + esc(day(snap.as_of)) + "</caption><thead><tr>" +
-      '<th scope="col">Item</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Observed</th><th scope="col">Ingested</th><th scope="col">Status</th></tr></thead><tbody>');
-    items.forEach(function (e) {
-      var st = (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : "");
-      h.push('<tr id="' + esc(e.id) + '" tabindex="-1"><th scope="row">' + esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span></th>" +
-        "<td>" + esc(EV_TYPE[e.type] || e.type) + "</td><td>" + esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a></td>' +
-        "<td>" + when(e.observed_at) + "</td><td>" + when(e.ingested_at) + "</td><td>" + st + "</td></tr>");
-    });
-    h.push("</tbody></table></div></section>");
+    // Shared table (#535): complete list, API order, no client sort needed.
+    h.push(window.DefiTable.html({
+      id: "ra-evidence-table", className: "rs-table ra-table", complete: true,
+      caption: { title: items.length + " evidence item" + (items.length === 1 ? "" : "s") + " behind the snapshot of " + day(snap.as_of) },
+      rows: items,
+      rowAttrs: function (e) { return { id: e.id, tabindex: "-1" }; },
+      columns: [
+        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span>"; } },
+        { key: "type", label: "Type", cell: function (e) { return esc(EV_TYPE[e.type] || e.type); } },
+        { key: "source", label: "Source", cell: function (e) { return esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>'; } },
+        { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
+        { key: "ingested_at", label: "Ingested", cell: function (e) { return when(e.ingested_at); } },
+        { key: "status", label: "Status", cell: function (e) {
+          return (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
+      ],
+    }));
+    h.push("</section>");
     return h.join("");
   }
 

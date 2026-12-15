@@ -1,0 +1,24 @@
+{
+  "note": "Scripts assembling <table> markup outside assets/js/data-table.js (#535) and chart-table.js (#137). Counts may only fall: node test/table-markup-baseline.mjs --update after a screen migrates.",
+  "taken_at": "2026-12-15",
+  "files": {
+    "admin-nodes-view.js": 3,
+    "admin-sources-view.js": 2,
+    "admin.js": 4,
+    "api-keys.js": 1,
+    "approvals-checker.js": 1,
+    "asset-watchlist.js": 1,
+    "dashboard-watchlist.js": 1,
+    "portfolio-analysis.js": 4,
+    "portfolio-import.js": 2,
+    "portfolio-rwa-exposure.js": 1,
+    "research-asset.js": 1,
+    "research-compare.js": 1,
+    "research-index.js": 1,
+    "reviewer-incident.js": 2,
+    "reviewer-report.js": 2,
+    "rwa-asset-score.js": 1,
+    "rwa-report-snapshot.js": 2,
+    "views-list.js": 1
+  }
+}
