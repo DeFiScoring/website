@@ -97,6 +97,20 @@ A commit that loses the version check therefore writes nothing. The per-statemen
 **Claim** is one statement with a count guard, so either every id moves to
 `sending` or none does.
 
+**Bounded parameters (2026-12-15).** D1 refuses a statement with more than 100
+bound parameters. Every variable-length id list (claim, finish, refresh,
+`getEvents`, `listDeliveries`) is therefore bound as one JSON array and expanded
+with `IN (SELECT value FROM json_each(?))`. A statement binds the same small
+number of parameters whatever the batch size, and claim and finish stay single
+atomic statements. Before this change:
+- `claim` failed from 48 ids;
+- `finish`, `getEvents` and `listDeliveries` failed above 100;
+- `insertDeliveries` committed its rows and then threw while refreshing them.
+
+`test/alert-store-d1.mjs` covers this with a 150-row batch, checked for parity
+with the memory store. A claim that lists one id twice behaves as the memory
+store does.
+
 **Delivery rows** keep queryable fields in columns and the whole object in
 `row_json`. Updates merge the patch with `json_patch`. Rows written by the
 current cron have no `row_json`; they read back with `legacy: true` and are
