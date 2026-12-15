@@ -292,13 +292,10 @@ async function answer(res, method) {
   const routerSrc = (await import("../functions-src/pages-router.js")).default;
   check("…and so does its source", JSON.stringify(Object.keys(routerSrc)) === '["fetch"]', Object.keys(routerSrc));
 
-  // ---- HEAD on a JSON GET endpoint (documented in functions-src/pages-router.js):
-  // the Worker routes only GET for /api/auth/methods, so HEAD falls to its
-  // static fallback on both paths: the home page's headers, 200 text/html.
   const headMethods = [await prod(new Request(ORIGIN + "/api/auth/methods", { method: "HEAD" })),
     await pages(new Request(ORIGIN + "/api/auth/methods", { method: "HEAD" }))];
-  check("HEAD /api/auth/methods: the same on both paths, 200 text/html with no body (the documented fallback)",
-    headMethods.every((x) => x.status === 200 && x.type === "text/html" && x.len === 0), headMethods.map((x) => [x.status, x.type, x.len]));
+  check("HEAD /api/auth/methods: both paths return 404 JSON headers and no body",
+    headMethods.every((x) => x.status === 404 && x.type === "application/json" && x.len === 0), headMethods);
   check("HEAD /api/auth/methods is routed to the API on Pages", routeFor("HEAD", "/api/auth/methods") === "api");
 
   fs.rmSync(DIST, { recursive: true, force: true });

@@ -50,7 +50,11 @@ const ORDER = [
 
 export async function handleV1(request, env, opts = {}) {
   const url = new URL(request.url);
-  if (!url.pathname.startsWith('/api/v1/')) return null;
+  if (url.pathname !== '/api/v1' && !url.pathname.startsWith('/api/v1/')) return null;
+  const notFound = (message) => respond(errorBody('not_found', message, {
+    now: (opts.now || Date.now)(), self: url.pathname + url.search,
+  }), { httpStatus: ERROR_CODES.not_found });
+  if (env?.V1_API_ENABLED === 'false') return notFound('the /api/v1 API is disabled');
   // The site's rateLimit() fails open without KV; submissions must not, so
   // without DEFI_CACHE no limiter is passed and corrections answers 503.
   const limiter = typeof opts.rateLimit === 'function' && env?.DEFI_CACHE ? opts.rateLimit : undefined;
@@ -61,6 +65,5 @@ export async function handleV1(request, env, opts = {}) {
       return res;
     }
   }
-  const now = (opts.now || Date.now)();
-  return respond(errorBody('not_found', 'no such /api/v1 route', { now, self: url.pathname + url.search }), { httpStatus: ERROR_CODES.not_found });
+  return notFound('no such /api/v1 route');
 }
