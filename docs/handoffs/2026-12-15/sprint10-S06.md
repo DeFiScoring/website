@@ -1,7 +1,7 @@
 # Sprint 10 — S06 handoff: Cloudflare data plane, ingestion and operations
 
 Date: 2026-12-15. Base: main `4f50091a`. Branch: `claude/s06-ingestion-ops-17973484925437`.
-PR: see "Pull request" below. Claim and coordination: DeFiScoring/website#200 (comment 7740125537).
+PR: DeFiScoring/website#693. Claim and coordination: DeFiScoring/website#200 (comment 7740125537).
 
 ## Summary
 
@@ -148,4 +148,4 @@ None of these is used in this PR. Each needs a reserved slot.
 
 ## Pull request
 
-Opened from `claude/s06-ingestion-ops-17973484925437`. The number is recorded in the #200 thread and in the PR itself.
+DeFiScoring/website#693, from `claude/s06-ingestion-ops-17973484925437` (first commit `714c0b4d`).
