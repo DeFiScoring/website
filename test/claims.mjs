@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { PILLAR_WEIGHTS } from "../worker/lib/score.js";
+import { builtSite } from "./lib/built-site.mjs";
+import { compileClasses, findHits } from "./lib/claims-lint.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -697,6 +699,63 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     check(`${f}: no audit, institutional-report or data-resale claim`, !/audit report|institutional|resale/i.test(t), f);
     check(`${f}: no guarantee, eligibility or suitability claim`, !/guarantee|eligib|suitable for|suitability/i.test(t), f);
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * The same claims on the generated HTML (#79).
+ *
+ * Everything above reads templates. A visitor reads the build: a claim that
+ * only exists once Liquid has filled in _data/ or _config.yml, or that a
+ * layout adds to every page, is invisible to a source check. These rerun the
+ * load-bearing checks on scripts/build-site.mjs output (built once into a
+ * temp directory; BUILT_SITE_DIR reads an existing build).
+ * ------------------------------------------------------------------------- */
+{
+  const site = await builtSite();
+  try {
+    const pricingOut = site.read("pricing/index.html");
+    for (const [label, isImplemented] of PLANNED) {
+      const idx = pricingOut.indexOf(label);
+      const line = idx < 0 ? "" : pricingOut.slice(pricingOut.lastIndexOf("<li", idx), pricingOut.indexOf("</li>", idx));
+      const marked = line.includes("is-soon") && line.includes("Planned");
+      check(`generated: pricing shows "${label}" marked Planned exactly while unimplemented`,
+        idx >= 0 && marked === !isImplemented(), { found: idx >= 0, marked, implemented: isImplemented() });
+    }
+    check("generated: no tier bullet claims a rate-limit advantage the limiter cannot give",
+      tierAwareLimiter || !/(higher|increased|raised|priority)[^.]{0,40}rate limit/i.test(site.text("pricing/index.html")), null);
+    check(`generated: the home page states the real chain total (${total})`, site.read("index.html").includes(`${total} chains supported`));
+    const badgeOut = site.read("badge/index.html");
+    const cfgUrl = (config.match(/^url:\s*"?([^"\s]+)"?/m) || [])[1];
+    check("generated: the badge page's ORIGIN is site.url, rendered", !!cfgUrl && badgeOut.includes(`var ORIGIN = "${cfgUrl}"`), cfgUrl);
+    const apiHost = site.html().filter((f) => /api\.defiscoring\.com/.test(site.read(f)));
+    check("generated: no page references the unprovisioned api.defiscoring.com host", apiHost.length === 0, apiHost);
+    const repoLinks = site.html().filter((f) => /github\.com\/DeFiScoring/i.test(site.read(f)));
+    check("generated: no page links to the DeFiScoring source repository", repoLinks.length === 0, repoLinks);
+    check("generated: api.md renders the apex as the base URL",
+      /Base URL[\s\S]{0,80}https:\/\/defiscoring\.com/.test(site.text("api/index.html")), null);
+
+    // Claims register (#540, PROPOSED): every claim-class phrase a visitor can
+    // read must be one the register already covers for that class in some
+    // source file. A phrase assembled by Liquid (from _data/ or _config.yml)
+    // that no source file spells out is caught here and nowhere else.
+    const REG = JSON.parse(read("docs/claims-register.json"));
+    const compiled = compileClasses(REG.classes);
+    const known = new Set((REG.entries || []).map((e) => `${e.class}\u0000${e.match.toLowerCase()}`));
+    const unregistered = [];
+    let servedHits = 0;
+    const unregisteredIn = (text, f) => findHits(text, compiled)
+      .filter((h) => !known.has(`${h.class}\u0000${h.match.toLowerCase()}`)).map((h) => `${h.class} "${h.match}" in ${f}`);
+    for (const f of site.html().filter((x) => !x.startsWith("admin/"))) {
+      servedHits += findHits(site.text(f), compiled).length;
+      unregistered.push(...unregisteredIn(site.text(f), f));
+    }
+    check("generated: the register walk sees the claim phrases the served pages carry", servedHits > 0, servedHits);
+    check("generated: a phrase no register entry covers would be caught (synthetic page text)",
+      unregisteredIn(site.text("index.html") + " Bank-grade, fully audited scoring.", "fixture").length -
+        unregisteredIn(site.text("index.html"), "fixture").length === 2, null);
+    check("generated: every claim-class phrase in the served HTML is one the claims register covers",
+      unregistered.length === 0, [...new Set(unregistered)].slice(0, 10));
+  } finally { site.cleanup(); }
 }
 
 const failed = results.filter((r) => !r.ok).length;
