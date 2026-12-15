@@ -278,8 +278,10 @@ check("smoke matrix CLI, pages_bound with the service binding: exit 0", c.code =
 // Everything above reached the Worker through the binding: the verifier's
 // six unbound probes, its two bound probes and every Worker-owned matrix row.
 check("no verifier probe and no matrix row lands on the Worker's static fallback (each is a route the Worker has)", workerFallbacks === 0, workerFallbacks);
-await fetch(`${boundBase}/api/definitely-not-a-route`);
-check("…where a path the Worker does not route does land there", workerFallbacks === 1, workerFallbacks);
+const unknown = await fetch(`${boundBase}/api/definitely-not-a-route`);
+check("an unknown API route returns JSON 404 without reaching the Worker's assets",
+  unknown.status === 404 && unknown.headers.get("content-type")?.startsWith("application/json") &&
+  (await unknown.json()).error === "not_found" && workerFallbacks === 0, [unknown.status, workerFallbacks]);
 
 // The matrix states what the Worker answers, for the apex today as for Pages.
 const WORKER_ROWS = MATRIX.rows.filter((x) => x.owner === "worker");
