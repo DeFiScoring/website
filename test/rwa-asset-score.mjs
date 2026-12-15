@@ -10,6 +10,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 
 const SRC = fs.readFileSync(new URL("../assets/js/rwa-asset-score.js", import.meta.url), "utf8");
+const GRADES_SRC = fs.readFileSync(new URL("../assets/js/rwa-grade-bands.js", import.meta.url), "utf8");
 const EVIDENCE_FILE = JSON.parse(fs.readFileSync(new URL("../assets/data/rwa-evidence.json", import.meta.url), "utf8"));
 const results = [];
 function check(name, cond, detail) {
@@ -56,6 +57,7 @@ async function load({ feed, feedStatus = 200, wallet = null, provider = null, ev
     publishHoldings(h) { published.holdings = h; },
   };
   window.window = window;
+  vm.runInNewContext(GRADES_SRC, window);   // #523: the shared grade/tier table loads first, as on the page
   vm.runInNewContext(SRC, window);
   await window.DefiRWAScore.render();
   const html = els["rwa-score-container"].innerHTML + els["rwa-protocols-list"].innerHTML;
