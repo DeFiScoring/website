@@ -57,6 +57,11 @@ export async function readReport(store, { report_id, session, now, retained, cha
   const bad = sessionError(session, now);
   if (bad) return bad;
   const record = await store.getReport(report_id);
+  if (record?.deleted_at) {
+    // Deleted (#234): the owner is told so; anyone else gets the usual 404.
+    return record.requested_by === session.user_id
+      ? err(410, "deleted", { report_id, deleted_at: record.deleted_at }) : err(404, "not_found");
+  }
   const allowed = record && (record.requested_by === session.user_id ||
     (isReviewer(session) && inScope(session, record.subject.id)));
   if (!allowed) return err(404, "not_found");
@@ -88,7 +93,7 @@ export async function regenerateReport(store, { report_id, session, now, regener
   const bad = sessionError(session, now);
   if (bad) return bad;
   const record = await store.getReport(report_id);
-  if (!record || !isReviewer(session) || !inScope(session, record.subject.id)) return err(404, "not_found");
+  if (!record || record.deleted_at || !isReviewer(session) || !inScope(session, record.subject.id)) return err(404, "not_found");
   const st = reportStatus(record, { retained });
   if (!st.can_regenerate) return err(409, "inputs_not_retained", { reason: st.regenerate_disabled_reason });
   const regenerated = await regenerate(structuredClone(record.inputs), record.type);

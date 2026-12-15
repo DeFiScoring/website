@@ -14,6 +14,12 @@
  *   record whose content does not hash to its content_hash is refused.
  * @property {(id) => Promise<object|null>} getReport
  * @property {(id) => {content_hash, created_at}|null} lookupReportHash   synchronous, for publicVerify
+ *   (null for a deleted report)
+ * @property {(id, at) => Promise<{ok, error?}>} deleteReport
+ *   User deletion (#234): the snapshot, inputs, subject and hash are removed;
+ *   a tombstone { id, requested_by, type, created_at, deleted_at } stays so
+ *   the id is never reused and the owner is told "deleted", not "not found".
+ * @property {() => Promise<object[]>} scanReports   copies of every record and tombstone
  * @property {(incident) => Promise<{ok, error?}>} insertIncident
  * @property {(id) => Promise<object|null>} getIncident
  * @property {(id, expectedVersion, next) => Promise<boolean>} casIncident
@@ -64,8 +70,17 @@ export class MemoryReviewerStore {
   async getReport(id) { return clone(this.reports.get(id) ?? null); }
   lookupReportHash(id) {
     const r = this.reports.get(id);
-    return r ? { content_hash: r.content_hash, created_at: r.created_at } : null;
+    return r && !r.deleted_at ? { content_hash: r.content_hash, created_at: r.created_at } : null;
   }
+  async deleteReport(id, at) {
+    const r = this.reports.get(id);
+    if (!r) return { ok: false, error: "not_found" };
+    if (r.deleted_at) return { ok: false, error: "already_deleted" };
+    if (typeof at !== "string" || !Number.isFinite(Date.parse(at))) throw new TypeError("deleted_at must be an ISO time");
+    this.reports.set(id, tombstone(r, at));
+    return { ok: true };
+  }
+  async scanReports() { return [...this.reports.values()].map(clone); }
 
   async insertIncident(incident) { return insert(this.incidents, incident); }
   async getIncident(id) { return clone(this.incidents.get(id) ?? null); }
@@ -100,6 +115,12 @@ export class MemoryReviewerStore {
     }
     return { ok: true, length: this.log.length, head: prev };
   }
+}
+
+/** What stays of a deleted report: no snapshot, inputs, subject or hash. */
+export function tombstone(r, at) {
+  return Object.freeze({ id: r.id, record_schema: r.record_schema, type: r.type, requested_by: r.requested_by,
+    created_at: r.created_at, deleted_at: at });
 }
 
 function insert(map, obj) {
@@ -171,6 +192,23 @@ export async function checkReviewerStoreContract(makeStore, { validReport, tampe
     try { e.entry.reason = "changed"; } catch { /* frozen is fine too */ }
     const [again] = await s.history("incident:inc_x");
     return (again.entry.reason === "r" && (await s.verifyChain()).ok) || "history changed through a returned entry";
+  });
+  await check("report delete leaves a tombstone with no content, and the id stays taken", async (s) => {
+    await s.insertReport(validReport);
+    const d = await s.deleteReport(validReport.id, "2026-12-15T00:00:00.000Z");
+    const again = await s.deleteReport(validReport.id, "2026-12-15T00:00:01.000Z");
+    const t = await s.getReport(validReport.id);
+    const reinsert = await s.insertReport(validReport);
+    const gone = ["snapshot", "inputs", "subject", "content_hash"].every((k) => !(k in t));
+    return (d.ok && !again.ok && again.error === "already_deleted" && t.deleted_at && gone &&
+      s.lookupReportHash(validReport.id) === null && !reinsert.ok && reinsert.error === "exists" &&
+      (await s.deleteReport("rpt_missing", "2026-12-15T00:00:00.000Z")).error === "not_found") || JSON.stringify({ d, again, t, reinsert });
+  });
+  await check("report scan returns copies", async (s) => {
+    await s.insertReport(validReport);
+    const [r] = await s.scanReports();
+    r.snapshot.changed = true;
+    return verifyStored(await s.getReport(validReport.id)).matches || "scan exposed the stored report";
   });
   return results;
 }
