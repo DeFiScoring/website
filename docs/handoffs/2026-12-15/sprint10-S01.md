@@ -7,10 +7,10 @@ Date: 15 December 2026. Base: main `4f50091a`. Coordination: #200 (claim 7740005
 | PR | Branch | Head tested | Issues | Local result | Hosted CI at handoff |
 |---|---|---|---|---|---|
 | [#682](https://github.com/DeFiScoring/website/pull/682) | `codex/ci-repairs-isolated` | `7a3f7dbd` (main merged in) | #575 #576 #577 #581 (#584 #586 verified) | 247/247 suites, 13,168/13,168 checks | green (14 success, 5 credentialed jobs skipped) |
-| [#692](https://github.com/DeFiScoring/website/pull/692) | `claude/s01-changelog-notes` | `5d35c40d` + `5973ef6d` | #598 | 247/247, 13,255/13,255; changelog 108/108 | running; Source quality fixed in `5973ef6d` |
-| [#696](https://github.com/DeFiScoring/website/pull/696) | `claude/s01-test-inventory` | `dbc61782` | #593 #556 #568 #84 | 260/260, 13,851/13,851 | running |
-| [#697](https://github.com/DeFiScoring/website/pull/697) | `claude/s01-actions-deps-security` | `6f5af795` | #574 #578 #469 | 249/249, 13,283/13,283 | running |
-| [#698](https://github.com/DeFiScoring/website/pull/698) | `claude/s01-ci-verdict-evidence` | `bbf6de9b` | #572 #571 #131 #549 #596 | 250/250, 13,324/13,324 | running; first live `ci.yml` run |
+| [#692](https://github.com/DeFiScoring/website/pull/692) | `claude/s01-changelog-notes` | `5d35c40d` + `5973ef6d` | #598 | 247/247, 13,255/13,255; changelog 108/108 | green at `5973ef6d` (13 success, 4 credentialed skipped); Source quality fixed by exempting 3 intentional fixtures |
+| [#696](https://github.com/DeFiScoring/website/pull/696) | `claude/s01-test-inventory` | `dbc61782` | #593 #556 #568 #84 | 260/260, 13,851/13,851 | green (13 success, 4 credentialed skipped) |
+| [#697](https://github.com/DeFiScoring/website/pull/697) | `claude/s01-actions-deps-security` | `6f5af795` | #574 #578 #469 | 249/249, 13,283/13,283 | green (13 success, 4 credentialed skipped) |
+| [#698](https://github.com/DeFiScoring/website/pull/698) | `claude/s01-ci-verdict-evidence` | `5be7b491` | #572 #571 #131 #549 #596 | 250/250, 13,324/13,324 | green; "CI verdict" success (job 152673392970 on `bbf6de9b` was the red case) |
 
 All local runs: Node 22.23.5, Linux, `CONTRACT_INDEX_BASE=origin/main npm test`, each branch based on main `4f50091a`.
 
@@ -24,7 +24,7 @@ All local runs: Node 22.23.5, Linux, `CONTRACT_INDEX_BASE=origin/main npm test`,
 | 4 | Test manifest fields (#556) | **Done.** Owner, `budget_s` and `timeout_s` on every entry; validator in `npm test`, with fixtures for bad owner, bad timeout, missing total line, duplicate run and registration drift. Open: `test/run.mjs` does not yet build SUITES from the manifest; the two are cross-validated instead. | #696 |
 | 5 | Exact expected-failure entries (#568) | **Done, provisional.** 16 entries, each with an exact signature, reviewer role, issue and expiry (at most 120 days). Reviewer role and window await owner confirmation. | #696 |
 | 6 | Remove resolved, fail expired/mismatched (#568) | **Done.** Expired, mismatched, unknown-case and stale entries fail their suite (mutation tests). Open: all 16 entries cite #119, so the owner needs to create child issues; a closed-issue check needs a scripted report. | #696 |
-| 7 | Always-running CI verdict (#572) | **Implemented, awaiting live proof.** `ci.yml` runs on `pull_request` and `merge_group`; the "CI verdict" job runs `always()`. Open: Pages build and parity are still `uncovered`; needs one green and one red PR. | #698 |
+| 7 | Always-running CI verdict (#572) | **Implemented; live red and green runs observed on #698** (red: `bbf6de9b`, Source quality failed and Tests cancelled → verdict failed; green: `5be7b491`, all prerequisites passed → verdict success). `ci.yml` runs on `pull_request` and `merge_group`; the "CI verdict" job runs `always()`. Open: Pages build and parity are still `uncovered`; needs one green and one red PR. | #698 |
 | 8 | `merge_group` and required-check prep (#549, #572) | **Prepared, owner-blocked.** `docs/branch-policy.json` and `scripts/branch-policy.mjs shape|compare`. No setting changed. Main is unprotected; `branches/main/protection` returns 403 to the integration token. | #698 |
 | 9 | Immutable validation evidence (#571) | **Done.** Create-only record: full SHA, lockfile sha256, runtime, run and attempt, totals, prerequisites, browser scripts, self digest. | #698 |
 | 10 | Reject stale or mismatched evidence (#571) | **Done (phase 1).** Deploy `build` and the Pages build verify before building, with named refusal reasons. Open: the deploy candidate runs 1 of 24 browser scripts; phase 2 dedupe; runner-seconds measurement. Watch the first deploy after merge. | #698 |
@@ -63,7 +63,7 @@ All local runs: Node 22.23.5, Linux, `CONTRACT_INDEX_BASE=origin/main npm test`,
 
 ## Next actions, in order
 
-1. Watch hosted CI on #692, #696, #697 and #698, and fix any red check at its root cause.
+1. All five PRs were green on GitHub at handoff. Keep them current with main as other PRs merge.
 2. Get S03 and S06 acceptance on #682, then merge #682 (closes #576 and #581 once green on main).
 3. Merge #696 first, then add manifest entries to the other open PRs as their merge order dictates.
 4. Merge #697. After that, open one PR per pending action major with its install, cache and artifact run evidence.
