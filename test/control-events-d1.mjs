@@ -1,0 +1,145 @@
+// #508 control-event store on D1: the same scenarios run against the
+// in-memory store and the D1 store, and every observable result must match.
+// The D1 tables come from CONTROL_EVENTS_SCHEMA, applied on top of the real
+// migrations so a name collision would fail here. Offline and synthetic.
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { D1 } from "./d1.mjs";
+import { collectControlEvents, createMemoryControlEventStore, protocolEventsForAlerts, protocolCoverage, topicOf } from "../worker/lib/control-events.js";
+import { d1ControlEventStore, CONTROL_EVENTS_SCHEMA } from "../worker/lib/control-events-d1.js";
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const PROXY = "0x1111111111111111111111111111111111111111";
+const OTHER = "0x2222222222222222222222222222222222222222";
+const T0 = 1_765_000_000; // seconds
+const h32 = (s) => "0x" + Buffer.from(keccak_256(new TextEncoder().encode(s))).toString("hex");
+const word = (addr) => "0x" + "0".repeat(24) + addr.slice(2);
+
+// A synthetic chain: blocks 0..n, each { number, hash, parentHash, timestamp }
+// and its logs. reorg(k) replaces every block from k with new hashes and logs.
+function chain() {
+  const blocks = [];
+  let salt = "main";
+  const add = (logs = []) => {
+    const n = blocks.length;
+    const parent = n ? blocks[n - 1].hash : "0x" + "0".repeat(64);
+    const hash = h32(`${salt}:${n}:${parent}`);
+    blocks.push({ number: n, hash, parentHash: parent, timestamp: T0 + n * 12, logs: logs.map((l, i) => ({ blockNumber: n, blockHash: hash, logIndex: i, transactionHash: h32(`tx:${salt}:${n}:${i}`), ...l })) });
+  };
+  const faults = { logs: null, head: false, dupe: false };
+  const ok = (value) => ({ ok: true, value, attemptId: "a" });
+  const err = (code) => ({ ok: false, error: { code } });
+  const adapter = {
+    async getHead() { return faults.head ? err("timeout") : ok({ number: blocks.length - 1, hash: blocks.at(-1).hash }); },
+    async getBlock({ block }) { const b = blocks[block]; return b ? ok({ number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp }) : err("not_found"); },
+    async getLogs({ fromBlock, toBlock, address }) {
+      if (faults.logs && faults.logs(fromBlock, toBlock)) return err("rate_limited");
+      const out = [];
+      for (let n = fromBlock; n <= toBlock && n < blocks.length; n++) out.push(...blocks[n].logs.filter((l) => !address || l.address === address).map((l) => ({ ...l })));
+      if (faults.dupe && out.length) out.push({ ...out[0] });
+      return ok(out);
+    },
+  };
+  return {
+    blocks, adapter, faults, add,
+    empty(k) { for (let i = 0; i < k; i++) add([]); },
+    reorg(from, replacement) { blocks.length = from; salt = "fork" + from; for (const logs of replacement) add(logs); },
+  };
+}
+const ev = (sig, address = PROXY, topics = []) => ({ address, topics: [topicOf(sig), ...topics], data: "0x" });
+const DEPLOY = [{ id: "dep:aave-pool", protocol: "aave-v3", chain_id: 1, address: PROXY, start_block: 1 }];
+const OPTS = { source_id: "node:fixture", licence_id: "lic:fixture" };
+
+
+async function d1Store() {
+  const db = new D1(new URL("../migrations", import.meta.url).pathname);
+  await db.exec(CONTROL_EVENTS_SCHEMA);
+  return { db, store: d1ControlEventStore(db, { now: () => "2026-12-14T00:00:00.000Z" }) };
+}
+
+// One scenario: collect, replay, a reorg, a fault, and two consumers.
+async function scenario(store) {
+  const c = chain();
+  const out = {};
+  c.empty(1);
+  c.add([ev("Upgraded(address)", PROXY, [word(OTHER)])]);
+  c.add([ev("AdminChanged(address,address)")]);
+  c.empty(1);
+  c.add([ev("RoleGranted(bytes32,address,address)", PROXY, [h32("RISK_ADMIN"), word(OTHER), word(PROXY)])]);
+  out.run1 = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 100) * 1000, maxRange: 2, ...OPTS });
+  out.cursor1 = await store.getCursor("dep:aave-pool");
+  out.fed1 = await protocolEventsForAlerts(store);
+  out.fed1b = await protocolEventsForAlerts(store);
+  // Replay from scratch over the same chain: no new rows, all duplicates.
+  await store.setCursor("dep:aave-pool", { block: 0, hash: null, recent: [] });
+  out.replay = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 110) * 1000, ...OPTS });
+  // Reorg from block 2: AdminChanged and RoleGranted are replaced by a pause.
+  c.reorg(2, [[], [ev("Paused(address)")], []]);
+  out.run2 = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 200) * 1000, ...OPTS });
+  out.fed2 = await protocolEventsForAlerts(store);
+  out.other = await protocolEventsForAlerts(store, "other-consumer");
+  // A head fault: coverage records it, cursor unchanged.
+  c.faults.head = true;
+  out.run3 = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 300) * 1000, ...OPTS });
+  out.cov = await protocolCoverage(store, "aave-v3", DEPLOY);
+  out.cursor3 = await store.getCursor("dep:aave-pool");
+  out.events = await store.listEvents();
+  out.runs = await store.listRuns();
+  return out;
+}
+
+const mem = await scenario(createMemoryControlEventStore());
+const { db, store } = await d1Store();
+const d1 = await scenario(store);
+
+for (const k of Object.keys(mem)) check(`conformance: ${k} is identical on the memory and D1 stores`, same(mem[k], d1[k]), { memory: mem[k], d1: d1[k] });
+
+check("D1: the first run stores three events and hands each to a consumer exactly once",
+  d1.run1.new_events === 3 && d1.fed1.length === 3 && d1.fed1b.length === 0, { run1: d1.run1, fed1b: d1.fed1b });
+check("D1: a replay over the same blocks writes nothing and counts every log as a duplicate",
+  d1.replay.new_events === 0 && d1.replay.duplicates === 3, d1.replay);
+check("D1: a reorg supersedes the two removed events, keeps their rows, and hands over only the new pause",
+  d1.run2.superseded === 2 && d1.events.filter((e) => e.state === "superseded_by_reorg").length === 2 &&
+  d1.fed2.length === 1 && d1.fed2[0].kind === "pause", { run2: d1.run2, fed2: d1.fed2 });
+check("D1: a consumer that never read sees only events still observed",
+  d1.other.length === 2 && d1.other.every((e) => e.kind !== "role_change"), d1.other);
+check("D1: a head fault is source_unavailable and leaves the cursor where it was",
+  d1.run3.coverage["dep:aave-pool"] === "source_unavailable" && same(d1.cursor3, (await store.getCursor("dep:aave-pool"))) && d1.cov.state === "source_unavailable", d1.cov);
+
+// Create-only rows: a second putEvent with the same key changes nothing.
+{
+  const e = (await store.listEvents())[0];
+  const again = await store.putEvent({ ...e, family: "tampered", envelope: { ...e.envelope, block_number: 999 } });
+  const after = (await store.listEvents())[0];
+  check("D1: putEvent on an existing key returns false and leaves the stored row untouched", again === false && same(after, e), after);
+}
+
+// Two runs racing for one consumer cannot both take the same events.
+{
+  const { store: s } = await d1Store();
+  const c = chain();
+  c.empty(1);
+  c.add([ev("Paused(address)")]);
+  c.add([ev("Unpaused(address)")]);
+  await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store: s, now: (T0 + 100) * 1000, ...OPTS });
+  const [a, b] = await Promise.all([s.takeNew("alert-scan"), s.takeNew("alert-scan")]);
+  check("D1: two concurrent hand-offs to one consumer deliver each event once in total",
+    a.length + b.length === 2 && new Set([...a, ...b].map((e) => e.key)).size === 2, { a: a.length, b: b.length });
+}
+
+// The schema is idempotent (IF NOT EXISTS) and constrains states.
+{
+  await db.exec(CONTROL_EVENTS_SCHEMA);
+  let threw = false;
+  try { await db.prepare("UPDATE control_events SET state = 'deleted' WHERE seq = 1").run(); } catch { threw = true; }
+  check("schema: re-applying is a no-op, and an unknown event state is refused by CHECK", threw);
+}
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\ncontrol-events-d1: ${results.length - failed}/${results.length} passed`);
+if (failed) process.exit(1);

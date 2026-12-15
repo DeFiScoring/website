@@ -20,6 +20,7 @@ import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
 import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
+import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
 
 // The unit the score is computed in. Not a preference — a property of the
@@ -127,7 +128,7 @@ async function persistWalletScore(env, wallet, payload, source = 'wallet-score')
   // badge with nulls.
   if (payload.scored === false) return false;
   // A score computed while inputs failed is not stored (#124, worker/lib/score-inputs.js).
-  if (hasFailedInputs(payload)) return false;
+  if (hasFailedInputs(payload) || scoringBudgetExhausted()) return false;
   try {
     const p = payload.pillars;
     await env.HEALTH_DB.prepare(

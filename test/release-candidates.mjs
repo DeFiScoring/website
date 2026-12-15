@@ -34,8 +34,11 @@
 // tested, errored or ran zero cases; when a finding has no valid exception
 // (a new finding, a changed one, an expired or role-less exception); when an
 // exception matches nothing any more; when a feature marked not enabled is in
-// fact present at the root; and when a contract or gate section is neither
-// evaluated nor awaited by a named not-enabled feature. #246 introduced the
+// fact present at the root; when a contract or gate section is neither
+// evaluated nor awaited by a named not-enabled feature; and when a section an
+// enabled feature claims ended in `error`, or in `fail` with no finding
+// attached (`section-error`). "No evidence" errors are skipped only for
+// sections no enabled feature claims. #246 introduced the
 // gates report-only, to be made blocking one at a time: this makes blocking
 // only what the manifest marks enabled. A finding that cannot be fixed at
 // once goes into exceptions.json with an expiry; it does not send the run
@@ -362,7 +365,10 @@ async function runOwnerTest(head, rel) {
 }
 
 // ── assemble ───────────────────────────────────────────────────────────────
-export async function runCandidates({ roots, owner393 } = {}) {
+// `claimed`: the sections an enabled feature claims (claimedSections). The
+// "no evidence" errors are skipped only for sections no enabled feature
+// claims; for a claimed one they are findings like any other (#554).
+export async function runCandidates({ roots, owner393, claimed = null } = {}) {
   const bundle = {
     schema: "release-evidence/1",
     candidate: { sha: "candidate-integration", label: "pinned candidate heads" },
@@ -407,7 +413,8 @@ export async function runCandidates({ roots, owner393 } = {}) {
   for (const [sec, res] of Object.entries(sections)) {
     if (!res?.failures) continue;
     // "No evidence" means no producer ran for it; the producers list says why.
-    if (res.status === "error" && res.failures.every((m) => /no evidence supplied|^no outage cases/.test(m))) continue;
+    // A section an enabled feature claims must have evidence, so there it is kept.
+    if (res.status === "error" && res.failures.every((m) => /no evidence supplied|^no outage cases/.test(m)) && !claimed?.has(sec)) continue;
     for (const msg of res.failures) {
       // Cases sharing path/condition take failures in order; a case may fail several ways.
       const cands = where.filter((w) => w.section === sec).sort((a, b) => used.has(a) - used.has(b));
@@ -523,6 +530,13 @@ export function exceptionProblems(x, nowMs) {
 const FINDING_KEYS = ["producer", "gate", "route", "snapshot_id", "actual"];
 const sameFinding = (a, b) => !!a && FINDING_KEYS.every((k) => (a[k] ?? "") === (b[k] ?? ""));
 
+// The sections enabled features declare (#554): each must be evaluated,
+// and evaluated without error.
+export function claimedSections(manifest) {
+  const features = Array.isArray(manifest?.features) ? manifest.features : [];
+  return new Set(features.filter((f) => f && f.enabled === true).flatMap((f) => (Array.isArray(f.sections) ? f.sections : [])));
+}
+
 /**
  * Checks one run against the manifest and the exceptions. Returns every check
  * made ({ ok, kind, message }), the failed ones as `problems`, the findings an
@@ -578,6 +592,23 @@ export function enforce(out, { manifest, exceptions = [], now = Date.now(), know
       : `${s}: ${fedBy.length && res?.status !== "not_supplied" ? `evaluated from ${fedBy.join(", ")}` : sections[s]}`);
   }
 
+  // An enabled feature's section must have been evaluated cleanly (#554):
+  // `error` (the evaluator could not judge it, or had no evidence) is never
+  // a result, and `fail` must come with the finding that says why; a failed
+  // section with no finding attached has nothing an owner could review or
+  // except. Sections no enabled feature claims are accounted for above.
+  const enabledSections = new Set([...claimedSections(manifest),
+    ...features.filter((f) => f.enabled === true).flatMap((f) => list(f.producers).flatMap((k) => ran.get(k)?.sections ?? []))]);
+  for (const s of SECTIONS.filter((x) => enabledSections.has(x))) {
+    const [kind, key] = s.split(".");
+    const res = (kind === "contracts" ? out.report.contracts : out.report.gates)?.[key];
+    const attached = out.findings.filter((f) => f.gate === s).length;
+    const why = (res?.failures ?? []).slice(0, 2).join("; ") || "no failure message";
+    if (res?.status === "error") check(false, "section-error", `${s} is claimed by an enabled feature and its evaluation ended in error: ${why}`);
+    else if (res?.status === "fail" && !attached) check(false, "section-error", `${s} is claimed by an enabled feature and failed with no finding attached: ${why}`);
+    else if (res?.status === "fail" || res?.status === "pass") check(true, "section", `${s}: ${res.status}${attached ? ` (${attached} finding(s))` : ""}`);
+  }
+
   const valid = [], ids = new Set(), expiring = [];
   for (const x of exceptions) {
     const bad = exceptionProblems(x, now);
@@ -613,7 +644,7 @@ export function enforce(out, { manifest, exceptions = [], now = Date.now(), know
  * 1 on any failed check, otherwise 0.
  */
 export async function enforcedRun({ root, sha, manifest, exceptions, now = Date.now() }) {
-  const out = await runCandidates({ roots: () => ({ sha, dir: root }) });
+  const out = await runCandidates({ roots: () => ({ sha, dir: root }), claimed: claimedSections(manifest) });
   const enforcement = enforce(out, { manifest, exceptions, now });
   const tested = out.producers.some((p) => p.status !== "not tested");
   return { out, enforcement, code: !tested ? 2 : enforcement.problems.length ? 1 : 0 };
@@ -762,6 +793,36 @@ async function selfTest() {
       "an unsupplied section is reported as not enabled with what enables it, an evaluated one with its status");
     const unfed = await run(clean, mf({ "research-export": ["contracts.withheld"] }));
     ok(unfed.code === 1 && kinds(unfed) === "section-not-evaluated,section-undeclared", "an enabled feature must feed the sections it declares, and only those");
+
+    // Errored evidence at section level (#554): an enabled feature's section
+    // that ended in error, or failed with no finding attached, fails.
+    const withSection = (o, sec, res, findings = o.findings) => {
+      const [k, key] = sec.split(".");
+      return { ...o, findings, report: { ...o.report, [k]: { ...o.report[k], [key]: res } } };
+    };
+    const noEvidence = enforce(withSection(good.out, "contracts.export_reproducible", { status: "error", failures: ["no evidence supplied"] }), { manifest: mf(), now: T0 });
+    ok(kinds(noEvidence) === "section-error" && /export_reproducible .*error: no evidence supplied/.test(noEvidence.problems[0].message),
+      "an enabled feature's section that ended in error with 'no evidence supplied' fails (section-error)");
+    const noOutage = enforce(withSection(good.out, "contracts.export_reproducible", { status: "error", failures: ["no outage cases"] }), { manifest: mf(), now: T0 });
+    ok(kinds(noOutage) === "section-error", "…and with 'no outage cases'");
+    const thrown = enforce(withSection(good.out, "contracts.export_reproducible", { status: "error", failures: ["evaluator threw: planted"] },
+      [{ producer: "research-export", gate: "contracts.export_reproducible", route: "(unattributed)", actual: "evaluator threw: planted" }]), { manifest: mf(), now: T0 });
+    ok(kinds(thrown) === "finding-unresolved,section-error", "…and an error with a finding attached is still an error, not only a finding");
+    const silentFail = enforce(withSection(good.out, "contracts.export_reproducible", { status: "fail", failures: [] }), { manifest: mf(), now: T0 });
+    ok(kinds(silentFail) === "section-error" && /failed with no finding attached/.test(silentFail.problems[0].message), "a section that failed with no finding attached fails (section-error)");
+    const awaitedErr = enforce(withSection(good.out, "contracts.data_status", { status: "error", failures: ["no evidence supplied"] }), { manifest: mf(), now: T0 });
+    ok(!awaitedErr.problems.length && /^not enabled — awaits/.test(awaitedErr.sections["contracts.data_status"]),
+      "control: 'no evidence' in a section no enabled feature claims is not a section error");
+    ok(enforce(good.out, { manifest: mf(), now: T0 }).checks.some((c) => c.ok && c.kind === "section" && c.message === "contracts.export_reproducible: pass"),
+      "control: an enabled feature's passing section is a passed section check");
+    // The skip of "no evidence" errors in runCandidates applies only to unclaimed sections.
+    const claimedNow = claimedSections(mf());
+    ok(claimedNow.has("contracts.export_reproducible") && !claimedNow.has("contracts.data_status") && claimedSections(null).size === 0,
+      "claimedSections: the sections enabled features declare, and none without a manifest");
+    const bare = await runCandidates({ roots: () => ({ sha, dir: plant("bare-claimed") }), claimed: new Set(["gates.no_fabrication"]) });
+    const bareSkipped = await runCandidates({ roots: () => ({ sha, dir: plant("bare-unclaimed") }) });
+    ok(bare.findings.some((f) => f.gate === "gates.no_fabrication" && /no evidence supplied|no outage cases/.test(f.actual)) && !bareSkipped.findings.some((f) => f.gate === "gates.no_fabrication"),
+      "runCandidates keeps a 'no evidence' error as a finding for a claimed section, and skips it for an unclaimed one");
 
     // The run itself: what the process exits with follows the checks. This is
     // the function the no-argument run returns from, pointed at a planted root.

@@ -96,6 +96,7 @@ async function gallery(browser, base, vp) {
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
+  H.runIdentity(browser);
   try {
     for (const vp of [
       { name: "390px", width: 390, height: 844 },

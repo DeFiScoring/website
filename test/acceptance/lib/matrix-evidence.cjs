@@ -107,6 +107,37 @@ function runProblems(report, opts = {}) {
   return rows;
 }
 
+// Engine skips (#140): an engine that was asked for and did not run must be
+// in the register with a linked issue. An unlisted skip is a failure row; a
+// listed one is reported, never counted as a pass.
+function skipProblems(report, register) {
+  const listed = ((register && register.skips) || []);
+  const rows = [];
+  for (const e of report.engines || []) {
+    if (e.status === "tested") continue;
+    const hit = listed.find((x) => x.engine === e.engine);
+    if (!hit) rows.push({ engine: e.engine, view: "(run)", viewport: "-", check: "a skipped engine is in the skip register (test/acceptance/engine-skips.json)", ok: false, detail: e.reason || e.status });
+    else if (!/^#\d+$/.test(String(hit.issue || ""))) rows.push({ engine: e.engine, view: "(run)", viewport: "-", check: "a listed skip links an issue", ok: false, detail: JSON.stringify(hit.issue) });
+  }
+  return rows;
+}
+
+// The support statement, generated from what ran (#140): it names only the
+// engines tested, with their versions, and every skip with its reason. It is
+// a record of automated checks, never a conformance or certification claim.
+const ENGINE_NAMES = { chromium: "Chromium", firefox: "Firefox", webkit: "WebKit" };
+function supportStatement(report, { date } = {}) {
+  const tested = (report.engines || []).filter((e) => e.status === "tested");
+  const skipped = (report.engines || []).filter((e) => e.status !== "tested");
+  const lines = [];
+  lines.push(tested.length
+    ? `Automated keyboard checks ran${date ? ` on ${date}` : ""} at 1280\u00d7800, 390\u00d7844 and 1280\u00d7800 at 200% zoom in: ${tested.map((e) => `${ENGINE_NAMES[e.engine] || e.engine} ${e.version || "(version not recorded)"}`).join(", ")}.`
+    : `No browser engine ran${date ? ` on ${date}` : ""}; there is no automated browser result to state.`);
+  for (const e of skipped) lines.push(`Not tested: ${ENGINE_NAMES[e.engine] || e.engine} (${e.reason || e.status}).`);
+  lines.push("Real devices and assistive technologies are covered only by the recorded manual pass (docs/accessibility-manual-pass.md); emulation is not a device result. This statement records what was run; it is not a conformance or certification claim.");
+  return lines.join(" ");
+}
+
 // Evidence for the #246 "workflows" gate, from the actions the runner
 // recorded in report.workflow ({ steps: [...], states: [...] }).
 function buildWorkflowsEvidence(report, table) {
@@ -117,16 +148,22 @@ function buildWorkflowsEvidence(report, table) {
   const workflowViews = new Set(Object.values(bound).filter((v) => v.present).map((v) => v.path));
   const runs = WORKFLOW_VIEWPORTS.map((vp) => ({
     viewport: vp, input: "keyboard", engine: tested.join("+") || "none",
+    // Which build of each engine produced this run (#564): a result without
+    // its browser version cannot be compared with a later one.
+    engine_versions: Object.fromEntries((report.engines || []).filter((e) => e.status === "tested").map((e) => [e.engine, e.version || "unknown"])),
     steps: WORKFLOW_STEPS.map((name) => {
       const v = bound[name];
       if (!v) return { name, reached: false, note: "no view in the table names this step" };
       if (!v.present) return { name, reached: false, view: v.path, note: `view not on this build${v.owner ? ` (${v.owner})` : ""}` };
       if (!tested.length) return { name, reached: false, view: v.path, note: "no engine was tested" };
-      const why = [];
+      const why = [], evidence = [];
       for (const e of tested) {
         const r = done.find((x) => x.engine === e && x.viewport === vp && x.step === name && x.view === v.path);
         if (!r) why.push(`${e}: the step's action did not run`);
         else if (r.completed !== true) why.push(`${e}: ${r.detail || "the step's action did not complete"}`);
+        // What the action observed (the download names, the assets on the
+        // comparison, the heading reached), kept with the step it proves.
+        if (r && r.completed === true) evidence.push({ engine: e, detail: r.detail || "" });
       }
       const blocked = (report.failures || []).filter((f) => f.view === v.path && viewportOf(f.viewport) === vp
         && !/^step \w+ completes by keyboard$/.test(f.check)).length;
@@ -134,6 +171,7 @@ function buildWorkflowsEvidence(report, table) {
       // Linked known issues are listed, not hidden.
       const known = (report.known || []).filter((k) => k.view === v.path && viewportOf(k.viewport) === vp).map((k) => k.issue);
       return { name, reached: why.length === 0, view: v.path, ...(why.length ? { note: why.join("; ") } : {}),
+        ...(evidence.length ? { evidence } : {}),
         ...(known.length ? { known_issues: [...new Set(known)] } : {}) };
     }),
     // One workflow view that did not show a state is not made up for by
@@ -150,5 +188,5 @@ const exitCodeFor = (report) => ((report.failures || []).length ? 1 : 0);
 
 module.exports = {
   KNOWN_ENGINES, WORKFLOW_STEPS, WORKFLOW_VIEWPORTS, WORKFLOW_STATES, STEP_ROUTES,
-  parseEngines, bindWorkflow, sameRoute, runProblems, buildWorkflowsEvidence, exitCodeFor, testedEngines, viewportOf,
+  parseEngines, bindWorkflow, sameRoute, runProblems, skipProblems, supportStatement, buildWorkflowsEvidence, exitCodeFor, testedEngines, viewportOf,
 };

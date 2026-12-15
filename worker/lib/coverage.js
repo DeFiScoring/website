@@ -15,11 +15,18 @@
 
 import { parseDecimal, formatFixed, OUTPUT_SCALE } from './cap-math.js';
 
-export const COVERAGE_RULES_VERSION = '1.0.0';
+export const COVERAGE_RULES_VERSION = '1.1.0';
+// Owner decision (#169, 2026-12-10): in a fixed-size cohort, a candidate that
+// passes the inclusion policy but falls outside the size cut counts in the
+// eligible denominator, so the cut shows in the headline entity ratio. The
+// snapshot keeps it as excluded:outside-cohort-size (n_eligible unchanged);
+// coverage counts it as eligible. Rules 1.0.0 left it out.
+export const SIZE_CUT_REASON = 'outside-cohort-size';
+const isSizeCut = (r) => r.row_status === 'excluded' && r.reason === SIZE_CUT_REASON;
 export const METRIC_STATUS = Object.freeze(['computed', 'not-available', 'partial-reference', 'stale-reference', 'not-applicable']);
 export const ALL_CHAINS = '*';
 export const WORDING = Object.freeze({
-  entity: 'ranked subjects of the eligible catalogued subjects in this cohort',
+  entity: 'ranked subjects of the eligible catalogued subjects in this cohort, including eligible subjects outside the cohort size',
   entity_catalogued: 'ranked subjects of all catalogued subjects in this cohort',
   cap_weighted: 'sum of published caps of the stated reference total; not a share of the market unless the reference says so',
 });
@@ -113,9 +120,10 @@ function capMetric(sumMicro, reference, snapshotAt, opts) {
  * Returns { metrics: [...rows], invariants: {...} }.
  */
 export function computeCoverage({ header, rows, chains = new Map(), legs = new Map(), references = {} }, opts = {}) {
-  const eligible = rows.filter((r) => r.row_status === 'ranked' || r.row_status === 'withheld');
+  const inSnapshot = rows.filter((r) => r.row_status === 'ranked' || r.row_status === 'withheld');
+  const eligible = rows.filter((r) => r.row_status === 'ranked' || r.row_status === 'withheld' || isSizeCut(r));
   const ranked = rows.filter((r) => r.row_status === 'ranked');
-  if (header && (header.n_catalogued !== rows.length || header.n_eligible !== eligible.length || header.n_ranked !== ranked.length)) {
+  if (header && (header.n_catalogued !== rows.length || header.n_eligible !== inSnapshot.length || header.n_ranked !== ranked.length)) {
     throw new Error('coverage rows do not reconcile with the snapshot universe');
   }
   const out = [];

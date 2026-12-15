@@ -1,6 +1,6 @@
 // CI baseline (#133 follow-up): failing-suite frequency, elapsed time,
 // cancellation, deploy skips and verified releases. Offline fixtures.
-import { quantile, summarizeRuns, parseSuiteFailures, suiteFrequency, deploySkips, releaseCounts, buildBaseline, summaryMarkdown }
+import { quantile, summarizeRuns, parseSuiteFailures, suiteFrequency, deploySkips, pagesOutcomes, releaseCounts, buildBaseline, summaryMarkdown }
   from "../scripts/ci-baseline.mjs";
 
 const results = [];
@@ -77,6 +77,82 @@ check("deploy: a publish job that ran is counted as ran, with its conclusion", r
 check("deploy: a run cancelled before any job started is no-jobs, not skipped or unread", row(15).outcome === "no-jobs" && D.no_jobs === 1, row(15));
 check("deploy: a run whose jobs could not be read is unread, not skipped", row(14).outcome === "jobs-unread" && D.unread === 1 && D.skipped === 2 && D.ran === 2, D);
 
+// Pages push runs (#582). Job and step lists as the jobs API returned them
+// for runs 49263820463 (published), 49277557274 / 49266282015 / 49263247562
+// (failed at the late head check: legacy superseded) and 49266305229
+// (uploaded, verification failed); the post-patch shapes add the job
+// "Still the current main" and skip the upload step when superseded.
+const PROD_STEPS = ["Set up job", "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+  "Run npm ci --ignore-scripts", "Toolchain preflight (base lockfile Wrangler)", "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+  "Pre-upload — the downloaded tree is the verified build", "Pre-upload — still the current main", "Pre-upload — credential present",
+  "Upload to Pages (production branch)", "Report failed phase", "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+  "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262", "Complete job"];
+// failAt: the failing step; skip: steps skipped by their own `if:`. After a
+// failure the rest are skipped, except "Report failed phase" and the post steps.
+function prodJob(conclusion, { failAt = null, skip = [] } = {}) {
+  let failed = false;
+  const steps = PROD_STEPS.map((name, i) => {
+    let c;
+    if (name === failAt) { failed = true; c = "failure"; }
+    else if (name === "Report failed phase") c = failed ? "success" : "skipped";
+    else if (failed && !/^(Post Run|Complete job)/.test(name)) c = "skipped";
+    else c = skip.includes(name) ? "skipped" : "success";
+    return { number: i + 1, name, status: "completed", conclusion: c };
+  });
+  return { name: "Production upload (credentialed)", status: "completed", conclusion, steps };
+}
+const pj = (name, conclusion) => ({ name, status: "completed", conclusion, steps: [] });
+const pagesJobs = (o = {}) => {
+  const base = { build: pj("Build site", "success"), intent: pj("Preview intent", "skipped"), parity: pj("Parity with Jekyll output", "success"),
+    production: prodJob("success"), preview: pj("Preview upload (credentialed)", "skipped"), vprev: pj("Verify preview", "skipped"), verify: pj("Verify production", "success"), ...o };
+  return Object.values(base).filter(Boolean);
+};
+const pRuns = [49263820463, 49277557274, 49266282015, 49263247562, 49266305229, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010]
+  .map((id) => ({ id, head_sha: String(id), event: "push", status: "completed", conclusion: id === 49263820463 ? "success" : "failure" }));
+pRuns.find((r) => r.id === 1005).conclusion = "cancelled";
+pRuns.push({ id: 1011, head_sha: "x", event: "push", status: "in_progress", conclusion: null }, { id: 1012, head_sha: "y", event: "push", status: "completed", conclusion: "success" });
+const legacy = () => pagesJobs({ production: prodJob("failure", { failAt: "Pre-upload — still the current main" }), verify: pj("Verify production", "skipped") });
+const PG = pagesOutcomes(pRuns, {
+  49263820463: pagesJobs(),
+  49277557274: legacy(), 49266282015: legacy(), 49263247562: legacy(),
+  49266305229: pagesJobs({ verify: { ...pj("Verify production", "failure"), steps: [{ name: "Verification — immutable release URL", conclusion: "failure" }] } }),
+  // post-patch: early superseded
+  1001: pagesJobs({ current: pj("Still the current main", "success"), production: pj("Production upload (credentialed)", "skipped"), verify: pj("Verify production", "skipped"), result: pj("Pages result", "success") }),
+  // post-patch: late superseded (credential and upload skipped by their `if:`)
+  1002: pagesJobs({ current: pj("Still the current main", "success"), production: prodJob("success", { skip: ["Pre-upload — credential present", "Upload to Pages (production branch)"] }), verify: pj("Verify production", "skipped") }),
+  // the production environment holds no token
+  1003: pagesJobs({ production: prodJob("failure", { failAt: "Pre-upload — credential present" }), verify: pj("Verify production", "skipped") }),
+  // the upload itself failed
+  1004: pagesJobs({ production: prodJob("failure", { failAt: "Upload to Pages (production branch)" }), verify: pj("Verify production", "skipped") }),
+  // cancelled by its concurrency group before any job started
+  1005: [],
+  1006: pagesJobs({ build: pj("Build site", "failure"), parity: pj("Parity with Jekyll output", "skipped"), production: pj("Production upload (credentialed)", "skipped"), verify: pj("Verify production", "skipped") }),
+  1007: pagesJobs({ current: pj("Still the current main", "failure"), production: pj("Production upload (credentialed)", "skipped"), verify: pj("Verify production", "skipped") }),
+  1008: pagesJobs({ production: prodJob("failure", { failAt: "Pre-upload — the downloaded tree is the verified build" }), verify: pj("Verify production", "skipped") }),
+  1009: pagesJobs({ production: prodJob("cancelled"), verify: pj("Verify production", "skipped") }),
+  1010: pagesJobs({ current: pj("Still the current main", "success") }),
+  1011: [pj("Build site", null)],
+  // 1012: jobs unread
+});
+const prow = (id) => PG.rows.find((r) => r.run_id === id);
+check("pages: run 49263820463 (upload and verify green) is published", prow(49263820463).outcome === "published", prow(49263820463));
+check("pages: runs 49277557274, 49266282015, 49263247562 (failed at \"Pre-upload — still the current main\") are superseded, marked legacy, not failed",
+  [49277557274, 49266282015, 49263247562].every((id) => prow(id).outcome === "superseded" && prow(id).legacy === true), [49277557274, 49266282015, 49263247562].map(prow));
+check("pages: run 49266305229 (uploaded, verification failed) is failed", prow(49266305229).outcome === "failed" && /Verify production failure/.test(prow(49266305229).why), prow(49266305229));
+check("pages: early superseded (current green, production skipped) is superseded", prow(1001).outcome === "superseded" && /early/.test(prow(1001).why), prow(1001));
+check("pages: late superseded (production green, upload step skipped, verify skipped) is superseded, not published or failed", prow(1002).outcome === "superseded" && /late/.test(prow(1002).why), prow(1002));
+check("pages: a missing production token is not-published (nothing was sent)", prow(1003).outcome === "not-published" && /credential present/.test(prow(1003).why), prow(1003));
+check("pages: a failed upload step is failed", prow(1004).outcome === "failed", prow(1004));
+check("pages: a run cancelled before any job is not-published", prow(1005).outcome === "not-published" && /cancelled/.test(prow(1005).why), prow(1005));
+check("pages: a failed build is not-published; an unreadable head (early check failed) is not-published",
+  prow(1006).outcome === "not-published" && prow(1007).outcome === "not-published" && /could not be read/.test(prow(1007).why), [prow(1006), prow(1007)]);
+check("pages: an artifact mismatch before upload is not-published", prow(1008).outcome === "not-published", prow(1008));
+check("pages: a cancelled production job is failed (the upload may have started), never not-published", prow(1009).outcome === "failed", prow(1009));
+check("pages: post-patch published (current, production, verify green) is published", prow(1010).outcome === "published", prow(1010));
+check("pages: an in-progress run is pending and a run whose jobs could not be read is unread; neither is counted as an outcome",
+  prow(1011).outcome === "pending" && prow(1012).outcome === "jobs-unread" && PG.pending === 1 && PG.unread === 1, [prow(1011), prow(1012)]);
+check("pages: counts", PG.runs === 17 && PG.published === 2 && PG.superseded === 5 && PG.not_published === 5 && PG.failed === 3, PG);
+
 const R0 = releaseCounts([]);
 check("releases: no records → verified is unknown, not zero", R0.verified === 0 && /unknown, not zero/.test(R0.basis));
 // `generated_at` is when the record was written. Record "a" was written again
@@ -99,6 +175,14 @@ const B = buildBaseline({ repo: "o/n", branch: "main", workflows: { "deploy.yml"
 const md = summaryMarkdown(B);
 check("summary: workflow table, deploy skips, failing suites and verified releases",
   /\| deploy\.yml \| 4\/5 \| 0\.5 \| 0\.25 \| 0 \| 75 \| 111 \|/.test(md) && /2 of 6 run\(s\) skipped publishing, 2 ran, 1 cancelled before any job, 1 unread/.test(md) && /`coverage-inventory`: 2 run/.test(md) && /Verified releases:\*\* 2/.test(md), md);
+
+{
+  const BP = buildBaseline({ repo: "o/n", branch: "main", workflows: {}, deploy: null, pages: PG, suites: null, records: R0, at: "2026-12-14T12:00:00Z" });
+  const mdp = summaryMarkdown(BP);
+  check("summary: one Pages line with published, superseded, not published and failed", BP.pages === PG &&
+    /\*\*Pages \(push\):\*\* 2 published, 5 superseded, 5 not published, 3 failed of 17 run\(s\), 1 pending, 1 unread\./.test(mdp), mdp);
+  check("summary: no Pages line and no pages key when Pages was not read", !("pages" in B) && !/Pages \(push\)/.test(md));
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

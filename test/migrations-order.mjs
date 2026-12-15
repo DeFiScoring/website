@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Migration ordering and populated-upgrade checks (#82, #200).
 //
-// Two checks, both standalone (not wired into test/run.mjs; that file has
-// its own owners — see the #200 ledger):
+// Two checks, run by test/run.mjs (suite "migrations-order") and by
+// scripts/migration-candidates.mjs against pinned PR heads:
 //
 //   1. Ordering. Every file in migrations/ is NNNN_name.sql, no numeric prefix
 //      is used twice, and the prefixes run 0001, 0002, … with no gap. Wrangler
@@ -15,8 +15,13 @@
 //      test/fixtures/migrations/populated-0010.sql, migrated to 0014, seeded
 //      with populated-0014.sql, then every later migration is applied. After
 //      each later migration: integrity_check and foreign_key_check are clean,
-//      no pre-existing table lost a row, and the queries the 0014-era Worker
-//      runs (old-Worker compatibility probes) return the same answers.
+//      no pre-existing table lost a row, every row that existed before it
+//      still holds the same values in its original columns (compared per
+//      primary key and column, #594; only REVIEWED_TRANSFORMS may change a
+//      value, drop or rename a column), and the queries the 0014-era Worker
+//      runs (old-Worker compatibility probes) return the same answers. A
+//      third seed stage after 0021 puts rows in job, registry and lineage
+//      tables; tables that never hold rows are listed as not compared.
 //
 // Usage:
 //   node test/migrations-order.mjs              # working tree's migrations/
@@ -41,7 +46,22 @@ const NAME = /^(\d{4})_([a-z0-9][a-z0-9_]*)\.sql$/;
 export const SEED_STAGES = [
   { after: 10, file: "populated-0010.sql" },
   { after: 14, file: "populated-0014.sql" },
+  // Job state (0016), registry (0018) and lineage (0020) tables, so the
+  // migrations after 0021 are compared against rows in them too (#594).
+  { after: 21, file: "populated-0021.sql" },
 ];
+
+// Reviewed transformations (#594): the only value changes a post-baseline
+// migration may make to rows that existed before it. Each entry names the
+// migration, table and original column, the rule and the issue where the
+// change was reviewed:
+//   rule "drop"             the column is removed
+//   rule { rename: "new" }  the column is renamed; values must be unchanged
+//   rule (row) => value     the expected new value, from the old row
+// An entry that matches nothing (its migration is not in the set, the column
+// held no rows, or the function changes no value) fails as stale. Empty for
+// main: no migration on main rewrites a populated value.
+export const REVIEWED_TRANSFORMS = [];
 // Migrations beyond this are the "candidates": each one is checked against
 // the populated baseline. main ends at 0014 (bc3abb18).
 export const BASELINE = 14;
@@ -141,15 +161,122 @@ function health(db) {
   return errs;
 }
 
+// ── Value comparison (#594) ─────────────────────────────────────────────
+// Every row of every table, over its columns as they are before a migration,
+// so the migration is compared with the state just before it.
+export function snapshot(db) {
+  const out = {};
+  for (const t of userTables(db)) {
+    const info = db.prepare("SELECT name, pk FROM pragma_table_info(?) ORDER BY cid").all(t);
+    const cols = info.map((c) => c.name);
+    const pk = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
+    const rows = db.prepare(`SELECT ${cols.map(q).join(", ")} FROM ${q(t)}`).all().map((r) => ({ ...r }));
+    out[t] = { cols, pk, rows };
+  }
+  return out;
+}
+function q(name) { return `"${String(name).replace(/"/g, '""')}"`; }
+// Type-tagged so 1, '1', 1.0 as REAL text and a BLOB never compare equal.
+function enc(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "bigint") return { int: v.toString() };
+  if (v instanceof Uint8Array) return { blob: Buffer.from(v).toString("hex") };
+  return v;
+}
+function show(v) {
+  const e = enc(v);
+  const s = typeof e === "string" ? JSON.stringify(e) : JSON.stringify(e);
+  return s.length > 60 ? s.slice(0, 57) + "…" : s;
+}
+const rowKey = (row, cols) => JSON.stringify(cols.map((c) => enc(row[c])));
+const MAX_NOTES_PER_TABLE = 5;
+
+/**
+ * Compare the rows a migration found with what is there after it.
+ * @returns {string[]} notes, each naming the table, and for a changed row
+ *   its primary key and column
+ */
+export function compareRows(db, before, migration, transforms, used) {
+  const notes = [];
+  const nowTables = new Set(userTables(db));
+  for (const [t, snap] of Object.entries(before)) {
+    if (!snap.rows.length || !nowTables.has(t)) continue; // a lost table is reported by the count check
+    const nowCols = new Set(db.prepare("SELECT name FROM pragma_table_info(?)").all(t).map((c) => c.name));
+    const mine = transforms.filter((x) => x.migration === migration && x.table === t);
+    const ruleFor = (c) => mine.find((x) => x.column === c);
+    const compare = []; // [originalColumn, columnNow]
+    for (const c of snap.cols) {
+      const tr = ruleFor(c);
+      if (tr && tr.rule === "drop") {
+        if (!nowCols.has(c)) used.add(tr); else notes.push(`table ${t}: column ${c} is listed as dropped but is still there`);
+        continue;
+      }
+      const to = tr && typeof tr.rule === "object" && tr.rule.rename ? tr.rule.rename : c;
+      if (to !== c) used.add(tr);
+      if (!nowCols.has(to)) {
+        notes.push(`table ${t}: column ${c} was dropped or renamed (${snap.rows.length} row(s) held values; not in REVIEWED_TRANSFORMS)`);
+        continue;
+      }
+      compare.push([c, to]);
+    }
+    if (!compare.length) continue;
+    // Expected rows: the old values with every function rule applied.
+    const expected = snap.rows.map((r) => {
+      const e = {};
+      for (const [c, to] of compare) {
+        const tr = ruleFor(c);
+        if (tr && typeof tr.rule === "function") {
+          const v = tr.rule(r);
+          if (rowKey({ v }, ["v"]) !== rowKey({ v: r[c] }, ["v"])) used.add(tr);
+          e[to] = v;
+        } else e[to] = r[c];
+      }
+      return e;
+    });
+    const newCols = compare.map(([, to]) => to);
+    const actual = db.prepare(`SELECT ${newCols.map(q).join(", ")} FROM ${q(t)}`).all().map((r) => ({ ...r }));
+    const pool = new Map();
+    for (const r of actual) { const k = rowKey(r, newCols); pool.set(k, (pool.get(k) || 0) + 1); }
+    const missing = [];
+    for (const r of expected) {
+      const k = rowKey(r, newCols);
+      const n = pool.get(k) || 0;
+      if (n > 0) pool.set(k, n - 1); else missing.push(r);
+    }
+    if (!missing.length) continue;
+    const pkNow = snap.pk.map((c) => compare.find(([o]) => o === c)?.[1]).filter(Boolean);
+    const usePk = snap.pk.length > 0 && pkNow.length === snap.pk.length;
+    const tableNotes = [];
+    for (const r of missing) {
+      if (!usePk) { tableNotes.push(`table ${t}: row ${rowKey(r, newCols)} changed or removed (table has no primary key)`); continue; }
+      const id = pkNow.map((c) => `${c}=${show(r[c])}`).join(", ");
+      const match = actual.find((a) => pkNow.every((c) => rowKey(a, [c]) === rowKey(r, [c])));
+      if (!match) { tableNotes.push(`table ${t}: row (${id}) removed`); continue; }
+      for (const c of newCols) {
+        if (rowKey(match, [c]) !== rowKey(r, [c])) tableNotes.push(`table ${t}: row (${id}) column ${c} changed: ${show(r[c])} → ${show(match[c])}`);
+      }
+    }
+    notes.push(...tableNotes.slice(0, MAX_NOTES_PER_TABLE));
+    if (tableNotes.length > MAX_NOTES_PER_TABLE) notes.push(`table ${t}: and ${tableNotes.length - MAX_NOTES_PER_TABLE} more changed value(s)`);
+  }
+  return notes;
+}
+
 /**
  * @param {{name: string, sql: string}[]} migrations in apply order
- * @param {{seeds?: typeof SEED_STAGES, baseline?: number, fixturesDir?: string}} [opts]
- * @returns {{errors: string[], steps: {name: string, ok: boolean, notes: string[]}[], tables: number}}
+ * @param {{seeds?: typeof SEED_STAGES, baseline?: number, fixturesDir?: string,
+ *          transforms?: typeof REVIEWED_TRANSFORMS}} [opts]
+ * @returns {{errors: string[], steps: {name: string, ok: boolean, notes: string[]}[], tables: number,
+ *            compared: number, uncompared: string[]}}
  */
 export function checkPopulatedUpgrade(migrations, opts = {}) {
   const seeds = opts.seeds ?? SEED_STAGES;
   const baseline = opts.baseline ?? BASELINE;
   const fixturesDir = opts.fixturesDir ?? FIXTURES;
+  const transforms = opts.transforms ?? REVIEWED_TRANSFORMS;
+  const used = new Set();
+  const seen = new Set(), populated = new Set(); // tables present / with rows before a candidate
+  let compared = 0;
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
   const errors = [];
@@ -178,6 +305,11 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
       for (const [p, v] of Object.entries(probes)) if (v.startsWith("ERROR")) errors.push(`baseline probe "${p}": ${v}`);
     }
     const notes = [];
+    let rows = null;
+    if (before) {
+      rows = snapshot(db);
+      for (const [t, v] of Object.entries(rows)) { seen.add(t); if (v.rows.length) populated.add(t); }
+    }
     try { db.exec(m.sql); }
     catch (e) {
       const msg = `${m.name}: failed on the populated database: ${e.message}`;
@@ -191,6 +323,8 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
         if (!(t in now)) notes.push(`table ${t} (${c} rows) no longer exists`);
         else if (now[t] < c) notes.push(`table ${t} lost rows: ${c} → ${now[t]}`);
       }
+      notes.push(...compareRows(db, rows, m.name, transforms, used));
+      compared += Object.values(rows).reduce((n, v) => n + v.rows.length, 0);
       const p = runProbes(db);
       for (const [k, v] of Object.entries(probes)) {
         if (p[k] !== v) notes.push(`old-Worker probe "${k}" changed: ${p[k].startsWith("ERROR") ? p[k] : "different rows"}`);
@@ -199,10 +333,19 @@ export function checkPopulatedUpgrade(migrations, opts = {}) {
     }
     steps.push({ name: m.name, ok: notes.length === 0, notes });
   }
-  seedThrough(Infinity);
+  // Stages after the last migration in the set seed it (main once ended at
+  // 0014); a stage for tables the set never creates is not applied.
+  seedThrough(migrations.length ? num(migrations[migrations.length - 1]) : 0);
+  const applied = new Set(steps.filter((s) => s.ok || s.notes.length).map((s) => s.name));
+  for (const tr of transforms) {
+    if (used.has(tr)) continue;
+    const why = applied.has(tr.migration) ? "matched no row or column" : "names a migration that was not applied";
+    errors.push(`reviewed transform ${tr.migration} ${tr.table}.${tr.column} (${tr.issue ?? "no issue"}) ${why}: stale, remove it`);
+  }
   const tables = userTables(db).length;
   db.close();
-  return { errors, steps, tables };
+  const uncompared = [...seen].filter((t) => !populated.has(t)).sort();
+  return { errors, steps, tables, compared, uncompared };
 }
 
 export function loadDir(dir) {
@@ -267,9 +410,10 @@ export function checkAllocation(index, files, copies = new Map()) {
 }
 
 // ── Self-test: each check must be able to fail ────────────────────────────
+let selfTotal = 0;
 function selfTest() {
   let fails = 0;
-  const ok = (cond, msg) => { console.log(`${cond ? "  ✓" : "  ✗"} ${msg}`); if (!cond) fails++; };
+  const ok = (cond, msg) => { selfTotal++; console.log(`${cond ? "  ✓" : "  ✗"} ${msg}`); if (!cond) fails++; };
   const main = loadDir(path.join(repoRoot, "migrations")).filter((m) => Number(m.name.slice(0, 4)) <= BASELINE);
 
   console.log("ordering");
@@ -306,7 +450,85 @@ function selfTest() {
   ok(add("0015_rename.sql", "ALTER TABLE sessions RENAME COLUMN wallet_address TO wallet;").errors.some((e) => /old-Worker probe/.test(e)),
      "a rename that breaks the 0014-era Worker's queries fails");
   ok(add("0015_rewrite.sql", "UPDATE subscriptions SET tier = 'free';").errors.some((e) => /probe "session → user → tier" changed/.test(e)),
-     "a migration that rewrites existing values fails");
+     "a rewrite of a column an old-Worker probe reads fails the probe");
+
+  // #594: same-count value edits. Each must be rejected with the table named;
+  // none of these columns is read by an old-Worker probe.
+  const valueEdit = (label, sql, table, re) => {
+    const r = add("0015_edit.sql", sql);
+    const hit = r.errors.filter((e) => e.includes(`table ${table}:`));
+    ok(hit.length > 0 && (!re || hit.some((e) => re.test(e))), `${label} fails, naming ${table}${hit.length ? "" : ` (got: ${r.errors.join("; ") || "no error"})`}`);
+    return r;
+  };
+  ok(add("0015_probe_blind.sql", "SELECT 1;").errors.length === 0, "a no-op migration passes (control)");
+  valueEdit("a migration that rewrites existing values (score 712 → 612, no probe reads score)",
+    "UPDATE health_scores SET score = 612 WHERE score = 712;", "health_scores",
+    /row \(id=\d+\) column score changed: 712 → 612/);
+  valueEdit("emptied score evidence", "UPDATE health_scores SET source_json = '{}';", "health_scores", /column source_json changed/);
+  valueEdit("API usage moved between days, total unchanged",
+    "UPDATE api_key_usage SET requests = requests - 1 WHERE day = '2026-01-01'; UPDATE api_key_usage SET requests = requests + 1 WHERE day = '2026-01-02';",
+    "api_key_usage", /row \(key_id="key_live", day="2026-01-01"\) column requests changed: 120 → 119/);
+  valueEdit("a changed Stripe claim token on the in-flight event",
+    "UPDATE stripe_events SET claim_token = 'clm_x' WHERE state = 'processing';", "stripe_events", /column claim_token changed/);
+  valueEdit("an emptied alert delivery body", "UPDATE alert_deliveries SET payload_json = '{}' WHERE status = 'sent';",
+    "alert_deliveries", /column payload_json changed/);
+  valueEdit("a removed watched-wallet label", "UPDATE watched_wallets SET label = NULL;", "watched_wallets", /column label changed: "Treasury" → null/);
+  valueEdit("every score set to 300", "UPDATE health_scores SET score = 300;", "health_scores");
+  valueEdit("all four pillar values set to 0",
+    "UPDATE health_scores SET loan_reliability = 0, liquidity_provision = 0, governance = 0, account_age = 0;", "health_scores");
+  valueEdit("every API key hash rewritten", "UPDATE api_keys SET key_hash = lower(hex(randomblob(32)));", "api_keys", /column key_hash changed/);
+  valueEdit("every session expiry set to 0", "UPDATE sessions SET expires_at = 0;", "sessions", /column expires_at changed/);
+  valueEdit("a column dropped from a populated table", "ALTER TABLE watched_wallets DROP COLUMN label;", "watched_wallets",
+    /column label was dropped or renamed/);
+  valueEdit("a column renamed on a populated table", "ALTER TABLE health_scores RENAME COLUMN raw_h_s TO raw_hs;", "health_scores",
+    /column raw_h_s was dropped or renamed/);
+  {
+    const sql = "ALTER TABLE watched_wallets DROP COLUMN label;";
+    const drop = { migration: "0015_edit.sql", table: "watched_wallets", column: "label", rule: "drop", issue: "#594 self-test" };
+    ok(checkPopulatedUpgrade([...main, { name: "0015_edit.sql", sql }], { transforms: [drop] }).errors.length === 0,
+       "a drop listed as a reviewed transform passes");
+    const ren = { migration: "0015_edit.sql", table: "health_scores", column: "raw_h_s", rule: { rename: "raw_hs" }, issue: "#594 self-test" };
+    ok(checkPopulatedUpgrade([...main, { name: "0015_edit.sql", sql: "ALTER TABLE health_scores RENAME COLUMN raw_h_s TO raw_hs;" }],
+       { transforms: [ren] }).errors.length === 0, "a rename listed as a reviewed transform passes (values still compared)");
+    const renBad = checkPopulatedUpgrade([...main, { name: "0015_edit.sql",
+      sql: "ALTER TABLE health_scores RENAME COLUMN raw_h_s TO raw_hs; UPDATE health_scores SET raw_hs = 0;" }], { transforms: [ren] });
+    ok(renBad.errors.some((e) => /table health_scores: .*column raw_hs changed/.test(e)), "a listed rename that also changes values fails");
+    const norm = { migration: "0015_edit.sql", table: "watched_wallets", column: "label",
+      rule: (r) => (r.label === null ? null : r.label.toUpperCase()), issue: "#594 self-test" };
+    ok(checkPopulatedUpgrade([...main, { name: "0015_edit.sql", sql: "UPDATE watched_wallets SET label = upper(label);" }],
+       { transforms: [norm] }).errors.length === 0, "a value rule listed as a reviewed transform passes");
+    ok(checkPopulatedUpgrade([...main, { name: "0015_edit.sql", sql: "UPDATE watched_wallets SET label = label || 'x';" }],
+       { transforms: [norm] }).errors.some((e) => /table watched_wallets: .*column label changed/.test(e)),
+       "a rewrite that differs from the listed rule fails");
+    ok(checkPopulatedUpgrade([...main, { name: "0015_ok.sql", sql: "SELECT 1;" }], { transforms: [{ ...drop, migration: "0015_ok.sql" }] })
+       .errors.some((e) => /reviewed transform 0015_ok.sql watched_wallets.label .*matched no row or column: stale/.test(e)),
+       "a listed transform that matches nothing fails as stale");
+    ok(checkPopulatedUpgrade(main, { transforms: [drop] }).errors.some((e) => /names a migration that was not applied/.test(e)),
+       "a listed transform for a migration not in the set fails as stale");
+  }
+  {
+    // Later seed stage: tables created after 0014 hold rows, so their values are compared too.
+    const all = loadDir(path.join(repoRoot, "migrations"));
+    const last = Number(all[all.length - 1].name.slice(0, 4));
+    const next = `${pad(last + 1)}_edit.sql`;
+    const r = checkPopulatedUpgrade([...all, { name: next, sql: "UPDATE job_runs SET outcome = 'failed' WHERE outcome = 'ok';" }]);
+    ok(r.errors.some((e) => /table job_runs: row \(id=\d+\) column outcome changed: "ok" → "failed"/.test(e)), "a rewritten job_runs outcome (seeded after 0021) fails");
+    // Registry and lineage rows are guarded by triggers that refuse UPDATE, so
+    // an in-place edit already fails; the gap is a rebuild (copy, drop, rename),
+    // which drops the triggers with the table and can rewrite values silently.
+    const rebuild = (t, set) => `CREATE TABLE ${t}_new AS SELECT * FROM ${t}; DROP TABLE ${t}; ALTER TABLE ${t}_new RENAME TO ${t}; UPDATE ${t} SET ${set};`;
+    ok(checkPopulatedUpgrade([...all, { name: next, sql: "UPDATE registry_names SET value = 'FXC' WHERE state = 'current';" }])
+       .errors.some((e) => /failed on the populated database: registry_names/.test(e)), "an in-place registry edit is refused by its trigger");
+    const r2 = checkPopulatedUpgrade([...all, { name: next, sql: rebuild("registry_names", "value = 'FXC' WHERE state = 'current'") }]);
+    ok(r2.errors.some((e) => /table registry_names: row \(id=\d+\) column value changed: "FXB" → "FXC"/.test(e)), "a registry rebuild that rewrites a name fails");
+    const r3 = checkPopulatedUpgrade([...all, { name: next, sql: rebuild("observation_dead_letters", "reason = 'other'") }]);
+    ok(r3.errors.some((e) => /table observation_dead_letters: .*column reason changed/.test(e)), "a lineage rebuild that rewrites a dead letter fails");
+    ok(checkPopulatedUpgrade([...all, { name: next, sql: rebuild("registry_names", "value = value WHERE 0") }]).errors
+       .every((e) => !/table registry_names:/.test(e)), "a rebuild that keeps every value is not reported as a value change");
+    const full = checkPopulatedUpgrade(all);
+    ok(full.uncompared.length > 0 && !full.uncompared.includes("job_runs") && full.uncompared.includes("risk_snapshots"),
+       "tables with no seeded rows are reported as not compared");
+  }
   ok(add("0015_broken.sql", "CREATE TABLE x (").errors.some((e) => /failed on the populated database/.test(e)),
      "a migration that errors fails");
   ok(add("0015_unique.sql", "CREATE UNIQUE INDEX u ON watched_wallets (wallet);").errors.some((e) => /failed on the populated/.test(e)),
@@ -368,7 +590,16 @@ function main(argv) {
   }
   const other = up.errors.filter((e) => !up.steps.some((s) => e.startsWith(s.name + ":") && Number(s.name.slice(0, 4)) > BASELINE));
   for (const e of other) console.log(`  ✗ ${e}`);
-  if (!up.errors.length) console.log("  ✓ rows, relationships and 0014-era queries preserved");
+  if (!up.errors.length) console.log(`  ✓ rows, values (${up.compared} row comparisons), relationships and 0014-era queries preserved`);
+  if (up.uncompared.length) {
+    console.log(`  ! not compared: ${up.uncompared.length} table(s) had no rows before any later migration: ${up.uncompared.join(", ")}`);
+  }
+  // One total test/run.mjs can count: self-test checks plus one per candidate
+  // migration plus the ordering check.
+  const cand = up.steps.filter((s) => Number(s.name.slice(0, 4)) > BASELINE);
+  const total = selfTotal + cand.length + 1;
+  const passed = selfTotal - selfFails + cand.filter((s) => s.ok).length + (ordErrors.length ? 0 : 1) - (other.length ? 1 : 0);
+  console.log(`\n${Math.max(0, passed)}/${total} migrations-order checks passed`);
   return ordErrors.length || up.errors.length || selfFails ? 1 : 0;
 }
 

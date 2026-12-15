@@ -16,7 +16,11 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as D from "./decimal.js";
 
-export const SCENARIOS_CONTRACT_VERSION = "1.0.0";
+// 2.0.0 (#567): legs are put in canonical order before any template runs, a
+// share over a zero denominator is `not_defined` (null) instead of an error or
+// "0", lending breaches are classified on exact amounts, and the contract
+// version is part of run_id so a run under an earlier rule keeps its own id.
+export const SCENARIOS_CONTRACT_VERSION = "2.0.0";
 
 export const SCENARIO_DISCLAIMER =
   "This is a what-if under the listed assumptions, not a forecast or a probability.";
@@ -27,6 +31,7 @@ export const SCENARIO_DISCLAIMER =
 const VALUED = new Set(["observed", "observed_zero", "partial", "stale"]);
 
 const SHARE_SCALE = 12;
+export const BREACH_RULE = "exact: collateral × (1 − deviation) × LT < threshold × debt";
 const RATIO_SCALE = 6;
 
 // Bounds and defaults are provisional placeholders until #113 publishes
@@ -134,6 +139,9 @@ export function runScenario(request, inputs, { templates = TEMPLATES } = {}) {
 
   const legsCheck = checkLegs(inputs?.legs);
   if (!legsCheck.ok) return legsCheck;
+  // Canonical order once, here: every template's results, breaches, affected,
+  // excluded and insufficient-input lists then follow it, whatever order the
+  // caller gave (#567).
   const legs = legsCheck.legs;
 
   const engine = { peg_loss: pegLoss, liquidity_withdrawal: liquidityWithdrawal, oracle_interruption: oracleInterruption }[t.id];
@@ -163,9 +171,10 @@ export function runScenario(request, inputs, { templates = TEMPLATES } = {}) {
     disclaimer: SCENARIO_DISCLAIMER,
   };
   run.run_id = "scn_" + hex(sha256(new TextEncoder().encode(canonicalJson({
+    contract_version: SCENARIOS_CONTRACT_VERSION,
     template: run.template, subject: run.subject, as_of: run.as_of, horizon,
     parameters: params, thresholds: request.thresholds || {}, inputs: inputIds,
-    legs: sortRows([...legs]), evidence: inputs.evidence || {},
+    legs, evidence: inputs.evidence || {},
   })))).slice(0, 32);
   return { ok: true, run };
 }
@@ -229,21 +238,20 @@ function legKey(l) { return `${l.position_id}|${(l.path || []).join(">")}`; }
 
 function checkLegs(legs) {
   if (!Array.isArray(legs)) return fail("invalid_request", 400, { field: "inputs.legs" });
-  const seen = new Set();
-  const out = [];
-  for (const l of legs) {
-    if (!l || typeof l.position_id !== "string" || !Array.isArray(l.path) || !l.path.length) {
-      return fail("invalid_request", 400, { field: "inputs.legs", leg: l?.position_id ?? null });
-    }
-    const k = legKey(l);
-    // The look-through counts each unit of an underlying once; a repeated
-    // position/path would double count it, so it is refused, not summed.
-    if (seen.has(k)) return fail("invalid_request", 400, { field: "inputs.legs", duplicate: k });
-    seen.add(k);
-    if (l.value != null && !D.isDecimal(l.value)) {
-      return fail("invalid_request", 400, { field: "inputs.legs.value", leg: k });
-    }
-    out.push(l);
+  // Shape first, over every leg, so the error named does not depend on input
+  // order: the first bad leg in canonical-JSON order is reported.
+  const badShape = legs.filter((l) => !l || typeof l.position_id !== "string" || !Array.isArray(l.path) || !l.path.length);
+  if (badShape.length) {
+    const first = badShape.map((l) => [canonicalJson(l ?? null), l]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0][1];
+    return fail("invalid_request", 400, { field: "inputs.legs", leg: first?.position_id ?? null });
+  }
+  const out = sortRows([...legs]);
+  const badValue = out.find((l) => l.value != null && !D.isDecimal(l.value));
+  if (badValue) return fail("invalid_request", 400, { field: "inputs.legs.value", leg: legKey(badValue) });
+  // The look-through counts each unit of an underlying once; a repeated
+  // position/path would double count it, so it is refused, not summed.
+  for (let i = 1; i < out.length; i++) {
+    if (legKey(out[i]) === legKey(out[i - 1])) return fail("invalid_request", 400, { field: "inputs.legs", duplicate: legKey(out[i]) });
   }
   return { ok: true, legs: out };
 }
@@ -272,6 +280,17 @@ function exactResult(metric, unit, value) {
 function noRange(metric, unit, reason) {
   return { metric, unit, value: null, low: null, high: null, range_basis: null, status: "range_not_available", reason };
 }
+// A ratio whose denominator is zero has no value (#567). It is reported, with
+// the reason, rather than thrown or shown as "0". When only a bound's
+// denominator is zero, that bound is null and named in `undefined_bounds`.
+function shareResult(metric, unit, value, low, high, basis, reason) {
+  if (value == null) return { metric, unit, value: null, low: null, high: null, range_basis: null, status: "not_defined", reason };
+  const r = result(metric, unit, value, low, high, basis);
+  const nulls = [["low", low], ["high", high]].filter(([, v]) => v == null).map(([k]) => k);
+  if (nulls.length) Object.assign(r, { undefined_bounds: nulls, reason });
+  return r;
+}
+const ratio = (num, den, scale) => (D.isZero(den) ? null : D.div(num, den, scale));
 
 function notApplicable(extra = []) {
   return {
@@ -299,25 +318,30 @@ function pegLoss(params, legs, _evidence, thresholds) {
   const d = params.discount;
   const loss = (x) => D.mul(affected, x);                       // positive amount lost
   const change = (x) => D.neg(loss(x));
-  const shareAfter = (x) => {
-    const denom = D.sub(total, loss(x));
-    return D.isZero(denom) ? "0" : D.div(D.sub(affected, loss(x)), denom, SHARE_SCALE);
-  };
+  // Shares are undefined, not zero, when the valued total (or the total left
+  // after the loss) is zero: a sole zero-valued holding, or a 100% discount on
+  // a portfolio held wholly in the shocked asset (#567).
+  const shareBefore = ratio(affected, total, SHARE_SCALE);
+  const shareAfter = (x) => ratio(D.sub(affected, loss(x)), D.sub(total, loss(x)), SHARE_SCALE);
   const basis = `discount ${d.low}–${d.high} (stated parameter range)`;
   const results = [
     exactResult("affected_exposure", "USD", affected),
     // The larger discount gives the lower (more negative) change.
     result("value_change", "USD", change(d.value), change(d.high), change(d.low), basis),
-    exactResult("concentration_share_before", "fraction of valued exposure", D.div(affected, total, SHARE_SCALE)),
-    result("concentration_share_after", "fraction of valued exposure",
-      shareAfter(d.value), shareAfter(d.high), shareAfter(d.low), basis),
+    shareBefore == null
+      ? shareResult("concentration_share_before", "fraction of valued exposure", null, null, null, null, "zero_valued_exposure: the valued total is zero")
+      : exactResult("concentration_share_before", "fraction of valued exposure", shareBefore),
+    shareResult("concentration_share_after", "fraction of valued exposure",
+      shareAfter(d.value), shareAfter(d.high), shareAfter(d.low), basis,
+      "zero_valued_exposure: nothing valued is left after the loss"),
   ];
   const breaches = [];
-  if (thresholds.concentration_share != null && D.cmp(D.div(affected, total, SHARE_SCALE), thresholds.concentration_share) > 0) {
+  if (thresholds.concentration_share != null && shareBefore != null && D.cmp(shareBefore, thresholds.concentration_share) > 0) {
     breaches.push({ metric: "concentration_share_before", threshold: thresholds.concentration_share, subject: target });
   }
   return {
-    ok: true, status: excluded.length ? "partial" : "computed", results,
+    // Zero affected exposure is not an error and not a computed loss.
+    ok: true, status: excluded.length ? "partial" : D.isZero(affected) ? "not_applicable" : "computed", results,
     affected: sortRows(valued.map(affectedRow)), excluded: sortRows(excluded.map(excludedRow)), breaches,
   };
 }
@@ -390,8 +414,13 @@ function oracleInterruption(params, legs, _evidence, thresholds) {
   const breaches = [];
 
   const withDebt = lending.filter((l) => !D.isZero(l.lending.debt_value));
-  const hf = (l, dev) => D.div(D.mul(D.mul(l.lending.collateral_value, D.sub("1", dev)), l.lending.liquidation_threshold),
-    l.lending.debt_value, RATIO_SCALE);
+  const adjusted = (l, dev) => D.mul(D.mul(l.lending.collateral_value, D.sub("1", dev)), l.lending.liquidation_threshold);
+  // Displayed ratio only: rounded half-even to 6 dp.
+  const hf = (l, dev) => D.div(adjusted(l, dev), l.lending.debt_value, RATIO_SCALE);
+  // Owner decision (#567, 2026-12-14): a breach is classified on exact amounts,
+  // collateral × (1 − deviation) × LT < threshold × debt, before any rounding.
+  // A ratio displayed as 1 can therefore be a breach.
+  const breachesAt = (l, dev) => D.cmp(adjusted(l, dev), D.mul(limit, l.lending.debt_value)) < 0;
 
   if (params.mode === "stale") {
     results.push(exactResult("lending_positions_on_feed", "count", String(lending.length)));
@@ -408,12 +437,13 @@ function oracleInterruption(params, legs, _evidence, thresholds) {
       const at = (x) => hf(l, x);
       results.push(exactResult(`health_factor_before:${l.position_id}`, "ratio", before));
       results.push(result(`health_factor:${l.position_id}`, "ratio", at(dv.value), at(dv.high), at(dv.low), basis));
-      if (D.cmp(at(dv.value), limit) < 0) {
+      if (breachesAt(l, dv.value)) {
         nValue++;
-        breaches.push({ metric: `health_factor:${l.position_id}`, threshold: limit, position_id: l.position_id });
+        breaches.push({ metric: `health_factor:${l.position_id}`, threshold: limit, position_id: l.position_id, rule: BREACH_RULE });
       }
-      if (D.cmp(at(dv.low), limit) < 0) nLow++;
-      if (D.cmp(at(dv.high), limit) < 0) nHigh++;
+      // The larger deviation gives more breaches: low count at the low deviation.
+      if (breachesAt(l, dv.low)) nLow++;
+      if (breachesAt(l, dv.high)) nHigh++;
     }
     results.push(result("positions_breaching", "count", String(nValue), String(nLow), String(nHigh), basis));
   }

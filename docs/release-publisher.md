@@ -40,6 +40,73 @@ unlike the other `docs/*.md` files, which Jekyll copies into `_site`.
 > - Until Workers Builds stops publishing (§9), every Actions release can be
 >   displaced the same way.
 
+> **Inventory.** Every publishing path, with its role, dated state, retirement
+> gate and rollback owner, is in [`docs/publishers.json`](publishers.json)
+> (#583; `test/publishers.mjs` fails when a publishing workflow job, npm
+> script or repository script is missing from it). The consolidated dated
+> record for 2026-12-14 is
+> [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
+
+### The displacement repeated: 12, 13 and 14 December
+
+Workers Builds was not turned off after 10 December, and each verified Actions
+release stayed live only until the Workers Builds production build of the same
+commit finished. All times UTC, from job logs, check runs and the deployments
+API (read-only), plus one outside observer on 12-13 (#548).
+
+**12 December, `39e1c61`** (#548):
+
+| Time | Event |
+|---|---|
+| 16:46:02 | Deploy run 48998961450 `upload`: version `5a171e36` |
+| 16:46:14 | `verify`: `PASS worker-release`, `PASS site-release` for `39e1c61` |
+| 16:48:17 | "Workers Builds: defiscoring" production build of the same commit (version `0cdb8a50`, no preview URL) |
+| 22:30:23 | Scheduled attestation 49034659891: `unknown-release` (`/health` `release` null, `/release.json` the HTML fallback) |
+
+**13 December, `78727bc`** (#126, #548):
+
+| Time | Event |
+|---|---|
+| 22:56:38 | Deploy run 49174813457 rolls out `78727bc` |
+| 22:56:47–58 | its `verify` passes: both markers name `78727bc` |
+| 22:57:19 | outside observer: `/release.json` = `{"sha":"78727bc…"}` |
+| 22:57:28 | Workers Builds build of `78727bc` becomes the active version at 100 % (owner read of the dashboard) |
+| 22:57:51 | outside observer: `/release.json` answers the HTML fallback |
+| 23:09:12–55 | outside observer: `/health` `release: null` three times |
+
+The same happened that evening for `75ef177` and `00a7e53` (owner read of the
+dashboard, #126 2026-12-13T23:06Z), and a scheduled attestation on 12-14 at
+02:02Z again found `unknown-release` (main `99b052b1`).
+
+**14 December, main merges** (check-run `completed_at` vs the Actions ledger
+receipt; which finished last is a heuristic, not proof: on `75ef177` the
+check finished first and the dashboard still showed Workers Builds active):
+
+| main commit | Workers Builds production build | Actions upload | Later by these timestamps |
+|---|---|---|---|
+| `99b052b1` | 00:35:46 | 00:33:47.905 | Workers Builds +119 s |
+| `e17a887c` | 10:29:20 | 10:27:49.885 | Workers Builds +91 s |
+| `0d62fc2b` | 10:43:48 | 10:42:43.875 | Workers Builds +65 s |
+| `2bef7707` | 11:46:24 | 11:46:38.033 | **Actions +14 s** |
+| `df2de95d` | 21:41:30 | 21:40:41.7 (`Current Version ID` in the upload log) | Workers Builds +49 s |
+
+Superseded commits that Actions skipped on purpose (`0fe1600e`, `96153c4a`,
+`2d0c3ac7`, `b98db5e8`, `bd5c9de5`) each still got a Workers Builds production
+build. Pull-request heads still get preview builds with production bindings.
+
+- `2bef7707`: deploy run 49277670545 verified at 11:46:59Z, and the scheduled
+  attestation 49351321624 at 17:43:57Z read `match` on both markers with
+  publisher `github-actions`, version `0ede4a2d`. That is the first scheduled
+  `match`, and it most likely exists because Actions finished last.
+- `df2de95d`: deploy run 49398245653 uploaded version `e965f02b` at 21:40:41Z
+  and verified both markers at 21:40:55Z; the Workers Builds production build
+  (version `ecce8e6e`) completed at 21:41:30Z. No attestation has run since, so
+  what production serves after 21:41:30Z is **unobserved**; by the pattern
+  above it is expected to be `unknown-release`.
+
+So the 17:43Z `match` held only until the next merge to `main`. It is not
+evidence that Workers Builds stopped publishing; §3 step 6 is still open.
+
 The same Worker, `defiscoring`, is published by two independent systems:
 
 | Publisher | Gate | Stamps a release identity? |
@@ -122,6 +189,15 @@ carries the right sha. The script also checks that `www.defiscoring.com`
 answers `301` to the same path on the apex (worker/index.js). A failed check
 exits nonzero, and the deploy run reports `published-unverified`.
 
+The CLI does not run without the full 40-character `--sha` (exit 2): without
+the expected commit the two identity checks would pass any release. In its
+`--json` record a check that got no answer is kind `unreachable`, a wrong
+answer kind `assertion`. A 5xx is retried like a network error; a 5xx on
+every attempt is no answer (`no answer after N attempt(s): HTTP 503`), so an
+edge outage reads `unknown` in the release evidence, never `attention`. A
+5xx after an answer from an older release, within the settle window, still
+fails `worker-release` as an assertion.
+
 In `deploy.yml` both markers come from one build, and the build is the
 candidate that passed every gate:
 
@@ -191,10 +267,43 @@ each one is safe on its own.
    and variables → Actions → Repository secrets), and revoke the old token in
    Cloudflare. From then on, only a job running in `production` on `main` can
    read the token.
-6. **Turn Workers Builds off as a publisher.** Settings → Builds: disconnect
-   the repository, or disable automatic production deploys **and**
-   non-production branch builds (the previews run with production bindings).
-   Do this after step 4, so that production is never left with no publisher.
+6. **Turn Workers Builds off as a publisher (#548): record, remove, then
+   check at 0, 5 and 30 minutes.** Do this after step 4, so that production is
+   never left with no publisher. Card A1 in
+   `docs/release-evidence-record-2026-12-14.md` has the paste-ready form.
+   1. **Record first (read-only).** Workers & Pages → `defiscoring` →
+      Settings → Builds: connected repository, production branch, build
+      command, deploy command, whether non-production branch builds are on and
+      their command, and the build variable **names** (no values). Deployments:
+      the active version id and its percentage. Paste these on #548 before
+      changing anything; they are what "undo" restores.
+   2. **Note the rollback reference:** the latest `published-verified` entry
+      in the ledger (attestation summary or `release-record` artifact).
+   3. **Remove the production deployment**, one of:
+      - Settings → Builds → **Disconnect** (this also ends branch previews); or
+      - keep the connection and set the production deploy command to
+        `npx wrangler versions upload` (builds a version without activating
+        it), **and** turn off non-production branch builds, or record why they
+        stay on (they are versions of the production Worker with production
+        bindings, #80).
+      Record which on #548 (its acceptance item on previews).
+   4. **Release through Actions:** merge the next change to `main`, or
+      Actions → "Deploy to Cloudflare" → Run workflow on `main`. The end state
+      must be `published-verified`.
+   5. **Check three times**, with Actions → "Deploy to Cloudflare" → Run
+      workflow → `verify_only` (and `commit` = the release commit): right after
+      the run ends (0 min), at **5 min** and at **30 min**. Each must pass
+      `worker-release` and `site-release` with the full commit. Then confirm in
+      Deployments that one version serves 100 % and its message starts with
+      `deploy.yml <sha>`. Paste the three run links and times on #548.
+   6. **Repeat step 5 after the following push to `main`.** A version you do
+      not recognise is a finding even when its commit matches.
+   7. **Observe:** no "Workers Builds: defiscoring" check without a preview
+      URL on the next 5 `main` commits, and 24 h of scheduled attestation
+      `match` with publisher `github-actions`. Both windows start at step 4;
+      neither has started (2026-12-14).
+
+   To undo: reconnect the repository, or restore the recorded deploy command.
 7. **First deploy:** push (or merge) to `main`, then watch the `Deploy to
    Cloudflare` run. The end state must be `published-verified`, with both
    markers showing the merge commit.
@@ -264,8 +373,12 @@ upload receipt has no publication time; it is placed by run id and is never a
 rollback target. Each entry carries commit, Worker version id, run id and
 attempt, and artifact digest, and says whether it can be a rollback target
 (`rollback_eligible`) or why not (`rollback_excluded`). The ledger's rollback
-target is the last entry that is verified as above and names both a version
-id and an artifact digest. A `verify_only` record marks the latest upload of
+target is the last entry that is verified as above, names both a version
+id and an artifact digest, and whose latest check did not fail. A receipt
+written before #553 names no artifact digest; the record's candidate digest
+stands in only when the record was written by the attempt that uploaded,
+because a later attempt may have rebuilt the candidate (otherwise
+`rollback_excluded` is "artifact digest not bound to the uploading attempt"). A `verify_only` record marks the latest upload of
 its commit that had finished when it checked, and never reorders entries. An
 upload with no receipt has no finish time; it had finished when its record
 was written, so a passing `verify_only` check made after that settles the
@@ -275,14 +388,38 @@ time, and a check older than it no longer counts.
 
 Each entry also carries the latest check of its upload as `last_verify`
 (#584): the run's own smoke check, or a later `verify_only` check bound to it
-by the same rule, passed or failed. A failed `verify_only` check verifies
-nothing and takes nothing back: the entry keeps its end state, its
-verified-at and its place as rollback target. It is carried so that the
+by the same rule, passed or failed. A `verify_only` run that left no smoke
+record at all (timed out, cancelled, crashed) checked nothing, which is not a
+pass: it is carried as `last_verify { ok: false, no_result: true }` at the
+time its record was written. A failed `verify_only` check verifies nothing:
+the entry keeps its end state and its verified-at. It is carried so that the
 hourly evidence report (`docs/release-evidence.md`) does not call the serving
 release `verified` after its latest check failed: a failed assertion is
 `attention`, a host that gave no answer is `unknown`, and a later passing
-check clears both. Whether such an entry should stop being a rollback target
-is not decided here.
+check clears both. Whether such an entry may still be a rollback target is an
+open owner decision (#584); until it is made the safe answer applies: an
+entry whose latest check failed, got no answer or left no result is not a
+rollback target (`rollback_excluded: "latest check failed (…)"`), and a later
+passing check makes it one again.
+
+`consecutiveUnverified` (the hand-off to #84) counts back from the newest
+result to the last verified one. A failed `verify_only` check of the live
+release counts as one more unverified result, one that left no smoke record
+counts too, and a passing one resets the count: the count never hides a
+failed or missing check. Whether #84 should count only unverified
+publications is the owner's call.
+
+**Separate Worker and Pages identities (#81).** Worker records (deploy.yml)
+and Pages production records (pages.yml, `component: "pages"`) are separate
+ledgers: the top-level `entries`, `current` and `rollback_target` are the
+Worker's, and `pages` holds the Pages ones. A Pages entry names the Pages
+deployment id, the immutable deployment URL and the tree digest; its smoke
+record counts only when it names the same revision and the same deployment
+id, was checked no earlier than the upload finished, and comes from an
+attempt no older than the upload's. `release-record.mjs pages-upload`,
+`pages-verify` and `pages-finalize` write the Pages receipt, smoke record
+and record (artifacts `pages-release-upload-<n>`, `pages-release-verify-<n>`
+and `pages-release-record`).
 
 Each verified entry also names the host its verifying check was made against
 (`verified_base`, #585): the run's own smoke check, or the latest passing
@@ -293,9 +430,18 @@ time. It is a reading of the commit: production reports no version id, so two
 versions of one commit are not told apart (the open decision in #585).
 
 The record (artifact `release-record`) holds the Cloudflare **version id**
-from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, and the
-rollback target: the last run whose `upload` **and** `verify` jobs both
-succeeded. Each version is also uploaded with the message
+from `WRANGLER_OUTPUT_FILE_PATH`, the wrangler and Node versions, what the
+upload verified before deploying (`site_sha256`, `bundle_sha256`, the
+compatibility date and, once #571 lands, the validation evidence id), and
+the rollback target. The workflow names that target with
+`node scripts/release-ledger.mjs rollback-target --dir <records> --exclude-run <this run>`,
+which prints the ledger's rollback target as JSON; until deploy.yml uses it,
+the target is the last run whose `upload` **and** `verify` jobs both
+succeeded. Either way the rollback plan names a version only when the
+evidence passed in agrees with the ledger's rule: the same commit, verified,
+with a Worker version id and an artifact digest, and a latest check that did
+not fail. Otherwise `target_version_id` is null and `target_excluded` says
+why. Each version is also uploaded with the message
 `deploy.yml <sha> run <id>/<attempt>`, so the Cloudflare deployment list
 names the commit.
 
@@ -312,12 +458,13 @@ upload. To return production to a known-good version:
 
 1. Pick the target from the run's **rollback record** (`rollback` in
    `release-record.json`, also shown in the summary). It holds:
-   - `target_commit`: the last run whose `upload` and `verify` both
-     succeeded;
-   - `target_version_id`: read from that run's own `release-record`
-     artifact. If the artifact has expired or names another commit, the
-     record says the version id is unknown;
-   - `target_run_id`, and the steps below.
+   - `target_commit`: the ledger's rollback target (see above);
+   - `target_version_id`, `target_artifact_digest`, `target_run_id` and
+     `target_run_attempt`: from the evidence for that target. When the
+     evidence is missing, names another commit, or does not show a verified
+     upload with a version id and an artifact digest, the version id is null
+     and `target_excluded` says why;
+   - and the steps below.
 
    The workflow never executes a rollback.
 2. Cloudflare dashboard → Deployments → the version → **Rollback**, or
@@ -384,11 +531,71 @@ that needs them (or before merging it to `main`):
 no token and runs no environment. It runs `scripts/release-schema-gate.mjs`
 against the candidate's `migrations/` directory and the attestation:
 
-| Condition | Gate result | End state |
+| Condition (slot list, transitional) | Gate result | End state |
 |---|---|---|
-| Every file is at or below the attested one | `ready` | — |
-| A file is above it, or the attestation names no file in the candidate (a renamed or renumbered slot) | `refused`: the job fails, `upload` never starts | `not-published` |
+| Every candidate file is in a listed slot, range or file name, and every range is dense | `ready` | — |
+| A candidate file is not listed, a listed slot or name matches no file (renamed or renumbered), or the list is ambiguous or malformed | `refused`: the job fails, `upload` never starts | `not-published` |
 | No attestation | `unattested`: a warning, not enforced | — |
+
+The slot list cannot see an applied file whose bytes were edited, nor a file
+renamed inside its own slot, nor which database it describes, nor when. It
+stays only for the transition to the evidence manifest below (#550).
+
+### Evidence manifest (#550)
+
+The manifest replaces the slot list. It is written from the same read-only
+dump #391 reads (the two `SELECT`s in `DUMP_SQL`), reviewed, and then
+evaluated against the candidate tree:
+
+```bash
+node scripts/schema-readiness.mjs --dump d1-dump.json --emit-manifest d1-evidence.json --database-id <HEALTH_DB id> --taken-at <time the dump was taken>
+```
+
+```bash
+node scripts/release-schema-gate.mjs --manifest d1-evidence.json --max-age-hours <owner's maximum> --json schema.json --summary
+```
+
+Run the first command from the commit that was migrated: the manifest
+records the sha256 of each applied file as it is in that checkout. It also
+records the database id, the capture time, the `d1_migrations` names in
+order, the column rows and their fingerprint. The gate recomputes
+readiness from the manifest against the candidate, so a manifest claiming
+`ready` is not believed. It reads the database id from the candidate's
+`wrangler.jsonc` (`HEALTH_DB`).
+
+| Condition | State | Exit |
+|---|---|---|
+| No manifest | `missing` | 1 |
+| Not JSON, wrong schema, a recorded name without a sha256, or columns that no longer hash to `columns_sha256` | `malformed` | 1 |
+| No maximum age given (`--max-age-hours` or `D1_EVIDENCE_MAX_AGE_HOURS`) | `unconfigured` | 1 |
+| `database_id` is not `wrangler.jsonc`'s `HEALTH_DB` id | `wrong-database` | 1 |
+| Taken longer ago than the maximum age, or in the future | `stale` | 1 |
+| At the upload re-check, the manifest's sha256 is not the one the candidate job evaluated (`--expect-sha256`) | `evidence-changed` | 1 |
+| A recorded name the candidate lacks, including a rename that keeps the slot number | `renamed` | 1 |
+| A candidate file whose bytes differ from the recorded sha256 | `changed` | 1 |
+| #391 readiness, recomputed, is `drift` | `drift` | 1 |
+| A candidate migration the manifest does not record | `pending` | 1 |
+| None of the above | `ready` | 0 |
+
+`scripts/release-record.mjs finalize --schema-evidence schema.json` writes
+the manifest's sha256, capture time and database id into the release
+record beside the state. Each state has a fixture in
+`test/worker-release-contract.mjs`.
+
+**Not switched on yet.** Wiring this into `deploy.yml` (in `candidate` with
+`--require`, then again at the top of `upload` with `--expect-sha256`, after
+environment approval) stops every deploy until a manifest exists. That is
+intended, but it is the owner's call, together with two decisions:
+
+1. **Evidence source.** Either a manifest committed through a reviewed pull
+   request (CI holds no credential), or a read-only D1 token in the deploy
+   job.
+2. **Maximum age**, and who may approve a release whose evidence is older.
+
+The prepared workflow change is
+`docs/handoffs/2026-12-14/S03-550-deploy.patch`. It assumes a committed
+manifest at `release/d1-evidence.json` and a repository variable
+`D1_EVIDENCE_MAX_AGE_HOURS`. Both names are proposals.
 
 The candidate job also re-checks that the commit is still `main`'s head, so a
 superseded run never enters `production`. Live run 48618902464 showed why
@@ -405,17 +612,56 @@ A dedicated `/health` schema-readiness field would make this checkable by the
 canary. That is a Worker change (`worker/index.js` is owned by the router
 lane) and is out of scope here.
 
+### When `migrate:remote` failed, was cancelled or timed out (#595)
+
+Wrangler sends each migration file and its `d1_migrations` INSERT as one
+command, so a file that fails leaves nothing behind and no ledger row. On
+local D1 this is tested by `test/migration-ledger.mjs`. Whether the same
+holds for a remote apply that is cut off mid-request has **not** been
+rehearsed. That needs the owner, an isolated non-production D1 database and
+their credential, and the result belongs in this section. Until then, treat
+an apply whose outcome you did not see as unknown, and do not just run it
+again:
+
+1. Take the read-only dump: the two `DUMP_SQL` queries in
+   `scripts/schema-readiness.mjs`. Use `--remote` and the read-only console
+   or `wrangler d1 execute --json`. This writes nothing.
+2. Run `node scripts/schema-readiness.mjs --dump d1-dump.json`.
+3. **`pending`**: the schema matches the ledger. For each pending file,
+   confirm that none of its tables or columns exists. Then, and only then,
+   rerun `npm run migrate:remote`.
+4. **`drift`**: some objects exist that no recorded migration explains. This
+   is a file that committed without its ledger row, or something applied by
+   hand. **Do not rerun.** Follow `docs/smoke-checklist.md` § B: compare the
+   objects with the file and record the ledger row by hand only when they
+   match it exactly. A rerun is refused by six files on `main` (0008, 0009,
+   0010, 0015, 0028, 0038: duplicate column or index). It is silently
+   replayed by the rest. Two files are not safe to execute twice:
+   - `0017_provider_registry.sql`: on a registry that has gained a chain
+     since it first ran, it adds 3 endpoints, 7 capabilities and 3 version
+     rows dated before the chain existed.
+   - `0011_alert_deliveries_audit.sql`: it rebuilds `alert_deliveries` in its
+     own shape, so once 0040 has run it silently drops the eight columns 0040
+     added, and their values.
+
+   The per-file outcomes are pinned in `test/migration-ledger.mjs`
+   (`REFUSED`, `NOT_REPLAY_SAFE`).
+5. **`ready`**: nothing to do. Record the attestation as in step 3 above.
+
+Never apply a migration file with `wrangler d1 execute --file`. It writes no
+ledger row, so the next `migrate:remote` runs the file a second time.
+
 ### What CI proves and what is still an approval
 
 | Check | Where | Holds a credential? | Approves a deploy? |
 |---|---|---|---|
 | Tests, site build, dry-run, browser checks (install retried at most 3 times; the browser check never retried) | `test`, `build` jobs | no | no: a failure stops the run |
-| Head of `main` and D1 schema attestation | `candidate` job | no (`GITHUB_TOKEN` read only) | no: it only refuses |
+| Head of `main` and D1 schema attestation (evidence manifest once switched on, #550) | `candidate` job | no (`GITHUB_TOKEN` read only) | no: it only refuses |
 | Artifact by id with `digest-mismatch: error`, manifest commit = `GITHUB_SHA`, site and bundle digests = build outputs | `upload` job, before `wrangler deploy` | Cloudflare token present but not yet used | no: it only refuses |
 | `/health` and `/release.json` name the commit; www → apex | `verify` job | no | no: it records published-unverified |
 | Merge to `main` | GitHub | owner | **yes** |
 | Required reviewers on the `production` environment (if configured) | GitHub environment | owner | **yes** |
-| `D1_SCHEMA_READY_THROUGH` value | repository variable | owner | **yes**, for releases with new migrations |
+| `D1_SCHEMA_READY_THROUGH` value, or the reviewed evidence manifest and its maximum age (#550) | repository variable / reviewed PR | owner | **yes**, for releases with new migrations |
 | `npm run migrate:remote`, rollback, Workers Builds and Pages settings | owner's machine or dashboard | owner | **yes** |
 
 A green check only ever means "not refused". Every row marked **yes** is an
@@ -458,11 +704,11 @@ them one by one; the order is in §3.
 
 | Where | Change | Why |
 |---|---|---|
-| Cloudflare → Workers & Pages → defiscoring → Settings → Builds | Disconnect the Git repository, **or** turn off automatic production deploys **and** non-production branch builds | Ends the second publisher (§1). Previews run with production bindings. |
+| Cloudflare → Workers & Pages → defiscoring → Settings → Builds | First record the settings on #548 (§3 step 6.1). Then **either** Disconnect the Git repository, **or** set the production deploy command to `npx wrangler versions upload` (uploads a version without activating it) **and** decide branch previews: turn off non-production branch builds, or record why they stay | Ends the second publisher (§1, `workers-builds` in `docs/publishers.json`). `versions upload` keeps build feedback on commits without ever changing what production serves; previews run with production bindings either way, hence the separate decision |
 | Cloudflare → My Profile → API Tokens | Issue a new token (Edit Workers, defiscoring account only); revoke the old one after cutover | The environment-scoped secret replaces the repository-wide one |
 | GitHub → Settings → Environments → `production` | Deployment branches: `main` only; optional required reviewers; secret `CLOUDFLARE_API_TOKEN` | The environment's branch policy backs the in-workflow ref guard |
 | GitHub → Settings → Secrets and variables → Actions | Delete the repository-level `CLOUDFLARE_API_TOKEN` | Only `production` jobs on `main` can read the token |
 | GitHub → Settings → Rules (main) | Require "Worker integration suite" and "Site build, deploy dry-run and browser checks", with branches up to date or a merge queue | `main` is unprotected today |
-| GitHub → Settings → Pages | Confirm GitHub Pages serves no production hostname; disable it ("None" source) if unused | It deploys every `main` push to `github-pages` (§1 update) |
-| GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` (applied slot list, e.g. `0001-0017,0023,0028,0038`) after each confirmed `migrate:remote` | Enforces the D1 readiness gate (§7) |
+| GitHub → Settings → Pages | Record on #583 whether GitHub Pages is unused or a fallback. If unused: confirm DNS has no `github.io` record for apex and `www` and Pages has no custom domain, then set the source to None | It deploys every `main` push to `github-pages` (§1 update). Gate and closure windows: the `github-pages-legacy` row of `docs/publishers.json` |
+| GitHub → Settings → Secrets and variables → Actions → Variables | Set `D1_SCHEMA_READY_THROUGH` (applied slot list, e.g. `0001-0017,0023,0028,0038`) after each confirmed `migrate:remote`. For `main` at `df2de95d`, after a full migration: `0001-0028,0032,0034,0036-0039` (20 files pending on the 12-13 record) | Enforces the D1 readiness gate (§7) |
 | (After the #86 cutover) Pages project settings | Production branch `main`; no Git-integration builds alongside `pages.yml` | One Pages publisher (#81) |

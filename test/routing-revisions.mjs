@@ -14,7 +14,7 @@ import { defineAdapter, ChainError } from "../worker/lib/chain/interface.js";
 import {
   normalizeContent, contentHash, validateContent, diffContent, preview, propose, approve, reject, apply,
   loadActive, rollbackCandidates, proposeRollback, resolveEffective, attemptOrder, createPolicyRouter,
-  createPolicyCache, RoutingError,
+  createPolicyCache, RoutingError, getRevision,
 } from "../worker/lib/chain/routing-policy.js";
 
 const results = [];
@@ -255,6 +255,20 @@ const active = (await loadActive(db, S)).revision;   // A 5000 / C 5000 / D stan
 const fresh = { asOf: T };
 let eff = resolveEffective({ revision: active, registry, revocation: fresh, now: T });
 check("effective = desired when registry agrees", eff.status === "as_desired" && eff.primaries.length === 2 && eff.standbys[0].endpoint_id === "D", eff);
+{
+  // #214/#258: identical request keys route identically after a rollback. The rollback
+  // revision (A/C/D, rebased) and the revision it rolled back to (rAC) give every key the
+  // same attempt order; the drained revision in between (rAD) differs only where C had keys.
+  const order = (rev) => { const e = resolveEffective({ revision: rev, registry, revocation: fresh, now: T });
+    return Array.from({ length: 1000 }, (_, i) => attemptOrder(e, "wallet-" + i).map((a) => a.endpoint_id).join(">")); };
+  const before = order(await getRevision(db, rAC.id)), drained = order(await getRevision(db, rAD.id)), after = order(active);
+  const first = (o) => o.split(">")[0];
+  const moved = before.filter((o, i) => first(o) !== first(drained[i]));
+  check("rollback: every one of 1000 request keys gets the same attempt order as before the drain",
+    before.every((o, i) => o === after[i]), before.map((o, i) => [o, after[i]]).filter(([a, b]) => a !== b).slice(0, 3));
+  check("rollback: the drain only moved keys whose first endpoint was C; keys first on A stayed on A",
+    moved.length > 0 && moved.every((o) => o.startsWith("C>")) && drained.every((o) => o.startsWith("A")), { moved: moved.length });
+}
 check("no policy → no_policy", resolveEffective({ revision: null, registry, revocation: fresh, now: T }).status === "no_policy");
 check("stale revocation snapshot → fail_closed",
   resolveEffective({ revision: active, registry, revocation: { asOf: T - 10 * 60 * 1000 }, now: T }).status === "fail_closed");
@@ -319,6 +333,17 @@ const firsts = Array.from({ length: 2000 }, (_, i) => attemptOrder(effAC, "k" + 
 const shareA = firsts.filter((x) => x === "A").length / firsts.length;
 check("weighted pick deterministic per key", attemptOrder(effAC, "wallet-9")[0].endpoint_id === attemptOrder(effAC, "wallet-9")[0].endpoint_id);
 check("weighted pick honours shares (±5%)", Math.abs(shareA - 0.7) < 0.05, shareA);
+
+// #258: no eligible endpoint at all → typed refusal, no adapter is called, nothing served.
+{
+  const allOut = { ...registry, endpoints: registry.endpoints.map((e) => ({ ...e, enrollment_state: "quarantined", traffic_bps: 0 })) };
+  calls.length = 0;
+  const rr = await createPolicyRouter({ registry: allOut, adapters: { A: stub("A"), C: stub("C"), D: stub("D") }, revision: warm.revision, revocation: { asOf: T }, now: () => T })
+    .read("getBalanceAt", req, { routingKey: "wallet-1" });
+  check("router: every allocated endpoint excluded → unavailable/no_eligible_endpoint, no adapter called, no endpoint served",
+    !rr.ok && rr.error.code === "unavailable" && rr.error.detail === "no_eligible_endpoint" && rr.routing.effectiveStatus === "no_eligible_endpoint"
+    && rr.routing.servedEndpointId === null && calls.length === 0 && rr.routing.excluded.length >= 3, rr);
+}
 
 // ---- reconstruction / equal scores at the same checkpoint -----------------------------
 router = createPolicyRouter({ registry, adapters: { A: stub("A"), D: stub("D") }, revision: warm.revision, revocation: { asOf: T }, now: () => T });

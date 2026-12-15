@@ -8,12 +8,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const F = require("./fixtures/saved-views/build.cjs").build(path.join(root, "assets/fixtures/research"));
-let failed = 0;
+let failed = 0, checked = 0;
 function check(name, cond, detail) {
+  checked++;
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
@@ -73,4 +75,5 @@ check("views client calls only /api/v1/views with the session", [...src.matchAll
 check("view-state.js is pure (no fetch, no DOM)", !/fetch\(|document\.|location\./.test(js("view-state.js")), null);
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

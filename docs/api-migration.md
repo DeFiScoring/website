@@ -7,6 +7,7 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 ## Legacy fields
 
 ### Wallet credit score (`GET /api/wallet-score`)
+
 | Field | Meaning | Direction and scale | Not comparable with |
 |---|---|---|---|
 | `score` | Wallet credit score, or `null` when unscored | 300–850 integer; higher is more creditworthy | The Protocol Safety Score and any asset risk severity |
@@ -17,6 +18,7 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 | `reason` | Why there is no score, when `scored` is false | string code | — |
 
 ### Protocol Safety Score (`GET /api/score/{slug}`)
+
 | Field | Meaning | Direction and scale | Not comparable with |
 |---|---|---|---|
 | `score` | Protocol Safety Score, or `null` when it is withheld or the source is unavailable (#119) | 0–100; higher is safer | The wallet credit score, and any asset risk severity (where higher means more risk) |
