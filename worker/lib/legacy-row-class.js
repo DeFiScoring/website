@@ -1,13 +1,6 @@
-// #590: diagnostic classification of stored health_scores rows.
-//
-// Pure, and wired into no reader. The badge, share card, share page,
-// explanation endpoint, watched-wallet list and alert scan read the newest
-// row as before. What they should do with each class below is open decision 7
-// in docs/data-status.md. This module only says what a row is, from the row
-// alone, so the options in docs/legacy-row-options.md can be compared on the
-// same fixtures and counted on production with the read-only query given
-// there. Nothing here edits, deletes or re-scores a row.
-//
+// #590: classify persisted rows without changing history. Current-score readers
+// withhold only unversioned rows with all four legacy real flags explicitly false.
+
 // Two writers have stored rows:
 //   - persistWalletScore (worker/handlers/wallet-score.js) stores
 //     { source, scoring_currency, model, coverage, score_band, pillars, … }.
@@ -97,7 +90,7 @@ export function classifyRow(row) {
 
 // ── options under decision 7 ──────────────────────────────────────────────────
 // Which classes each candidate rule would hold back from the public readers.
-// These are the three choices decision 7 names. None is applied anywhere.
+// Diagnostic alternatives; holdBackCurrentScore below is the chosen narrower rule.
 export const HOLD_BACK_OPTIONS = Object.freeze({
   A_unobserved_only: Object.freeze(['legacy_unobserved']),
   B_unobserved_or_nothing_found: Object.freeze(['legacy_unobserved', 'legacy_nothing_found']),
@@ -115,4 +108,14 @@ export function summarise(rows) {
   }
   const held_back = Object.fromEntries(Object.entries(HOLD_BACK_OPTIONS).map(([k, cls]) => [k, cls.reduce((n, c) => n + by_class[c], 0)]));
   return { row_class_version: ROW_CLASS_VERSION, rows: rows.length, by_class, out_of_scale, held_back };
+}
+
+/** Owner decision (#590): only explicit total-outage legacy rows are held back.
+ * Missing flags and corrupt/older blobs are not proof of an outage. Never
+ * fall back to an older row: a newer successful scan must restore the score.
+ */
+export function holdBackCurrentScore(row) {
+  if (classifyRow(row).class !== 'legacy_unobserved') return false;
+  const { blob } = parseBlob(row?.source_json);
+  return LEGACY_SOURCES.every((k) => blob[k]?.real === false);
 }

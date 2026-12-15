@@ -45,7 +45,7 @@ const SUITES = [
   ["legacy-health-score", "the legacy POST /api/health-score abstains like /api/wallet-score; no unversioned rows (#173)"],
   ["protocol-score-status", "data-status vocabulary; the protocol score abstains on missing inputs, never 15/100 or HTTP 500 (#119)"],
   ["unavailable-inputs", "one failure table across the wallet, legacy and protocol score routes: no number, no row, no cached number, recovery (#551)"],
-  ["legacy-row-carryover", "a pre-fix outage row and its health:v1: entry carried across the fix: no new number, row untouched; readers still showing it are expected failures (#590)"],
+  ["legacy-row-carryover", "a pre-fix outage row and its health:v1: entry carried across the fix: no new number, row untouched; current readers withhold it (#590)"],
   ["dsar",  "wallet-proved account erasure"],
   ["workerd-flow-util", "keyboard-flow dates offline: seeded day and intel export cutoff at year, leap-day and month ends under a stubbed clock; CSV parsed, not pattern-matched (#565)"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
@@ -253,6 +253,7 @@ const SUITES = [
   ["v1-payloads", "pinned /api/v1 example payloads for every route in V1_ROUTES (#157, #158, #166, #167)"],
   ["registry-record", "registry record panel renders recorded Read API v1 responses: null never 0, withheld labelled, FDV apart (#157, #166)"],
   ["research-compare", "peer comparison: each comparability rule pinned to a fixture case (#219)"],
+  ["prototype-713", "#713 prototype pages: generated from the design boards, noindex, bannered, out of robots and the nav (#713)"],
   ["research-export", "evidence export object and its CSV long format on the research fixtures (#222)"],
   ["rating-citation", "rating citation, permalink data and changelog on the research fixtures (#220)"],
   ["access-classes", "access classes: one class per row, every research page and /api/v1 route classed, tiers agree (#223)"],
@@ -277,7 +278,11 @@ const SUITES = [
   ["financial-deps", "golden-fixture review flag for dependency and runtime changes (#84)"],
   ["identity-hygiene", "identity hygiene: pattern-only, added lines only, values never printed (#237)"],
   ["dependabot-config", "Dependabot config against the repository: ecosystems, limits, cooldowns, no major groups"],
+  ["action-pins", "every action reference in every workflow pinned to a full SHA with an exact, consistent version (#574)"],
+  ["action-compat", "pinned action releases fit their workflow inputs, Node 24 runtime and artifact pairs; one major per change (#574)"],
+  ["crypto-known-answers", "published known answers: digests, MACs, secp256k1, SIWE and ERC-2098 recovery, billing signature, report hash, export paths (#578)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);

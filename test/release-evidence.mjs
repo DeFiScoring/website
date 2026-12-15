@@ -1541,13 +1541,13 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
   fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(routes));
 }
 
-// The attestation workflow runs collect + report with read-only permissions and no secret.
+// The attestation workflow runs collect + report with read-only permissions and only an external heartbeat secret.
 // Text used inside a RegExp below is escaped whole, backslash included.
 const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
 const wf = fs.readFileSync(path.join(root, ".github/workflows/attest.yml"), "utf8");
 check("attest.yml: records come from release-evidence collect, not a silenced gh run download", /release-evidence\.mjs collect/.test(wf) && !/gh run download[^\n]*\|\| true/.test(wf));
 check("attest.yml: the evidence report runs and is kept as an artifact", /release-evidence\.mjs report/.test(wf) && /evidence\.json/.test(wf) && /fetch-report\.json/.test(wf));
-check("attest.yml: no secrets, no write permission", !/secrets\./.test(wf) && !/:\s*write/.test(wf));
+check("attest.yml: only the heartbeat secret, no write permission", [...wf.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]).join() === "ATTEST_HEARTBEAT_URL" && !/:\s*write/.test(wf));
 check("attest.yml: the PR fixtures job runs this test", /node test\/release-evidence\.mjs/.test(wf));
 check("attest.yml: the fixtures also run when a script this test builds its records with changes (#584)",
   ["scripts/release-record.mjs", "scripts/smoke.mjs", "scripts/release-ledger.mjs", "scripts/attest.mjs"].every((f) =>

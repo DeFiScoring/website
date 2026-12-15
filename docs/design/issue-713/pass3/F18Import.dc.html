@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Book North · manual entry, watch and CSV import</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t th,.t td{border-bottom:1px solid #222;vertical-align:top;text-align:left;padding:8px}
+.t thead th{font-weight:500;color:#A3A3A3;padding:6px 8px}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+<div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+  <header style="display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: #A3A3A3"><span>Research prototype · simulated data · clock 12:00:30 UTC · Manager 1 · Book North · C-017</span><span>Files are read in this browser only. Nothing is uploaded or sent anywhere.</span></div>
+    <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Add holdings to Book North</h1>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
+      <span style="color: #C084FC; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed: manual entry, address watch, local CSV import with undo</span>
+      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Existing route /dashboard/portfolio/ · behaviour not verified</span>
+    </div>
+    <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 8px">
+      <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
+      <a href="F18Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone exposure list</a>
+      <a href="F18Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Look-through, limits, scenario book</a>
+    </nav>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <section aria-labelledby="manH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="manH" style="margin: 0; font-size: 18px">1 · Manual holding</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px">
+        <div style="flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <label for="mA" style="font-size: 14px; color: #C4C4C4">Asset</label>
+          <select id="mA" onChange="{{ onMA }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 8px">
+            <sc-for list="{{ mAssets }}" as="o" hint-placeholder-count="4"><option value="{{ o.k }}" selected="{{ o.sel }}">{{ o.label }}</option></sc-for>
+          </select>
+        </div>
+        <div style="flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <label for="mN" style="font-size: 14px; color: #C4C4C4">Amount</label>
+          <input id="mN" type="text" inputmode="decimal" value="{{ mAmt }}" onChange="{{ onMN }}" aria-describedby="mErr" style="min-height: 44px; box-sizing: border-box; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid {{ mNBd }}; border-radius: 4px; padding: 0 10px">
+        </div>
+        <div style="flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <label for="mU" style="font-size: 14px; color: #C4C4C4">Unit</label>
+          <select id="mU" onChange="{{ onMU }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 8px">
+            <option value="units" selected="{{ uUnits }}">units</option>
+            <option value="k" selected="{{ uK }}">thousand units</option>
+          </select>
+        </div>
+        <div style="flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <label for="mD" style="font-size: 14px; color: #C4C4C4">As of date</label>
+          <input id="mD" type="date" value="{{ mDate }}" onChange="{{ onMD }}" style="min-height: 44px; box-sizing: border-box; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px; color-scheme: dark">
+        </div>
+        <div style="flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <label for="mC" style="font-size: 14px; color: #C4C4C4">Custodian or wallet</label>
+          <select id="mC" onChange="{{ onMC }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 8px">
+            <option value="CU-2" selected="{{ cCU2 }}">Custodian CU-2</option>
+            <option value="W-1" selected="{{ cW1 }}">Self-custody W-1</option>
+          </select>
+        </div>
+      </div>
+      <p id="mErr" role="status" style="margin: 0; font-size: 14px; color: {{ mMsgFg }}">{{ mMsg }}</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" onClick="{{ addManual }}" disabled="{{ cantAdd }}" style="min-height: 44px; font: inherit; color: {{ addFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Add to Book North</button>
+        <sc-if value="{{ manDone }}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{ undoManual }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Undo · remove {{ manId }}</button>
+        </sc-if>
+      </div>
+    </section>
+
+    <section aria-labelledby="watH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="watH" style="margin: 0; font-size: 18px">2 · Watch a public address</h2>
+      <p style="margin: 0; font-size: 14px; color: #C4C4C4">Read-only. A public address never needs proof of ownership and nothing is signed.</p>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <label for="wA" style="font-size: 14px; color: #C4C4C4">Address (synthetic)</label>
+        <input id="wA" type="text" value="{{ wAddr }}" onChange="{{ onWA }}" aria-describedby="wMsg" spellcheck="false" style="min-height: 44px; box-sizing: border-box; font-family: ui-monospace, Menlo, monospace; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid {{ wBd }}; border-radius: 4px; padding: 0 10px">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <label for="wC" style="font-size: 14px; color: #C4C4C4">Network</label>
+        <select id="wC" onChange="{{ onWC }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 8px">
+          <option value="eth" selected="{{ nEth }}">Ethereum</option>
+          <option value="base" selected="{{ nBase }}">Base · unsupported in research mode</option>
+        </select>
+      </div>
+      <div role="group" aria-label="Try an address" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ wPresets }}" as="p" hint-placeholder-count="3">
+          <button type="button" onClick="{{ p.pick }}" style="min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px; cursor: pointer">{{ p.label }}</button>
+        </sc-for>
+      </div>
+      <p id="wMsg" role="status" style="margin: 0; font-size: 14px; color: {{ wMsgFg }}">{{ wMsg }}</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" onClick="{{ addWatch }}" disabled="{{ cantWatch }}" style="min-height: 44px; font: inherit; color: {{ watchFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Watch address</button>
+        <sc-if value="{{ watched }}" hint-placeholder-val="{{ false }}">
+          <button type="button" onClick="{{ unwatch }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Stop watching W-4</button>
+        </sc-if>
+      </div>
+    </section>
+  </div>
+
+  <section aria-labelledby="csvH" style="background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
+      <h2 id="csvH" style="margin: 0; font-size: 18px">3 · Local CSV import</h2>
+      <span style="font-size: 14px; color: #A3A3A3">Step: {{ stepName }}</span>
+    </div>
+    <div role="group" aria-label="Fixture file" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+      <span style="font-size: 13px; color: #A3A3A3; margin-right: 4px">Fixture file</span>
+      <sc-for list="{{ files }}" as="fl" hint-placeholder-count="4">
+        <button type="button" onClick="{{ fl.pick }}" aria-pressed="{{ fl.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ fl.fg }}; background: {{ fl.bg }}; border: 1px solid {{ fl.bd }}">{{ fl.label }}</button>
+      </sc-for>
+    </div>
+    <sc-if value="{{ fileErr }}" hint-placeholder-val="{{ false }}">
+      <p role="alert" style="margin: 0; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px">{{ fileErr }}</p>
+    </sc-if>
+
+    <sc-if value="{{ showMap }}" hint-placeholder-val="{{ true }}">
+      <h3 style="margin: 0; font-size: 16px">Map columns · {{ srcCols }}</h3>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px">
+        <sc-for list="{{ maps }}" as="m" hint-placeholder-count="6">
+          <div style="flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+            <label for="{{ m.id }}" style="font-size: 14px; color: #C4C4C4">{{ m.label }}</label>
+            <select id="{{ m.id }}" onChange="{{ m.on }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid {{ m.bd }}; border-radius: 4px; padding: 0 8px">
+              <sc-for list="{{ m.opts }}" as="o" hint-placeholder-count="4"><option value="{{ o.v }}" selected="{{ o.sel }}">{{ o.v }}</option></sc-for>
+            </select>
+          </div>
+        </sc-for>
+      </div>
+      <p role="status" style="margin: 0; font-size: 14px; color: {{ mapFg }}">{{ mapMsg }}</p>
+      <button type="button" onClick="{{ toCheck }}" disabled="{{ cantCheck }}" style="align-self: flex-start; min-height: 44px; font: inherit; color: {{ checkFg }}; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Check rows</button>
+    </sc-if>
+
+    <sc-if value="{{ showCheck }}" hint-placeholder-val="{{ false }}">
+      <h3 style="margin: 0; font-size: 16px">Review · {{ checkSum }}</h3>
+      <div style="overflow-x: auto">
+        <table class="t" style="width: 100%; min-width: 960px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">CSV rows as read, normalised, check result and action</caption>
+          <thead><tr><th scope="col" style="width: 5%">Row</th><th scope="col" style="width: 22%">As read</th><th scope="col" style="width: 15%">Normalised</th><th scope="col" style="width: 33%">Check</th><th scope="col" style="width: 25%">Action</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+              <tr><th scope="row" style="font-weight: 600">{{ r.n }}</th><td style="font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere">{{ r.raw }}</td><td>{{ r.norm }}</td><td style="color: {{ r.fg }}">{{ r.check }}</td><td>
+                <sc-if value="{{ r.choose }}" hint-placeholder-val="{{ false }}">
+                  <label for="{{ r.sid }}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Action for row {{ r.n }}</label>
+                  <select id="{{ r.sid }}" onChange="{{ r.on }}" style="min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 6px; max-width: 100%">
+                    <sc-for list="{{ r.opts }}" as="o" hint-placeholder-count="2"><option value="{{ o.v }}" selected="{{ o.sel }}">{{ o.label }}</option></sc-for>
+                  </select>
+                </sc-if>
+                <sc-if value="{{ r.fixedAct }}" hint-placeholder-val="{{ true }}"><span style="color: #C4C4C4">{{ r.fixedAct }}</span></sc-if>
+              </td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+        <button type="button" onClick="{{ commit }}" disabled="{{ noneToImport }}" style="min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: {{ commitBg }}; border: 0; border-radius: 6px; padding: 0 18px; cursor: pointer">{{ importLabel }}</button>
+        <button type="button" onClick="{{ backMap }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Back to mapping</button>
+        <span style="font-size: 14px; color: #C4C4C4">Invalid rows are never imported; fix them in the file and import again.</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ showDone }}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+        <strong>{{ doneTitle }}</strong>
+        <span style="color: #C4C4C4">{{ doneText }}</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <sc-if value="{{ canUndo }}" hint-placeholder-val="{{ true }}">
+            <button type="button" onClick="{{ undoImport }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Undo import IMP-1</button>
+          </sc-if>
+          <sc-if value="{{ undoneNow }}" hint-placeholder-val="{{ false }}">
+            <button type="button" onClick="{{ restart }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">Review the file again</button>
+          </sc-if>
+        </div>
+        <span style="font-size: 13px; color: #A3A3A3">Undo stays available for [UNDO WINDOW]; it restores the book exactly as before IMP-1.</span>
+      </div>
+    </sc-if>
+  </section>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <section aria-labelledby="bkH" style="flex: 2 1 560px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="bkH" style="margin: 0; font-size: 18px">Book North now · {{ bookCount }} items</h2>
+      <div style="overflow-x: auto">
+        <table class="t" style="width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Book North holdings with value and source</caption>
+          <thead><tr><th scope="col" style="width: 10%">ID</th><th scope="col" style="width: 26%">Holding</th><th scope="col" style="width: 22%">Value</th><th scope="col" style="width: 42%">Source · date</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ book }}" as="b" hint-placeholder-count="6">
+              <tr><th scope="row" style="font-weight: 600">{{ b.id }}</th><td>{{ b.name }}</td><td style="color: {{ b.fg }}">{{ b.v }}</td><td style="color: #C4C4C4">{{ b.src }}</td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin: 0; color: #C4C4C4">Gross exposure, known values: <strong style="color: #F5F5F5">USD {{ gross }}</strong> · {{ unkLine }}</p>
+    </section>
+    <section aria-labelledby="stH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="stH" style="margin: 0; font-size: 18px">State table</h2>
+      <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Import states and recovery</caption>
+        <thead><tr><th scope="col" style="width: 34%">State</th><th scope="col" style="width: 66%">Shown · recovery</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" style="font-weight: 600">Empty file</th><td>Header only · nothing to import · choose another file</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Unreadable</th><td>Not CSV text · book unchanged · re-export as CSV</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Missing column</th><td>Required field unmapped · Check rows disabled</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Duplicate</th><td>Skipped by default · can import as a separate lot</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Wrapper overlap</th><td>Underlying of a held wrapper · always skipped</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Unmatched</th><td>Import as unassessed, value Unknown · or skip</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Invalid</th><td>Never imported · fix the file</td></tr>
+          <tr><th scope="row" style="font-weight: 600">Imported · undone</th><td>IMP-1 summary · undo restores the prior book</td></tr>
+        </tbody>
+      </table>
+      <h2 style="margin: 4px 0 0 0; font-size: 18px">Notes for engineering</h2>
+      <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #C4C4C4">
+        <li>Parse with a local parser in the browser; no network request carries file content. Row limit [ROW LIMIT].</li>
+        <li>Duplicate key: asset, normalised amount, location, as-of date. Wrapper overlap uses the look-through registry.</li>
+        <li>Decimal separator must be a full stop; ambiguous values are invalid, never guessed. Dates ISO 8601.</li>
+        <li>Proposed POST /v2/books/{id}/imports stores only the reviewed rows; DELETE /v2/books/{id}/imports/{imp} undoes.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2150}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { mA: 'RWA-TB1', mN: '2000', mU: 'units', mD: '2026-12-15', mC: 'CU-2', manual: false,
+      wAddr: '0x' + '0'.repeat(34) + 'c01704', wNet: 'eth', watched: false, wTried: false,
+      file: 'fix', step: 'map', map: { asset: 'Ticker', amount: 'Qty', unit: 'Unit', loc: 'Wallet', date: 'AsOf', cust: 'Custodian' }, act: {}, imported: null, undone: false };
+  }
+  renderVals() {
+    const st = this.state;
+    const f = n => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+    const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const PRICE = { 'RWA-TB1': [1, 'issuer NAV claim 1.0000'], 'sUSD-B': [1, 'OF-3 price 1.0000'] };
+    // manual entry
+    const raw = String(st.mN).trim();
+    let mMsg = '', mErr = false, mDup = false;
+    const num = /^\d+(\.\d+)?$/.test(raw) ? parseFloat(raw) : NaN;
+    const qty = isNaN(num) ? NaN : num * (st.mU === 'k' ? 1000 : 1);
+    if (raw === '') { mMsg = 'Enter an amount.'; mErr = true; }
+    else if (/,/.test(raw)) { mMsg = 'Use a full stop for decimals and no thousands separator: "5,0000" could mean 5 or 50,000.'; mErr = true; }
+    else if (isNaN(num) || num <= 0) { mMsg = 'Enter a positive number.'; mErr = true; }
+    else if (!st.mD) { mMsg = 'Enter the date the amount was true.'; mErr = true; }
+    else if (st.mD > '2026-12-15') { mMsg = 'The as-of date cannot be after today, 15 Dec 2026.'; mErr = true; }
+    else if (st.mA === 'wSTK-1' && st.mC === 'W-1') { mMsg = 'Duplicate: W-1 already holds 5.0000 wSTK-1 as P-01 collateral, read onchain. Not added twice.'; mDup = true; }
+    else if (st.manual && st.mA === 'RWA-TB1' && qty === 2000 && st.mC === 'CU-2') { mMsg = 'Already in the book as H-1 (2,000 RWA-TB1 at CU-2, 15 Dec 2026).'; mDup = true; }
+    else { const p = PRICE[st.mA]; mMsg = f(qty) + ' units of ' + (st.mA === 'other' ? 'an asset not in the registry' : st.mA) + (p ? ' · USD ' + f(qty * p[0]) + ' at ' + p[1] : ' · value Unknown until the asset is matched') + (st.mU === 'k' ? ' (converted from thousand units)' : ''); }
+    const cantAdd = mErr || mDup || st.manual;
+    const manDone = st.manual;
+    // watch
+    const W1 = '0x' + '0'.repeat(34) + 'c01701', W4 = '0x' + '0'.repeat(34) + 'c01704';
+    const a = String(st.wAddr).trim();
+    let wMsg = 'Valid Ethereum address format. Watching reads balances only.', wBad = false;
+    if (!/^0x[0-9a-fA-F]{40}$/.test(a)) { wMsg = 'Not a valid address: expected 0x followed by 40 hexadecimal characters (' + Math.max(0, a.length - 2) + ' given).'; wBad = true; }
+    else if (st.wNet === 'base') { wMsg = 'Base is unsupported in research mode, so this address cannot be read here. Nothing was added.'; wBad = true; }
+    else if (a.toLowerCase() === W1) { wMsg = 'Already watched as W-1 (holds P-01). No duplicate watch was created.'; wBad = true; }
+    else if (st.watched && a.toLowerCase() === W4) { wMsg = 'Watching W-4 · read-only · 1,500 sUSD-B at block 24,000,000 · no ownership proof needed.'; wBad = true; }
+    else if (a.toLowerCase() !== W4) { wMsg = 'Valid format. This prototype only has fixture data for W-4; another address would show no balances yet (empty, not zero).'; wBad = true; }
+    const wPresets = [['W-4 (valid)', W4, 'eth'], ['Too short', '0x00c017', 'eth'], ['W-1 duplicate', W1, 'eth'], ['On Base', W4, 'base']].map(([label, v, n]) => ({ label, pick: () => this.setState({ wAddr: v, wNet: n }) }));
+    // csv
+    const FILES = { fix: ['book-north-holdings.csv · 6 rows', ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian']], empty: ['empty.csv · header only', ['Ticker', 'Qty', 'Unit', 'Wallet', 'AsOf', 'Custodian']], bad: ['holdings.csv · not text', []], cols: ['other-columns.csv', ['Symbol', 'Quantity', 'Notes']] };
+    const fk = FILES[st.file] ? st.file : 'fix';
+    const cols = FILES[fk][1];
+    let fileErr = '';
+    if (fk === 'bad') fileErr = 'This file is not readable CSV text (it looks like a spreadsheet saved with a .csv name). Book North is unchanged. Export it as CSV, UTF-8, and choose it again.';
+    if (fk === 'empty') fileErr = 'The file has a header row and no data rows. Nothing to import; Book North is unchanged.';
+    const T = [['asset', 'Asset', true], ['amount', 'Amount', true], ['unit', 'Unit', true], ['loc', 'Wallet or location', false], ['date', 'As of date', true], ['cust', 'Custodian', false]];
+    const mapv = Object.assign({}, st.map);
+    if (fk === 'cols') { if (!cols.includes(mapv.asset)) mapv.asset = 'Symbol'; if (!cols.includes(mapv.amount)) mapv.amount = 'Quantity'; }
+    T.forEach(([k]) => { if (mapv[k] !== '(not mapped)' && !cols.includes(mapv[k])) mapv[k] = '(not mapped)'; });
+    const missing = T.filter(([k, l, req]) => req && mapv[k] === '(not mapped)').map(t => t[1]);
+    const maps = T.map(([k, label, req]) => ({ id: 'map-' + k, label: label + (req ? ' · required' : ' · optional'), bd: req && mapv[k] === '(not mapped)' ? '#6B5A0A' : '#3A3A3A', opts: ['(not mapped)'].concat(cols).map(v => ({ v, sel: v === mapv[k] })), on: e => this.setState({ map: Object.assign({}, mapv, { [k]: e.target.value }) }) }));
+    const used = T.map(([k]) => mapv[k]).filter(v => v !== '(not mapped)');
+    const clash = used.length !== new Set(used).size;
+    const cantCheck = missing.length > 0 || clash || fk !== 'fix';
+    const mapMsg = fk === 'cols' ? 'This file has no Unit or As of date column. Add them to the file; units and dates are never assumed.' : missing.length ? 'Map ' + missing.join(', ') + ' to continue.' : clash ? 'Each source column can map to one field only.' : 'All required fields mapped. Rows are checked next; nothing is imported yet.';
+    const act = Object.assign({ 1: st.manual ? 'skip' : 'import', 2: st.watched ? 'skip' : 'import', 4: 'unassessed' }, st.act);
+    if (st.act.m !== st.manual || st.act.w !== st.watched) { if (st.act[1] && st.act.m !== st.manual) act[1] = st.manual ? 'skip' : 'import'; if (st.act[2] && st.act.w !== st.watched) act[2] = st.watched ? 'skip' : 'import'; }
+    const setAct = (n, v) => this.setState({ act: Object.assign({}, st.act, { [n]: v, m: st.manual, w: st.watched }) });
+    const R = [
+      { n: 1, raw: 'RWA-TB1, 2, k, , 2026-12-15, CU-2', norm: '2,000 RWA-TB1', kind: st.manual ? 'dup' : 'ok', check: st.manual ? 'Possible duplicate of H-1 (manual entry, same asset, amount, custodian, date)' : 'Ready · unit k converted to 2,000 units · USD 2,000 at issuer NAV claim', opts: st.manual ? [['skip', 'Skip (default)'], ['import', 'Import as a separate lot']] : [['import', 'Import'], ['skip', 'Skip']] },
+      { n: 2, raw: 'sUSD-B, 1500, units, W-4, 2026-12-15,', norm: '1,500 sUSD-B', kind: st.watched ? 'dup' : 'ok', check: st.watched ? 'Duplicate of watched address W-4 · the onchain read is the source' : 'Ready · W-4 is not watched, so this enters as a manual balance', opts: st.watched ? [['skip', 'Skip (default)'], ['import', 'Import anyway']] : [['import', 'Import'], ['skip', 'Skip']] },
+      { n: 3, raw: 'STK-1, 6.25, units, W-1, 2026-12-15,', norm: '6.25 STK-1', kind: 'overlap', check: 'Underlying of P-01 collateral (5.0000 wSTK-1 = 6.25 STK-1). Importing would count USD 12,500 twice.', fixedAct: 'Skipped · look-through' },
+      { n: 4, raw: 'ZZZ-9, 500, units, , 2026-12-15, CU-2', norm: '500 ZZZ-9', kind: 'unk', check: 'Unmatched: ZZZ-9 is not in the asset registry. Value Unknown, never 0.', opts: [['unassessed', 'Import as unassessed'], ['skip', 'Skip']] },
+      { n: 5, raw: 'RWA-TB1, -50, units, , 2026-12-15, CU-2', norm: 'Invalid', kind: 'bad', check: 'Invalid: negative amount', fixedAct: 'Not imported' },
+      { n: 6, raw: 'wSTK-1, 5,0000, units, W-1, 15/12/2026,', norm: 'Invalid', kind: 'bad', check: 'Invalid: ambiguous decimal separator and a non-ISO date', fixedAct: 'Not imported' }
+    ];
+    const rows = R.map(r => { const fg = r.kind === 'ok' ? '#C4C4C4' : '#FACC15'; const choose = !!r.opts; return { n: r.n, raw: r.raw, norm: r.norm, check: r.check, fg, choose, fixedAct: r.fixedAct || '', sid: 'row-act-' + r.n, opts: choose ? r.opts.map(([v, label]) => ({ v, label, sel: act[r.n] === v })) : [], on: e => setAct(r.n, e.target.value) }; });
+    const willImport = [1, 2, 4].filter(n => act[n] === 'import' || act[n] === 'unassessed');
+    const counts = { ok: R.filter(r => r.kind === 'ok').length, dup: R.filter(r => r.kind === 'dup').length, bad: 2 };
+    const checkSum = '6 rows · ' + counts.ok + ' ready · ' + counts.dup + ' duplicate · 1 wrapper overlap · 1 unmatched · 2 invalid';
+    const imported = st.imported && !st.undone ? st.imported : [];
+    // book
+    const book = [
+      { id: 'P-01', name: '5.0000 wSTK-1 · Aave V3 Core', v: 'USD 12,500', fg: '#F5F5F5', src: 'Onchain · block 24,000,000 · 12:00:00 UTC', val: 12500 },
+      { id: 'P-02', name: '4,000 sUSD-A · Aave V3 Core', v: 'Unavailable', fg: '#FACC15', src: 'Oracle price missing since 11:58:00 UTC', val: null },
+      { id: 'P-03', name: 'Position on Base', v: 'Excluded', fg: '#FACC15', src: 'Base unsupported in research mode · listed, not read', val: null }
+    ];
+    if (st.manual) book.push({ id: 'H-1', name: f(st.manQty) + ' ' + st.manAsset + ' · ' + st.manCust, v: PRICE[st.manAsset] ? 'USD ' + f(st.manQty * PRICE[st.manAsset][0]) : 'Unknown', fg: PRICE[st.manAsset] ? '#F5F5F5' : '#FACC15', src: 'Manual entry · Manager 1 · as of ' + st.manDate, val: PRICE[st.manAsset] ? st.manQty * PRICE[st.manAsset][0] : null });
+    if (st.watched) book.push({ id: 'H-2', name: '1,500 sUSD-B · watched W-4', v: 'USD 1,500', fg: '#F5F5F5', src: 'Onchain · block 24,000,000 · read-only watch', val: 1500 });
+    imported.forEach(n => {
+      if (n === 1) book.push({ id: 'IMP-1·r1', name: '2,000 RWA-TB1 · CU-2', v: 'USD 2,000', fg: '#F5F5F5', src: 'CSV IMP-1 row 1' + (st.manual ? ' · imported as a separate lot' : '') + ' · as of 2026-12-15', val: 2000 });
+      if (n === 2) book.push({ id: 'IMP-1·r2', name: '1,500 sUSD-B · W-4', v: 'USD 1,500', fg: '#F5F5F5', src: 'CSV IMP-1 row 2 · manual balance · as of 2026-12-15', val: 1500 });
+      if (n === 4) book.push({ id: 'H-3', name: '500 ZZZ-9 · unmatched', v: 'Unknown', fg: '#FACC15', src: 'CSV IMP-1 row 4 · unassessed', val: null });
+    });
+    const gross = book.filter(b => b.val !== null).reduce((s, b) => s + b.val, 0);
+    const nUnk = book.filter(b => b.val === null).length;
+    const steps = { map: 'map columns', check: 'review rows', done: st.undone ? 'undone' : 'imported' };
+    const showMap = st.step === 'map' && fk !== 'bad' && fk !== 'empty';
+    return {
+      mAssets: [['RWA-TB1', 'RWA-TB1 · synthetic bill note'], ['sUSD-B', 'sUSD-B · synthetic stablecoin'], ['wSTK-1', 'wSTK-1 · synthetic wrapped staking'], ['other', 'Not in the registry']].map(([k, label]) => ({ k, label, sel: st.mA === k })),
+      onMA: e => this.setState({ mA: e.target.value }), mAmt: st.mN, onMN: e => this.setState({ mN: e.target.value }), mNBd: mErr ? '#6B5A0A' : '#3A3A3A',
+      uUnits: st.mU === 'units', uK: st.mU === 'k', onMU: e => this.setState({ mU: e.target.value }), mDate: st.mD, onMD: e => this.setState({ mD: e.target.value }),
+      cCU2: st.mC === 'CU-2', cW1: st.mC === 'W-1', onMC: e => this.setState({ mC: e.target.value }),
+      mMsg: st.manual ? 'Added as H-1. Undo removes it; nothing else changes.' : mMsg, mMsgFg: (mErr || mDup) && !st.manual ? '#FACC15' : '#C4C4C4',
+      cantAdd, addFg: cantAdd ? '#A3A3A3' : '#F5F5F5', addManual: () => { if (!cantAdd) this.setState({ manual: true, manQty: qty, manAsset: st.mA === 'other' ? 'unlisted asset' : st.mA, manCust: st.mC, manDate: st.mD }); },
+      manDone, manId: 'H-1', undoManual: () => this.setState({ manual: false }),
+      wAddr: st.wAddr, onWA: e => this.setState({ wAddr: e.target.value }), wBd: wBad && !(st.watched && a.toLowerCase() === W4) ? '#6B5A0A' : '#3A3A3A', nEth: st.wNet === 'eth', nBase: st.wNet === 'base', onWC: e => this.setState({ wNet: e.target.value }),
+      wPresets, wMsg, wMsgFg: wBad && !(st.watched && a.toLowerCase() === W4) ? '#FACC15' : '#C4C4C4',
+      cantWatch: wBad || a.toLowerCase() !== W4, watchFg: (wBad || a.toLowerCase() !== W4) ? '#A3A3A3' : '#F5F5F5', addWatch: () => this.setState({ watched: true }), watched: st.watched, unwatch: () => this.setState({ watched: false }),
+      stepName: fk === 'bad' || fk === 'empty' ? 'file rejected' : steps[st.step],
+      files: Object.entries(FILES).map(([k, v]) => Object.assign({ label: v[0], pick: () => this.setState({ file: k, step: 'map', imported: null, undone: false }) }, chip(k === fk))), fileErr,
+      showMap, srcCols: cols.length + ' source columns: ' + cols.join(', '), maps, mapMsg, mapFg: cantCheck ? '#FACC15' : '#C4C4C4', cantCheck, checkFg: cantCheck ? '#A3A3A3' : '#F5F5F5', toCheck: () => { if (!cantCheck) this.setState({ step: 'check' }); },
+      showCheck: st.step === 'check' && fk === 'fix', rows, checkSum, importLabel: 'Import ' + willImport.length + (willImport.length === 1 ? ' row' : ' rows'), backMap: () => this.setState({ step: 'map' }),
+      commit: () => { if (willImport.length) this.setState({ step: 'done', imported: willImport, undone: false }); }, noneToImport: willImport.length === 0, commitBg: willImport.length ? '#00F5FF' : '#A3A3A3',
+      showDone: st.step === 'done' && fk === 'fix', canUndo: !st.undone,
+      doneTitle: st.undone ? 'IMP-1 undone at 12:01:30 UTC' : 'IMP-1 imported at 12:00:50 UTC · ' + (st.imported || []).length + ((st.imported || []).length === 1 ? ' row' : ' rows') + ' added',
+      doneText: st.undone ? 'Book North is back to exactly what it held before IMP-1. The file stayed on this device.' : 'Added rows: ' + ((st.imported || []).map(n => 'row ' + n).join(', ') || 'none') + '. Skipped: ' + (6 - 2 - (st.imported || []).length) + '. Invalid, not imported: rows 5 and 6.',
+      undoImport: () => this.setState({ undone: true }), restart: () => this.setState({ step: 'map', imported: null, undone: false }), undoneNow: !!st.undone,
+      book: book.map(b => ({ id: b.id, name: b.name, v: b.v, fg: b.fg, src: b.src })), bookCount: book.length, gross: f(gross),
+      unkLine: nUnk + ' items with unknown or excluded value, listed above and not counted as 0'
+    };
+  }
+}
+</script>
+</body>
+</html>

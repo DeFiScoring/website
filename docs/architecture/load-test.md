@@ -54,7 +54,7 @@ The run is clean only when the two logs are equal. A difference stops the run as
 | failure | http, cache-cold, 30 % upstream timeouts | 20 rps, 60 s | 2 requests per route |
 | cold-start | http, after KV is emptied | 20 rps, 30 s | 1 request per route |
 
-Scheduled jobs resolve to cron expressions through `jobs`. A job whose cron is not in this build's `wrangler.jsonc` is reported as `not_available`, never simulated. On `main` today, `ingest` is not yet wired (#144 adds `*/30`), so the backfill workload reports `not_available` and ingestion ticks only `rescore`.
+Scheduled jobs resolve to cron expressions through `jobs`. A job whose cron is not in this build's `wrangler.jsonc` is reported as `not_available`, never simulated. On `main` the `*/30 * * * *` cron dispatches `ingest` (#144), so the offline dry run (`node scripts/loadtest/run.mjs --dry-run`) reports `ingest` (`*/30`) and `rescore` (`*/15`) as available for the ingestion workload and `ingest` as available for the backfill workload; both complete. With `INGEST_ENABLED` unset the dry-run `ingest` ticks record outcome `skipped`.
 
 ## Results file
 

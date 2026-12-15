@@ -23,6 +23,8 @@
  * previous overlay in place instead.
  */
 
+import { freshness, FRESHNESS } from "./freshness.js";
+
 // Tornado Cash — OFAC SDN List, Aug 8 2022, plus historical designations.
 // The floor, never removed by a refresh.
 const SEED_ADDRESSES = new Set([
@@ -169,16 +171,23 @@ export async function refreshSanctionsList(env, now = Date.now()) {
 
 /**
  * What the admin panel needs to answer "is screening actually working?".
- * A configured feed that has not refreshed in over two days is reported as
+ * A configured feed that has not refreshed within the `sanctions_list` budget
+ * of the freshness registry (worker/lib/freshness.js, #146) is reported as
  * stale — silence is the failure mode that matters here.
+ *
+ * The threshold is the registry's, not a local constant. Boundary change
+ * (#146): the old local check was `age > 48h`; the registry treats an age
+ * equal to its stale budget as stale, so a feed exactly 48 h old is now stale.
+ * Anything other than `fresh` (stale, expired, unknown-age for a missing
+ * updated_at, invalid-age for a future one) counts as stale here. An
+ * unconfigured feed is never stale: there is nothing to refresh.
  */
-const STALE_AFTER_MS = 48 * 60 * 60 * 1000;
-
 export async function sanctionsStatus(env, now = Date.now()) {
   const o = await overlay(env, now);
   const configured = !!(env?.OFAC_LIST_URL || env?.SANCTIONS_FEED_URL);
   const updatedAt = o.meta?.updated_at || null;
-  const stale = configured && (!updatedAt || now - updatedAt > STALE_AFTER_MS);
+  const fr = configured ? freshness("sanctions_list", updatedAt, now).freshness : null;
+  const stale = configured && fr !== FRESHNESS.FRESH;
   return {
     seed_count: SEED_ADDRESSES.size,
     overlay_count: o.addresses ? o.addresses.size : 0,
@@ -187,6 +196,8 @@ export async function sanctionsStatus(env, now = Date.now()) {
     feed_source: o.meta?.source || null,
     updated_at: updatedAt,
     stale,
+    // Registry state behind `stale` (null when no feed is configured).
+    freshness: fr,
     // Screening is always on — the seed list guarantees it — but say plainly
     // whether it is running on seed alone.
     enforcing: true,

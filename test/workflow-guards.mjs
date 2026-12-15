@@ -34,7 +34,6 @@ function check(name, cond, detail) {
 
 // Listed 2026-12-14 against main df2de95d. id → owning issue.
 const KNOWN_GAPS = {
-  "pin:tests.yml:ruby/setup-ruby@v1": "#78",          // floating tag in tests.yml jekyll-build
   "aggregate:tests.yml": "#78",                      // no "Tests result" job to require
   "aggregate:pages.yml": "#78",                      // no "Pages result" job to require
   "deploy:candidate/head:null": "#582",              // gh printing `null` records superseded=null
@@ -131,7 +130,7 @@ check("no workflow or job grants a write permission (write-all, read-all or any 
 // ---------------------------------------------------------------- 3. secrets and environments
 const CRED = { "deploy.yml:upload": "production", "pages.yml:preview": "pages-preview", "pages.yml:production": "pages-production" };
 const secretJobs = files.flatMap((f) => jobsOf(f).filter(([, x]) => has(x, "secrets.")).map(([j]) => `${f}:${j}`)).sort();
-check("exactly three jobs reference secrets: deploy upload, pages preview, pages production", JSON.stringify(secretJobs) === JSON.stringify(Object.keys(CRED).sort()), secretJobs);
+check("only publisher jobs and the external attestation heartbeat reference secrets", JSON.stringify(secretJobs) === JSON.stringify([...Object.keys(CRED), "attest.yml:attest"].sort()), secretJobs);
 const envName = (x) => (typeof x.environment === "string" ? x.environment : x.environment?.name);
 for (const [k, env] of Object.entries(CRED)) {
   const [f, j] = k.split(":"), x = W[f].jobs[j];
@@ -145,7 +144,16 @@ check("no other job names an environment", otherEnvs.length === 0, otherEnvs);
 check("pages.yml references only the Pages token; deploy.yml only the Worker deploy token",
   [...TEXT["pages.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_PAGES_API_TOKEN") &&
     [...TEXT["deploy.yml"].matchAll(/secrets\.([A-Za-z_]+)/g)].every((m) => m[1] === "CLOUDFLARE_API_TOKEN"));
-for (const f of ["tests.yml", "security-quality.yml", "attest.yml"]) check(`${f} references no secret`, !TEXT[f].includes("secrets."));
+for (const f of ["tests.yml", "security-quality.yml"]) check(`${f} references no secret`, !TEXT[f].includes("secrets."));
+check("attest.yml uses only the external heartbeat secret in its completion step", (() => {
+  const job = W["attest.yml"].jobs.attest;
+  const secretSteps = (job.steps || []).filter((step) => has(step, "secrets."));
+  return !has(job.env, "secrets.") && !has(job.outputs, "secrets.") && secretSteps.length === 1
+    && secretSteps[0].name === "External attestation heartbeat"
+    && secretSteps[0].env?.ATTEST_HEARTBEAT_URL === "${{ secrets.ATTEST_HEARTBEAT_URL }}"
+    && !has(secretSteps[0].with, "secrets.") && !String(secretSteps[0].run || "").includes("secrets.")
+    && [...TEXT["attest.yml"].matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "ATTEST_HEARTBEAT_URL");
+})());
 check("tests.yml jekyll-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
   W["tests.yml"].jobs["jekyll-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
 

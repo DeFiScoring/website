@@ -2889,6 +2889,22 @@
     },
     {
       "file": "test/run.mjs",
+      "entry": "action-pins",
+      "test": "test/action-pins.mjs",
+      "pr": 656,
+      "status": "main",
+      "note": "test file merged in #656 (deferred in test/manifest.json until now); runner line applied by the S01 CI session with the #574 pin fixes (2026-12-15)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "crypto-known-answers",
+      "test": "test/crypto-known-answers.mjs",
+      "pr": 655,
+      "status": "main",
+      "note": "test file merged in #655 (deferred in test/manifest.json until now); runner line applied by the S01 CI session with the #578 sign-in known answers (2026-12-15)"
+    },
+    {
+      "file": "test/run.mjs",
       "entry": "sim-chain",
       "test": "test/sim-chain.mjs",
       "pr": 312,
@@ -3405,49 +3421,49 @@
       "test": "test/worker-internal-paths.mjs",
       "pr": 671,
       "status": "requested",
-      "note": "the test file arrives with docs/handoffs/2026-12-14/S02-S03-integration.patch (it exercises the worker/index.js guard)"
+      "note": "the test file arrives with docs/handoffs/2026-12-15/S02-S03-integration.patch (it exercises the worker/index.js guard)"
     },
     {
       "file": ".github/workflows/attest.yml",
       "entry": "settle checks +5/+30 min after Deploy on main, schedule-watch, --second-publisher (#548, #573)",
       "pr": 671,
       "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
     },
     {
       "file": ".github/workflows/deploy.yml",
       "entry": "Last verified release via rollback-target; upload digest flags; head steps fail closed; verify_only commit input (#553, #81, #582)",
       "pr": 671,
       "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
     },
     {
       "file": ".github/workflows/pages.yml",
       "entry": "merged_onto consent baseline, consent, current/late superseded, Pages release record with --superseded, Pages result, file list (#569, #582, #132, #78, #555)",
       "pr": 671,
       "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
     },
     {
       "file": ".github/workflows/tests.yml",
       "entry": "ruby/setup-ruby pinned; Tests result (#78)",
       "pr": 671,
       "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
     },
     {
       "file": "worker/index.js",
       "entry": "reserved paths answer 404 before ASSETS.fetch (#555)",
       "pr": 671,
       "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
     },
     {
       "file": "wrangler.jsonc",
       "entry": "build command runs release-assets check-publish (#555)",
       "pr": 671,
       "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "note": "in docs/handoffs/2026-12-15/S02-S03-integration.patch"
     },
     {
       "file": "test/run.mjs",

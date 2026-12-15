@@ -1,0 +1,176 @@
+# Data contract: deployment-level control and audit evidence for protocols
+
+Version: 1.0.0
+Status: proposed (issue #506, parent #110). Not independently reviewed; security review is still due (owner role in #506).
+Library: `worker/lib/deployment-evidence.js` (`DEPLOYMENT_EVIDENCE_VERSION`)
+Proposed schema: `test/fixtures/deployment-evidence/proposed-deployment-evidence.sql` (no migration slot yet; requested on #200)
+Tests: `test/deployment-evidence.mjs`
+
+This contract extends the #151 control facets (`registry_control_facets`) and the #184 evidence items. It does not replace or alter either. It holds facts, not scores: an audit is dated evidence about a stated scope, and a control fact is a sourced observation, not a badge.
+
+## 1. Rules
+
+1. **Unknown is a value.** Every field below names its unknown value. A missing fact is `unknown`, never `false`, `0`, an empty string or a missing key. `none` (verified absent, with a source) and `unknown` (not assessed) are stored as different states and never merge.
+2. **Not a proxy is a finding.** `proxy_pattern = not_a_proxy` needs a source like any other value. A contract nobody has checked is `unknown`, and its deployment state is `proxy-unresolved`.
+3. **Audit count is never safety evidence.** The number of audits never improves a rating and is never an input to any score, band or factor. The library exposes no count, total or score over audits (`AUDIT_COUNT_RULE`). `test/deployment-evidence.mjs` fails if an output of this library, a draft class parameter document or a class evaluator reads an audit count.
+4. **`matches` needs a basis.** An audit corresponds to the deployed code only when a recorded basis says so: the deployed implementation's commit (or code hash), the as-of date and the source. Without that basis the state is `not-assessed`.
+5. **Signer independence is reviewed, never computed.** It is a statement with reviewer, review date and source. Nothing derives it from signer count, threshold or addresses.
+6. **Dated and sourced.** Every observation has `observed_at` (when the source says it was true), `recorded_at` (when we wrote it) and `source_ref`. Queries are as of a date and see only what was recorded by then.
+7. **Unset limits stay unset.** The staleness limit per facet is not set until baseline measurement. While it is unset, freshness is `unknown`; it is never defaulted.
+8. **Sources under #195.** Bounty platforms, hack databases and subgraph or vendor APIs named in the #505/#506/#507 primary-source evidence have no publication right found (Immunefi, DeFiLlama, Rekt, SlowMist, The Graph, the Aave API). A record may not rest on them (`NOT_ADMITTED_HOSTS`, `sourceAdmission`). They may only point a reviewer to primary evidence: the protocol's own documentation, the audit report, chain state.
+
+## 2. Records
+
+Source classes are the #194 evidence types (`worker/lib/evidence.js`). `derived` marks fields this contract computes or bookkeeping fields.
+
+- **ProtocolDeployment**: one contract of one protocol (`prt_`) on one chain. A protocol contract is not a registry asset: `deployment_id` (`dep_`) is set only when the same contract is also an asset deployment in `registry_deployments` (#150). It is keyed by `(protocol_id, chain_id, address)`.
+- **ControlObservation**: one dated observation of one control facet on one deployment, with `value_state` `value` / `none` / `unknown` as in #151.
+- **SignerIndependence**: a reviewed statement attached to a multisig holder.
+- **AuditRecord**: a typed #184 evidence item. It records what the report says, and the correspondence of the audited version to the current deployment.
+- **BugBounty**: a dated fact that a bounty programme exists (`value`), was verified absent (`none`) or was not assessed (`unknown`), with its scope as stated.
+
+### Field specification
+
+Machine-readable as `FIELD_SPECS`. The test checks that every field below appears in the library and the reverse.
+
+#### ProtocolDeployment
+
+| Field | Type | Unit | Source class | Unknown value |
+|---|---|---|---|---|
+| `protocol_id` | prt_ id | none | `curated_research` | required; record rejected |
+| `chain_id` | CAIP-2 string | none | `curated_research` | required; record rejected |
+| `address` | address (lower-case 0x for eip155) | none | `curated_research` | required; record rejected |
+| `deployment_id` | dep_ id or null | none | `curated_research` | null = the contract is not a registry asset deployment |
+| `role_label` | string | none | `issuer_disclosure` | 'unknown' |
+| `proxy_pattern` | enum PROXY_PATTERNS | none | `chain_state` | 'unknown' (distinct from 'not_a_proxy') |
+| `implementation_address` | address | none | `chain_state` | 'unknown'; 'not_applicable' when proxy_pattern = not_a_proxy |
+| `implementation_code_hash` | hex string | keccak-256 of runtime code | `chain_state` | 'unknown' |
+| `implementation_commit` | git commit (7-40 hex) | none | `issuer_disclosure` | 'unknown' |
+| `implementation_changed_at` | ISO-8601 date-time | UTC | `chain_state` | 'unknown' |
+| `source_verification` | { state: enum SOURCE_VERIFICATION_STATES, named_source } | none | `chain_index` | state 'unknown' |
+| `state` | enum DEPLOYMENT_STATES | none | `derived` | 'proxy-unresolved' when a proxy's implementation is unknown |
+| `as_of` | ISO-8601 date-time | UTC | `derived` | required; record rejected |
+| `source_ref` | string (register entry or locator) | none | `derived` | required; record rejected |
+
+#### ControlObservation
+
+| Field | Type | Unit | Source class | Unknown value |
+|---|---|---|---|---|
+| `protocol_id` | prt_ id | none | `curated_research` | required; record rejected |
+| `chain_id` | CAIP-2 string | none | `curated_research` | required; record rejected |
+| `address` | address | none | `curated_research` | required; record rejected |
+| `facet` | enum CONTROL_FACET_NAMES | none | `curated_research` | required; record rejected |
+| `value_state` | enum 'value' \| 'none' \| 'unknown' | none | `derived` | 'unknown' |
+| `value` | per facet (CONTROL_FACETS) | per facet (seconds, signatures, signers, holder reference) | `chain_state` | null only when value_state is 'none' or 'unknown' |
+| `holder_type` | enum HOLDER_TYPES | none | `chain_state` | 'unknown' |
+| `observed_at` | ISO-8601 date-time | UTC | `derived` | required; record rejected |
+| `recorded_at` | ISO-8601 date-time | UTC | `derived` | required; record rejected |
+| `source_class` | enum #194 evidence type | none | `derived` | required; record rejected |
+| `source_ref` | string | none | `derived` | required; record rejected |
+
+#### SignerIndependence
+
+| Field | Type | Unit | Source class | Unknown value |
+|---|---|---|---|---|
+| `statement` | string | none | `curated_research` | no statement = 'unknown' |
+| `reviewer` | string | none | `curated_research` | required; statement rejected |
+| `reviewed_at` | ISO-8601 date-time | UTC | `curated_research` | required; statement rejected |
+| `source_ref` | string | none | `curated_research` | required; statement rejected |
+
+#### AuditRecord
+
+| Field | Type | Unit | Source class | Unknown value |
+|---|---|---|---|---|
+| `protocol_id` | prt_ id | none | `curated_research` | required; record rejected |
+| `auditor` | string | none | `issuer_disclosure` | required; record rejected |
+| `report_ref` | string (locator) | none | `issuer_disclosure` | required; record rejected |
+| `report_sha256` | 64 hex or unknown | SHA-256 of the report file | `issuer_disclosure` | 'unknown' |
+| `report_date` | ISO-8601 date | UTC date | `issuer_disclosure` | required; record rejected |
+| `scope_as_stated` | string | none | `issuer_disclosure` | 'unknown' |
+| `not_reviewed_as_stated` | string | none | `issuer_disclosure` | 'unknown' |
+| `audited_commit` | git commit (7-40 hex) \| not-stated \| unknown | none | `issuer_disclosure` | 'unknown' (report not read); 'not-stated' (report read, names none) |
+| `unresolved_findings` | integer or unknown | findings | `issuer_disclosure` | 'unknown' |
+| `remediation_status` | enum REMEDIATION_STATES | none | `issuer_disclosure` | 'unknown' |
+| `correspondence` | enum CORRESPONDENCE_STATES | none | `derived` | 'not-assessed' |
+| `correspondence_basis` | { deployment, implementation_commit \| implementation_code_hash, as_of, source_ref } or null | none | `chain_state` | null (then correspondence cannot be matches) |
+| `verified_at` | ISO-8601 date-time | UTC | `curated_research` | 'unknown' |
+| `source_ref` | string | none | `derived` | required; record rejected |
+
+#### BugBounty
+
+| Field | Type | Unit | Source class | Unknown value |
+|---|---|---|---|---|
+| `protocol_id` | prt_ id | none | `curated_research` | required; record rejected |
+| `state` | enum 'value' \| 'none' \| 'unknown' | none | `issuer_disclosure` | 'unknown' |
+| `programme_ref` | string | none | `issuer_disclosure` | 'unknown' |
+| `scope_as_stated` | string | none | `issuer_disclosure` | 'unknown' |
+| `max_award_as_stated` | { amount: decimal string, currency } or unknown | currency stated by the programme | `issuer_disclosure` | 'unknown' |
+| `observed_at` | ISO-8601 date-time | UTC | `derived` | required; record rejected |
+| `source_ref` | string | none | `derived` | required; record rejected |
+
+## 3. Enumerations
+
+| Name | Values |
+|---|---|
+| `PROXY_PATTERNS` | `not_a_proxy`, `eip1967`, `transparent`, `uups`, `beacon`, `diamond`, `custom`, `unknown` |
+| `DEPLOYMENT_STATES` | `resolved`, `proxy-unresolved`, `tombstoned` |
+| `SOURCE_VERIFICATION_STATES` | `verified_exact`, `verified_partial`, `not_verified`, `unknown` (as reported by `named_source`) |
+| `CONTROL_FACET_NAMES` | `upgrade_authority`, `admin_role`, `multisig_threshold` (signatures), `signer_count` (signers), `timelock_delay` (seconds), `pause_power`, `emergency_power` |
+| `HOLDER_TYPES` | `eoa`, `multisig`, `governance`, `timelock`, `contract`, `unknown` |
+| `CORRESPONDENCE_STATES` | `matches`, `changed-since`, `not-stated`, `not-assessed` |
+| `REMEDIATION_STATES` | `all_resolved_per_report`, `partially_resolved_per_report`, `unresolved_per_report`, `unknown` |
+| `FACT_STATES` | `value`, `none`, `unknown`, `stale`, `conflicting` |
+
+## 4. States
+
+**Per fact** (`controlState(observations, { as_of, max_age_ms })`):
+
+- Only observations recorded and observed at or before `as_of` are visible.
+- Each source's latest visible observation is its current view.
+- `unknown`: no visible observation (`not_assessed`), or every source reports `unknown`. A source reporting `unknown` never turns another source's `none` into a value or the reverse.
+- `conflicting`: two sources' current views differ (`none` against a value, or two different values). Both sources are listed.
+- `stale`: the newest informative observation is older than `max_age_ms`. The last state is kept beside it. With `max_age_ms` unset (`null`, the only value until baseline measurement), freshness is `unknown` and the state is never `stale`.
+- `none` or `value` otherwise.
+
+**Per deployment** (`deploymentState`): `tombstoned` when the record carries `tombstoned_at`; `proxy-unresolved` when the proxy pattern is `unknown`, or the contract is a proxy whose implementation is `unknown`; `resolved` otherwise.
+
+**Per audit** (`correspondence(audit, deployment)`):
+
+| State | When | Basis |
+|---|---|---|
+| `not-stated` | The report was read and names no commit or version (`audited_commit = not-stated`) | none |
+| `not-assessed` | The report was not read for a commit (`audited_commit = unknown`), or the deployment is not `resolved`, or the deployed commit is `unknown` | none |
+| `changed-since` | The implementation changed after the report date, or the deployed commit differs from the audited commit | deployment, changed-at or deployed commit, as-of, source |
+| `matches` | The deployed commit equals the audited commit | deployment, deployed commit (and code hash where known), as-of, source |
+
+A record that says `matches` without a complete basis is rejected (`matches_without_basis`), and `serializeFact` renders it as `not-assessed`.
+
+## 5. Limitation statement
+
+Every audit or scanner-derived item, and every control fact, is rendered through `serializeFact(kind, fact, { as_of })`. The output always carries `as_of`, `source_ref` and `limitation`; audit items also carry the scope as stated, what was not reviewed as stated, and the verification date (`unknown` until someone verifies). The fixed copy is `LIMITATION_STATEMENT`:
+
+> An audit or tool result covers the stated scope at the stated version only. It does not show that a protocol is safe, that the deployed code matches what was reviewed, or that parts outside the scope were reviewed.
+
+An undated or unsourced audit fact is never rendered: `serializeFact` throws.
+
+## 6. Existing audit pages
+
+The six pages in `_audits/` carry auditor, date, free-text scope, severity counts, status and report URL. None states the audited commit as a field, a report hash, unresolved findings or a correspondence. `auditRecordFromPage` maps each to an AuditRecord with those fields `unknown` and correspondence `not-assessed`. The page `status` is kept as `status_as_stated_by_page` and is not promoted to a remediation state. A scope text that mentions a commit is not parsed into `audited_commit`: that is done by a reviewer who reads the report.
+
+The test validates every page and asserts none reaches `matches`. Adding the fields and the limitation copy to the pages, `_layouts/audit.html` and the audits dashboard is page work for the page owner (requested on #200); until then the pages render without the limitation statement, and that gap is recorded here rather than hidden.
+
+## 7. Security-sensitive findings
+
+A finding about a live third-party deployment that comes up while collecting control or audit evidence (for example an unprotected admin function or a key that appears compromised) is **not** written into a public issue, commit, fixture or page. It goes to the affected project's own disclosure channel, and to the owner through the private route in `SECURITY.md` (#127). The record here keeps only what the public source already states. Fixtures in this repository are synthetic and name no real protocol's weakness.
+
+## 8. Proposed schema
+
+`test/fixtures/deployment-evidence/proposed-deployment-evidence.sql` proposes three additive, append-only tables: `protocol_deployments`, `protocol_control_observations` and `protocol_audit_records`. They follow the 0018 provenance columns (`source_ref`, `observed_at`, `recorded_at`, `recorded_by`, `evidence_locator`, `evidence_hash`), close rows instead of deleting them, and mirror the enumerations above in `CHECK` constraints, including `(value_state = 'value') = (value IS NOT NULL)` and `correspondence <> 'matches' OR basis present`. They do not alter `registry_control_facets` or `registry_deployments`. The test applies the proposal on top of every landed migration in the node:sqlite D1 shim. A migration slot is requested from the #200 integrator; nothing is migrated by this contract.
+
+## 9. Not here
+
+Scoring (#113 tracks, protocol track #505), evidence stance and overrides (#184), labelling of language-model audit output (#181), collection schedule (#182), running code-analysis tools (owner decision #510), change-event collection (#508), first-party chain reads (#115), and the legacy composite frozen by #180 (it still scores audits; it is outside the gate and is not changed here).
+
+## History
+
+- 1.0.0 (2026-12-14): first version (#506). Records, field specification, states, limitation statement, audit count rule, #195 source rule, proposed schema.
