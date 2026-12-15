@@ -1,0 +1,276 @@
+// assets/js/pro/revision.js
+// ----------------------------------------------------------------------------
+// Frozen, typed report revision (#775). One `report-revision/1` object drives
+// preview, print, CSV, JSON, review and issuance; nothing re-reads page text
+// or makes a new observation. Contract: docs/data-contracts/report-revision.md.
+//
+//   buildRevision(input)          → { ok, revision } | { ok:false, error, field }
+//   verifyRevision(revision)      → { ok, digest, expected }
+//   lendingMetrics(positions, opts) per market: LTV, HF, liquidation buffer (exact decimals)
+//   coverageOf(rows)              → { assessed, total, missing, excluded, unsupported, label }
+//   SECTION_SCHEMAS               extension sections and their optional dimensions
+//
+// Digest: sha256 over the canonical JSON of every content field. Rows are
+// sorted by id first, so a reordered source produces the same digest; any
+// changed input, section selection, audience or model produces a new one.
+// ----------------------------------------------------------------------------
+
+import { canonicalJson, sha256Hex, dec, isDecimal, freezeCopy } from "./canon.js";
+
+export const REVISION_SCHEMA = "report-revision/1";
+export const STATES = Object.freeze(["complete", "exceptions_only", "historical", "withheld"]);
+export const POSITION_STATUS = Object.freeze(["assessed", "missing", "excluded", "unsupported"]);
+export const AUDIENCES = Object.freeze(["owner", "client", "reviewer", "public"]);
+export const SECTION_IDS = Object.freeze([
+  "summary", "exposure", "loans", "scenarios", "incidents", "coverage", "notes", "methodology", "appendix",
+]);
+
+/**
+ * Extension sections (#775, #814). `required` must be present for an
+ * unqualified result; `optional` dimensions may be absent with a reason.
+ */
+export const SECTION_SCHEMAS = Object.freeze({
+  wallet:     { required: ["address_alias", "chains"], optional: ["execution_context", "first_seen"] },
+  protocol:   { required: ["protocol", "deployment"], optional: ["governance", "oracle", "audit_refs"] },
+  collateral: { required: ["asset", "quantity", "price"], optional: ["oracle", "liquidity_depth"] },
+  stablecoin: { required: ["asset", "peg"], optional: ["redeemability", "reserve_attestation"] },
+  lending:    { required: ["market", "collateral", "debt", "liquidation_threshold"], optional: ["borrow_rate", "utilization"] },
+  vault:      { required: ["vault", "share_quantity"], optional: ["curator", "waterfall", "pending_exit"] },
+  rwa:        { required: ["asset", "issuer"], optional: ["legal_review", "redemption", "holder_eligibility"] },
+  nft:        { required: ["collection"], optional: ["floor", "liquidity", "item_traits"] },
+});
+
+const VALUE_SCALE = 2;  // currency display scale
+const RATIO_SCALE = 6;
+
+/* ---------------- coverage ---------------- */
+
+/** Counts, never a share of value: "1 of 3 assessed". */
+export function coverageOf(rows) {
+  const c = { assessed: 0, total: rows.length, missing: 0, excluded: 0, unsupported: 0 };
+  for (const r of rows) c[r.status] = (c[r.status] || 0) + 1;
+  c.label = `${c.assessed} of ${c.total} assessed`;
+  c.complete = c.total > 0 && c.assessed === c.total;
+  return c;
+}
+
+/* ---------------- lending ---------------- */
+
+/**
+ * Per market: LTV = debt ÷ collateral; HF = Σ(collateral × LT) ÷ debt;
+ * buffer = Σ(collateral × LT) − debt (the value that can be lost before
+ * liquidation). A shock multiplies every collateral value by (1 + shock).
+ * Debt 0 → HF is null with `no_debt` (never Infinity). Any unassessed leg in
+ * the market withholds that market's metrics.
+ */
+export function lendingMetrics(positions, { shock = "0" } = {}) {
+  const markets = new Map();
+  for (const p of positions) {
+    if (p.kind !== "collateral" && p.kind !== "debt") continue;
+    const m = p.market_id || "default";
+    if (!markets.has(m)) markets.set(m, []);
+    markets.get(m).push(p);
+  }
+  const factor = dec.add("1", shock);
+  const out = [];
+  for (const [market, rows] of [...markets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const cov = coverageOf(rows.map((r) => ({ status: r.status })));
+    const base = { market, shock, coverage: cov };
+    const blocked = rows.filter((r) => r.status !== "assessed");
+    if (blocked.length) {
+      out.push({ ...base, status: "withheld", reason: blocked.some((r) => r.status === "missing") ? "missing_input" : "leg_not_assessed",
+        ltv: null, health_factor: null, buffer: null });
+      continue;
+    }
+    const missingLT = rows.find((r) => r.kind === "collateral" && !isDecimal(r.liquidation_threshold));
+    if (missingLT) {
+      out.push({ ...base, status: "withheld", reason: "missing_liquidation_threshold", ltv: null, health_factor: null, buffer: null });
+      continue;
+    }
+    let collateral = "0", adjusted = "0", debt = "0";
+    for (const r of rows) {
+      const v = valueOf(r);
+      if (r.kind === "collateral") {
+        const shocked = dec.mul(v, factor);
+        collateral = dec.add(collateral, shocked);
+        adjusted = dec.add(adjusted, dec.mul(shocked, r.liquidation_threshold));
+      } else debt = dec.add(debt, v);
+    }
+    const noDebt = dec.isZero(debt);
+    out.push({
+      ...base,
+      status: noDebt ? "no_debt" : "computed",
+      collateral_value: dec.round(collateral, VALUE_SCALE),
+      debt_value: dec.round(debt, VALUE_SCALE),
+      ltv: noDebt || dec.isZero(collateral) ? (noDebt ? "0" : null) : dec.round(dec.div(debt, collateral, 12), RATIO_SCALE),
+      health_factor: noDebt ? null : dec.round(dec.div(adjusted, debt, 12), RATIO_SCALE),
+      buffer: dec.round(dec.sub(adjusted, debt), VALUE_SCALE),
+      breach: noDebt ? false : dec.cmp(adjusted, debt) < 0,
+      at_threshold: noDebt ? false : dec.cmp(adjusted, debt) === 0,
+    });
+  }
+  return out;
+}
+
+export function valueOf(p) {
+  if (p.value != null) return p.value;
+  return dec.mul(p.quantity, p.price);
+}
+
+/* ---------------- build ---------------- */
+
+const fail = (error, field) => ({ ok: false, error, field });
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const OPAQUE = /^[A-Za-z0-9_.:-]{1,120}$/;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
+/**
+ * input: {
+ *   book_id, audience, currency, cutoff, observed_at, mode?: "current"|"historical",
+ *   fx?: { [ccy]: { rate, as_of, evidence_id } }, evidence: [{ id, digest, status, observed_at }],
+ *   positions: [{ id, kind, section, chain, asset, market_id?, quantity, unit_scale, price?, value?,
+ *                 liquidation_threshold?, status, reason?, evidence_ids[], observed_at, extension? }],
+ *   methods: [{ id, version }], model: { id, version }, scenarios: [{ id, shock, label? }],
+ *   notes: [{ id, text, visibility: "owner"|"recipient" }], sections: [section ids in order],
+ *   policy_versions: { [name]: version }, parent_revision?: digest, template_id?
+ * }
+ */
+export function buildRevision(input) {
+  if (!input || typeof input !== "object") return fail("invalid_input", null);
+  for (const f of ["book_id", "cutoff", "observed_at", "currency", "audience"]) {
+    if (input[f] == null) return fail("missing_required", f);
+  }
+  if (!OPAQUE.test(input.book_id)) return fail("book_id_not_opaque", "book_id");
+  if (!AUDIENCES.includes(input.audience)) return fail("invalid_audience", "audience");
+  if (!ISO.test(input.cutoff) || !ISO.test(input.observed_at)) return fail("invalid_time", "cutoff");
+  if (!/^[A-Z]{3}$/.test(input.currency)) return fail("invalid_currency", "currency");
+  const sections = input.sections || SECTION_IDS.slice();
+  for (const s of sections) if (!SECTION_IDS.includes(s)) return fail("unknown_section", s);
+  if (!input.model || !input.model.id || !input.model.version) return fail("missing_required", "model");
+
+  const positions = [];
+  for (const p of input.positions || []) {
+    if (!OPAQUE.test(p.id || "")) return fail("invalid_position_id", "positions");
+    if (!POSITION_STATUS.includes(p.status)) return fail("invalid_status", `positions.${p.id}`);
+    if (p.status === "assessed") {
+      if (p.value == null && !(isDecimal(p.quantity) && isDecimal(p.price))) return fail("assessed_without_value", `positions.${p.id}`);
+      if (p.value != null && !isDecimal(p.value)) return fail("value_not_decimal", `positions.${p.id}`);
+    } else if (!p.reason) return fail("unassessed_without_reason", `positions.${p.id}`);
+    if (p.section && SECTION_SCHEMAS[p.section]) {
+      const missing = SECTION_SCHEMAS[p.section].required.filter((k) => !(k in (p.extension || {})));
+      if (missing.length && p.status === "assessed") return fail("extension_missing_required", `positions.${p.id}.${missing[0]}`);
+    }
+    positions.push({
+      id: p.id, kind: p.kind || "holding", section: p.section || null, chain: p.chain || null, asset: p.asset || null,
+      market_id: p.market_id || null, quantity: p.quantity ?? null, unit_scale: p.unit_scale ?? null,
+      price: p.price ?? null, value: p.status === "assessed" ? dec.norm(valueOf(p)) : null,
+      liquidation_threshold: p.liquidation_threshold ?? null, status: p.status, reason: p.reason || null,
+      evidence_ids: [...(p.evidence_ids || [])].sort(), observed_at: p.observed_at || input.observed_at,
+      extension: p.extension || null, optional_absent: p.optional_absent || null,
+    });
+  }
+  positions.sort(byId);
+
+  const evidence = [...(input.evidence || [])].map((e) => ({ id: e.id, digest: e.digest, status: e.status || "current", observed_at: e.observed_at })).sort(byId);
+  const notes = [...(input.notes || [])].map((n) => ({ id: n.id, text: String(n.text), visibility: n.visibility === "recipient" ? "recipient" : "owner" })).sort(byId);
+  const scenarios = [...(input.scenarios || [])].map((s) => {
+    if (!isDecimal(s.shock)) throw new TypeError(`scenario ${s.id} shock must be a decimal string`);
+    return { id: s.id, shock: dec.norm(s.shock), label: s.label || null };
+  }).sort(byId);
+
+  const qualifications = qualify(input, positions, evidence);
+  const lending = { baseline: lendingMetrics(positions) };
+  for (const s of scenarios) lending[s.id] = lendingMetrics(positions, { shock: s.shock });
+
+  const subtotals = subtotalsOf(positions);
+  const content = {
+    schema: REVISION_SCHEMA,
+    book_id: input.book_id,
+    audience: input.audience,
+    currency: input.currency,
+    cutoff: input.cutoff,
+    observed_at: input.observed_at,
+    mode: input.mode === "historical" ? "historical" : "current",
+    fx: input.fx || {},
+    evidence, positions, notes, scenarios,
+    sections,
+    methods: [...(input.methods || [])].sort(byId),
+    model: { id: input.model.id, version: input.model.version },
+    policy_versions: input.policy_versions || {},
+    exclusions: positions.filter((p) => p.status !== "assessed").map((p) => ({ position_id: p.id, status: p.status, reason: p.reason })),
+    parent_revision: input.parent_revision || null,
+    template_id: input.template_id || null,
+    state: qualifications.state,
+    qualifications: qualifications.reasons,
+    subtotals,
+    coverage: coverageOf(positions),
+    lending,
+  };
+  const digest = "sha256:" + sha256Hex(canonicalJson(content));
+  const revision = freezeCopy({ ...content, digest, revision_id: "rev_" + digest.slice(7, 31) });
+  return { ok: true, revision };
+}
+
+/** Recompute the digest from the content fields. */
+export function verifyRevision(revision) {
+  const { digest, revision_id, ...content } = revision;
+  const expected = "sha256:" + sha256Hex(canonicalJson(content));
+  return { ok: expected === digest && revision_id === "rev_" + expected.slice(7, 31), digest, expected };
+}
+
+function subtotalsOf(positions) {
+  const groups = new Map();
+  for (const p of positions) {
+    const key = `${p.section || "holdings"}|${p.kind}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  const out = [];
+  for (const [key, rows] of [...groups.entries()].sort()) {
+    const [section, kind] = key.split("|");
+    const assessed = rows.filter((r) => r.status === "assessed");
+    out.push({
+      section, kind,
+      value_assessed: dec.round(dec.sum(assessed.map((r) => r.value)), VALUE_SCALE),
+      coverage: coverageOf(rows),
+      position_ids: rows.map((r) => r.id),
+    });
+  }
+  return out;
+}
+
+/**
+ * State and reasons. Any disqualifier prevents an unqualified `complete`.
+ *   withheld       retracted evidence, unknown FX for a non-USD currency,
+ *                  a position observed after the cutoff
+ *   historical     mode explicitly historical (dated, stale evidence allowed)
+ *   exceptions_only any missing / excluded / unsupported row, stale evidence
+ *                  in current mode, or a missing required input
+ */
+function qualify(input, positions, evidence) {
+  const reasons = [];
+  const retracted = evidence.filter((e) => e.status === "retracted");
+  if (retracted.length) reasons.push({ code: "evidence_retracted", ids: retracted.map((e) => e.id) });
+  if (input.currency !== "USD") {
+    const fx = input.fx?.[input.currency];
+    if (!fx || !isDecimal(fx.rate)) reasons.push({ code: "fx_unknown", currency: input.currency });
+  }
+  const late = positions.filter((p) => p.observed_at > input.cutoff);
+  if (late.length) reasons.push({ code: "cutoff_incompatible", ids: late.map((p) => p.id) });
+  const withheld = reasons.length > 0;
+
+  const unassessed = positions.filter((p) => p.status !== "assessed");
+  if (unassessed.length) reasons.push({ code: "positions_not_assessed", ids: unassessed.map((p) => p.id) });
+  const stale = evidence.filter((e) => e.status === "stale");
+  if (stale.length && input.mode !== "historical") reasons.push({ code: "evidence_stale", ids: stale.map((e) => e.id) });
+  const missingLT = positions.filter((p) => p.kind === "collateral" && p.status === "assessed" && p.section === "lending" && !isDecimal(p.liquidation_threshold));
+  if (missingLT.length) reasons.push({ code: "missing_required_input", field: "liquidation_threshold", ids: missingLT.map((p) => p.id) });
+  if (!positions.length) reasons.push({ code: "empty_book" });
+
+  let state;
+  if (withheld) state = "withheld";
+  else if (input.mode === "historical") state = "historical";
+  else if (reasons.length) state = "exceptions_only";
+  else state = "complete";
+  return { state, reasons };
+}
