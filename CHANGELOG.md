@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Pilot-shaped validation cases with unknown inputs (#580)
+
+- **Cases.** `validation/fixtures/pilot/cases.mjs` holds 12 synthetic cases
+  built from existing fixtures, because the owner's pilot list is not in the
+  repository. Each states its source, as-of time, applicability (class model,
+  or not applicable with the reason) and required inputs. An input that no
+  fixture provides is `unknown` with a reason, never 0.
+- **Runner.** `validation/lib/pilot.js` runs the stablecoin and RWA
+  evaluators. It checks future-data exclusion, replay after restatement,
+  duplicate on-chain logs, stale price, issuer grouping and the redemption
+  queue. Each report line is labelled `synthetic` or `recorded`. Unknown
+  cases are counted with the inputs named, and they enter no metric.
+- **Finding, not changed.** The stablecoin evaluator counts every freeze
+  event it is given, so logs must be deduplicated before evaluation.
+- New `test/validation-pilot-cases.mjs`, 35 checks; registration is requested
+  on #200. New `docs/validation/pilot-cases.md`.
+
 ## Unreleased — Walk-forward tail-risk block; explicit no-warning rule (#248, #511)
 
 - **Tail-risk block (#511).** `runWalkForward` takes an optional
