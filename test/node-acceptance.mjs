@@ -571,7 +571,8 @@ function renderReadinessMarkdown(r) {
     `|---|---|---|---|---|---|---|---|`,
     ...r.outcomes.map((o) => `| ${o.id} | ${o.title} | ${word[o.status] || o.status} | ${o.adapter_kinds.join(", ")} | ${o.checks_executed - o.checks_failed}/${o.checks_executed} | ${o.production_checks} / ${o.reference_checks} (production: ${o.production_verdict}) | ${o.decided_by.map(mod).join("; ")} | ${o.not_applicable_yet.join("; ") || "None"} |`),
     ``,
-    `Outcomes whose production checks alone pass: ${r.outcomes_passed_by_production_checks.join(", ") || "none"}.`,
+    `Outcomes whose production checks all pass (the result column still governs): ${r.outcomes_passed_by_production_checks.join(", ") || "none"}. ` +
+      `Outcomes with no production check yet: ${r.outcomes.filter((o) => o.production_checks === 0).map((o) => o.id).join(", ") || "none"}.`,
     ``,
     `## Remaining reference doubles`,
     ``,
