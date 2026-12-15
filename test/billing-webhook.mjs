@@ -9,6 +9,7 @@ import { D1, KV } from "./d1.mjs";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import worker from "../worker/index.js";
+import { getSubscription, requireTier, tierLimit } from "../worker/lib/tiers.js";
 
 const ORIGIN = "https://defiscoring.com";
 const SECRET = "whsec_test_secret";
@@ -339,6 +340,68 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     check("the daily cleanup prunes 'done' ledger rows older than 90 days", !(await has("evt_prune_old_done")));
     check("the daily cleanup keeps recent 'done' ledger rows", await has("evt_prune_recent_done"));
     check("the daily cleanup leaves 'processing' claims alone", await has("evt_prune_old_processing"));
+  }
+
+  // --- entitlement edges (#83): what the webhook wrote, as tiers.js reads it --
+  // Each case delivers a real webhook (canonical state from the Stripe stub),
+  // then asks the entitlement module the question a paid route asks.
+  {
+    const DAY_S = 86_400;
+    const nowS = Math.floor(Date.now() / 1000);
+    const sub = (o) => ({ ...canonicalSub(o), ...(o.periodEnd != null ? { current_period_end: o.periodEnd } : {}), cancel_at_period_end: !!o.cancelAtEnd });
+    const apply = async (id, o) => {
+      stripe.next = sub(o);
+      return deliver({ id, type: "customer.subscription.updated", data: { object: sub(o) } });
+    };
+    const gate = async (minTier) => {
+      const r = await requireTier("u1", minTier, env);
+      return r instanceof Response ? { status: r.status, body: await r.json() } : { status: 200, tier: r.tier };
+    };
+
+    await reset();
+    let r = await apply("evt_ent_cancel_end", { status: "active", price: "price_pro", periodEnd: nowS + 10 * DAY_S, cancelAtEnd: true });
+    let ent = await getSubscription(env, "u1");
+    let g = await gate("pro");
+    check("entitlement: cancel_at_period_end with the period still running keeps Pro (a Pro route is allowed)",
+      r.status === 200 && ent.tier === "pro" && ent.cancel_at_period_end === 1 && g.status === 200, { r, ent, g });
+    check("entitlement: …and keeps Pro's limits (alerts.rules 10, history 30 days)",
+      tierLimit(ent.tier, "alerts.rules") === 10 && tierLimit(ent.tier, "history.days") === 30);
+
+    stripe.next = sub({ status: "canceled", price: "price_pro", periodEnd: nowS - 60, cancelAtEnd: true });
+    r = await deliver({ id: "evt_ent_cancel_deleted", type: "customer.subscription.deleted",
+      data: { object: sub({ status: "canceled", price: "price_pro", periodEnd: nowS - 60, cancelAtEnd: true }) } });
+    ent = await getSubscription(env, "u1");
+    g = await gate("pro");
+    check("entitlement: at period end Stripe's deleted event drops it to free (402 upgrade_required, current_tier free)",
+      r.status === 200 && ent.tier === "free" && g.status === 402 && g.body.error === "upgrade_required" && g.body.current_tier === "free", { r, ent, g });
+
+    await reset();
+    r = await apply("evt_ent_pastdue_inside", { status: "past_due", price: "price_pro", periodEnd: nowS + 3 * DAY_S });
+    ent = await getSubscription(env, "u1");
+    g = await gate("pro");
+    check("entitlement: past_due inside the paid period keeps Pro (dunning grace; current_period_end stored in ms)",
+      r.status === 200 && ent.tier === "pro" && ent.status === "past_due" && ent.current_period_end > Date.now() && g.status === 200, { ent, g });
+    r = await apply("evt_ent_pastdue_after", { status: "past_due", price: "price_pro", periodEnd: nowS - DAY_S });
+    ent = await getSubscription(env, "u1");
+    g = await gate("pro");
+    check("entitlement: past_due after the period end is free (402)",
+      r.status === 200 && ent.tier === "free" && ent.status === "past_due" && g.status === 402, { ent, g });
+
+    await reset();
+    stripe.next = sub({ status: "active", price: "price_pro", periodEnd: nowS + 30 * DAY_S });
+    r = await deliver(checkoutEvent("evt_ent_checkout"));
+    const proGate = await gate("pro"), plusBefore = await gate("plus");
+    r = await apply("evt_ent_upgrade", { status: "active", price: "price_plus", periodEnd: nowS + 30 * DAY_S });
+    const plusAfter = await gate("plus");
+    ent = await getSubscription(env, "u1");
+    check("entitlement: checkout to Pro unlocks Pro routes but not Plus ones",
+      proGate.status === 200 && plusBefore.status === 402 && plusBefore.body.current_tier === "pro" && plusBefore.body.required_tier === "plus", { proGate, plusBefore });
+    check("entitlement: an upgrade to Plus takes effect on the next request (Plus limits)",
+      r.status === 200 && plusAfter.status === 200 && ent.tier === "plus" && tierLimit(ent.tier, "alerts.rules") === 100, { r, plusAfter, ent });
+    r = await apply("evt_ent_downgrade", { status: "active", price: "price_pro", periodEnd: nowS + 30 * DAY_S });
+    g = await gate("plus");
+    check("entitlement: a downgrade back to Pro removes Plus on the next request",
+      r.status === 200 && g.status === 402 && g.body.current_tier === "pro", g);
   }
 
   // --- the ledger is unavailable: 503, nothing applied -----------------------
