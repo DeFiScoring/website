@@ -88,6 +88,14 @@ function siwe({ address, nonce }) {
     none.status === 404 && none.json.error === "no_score_yet", none.json);
   check("no AI call was spent on a missing score", aiCalls.length === 0, aiCalls.length);
 
+  // A carried outage row must not replay an explanation cached before the fix.
+  const outage = JSON.stringify({ aave: { real: false }, univ3: { real: false }, snapshot: { real: false }, account: { real: false } });
+  const carriedAt = Date.now() - 10000;
+  await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 575, ?, ?)").bind(W, outage, carriedAt).run();
+  await env.DEFI_CACHE.put(`explain:v1:${W}:${carriedAt}:unversioned`, "Old explanation of 575");
+  const held = await call("/api/score-explanation?wallet=" + W);
+  check("carried outage score is withheld before cached explanation or AI is read", held.status === 404 && held.json.error === "no_score_yet" && aiCalls.length === 0, held);
+
   // ---- persisted row with pillar summaries (post-#17 shape)
   await env.HEALTH_DB.prepare(
     `INSERT INTO health_scores (wallet, score, loan_reliability, liquidity_provision,

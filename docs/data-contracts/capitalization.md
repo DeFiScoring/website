@@ -424,3 +424,5 @@ Numerator and denominator are always stored. A ratio is exact and floored to 6 d
 - Observations 1.0.0: price, supply, FX, TVL, cap and FDV observation tables (#160).
 - Arithmetic 1.0.0: first version (#163).
 - Rank snapshots: builder 1.0.0 and tie policy 1.0.0 (#165).
+
+Owner decision (15 December 2026, #588): a derivation may explicitly cite an input already superseded at recording time. Subject identity and availability checks still apply; this permits reproducible derivations from explicitly named observations.
