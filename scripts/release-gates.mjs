@@ -324,6 +324,9 @@ const evaluators = {
   },
 };
 
+/** The withheld contract on its own, for self-tests (#554). */
+export function withheldProblems(cases) { return contractEvaluators.withheld({ cases }); }
+
 const contractEvaluators = {
   data_status(c) {
     const f = [];
@@ -354,7 +357,11 @@ const contractEvaluators = {
       const w = x.label || "case";
       const o = x.output || {};
       if (o.score !== null) f.push(`${w}: withheld score is ${JSON.stringify(o.score)} (must be null)`);
-      if (USABLE.includes(o.status) || !STATUSES.includes(o.status)) f.push(`${w}: withheld with status ${o.status}`);
+      // #119 rule 3 (#554): a partially assessed rating with no overall number is
+      // `partial` and must state its coverage in [0, 1). Any other usable status fails.
+      const partialWithCoverage = o.status === "partial" && typeof o.coverage === "number" && o.coverage >= 0 && o.coverage < 1;
+      if (o.status === "partial" && !partialWithCoverage) f.push(`${w}: withheld as partial without coverage in [0, 1)`);
+      else if (!partialWithCoverage && (USABLE.includes(o.status) || !STATUSES.includes(o.status))) f.push(`${w}: withheld with status ${o.status}`);
       if (!nonEmpty(o.reason)) f.push(`${w}: withheld without a reason`);
       for (const k of ["grade", "band", "tier"]) if (o[k] != null) f.push(`${w}: withheld score still shows ${k} ${o[k]}`);
       if (o.stored === true) f.push(`${w}: withheld score was stored as a row`);
