@@ -3,8 +3,11 @@
 // Synthetic chain `fixture-evm` and simulated endpoints (no network, no keys
 // except generated test keys): healthy; wrong genesis; missing a declared
 // capability; divergent at a finalized block during shadow; becomes divergent
-// during canary; lagging. Principals: operator O (registers), approver P,
-// analyst N (no rights), auditor U. Each step must produce an audit entry with
+// during canary; lagging. Principals: infrastructure operator O (registers and
+// verifies), owner P (approves, rolls back, quarantines, retires), a second
+// owner Q, analyst N (no rights), auditor U. Owner decision on #214
+// (2026-12-10): canary, allocation, rollback, quarantine and retire are Super
+// Admin (`owner`) only; the operator keeps register, verify and start shadow. Each step must produce an audit entry with
 // actor, reason, before and after, in one batch with the registry change.
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -69,7 +72,10 @@ const sign = (msg, n) => { const s = secp256k1.sign(eip191Digest(msg), keyFor(n)
 const A = (role) => ({ role_id: role, status: "active", expires_at: null, scope_json: null });
 const who = (n, id, ...roles) => ({ n, user: { id, primary_wallet: addrFor(n) }, principal: { id, is_admin: 0, assignments: roles.map(A) }, mode: "roles" });
 const O = who(0xe1, "u_operator", "infra_operator");
-const P = who(0xe2, "u_approver", "infra_operator");
+const P = who(0xe2, "u_approver", "owner");
+const Q = who(0xe5, "u_owner_b", "owner");
+// The registrant O, later also granted owner: same principal id, now holding traffic.allocate.
+const O_OWNER = who(0xe1, "u_operator", "infra_operator", "owner");
 const N = who(0xe3, "u_analyst", "analyst");
 const U = who(0xe4, "u_auditor", "auditor");
 async function stepUp(p, action, endpointId, payload) {
@@ -155,7 +161,9 @@ check("shadow results are never served (still traffic 0)", (await bps(H)) === 0)
   check("lineage: the live registry row is still shadow at 0 bps after routing", (await state(H)) === "shadow" && (await bps(H)) === 0);
 }
 
-check("registrant cannot approve their own endpoint", (await code(() => approveCanary(env, O, H, { reason: "self" }))) === "approver_is_registrant");
+check("the infrastructure operator cannot approve canary (owner decision #214: Super Admin only)", (await code(() => approveCanary(env, O, H, { reason: "role" }))) === "forbidden");
+check("registrant cannot approve their own endpoint, even once granted owner (traffic.allocate)",
+  (await code(() => approveCanary(env, O_OWNER, H, { reason: "self" }))) === "approver_is_registrant" && (await state(H)) === "shadow");
 check("analyst cannot approve", (await code(() => approveCanary(env, N, H, { reason: "x" }))) === "forbidden");
 r = await approveCanary(env, P, H, { reason: "shadow report clean" });
 check("approver grants canary at the first rung (100 bps)", r.state === "canary" && (await bps(H)) === 100);
@@ -164,20 +172,23 @@ r = await increase(env, P, H, { reason: "canary healthy" });
 check("increase 1 → serving 1000 bps", r.state === "serving" && (await bps(H)) === 1000);
 r = await increase(env, P, H, { reason: "still healthy" });
 check("increase 2 → serving 5000 bps", (await bps(H)) === 5000);
-r = await rollBack(env, O, H, { reason: "latency regression" });
+check("the infrastructure operator cannot roll back (owner only)", (await code(() => rollBack(env, O, H, { reason: "role" }))) === "forbidden");
+r = await rollBack(env, P, H, { reason: "latency regression" });
 check("roll back → previous rung (1000)", r.state === "serving" && (await bps(H)) === 1000);
 const otherChains = async () => JSON.stringify([
   (await db.prepare("SELECT * FROM provider_endpoints WHERE chain_id <> 'fixture-evm' ORDER BY id").all()).results,
   (await db.prepare("SELECT c.* FROM provider_endpoint_capabilities c JOIN provider_endpoints e ON e.id = c.endpoint_id WHERE e.chain_id <> 'fixture-evm' ORDER BY c.endpoint_id, c.capability").all()).results]);
 const othersBefore = await otherChains();
-r = await quarantine(env, O, H, { reason: "operator investigation" });
+check("the infrastructure operator cannot quarantine (owner only)", (await code(() => quarantine(env, O, H, { reason: "role" }))) === "forbidden");
+r = await quarantine(env, P, H, { reason: "operator investigation" });
 check("#244 (S08-N48): quarantining one endpoint leaves every other chain's endpoints and capabilities byte-identical",
   othersBefore === await otherChains() && JSON.parse(othersBefore)[0].length > 0, JSON.parse(othersBefore)[0].length);
 check("quarantine → no traffic, not routable", r.state === "quarantined" && (await bps(H)) === 0 && !(await routableFor(H)));
 check("quarantined cannot be increased", (await code(() => increase(env, P, H, { reason: "x" }))) === "invalid_transition");
 r = await startVerification(env, O, H, { reason: "re-verify after fix" });
 check("quarantined may return to verifying", r.state === "verifying");
-r = await retire(env, O, H, { reason: "decommissioned" });
+check("the infrastructure operator cannot retire (registry.endpoint.retire is owner only)", (await code(() => retire(env, O, H, { reason: "role" }))) === "forbidden");
+r = await retire(env, P, H, { reason: "decommissioned" });
 const retired = await db.prepare("SELECT * FROM provider_endpoints WHERE id = ?").bind(H).first();
 check("retire → retired, locator reference cleared, history kept", r.state === "retired" && retired.locator_ref === null && (await history(db, H)).length === 10, (await history(db, H)).length);
 check("retired is final", (await code(() => startVerification(env, O, H, { reason: "x" }))) === "invalid_transition");
@@ -297,7 +308,7 @@ check("two concurrent increases: exactly one applies, the other is a version con
 check("…and the losing attempt left no transition or audit row", (await audits("RACE")).length === raceAuditBefore + 1 && (await history(db, "RACE")).length === raceAuditBefore + 1);
 await increase(env, P, "RACE", { reason: "x" }); await increase(env, P, "RACE", { reason: "x" });
 check("top of the ladder refused", (await bps("RACE")) === 10000 && (await code(() => increase(env, P, "RACE", { reason: "x" }))) === "at_top_of_ladder");
-r = await rollBack(env, O, "RACE", { toZero: true, reason: "emergency" });
+r = await rollBack(env, P, "RACE", { toZero: true, reason: "emergency" });
 check("roll back to zero → shadow", r.state === "shadow" && (await bps("RACE")) === 0);
 
 // Registry writes outside the workflow get the same protection (#204).
@@ -328,8 +339,8 @@ await recordVerification(env, P, "SEEDED", sim());
 await runShadow(env, P, "SEEDED", { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples() });
 check("#244: whoever restarted verification after a quarantine cannot approve the failback (no registrant on record)",
   (await code(() => approveCanary(env, P, "SEEDED", { reason: "self failback" }))) === "approver_started_verification" && (await state("SEEDED")) === "shadow");
-r = await approveCanary(env, O, "SEEDED", { reason: "second person approves failback" });
-check("#244: a second operator approves the failback", r.state === "canary" && (await history(db, "SEEDED")).at(-1).actor_id === O.user.id);
+r = await approveCanary(env, Q, "SEEDED", { reason: "second person approves failback" });
+check("#244: a second owner approves the failback", r.state === "canary" && (await history(db, "SEEDED")).at(-1).actor_id === Q.user.id);
 
 // ---- step-up on approvals (rule 2) ------------------------------------------------------
 env.STEP_UP_ENFORCE = "routing";
@@ -340,10 +351,25 @@ r = await approveCanary(env, P, "RACE", { reason: "with step-up", stepUpGrant: g
 check("…and succeeds with a grant bound to this approval", r.state === "canary");
 check("the grant is recorded in the audit row", JSON.parse((await audits("RACE")).at(-1).step_up_json).method_class === "wallet_signature");
 check("a grant for a different allocation is refused", (await code(async () => increase(env, P, "RACE", { reason: "x", stepUpGrant: await stepUp(P, "traffic.allocate", "RACE", { kind: "increase", from_bps: 100, to_bps: 5000 }) }))) === "step_up_required");
-r = await rollBack(env, O, "RACE", { reason: "narrowing needs no step-up" });
-check("roll back (narrowing) needs no step-up", r.state === "shadow");
-r = await quarantine(env, O, "RACE", { reason: "narrowing" });
-check("quarantine (narrowing) needs no step-up", r.state === "quarantined");
+// Owner decision on #214 (2026-12-10): every Super Admin node action, rollback, quarantine
+// and retire included, is behind step-up ("Step-up: each one").
+check("with routing step-up enforced, roll back needs a grant and changes nothing without one",
+  (await code(() => rollBack(env, P, "RACE", { reason: "x" }))) === "step_up_required" && (await state("RACE")) === "canary" && (await bps("RACE")) === 100);
+r = await rollBack(env, P, "RACE", { reason: "with step-up", stepUpGrant: await stepUp(P, "endpoint.quarantine", "RACE", { kind: "roll_back", from_bps: 100, to_bps: 0 }) });
+check("…and succeeds with a grant bound to this roll back", r.state === "shadow" && (await bps("RACE")) === 0);
+check("with routing step-up enforced, manual quarantine needs a grant and changes nothing without one",
+  (await code(() => quarantine(env, P, "RACE", { reason: "x" }))) === "step_up_required" && (await state("RACE")) === "shadow");
+check("a roll back grant does not serve a quarantine",
+  (await code(async () => quarantine(env, P, "RACE", { reason: "x", stepUpGrant: await stepUp(P, "endpoint.quarantine", "RACE", { kind: "roll_back", from_bps: 0, to_bps: 0 }) }))) === "step_up_required");
+r = await quarantine(env, P, "RACE", { reason: "with step-up", stepUpGrant: await stepUp(P, "endpoint.quarantine", "RACE", { kind: "quarantine" }) });
+check("…and succeeds with a grant bound to this quarantine", r.state === "quarantined");
+r = await guard(env, "NOLOGS", "unhealthy", { health: "fixture" });
+check("the automatic guard quarantines with no step-up even when enforced (system:guard is not a principal)", r.state === "quarantined" && (await bps("NOLOGS")) === 0);
+check("with routing step-up enforced, retire needs a grant", (await code(() => retire(env, P, "RACE", { reason: "x" }))) === "step_up_required" && (await state("RACE")) === "quarantined");
+check("a registry.endpoint.update grant does not serve a retire (retire has its own permission)",
+  (await code(async () => retire(env, P, "RACE", { reason: "x", stepUpGrant: await stepUp(P, "registry.endpoint.update", "RACE", { kind: "retire" }) }))) === "step_up_required");
+r = await retire(env, P, "RACE", { reason: "with step-up", stepUpGrant: await stepUp(P, "registry.endpoint.retire", "RACE", { kind: "retire" }) });
+check("…and succeeds with a grant for registry.endpoint.retire", r.state === "retired");
 delete env.STEP_UP_ENFORCE;
 
 // ---- #214: every invalid transition in the state table is refused with a typed error ------
@@ -358,9 +384,9 @@ delete env.STEP_UP_ENFORCE;
     verification_passed: (id) => recordVerification(env, O, id, sim(), { reason: "matrix" }),
     approve_canary: (id) => approveCanary(env, P, id, { reason: "matrix" }),
     increase: (id) => increase(env, P, id, { reason: "matrix" }),
-    roll_back: (id) => rollBack(env, O, id, { reason: "matrix" }),
-    quarantine: (id) => quarantine(env, O, id, { reason: "matrix" }),
-    retire: (id) => retire(env, O, id, { reason: "matrix" }),
+    roll_back: (id) => rollBack(env, P, id, { reason: "matrix" }),
+    quarantine: (id) => quarantine(env, P, id, { reason: "matrix" }),
+    retire: (id) => retire(env, P, id, { reason: "matrix" }),
   };
   const wrong = [];
   let pairs = 0;
@@ -421,7 +447,7 @@ delete env.STEP_UP_ENFORCE;
 
   check("retire with live references needs credentials.rotate too: an analyst is refused and nothing changes",
     (await code(() => retire(env, N, "RET", { reason: "x" }))) === "forbidden" && (await credState("cred:ret-active")) === "active" && (await state("RET")) === "registered");
-  r = await retire(env, O, "RET", { reason: "decommissioned with its credentials" });
+  r = await retire(env, P, "RET", { reason: "decommissioned with its credentials" });
   const ra = (await audits("RET")).at(-1);
   check("retire revokes every live credential reference of the endpoint in the same audited batch",
     r.state === "retired" && (await credState("cred:ret-active")) === "revoked" && (await credState("cred:ret-next")) === "revoked"

@@ -17,10 +17,10 @@ the evidence behind each step.
 | `verification_passed` / `_failed` | verifying | shadow / verification_failed | `registry.endpoint.update` | if enforced |
 | `approve_canary` | shadow | canary (first rung) | `traffic.allocate` | **yes** (routing class) |
 | `increase` | canary, serving | serving (next rung) | `traffic.allocate` | **yes** |
-| `roll_back` | canary, serving | previous rung, or shadow at 0 | `endpoint.quarantine` | never (narrowing) |
-| `quarantine` | verifying, shadow, canary, serving | quarantined | `endpoint.quarantine` | never |
+| `roll_back` | canary, serving | previous rung, or shadow at 0 | `endpoint.quarantine` | if enforced (routing class) |
+| `quarantine` | verifying, shadow, canary, serving | quarantined | `endpoint.quarantine` | if enforced (routing class) |
 | `guard_quarantine` | shadow, canary, serving | quarantined | automatic (`system:guard`) | — |
-| `retire` | any except retired | retired (locator reference cleared) | `registry.endpoint.update` | if enforced |
+| `retire` | any except retired | retired (locator reference cleared) | `registry.endpoint.retire` | if enforced |
 
 `verification_failed` is stored as registry state `verifying` with `last_verification = 'fail'`. Any transition not
 in the table is refused with `invalid_transition`. For example, registered → canary is refused.
@@ -73,6 +73,9 @@ test reproduces that case.
 
 ## History
 
+- 2026-12-15 (S09 integration): retire checks its own permission, `registry.endpoint.retire` (owner decision on #214,
+  2026-12-10: "Retire needs its own permission"). Manual quarantine and roll back take step-up when the routing class
+  is enforced (same decision: "every node action ... Step-up: each one"). The automatic guard still needs none.
 - 2026-12-15 (S09): shadow is proven unserved by response lineage (`routing.servedEndpointId`), not only by
   `traffic_bps = 0`. Removed the stale "not in this slice" line on credential revocation: retire has revoked the
   endpoint's live references in the same batch since 9f9122ea. The rehearsal on the simulator is recorded in

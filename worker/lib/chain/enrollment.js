@@ -16,7 +16,9 @@
 // row (#236). Approvals that add traffic (canary, increase) need
 // `traffic.allocate`, step-up when enforced (#242), a passing shadow report,
 // and an approver who is not the registrant. Narrowing actions (roll back,
-// quarantine) need `endpoint.quarantine` and never step-up. The automatic
+// quarantine) need `endpoint.quarantine` and step-up when the routing class is
+// enforced (owner decision on #214, 2026-12-10: every Super Admin node action,
+// quarantine and rollback included, is behind step-up). The automatic
 // guard quarantines on finalized-block divergence, wrong network or sustained
 // unhealthy status, with no human action, and leaves an operator event.
 //
@@ -28,7 +30,7 @@
 
 import { newId } from "../auth.js";
 import { routability, endpointUpdateStatements, CAPABILITIES } from "../provider-registry.js";
-import { authorize } from "../permissions.js";
+import { authorize, RETIRE_PERMISSION } from "../permissions.js";
 import { buildAuditRow, commitAudited, requireReason } from "../audit.js";
 import { checkStepUp } from "../step-up.js";
 import { secretDeletePlan } from "./credentials.js";
@@ -46,9 +48,9 @@ export const TRANSITIONS = Object.freeze({
   roll_back:           { from: ["canary", "serving"], permission: "endpoint.quarantine" },
   quarantine:          { from: ["verifying", "shadow", "canary", "serving"], permission: "endpoint.quarantine" },
   guard_quarantine:    { from: ["shadow", "canary", "serving"], permission: null },
-  // TODO(S09 integration): group B adds a separate `retire` permission in permissions.js;
-  // replace "registry.endpoint.update" here (and in retire()'s stepUpFor call) with that name.
-  retire:              { from: ["registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined"], permission: "registry.endpoint.update" },
+  // Retire has its own permission (owner decision on #214, 2026-12-10: "Retire needs its own
+  // permission ... the operator may register but not retire").
+  retire:              { from: ["registered", "verifying", "verification_failed", "shadow", "canary", "serving", "quarantined"], permission: RETIRE_PERMISSION },
 });
 export const GUARD_SIGNALS = Object.freeze(["finalized_divergence", "wrong_network", "unhealthy"]);
 export const SYSTEM_GUARD = Object.freeze({ id: "system:guard", primary_wallet: "" });
@@ -430,8 +432,8 @@ export async function increase(env, auth, endpointId, { reason, request, now = D
   return commitTransition(env, { auth, ctx, kind: "increase", toState: "serving", toBps: next, reason, stepUp: su, request, now });
 }
 
-/** Back to the previous rung, or to zero (→ shadow). Narrowing: no step-up. */
-export async function rollBack(env, auth, endpointId, { toZero = false, reason, request, now = Date.now() } = {}) {
+/** Back to the previous rung, or to zero (→ shadow). Step-up when enforced (#214 owner decision). */
+export async function rollBack(env, auth, endpointId, { toZero = false, reason, request, now = Date.now(), stepUpGrant } = {}) {
   const db = env.HEALTH_DB;
   const ctx = await load(db, endpointId);
   authorizeOp(auth, "roll_back", endpointId);
@@ -440,15 +442,20 @@ export async function rollBack(env, auth, endpointId, { toZero = false, reason, 
   const lower = [...crit.ladder].reverse().find((x) => x < ctx.ep.traffic_bps);
   const bps = toZero || lower == null ? 0 : lower;
   const state = bps === 0 ? "shadow" : bps === crit.ladder[0] ? "canary" : "serving";
-  return commitTransition(env, { auth, ctx, kind: "roll_back", toState: state, toBps: bps, reason, request, now });
+  const su = await stepUpFor(env, auth, "endpoint.quarantine", endpointId, { kind: "roll_back", from_bps: ctx.ep.traffic_bps, to_bps: bps }, stepUpGrant, now);
+  return commitTransition(env, { auth, ctx, kind: "roll_back", toState: state, toBps: bps, reason, stepUp: su, request, now });
 }
 
-/** Operator quarantine: no traffic, evidence kept; may return to verifying. */
-export async function quarantine(env, auth, endpointId, { reason, request, now = Date.now(), evidenceRef = null } = {}) {
+/**
+ * Manual quarantine: no traffic, evidence kept; may return to verifying.
+ * Step-up when enforced (#214 owner decision); the automatic guard below needs none.
+ */
+export async function quarantine(env, auth, endpointId, { reason, request, now = Date.now(), evidenceRef = null, stepUpGrant } = {}) {
   const ctx = await load(env.HEALTH_DB, endpointId);
   authorizeOp(auth, "quarantine", endpointId);
   requireFrom(ctx, "quarantine");
-  return commitTransition(env, { auth, ctx, kind: "quarantine", toState: "quarantined", toBps: 0, reason, evidenceRef, request, now });
+  const su = await stepUpFor(env, auth, "endpoint.quarantine", endpointId, { kind: "quarantine" }, stepUpGrant, now);
+  return commitTransition(env, { auth, ctx, kind: "quarantine", toState: "quarantined", toBps: 0, reason, evidenceRef, stepUp: su, request, now });
 }
 
 /**
@@ -490,7 +497,7 @@ export async function retire(env, auth, endpointId, { reason, request, now = Dat
     const d = authorize(auth.principal, "credentials.rotate", { endpoint_id: endpointId }, { mode: auth.mode });
     if (!d.allow) throw new EnrollmentError("forbidden", 403, d.reason);
   }
-  const su = await stepUpFor(env, auth, "registry.endpoint.update", endpointId, { kind: "retire" }, stepUpGrant, now);
+  const su = await stepUpFor(env, auth, RETIRE_PERMISSION, endpointId, { kind: "retire" }, stepUpGrant, now);
   ctx.patch = ctx.ep.locator_ref != null ? { locator_ref: null } : {};
   const revoked = live.map((c) => c.ref);
   const extra = [
