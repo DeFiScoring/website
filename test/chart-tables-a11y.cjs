@@ -13,7 +13,7 @@
 //     these suites). The canvas is hidden and the table is open.
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/chart-tables-a11y.cjs
+// "Jekyll site build" job. Locally: npm run build && node test/chart-tables-a11y.cjs
 "use strict";
 
 const { chromium } = require("playwright");

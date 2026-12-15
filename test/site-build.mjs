@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { build, renderMarkdown, releaseIdentity, checkPublishManifest, outputProblem, mergeConfig, loadConfig, cliOptions } from "../scripts/build-site.mjs";
 import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
 
@@ -310,6 +311,28 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("CLI: the parent's canary, the checkout and the source directory all survive",
     fs.existsSync(path.join(sbx, "canary.txt")) && fs.existsSync(path.join(repo, "_config.yml")) && fs.existsSync(path.join(repo, "assets", "keep.txt")));
   fs.rmSync(sbx, { recursive: true, force: true });
+
+  // ---- which build the browser and workerd suites serve (test/lib/site-dir.cjs)
+  {
+    const { siteDir } = createRequire(import.meta.url)("./lib/site-dir.cjs");
+    const r = fs.mkdtempSync(path.join(os.tmpdir(), "site-dir-"));
+    const mk = (d) => { fs.mkdirSync(path.join(r, d), { recursive: true }); fs.writeFileSync(path.join(r, d, "index.html"), "x"); };
+    const at = (env = {}, explicit) => siteDir({ env, explicit, root: r });
+    const none = at();
+    mk("_site");
+    const onlySite = at();
+    mk("dist");
+    const both = at();
+    check("site dir: neither built names dist/; only _site/ built serves _site/; dist/ (the Node build) wins when built",
+      none === path.join(r, "dist") && onlySite === path.join(r, "_site") && both === path.join(r, "dist"), { none, onlySite, both });
+    check("site dir: SITE_DIR and an explicit --site override the default",
+      at({ SITE_DIR: "/x/on" }) === "/x/on" && at({ SITE_DIR: "/x/on" }, "/y") === "/y", null);
+    const harnessSrc = fs.readFileSync("test/browser-harness.cjs", "utf8") + fs.readFileSync("test/onboarding-a11y.cjs", "utf8") +
+      fs.readFileSync("test/workerd-flow.cjs", "utf8") + fs.readFileSync("test/google-signin-e2e.cjs", "utf8");
+    check("site dir: no browser or workerd suite hard-codes _site/ as its default",
+      !/path\.join\([^)]*"_site"\)/.test(harnessSrc) && (harnessSrc.match(/lib\/site-dir\.cjs/g) || []).length >= 4, null);
+    fs.rmSync(r, { recursive: true, force: true });
+  }
 
   // ---- markdown: a fence's language cannot break out of its class attribute
   const fenced = renderMarkdown('```x" onmouseover="alert(1)\ncode\n```\n');

@@ -8,14 +8,14 @@
 // Needs a site built with the research pages (#267 stack) AND the entry
 // points switched on:
 //   printf 'research_entry: true\n' > /tmp/flag-on.yml
-//   bundle exec jekyll build --config _config.yml,/tmp/flag-on.yml
-//   node test/research-journey-a11y.cjs
+//   SITE_OUT=/tmp/site-on SITE_CONFIG=_config.yml,/tmp/flag-on.yml node scripts/build-site.mjs
+//   SITE_DIR=/tmp/site-on node test/research-journey-a11y.cjs
 // Turning the flag on is the owner's decision (#376). Until then CI runs
 // this file twice (#597), and the flag stays off in _config.yml:
 //   control:   node test/research-journey-a11y.cjs --expect-off
 //              (default build: passes only on the flag-off refusal)
 //   rehearsal: build a flag-on copy elsewhere and point SITE_DIR at it:
-//              bundle exec jekyll build --config _config.yml,flag-on.yml --destination "$DIR"
+//              SITE_OUT="$DIR" SITE_CONFIG=_config.yml,flag-on.yml node scripts/build-site.mjs
 //              SITE_DIR="$DIR" node test/research-journey-a11y.cjs
 //              (exactly CHECKS_PER_VIEWPORT checks at each viewport, else exit 1)
 // Each run prints the browser, Playwright, builder, flag and build digest.
@@ -44,14 +44,14 @@ const REFUSAL = "This build has research_entry off: no /research/ link on the ho
 function preflight() {
   for (const rel of ["index.html", "research/index.html"]) {
     if (!fs.existsSync(path.join(H.SITE, rel))) {
-      console.error(`No ${path.join(H.SITE, rel)}: run the Jekyll build first.`);
+      console.error(`No ${path.join(H.SITE, rel)}: build the site first (npm run build, or SITE_DIR=<dir>).`);
       process.exit(1);
     }
   }
   const on = H.researchEntryOn();
   const site = H.siteIdentity();
   if (EXPECT_OFF) {
-    console.log(`control: research_entry=${on ? "on" : "off"} builder=${process.env.SITE_BUILDER || "unrecorded"} site_dir=${site.dir} site_files=${site.files} site_digest=${site.digest}`);
+    console.log(`control: research_entry=${on ? "on" : "off"} builder=${H.siteBuilder()} site_dir=${site.dir} site_files=${site.files} site_digest=${site.digest}`);
     if (on) { console.error("FAIL  control: this build has research_entry ON; the control expects the default (off) build."); process.exit(1); }
     console.log(`PASS  control: ${REFUSAL}`);
     if (process.env.GITHUB_STEP_SUMMARY) {

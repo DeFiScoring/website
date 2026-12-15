@@ -7,7 +7,7 @@
 // fixture or switch the page to live mode and answer /api/v1/rankings/*.
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-index-a11y.cjs
+// "Jekyll site build" job. Locally: npm run build && node test/research-index-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");

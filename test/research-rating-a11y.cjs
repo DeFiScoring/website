@@ -6,7 +6,7 @@
 // citation is keyboard-operable with no horizontal scroll.
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/research-rating-a11y.cjs
+// "Jekyll site build" job. Locally: npm run build && node test/research-rating-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");

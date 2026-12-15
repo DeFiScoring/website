@@ -2,10 +2,10 @@
 // Shared data states (#138) in a real Chromium: the gallery page
 // /dashboard/states-gallery/ at 390px and 1280px, and at 200% zoom.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job of .github/workflows/tests.yml. Locally:
+// Not part of `npm test` (needs a built site and a browser). CI runs it in
+// the site build job of .github/workflows/tests.yml. Locally:
 //
-//   bundle exec jekyll build
+//   npm run build
 //   node test/states-a11y.cjs
 "use strict";
 

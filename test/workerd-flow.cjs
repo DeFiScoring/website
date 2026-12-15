@@ -1,11 +1,11 @@
 // Keyboard flow over the real Worker in workerd: discover → inspect → compare → export.
 //
-// The built site (_site/, `bundle exec jekyll build`) is served by the real
+// The built site (dist/ from `npm run build`, or --site/SITE_DIR) is served by the real
 // Worker and assets binding in workerd (scripts/workerd-harness.mjs), with
 // migrated D1 and outbound fetch failing closed, at 1280×800 and 390×844.
 // Every step is driven by keyboard (Tab / Enter / typing), never by click.
 //
-//   node test/workerd-flow.cjs [--site _site] [--json out.json] [--now 2027-01-01T00:00:00Z]
+//   node test/workerd-flow.cjs [--site dist] [--json out.json] [--now 2027-01-01T00:00:00Z]
 //
 // Implemented on main and exercised here:
 //   discover  /audits/            Tab to an audit report link, Enter
@@ -41,7 +41,8 @@ const U = require("./lib/workerd-flow-util.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
-const SITE = path.resolve(args.includes("--site") ? args[args.indexOf("--site") + 1] : path.join(ROOT, "_site"));
+// --site, else SITE_DIR, else dist/ (npm run build) or _site/: test/lib/site-dir.cjs.
+const SITE = require("./lib/site-dir.cjs").siteDir({ explicit: args.includes("--site") ? args[args.indexOf("--site") + 1] : undefined });
 const jsonOut = args.includes("--json") ? args[args.indexOf("--json") + 1] : null;
 const ADMIN = "local-fixture-admin-token"; // synthetic, bound only inside this harness
 const EXPORT_WINDOW_DAYS = 30; // the selected option of #intel-window on the page
@@ -202,7 +203,7 @@ async function main() {
     return 2;
   }
   if (!fs.existsSync(path.join(SITE, "audits", "index.html"))) {
-    console.error(`No ${SITE}/audits/index.html — build the site first: bundle exec jekyll build`);
+    console.error(`No ${SITE}/audits/index.html — build the site first: npm run build (or SITE_TARGET=worker SITE_OUT=_site node scripts/build-site.mjs)`);
     return 1;
   }
   let browser;
@@ -212,10 +213,18 @@ async function main() {
     return 1;
   }
   let rt = null, startMs = 0;
+  // A Pages build (dist/) carries the Pages router at _worker.js, which the
+  // Worker's dry-run bundle refuses in its assets directory: serve a copy
+  // without it, as the worker target (SITE_TARGET=worker) builds it.
+  let site = SITE, siteCopy = null;
+  if (fs.existsSync(path.join(SITE, "_worker.js"))) {
+    site = siteCopy = fs.mkdtempSync(path.join(os.tmpdir(), "workerd-flow-site-"));
+    fs.cpSync(SITE, site, { recursive: true, filter: (f) => f !== path.join(SITE, "_worker.js") });
+  }
   try {
     const H = await import(path.join(ROOT, "scripts/workerd-harness.mjs"));
     const t = Date.now();
-    const wd = H.workdir({ siteDir: SITE });
+    const wd = H.workdir({ siteDir: site });
     rt = await H.start(wd, { bundleFile: H.bundle(wd).file, vars: { ADMIN_TOKEN: ADMIN } });
     const db = await rt.d1();
     const m = await H.applyMigrations(db, H.migrationFiles());
@@ -233,6 +242,7 @@ async function main() {
   } finally {
     await browser.close().catch(() => {});
     if (rt) await rt.dispose().catch(() => {});
+    if (siteCopy) fs.rmSync(siteCopy, { recursive: true, force: true });
   }
   unimplemented.push({ flow: "account export download by keyboard", issue: 566, note: "needs a signed session in the browser (local browser session: #566); API covered by test/dsar.mjs" });
   for (const u of unimplemented) console.log(`UNIMPLEMENTED  ${u.flow}: ${u.note}`);

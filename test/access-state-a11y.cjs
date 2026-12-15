@@ -11,7 +11,7 @@
 // classed in docs/access-classes.md and are not live yet.
 //
 // Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: bundle exec jekyll build && node test/access-state-a11y.cjs
+// "Jekyll site build" job. Locally: npm run build && node test/access-state-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");
