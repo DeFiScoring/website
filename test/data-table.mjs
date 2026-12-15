@@ -91,6 +91,9 @@ check("complete: aria-sort follows the reader's choice", /data-col="severity" da
 check("ties keep API order", (() => { const r = [{ asset_id: "x", severity: 5, name: "x" }, { asset_id: "y", severity: 5, name: "y" }];
   return T.order({ ...full, rows: r }, { sortKey: "severity", sortDir: "descending" }).map((o) => o.asset_id).join() === "x,y"; })());
 
+check("column attrs: unsafe names and event handlers are dropped, values escaped", (() => {
+  const h = T.html({ ...page(1), columns: [columns[1], { key: "x", label: "X", attrs: { 'a" b': "1", onclick: "x()", "data-ok": '"><i>' } }] });
+  return !/onclick|a" b|<i>/.test(h) && (h.match(/data-ok="&quot;&gt;&lt;i&gt;"/g) || []).length === 25; })());
 check("column attrs land on every body cell", (() => { const h = T.html({ ...page(1), columns: [...columns.slice(0, 2), { key: "x", label: "X", attrs: { "data-hook": "" } }] });
   return (h.match(/data-hook=""/g) || []).length === 25; })());
 
@@ -138,6 +141,16 @@ check("download of a client-sorted complete table follows the displayed order", 
   dlSorted.rows[0].cap_usd === FX.rows[0].cap_usd);
 check("download of a page records page and total", dl.body.page.page === 1 && dl.body.page.total === 60);
 check("download not live: demo false only when meta says so", T.download({ ...page(1), download: { meta: { demo: false } } }).body.demo === false);
+
+// CodeQL js/xss-through-dom on #678: data-density (DOM text) reached the class attribute.
+{
+  const evil = '"><img src=x onerror=alert(1)>';
+  const out = T.html({ ...page(1), className: 'a"b' }, { density: evil });
+  check("density outside the two known values renders as comfortable and never reaches markup",
+    !out.includes("<img") && !out.includes("onerror") && out.includes("dt--comfortable"), out.slice(0, 300));
+  check("a spec class name is escaped in the table's class attribute", !out.includes('a"b') && out.includes("a&quot;b"));
+  check("compact density still renders", T.html(page(1), { density: "compact" }).includes("dt--compact"));
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
