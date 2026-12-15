@@ -85,7 +85,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - The time of an observation is its `checked_at` (`time_basis: checked-at`) only when that is a time and not ahead of the report's clock. Otherwise an earlier run's observation is placed at the run's own `created_at` (`run-created`), or has no time when that is not a time either, and `schedule-unknown` names the run and what it carried. A `checked_at` that is not a time is never shown as `last_good_observation_at`. This report's own attestation has no other time to fall back on; its `checked_at` stays the last attempt's time and has its own findings.
     - `consecutive_unreachable`: how many attestations in a row, this one included, got no answer. `attestation-unreachable-repeated` (`attention`) at three; one or two stay the `unknown` they were. A run whose artifact could not be read neither counts nor ends the row.
     - `previous_run`: what the completed scheduled run before this one left. `evidence-missing` (`attention`) when it uploaded no `attestation` artifact, the artifact has expired or is not a zip, or it lacks a readable `attestation.json` or `evidence.json`. `evidence-unread` (`unknown`) when the artifact could not be fetched, which is not a claim that it is missing.
-    - `--fail-on <code,…>` ends the report step with exit 1 when one of the named findings is present and not `info`. It accepts the seven findings of these two bullets and nothing else; another code, or `--fail-on` with no code at all (no value, or an empty one such as an unset variable), is a usage error (exit 2). `attest.yml` does not pass it: see "Proposed check names".
+    - `--fail-on <code,…>` ends the report step with exit 1 when one of the named findings is present and not `info`. It accepts the seven findings of these two bullets and nothing else; another code, or `--fail-on` with no code at all (no value, or an empty one such as an unset variable), is a usage error (exit 2). `attest.yml` passes all seven codes: schedule gaps, repeated outages and missing or unreadable evidence fail that step. Other findings remain advisory.
   - **A release that did not stay, and a second publisher (#548).** Workers Builds (Cloudflare's Git integration) also deploys each `main` commit, about a minute after the Actions upload, so a release can verify and then be replaced.
     - `release-displaced` (`attention`): each observation on hand with a usable time (this attestation, and the earlier runs' attestations read above) is set against the ledger entry published last before it. When that entry ended verified, the observation is at most 30 minutes after its upload finished, and it found an unidentified release (`unknown-release`) or another commit on either marker, the release was displaced. The finding names the verified run, version and upload time, and the first such observation with its time, offset in minutes and settle-check label. `displacements` in `evidence.json` lists every one. An observation that got no answer displaces nothing, and a release that never verified is `served-run-unverified` instead.
     - Limit: the hourly report reads only the previous scheduled run's attestation when this one got an answer, and the schedule rarely lands within 30 minutes of a release. The finding is reliable when the report is given the settle checks (below), as its own attestation or as history.
@@ -137,22 +137,46 @@ What is implemented is the part that is true under all three until A or B exists
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
 
-## Open decision (#573): an alert that does not depend on this schedule
+## External completion heartbeat (#573)
 
-Not decided here. Every check above runs inside the scheduled workflow, so a schedule that stops firing is reported only by the next run that does start (`schedule-overdue`, `schedule-gap`). Something outside this schedule has to notice that no run started. The owner's choice is between:
+The owner selected an external heartbeat service on 15 December 2026. The
+workflow is prepared for the Actions secret `ATTEST_HEARTBEAT_URL`; service
+setup is pending. Use the service's HTTPS completion-ping URL. The URL is a
+credential: store it only as that secret, never in issue comments or logs.
+The helper sends one bounded GET, refuses redirects and prints no URL or
+remote error text. With no secret, it prints a setup-pending warning.
 
-- **(a)** an external dead-man's-switch that the workflow pings at the end of each run and that alerts when pings stop (needs a service, and its URL as a secret in a workflow that holds none today);
-- **(b)** one of the Worker's existing cron triggers reading the public Actions API for the last completed attestation run and using the existing alert channel;
-- **(c)** a second scheduled workflow at another minute, the weakest of the three because it shares GitHub's scheduler.
+Configure an hourly monitor with a three-hour grace period and a notification
+recipient outside GitHub. The scheduled job pings after it writes and uploads
+both `attestation.json` and `evidence.json`. A definite production mismatch
+still pings: this monitor tracks completed observations, while the attestation
+and evidence steps report mismatches, repeated outages and gaps separately.
+Manual dispatches and PR fixtures do not ping or conceal a missed schedule.
+Failed uploads or missing evidence suppress the ping. The CI baseline remains
+best effort; it does not substitute for either required evidence file.
 
-None of these is chosen. What exists is the check any of them would run: `release-evidence.mjs schedule` (above) lists the runs and exits 1 on `--fail-on overdue,gap,unknown`, with nothing but `actions: read`. By hand: `GH_TOKEN=<read token> node scripts/release-evidence.mjs schedule --repo <owner/name> --fail-on overdue,unknown`. From another trigger: a job on `workflow_run` of the deploy workflow, or on push to `main`, that runs the same command (the S03 patch proposes one in `attest.yml`). That is not a dead-man's switch: with no push and no deploy it does not run either, so (a) or (b) is still needed for quiet periods. No alert channel and no secret was added, and the acceptance item "an alert that does not rely on this workflow's schedule is documented and has been exercised once by skipping a run" stays open. Why GitHub did not start most hourly slots (4 scheduled runs between 11 and 13 December 2026) is not known from the API either.
+Before calling acceptance item 10 complete:
 
-Also left for review:
+1. Create and enable the external monitor and notification recipient, store its
+   ping URL as `ATTEST_HEARTBEAT_URL`, and confirm a scheduled run is received.
+2. In a coordinated maintenance window, suppress a scheduled ping using the
+   service's test controls, or withhold one run's ping long enough to exceed the
+   monitor's configured deadline. Do not disable production deployment checks.
+3. Confirm the external notification arrives without another Actions run. Record
+   the last received ping, deadline, alert time and delivery channel, without
+   the credential URL. Restore pings and confirm the recovery notification.
 
-- **Thresholds.** Three intervals for a gap and for an overdue run, half the expected runs for `attention`, three unreachable attestations in a row. They are parameters of `observeSchedule` and `buildEvidence`, not CLI options.
-- **Red or advisory.** The schedule findings do not fail the hourly job; `--fail-on` is the switch (see "Proposed check names").
-- **`behind` from one endpoint.** The issue names `unknown-release` and `mixed`. An older commit or a commit off `main` reported by the one endpoint that answered is kept by the same rule.
-- **Not changed:** `attest.yml`'s upload step still accepts a run that wrote no file (`if-no-files-found: ignore`); the next run reports it as `evidence-missing`. The baseline step is still `continue-on-error`. Scheduled runs still share a concurrency group with `cancel-in-progress: true`; a run cancelled that way leaves no artifact and is reported the same way.
+No service was provisioned and no missed-ping notification was exercised in
+this change. Offline tests cover the sender and workflow conditions; they do
+not prove delivery by an external service. Acceptance item 10 remains open.
+Why GitHub missed the original hourly slots is still unknown.
+
+Scheduled runs now finish instead of cancelling one another. Missing or empty
+required evidence files fail the current job, and the artifact upload fails if
+it finds no files. The evidence report fails on all seven schedule/observation
+codes above. Thresholds remain three intervals for a long gap or overdue run,
+fewer than half the expected runs for an attention finding, and three
+consecutive unreachable observations.
 
 ## Settle checks after a release (#548)
 
@@ -207,10 +231,10 @@ These are implemented as the issue states them and are not settled:
 | `Release evidence: rollback target confirmed` | step in the hourly job | report-only |
 | `Legacy GitHub Pages: no builds while main moves` | step in the hourly job | report-only; fails after retirement |
 | `Legacy GitHub Pages: not answering production` | step in the hourly job | report-only; fails after retirement |
-| `Scheduled attestation: interval kept` (`schedule-gap`, `schedule-overdue`) | step in the hourly job | report-only; `--fail-on schedule-gap,schedule-overdue` |
-| `Scheduled attestation: answered and left its evidence` (`attestation-unreachable-repeated`, `evidence-missing`) | step in the hourly job | report-only; `--fail-on attestation-unreachable-repeated,evidence-missing` |
+| `Scheduled attestation: interval kept` (`schedule-gap`, `schedule-overdue`) | step in the hourly job | failing step via `--fail-on` |
+| `Scheduled attestation: answered and left its evidence` (`attestation-unreachable-repeated`, `evidence-missing`) | step in the hourly job | failing step via `--fail-on` |
 
-The last six are reported in `evidence.json` and the job summary today. Promoting them to failing steps is an owner decision, taken after the first scheduled runs show the noise level. For the two schedule rows the report already has the switch: adding `--fail-on` with those codes to the "Release evidence" step makes it exit 1 for them (#573). With 2 of 24 hourly slots running, as on 13 December 2026, that step would fail on every run.
+All six are reported in `evidence.json` and the job summary. The last two rows now fail the evidence step; the first four remain advisory. With 2 of 24 hourly slots running, as on 13 December 2026, the schedule finding fails the step (#573).
 
 ## Legacy GitHub Pages retirement evidence
 
