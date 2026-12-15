@@ -22,6 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEED = {
@@ -161,7 +162,10 @@ async function member(db, a, at, { cls = null, decision = "eligible", reason, ne
 async function publish(db, cohort, at, members, { maxAge = DAY } = {}) {
   const input = { cohort_id: cohort, snapshot_at: iso(at), max_observation_age_s: maxAge / 1000, policies: POLICIES, crawl: { complete: true }, members };
   const built = await buildSnapshot(input);
-  await persistSnapshot(db, built, { now: iso(at + H) });
+  // Declared inputs, and netted legs with no contracted amounts yet (#164):
+  // the reconciliation precondition (#589) would refuse the netted row, so it
+  // is switched off here, explicitly. test/rank-snapshot.mjs covers it.
+  await persistSnapshot(db, built, { now: iso(at + H), reconcile: false });
   return { input, built };
 }
 async function api(db, url, handler = handleV1Rankings, now = NOW) {
@@ -366,4 +370,6 @@ const failed = results.filter((r) => !r.ok).length;
 console.log(`\nModes: integrated ${tally.integrated}, fixture-only ${tally["fixture-only"]}, gap ${tally.gap} (${gaps.filter((g) => !g.holds).length} open)`);
 for (const g of gaps.filter((x) => !x.holds)) console.log(`  open gap: ${g.name}\n            owner: ${g.owner}`);
 console.log(`${results.length - failed}/${results.length} passed`);
+// One result line (#593): a gap that now holds prints a PASS line, so it counts as a passed check.
+suiteResult(results.length - failed + gaps.filter((g) => g.holds).length, failed);
 process.exit(failed ? 1 : 0);

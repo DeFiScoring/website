@@ -7,6 +7,7 @@ import { createSession, eip191Digest, signSessionToken } from "../worker/lib/aut
 import { handleAuthNonce, handleAuthVerify } from "../worker/handlers/auth-siwe.js";
 import { handleWalletLink, handleWalletUnlink } from "../worker/handlers/wallets.js";
 import { RECENT_FACTOR_MS } from "../worker/lib/identity-session.js";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const db = new D1("./migrations");
 const env = { HEALTH_DB: db, SESSION_HMAC_KEY: "test-secret" };
@@ -97,3 +98,4 @@ assert.ok(await session("email-user", otherAddr));
 await rejects(unlink(unrelated, otherAddr), 409, "last_signin_method");
 
 console.log("PASS wallet factor ownership, session-bound intent, conflicts, recent proof, revocation and suspension");
+suiteResult(1);

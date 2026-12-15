@@ -1,0 +1,127 @@
+{
+  "schema": "browser-matrix-report/2",
+  "site": "_site",
+  "not_found_handling": "single-page-application",
+  "required_engines": [],
+  "engines": [
+    {
+      "engine": "firefox",
+      "status": "not tested",
+      "reason": "firefox browser not installed (npx playwright install firefox)"
+    },
+    {
+      "engine": "webkit",
+      "status": "not tested",
+      "reason": "webkit browser not installed (npx playwright install webkit)"
+    }
+  ],
+  "views": [],
+  "unknown": [],
+  "failures": [
+    {
+      "engine": "firefox",
+      "view": "(run)",
+      "viewport": "-",
+      "check": "at least one engine was tested",
+      "ok": false,
+      "detail": "firefox browser not installed (npx playwright install firefox)"
+    },
+    {
+      "engine": "webkit",
+      "view": "(run)",
+      "viewport": "-",
+      "check": "at least one engine was tested",
+      "ok": false,
+      "detail": "webkit browser not installed (npx playwright install webkit)"
+    }
+  ],
+  "known": [],
+  "not_tested": [],
+  "workflow": {
+    "steps": [],
+    "states": []
+  },
+  "skips": [
+    {
+      "engine": "firefox",
+      "reason": "firefox browser not installed (npx playwright install firefox)",
+      "issue": "#140"
+    },
+    {
+      "engine": "webkit",
+      "reason": "webkit browser not installed (npx playwright install webkit)",
+      "issue": "#140"
+    }
+  ],
+  "support_statement": "No browser engine ran on 2026-12-14; there is no automated browser result to state. Not tested: Firefox (firefox browser not installed (npx playwright install firefox)). Not tested: WebKit (webkit browser not installed (npx playwright install webkit)). Real devices and assistive technologies are covered only by the recorded manual pass (docs/accessibility-manual-pass.md); emulation is not a device result. This statement records what was run; it is not a conformance or certification claim.",
+  "workflows_evidence": {
+    "runs": [
+      {
+        "viewport": "desktop",
+        "input": "keyboard",
+        "engine": "none",
+        "engine_versions": {},
+        "steps": [
+          {
+            "name": "discover",
+            "reached": false,
+            "view": "/research/",
+            "note": "no engine was tested"
+          },
+          {
+            "name": "inspect",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "note": "no engine was tested"
+          },
+          {
+            "name": "compare",
+            "reached": false,
+            "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+            "note": "no engine was tested"
+          },
+          {
+            "name": "export",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "note": "no engine was tested"
+          }
+        ],
+        "states_covered": []
+      },
+      {
+        "viewport": "390",
+        "input": "keyboard",
+        "engine": "none",
+        "engine_versions": {},
+        "steps": [
+          {
+            "name": "discover",
+            "reached": false,
+            "view": "/research/",
+            "note": "no engine was tested"
+          },
+          {
+            "name": "inspect",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "note": "no engine was tested"
+          },
+          {
+            "name": "compare",
+            "reached": false,
+            "view": "/research/compare/?ids=ast_fp05emyvch71mfxpj2jb5t1hfy,ast_ervv4jzx144rxjr0q3jy8cns3s",
+            "note": "no engine was tested"
+          },
+          {
+            "name": "export",
+            "reached": false,
+            "view": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=2026-12-01",
+            "note": "no engine was tested"
+          }
+        ],
+        "states_covered": []
+      }
+    ]
+  }
+}

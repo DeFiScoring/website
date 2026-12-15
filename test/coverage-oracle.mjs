@@ -241,7 +241,7 @@ if (!has("worker/lib/coverage.js")) {
     const POL = { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" };
     const publish = async (at, rankedTo) => {
       const b = await RS.buildSnapshot({ cohort_id: "fungible", snapshot_at: at, max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: members(at, rankedTo) });
-      const p = await RS.persistSnapshot(db, b, { now: at });
+      const p = await RS.persistSnapshot(db, b, { now: at, reconcile: false }); // declared, unstored inputs (#589 precondition off)
       const header = await db.prepare("SELECT * FROM rank_snapshots WHERE snapshot_id = ?").bind(p.snapshot_id).first();
       const cov = K.computeCoverage({ header, rows: b.rows, chains: input.chains, legs: input.legs, references: input.references }, { referenceBudgetSeconds: F.REFERENCE_BUDGET_S });
       const w = await K.persistCoverage(db, header, cov, { now: at });

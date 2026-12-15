@@ -1,6 +1,10 @@
 # Production deployment — Cloudflare Worker (unified)
 
-Production is served entirely by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc). A single `wrangler deploy` (triggered by [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on every push to `main`) runs `bundle exec jekyll build` and ships the `_site` output plus all API routes from one origin.
+Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Jekyll `_site`, from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
+
+That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
+
+`npm run deploy` is disabled on purpose: it used to run a bare `wrangler deploy` of whatever tree it was started in, with neither release marker. Publish by merging to `main` or with Actions → "Deploy to Cloudflare" → Run workflow.
 
 ## Canonical URLs
 
@@ -11,19 +15,20 @@ Production is served entirely by the Cloudflare Worker defined in [`wrangler.jso
 | Badge SVG | `https://defiscoring.com/badge/{wallet}.svg` |
 | Share card | `https://defiscoring.com/card/{wallet}.svg` |
 | Health | `https://defiscoring.com/health` |
-| Staging alias | `https://defiscoring.guillaumelauzier.workers.dev` |
+| `workers.dev` alias | `defiscoring.<account>.workers.dev`: **the production Worker** with production D1, KV, AI and secrets. It is not a staging environment and must not be used as one (#80, #134). |
 
 `www.defiscoring.com` is redirected to the apex by the Worker.
 
-## GitHub Pages — decommission checklist
+## GitHub Pages — legacy publisher, retirement gated
 
-The repo previously published static HTML to GitHub Pages while the Worker served API routes on a subdomain. That split is retired. After merging the unified deployment:
+GitHub's built-in "pages build and deployment" still builds every push to `main` and publishes it to the repository's `github.io` project address. The records available say it does not answer the apex: `scripts/smoke.mjs` `home-page` fails if a GitHub Pages header appears there, and the 2026-12-14 17:43Z attestation saw the static response served by Cloudflare. Its role (unused, or a fallback) is an **owner decision not yet recorded** (#583). The gate is the one in the `github-pages-legacy` row of [`docs/publishers.json`](publishers.json):
 
-1. **GitHub repo → Settings → Pages** — remove the custom domain `defiscoring.com` and disable Pages (or set source to “None”).
-2. **Cloudflare DNS** — ensure apex and `www` point at the Worker custom domain (automatic once routes in `wrangler.jsonc` are deployed). Remove any CNAME to `*.github.io`.
-3. **Verify** — `curl -sI https://defiscoring.com/health` returns `200` with Worker security headers and **no** `x-github-request-id` header.
+1. **Owner decision** on #583: unused, or fallback with a reason.
+2. **If unused — read-only confirmation first:** in the DNS provider, apex and `www` have no record pointing at `*.github.io`; in repository Settings → Pages, no custom domain is set. Paste both, dated, on #583.
+3. **Then** Settings → Pages → source **None**. To undo, set the source back to branch `main`.
+4. **Closure evidence** (observation windows, not met yet): 14 days with no Pages build while `main` moves (`legacy_pages.retirement_evidence: met` in the release evidence), and 7 days in which no evidence has `served_by: github-pages`.
 
-The [`CNAME`](../CNAME) file has been removed from the repo so GitHub Pages cannot reclaim the domain on the next Pages build.
+If the owner keeps it as a fallback instead, it is retired at step R1 of [`docs/pages-migration.md`](pages-migration.md). The [`CNAME`](../CNAME) file has been removed from the repo so GitHub Pages cannot claim the domain on a later build.
 
 ## Legacy config files (not used in production)
 
@@ -36,7 +41,7 @@ Security headers, CORS, and caching are injected by [`worker/index.js`](../worke
 
 ## Required secrets
 
-See [`SECRETS.md`](../SECRETS.md). CI needs `CLOUDFLARE_API_TOKEN` in GitHub Actions secrets.
+See [`SECRETS.md`](../SECRETS.md). The Worker upload needs `CLOUDFLARE_API_TOKEN`; it should live only in the `production` environment, restricted to `main` (owner step, #78). The Pages uploads need `CLOUDFLARE_PAGES_API_TOKEN` in the `pages-preview` and `pages-production` environments (#134). The production and preview prerequisites, each marked present, missing or unknown, are in the dated record linked above.
 
 ## Local development
 

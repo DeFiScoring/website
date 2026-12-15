@@ -148,8 +148,12 @@
     if (t.unknown_count) ex.push(plural(t.unknown_count, "unrecognised contract", "unrecognised contracts"));
     if (t.unavailable_count) ex.push(plural(t.unavailable_count, "failed read", "failed reads"));
     var h = '<section class="pf-summary" aria-labelledby="pf-sum-h" data-section="summary"><h2 id="pf-sum-h">Priced subtotal</h2>';
-    h += '<p class="pf-subtotal"><span class="pf-big" data-subtotal="' + esc(t.valued) + '">' + esc(money(t.valued, ccy)) + "</span> " +
-      '<span class="pf-note">priced subtotal, not a portfolio total</span></p>';
+    // Analysis contract 1.1.0 (#229): no read succeeded, so there is no subtotal. Never show $0.
+    h += t.valued == null
+      ? '<p class="pf-subtotal"><span class="pf-big" data-subtotal="none">No subtotal</span> ' +
+        '<span class="pf-note" data-valued-status="' + esc(t.valued_status || "unavailable") + '">' + esc(t.valued_reason || "nothing was read") + "</span></p>"
+      : '<p class="pf-subtotal"><span class="pf-big" data-subtotal="' + esc(t.valued) + '">' + esc(money(t.valued, ccy)) + "</span> " +
+        '<span class="pf-note">priced subtotal, not a portfolio total</span></p>';
     h += '<p data-excludes>' + (ex.length ? "Leaves out " + esc(ex.join(", ")) + "." : "Every position is priced.") +
       " Value we cannot look through: " + esc(money(t.opaque, ccy)) + "." +
       (t.duplicate_count ? " " + esc(plural(t.duplicate_count, "duplicate", "duplicates")) + " counted once." : "") + "</p>";
@@ -265,11 +269,17 @@
     h += scroll("Assumptions", at + "</tbody></table>");
     var rt = '<table class="pf-table"><caption>Results</caption><thead><tr><th scope="col">Result</th><th scope="col" class="pf-num">Value</th><th scope="col">Range and basis</th></tr></thead><tbody>';
     (s.results || []).forEach(function (r) {
+      // A share over a zero total has no value (scenarios contract 2.0.0, #567):
+      // say so, never show 0%. One undefined bound is named in place of a number.
+      var bound = function (v) { return v == null ? "not defined" : fmtUnit(v, r.unit, ccy); };
       var range = r.status === "range_not_available"
         ? '<span data-range="none">Range not available: ' + esc(r.reason || "no reason given") + "</span>"
-        : '<span data-range="' + esc(r.low) + ".." + esc(r.high) + '">' + esc(fmtUnit(r.low, r.unit, ccy)) + " to " + esc(fmtUnit(r.high, r.unit, ccy)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>";
+        : r.status === "not_defined"
+        ? '<span data-range="none">Not defined: ' + esc(r.reason || "no reason given") + "</span>"
+        : '<span data-range="' + esc(r.low == null ? "none" : r.low) + ".." + esc(r.high == null ? "none" : r.high) + '">' + esc(bound(r.low)) + " to " + esc(bound(r.high)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>" +
+          ((r.undefined_bounds || []).length ? '<span data-undefined-bounds="' + esc(r.undefined_bounds.join(" ")) + '"> (' + esc(r.reason || "a bound is not defined") + ")</span>" : "");
       rt += '<tr data-metric="' + esc(r.metric) + '"><th scope="row">' + esc(METRIC[r.metric] || r.metric.replace(/_/g, " ")) + '</th><td class="pf-num">' +
-        esc(fmtUnit(r.value, r.unit, ccy)) + "</td><td>" + range + "</td></tr>";
+        esc(r.status === "not_defined" ? "not defined" : fmtUnit(r.value, r.unit, ccy)) + "</td><td>" + range + "</td></tr>";
     });
     h += scroll("Scenario results", rt + "</tbody></table>");
     if ((s.excluded || []).length) {
@@ -386,7 +396,7 @@
     body.innerHTML = render(a);
     var bad = body.querySelectorAll("[data-status-error]").length;
     var t = a.totals || {};
-    say("Portfolio analysis loaded. Priced subtotal " + money(t.valued, (a.inputs || {}).base_currency) + "; " +
+    say("Portfolio analysis loaded. " + (t.valued == null ? "No subtotal: " + (t.valued_reason || "nothing was read") : "Priced subtotal " + money(t.valued, (a.inputs || {}).base_currency)) + "; " +
       ((t.unpriced_count || 0) + (t.unknown_count || 0) + (t.unavailable_count || 0)) + " positions left out." + (bad ? " " + bad + " position status could not be shown." : ""));
     rules();
   }

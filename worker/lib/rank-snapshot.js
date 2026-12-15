@@ -21,6 +21,7 @@ import {
   CAP_MATH_VERSION, CAP_STATUS, MEASURES, OUTPUT_SCALE, ROUNDING,
   circulatingCapUsd, parseDecimal,
 } from './cap-math.js';
+import { reconcileSnapshot } from './cohort-selection.js';
 
 export const SNAPSHOT_BUILDER_VERSION = '1.0.0';
 
@@ -310,6 +311,49 @@ async function sealBreach(built) {
   };
 }
 
+// ---- publication precondition: rows reconcile with what they cite (#589) ------
+
+const CITED = [['price', 'price_obs_id', 'price_observations'], ['supply', 'supply_obs_id', 'supply_observations'], ['fx', 'fx_obs_id', 'fx_observations']];
+const IN_CHUNK = 90; // D1 binds at most 100 parameters per statement
+
+/**
+ * The stored observations that a build's ranked rows cite in `inputs`, in the
+ * shape reconcileSnapshot takes: { price, supply, fx } Maps keyed by obs_id.
+ * Ids that are not stored are simply absent (the row then reconciles as
+ * observation-not-found).
+ */
+export async function loadCitedObservations(db, rows) {
+  const out = { price: new Map(), supply: new Map(), fx: new Map() };
+  for (const [kind, col, table] of CITED) {
+    const ids = [...new Set(rows.filter((r) => r.row_status === 'ranked')
+      .map((r) => ((typeof r.inputs === 'string' ? JSON.parse(r.inputs) : r.inputs) || {})[col])
+      .filter((x) => typeof x === 'string'))].sort();
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const { results } = await db.prepare(`SELECT * FROM ${table} WHERE obs_id IN (${part.map(() => '?').join(', ')})`).bind(...part).all();
+      for (const o of results || []) out[kind].set(o.obs_id, o);
+    }
+  }
+  return out;
+}
+
+/**
+ * Why a complete build must not be published, or null: every ranked row must
+ * reconcile with the stored observations its inputs cite (same subject, cap
+ * recomputed equal to cap_value; see reconcileSnapshot). An incomplete build
+ * is never public and is not checked. Netting lists excuse no difference until
+ * #164 gives them amounts.
+ */
+async function reconcileBreach(db, built) {
+  if (!built.header.complete) return null;
+  const report = reconcileSnapshot({ header: built.header, rows: built.rows, observations: await loadCitedObservations(db, built.rows) });
+  if (report.ok) return null;
+  return {
+    result: 'rejected-unreconciled', ranked: report.ranked, reconciled: report.reconciled, unreconciled: report.unreconciled,
+    reason: `${report.unreconciled.length} ranked row(s) do not reconcile with the observations they cite`,
+  };
+}
+
 async function latestRevision(db, cohort_id, snapshot_at) {
   return db.prepare(
     `SELECT snapshot_id, revision, status, content_hash FROM rank_snapshots
@@ -323,10 +367,15 @@ async function latestRevision(db, cohort_id, snapshot_at) {
  * no-op; a different rebuild of a published snapshot is refused (use restate).
  * An incomplete earlier attempt for the same time is followed by a revision.
  * A build whose rows or header no longer match its content_hash is refused
- * as 'rejected-integrity' and writes nothing.
+ * as 'rejected-integrity' and writes nothing. A complete build with a ranked
+ * row that does not reconcile with the stored observations it cites is
+ * refused as 'rejected-unreconciled' and writes nothing (#589).
+ * `reconcile: false` skips that check; it is for builds from declared inputs
+ * that were never stored (fixtures, replays of archives), not for the
+ * publishing job.
  */
-export async function persistSnapshot(db, built, { now = new Date().toISOString() } = {}) {
-  const breach = await sealBreach(built);
+export async function persistSnapshot(db, built, { now = new Date().toISOString(), reconcile = true } = {}) {
+  const breach = await sealBreach(built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
   if (breach) return breach;
   const { cohort_id, snapshot_at } = built.header;
   const prev = await latestRevision(db, cohort_id, snapshot_at);
@@ -352,9 +401,9 @@ export async function persistSnapshot(db, built, { now = new Date().toISOString(
  * note (#158). The original keeps its rows and hash and is marked 'restated'.
  * The restating build is checked against its content_hash like any other.
  */
-export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString() } = {}) {
+export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString(), reconcile = true } = {}) {
   if (typeof note !== 'string' || !note.trim()) return { result: 'rejected-missing-evidence', reason: 'restatement note required' };
-  const breach = await sealBreach(built);
+  const breach = await sealBreach(built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
   if (breach) return breach;
   const orig = await db.prepare('SELECT * FROM rank_snapshots WHERE snapshot_id = ?').bind(originalId).first();
   if (!orig) return { result: 'rejected-missing-evidence', reason: 'no such snapshot' };

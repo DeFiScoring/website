@@ -26,6 +26,7 @@
 //   -50  if single-protocol concentration > 80%
 // ----------------------------------------------------------------------------
 
+import { scoringFetch } from "./scoring-fetch.js";
 import { CHAINS } from './chains.js';
 import { getAllDeFiPositions } from './defi.js';
 import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamp } from './providers.js';
@@ -427,7 +428,7 @@ export async function pillarGovernance(env, wallet) {
   const url = env.SNAPSHOT_API_URL || 'https://hub.snapshot.org/graphql';
   const query = `query($voter: String!) { votes(first: ${VOTE_PAGE}, where: { voter: $voter }) { id space { id } } }`;
   try {
-    const res = await fetch(url, {
+    const res = await scoringFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables: { voter: wallet } }),

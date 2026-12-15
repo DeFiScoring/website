@@ -3,6 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { createIdentityCookie } from "../worker/handlers/account-session.js";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const origin = "https://example.test";
 const db = new D1("./migrations");
@@ -121,6 +122,7 @@ try {
   assert.equal((await call("/api/auth/me", undefined, cookie)).status, 401);
   assert.ok(await db.prepare("SELECT id FROM users WHERE id=?").bind(googleUser.id).first());
   console.log("PASS email authentication, walletless account lifecycle and explicit linking");
+  suiteResult(1);
 } finally {
   globalThis.fetch = originalFetch;
 }

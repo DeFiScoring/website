@@ -16,7 +16,7 @@
 // needs a migration slot via #200.
 // ----------------------------------------------------------------------------
 
-import { STATUS } from './data-status.js';
+import { STATUS, fromWalletReason } from './data-status.js';
 
 const isArr = Array.isArray;
 
@@ -50,6 +50,10 @@ export function markFailedInputs(result, failed) {
   const list = isArr(failed) ? failed : [];
   if (list.length) result.inputs_failed = list;
   if (result.scored !== false) result.status = list.length ? STATUS.PARTIAL : STATUS.OBSERVED;
+  // An abstention says why there is no number, in the #119 vocabulary (#124):
+  // no_onchain_history → insufficient, data_unavailable → unavailable. A
+  // reason the mapping does not know is still not a reading: unavailable.
+  else result.status = fromWalletReason(result.reason) || STATUS.UNAVAILABLE;
   return result;
 }
 

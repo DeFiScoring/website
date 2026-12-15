@@ -1,0 +1,141 @@
+# Data contract: offline computation run manifest and result envelope
+
+Status: draft (#529, parent #114). This is a rehearsal on the local runner and an in-memory store. No outside compute is used, and no provider is chosen (that is owner decision #528).
+
+- Code: [`worker/lib/compute-run.js`](../../worker/lib/compute-run.js), [`scripts/compute/local-runner.mjs`](../../scripts/compute/local-runner.mjs), [`scripts/compute/rehearsal.mjs`](../../scripts/compute/rehearsal.mjs).
+- Test: [`test/compute-run.mjs`](../../test/compute-run.mjs).
+- Rehearsal command: `node scripts/compute/rehearsal.mjs`. It runs offline.
+
+## Run manifest (`compute-run-manifest/1`)
+
+| Field | Meaning |
+| :--- | :--- |
+| `run_id` | Unique id of the run |
+| `idempotency_key` | The same key with the same manifest returns the stored run. The same key with a different manifest is refused (`idempotency_conflict`). |
+| `run_kind` | `fit`, `simulation`, `backtest` or `reference` |
+| `job` | Name of the registered job the runner executes |
+| `model` | `{ family_id, version }`, matching the model registry (#176) |
+| `code_revision` | Commit of the code that runs |
+| `environment_digest` | `sha256:` digest of the environment. For the local runner this is the lockfile hash plus the Node major version. An image digest is used where a container runs. |
+| `inputs[]` | `{ ref, sha256, as_of, visibility }`. Each is a reference to evidence, a replay or the archive (#196, #199, #245). Visibility is `public` or `synthetic` only. |
+| `params`, `params_hash` | The parameter document and its canonical hash |
+| `seed` | Seed for any randomness |
+| `horizon` | Horizon of the quantity, where one applies |
+| `deterministic` | Whether an identical manifest must reproduce identical outputs |
+| `resource_class` | A descriptive size only. It names no vendor or capacity figure. |
+| `deadline` | After this time the run expires and a late result is not imported |
+| `requester_role` | A role, never a person or account |
+
+**Never in a manifest.** A credential, wallet address or account identifier is never allowed.
+- The validator refuses keys that look like secrets, tokens, API keys, private keys, account ids, wallets or mnemonics.
+- It also refuses values that look like an EVM or Bitcoin address, a bearer token, a live or test API key, or a PEM private key.
+
+## Result envelope (`compute-result-envelope/1`)
+
+| Field | Meaning |
+| :--- | :--- |
+| `run_id` | The run it answers |
+| `status` | `succeeded`, `failed`, `cancelled` or `timed_out` (closed set) |
+| `started_at`, `finished_at` | Times the run started and finished |
+| `environment_digest`, `input_manifest_hash`, `model`, `params_hash` | Echoed back. Each must equal the manifest's value. |
+| `outputs` | `{ declared_count, files: [{ path, sha256, bytes }], partial? }` |
+| `measured` | `{ run_ms, peak_memory_mb }`, recorded per run |
+| `quality_checks`, `warnings` | Lists |
+| `failure_reason` | Set for a failed run |
+| `attempt` | Attempt number |
+
+## States
+
+```
+requested → dispatched → running → succeeded → imported
+                                             ↘ rejected
+requested/dispatched/running → failed | cancelled | expired
+succeeded → expired (deadline passed before import)
+```
+
+- A run is persisted as `requested` before anything is dispatched.
+- Transitions are append-only, numbered rows (`seq`). A seq that is already present cannot be rewritten.
+- `imported`, `rejected`, `failed`, `cancelled` and `expired` are terminal.
+
+## Verified import
+
+The importer checks the result **before writing anything**:
+
+1. **The envelope is well formed.** Otherwise `envelope_invalid`.
+2. **The run exists.** Otherwise `unknown_run`.
+3. **The credential is valid (push path).** It must be single use, expiring, and bound to the run. Only its hash is stored. Any authenticated delivery consumes it.
+   - No credential: `credential_missing`.
+   - A credential for another run, or an unknown one: `credential_invalid`.
+   - A second use: `credential_reused`.
+   - Past its expiry: `credential_expired`.
+   - The pull path (the coordinator polls the runner) needs no credential. Key handling stays in #127.
+4. **Duplicate handling.** If the run is already imported, an identical envelope gives `duplicate`, a no-op. A different envelope gives `conflicting_duplicate`.
+5. **Run state.**
+   - A cancelled run: `run_cancelled`.
+   - An expired run, or one past its deadline: `run_expired`. A run past its deadline is moved to `expired`.
+   - Any state other than dispatched, running or succeeded: `run_not_awaiting_result`.
+6. **Result status.** A result with status other than `succeeded` is recorded as `failed` with its reason. Nothing is imported.
+7. **Echoed values.** Each must match the manifest:
+   - `environment_digest_mismatch`
+   - `input_manifest_mismatch`
+   - `model_version_mismatch`
+   - `params_hash_mismatch`
+8. **Completeness.** If the file count differs from `declared_count`, or the result is marked `partial`, the reason is `output_manifest_truncated`. Partial output is never marked complete.
+9. **Output files.** Every output's delivered bytes must hash to the declared `sha256`.
+   - A hash that differs: `output_hash_mismatch`.
+   - An absent file: `output_missing`.
+   - An existing object with a different hash: `output_conflicts_with_stored_object`.
+10. **Write.** Only then are objects written, create-only, under `artifacts/compute/<run_id>/<path>`, and the run moves to `imported`.
+
+Every rejection is recorded with its reason and envelope hash.
+
+**An import publishes nothing.** It changes no active model version and no published snapshot. The result enters model change control (#185) and lineage (#175). `compute-run.js` imports only the hashing library and issues no SQL, and the test checks this statically.
+
+## Reuse rule
+
+A deterministic result is reused only when all of these are identical:
+- the input-manifest hash;
+- the model family and version;
+- the parameter hash;
+- the horizon;
+- the set of input as-of times.
+
+A result is never reused across as-of times, or when the run is not deterministic.
+
+## Dispatch adapter
+
+The interface is `{ submit(manifest, inputData), status(run_id), cancel(run_id), logRef(run_id), artifacts(run_id) }`.
+
+There is one implementation, `localRunner`, which runs a registered job in-process and measures run time and peak RSS. It is used on a contributor machine and in CI.
+
+## Proposed D1 schema (not applied; the migration slot is requested on #200)
+
+```sql
+CREATE TABLE compute_runs (
+  run_id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, manifest_json TEXT NOT NULL,
+  manifest_hash TEXT NOT NULL, input_manifest_hash TEXT NOT NULL, state TEXT NOT NULL,
+  requested_at TEXT NOT NULL, updated_at TEXT NOT NULL, imported_envelope_hash TEXT
+);
+CREATE TABLE compute_run_transitions (
+  run_id TEXT NOT NULL REFERENCES compute_runs(run_id), seq INTEGER NOT NULL,
+  from_state TEXT, to_state TEXT NOT NULL, at TEXT NOT NULL, detail_json TEXT,
+  PRIMARY KEY (run_id, seq)
+);
+CREATE TRIGGER compute_run_transitions_no_update BEFORE UPDATE ON compute_run_transitions
+  BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+CREATE TRIGGER compute_run_transitions_no_delete BEFORE DELETE ON compute_run_transitions
+  BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+CREATE TABLE compute_run_credentials (
+  token_hash TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES compute_runs(run_id),
+  expires_at TEXT NOT NULL, used_at TEXT
+);
+CREATE TABLE compute_run_rejections (
+  run_id TEXT NOT NULL, at TEXT NOT NULL, reason TEXT NOT NULL, detail_json TEXT, envelope_hash TEXT
+);
+```
+
+## Remaining #529 acceptance
+
+- **D1 store and migration.** Needs the slot allocated on #200. Its rehearsal on the local Workers runtime follows the slot.
+- **Admin import route.** An internal import route behind the admin router. The router file is shared and is integrated by S03.
+- **Artifact store.** Outputs go to the evidence store's `artifacts/` class (`worker/lib/evidence-store.js`). The memory store stands in for it in this rehearsal.
