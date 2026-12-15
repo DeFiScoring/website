@@ -5,6 +5,7 @@
 // the free-tier rate limit (~30 req/min) when many wallets are scored at once.
 // ----------------------------------------------------------------------------
 
+import { scoringFetch } from "./scoring-fetch.js";
 import { cacheGet, cacheSet } from './cache.js';
 import { getUsdFxRate } from './fx.js';
 
@@ -53,7 +54,7 @@ export async function priceTokens(chain, env, contracts, fiat) {
   const url = `${cgBase(env)}/simple/token_price/${chain.coingecko}` +
               `?contract_addresses=${contracts.join(',')}&vs_currencies=${fiatLow}`;
   try {
-    const r = await fetch(url, { headers: cgHeaders(env) });
+    const r = await scoringFetch(url, { headers: cgHeaders(env) });
     if (!r.ok) return {};
     const j = await r.json();
     // Normalise keys to lowercase so callers can look up by lowercased contract.
@@ -76,7 +77,7 @@ export async function priceNative(chain, env, fiat) {
 
   const url = `${cgBase(env)}/simple/price?ids=${chain.nativeCoingeckoId}&vs_currencies=${fiatLow}`;
   try {
-    const r = await fetch(url, { headers: cgHeaders(env) });
+    const r = await scoringFetch(url, { headers: cgHeaders(env) });
     if (!r.ok) return 0;
     const j = await r.json();
     const price = j[chain.nativeCoingeckoId]?.[fiatLow] ?? 0;
@@ -133,7 +134,7 @@ async function priceByLlama(chain, env, tokens, fiat) {
   const keys = tokens.map((t) => `${chain.defillama}:${t.contract.toLowerCase()}`);
   const url = `${LLAMA_PRICES}/${keys.join(',')}`;
   try {
-    const r = await fetch(url);
+    const r = await scoringFetch(url);
     if (!r.ok) return {};
     const j = await r.json();
     const coins = j.coins || {};
@@ -155,7 +156,7 @@ async function nativesByLlama(env, fiatLow, ids) {
   if (!ids.length) return {};
   const url = `${LLAMA_PRICES}/${ids.map((id) => `coingecko:${id}`).join(',')}`;
   try {
-    const r = await fetch(url);
+    const r = await scoringFetch(url);
     if (!r.ok) return {};
     const j = await r.json();
     const coins = j.coins || {};
@@ -200,7 +201,7 @@ export async function priceMultipleNatives(env, fiat, ids) {
   let out = {};
   const url = `${cgBase(env)}/simple/price?ids=${idList.join(',')}&vs_currencies=${fiatLow}`;
   try {
-    const r = await fetch(url, { headers: cgHeaders(env) });
+    const r = await scoringFetch(url, { headers: cgHeaders(env) });
     if (r.ok) {
       const j = await r.json();
       if (j && typeof j === 'object') out = j;

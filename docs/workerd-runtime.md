@@ -99,7 +99,7 @@ First recorded at main `727df06`; items 1, 2 and 5 are updated to what the harne
 
    `batch()` with a failing statement rolls back the whole batch on both; the shim used to keep the earlier statements. Also: D1 refuses `PRAGMA integrity_check` (`SQLITE_AUTH`); `quick_check` is allowed.
 3. **Versioned assets are never cached as immutable.** `withAssetCaching()` (`worker/index.js`) only sets `Cache-Control` when the response has none, on the premise that "the ASSETS binding sets no Cache-Control of its own". In workerd the binding always sends `public, max-age=0, must-revalidate`, so `/assets/*?v=` never gets `max-age=31536000, immutable`. The owner should confirm this against production response headers. Pinned as a known deviation.
-4. **Unknown `/api/*` paths get the SPA home page.** GET answers 200 with HTML, and POST falls through to the assets binding. This is documented in #86 and becomes the API's 404 with #81. Pinned as a known deviation.
+4. **Unknown `/api/*` paths return JSON 404s.** Group B checks both GET and POST through the Worker with its real static assets binding (#561).
 5. **Every cron records its run in `job_runs`,** and group C asserts the rows (see "`job_runs` in group C"). The re-score job records `failed` on the first tick and `skipped` on the replay when every provider is down; the owner has not yet confirmed that this is the intended record (#557).
 6. **The gas cache can never store.** `env.CACHE.put(..., { expirationTtl: 15 })` targets a KV binding that does not exist, and it would throw if one were added with that TTL.
 
@@ -152,3 +152,13 @@ These are the runtime behaviours the suites rely on, checked against developers.
 | R2 `put()` with a failed precondition | returns `null`, object unchanged | "In the event that a precondition specified in `options` fails, `put()` returns `null`, and the object will not be stored." ([R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)) | documented, matches |
 | R2 create-only put | `If-None-Match: *` header and `etagDoesNotMatch: "*"` both refused on an existing key | `If-None-Match: *` is documented as create-only ([R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)), and `onlyIf` accepts `Headers`. `"*"` is **not** documented as an `etagDoesNotMatch` value | adapter switched to the documented header form |
 | R2 write blocked by a bucket lock | not exercised | the S3 API returns `409 ObjectLockedByBucketPolicy` rather than `412` (conditional operations) | not covered; no bucket lock is configured |
+
+## Migration ledger (#595)
+
+`test/migration-ledger.mjs` runs `wrangler d1 migrations apply --local` through the same harness, with the same offline settings, and pins the ledger's behaviour:
+- the ledger after a full apply;
+- a rerun after a later chain is added;
+- a file that fails at its last statement, then the corrected file;
+- "applied but not recorded" for 0017 and 0008.
+
+It also replays every migration with its ledger row removed at the node:sqlite level, on an evolved populated fixture, and checks each file against its expected outcome (`REFUSED`, `NOT_REPLAY_SAFE`). It is registered in `test/run.mjs` and takes about 30 s.

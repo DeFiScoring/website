@@ -28,7 +28,7 @@ import { applySecurityHeaders, withAssetCaching, canonicalRedirect } from "../wo
 // `pathname.startsWith`).
 const API_PREFIXES = ["/api/", "/onchain/", "/badge/", "/card/", "/share/"];
 // GET/HEAD exact paths the API Worker owns.
-const API_EXACT = new Set(["/health"]);
+const API_EXACT = new Set(["/health", "/api"]);
 // Static pages that sit at the root of an API prefix.
 //   /api/    the API documentation page
 //   /badge/  the "Embed your DeFi Score" page — see DEVIATIONS
@@ -49,11 +49,14 @@ export const DEVIATIONS = {
     "with the GET response's status and headers and an empty body.",
 };
 
-// Routed differently but answered identically today: an unknown /api/ path
-// goes to the API Worker on Pages (to the static fallback in production), and
-// the API Worker still has that same static fallback, so both serve the home
-// page. Once the API Worker's assets binding is removed (#81) it becomes the
-// API's 404 — which is the intended answer for the API namespace.
+// The Worker returns typed 404s for unknown API paths. HEAD_AS_GET is
+// limited to the embed and smoke endpoints. HEAD on a GET-only JSON endpoint
+// follows its Worker handler's normal method policy.
+
+// What a Pages deployment can run: the default export has fetch and nothing
+// else (no scheduled, queue or email handler), so a preview can never run the
+// Worker's crons, consume its queues or send its alerts. test/pages-router.mjs
+// pins that.
 
 export function routeFor(method, pathname) {
   // Every other method goes to the API: it answers CORS preflight (OPTIONS)

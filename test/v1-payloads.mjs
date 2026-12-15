@@ -19,6 +19,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import worker from "../worker/index.js";
+import pages from "../functions-src/pages-router.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { createEntity, addRelationship } from "../worker/lib/registry.js";
@@ -193,8 +195,81 @@ async function captureSeeded() {
   return out;
 }
 
+async function checkFrontDoor() {
+  const realNow = Date.now;
+  try {
+    Date.now = () => NOW;
+    const w = await world();
+    const assets = { async fetch() { return new Response("ASSETS_MARKER", { headers: { "content-type": "text/html" } }); } };
+    const env = { HEALTH_DB: w.db, ASSETS: assets, DEFI_CACHE: { get: async () => null, put: async () => {} } };
+    const throughPages = (request, workerEnv) => pages.fetch(request, {
+      ASSETS: assets,
+      ...(workerEnv ? { API: { fetch: (req) => worker.fetch(req, workerEnv) } } : {}),
+    });
+
+    for (const r of requests(w).filter((r) => r.method === "GET" && !r.withheldFields && !r.broken)) {
+      const request = () => new Request("https://defiscoring.test" + r.url);
+      const direct = await handleV1(request(), env, { now: () => NOW });
+      const primary = await worker.fetch(request(), env);
+      const bound = await throughPages(request(), env);
+      const unbound = await throughPages(request());
+      const expected = await direct.text();
+      const primaryBody = await primary.text();
+      const boundBody = await bound.text();
+      check(`front door: ${r.name} matches the v1 dispatcher and both bindings return JSON`,
+        [primary, bound].every((res) => res.status === direct.status &&
+          res.headers.get("content-type") === direct.headers.get("content-type")) &&
+        primaryBody === expected && boundBody === expected, [primary.status, bound.status, primaryBody, boundBody]);
+      check(`front door: ${r.name} is isolated on unbound Pages`,
+        unbound.status === 503 && unbound.headers.get("content-type") === "application/json" &&
+        (await unbound.json()).error === "api_not_bound");
+    }
+
+    const submit = async (fetch) => {
+      // Use separate worlds so the same submission is a fresh write on both paths.
+      const state = await world();
+      const intake = requests(state).find((r) => r.name === "correction-intake");
+      const req = new Request("https://defiscoring.test" + intake.url, {
+        method: intake.method, body: intake.body, headers: { "content-type": "application/json" },
+      });
+      return fetch(req, { ...env, HEALTH_DB: state.db });
+    };
+    const postWorker = await submit((req, workerEnv) => worker.fetch(req, workerEnv));
+    const postPages = await submit(throughPages);
+    const postBodies = await Promise.all([postWorker.text(), postPages.text()]);
+    const postFixture = JSON.parse(fs.readFileSync(path.join(OUT, "correction-intake.json"), "utf8"));
+    check("front door: configured corrections intake returns the documented JSON receipt on both paths",
+      [postWorker, postPages].every((res) => res.status === postFixture.status &&
+        res.headers.get("content-type") === postFixture.headers["content-type"]) &&
+      postBodies[0] === postBodies[1] && JSON.stringify(JSON.parse(postBodies[0])) === JSON.stringify(postFixture.body),
+      [postWorker.status, postPages.status, postBodies]);
+
+    const disabledEnv = { ...env, V1_API_ENABLED: "false" };
+    for (const method of ["GET", "POST"]) {
+      const req = () => new Request("https://defiscoring.test/api/v1/corrections", { method });
+      const off = [await worker.fetch(req(), disabledEnv), await throughPages(req(), disabledEnv)];
+      const bodies = await Promise.all(off.map((res) => res.text()));
+      check(`front door: disabled ${method} corrections return the same typed 404`,
+        off.every((res) => res.status === 404 && res.headers.get("content-type").startsWith("application/json")) &&
+        bodies[0] === bodies[1] && JSON.parse(bodies[0]).data.error.code === "not_found", bodies);
+    }
+    for (const workerEnv of [{ ASSETS: assets }, { ASSETS: assets, HEALTH_DB: w.db }]) {
+      const req = () => new Request("https://defiscoring.test/api/v1/corrections", { method: "POST" });
+      for (const res of [await worker.fetch(req(), workerEnv), await throughPages(req(), workerEnv)]) {
+        check("front door: corrections cannot be submitted without limiter KV",
+          res.status === 503 && (await res.json()).data.error.code === "registry_unavailable");
+      }
+    }
+  } finally {
+    Date.now = realNow;
+    delete crypto.randomUUID;
+    delete crypto.getRandomValues;
+  }
+}
+
 const a = await capture();
 const b = await capture();
+await checkFrontDoor();
 const strip = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => { const { __raw, ...rest } = v; return [k, rest]; }));
 const A = strip(a), Bb = strip(b);
 check("two independent builds give byte-identical payloads", JSON.stringify(A) === JSON.stringify(Bb),

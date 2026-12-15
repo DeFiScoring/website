@@ -119,6 +119,8 @@ const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "return", "fu
 const fnRe = /^\s*(?:export\s+)?(?:async\s+)?function\s+([\w$]+)|^\s*(?:export\s+)?(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>|^\s{2}(?:async\s+)?([\w$]+)\s*\([^)]*\)\s*\{/;
 const sites = new Set();
 for (const f of walk("worker")) {
+  // Classify each caller of the scoring transport by its own evidence type.
+  if (f === path.join("worker", "lib", "scoring-fetch.js")) continue;
   let cur = "<module>";
   for (const line of fs.readFileSync(path.join(root, f), "utf8").split("\n")) {
     const m = line.match(fnRe);
@@ -126,7 +128,7 @@ for (const f of walk("worker")) {
     if (name && !KEYWORDS.has(name)) cur = name;
     if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
     if (/^\s*async fetch\(/.test(line)) continue;          // the Worker's own handler
-    if (/(?<![.\w])fetch\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
+    if (/(?<![.\w])(?:fetch|scoringFetch)\(/.test(line)) sites.add(`${f.split(path.sep).join("/")}#${cur}`);
   }
 }
 const unclassified = [...sites].filter((s) => !CALL_SITES[s]);

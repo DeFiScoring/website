@@ -16,10 +16,39 @@ function check(name, cond, detail) {
 }
 
 // A healthy deployment; `faults` bends one behaviour per scenario.
-let faults = {}, hits = {};
+let faults = {}, hits = {}, BASE;
 const JSON_T = "application/json", NO_STORE = { "cache-control": "no-store" };
 const SEC = { "strict-transport-security": "max-age=1", "content-security-policy": "default-src 'self'",
   "x-frame-options": "DENY", "x-content-type-options": "nosniff" };
+const ZERO = "0x0000000000000000000000000000000000000000";
+const BADGE = `/badge/${ZERO}.svg`, ONCHAIN = "/onchain/verify-pages", CARD = "/card/verify-pages", SHARE = `/share/${ZERO}`;
+const HOME_HTML = "<!doctype html><html><head><title>DeFi Scoring</title></head><body>home</body></html>";
+const SVG = (label) => `<svg xmlns="http://www.w3.org/2000/svg" role="img"${label ? ` aria-label="${label}"` : ""}><title>x</title></svg>`;
+// What the API Worker answers on each read-only route verify-pages reads when
+// bound (worker/handlers/badge.js, share-card.js, handleOnchain), and the ways
+// a deployment can answer something else there with a plausible status.
+const ROUTE_FAULTS = {
+  home: (send) => send(200, "text/html", HOME_HTML),
+  html500: (send) => send(500, "text/html", "<html>internal error</html>"),
+  redirect: (send) => send(301, "text/html", "", { location: "https://www.example/" }),
+  notFound: (send) => send(404, "text/plain", "Not found"),
+  svgTypedHtml: (send, status) => send(status, "image/svg+xml; charset=utf-8", HOME_HTML),
+  svgNoLabel: (send) => send(200, "image/svg+xml; charset=utf-8", SVG(null)),
+  otherError: (send) => send(400, JSON_T, JSON.stringify({ success: false, error: "Something else" })),
+  okJson: (send) => send(200, JSON_T, JSON.stringify({ ok: true })),
+  shareNoCard: (send) => send(200, "text/html; charset=utf-8", "<!doctype html><html><head><title>DeFi credit score</title></head></html>"),
+};
+function workerRoute(req, p, send) {
+  const f = faults.route && faults.route.path === p && (!faults.route.method || faults.route.method === req.method) ? faults.route : null;
+  const status = p === CARD ? 400 : 200;
+  if (f) return ROUTE_FAULTS[f.kind](send, status);
+  if (p === BADGE) return send(200, "image/svg+xml; charset=utf-8", SVG("DeFi Score — no scan yet"), { "cache-control": "public, max-age=60" });
+  if (p === ONCHAIN) return send(400, "application/json; charset=utf-8", JSON.stringify({ success: false, error: "Invalid wallet address" }));
+  if (p === CARD) return send(400, "image/svg+xml; charset=utf-8", SVG("DeFi Scoring card"));
+  if (p === SHARE) return send(200, "text/html; charset=utf-8", `<!doctype html><html><head><title>DeFi credit score</title><meta property="og:image" content="${BASE}/card/${ZERO}.svg"></head></html>`);
+  // What the Worker answers for a path it does not route (no assets binding).
+  return send(404, "text/plain", "Not found");
+}
 const server = http.createServer((req, res) => {
   const p = req.url; hits[p] = (hits[p] || 0) + 1;
   const send = (status, type, body, h = {}) => { res.writeHead(status, { "content-type": type, ...SEC, ...h }); res.end(req.method === "HEAD" ? "" : body); };
@@ -44,7 +73,7 @@ const server = http.createServer((req, res) => {
       if (faults.methods === "cacheable") return send(200, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), { "cache-control": "public, max-age=60" });
       return send(200, JSON_T, JSON.stringify({ wallet: true, email: false, google: false }), NO_STORE);
     }
-    return send(200, JSON_T, JSON.stringify({ ok: true }));
+    return workerRoute(req, p, send);
   }
   if (dynamic) {
     // The Pages router with no binding: 503 api_not_bound, no-store.
@@ -55,6 +84,10 @@ const server = http.createServer((req, res) => {
       if (faults.head === "htmlNoStore503") return send(503, "text/html", "<html>edge</html>", NO_STORE);
     }
     if (faults.head === "unpaired" && req.method === "GET" && p === "/card/verify-pages") return send(200, "image/svg+xml", "<svg/>");
+    if (faults.getRefusal && req.method === "GET" && p === "/onchain/verify-pages") {
+      if (faults.getRefusal === "html") return send(503, "text/html", JSON.stringify({ error: "api_not_bound" }), NO_STORE);
+      if (faults.getRefusal === "cacheable") return send(503, JSON_T, JSON.stringify({ error: "api_not_bound" }), { "cache-control": "public, max-age=60" });
+    }
     return send(503, JSON_T, JSON.stringify({ error: "api_not_bound" }), NO_STORE);
   }
   if (p === "/") return send(200, "text/html", "<html><title>DeFi Scoring</title></html>");
@@ -65,13 +98,14 @@ const server = http.createServer((req, res) => {
     return send(200, "text/html", "<html><title>Pricing — DeFi Scoring</title></html>");
   }
   if (p === "/badge/") return send(200, "text/html", "<html>page</html>");
-  if (p === "/dashboard/score/") return send(200, "text/html", '<meta name="robots" content="noindex, nofollow">');
+  if (p === "/dashboard/score/") return send(200, faults.dashboardType || "text/html", '<meta name="robots" content="noindex, nofollow">');
+  if (faults.notFoundType && p === "/this-page-does-not-exist/") return send(404, faults.notFoundType, JSON.stringify({ error: "not found" }));
   if (faults.workerServed && p === "/_worker.js") return send(200, "text/javascript", "export default { fetch() {} }");
   if (faults.spaFallback && p === "/SECRETS.md") return send(200, "text/html", "<html>home</html>");
   return send(404, "text/html", "<html>404</html>");
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const BASE = `http://127.0.0.1:${server.address().port}`;
+BASE = `http://127.0.0.1:${server.address().port}`;
 
 function run(args, env = {}) {
   return new Promise((resolve) => {
@@ -127,6 +161,40 @@ r = await go({ bound: true }, [], BOUND);
 check("a healthy bound deployment verifies (exit 0)", r.code === 0 && fails(r).length === 0, r.out);
 check("…naming the Worker revision and both API probes", /PASS  api: API Worker 6c2e24ecf3b8 answers \/health and \/api\/auth\/methods/.test(r.out), r.out);
 check("…with one read of each probe", hits["/health"] === 1 && hits["/api/auth/methods"] === 1, hits);
+check("…and the Worker's own answer on the badge (GET and HEAD), onchain, card and share routes",
+  /and 5 badge, onchain, card and share reads/.test(r.out) && hits[BADGE] === 2 && hits[ONCHAIN] === 1 && hits[CARD] === 1 && hits[SHARE] === 1, { out: r.out, hits });
+
+// #552: a bound deployment whose Worker routes answer a page, an error or a
+// redirect in place of the Worker passed on /health and /api/auth/methods
+// alone. Each fault must fail the api check, naming the route.
+const ROUTES = [["GET", BADGE], ["HEAD", BADGE], ["GET", ONCHAIN], ["GET", CARD], ["GET", SHARE]];
+const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+for (const [method, p] of ROUTES) {
+  for (const kind of ["home", "html500", "redirect"]) {
+    r = await go({ bound: true, route: { method, path: p, kind } }, [], BOUND);
+    // The share route is itself a page: the home page has its status and type, and fails on the card link.
+    const want = kind === "html500" ? new RegExp(`${method} ${esc(p)}: no settled answer .*last: HTTP 500 text/html`)
+      : kind === "home" && p === SHARE ? new RegExp(`GET ${esc(p)} → 200 text/html, but the page does not link the card`)
+      : new RegExp(`not the API Worker's answer: ${method} ${esc(p)} → ${kind === "home" ? "200 text/html" : "301 text/html"}, expected`);
+    check(`bound: ${method} ${p} answering ${kind === "home" ? "the home page (200 HTML)" : kind === "html500" ? "a 500 page" : "a 301"} fails the api check, naming the route`,
+      onlyFails(r, "api", want), r.out);
+  }
+}
+const routeCase = async (name, route, re) => { r = await go({ bound: true, route }, [], BOUND); check(name, onlyFails(r, "api", re), r.out); };
+await routeCase("bound: the badge as an SVG-typed HTML page fails (root is not <svg>)", { method: "GET", path: BADGE, kind: "svgTypedHtml" },
+  new RegExp(`GET ${esc(BADGE)} → 200 image/svg\\+xml, but the root element is not <svg>`));
+await routeCase("bound: a badge SVG with no aria-label fails", { method: "GET", path: BADGE, kind: "svgNoLabel" }, /the svg has no aria-label/);
+await routeCase("bound: HEAD on the badge as the HTML fallback fails (the router answers HEAD as a body-less GET)", { method: "HEAD", path: BADGE, kind: "home" },
+  new RegExp(`HEAD ${esc(BADGE)} → 200 text/html, expected 200 image/svg\\+xml`));
+await routeCase("bound: onchain answering {\"ok\":true} (the old fixture's answer) fails", { method: "GET", path: ONCHAIN, kind: "okJson" },
+  new RegExp(`GET ${esc(ONCHAIN)} → 200 application/json, expected 400 application/json`));
+await routeCase("bound: onchain with another 400 error fails", { method: "GET", path: ONCHAIN, kind: "otherError" }, /error is not "Invalid wallet address"/);
+await routeCase("bound: the card as an SVG-typed HTML page fails", { method: "GET", path: CARD, kind: "svgTypedHtml" },
+  new RegExp(`GET ${esc(CARD)} → 400 image/svg\\+xml, but the root element is not <svg>`));
+await routeCase("bound: the share page answering 404 Not found fails", { method: "GET", path: SHARE, kind: "notFound" },
+  new RegExp(`GET ${esc(SHARE)} → 404 text/plain, expected 200 text/html`));
+await routeCase("bound: a share page that does not link the card fails", { method: "GET", path: SHARE, kind: "shareNoCard" },
+  /the page does not link the card \/card\/0x0{40}\.svg/);
 
 for (const mode of ["unbound", "bound"]) {
   const base = mode === "bound" ? BOUND : UNBOUND, f = mode === "bound" ? { bound: true } : {};
@@ -176,6 +244,16 @@ check("unbound: a HEAD 503 JSON without no-store is not the router's refusal eit
 r = await go({ head: "htmlNoStore503" }, [], UNBOUND);
 check("unbound: a HEAD 503 page that carries no-store is not the router's refusal either",
   onlyFails(r, "api", /HEAD \/card\/verify-pages: no settled answer .*last: HTTP 503 text\/html/) && hits["/card/verify-pages"] >= 2, { out: r.out, hits: hits["/card/verify-pages"] });
+r = await go({ getRefusal: "html" }, [], UNBOUND);
+check("unbound: a GET 503 whose body says api_not_bound but is served as text/html is not the router's refusal",
+  onlyFails(r, "api", /GET \/onchain\/verify-pages → 503 api_not_bound as text\/html/), r.out);
+r = await go({ getRefusal: "cacheable" }, [], UNBOUND);
+check("unbound: a GET 503 api_not_bound JSON without no-store is not the router's refusal either",
+  onlyFails(r, "api", /GET \/onchain\/verify-pages → 503 api_not_bound as application\/json, cache-control: public, max-age=60/), r.out);
+r = await go({ notFoundType: JSON_T }, [], UNBOUND);
+check("an unknown page answering 404 JSON (not the site's 404 page) fails the not-found check", onlyFails(r, "not-found", /expected 404 HTML, got 404 application\/json/), r.out);
+r = await go({ dashboardType: "text/plain" }, [], UNBOUND);
+check("a dashboard page served as text/plain fails the dashboard-noindex check", onlyFails(r, "dashboard-noindex", /expected 200 HTML, got 200 text\/plain/), r.out);
 r = await go({ head: "unpaired" }, [], UNBOUND);
 check("unbound: a HEAD 503 whose GET of the same path is not api_not_bound fails the api check",
   onlyFails(r, "api", /may be reaching an API: GET \/card\/verify-pages → 200/), r.out);

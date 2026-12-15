@@ -126,8 +126,12 @@ export function summarize(label, results, required = []) {
     code: failed.length || skipped.length ? 1 : 0,
   };
 }
+const tally = { passed: 0, failed: 0 };
 function finish(label, required) {
   const s = summarize(label, results, required);
+  const bad = results.filter((r) => !r.ok).length + s.skipped.length;
+  tally.passed += results.length - results.filter((r) => !r.ok).length;
+  tally.failed += bad;
   for (const id of s.skipped) console.log(`FAIL  required check did not run: ${id}`);
   console.log(`\n${s.line}`);
   results = [];
@@ -278,5 +282,9 @@ if (isMain) {
     checks(argv);
     code = finish("migration-d1-limits", REQUIRED) || code;
   }
+  // One result for the whole run (#593): the self-test and the required checks together.
+  // Printed inline, not through test/lib/suite-result.mjs: the self-test runs a copy
+  // of this file in a tree that holds only the files it needs.
+  console.log("suite-result " + JSON.stringify({ suite: process.env.DEFI_SUITE_ID || "migration-d1-limits", passed: tally.passed, failed: tally.failed, total: tally.passed + tally.failed }));
   process.exit(code);
 }

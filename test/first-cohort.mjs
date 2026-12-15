@@ -136,7 +136,10 @@ const chains = new Map(cands.map((c) => [c.id, ["eip155:1"]]));
 const legs = new Map(rows.filter((r) => r.row_status === "ranked").map((r) => [r.subject_id, [{ chain: "eip155:1", leg: "native", counted: true, supply: { base: "1000000" + E18, decimals: 18 } }]]));
 const cov = computeCoverage({ header, rows, chains, legs });
 await persistCoverage(db, header, cov, { now: iso(T + 2 * H) });
-check("coverage: 25/27 eligible, 25/40 catalogued", cov.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity").ratio === "0.925925" && cov.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity_catalogued").denominator === "40");
+// Owner decision (#169, 2026-12-10): the 10 eligible candidates cut by cohort size count in the eligible
+// denominator: 40 catalogued − 3 excluded for other reasons = 37 = 25 ranked + 2 withheld + 10 cut.
+check("coverage: 25/37 eligible (size cut counted), 25/40 catalogued", cov.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity").ratio === "0.675675" &&
+  cov.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity").remainder["excluded:outside-cohort-size"] === 10 && cov.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity_catalogued").denominator === "40");
 check("coverage: cap-weighted not-available without a licensed reference", cov.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "cap_weighted").status === "not-available");
 
 // Worksheet.
@@ -230,7 +233,7 @@ check("source without a licence class: withheld licence-restricted, not publishe
   check("no FDV or TVL under the capitalization field for the 25", leaks === 0);
   check("ranking cites snapshot date, tie policy and universe", r.body.meta.coverage.snapshot.snapshot_at === iso(T) && r.body.meta.coverage.snapshot.tie_policy.version && r.body.meta.coverage.catalogued === 40);
   const c = await get(db, `/api/v1/coverage?snapshot=${encodeURIComponent(pub.snapshot_id)}`);
-  check("coverage published for the cohort with numerator and denominator", c.body.data.some((m) => m.metric === "entity" && m.numerator === "25" && m.denominator === "27"));
+  check("coverage published for the cohort with numerator and denominator", c.body.data.some((m) => m.metric === "entity" && m.numerator === "25" && m.denominator === "37"));
 }
 
 // Replay from archived inputs reproduces the hash.

@@ -23,7 +23,9 @@ import { checkIsolation } from "./guard.mjs";
 import { createReplayUpstream, installObserver, compareLogs } from "./upstream.mjs";
 import { meterKV, meterD1, zeroCounts } from "./metering.mjs";
 
-export const RESULTS_SCHEMA = "defiscoring.loadtest.results/1";
+// /2 (#577): the D1 row "d1_rows_read_written" became three rows, and each
+// workload reports d1_statements per invocation.
+export const RESULTS_SCHEMA = "defiscoring.loadtest.results/2";
 export const RUN_STATES = ["planned", "running", "completed", "aborted", "invalid"];
 // Limit statuses follow #371's methodology: an offline run can only model a
 // limit from counted operations; "measured" and "limit_reached" are reserved
@@ -35,7 +37,12 @@ export const LIMIT_STATES = ["measured", "limit_reached", "modelled_offline", "n
 export const LIMITS = Object.freeze([
   { id: "subrequests_per_invocation", data_plane_id: "workers.subrequests", metric: "subrequests_per_invocation" },
   { id: "cpu_ms_per_invocation", data_plane_id: "workers.cpu.cron", metric: "cpu_ms" },
-  { id: "d1_rows_read_written", data_plane_id: "d1.queries", metric: "d1_statements" },
+  // Three D1 quantities, never one (#577): statements in one invocation
+  // against the per-invocation query limit, and rows read and written, which
+  // only the binding's result metadata can supply.
+  { id: "d1_queries_per_invocation", data_plane_id: "d1.queries", metric: "d1_statements_per_invocation" },
+  { id: "d1_rows_read", data_plane_id: null, metric: "d1_rows_read" },
+  { id: "d1_rows_written", data_plane_id: null, metric: "d1_rows_written" },
   { id: "d1_database_size", data_plane_id: "d1.size", metric: null },
   { id: "kv_reads_writes", data_plane_id: "kv.write_rate", metric: "kv_writes" },
   { id: "r2_class_a_b_operations", data_plane_id: "r2.classes", metric: null },
@@ -210,7 +217,7 @@ export function computeCost(usage, prices, denominators, ceiling = null, monthly
 
 // ── Runner ──────────────────────────────────────────────────────────────────
 function emptyStats() {
-  return { requests: 0, errors: 0, status_counts: {}, latencies: [], subrequests: [] };
+  return { requests: 0, errors: 0, status_counts: {}, latencies: [], subrequests: [], d1: [], d1_paced: false, d1_counted: true };
 }
 // A laptop timing says nothing about the edge (#371's methodology): a dry
 // run reports operation counts only and leaves latency null.
@@ -228,6 +235,15 @@ function summarise(s, timed = true) {
       total: sub.reduce((a, b) => a + b, 0),
       per_invocation_max: sub.length ? Math.max(...sub) : null,
       per_invocation_mean: sub.length ? sub.reduce((a, b) => a + b, 0) / sub.length : null,
+    },
+    // Statements the Worker asked D1 to execute (#577). Paced invocations run
+    // concurrently and share one counter: the steps report a mean and the
+    // per-invocation maximum stays null. A target without a D1 counter
+    // reports null throughout.
+    d1_statements: !s.d1_counted ? { total: null, per_invocation_max: null, per_invocation_mean: null } : {
+      total: s.d1_total ?? s.d1.reduce((a, b) => a + b, 0),
+      per_invocation_max: s.d1_paced || !s.d1.length ? null : Math.max(...s.d1),
+      per_invocation_mean: s.d1.length ? s.d1.reduce((a, b) => a + b, 0) / s.d1.length : null,
     },
   };
 }
@@ -287,7 +303,7 @@ export async function runLoadTest({
   const observer = installObserver(replay);
   results.state = "running";
   const baseCounts = { ...(target.counts || {}) };
-  const totals = { http: 0, scheduled_ticks: 0, reads: 0, maxSub: 0 };
+  const totals = { http: 0, scheduled_ticks: 0, reads: 0, maxSub: 0, maxD1: null, d1Unknown: false };
   try {
     for (const w of plan.workloads) {
       const res = await runWorkload(w, { plan, target, replay, observer, dryRun, clock, sleep, totals, log });
@@ -317,16 +333,24 @@ export async function runLoadTest({
     subrequests: results.network.observed,
     kv_reads: delta("kv_reads"),
     kv_writes: delta("kv_writes"),
+    // Five separate D1 quantities (#577): the run-wide statement count, the
+    // most statements in one invocation, rows read, rows written, and (in
+    // cost below) their price, which uses rows only.
     d1_statements: delta("d1_statements"),
+    d1_statements_per_invocation_max: totals.d1Unknown ? null : totals.maxD1,
+    ...d1Rows(c, baseCounts),
     // Not measurable against the local runtime; read from analytics on a full run.
-    cpu_ms: null, d1_rows_read: null, d1_rows_written: null, r2_class_a: null, r2_class_b: null,
+    cpu_ms: null, r2_class_a: null, r2_class_b: null,
     queue_depth_max: null, log_lines: null,
   };
+  // The run-wide statement count is a count only: no limit row takes it.
   const observedMetrics = {
     subrequests_per_invocation: totals.maxSub,
     kv_reads: results.usage.kv_reads,
     kv_writes: results.usage.kv_writes,
-    d1_statements: results.usage.d1_statements,
+    d1_statements_per_invocation: results.usage.d1_statements_per_invocation_max,
+    d1_rows_read: results.usage.d1_rows_read,
+    d1_rows_written: results.usage.d1_rows_written,
   };
   results.limits = markLimits(limits, observedMetrics, runId, dryRun ? "dry_run" : "full");
   const u = results.usage;
@@ -341,6 +365,30 @@ export async function runLoadTest({
   if (results.state === "running") results.state = "completed";
   results.finished_at = now().toISOString();
   return results;
+}
+
+// Rows read and written over the run, from the binding's result metadata.
+// Any executed statement without both numbers, or no statement at all, makes
+// both totals null with a reason: never a partial sum, never zero.
+export function d1Rows(c, base = {}) {
+  const d = (k) => (c[k] === undefined ? null : c[k] - (base[k] || 0));
+  const statements = d("d1_statements"), unreported = d("d1_rows_unreported");
+  let reason = null;
+  if (statements === null || unreported === null) reason = "binding_not_metered";
+  else if (statements === 0) reason = "no_statements_executed";
+  else if (unreported > 0) reason = `rows_unreported_by_binding:${unreported}_of_${statements}_statements`;
+  return reason
+    ? { d1_rows_read: null, d1_rows_written: null, d1_rows_unknown_reason: reason }
+    : { d1_rows_read: d("d1_rows_read"), d1_rows_written: d("d1_rows_written"), d1_rows_unknown_reason: null };
+}
+
+// One invocation's D1 statements, when the target counts them.
+function d1Before(target) { return target.counts && Number.isFinite(target.counts.d1_statements) ? target.counts.d1_statements : null; }
+function recordD1(stats, totals, target, before) {
+  if (before === null) { stats.d1_counted = false; totals.d1Unknown = true; return; }
+  const n = target.counts.d1_statements - before;
+  stats.d1.push(n);
+  totals.maxD1 = Math.max(totals.maxD1 ?? 0, n);
 }
 
 function scoredAssets(workloads) {
@@ -379,7 +427,9 @@ async function runHttp(w, { plan, target, replay, observer, dryRun, clock, sleep
     const n = w.dry_run?.requests_per_route ?? 1;
     for (let i = 0; i < n; i++) {
       for (const route of routes) {
+        const d1b = d1Before(target);
         await one(route);
+        recordD1(stats, totals, target, d1b);
         const sub = observer.takeCount();
         stats.subrequests.push(sub);
         totals.maxSub = Math.max(totals.maxSub, sub);
@@ -393,6 +443,7 @@ async function runHttp(w, { plan, target, replay, observer, dryRun, clock, sleep
       const n = Math.max(0, Math.round(step.rps * step.seconds));
       const gap = 1000 / step.rps;
       const inflight = [];
+      const d1b = d1Before(target);
       const t0 = clock();
       for (let i = 0; i < n; i++) {
         const due = t0 + i * gap - clock();
@@ -402,6 +453,11 @@ async function runHttp(w, { plan, target, replay, observer, dryRun, clock, sleep
       await Promise.all(inflight);
       const sub = observer.takeCount();
       stats.subrequests.push(n ? sub / n : 0);
+      // Concurrent invocations share the D1 counter: the step mean only, and
+      // no per-invocation maximum for the run.
+      stats.d1_paced = true; totals.d1Unknown = true;
+      if (d1b === null) stats.d1_counted = false;
+      else { const used = target.counts.d1_statements - d1b; stats.d1_total = (stats.d1_total ?? 0) + used; stats.d1.push(n ? used / n : 0); }
     }
   }
   replay.setFaults({});
@@ -430,7 +486,9 @@ async function runScheduled(w, { plan, target, observer, dryRun, clock, totals }
         for (const j of jobs.filter((x) => x.available)) {
           observer.takeCount();
           const before = errors.length;
+          const d1b = d1Before(target);
           const r = await timed(clock, () => target.scheduled(j.cron));
+          recordD1(stats, totals, target, d1b);
           stats.requests++;
           totals.scheduled_ticks++;
           stats.latencies.push(r.ms);
