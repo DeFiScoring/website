@@ -159,6 +159,67 @@
       "proposed_register_row": "outside-compute-model-research"
     },
     {
+      "id": "lending_liquidation",
+      "name": "Lending liquidation and bad-debt simulation with DEX depth",
+      "method_terms": [
+        "liquidation (and bad[- ]debt )?simulat",
+        "bad[- ]debt simulat"
+      ],
+      "question": "For a lending market, does a path-dependent replay of liquidations against available depth explain recorded shortfalls better than the single-step health-factor calculation?",
+      "target": "shortfall, reserve drawdown, bad debt, liquidation delay and the share of positions not profitably liquidatable, as scenario results with ranges for a stated shock",
+      "extends_issue": 231,
+      "spec": "docs/models/lending-liquidation.md",
+      "research_issue": 509,
+      "state": "gate_unmet",
+      "execution_venue": "unknown",
+      "venue_note": "Only the synthetic reference case exists (validation/lib/liquidation-reference.js: three positions, two steps). No fit or market-scale run was measured.",
+      "proposed_register_row": "position-level-lending-data",
+      "additional_entry_conditions": [
+        {
+          "id": "lending_track_gate",
+          "check": "The lending protocol track passes its gate",
+          "owner_issue": 505,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "collateral_depth_observations",
+          "check": "Depth observations at ladder sizes exist for each collateral asset in scope (#177 liquidityAtLadder)",
+          "owner_issue": 177,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "position_source_admissible",
+          "check": "A position-level source is recorded as admissible, including the right to publish results built on it",
+          "owner_issue": 195,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "compute_row_approved",
+          "check": "The outside-compute row is approved by the designated owner in the #202 register",
+          "owner_issue": 202,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "replay_episodes_archived",
+          "check": "Replay episodes from the loss-event record exist in the point-in-time archive",
+          "owner_issue": 507,
+          "state": "not_met",
+          "evidence": null
+        },
+        {
+          "id": "baseline_margin_set",
+          "check": "The margin over the single-step baseline that would justify a build is set after baseline measurement",
+          "owner_issue": 509,
+          "state": "not_met",
+          "evidence": null
+        }
+      ]
+    },
+    {
       "id": "reinforcement_learning",
       "name": "Reinforcement learning",
       "method_terms": [
@@ -453,6 +514,46 @@
       "value": null,
       "measured_at": null,
       "evidence": null
+    },
+    {
+      "family": "lending_liquidation",
+      "kind": "archive_depth",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 245,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "lending_liquidation",
+      "kind": "reviewed_events",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 249,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "lending_liquidation",
+      "kind": "baseline_report",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 248,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
+    },
+    {
+      "family": "lending_liquidation",
+      "kind": "lineage_change_control",
+      "minimum": "pending_baseline_measurement",
+      "state": "not_measurable_yet",
+      "blocking_issue": 185,
+      "value": null,
+      "measured_at": null,
+      "evidence": null
     }
   ],
   "proposed_register_rows": [
@@ -474,6 +575,30 @@
         {
           "issue": "#529",
           "milestone": "M2",
+          "relation": "later"
+        },
+        {
+          "issue": "#509",
+          "milestone": "M3",
+          "relation": "later"
+        }
+      ],
+      "submitted_to": "#202",
+      "submission": "proposed"
+    },
+    {
+      "id": "position-level-lending-data",
+      "item": "Position-level lending data: per-borrower collateral and debt for each lending market in scope, from a source whose terms allow publishing results built on it",
+      "unlocks": "Replaying recorded liquidation episodes in the lending liquidation and bad-debt simulation (#509)",
+      "without_it": "Only the synthetic reference case runs; the existing single-step health-factor calculation for positions already in a scanned portfolio (#231) is unchanged",
+      "earliest_milestone": "M3",
+      "owner": "designated owner",
+      "status": "undecided",
+      "decision": null,
+      "consumers": [
+        {
+          "issue": "#509",
+          "milestone": "M3",
           "relation": "later"
         }
       ],
