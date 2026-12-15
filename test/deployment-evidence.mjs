@@ -284,7 +284,7 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
 {
   const doc = readFileSync("docs/data-contracts/deployment-evidence.md", "utf8");
   check("contract doc states the library version and has a History line for it",
-    doc.includes(`Version: ${DEPLOYMENT_EVIDENCE_VERSION}`) && new RegExp(`- ${DEPLOYMENT_EVIDENCE_VERSION.replace(/\./g, "\\.")} \\(`).test(doc));
+    doc.includes(`Version: ${DEPLOYMENT_EVIDENCE_VERSION}`) && new RegExp(`- ${DEPLOYMENT_EVIDENCE_VERSION.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")} \\(`).test(doc));
   const missing = [];
   for (const [rec, fields] of Object.entries(FIELD_SPECS)) {
     const start = doc.indexOf(`#### ${rec}`);
