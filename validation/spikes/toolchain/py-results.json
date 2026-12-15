@@ -1,0 +1,17 @@
+{
+  "toolchain": "python 3.13.18 numpy 2.1.3 arch 7.2.0",
+  "hand_sample_sd": 0.019235384061671346,
+  "sample_sd": 0.009621840931151905,
+  "hist_var99": 0.0251068689214733,
+  "garch": {
+    "omega": 2.261166135953129e-06,
+    "alpha": 0.07961717535500126,
+    "beta": 0.8970739250001472,
+    "persistence": 0.9766911003551484,
+    "sigma_next": 0.00931460834163893,
+    "neg_loglik_gauss": -6529.107610964202,
+    "converged": true
+  },
+  "fit_ms": 18.8,
+  "peak_rss_mb": 142.6
+}

@@ -12,7 +12,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
-import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf } from "../worker/lib/job-lag.js";
+import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS } from "../worker/lib/job-lag.js";
 import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
 
 const results = [];
@@ -74,6 +74,20 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   const late = await jobLag(env, "rescore", { now: NOW, thresholds: { lag_budget_ms: 2 * HOUR } });
   check("lagging: firing and succeeding but the backlog is older than the budget",
     late.state === "lagging" && /backlog is growing/.test(late.warning), late.warning);
+}
+
+/* ---------- the failing threshold: 1 failed run is not failing, 2 are ---------- */
+{
+  const env = fresh();
+  const r1 = await beginRun(env, "alert-scan", { now: NOW - 10 * MIN });
+  await finishRun(env, r1, { outcome: "failed", errorClass: "db_query_failed", now: NOW - 10 * MIN + 1000 });
+  const one = await jobLag(env, "alert-scan", { now: NOW - 6 * MIN });
+  const r2 = await beginRun(env, "alert-scan", { now: NOW - 5 * MIN });
+  await finishRun(env, r2, { outcome: "failed", errorClass: "db_query_failed", now: NOW - 5 * MIN + 1000 });
+  const two = await jobLag(env, "alert-scan", { now: NOW - 4 * MIN });
+  check("threshold is 2 (owner decision): one failed run is not failing, the second is",
+    DEFAULT_THRESHOLDS.consecutive_failures === 2 && one.state !== "failing" && one.consecutive_failures === 1 && two.state === "failing" && two.consecutive_failures === 2,
+    { one: [one.state, one.consecutive_failures], two: [two.state, two.consecutive_failures] });
 }
 
 /* ---------- failing, cleared by a success ---------- */

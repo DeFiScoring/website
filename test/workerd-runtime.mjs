@@ -407,6 +407,22 @@ await group("A", "local D1 migrations on populated data", async () => {
   check(`wrangler d1 migrations apply --local: 0001–${SEED_AT} on an empty D1`, m1.ok && m1.applied.length === H.migrationFiles(undefined, SEED_AT).length, m1);
   const seed = H.d1ExecuteCli(w, { file: SEED });
   check("wrangler d1 execute --local --file: the populated fixture loads", seed.ok, seed.out.slice(-400));
+  {
+    // wrangler's local D1 commands run their own Miniflare. Point its proxy at
+    // a local socket that records every CONNECT: none may be made (S07-N49).
+    // spawnSync blocks this event loop, so connections queue in the backlog
+    // and are counted once the command returns.
+    const net = await import("node:net");
+    const seen = [];
+    const trap = net.createServer((sock) => { seen.push(sock.remoteAddress); sock.once("data", (b) => seen.push(b.toString().split("\r\n")[0])); sock.destroy(); });
+    await new Promise((res) => trap.listen(0, "127.0.0.1", res));
+    const proxy = `http://127.0.0.1:${trap.address().port}`;
+    const probe = H.d1ExecuteCli(w, { command: "SELECT 1 AS one", env: { HTTPS_PROXY: proxy, https_proxy: proxy, HTTP_PROXY: proxy, http_proxy: proxy } });
+    await new Promise((res) => setTimeout(res, 200));
+    trap.close();
+    check("wrangler d1 execute --local makes no outbound connection (no request.cf fetch to workers.cloudflare.com)",
+      probe.ok && probe.results[0]?.one === 1 && seen.length === 0, { ok: probe.ok, connections: seen });
+  }
   const q = (sql) => H.d1ExecuteCli(w, { command: sql }).results;
   const countsSql = (names) => names.map((t) => `SELECT '${t}' AS t, COUNT(*) AS n FROM "${t}"`).join(" UNION ALL ");
   const tablesBefore = q("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name").map((r) => r.name);
@@ -658,11 +674,32 @@ await group("M", "load-test metering (scripts/loadtest/metering.mjs) around D1 i
   // Same cases on the shim: counts must be identical; whether the binding
   // throws may differ only where the shim is known not to match workerd.
   const shimRows = await runMeteringContract(new D1(fs.mkdtempSync(path.join(os.tmpdir(), "shim-m-"))));
-  const KNOWN_THROW_DIFF = new Set(["empty_batch_counts_zero"]); // workerd rejects batch([]); test/d1.mjs returns []
+  // test/d1.mjs now rejects batch([]) as workerd does; no deviation is expected.
+  const KNOWN_THROW_DIFF = new Set();
   const cmp = rows.map((x, i) => ({ id: x.id, workerd: { got: x.got, threw: x.threw }, shim: { got: shimRows[i].got, threw: shimRows[i].threw } }));
   check("workerd and the shim count d1_statements identically on every case", cmp.every((c) => c.workerd.got === c.shim.got), cmp);
   const throwDiffs = cmp.filter((c) => c.workerd.threw !== c.shim.threw).map((c) => c.id);
-  check("…and throw identically, except the known empty-batch deviation", throwDiffs.every((id) => KNOWN_THROW_DIFF.has(id)), throwDiffs);
+  check("…and throw identically (the shim rejects an empty batch, as workerd does)", throwDiffs.every((id) => KNOWN_THROW_DIFF.has(id)), throwDiffs);
+  // D1 limits node:sqlite does not have: both sides must accept 100 bound
+  // parameters, refuse 101, and refuse an empty batch.
+  {
+    const limits = async (db) => {
+      await db.prepare("CREATE TABLE IF NOT EXISTS lim (id TEXT PRIMARY KEY)").run();
+      const at = async (n) => {
+        const ids = Array.from({ length: n }, (_, i) => "x" + i);
+        try { await db.prepare(`SELECT COUNT(*) AS c FROM lim WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).first(); return "ok"; }
+        catch (e) { return /too many SQL variables/.test(e.message) ? "too_many" : "other:" + e.message; }
+      };
+      let empty;
+      try { await db.batch([]); empty = "ok"; } catch (e) { empty = /No SQL statements/.test(e.message) ? "no_statements" : "other:" + e.message; }
+      return { p100: await at(100), p101: await at(101), empty_batch: empty };
+    };
+    const w = await limits(await r.d1());
+    const s2 = await limits(new D1(fs.mkdtempSync(path.join(os.tmpdir(), "shim-lim-"))));
+    const want = { p100: "ok", p101: "too_many", empty_batch: "no_statements" };
+    check("D1 limits: workerd accepts 100 bound parameters, refuses 101, refuses an empty batch", JSON.stringify(w) === JSON.stringify(want), w);
+    check("…and test/d1.mjs answers the same, so unbounded IN lists fail in npm test", JSON.stringify(s2) === JSON.stringify(want), s2);
+  }
   for (const id of throwDiffs) console.log(`NOTE  shim deviation: ${id}: workerd throws, test/d1.mjs does not (counts match)`);
   findings.push({ group: "M", name: "metering contract: workerd vs shim", detail: cmp });
 });

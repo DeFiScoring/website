@@ -13,9 +13,9 @@
  *   - a failing read makes no more outbound calls than its tier count allows.
  *
  * Reads that currently turn an injected outage into something that looks
- * like data are listed in KNOWN_DEFECTS with the issue that owns the fix. The
- * suite pins today's behaviour: when the code is fixed the entry stops
- * matching and the suite asks for it to be removed.
+ * like data are registered in test/known-failures.json (#568) with the issue
+ * that owns the fix. The suite pins today's behaviour: when the code is fixed
+ * the entry stops matching and the suite asks for it to be retired.
  *
  * Fail-closed: the harness throws on any request to a host it does not know,
  * and the suite fails if any such request happened. No network, no secrets.
@@ -30,6 +30,7 @@ import { loadInventory, tiersFor } from "../scripts/coverage-inventory.mjs";
 import {
   installProviderHarness, FAULT_KINDS, SYNTH, OVERRIDE_HOST, forgetfulKv,
 } from "./lib/provider-faults.mjs";
+import { createRegister, load } from "./lib/known-failures.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -55,47 +56,22 @@ const INVOKE = {
   priceNative: (c, env) => prices.priceNative(c, env, "USD"),
   priceTokensWithFallback: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: T, symbol: "SYN" }], "USD"),
   priceMultipleNatives: (c, env) => prices.priceMultipleNatives(env, "USD", [c.nativeCoingeckoId]),
-  getNftCollections: (c, env) => nft.getNftCollections(c, env, A),
+  // #123: the reader returns a #119 value object. An observed answer is
+  // compared by its collections; an outage stays the object, which
+  // classify() reads as "status-unavailable" (the inventory's documented result).
+  getNftCollections: (c, env) => nft.getNftCollections(c, env, A).then((r) => (r && r.status === "unavailable" ? r : r.collections)),
   getAllNftCollections: (c, env) => nft.getAllNftCollections(env, A, [c]).then((r) => r[0].collections),
 };
 
-// Today's behaviour that the matrix flags. `result` is the observed result
-// class, `tiers` whether the read stopped at the first tier or tried them
-// all. Remove an entry when its fix lands.
-const KNOWN_DEFECTS = {
-  "alchemyRpcBatch:error-envelope": {
-    result: "all-slots-empty", tiers: "all", issue: "#119",
-    note: "a batch whose every call errored resolves to undefined slots instead of throwing",
-  },
-  "getNativeBalance:error-envelope": {
-    result: "zero", tiers: "stops-at-moralis", issue: "#119",
-    note: "a Moralis 200 error body is read as balance 0: a fabricated zero balance",
-  },
-  "getErc20Balances:error-envelope": {
-    result: "empty-array", tiers: "stops-at-moralis", issue: "#119",
-    note: "a Moralis 200 error body is read as 'holds no tokens'",
-  },
-  "priceTokens:error-envelope": {
-    result: "error-as-data", tiers: "all", issue: "#119",
-    note: "the CoinGecko error body is returned (and cached 60 s) as the price map",
-  },
-  "priceTokensWithFallback:error-envelope": {
-    result: "error-as-data", tiers: "all", issue: "#119",
-    note: "the CoinGecko error body survives the merge into the returned price map",
-  },
-  "priceMultipleNatives:error-envelope": {
-    result: "error-as-data", tiers: "all", issue: "#119",
-    note: "the CoinGecko error body is returned as the native price map",
-  },
-  "getNftCollections:error-envelope": {
-    result: "empty-array", tiers: "first", issue: "#119",
-    note: "a 200 error body from the first NFT tier reads as 'no collections' and later tiers are never tried",
-  },
-  "getAllNftCollections:error-envelope": {
-    result: "empty-array", tiers: "first", issue: "#119",
-    note: "as getNftCollections, per chain",
-  },
-};
+// Today's behaviour that the matrix flags is registered in
+// test/known-failures.json (#568) as "<read>:<fault kind>" with its signature:
+// `result`, the observed result class, and `tiers`, whether the read stopped at
+// the first tier or tried them all ("all", "first" or "stops-at-<provider>").
+// The defect must still match on every chain; a different result, a different
+// tier shape, or an expired entry fails the suite. Retire an entry when its
+// fix lands. getNftCollections / getAllNftCollections:error-envelope were fixed
+// by #123 (#281): a 200 error body is unavailable and the next tier is tried.
+const KF = createRegister("provider-matrix");
 
 function classify(threw, v) {
   if (threw) return "throws";
@@ -108,6 +84,8 @@ function classify(threw, v) {
   }
   if (v && typeof v === "object") {
     if (v.ok === false) return "ok-false";
+    // A #119 value object that says it has no value (the #123 NFT reader).
+    if (v.status === "unavailable" && "collections" in v) return "status-unavailable";
     if (Object.keys(v).length === 0) return "empty-object";
     if ("status" in v || "error" in v) return "error-as-data";
   }
@@ -160,7 +138,8 @@ for (const op of outbound) {
     for (const kind of FAULT_KINDS) {
       const got = await run(op.fn, chain, { fault: () => kind });
       const key = `${op.fn}:${kind}`;
-      const defect = KNOWN_DEFECTS[key];
+      const entry = KF.has(key) ? KF.entry(key) : null;
+      const defect = entry ? entry.signature : null;
       if (defect) {
         // `tiers` in a defect: "all" (every available tier tried), "first"
         // (stopped after the first), or "stops-at-<provider>".
@@ -170,10 +149,13 @@ for (const op of outbound) {
           : defect.tiers === "first" ? got.seq.length === 1
           : got.seq.at(-1) === defect.tiers.replace("stops-at-", "");
         const tierShape = got.seq.join(">");
-        const matches = got.kind === defect.result && shapeOk;
+        // Observed in the register's terms: the registered tier shape when the
+        // calls fit it, otherwise the actual sequence.
+        const al = KF.allowance(key, { result: got.kind, tiers: shapeOk ? defect.tiers : tierShape });
+        const matches = al.status === "allowed";
         if (!defectSeen.has(key)) defectSeen.set(key, { matched: 0, unmatched: [] });
         const s = defectSeen.get(key);
-        if (matches) s.matched++; else s.unmatched.push({ chain: chain.id, got: got.kind, tierShape });
+        if (matches) s.matched++; else s.unmatched.push({ chain: chain.id, got: got.kind, tierShape, allowance: al.status });
       } else if (got.kind !== op.on_total_failure || JSON.stringify(got.seq) !== JSON.stringify(tiers)) {
         problems.fault.push({ fn: op.fn, chain: chain.id, kind, want: { result: op.on_total_failure, tiers }, got: { result: got.kind, seq: got.seq } });
       }
@@ -213,12 +195,13 @@ check("a failure is distinguishable from a verified-empty answer unless the inve
 check("no failing read makes more than two calls per available tier",
   problems.budget.length === 0, problems.budget.slice(0, 5));
 
-for (const [key, d] of Object.entries(KNOWN_DEFECTS)) {
-  const s = defectSeen.get(key);
-  check(`known defect still present (${d.issue}) — ${key}: ${d.note}`,
+for (const e of load().entries.filter((x) => x.suite === "provider-matrix")) {
+  const s = defectSeen.get(e.case);
+  check(`known defect still present (${e.issue}, ${e.cause}) — ${e.case}: ${e.note}`,
     s && s.matched > 0 && s.unmatched.length === 0,
-    s ? { unmatched: s.unmatched.slice(0, 3), hint: "fixed? remove it from KNOWN_DEFECTS" } : "never exercised");
+    s ? { unmatched: s.unmatched.slice(0, 3), hint: "fixed? retire it in test/known-failures.json with a check of the fixed behaviour" } : "never exercised");
 }
+console.log(KF.line());
 
 // Every fault kind reaches every provider the inventory names.
 const exercised = new Set();

@@ -353,6 +353,36 @@ async function runAll(mutation = null) {
   return out;
 }
 
+// For the designated owner: the same facts as the JSON, in plain words.
+function renderReadinessMarkdown(r) {
+  const word = { passed: "Passed", failed: "Failed", "not-applicable-yet": "Not applicable yet" };
+  const mod = (m) => m.kind === "production" ? `\`${m.module}\` (${m.issue})` : `\`${m.module}\` (test double for ${m.stands_for})`;
+  const lines = [
+    `# Bring-your-own-node readiness (#215)`,
+    ``,
+    `Commit \`${r.commit}\` · stage: ${r.stage}`,
+    ``,
+    `**Suite: ${r.ready}.** M1 node-track gate (outcomes 1, 2, 7): **${r.m1_node_track_gate}**. ` +
+      (r.decided_by_production === "all" ? "Every outcome was decided by production code." :
+        `Outcomes ${r.outcomes_decided_by_a_double.join(", ")} were decided at least partly by test doubles, so a pass there shows the contract holds on fixtures, not that production code meets it.`),
+    ``,
+    `| # | Outcome | Result | Adapter kinds | Checks | Decided by | Not applicable yet |`,
+    `|---|---|---|---|---|---|---|`,
+    ...r.outcomes.map((o) => `| ${o.id} | ${o.title} | ${word[o.status] || o.status} | ${o.adapter_kinds.join(", ")} | ${o.checks_executed - o.checks_failed}/${o.checks_executed} | ${o.decided_by.map(mod).join("; ")} | ${o.not_applicable_yet.join("; ") || "None"} |`),
+    ``,
+    `## Production modules on this commit that this suite does not drive yet`,
+    ``,
+    ...(r.production_modules_not_yet_driven.length
+      ? r.production_modules_not_yet_driven.map((m) => `- \`${m.module}\` (${m.issue}): would decide outcomes ${m.outcomes.join(", ")}. Exercised today by ${m.see_also}.`)
+      : ["None."]),
+    ...(r.production_modules_absent.length ? [``, `Not on this commit yet: ${r.production_modules_absent.map((m) => `\`${m.module}\` (${m.issue})`).join(", ")}.`] : []),
+    ``,
+    `Mutation fixtures: ${r.mutation_fixtures}, each required to fail its own outcome only. Offline: no real node, credential or network was used.`,
+    ``,
+  ];
+  return lines.join("\n");
+}
+
 function commit() {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(); } catch { return "unknown"; }
@@ -382,6 +412,34 @@ for (const [m, desc] of Object.entries(MUTATIONS)) {
   record(`${m} ${desc}: fails outcome ${target} only`, failedIds.length === 1 && failedIds[0] === target && othersSame, { failed: failedIds });
 }
 
+// ---- what decided each outcome --------------------------------------------------
+// A pass is only as strong as the code that produced it. Each outcome names the
+// modules whose answer decided it, as "production" (worker code that would run
+// in the Worker) or "reference_double" (test code standing in until the
+// production module is driven here). Production modules that already exist on
+// this base but are not yet driven by this suite are listed separately, so the
+// report never reads as production readiness while a double decides.
+const exists = (rel) => fs.existsSync(path.join(root, rel));
+const P = (module, issue) => ({ module, issue, kind: "production" });
+const D = (module, stands_for) => ({ module, stands_for, kind: "reference_double" });
+const FOLLOWER = D("test/sim/replay.mjs", "#208 checkpoint follower");
+const DECIDED_BY = {
+  "1": [FOLLOWER, ...(iface ? [P("worker/lib/chain/interface.js", "#205")] : [])],
+  "2": [...(registryLib ? [P("worker/lib/provider-registry.js", "#204")] : []), FOLLOWER],
+  "3": [FOLLOWER],
+  "4": [...(freshnessLib ? [P("worker/lib/freshness.js", "#146")] : []), FOLLOWER],
+  "5": [FOLLOWER],
+  "6": [D("test/sim/credentials.mjs", "#210 credential store"), FOLLOWER],
+  "7": [D("test/node-acceptance.mjs outbound guard", "CI with outbound network disabled (#81)")],
+};
+const NOT_YET_DRIVEN = [
+  { module: "worker/lib/chain/checkpoint.js", issue: "#208", outcomes: ["1", "3", "5"], see_also: "test/node-journey.mjs steps 3, 5, 6" },
+  { module: "worker/lib/chain/health.js", issue: "#209", outcomes: ["3", "4"], see_also: "test/node-journey.mjs step 5, test/endpoint-health.mjs" },
+  { module: "worker/lib/chain/routing-policy.js", issue: "#258", outcomes: ["3", "6"], see_also: "test/node-journey.mjs steps 4, 5, 7" },
+  { module: "worker/lib/chain/credentials.js", issue: "#210", outcomes: ["6"], see_also: "test/chain-credentials.mjs" },
+].map((m) => ({ ...m, present: exists(m.module) }));
+const doubleDecided = Object.entries(DECIDED_BY).filter(([, ms]) => ms.some((m) => m.kind === "reference_double")).map(([id]) => id);
+
 const report = {
   suite: "node-acceptance", issue: "#215", commit: commit(), stage: "fixture-chain (pre-M3)",
   ready: baseline.every((o) => o.status === "passed") ? "ready" : "not ready",
@@ -390,13 +448,25 @@ const report = {
     id: o.id, title: o.title, status: o.status, adapter_kinds: [...o.kinds].sort(),
     checks_executed: o.checks.length, checks_failed: o.checks.filter((c) => !c.ok).length,
     not_applicable_yet: o.na.map((n) => n.name), notes: o.notes,
+    decided_by: DECIDED_BY[o.id] || [],
   })),
+  // "production" only when no outcome is decided by a reference double.
+  decided_by_production: doubleDecided.length ? "partial" : "all",
+  outcomes_decided_by_a_double: doubleDecided,
+  production_modules_not_yet_driven: NOT_YET_DRIVEN.filter((m) => m.present),
+  production_modules_absent: NOT_YET_DRIVEN.filter((m) => !m.present).map(({ module, issue }) => ({ module, issue })),
   mutation_fixtures: Object.keys(MUTATIONS).length,
   integrations_present: { provider_registry_204: !!registryLib, chain_interface_205: !!iface, freshness_146: !!freshnessLib },
 };
 const reportJson = JSON.stringify(report, null, 2);
-record("readiness report contains no hostname, URL, port or credential reference", !/https?:|127\.0\.0\.1|localhost|\.invalid|cred:|bind:|:\d{2,5}\b/.test(reportJson), null);
+const reportMd = renderReadinessMarkdown(report);
+const LEAK = /https?:|127\.0\.0\.1|localhost|\.invalid|cred:|bind:|:\d{2,5}\b/;
+record("readiness report contains no hostname, URL, port or credential reference", !LEAK.test(reportJson), null);
+record("readiness report (Markdown) contains no hostname, URL, port or credential reference", !LEAK.test(reportMd), null);
+record("readiness report names what decided every outcome, and says 'partial' while a reference double decides any", report.outcomes.every((o) => o.decided_by.length > 0) &&
+  report.decided_by_production === (report.outcomes.some((o) => o.decided_by.some((m) => m.kind === "reference_double")) ? "partial" : "all"), report.outcomes_decided_by_a_double);
 if (process.env.NODE_READINESS_OUT) fs.writeFileSync(process.env.NODE_READINESS_OUT, reportJson + "\n");
+if (process.env.NODE_READINESS_MD) fs.writeFileSync(process.env.NODE_READINESS_MD, reportMd);
 
 console.log("\n\x1b[1mReadiness\x1b[0m");
 for (const o of report.outcomes) console.log(`  ${o.id}  ${o.status.padEnd(19)} ${o.adapter_kinds.join(", ")}${o.not_applicable_yet.length ? "   n/a: " + o.not_applicable_yet.length : ""}`);

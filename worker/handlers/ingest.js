@@ -160,7 +160,8 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     const cap = env.BACKFILL_SUBREQUEST_BUDGET != null ? Math.min(left, Number(env.BACKFILL_SUBREQUEST_BUDGET)) : left;
     if (cap <= 0 || fwd.outcome === "aborted") return { ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } };
     const disabledSources = new Set(sources.filter((s) => s && s.enabled === false).map((s) => s.source_id));
-    const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run, disabledSources });
+    const configuredSources = new Set(sources.filter((s) => s && s.source_id).map((s) => s.source_id));
+    const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run, disabledSources, configuredSources });
     if (bf.outcome === "skipped") return { ...fwd, backfill: bf };
     const outcome = fwd.outcome === "skipped" ? (bf.outcome === "failed" ? "failed" : bf.outcome) : fwd.outcome;
     return { ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf };

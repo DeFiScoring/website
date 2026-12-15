@@ -207,6 +207,18 @@ async function states(browser, base, vp) {
   ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));
   await o.ctx.close();
 
+  // N39: an outage offers "Try again", and it recovers once the source answers.
+  let down = true;
+  o = await open(browser, base, vp, "/research/", { route: { fixture: (route) => down ? route.abort("failed") : route.continue() } });
+  await settled(o.page);
+  const retry = o.page.locator('#rs-results a:has-text("Try again")');
+  ok(`${vp.name} network failure: unavailable with a Try again link`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && (await retry.count()) === 1);
+  down = false;
+  await retry.focus(); await o.page.keyboard.press("Enter");
+  await o.page.waitForSelector("#rs-table", { timeout: 10000 }).catch(() => {});
+  ok(`${vp.name} network failure → Try again: the table loads`, (await rowIds(o.page)).length === 25);
+  await o.ctx.close();
+
   // NFT cohort switch.
   o = await open(browser, base, vp, "/research/");
   await settled(o.page);
@@ -266,11 +278,27 @@ async function compareTray(browser, base, vp) {
   ok(`${vp.name} tray: remove from the tray unchecks the row and focuses it`, !(await page.$eval(box(AUR), (b) => b.checked)) &&
     (await page.evaluate(() => document.activeElement.dataset.compare)) === AUR && !(await page.$eval(box(AUR), (b) => b.disabled)));
   ok(`${vp.name} tray: no horizontal page scroll`, (await fits(page, vp)).ok);
+  // N35: open an asset from the list, then Back: the same picks, in the same order, boxes checked.
+  const before = await page.$$eval("#rs-tray li [data-unpick]", (b) => b.map((x) => x.dataset.unpick));
+  await Promise.all([page.waitForURL(/\/research\/asset\//), page.click("#rs-table tbody tr:first-child a[href*='/research/asset/']")]);
+  await page.goBack();
+  await settled(page);
+  await page.waitForFunction((n) => document.querySelectorAll("#rs-tray li").length === n, before.length);
+  const after = await page.$$eval("#rs-tray li [data-unpick]", (b) => b.map((x) => x.dataset.unpick));
+  ok(`${vp.name} tray: Back from an asset restores the picks in order, boxes checked`, after.join() === before.join() &&
+    (await page.$$eval("input[data-compare]:checked", (bs) => bs.map((b) => b.dataset.compare))).every((id) => before.includes(id)), { before, after });
   const href = await page.getAttribute("#rs-tray a.rs-tray-go", "href");
   await page.click("#rs-tray a.rs-tray-go");
   await page.waitForSelector("#rc-table", { timeout: 10000 });
   const cols = await page.$$eval("#rc-table thead th[data-subject]", (t) => t.map((x) => x.dataset.subject));
   ok(`${vp.name} tray: hands off to the comparison in the same order`, cols.join(",") === decodeURIComponent(href.split("ids=")[1]), { cols, href });
+  // N35: from the comparison to an asset and Back: the comparison keeps its assets.
+  const cmpUrl = page.url();
+  await Promise.all([page.waitForURL(/\/research\/asset\//), page.click("#rc-table a[href*='/research/asset/']")]);
+  await page.goBack();
+  await page.waitForSelector("#rc-table", { timeout: 10000 });
+  ok(`${vp.name} compare: Back from an asset keeps the same assets in the same order`, page.url() === cmpUrl &&
+    (await page.$$eval("#rc-table thead th[data-subject]", (t) => t.map((x) => x.dataset.subject))).join(",") === cols.join(","));
   ok(`${vp.name} tray: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }

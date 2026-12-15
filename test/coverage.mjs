@@ -5,8 +5,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
-import { computeCoverage, splitByChain, persistCoverage, coverageSeries, ALL_CHAINS, WORDING } from "../worker/lib/coverage.js";
-import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { computeCoverage, splitByChain, persistCoverage, coverageSeries, ALL_CHAINS, WORDING, COVERAGE_RULES_VERSION } from "../worker/lib/coverage.js";
+import { buildSnapshot, persistSnapshot as persistChecked } from "../worker/lib/rank-snapshot.js";
+// These fixtures publish snapshots built from declared inputs that are not
+// stored as observations, so the publication precondition (#589: ranked rows
+// reconcile with the stored observations they cite) is switched off here,
+// explicitly. test/rank-snapshot.mjs section "publication reconciles" covers it.
+const persistSnapshot = (db, b, o = {}) => persistChecked(db, b, { reconcile: false, ...o });
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 import { parseDecimal } from "../worker/lib/cap-math.js";
@@ -182,6 +187,24 @@ const find = (res, chain, metric) => res.metrics.find((m) => m.chain === chain &
   const rb = JSON.parse(await rk.text());
   const cm = rb.meta.coverage.snapshot.coverage_metrics;
   check("#166 ranking metadata carries the snapshot's coverage", Array.isArray(cm) && cm.find((m) => m.metric === "entity").numerator === "25" && cm.find((m) => m.metric === "cap_weighted").reference_source === "src:reference-fixture", cm);
+}
+
+// Size cut in the eligible denominator (owner decision on #169, 2026-12-10; rules 1.1.0).
+{
+  const row = (i, row_status, reason = null, cap_value = null) => ({ subject_id: `ast_${String(i).padStart(26, "0")}`, row_status, reason, cap_value, rank: row_status === "ranked" ? i : null });
+  const rows = [row(1, "ranked", null, "300.000000"), row(2, "ranked", null, "200.000000"), row(3, "withheld", "stale-input"),
+    row(4, "excluded", "outside-cohort-size"), row(5, "excluded", "outside-cohort-size"), row(6, "excluded", "identity-unresolved"), row(7, "pending", "inclusion-pending")];
+  const header = { snapshot_at: "2026-12-01T00:00:00.000Z", n_catalogued: 7, n_eligible: 3, n_ranked: 2 };
+  const res = computeCoverage({ header, rows });
+  const e = res.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity");
+  const c = res.metrics.find((m) => m.chain === ALL_CHAINS && m.metric === "entity_catalogued");
+  check("size cut: rules 1.1.0; entity 2/5 = ranked 2 + withheld 1 + size-cut 2, other exclusions and pending left out",
+    COVERAGE_RULES_VERSION === "1.1.0" && e.numerator === "2" && e.denominator === "5" && e.ratio === "0.400000" &&
+    e.remainder["excluded:outside-cohort-size"] === 2 && e.remainder["withheld:stale-input"] === 1 && !("excluded:identity-unresolved" in e.remainder) && !("pending:inclusion-pending" in e.remainder), e);
+  check("size cut: catalogued stays 2/7, and the snapshot's own n_eligible (3) still reconciles", c.denominator === "7" && c.ratio === "0.285714");
+  let threw = false; try { computeCoverage({ header: { ...header, n_eligible: 5 }, rows }); } catch { threw = true; }
+  check("size cut: a header that counts size-cut rows in n_eligible does not reconcile (the snapshot is unchanged)", threw);
+  check("size cut: the entity wording names subjects outside the cohort size", /outside the cohort size/.test(WORDING.entity));
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -90,6 +90,9 @@ async function menu(browser, base, vp) {
   const copied = await page.evaluate(() => (document.querySelector("[data-vw-url]") || {}).value || "clipboard");
   ok(`${vp.name} signed-out: copy link works (clipboard or selected address)`, copied === "clipboard" || /\/research\/\?band=low$/.test(copied), copied);
   ok(`${vp.name} signed-out: nothing written`, !writes(st).length);
+  // N37: the sign-in link returns to this exact filtered page.
+  ok(`${vp.name} signed-out: sign-in link returns to this filtered page`, (await page.getAttribute(".vw-menu__body [data-access-reason] a", "href")) === "/account/?next=" + encodeURIComponent("/research/?band=low"),
+    await page.getAttribute(".vw-menu__body [data-access-reason] a", "href"));
   await ctx.close();
 
   // Save live and pinned; name conflict.
@@ -111,10 +114,17 @@ async function menu(browser, base, vp) {
   await page.click("[data-vw-save] button[type=submit]");
   await page.waitForSelector('[data-vw-open="vw_new6"]');
   ok(`${vp.name} save pinned: as_of is the snapshot on screen`, writes(st).filter((c) => c.method === "POST")[1].body.as_of === "2026-12-01");
+  const prevView = JSON.stringify(st.data.views.find((v) => v.kind === "index" && v.name === "Low risk by name"));
+  const count = st.data.views.length, urlBefore = page.url(), listBefore = await page.$$eval("[data-vw-open]", (b) => b.map((x) => x.textContent));
   await page.fill('input[name="name"]', "Low risk by name");
   await page.click("[data-vw-save] button[type=submit]");
   await page.waitForSelector("[data-vw-msg] [role=alert]");
   ok(`${vp.name} name conflict: said, focus back on the name`, /already have a view called/.test(await page.textContent("[data-vw-msg]")) && (await page.evaluate(() => document.activeElement.name)) === "name");
+  // N26: a duplicate name never overwrites or adds: the earlier view, the list and the screen stay as they were.
+  ok(`${vp.name} name conflict: earlier view unchanged, nothing added or patched`, prevView && JSON.stringify(st.data.views.find((v) => v.kind === "index" && v.name === "Low risk by name")) === prevView &&
+    st.data.views.length === count && !writes(st).some((c) => c.method === "PATCH"), { prevView, count, now: st.data.views.length });
+  ok(`${vp.name} name conflict: list, filters and typed name kept`, JSON.stringify(await page.$$eval("[data-vw-open]", (b) => b.map((x) => x.textContent))) === JSON.stringify(listBefore) &&
+    page.url() === urlBefore && (await page.inputValue('input[name="name"]')) === "Low risk by name");
   await ctx.close();
 
   // Opening a live view gives the same URL and rows as the direct link.
@@ -249,9 +259,22 @@ async function listPage(browser, base, vp) {
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   await ctx.close();
 
+  // N38: signed in but refused (403): "Not permitted", no outage wording, no rename/delete/duplicate controls.
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 403, body: { error: "forbidden" } })));
+  await settledList(page);
+  ok(`${vp.name} list denied: not permitted, no outage wording, no view controls`, (await page.getAttribute("#sv-body [data-access-reason]", "data-access-reason")) === "not_permitted" &&
+    !/did not answer|not available right now|Try again/i.test(await page.textContent("#sv-body")) && (await page.$$("#sv-body button, #sv-body form, #sv-body input")).length === 0, await page.textContent("#sv-body"));
+  await ctx.close();
+
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 401 })));
   await settledList(page);
   ok(`${vp.name} list signed-out: sign in, and says public links already share filters`, /Sign in to save views/.test(await page.textContent("#sv-body")) && /shareable/.test(await page.textContent("#sv-body")));
+  ok(`${vp.name} list signed-out: sign-in link returns to the views list`, (await page.getAttribute("#sv-body [data-access-reason] a", "href")) === "/account/?next=%2Fresearch%2Fviews%2F");
+  await ctx.close();
+  // N37: a server-given sign-in URL that already names a destination is kept as given.
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/?next=%2Fdashboard%2F" } })));
+  await settledList(page);
+  ok(`${vp.name} list signed-out: a sign-in URL with its own next is used as given`, (await page.getAttribute("#sv-body [data-access-reason] a", "href")) === "/account/?next=%2Fdashboard%2F");
   await ctx.close();
   const empty = clone(F.answer); empty.views = []; empty.quota.used = 0;
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ answer: empty })));

@@ -172,13 +172,18 @@
     allocationTables(target, actual, !!positions.length);
 
     if (window.DefiCharts) {
-      try {
-        window.DefiCharts.allocationDoughnut($("risk-target-chart"), target.weights);
-        window.DefiCharts.targetVsActualBars($("risk-bars-chart"), target.weights, positions.length ? actual : {});
-        window.DefiCharts.heatmap($("risk-heatmap"), positions);
-      } catch (e) {
-        console.warn("[risk-profiler] chart render failed:", e);
-      }
+      // Each chart on its own: one that fails to draw hides its canvas and
+      // opens its table, and does not stop the others.
+      // The heatmap is drawn in the DOM, not by Chart.js, and has no table.
+      const draw = (id, fn, hasTable) => {
+        try { fn($(id)); } catch (e) {
+          console.warn("[risk-profiler] " + id + " failed:", e);
+          if (hasTable && window.DefiChartTable && window.DefiChartTable.fallback) window.DefiChartTable.fallback($(id));
+        }
+      };
+      draw("risk-target-chart", (c) => window.DefiCharts.allocationDoughnut(c, target.weights), true);
+      draw("risk-bars-chart", (c) => window.DefiCharts.targetVsActualBars(c, target.weights, positions.length ? actual : {}), true);
+      draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions));
     }
   }
 

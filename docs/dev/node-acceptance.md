@@ -33,8 +33,19 @@ Integrations are used when they are on the base. The report lists which ones wer
 
 ## Readiness report
 
-Set `NODE_READINESS_OUT=path.json` to write it. The report lists each outcome's status, the adapter kinds covered, the counts of executed and failed checks, the N/A items and the commit. A test asserts that it holds no hostname, URL, port or credential reference. The suite exits non-zero if any outcome fails, any mutation is not caught, or outcomes 1, 2 and 7 (the M1 node-track gate) are not `passed`. `ready` stays `not ready` while any outcome is not applicable yet, which is expected before M3.
+Set `NODE_READINESS_OUT=path.json` for the JSON report and `NODE_READINESS_MD=path.md` for the same facts in plain words, written for the designated owner. Each report gives:
+- each outcome's status, the adapter kinds covered, and the counts of executed and failed checks;
+- the not-applicable-yet items and the commit;
+- **what decided each outcome** (`decided_by`): each deciding module is marked `production` (Worker code) or `reference_double` (test code standing in for a production module);
+- `decided_by_production`: `all`, or `partial` while any outcome is decided by a double, with the list of those outcomes;
+- **production modules on the commit that the suite does not drive yet**, with the outcomes they would decide and the suites that exercise them today.
+
+Tests assert that neither report holds a hostname, URL, port or credential reference, and that `decided_by_production` matches the per-outcome entries.
+
+The suite exits non-zero if any outcome fails, any mutation goes uncaught, or outcomes 1, 2 and 7 (the M1 node-track gate) are not `passed`. `ready` stays `not ready` while any outcome is not applicable yet, which is expected before M3.
+
+Publishing the report as a CI artifact is a workflow change. It is requested on #200 (S03, with S04 for release workflows) rather than made here. Dated snapshots are kept under `docs/rehearsals/`.
 
 ## Limits
 
-The ingestion under test is the reference follower in `test/sim/replay.mjs`, not production code. When #208, #209 and #210 land, the outcomes switch to their modules and keep the same assertions. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.
+The ingestion under test is the reference follower in `test/sim/replay.mjs`, not production code. #208 (`checkpoint.js`), #209 (`health.js`) and #258 (`routing-policy.js`) are now on main but not yet driven here, and the readiness report lists them. #210 (`credentials.js`) is in #359. Switching each outcome to its production module, with the same assertions, is the remaining M3 work. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.

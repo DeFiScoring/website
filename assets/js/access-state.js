@@ -29,10 +29,12 @@
  */
 (function (root) {
   "use strict";
-  var REASONS = ["sign_in_required", "tier_required", "quota_exhausted", "rate_limited", "subscription_lapsed", "billing_unavailable"];
+  var REASONS = ["sign_in_required", "tier_required", "quota_exhausted", "rate_limited", "subscription_lapsed", "billing_unavailable", "not_permitted"];
   // Legacy and per-feature error words that mean one of the typed reasons:
   // requireTier()'s upgrade_required; #226 limit_reached; #227 alert_limit_reached.
-  var ALIAS = { upgrade_required: "tier_required", limit_reached: "quota_exhausted", alert_limit_reached: "quota_exhausted" };
+  var ALIAS = { upgrade_required: "tier_required", limit_reached: "quota_exhausted", alert_limit_reached: "quota_exhausted",
+    // A signed-in account the server will not let do this (worker 403 "forbidden").
+    forbidden: "not_permitted", role_required: "not_permitted" };
   var TIER = { free: "Free", pro: "Pro", plus: "Plus", enterprise: "Enterprise" };
   var KEY = {
     "watchlist.size": "assets on watchlists", "alerts.rules": "alert rules", "simulator.runs.day": "stress-lab runs a day",
@@ -59,6 +61,20 @@
     return isNaN(s) ? null : s;
   }
 
+  // The sign-in link brings the reader back to this page (a saved view, a
+  // filtered list) once signed in. Only this site's /account/ page gets a
+  // next= added, and only when it has none; any other URL is used as given.
+  // The account page decides which destinations it honours.
+  function signInHref(u) {
+    u = u || "/account/";
+    try {
+      var t = new URL(u, location.origin);
+      if (t.origin !== location.origin || !/^\/account\/?$/.test(t.pathname) || t.searchParams.has("next") || /^\/account(\/|$)/.test(location.pathname)) return u;
+      t.searchParams.set("next", location.pathname + location.search + location.hash);
+      return t.pathname + t.search;
+    } catch (_) { return u; }
+  }
+
   // Each reason: label, what happened, what still works, and one next step.
   function parts(r, e, feature) {
     var b = bodyOf(e), f = feature || "This feature";
@@ -66,7 +82,7 @@
       case "sign_in_required":
         return { label: "Sign in to use this", text: f + " keeps a list for you, so it needs an account. A free account is enough.",
           rely: "Every published rating, figure and evidence item stays open without an account.",
-          action: { label: "Sign in or create a free account", href: b.sign_in_url || "/account/" } };
+          action: { label: "Sign in or create a free account", href: signInHref(b.sign_in_url) } };
       case "tier_required":
         return { label: b.required_tier ? tier(b.required_tier) + " plan feature" : "Not on your plan", text: b.required_tier ? f + " is included from the " + tier(b.required_tier) + " plan. Your plan: " + tier(b.current_tier || "free") + "."
             : f + " is not included on your plan." + (b.current_tier ? " Your plan: " + tier(b.current_tier) + "." : ""),
@@ -91,6 +107,9 @@
       case "billing_unavailable":
         return { label: "Plan check unavailable", text: "We could not confirm your plan just now, so paid features are paused rather than guessed.",
           rely: "Public research, ratings and exports are not affected.", action: null };
+      case "not_permitted":
+        return { label: "Not permitted", text: "Your account is signed in but is not allowed to use " + f.charAt(0).toLowerCase() + f.slice(1) + ". Signing in again or retrying will not change this.",
+          rely: "Public research, ratings and evidence are not affected.", action: null };
       default:
         return { label: "Not available", text: f + " is not available right now.", rely: "Public research is not affected.", action: null };
     }

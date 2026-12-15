@@ -13,6 +13,8 @@
  */
 (function () {
   if (window.DefiYieldRiskAdjusted) return;
+  // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
+  const R = () => window.DefiRwaResearch;
 
   // -------- Curated yield dossier ---------------------------------------
   // annualYield: net APY after fees
@@ -124,35 +126,13 @@
     },
   };
 
-  const FALLBACK = {
-    yieldScoreBase: 500,
-    annualYield: 0.0,
-    sharpeRatio: 0.0,
-    projectedDrawdown: 12.0,
-    riskCorrelation: 0.6,
-    stressTestResults: [4, 8, 14, 22, 7],
-    yieldHistory:       [0, 0, 0, 0, 0],
-    correlationHistory: [0.55, 0.58, 0.60, 0.60, 0.60],
-  };
-
   let chartStress = null;
   let chartYieldRisk = null;
   let activeIssuer = null;
   let inflight = null;
+  let lastResult = null;   // typed result published to DefiRwaReport
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-
-  function matchIssuerKey(issuerLike) {
-    if (!issuerLike) return null;
-    const s = issuerLike.toLowerCase();
-    for (const k of Object.keys(YIELD_DATA)) {
-      const ks = k.toLowerCase();
-      const tokens = ks.split(/[^a-z0-9]+/).filter(Boolean);
-      if (tokens.some((t) => t.length > 3 && s.includes(t))) return k;
-      if (s.split(/[^a-z0-9]+/).some((t) => t.length > 3 && ks.includes(t))) return k;
-    }
-    return null;
-  }
 
   function gradeFor(score) {
     return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
@@ -177,7 +157,7 @@
   }
 
   function calculate(issuerKey) {
-    const data = YIELD_DATA[issuerKey] || FALLBACK;
+    const data = YIELD_DATA[issuerKey];
     let score = data.yieldScoreBase;
     score += Math.floor(data.sharpeRatio * 30);
     score -= Math.floor(data.projectedDrawdown * 4);
@@ -354,14 +334,16 @@
 
     inflight = (async () => {
       try {
-        const candidate = activeIssuer
-          || (window.DefiRWAScore && window.DefiRWAScore.activeIssuer)
-          || "BlackRock / Securitize";
-        const matchedKey = matchIssuerKey(candidate);
-        const issuerDisplay = matchedKey || candidate;
-        const result = calculate(matchedKey || "__fallback__");
-
-        container.innerHTML = buildHtml(issuerDisplay, result, !!matchedKey);
+        const g = R().gate({ table: YIELD_DATA, chosen: activeIssuer, required: ["yieldScoreBase", "sharpeRatio", "projectedDrawdown", "riskCorrelation", "stressTestResults", "yieldHistory", "correlationHistory"] });
+        if (!g.ok) {
+          container.innerHTML = R().stateHtml("Yield & Risk-Adjusted Performance", g, YIELD_DATA);
+          R().bindChooser(container, setIssuer);
+          lastResult = R().publish("yieldRiskAdjusted", R().result(g, null));
+          return;
+        }
+        const result = calculate(g.key);
+        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
+        lastResult = R().publish("yieldRiskAdjusted", R().result(g, result.score));
         const btn = document.getElementById("yield-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
         renderStressChart(result.stressTestResults);
@@ -386,8 +368,9 @@
     if (!document.getElementById("yield-risk-adjusted-container")) return;
     render(false);
     window.addEventListener("defi:rwa:issuer", (e) => {
-      const newIssuer = e && e.detail && e.detail.issuer;
-      if (newIssuer && newIssuer !== activeIssuer) {
+      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+      const newIssuer = R().issuerFromEvent(e);
+      if (newIssuer !== activeIssuer) {
         activeIssuer = newIssuer;
         render(true);
       }
@@ -397,7 +380,8 @@
     }
   }
 
-  window.DefiYieldRiskAdjusted = { render: () => render(false), refresh: () => render(true), setIssuer };
+  window.DefiYieldRiskAdjusted = { render: () => render(false), refresh: () => render(true), setIssuer,
+    result: () => lastResult, records: YIELD_DATA };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

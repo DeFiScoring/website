@@ -32,4 +32,22 @@ A silence that runs to the end of the window has no later run, so `max_gap_ms` d
 
 With no database, `available` is `false` and `reason` is `no_database`. When `job_runs` is unreadable (migration 0016 not applied), `reason` is `job_runs_unreadable`. Neither case is ever reported as an empty healthy week.
 
+## Status (owner decisions, 2026-12-14)
+
+- **Synthetic only for now.** The baseline is built from the synthetic fixture in `test/health-baseline.mjs`. A real week needs a production export, which stays with the owner; nothing in this repository reads production.
+- **`consecutive_failures` is 2**, set by the owner (it was 3). `not_firing_after_ms` (3 × schedule) and `lag_budget_ms` (24 h) stay provisional, so `thresholds_in_use.provisional` stays `true`.
+
+When the owner wants the real baseline, this read-only query returns exactly the columns `weekBaseline` reads, for the same window (the 7 whole UTC days before today, plus the first-row time used for `no_instrument`). It has no `detail`, `error_class` or `release` column, so no free text leaves the database:
+
+```sql
+SELECT job, started_at, finished_at, outcome, items_attempted, items_failed
+FROM job_runs
+WHERE started_at >= (CAST(strftime('%s', 'now', 'start of day', '-7 days') AS INTEGER) * 1000)
+  AND started_at <  (CAST(strftime('%s', 'now', 'start of day') AS INTEGER) * 1000)
+ORDER BY job, started_at;
+SELECT MIN(started_at) AS at FROM job_runs;
+```
+
+The rows can be loaded into a local D1 (`node:sqlite` via `test/d1.mjs`) and passed to `weekBaseline(env, { now })` offline, with `now` set to the export day.
+
 Not wired to a route. Exposing it (admin JSON or a report-only script) goes through #200 and the admin shell owner (#438).

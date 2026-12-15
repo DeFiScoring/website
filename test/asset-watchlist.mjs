@@ -8,12 +8,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const { build } = require("./fixtures/asset-watchlists/build.cjs");
-let failed = 0;
+let failed = 0, checked = 0;
 function check(name, cond, detail) {
+  checked++;
   if (!cond) failed++;
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
@@ -92,4 +94,5 @@ const h = DW.html({ asset_id: "ast_1", name: "<b>X</b>" });
 check("Watch: a closed <details> with a named summary; nothing fetched until opened", /^<details class="defi-watch" data-watch="ast_1"/.test(h) && !/ open/.test(h) && /Watch<span class="defi-sr-only"> &lt;b&gt;X/.test(h), h);
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

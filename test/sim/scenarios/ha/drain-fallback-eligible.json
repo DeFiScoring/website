@@ -1,0 +1,17 @@
+{
+  "name": "drain-fallback-eligible",
+  "title": "S08-27: after one external connector drains, the independent fallback on the other site stays eligible and takes over when the remaining sibling goes away; the drained connector is never promoted",
+  "steps": [
+    { "do": "connect", "instance": "a1", "expect": { "ok": true } },
+    { "do": "connect", "instance": "a2", "expect": { "ok": true } },
+    { "do": "connect", "instance": "b1", "expect": { "ok": true } },
+    { "expect_route": { "serving": "a1" } },
+    { "do": "drain", "instance": "a1", "expect": { "ok": true } },
+    { "expect_route": { "serving": "a2" } },
+    { "do": "disconnect", "instance": "a2" },
+    { "expect_event": { "type": "promoted", "instance": "b1", "same_failure_domain": false } },
+    { "expect_route": { "serving": "b1" } },
+    { "do": "chain_advance", "blocks": 2, "finalize": 2 },
+    { "do": "read", "key": "C", "expect": { "ok": true, "instance": "b1", "node": "node-b" } }
+  ]
+}

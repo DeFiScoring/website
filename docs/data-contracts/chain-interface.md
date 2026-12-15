@@ -1,0 +1,63 @@
+# Contract: read-only chain-source interface (#205)
+
+Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
+`defineAdapter`), `worker/lib/chain/router.js` · Kit: `test/chain-conformance.mjs`
+
+## Operations (closed set)
+
+| Operation | Request | Value | Registry capability |
+|---|---|---|---|
+| `identifyNetwork` | `{}` | `{ networkId, genesisHash }` | `latest_block` |
+| `getHead` | `{ tag: "latest" \| "finalized" }` | `{ number, hash }` | `latest_block` / `finalized_block` |
+| `getBlock` | `{ block }` or `{ blockHash }` | `{ number, hash, parentHash, timestamp }` | `latest_block` |
+| `callAt` | `{ to, data, block \| blockHash }` | opaque string | `state_at_block` |
+| `getBalanceAt` | `{ address, block \| blockHash }` | decimal string | `state_at_block` |
+| `getNonceAt` | `{ address, block \| blockHash }` | integer | `state_at_block` |
+| `getLogs` | `{ fromBlock, toBlock, … }` | `[{ blockNumber, blockHash, logIndex, … }]` | `logs` |
+| `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
+| `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
+| `indexFirstTransaction` | `{ address }` | `{ blockNumber, timestamp }` or `{ none: true }` | `index_first_tx` |
+
+There is no send, sign, mempool, debug or admin operation, and `defineAdapter`
+throws at load time when an adapter declares one. A read with `archive: true`
+also needs the `archive` capability, from `earliest_block` onwards.
+
+Boundary types are chain-agnostic. Block numbers are safe integers, amounts are
+decimal strings, and hashes, addresses and data are opaque strings.
+
+## Envelope
+
+```
+{ ok: true,  value, block: { number, hash }, finality: latest|finalized|at_block, endpointId, observedAt, attemptId }
+{ ok: false, error: { code, detail }, endpointId, observedAt, attemptId }
+```
+
+Errors come from a closed set: `unsupported`, `unavailable`, `rate_limited`,
+`wrong_network`, `range_too_large`, `timeout` and `malformed`. Every pinned
+operation names its block. A value that does not match its type, an unpinned
+result or a raw exception becomes an error, so **an unknown value is never 0,
+[] or null**. The fields are provisional until the evidence taxonomy (#194)
+lands, and they include what its `chain_state` and `chain_index` types need.
+
+## Routing
+
+The router selects endpoints that `provider-registry.js` finds routable for the
+operation's capability: verified, identity-checked, carrying traffic, and not a
+simulator in production. It uses the registry's deterministic order and skips
+unhealthy endpoints (#209). It falls back only on `unavailable`,
+`rate_limited` and `timeout`, and only to endpoints verified for the same
+capability. A `wrong_network` answer is reported for quarantine and the read
+moves on. Results carry `routing.outcome` (`served_by_primary`,
+`served_by_fallback`, `no_eligible_endpoint` or `all_failed`) and every attempt.
+
+## Conformance
+
+`runConformance({ name, adapter, fixture, failing })` from
+`test/chain-conformance.mjs` is the one kit every adapter runs unchanged:
+managed (#205, second slice), simulator (#206), scoped HTTPS (#212) and
+connector (#213).
+
+## Not in this slice
+
+The managed-provider adapter and the `providers.js` compatibility layer, behind
+a flag with parity tests, wait on #199 replay datasets and the #194 envelope.

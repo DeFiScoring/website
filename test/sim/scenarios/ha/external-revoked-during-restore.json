@@ -1,0 +1,153 @@
+{
+  "name": "external-revoked-during-restore",
+  "title": "The external endpoint serving during a node restore is revoked: nothing more is accepted from it, the restoring node's reads stay withheld until it catches up, and the revoked endpoint cannot fail back or reconnect",
+  "steps": [
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "a2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "disconnect",
+      "instance": "a1"
+    },
+    {
+      "do": "disconnect",
+      "instance": "a2"
+    },
+    {
+      "expect_route": {
+        "serving": "b1"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "b1"
+      }
+    },
+    {
+      "do": "node",
+      "node": "node-a",
+      "stall_at_head": true
+    },
+    {
+      "do": "chain_advance",
+      "blocks": 6,
+      "finalize": 6
+    },
+    {
+      "do": "connect",
+      "instance": "a1",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "do": "failback",
+      "instance": "a1",
+      "expect": {
+        "ok": false,
+        "reason": "not_caught_up"
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "b1"
+      }
+    },
+    {
+      "do": "revoke",
+      "ref": "cred:CONN_B1"
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      },
+      "_note": "observed in both the controller and the #423 oracle: revocation promotes the restoring node before it has caught up; reads stay withheld until it matches at the checkpoint (question to Session 13)"
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": false,
+        "reason": "exhausted"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": false,
+        "reason": "exhausted"
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "failback",
+      "instance": "b1",
+      "expect": {
+        "ok": false,
+        "reason": "credential_revoked"
+      }
+    },
+    {
+      "do": "node",
+      "node": "node-a",
+      "stall_at_head": false
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    },
+    {
+      "do": "read",
+      "key": "C",
+      "expect": {
+        "ok": true,
+        "instance": "a1"
+      }
+    },
+    {
+      "do": "connect",
+      "instance": "b1",
+      "expect": {
+        "ok": false,
+        "reason": "credential_revoked"
+      }
+    },
+    {
+      "expect_route": {
+        "serving": "a1"
+      }
+    }
+  ]
+}

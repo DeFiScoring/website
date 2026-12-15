@@ -29,27 +29,27 @@
     },
     {
       "key": "wallet-score-outage",
-      "enabled": false,
+      "enabled": true,
       "owner_issue": "#124",
-      "reason": "worker/lib/score-inputs.js is not on main",
+      "reason": "worker/lib/score-inputs.js is on main (PR #265)",
       "enables_with": "PR #265",
       "producers": ["wallet-score-outage"],
       "sections": ["gates.no_fabrication", "contracts.withheld"]
     },
     {
       "key": "nft-outage-and-replay",
-      "enabled": false,
+      "enabled": true,
       "owner_issue": "#123",
-      "reason": "worker/lib/nft.js on main does not export isReplayableNftEntry",
+      "reason": "worker/lib/nft.js on main exports isReplayableNftEntry (PR #265)",
       "enables_with": "PR #265",
       "producers": ["nft-outage-and-replay"],
       "sections": ["gates.no_fabrication", "contracts.genuine_zero"]
     },
     {
       "key": "rwa-report-partial-scan",
-      "enabled": false,
+      "enabled": true,
       "owner_issue": "#120",
-      "reason": "assets/js/rwa-report-snapshot.js is not on main",
+      "reason": "assets/js/rwa-report-snapshot.js is on main (PR #265)",
       "enables_with": "PR #265",
       "producers": ["rwa-report-partial-scan"],
       "sections": ["gates.no_fabrication", "contracts.export_reproducible"]

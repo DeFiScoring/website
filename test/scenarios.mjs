@@ -4,7 +4,7 @@
 // invented. The fixtures describe no customer, asset or real market.
 import * as D from "../worker/lib/decimal.js";
 import {
-  TEMPLATES, SCENARIO_DISCLAIMER, listTemplates, runScenario, canonicalJson,
+  TEMPLATES, SCENARIO_DISCLAIMER, SCENARIOS_CONTRACT_VERSION, BREACH_RULE, listTemplates, runScenario, canonicalJson,
 } from "../worker/lib/scenarios.js";
 
 const results = [];
@@ -176,7 +176,8 @@ const metric = (run, m) => run.results.find((r) => r.metric === m);
   ].map((r) => r.run);
   const bad = runs.flatMap((run) => run.results).filter((m) =>
     !((m.low != null && m.high != null && m.range_basis && D.cmp(m.low, m.value) <= 0 && D.cmp(m.value, m.high) <= 0) ||
-      (m.status === "range_not_available" && m.value === null && m.reason)));
+      (m.status === "range_not_available" && m.value === null && m.reason) ||
+      (m.status === "not_defined" && m.value === null && m.low === null && m.high === null && m.reason)));
   check("every numeric result carries low ≤ value ≤ high with a basis, or 'range not available' with a reason", bad.length === 0, bad);
   const text = runs.map((run) => JSON.stringify(run).split(SCENARIO_DISCLAIMER).join("")).join("\n") +
     JSON.stringify(listTemplates());
@@ -231,6 +232,100 @@ const metric = (run, m) => run.results.find((r) => r.metric === m);
   check("an unknown parameter is refused", !extra.ok && extra.field === "parameters.probability", extra);
   const thr = runScenario(base("peg_loss", { asset_id: STABLE }, { thresholds: { health_factor: 1.1 } }), INPUTS);
   check("a non-decimal threshold is refused", !thr.ok && thr.field === "thresholds.health_factor", thr);
+}
+
+/* ---------- #567: zero exposure, leg order, breach boundary ---------- */
+{
+  check("contract version is 2.0.0 and is carried on the run", SCENARIOS_CONTRACT_VERSION === "2.0.0" &&
+    runScenario(base("peg_loss", { asset_id: STABLE }), INPUTS).run.contract_version === "2.0.0");
+
+  // 1. A sole zero-valued holding: no throw, a structured zero result.
+  for (const status of ["observed_zero", "observed"]) {
+    const leg = { position_id: "pos_zero", path: [STABLE], underlying_id: STABLE, direct: true, value: "0", status };
+    let r, threw = null;
+    try { r = runScenario(base("peg_loss", { asset_id: STABLE }), { ...INPUTS, legs: [leg] }); } catch (e) { threw = String(e); }
+    const before = r && metric(r.run, "concentration_share_before"), after = r && metric(r.run, "concentration_share_after");
+    check(`peg_loss on a sole ${status} "0" leg: ok, affected_exposure "0", shares not_defined with a reason, nothing thrown`,
+      !threw && r.ok && metric(r.run, "affected_exposure").value === "0" &&
+        before.status === "not_defined" && before.value === null && /zero_valued_exposure/.test(before.reason) &&
+        after.status === "not_defined" && after.value === null && after.low === null && after.high === null && /zero_valued_exposure/.test(after.reason) &&
+        r.run.status === "not_applicable", threw || r);
+    const withThreshold = runScenario(base("peg_loss", { asset_id: STABLE }, { thresholds: { concentration_share: "0.5" } }), { ...INPUTS, legs: [leg] });
+    check(`${status}: an undefined share is not compared with the concentration threshold`, withThreshold.ok && withThreshold.run.breaches.length === 0, withThreshold);
+  }
+
+  // 2. A 100% discount on a portfolio held wholly in the shocked asset.
+  const whole = [LEGS[0], LEGS[1]];
+  const full = runScenario(base("peg_loss", { asset_id: STABLE, discount: "1" }), { ...INPUTS, legs: whole });
+  const fa = full.ok && metric(full.run, "concentration_share_after");
+  check("100% discount, whole portfolio in the shocked asset: concentration_share_after is not_defined, not \"0\"",
+    fa && fa.status === "not_defined" && fa.value === null && fa.reason && metric(full.run, "concentration_share_before").value === "1", fa);
+  const edge = runScenario(base("peg_loss", { asset_id: STABLE, discount: { value: "0.5", low: "0.02", high: "1" } }), { ...INPUTS, legs: whole });
+  const ea = edge.ok && metric(edge.run, "concentration_share_after");
+  check("only the 100% bound is undefined: value kept, that bound null and named",
+    ea && ea.status === "computed" && ea.value === "1" && ea.low === null && ea.high === "1" && eq(ea.undefined_bounds, ["low"]) && ea.reason, ea);
+
+  // 3. Every permutation of three legs: byte-identical run, same run_id.
+  const perms = (xs) => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])));
+  const loan = (pid, coll, debt) => ({ position_id: pid, path: [OTHER], underlying_id: OTHER, direct: true, value: coll, status: "observed",
+    oracle_feeds: [FEED], lending: { collateral_value: coll, debt_value: debt, liquidation_threshold: "0.8" } });
+  const three = {
+    peg_loss: [LEGS[0], LEGS[1], LEGS[3]],
+    liquidity_withdrawal: [LEGS[0], LEGS[1], LEGS[3]],
+    oracle_interruption: [loan("pos_a", "3000", "2000"), loan("pos_b", "1250", "1100"), loan("pos_c", "5000", "1000")],
+  };
+  const cases = [
+    ["peg_loss", { asset_id: STABLE }], ["liquidity_withdrawal", { asset_id: STABLE }],
+    ["oracle_interruption", { feed_id: FEED }], ["oracle_interruption", { feed_id: FEED, mode: "stale" }],
+  ];
+  for (const [tid, params] of cases) {
+    const outs = perms(three[tid]).map((legs) => JSON.stringify(runScenario(base(tid, params, { thresholds: { health_factor: "1" } }), { ...INPUTS, legs })));
+    const first = JSON.parse(outs[0]);
+    check(`${tid}${params.mode ? " (" + params.mode + ")" : ""}: all ${outs.length} orderings of 3 legs give a byte-identical run and run_id`,
+      first.ok && outs.every((o) => o === outs[0]), outs.find((o) => o !== outs[0])?.slice(0, 300));
+  }
+  const dev = runScenario(base("oracle_interruption", { feed_id: FEED, deviation: "0.2" }), { ...INPUTS, legs: three.oracle_interruption.slice().reverse() });
+  check("oracle deviation: per-position results and breaches come out in canonical order",
+    eq(dev.run.breaches.map((b) => b.position_id), ["pos_a", "pos_b"]) &&
+      eq(dev.run.results.filter((r) => r.metric.startsWith("health_factor:")).map((r) => r.metric), ["health_factor:pos_a", "health_factor:pos_b", "health_factor:pos_c"]), dev.run.breaches);
+
+  // insufficient_inputs lists, and refused-leg errors, are order-independent too.
+  const noLending = ["pos_x", "pos_y", "pos_z"].map((pid) => ({ position_id: pid, path: [OTHER], underlying_id: OTHER, direct: true,
+    value: null, status: "unpriced", oracle_feeds: [FEED], lending: { collateral_value: "1", debt_value: null, liquidation_threshold: "0.8" } }));
+  const errs = perms(noLending).map((legs) => JSON.stringify(runScenario(base("oracle_interruption", { feed_id: FEED }), { ...INPUTS, legs })));
+  check("oracle insufficient_inputs: the missing list is identical for every ordering", JSON.parse(errs[0]).error === "insufficient_inputs" &&
+    JSON.parse(errs[0]).missing.length === 3 && errs.every((e) => e === errs[0]), errs[0]);
+  const unvalued = ["pos_x", "pos_y", "pos_z"].map((pid) => ({ position_id: pid, path: [STABLE], underlying_id: STABLE, direct: true, value: null, status: "unpriced" }));
+  const errs2 = perms(unvalued).map((legs) => JSON.stringify(runScenario(base("liquidity_withdrawal", { asset_id: STABLE }), { ...INPUTS, legs, evidence: {} })));
+  check("liquidity insufficient_inputs: the missing list is identical for every ordering", JSON.parse(errs2[0]).missing.length === 4 && errs2.every((e) => e === errs2[0]), errs2[0]);
+  const errs3 = perms(unvalued).map((legs) => JSON.stringify(runScenario(base("peg_loss", { asset_id: STABLE }), { ...INPUTS, legs })));
+  check("peg_loss insufficient_inputs: the missing list is identical for every ordering", errs3.every((e) => e === errs3[0]) && JSON.parse(errs3[0]).error === "insufficient_inputs", errs3[0]);
+  const dupA = { ...LEGS[0] }, dupB = { ...LEGS[2] };
+  const dups = perms([dupA, dupB, { ...dupA }, { ...dupB }]).map((legs) => JSON.stringify(runScenario(base("peg_loss", { asset_id: STABLE }), { ...INPUTS, legs })));
+  check("two duplicated legs: the same duplicate is named for every ordering", dups.every((e) => e === dups[0]) && JSON.parse(dups[0]).duplicate, dups[0]);
+  const shapes = perms([{ position_id: "pos_ok", path: [STABLE], value: "1", status: "observed" }, { position_id: "pos_nopath_a", path: [] }, { position_id: "pos_nopath_b" }])
+    .map((legs) => JSON.stringify(runScenario(base("peg_loss", { asset_id: STABLE }), { ...INPUTS, legs })));
+  check("two malformed legs: the same leg is named for every ordering", shapes.every((e) => e === shapes[0]) && JSON.parse(shapes[0]).field === "inputs.legs", shapes[0]);
+
+  // 4. Boundary (owner decision 2026-12-14: classify on exact amounts, round only the shown ratio).
+  // Collateral 1250, deviation 0.1, LT 0.8: adjusted collateral 900, threshold 1.
+  const at = (debt) => runScenario(base("oracle_interruption", { feed_id: FEED, deviation: { value: "0.1", low: "0.05", high: "0.2" } }),
+    { ...INPUTS, legs: [loan("pos_edge", "1250", debt)] }).run;
+  const table = [["899.99964", "1", false], ["900", "1", false], ["900.00036", "1", true], ["900.00045", "1", true], ["900.00046", "0.999999", true]];
+  for (const [debt, shown, breach] of table) {
+    const run = at(debt);
+    const n = metric(run, "positions_breaching");
+    check(`boundary debt ${debt}: ratio shown ${shown}, breach ${breach} (exact amounts)`,
+      metric(run, "health_factor:pos_edge").value === shown && (run.breaches.length === 1) === breach &&
+        n.value === (breach ? "1" : "0") && (!breach || run.breaches[0].rule === BREACH_RULE), { hf: metric(run, "health_factor:pos_edge"), breaches: run.breaches, n });
+  }
+  // positions_breaching low/high follow the same rule: at deviation 0.05 the
+  // adjusted collateral is 950 (no breach at debt 900.00036); at 0.2 it is 800.
+  const nb = metric(at("900.00036"), "positions_breaching");
+  check("positions_breaching low/value/high use the exact rule at each deviation bound", nb.low === "0" && nb.value === "1" && nb.high === "1", nb);
+  const lowEdge = runScenario(base("oracle_interruption", { feed_id: FEED, deviation: { value: "0.1", low: "0.1", high: "0.1" } }),
+    { ...INPUTS, legs: [loan("pos_edge", "1250", "900.00036")] }).run;
+  check("with the range collapsed to 0.1, low, value and high all count the exact breach", eq(["low", "value", "high"].map((k) => metric(lowEdge, "positions_breaching")[k]), ["1", "1", "1"]));
 }
 
 const failed = results.filter((r) => !r.ok).length;

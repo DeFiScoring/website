@@ -1,7 +1,7 @@
--- PROPOSAL, NOT A MIGRATION. Slot to be allocated by session 03 on #200.
--- Tables for worker/lib/alert-store-d1.js (#221, #228). test/alert-store-d1.mjs
--- applies this after every file in migrations/; when a slot is ruled, this
--- file moves to migrations/NNNN_alert_store.sql unchanged.
+-- 0040: tables for worker/lib/alert-store-d1.js (#221, #228). Proposed by
+-- session 11 in #623 (test/fixtures/alert-d1/proposed-alert-store.sql @160c293);
+-- slot 0040 allocated by session 03 on #200. Statements unchanged from the
+-- proposal; only this header was rewritten.
 -- ---------------------------------------------------------------------------
 -- Additive except for one rebuild: alert_deliveries keeps every 0011 column
 -- and row, and its status CHECK becomes a superset, so the current cron

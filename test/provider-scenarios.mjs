@@ -19,9 +19,9 @@
  *                         for keys still missing, and the result should say
  *                         which tier priced each key.
  *
- * Today's gaps are listed in FINDINGS as strict expected failures. A finding
- * that starts passing fails the suite until it is removed, so the list stays
- * accurate. Fail-closed harness, no network, synthetic data only. Nothing
+ * Today's gaps are registered in test/known-failures.json (#568) with the
+ * result each case returns. A finding that starts passing, or fails some other
+ * way, fails the suite until its entry is retired or reviewed. Fail-closed harness, no network, synthetic data only. Nothing
  * here describes a customer wallet or a verified production incident.
  */
 import { CHAINS } from "../worker/lib/chains.js";
@@ -32,6 +32,7 @@ import { loadInventory, tiersFor } from "../scripts/coverage-inventory.mjs";
 import {
   installProviderHarness, SCENARIO_KINDS, FAULT_KINDS, SYNTH, OVERRIDE_HOST, forgetfulKv,
 } from "./lib/provider-faults.mjs";
+import { createRegister } from "./lib/known-failures.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -58,7 +59,8 @@ const INVOKE = {
   priceNative: (c, env) => prices.priceNative(c, env, "USD"),
   priceTokensWithFallback: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: T, symbol: "SYN" }], "USD"),
   priceMultipleNatives: (c, env) => prices.priceMultipleNatives(env, "USD", [c.nativeCoingeckoId]),
-  getNftCollections: (c, env) => nft.getNftCollections(c, env, A),
+  // Since #123/#281 an unreadable chain is { status: "unavailable", collections: null } (as in provider-matrix).
+  getNftCollections: (c, env) => nft.getNftCollections(c, env, A).then((r) => (r && r.status === "unavailable" ? r : r && "collections" in r ? r.collections : r)),
   getAllNftCollections: (c, env) => nft.getAllNftCollections(env, A, [c]).then((r) => r[0].collections),
 };
 
@@ -69,6 +71,7 @@ function classify(threw, v) {
   if (Array.isArray(v)) return v.length === 0 ? "empty-array" : "value";
   if (v && typeof v === "object") {
     if (v.ok === false) return "ok-false";
+    if (v.status === "unavailable" && "collections" in v) return "status-unavailable";
     if (Object.keys(v).length === 0) return "empty-object";
   }
   return "value";
@@ -201,21 +204,12 @@ const CASES = [
     ok: (g) => hasSource(g.v) },
 ];
 
-// Today's gaps. Each is a strict expected failure: the suite fails if the
-// case starts passing, so remove the entry when the fix lands. The owning
-// issue for read-path correctness is #119; #147 found them.
-const FINDINGS = {
-  "batch-slot-dropped": { issue: "#119", note: "a batch answer missing a slot resolves with a null slot instead of throwing" },
-  "erc20-alchemy-pagekey": { issue: "#119", note: "only the first page of token balances is read and returned as the full list" },
-  "nft-alchemy-pagekey": { issue: "#119", note: "only the first page of NFT contracts is read and returned as complete" },
-  "nft-moralis-cursor": { issue: "#119", note: "the Moralis NFT cursor is ignored; the first page reads as complete" },
-  "nft-reservoir-continuation": { issue: "#119", note: "the Reservoir continuation is ignored; the first page reads as complete" },
-  "native-price-coingecko-time-dropped": { issue: "#119", note: "the native price is returned as a bare number; the provider's observation time is dropped (and never requested)" },
-  "token-price-defillama-time-dropped": { issue: "#119", note: "DefiLlama's per-coin timestamp is dropped, so a years-old price looks current" },
-  "native-prices-defillama-time-dropped": { issue: "#119", note: "as above, for native prices" },
-  "tokens-merged-map-names-tier": { issue: "#119", note: "the merged token price map has no per-entry source, so which tier priced a token is invisible" },
-  "natives-merged-map-names-tier": { issue: "#119", note: "the merged native price map has no per-entry source" },
-};
+// Today's gaps are registered in test/known-failures.json (#568) with the
+// result kind each case returns today. A case that fails is expected only when
+// that kind matches and the entry has not expired; a case that starts passing
+// fails this suite until its entry is retired. KNOWN_FAILURES_DUMP=1 prints
+// the observed kind of every failing case.
+const KF = createRegister("provider-scenarios");
 
 const kindsCovered = new Set(["timeout-then-success"]);
 let pass = 0, xfail = 0;
@@ -224,18 +218,25 @@ for (const cs of CASES) {
   kindsCovered.add(cs.kind);
   const g = await run(cs.read, C, cs.opts);
   const ok = !!cs.ok(g);
-  const f = FINDINGS[cs.id];
-  if (f && ok) unexpectedPass.push(cs.id);
-  else if (f) xfail++;
+  // The result kind plus the markers the cases test for: a page/completeness
+  // marker, an observation date, a per-entry source tier.
+  const flag = (fn) => { try { return !!fn(g.v); } catch { return false; } };
+  const observed = { kind: g.kind, marked: flag(marked), dated: flag(dated), sourced: flag(hasSource) };
+  if (!ok && process.env.KNOWN_FAILURES_DUMP) console.log(`known-failure-observed ${JSON.stringify({ suite: "provider-scenarios", case: cs.id, observed })}`);
+  if (KF.has(cs.id) && ok) unexpectedPass.push(cs.id);
   else if (ok) pass++;
-  else fail.push({ id: cs.id, got: g.kind, v: JSON.stringify(g.v)?.slice(0, 200), seq: g.seq });
+  else {
+    const al = KF.allowance(cs.id, observed);
+    if (al.status === "allowed") { xfail++; console.log(`XFAIL ${cs.id}  [${al.entry.issue}, ${al.entry.cause}]`); }
+    else fail.push({ id: cs.id, allowance: al.status, ...(al.message ? { why: al.message } : {}), got: g.kind, v: JSON.stringify(g.v)?.slice(0, 200), seq: g.seq });
+  }
 }
 console.log(`scenarios: ${pass} pass, ${xfail} expected failures (linked), ${unexpectedPass.length} unexpected passes, ${fail.length} failures`);
-check("every scenario case without a finding passes", fail.length === 0, fail);
-check("no finding has started passing (remove it from FINDINGS when fixed)", unexpectedPass.length === 0, unexpectedPass);
-check("every finding names a case that exists and an owning issue",
-  Object.entries(FINDINGS).every(([id, f]) => CASES.some((c) => c.id === id) && /^#\d+$/.test(f.issue) && f.note),
-  Object.keys(FINDINGS).filter((id) => !CASES.some((c) => c.id === id)));
+console.log(KF.line());
+check("every failing scenario case is registered, unexpired and fails exactly as registered", fail.length === 0, fail);
+check("no registered case has started passing (retire its entry with a check of the fixed behaviour)", unexpectedPass.length === 0, unexpectedPass);
+check("every provider-scenarios entry in test/known-failures.json names a case that exists and was reached",
+  KF.unused().every((id) => CASES.some((c) => c.id === id) && unexpectedPass.includes(id)), KF.unused().filter((id) => !unexpectedPass.includes(id)));
 check("every scenario kind has at least one case", SCENARIO_KINDS.every((k) => kindsCovered.has(k)),
   SCENARIO_KINDS.filter((k) => !kindsCovered.has(k)));
 check("no scenario reached an unknown host", h.unmatched.length === 0, h.unmatched);

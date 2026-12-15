@@ -1,0 +1,374 @@
+// Scoped HTTPS RPC adapter (#212) over the typed read-only interface (#205).
+//
+// One adapter instance per provider-chain endpoint from the registry (#204).
+// The adapter never sees a URL or a credential: it is handed a `transport`
+// that sends one JSON-RPC request body (or a batch array) and returns the
+// response body. In the Worker the transport wraps #210's egress.rpcCall
+// (registry-fixed host, host allowlist, credential by reference in a header,
+// redirect refusal, per-isolate rate/concurrency budget) via egressTransport()
+// below. Tests pass a loopback transport to the fixture-chain shim (#206).
+//
+// What this module adds on top of the transport:
+//   - a fixed method allowlist: typed operations map to READ_METHODS only and
+//     nothing else can be expressed;
+//   - a network identity gate (eth_chainId + genesis hash) before any data
+//     read, on first use, periodically, and after any transport failure;
+//   - capability probes (finalized tag, archival depth, log range, batch)
+//     recorded as verified capability rows in the #204 shape;
+//   - a daily request ceiling and batch-size cap, counted per JSON-RPC call,
+//     returning `rate_limited` (retryable, so the router falls back) once
+//     exhausted, never sending past the ceiling;
+//   - read-class pinning: a `published` adapter refuses reads above the
+//     verified finalized block (#208), an `interactive` one may read the head;
+//   - errors reduced to the closed #205 set with code-only detail, so no
+//     upstream message, URL or credential reaches an envelope or a log.
+import { ChainError, defineAdapter } from "../interface.js";
+
+export const READ_METHODS = Object.freeze([
+  "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
+  "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
+]);
+
+export const ENDPOINT_STATES = Object.freeze([
+  "unverified", "verified", "wrong-network", "capability-missing", "rate-limited", "unavailable", "revoked",
+]);
+
+export const READ_CLASSES = Object.freeze(["published", "interactive"]);
+
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const DAY_MS = 86_400_000;
+const LOG_RANGE_LADDER = Object.freeze([10_000, 2_000, 1_000, 500, 100, 50, 10, 5, 2, 1]);
+
+const hexN = (n) => "0x" + Number(n).toString(16);
+const num = (h) => {
+  if (typeof h !== "string" || !/^0x[0-9a-f]+$/i.test(h)) throw new ChainError("malformed", "quantity");
+  const n = Number(BigInt(h));
+  if (!Number.isSafeInteger(n)) throw new ChainError("malformed", "quantity_range");
+  return n;
+};
+const dec = (h) => {
+  if (typeof h !== "string" || !/^0x[0-9a-f]*$/i.test(h)) throw new ChainError("malformed", "quantity");
+  return h === "0x" ? "0" : BigInt(h).toString();
+};
+const isHash = (s) => typeof s === "string" && /^0x[0-9a-f]{64}$/i.test(s);
+const isAddr = (s) => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s);
+const lower = (s) => String(s).toLowerCase();
+
+/** Map a JSON-RPC error object to the closed set. Detail is the numeric code only. */
+export function rpcErrorCode(error) {
+  const c = Number(error && error.code);
+  if (c === -32601) return new ChainError("unsupported", "rpc_" + c);
+  if (c === -32005) return new ChainError("range_too_large", "rpc_" + c);
+  if (c === 429 || c === -32029) return new ChainError("rate_limited", "rpc_" + c);
+  if (c === -32602 || c === -32600 || c === -32700) return new ChainError("malformed", "rpc_" + c);
+  return new ChainError("unavailable", Number.isFinite(c) ? "rpc_" + c : "rpc_error");
+}
+
+/**
+ * egressTransport(rpcCall, env, endpointId, opts) → transport for the Worker.
+ * `rpcCall` is #210's egress.rpcCall (injected so this module has no binding
+ * to D1 or the credential store). The egress call answers one request at a
+ * time and throws EgressError/CredentialError with a code; they are mapped
+ * to JSON-RPC-shaped error bodies here, without any message text.
+ */
+export function egressTransport(rpcCall, env, endpointId, opts = {}) {
+  const one = async (req) => {
+    try {
+      const r = await rpcCall(env, { endpointId, method: req.method, params: req.params }, opts);
+      return { jsonrpc: "2.0", id: req.id, result: r.result };
+    } catch (e) {
+      const code = e && e.code;
+      const rpc = e && e.detail && e.detail.rpc_code;
+      if (code === "rpc_error" && rpc != null) return { jsonrpc: "2.0", id: req.id, error: { code: rpc } };
+      if (code === "rate_exhausted" || code === "concurrency_exhausted") return { jsonrpc: "2.0", id: req.id, error: { code: 429 } };
+      if (code === "upstream_error" && e.detail && e.detail.status === 429) return { jsonrpc: "2.0", id: req.id, error: { code: 429 } };
+      throw new TransportError(code === "upstream_malformed" ? "malformed" : "unavailable", typeof code === "string" ? code : "transport");
+    }
+  };
+  // egress has no batch call; a batch is sent as sequential single calls, so
+  // the batch capability is never verified through this transport.
+  return { batch: false, async send(body) { return Array.isArray(body) ? Promise.all(body.map(one)) : one(body); } };
+}
+
+/** A transport failure with a closed-set code and a code-only reason. */
+export class TransportError extends Error {
+  constructor(code, reason) { super(code); this.code = code; this.reason = reason; }
+}
+
+/**
+ * createHttpsRpcAdapter(options) → { adapter, control }
+ *   endpointId   registry endpoint id (also the adapter id)
+ *   expected     { networkId: "eip155:<n>", genesisHash } from the registry chain row
+ *   transport    { send(body) → response body, batch?: boolean }
+ *   readClass    "published" (default) | "interactive"
+ *   budget       { dailyCeiling, batchMax } from the registry row; null = not enforced here
+ *   recentWindow blocks below head a non-archival node can still serve (default 128)
+ *   reverifyMs   identity re-check interval (default 10 min)
+ *   timeoutMs    per-request timeout (default 10 s)
+ *   clock        () => ms
+ *   onRequest    optional (method) => void, for cost tracking (#118)
+ */
+export function createHttpsRpcAdapter({
+  endpointId, expected, transport, readClass = "published", budget = {}, recentWindow = 128,
+  reverifyMs = 600_000, timeoutMs = 10_000, clock = () => Date.now(), onRequest = () => {},
+}) {
+  if (typeof endpointId !== "string" || !endpointId) throw new TypeError("endpointId required");
+  if (!expected || !/^eip155:\d+$/.test(expected.networkId || "") || !isHash(expected.genesisHash)) throw new TypeError("expected identity required");
+  if (!transport || typeof transport.send !== "function") throw new TypeError("transport required");
+  if (!READ_CLASSES.includes(readClass)) throw new TypeError("readClass");
+
+  let state = "unverified";
+  let verifiedAt = null;
+  let rpcSeq = 0;
+  const usage = { day: null, count: 0, refused: 0, byMethod: {} };
+  const caps = { latest_block: null, finalized_block: null, state_at_block: null, archive: null, logs: null, batch: null, max_log_range: null, earliest_block: null, verified_at: null };
+  let knownHead = null;      // last head seen (number), for the archive guard
+  let knownFinal = null;     // last finalized number seen, for published pinning
+
+  const dayOf = (t) => Math.floor(t / DAY_MS);
+  function reserve(n) {
+    const t = clock();
+    if (usage.day !== dayOf(t)) { usage.day = dayOf(t); usage.count = 0; }
+    const ceiling = budget && budget.dailyCeiling;
+    if (ceiling != null && usage.count + n > ceiling) {
+      usage.refused += n;
+      state = state === "verified" ? "rate-limited" : state;
+      throw new ChainError("rate_limited", "daily_ceiling");
+    }
+    usage.count += n;
+  }
+
+  const withTimeout = (p) => {
+    let timer;
+    const t = new Promise((_, rej) => { timer = setTimeout(() => rej(new TransportError("timeout", "timeout")), timeoutMs); });
+    return Promise.race([p, t]).finally(() => clearTimeout(timer));
+  };
+
+  async function send(calls) {
+    if (state === "revoked") throw new ChainError("unavailable", "revoked");
+    for (const c of calls) if (!READ_METHODS.includes(c.method)) throw new ChainError("unsupported", "method_not_allowed");
+    const max = budget && budget.batchMax;
+    if (calls.length > 1 && max != null && calls.length > max) throw new ChainError("range_too_large", "batch_max");
+    reserve(calls.length);
+    const reqs = calls.map((c) => ({ jsonrpc: "2.0", id: ++rpcSeq, method: c.method, params: c.params || [] }));
+    for (const r of reqs) { usage.byMethod[r.method] = (usage.byMethod[r.method] || 0) + 1; onRequest(r.method); }
+    let body;
+    try { body = await withTimeout(Promise.resolve().then(() => transport.send(reqs.length === 1 ? reqs[0] : reqs))); }
+    catch (e) {
+      verifiedAt = null;   // a failed transport session must re-verify identity before the next data read
+      if (state === "verified") state = "unavailable";
+      if (e instanceof ChainError) throw e;
+      throw new ChainError(e instanceof TransportError ? e.code : "unavailable", e instanceof TransportError ? e.reason : "transport");
+    }
+    const list = reqs.length === 1 ? [body] : body;
+    if (!Array.isArray(list) || list.length !== reqs.length) throw new ChainError("malformed", "batch_shape");
+    const byId = new Map();
+    for (const r of list) {
+      if (!r || typeof r !== "object" || r.jsonrpc !== "2.0") throw new ChainError("malformed", "envelope");
+      byId.set(r.id, r);
+    }
+    return reqs.map((q) => {
+      const r = byId.get(q.id);
+      if (!r) throw new ChainError("malformed", "response_id_mismatch");
+      if (r.error) {
+        const err = rpcErrorCode(r.error);
+        if (err.code === "rate_limited" && state === "verified") state = "rate-limited";
+        throw err;
+      }
+      if (!("result" in r)) throw new ChainError("malformed", "no_result");
+      return r.result;
+    });
+  }
+  const call = async (method, params) => (await send([{ method, params }]))[0];
+
+  async function verifyIdentity() {
+    const [chainIdHex, genesis] = await send([
+      { method: "eth_chainId", params: [] },
+      { method: "eth_getBlockByNumber", params: ["0x0", false] },
+    ]).catch(async (e) => {
+      // A transport without batch answers the two calls one by one.
+      if (e instanceof ChainError && (e.detail === "batch_shape" || e.detail === "batch_max")) {
+        return [await call("eth_chainId", []), await call("eth_getBlockByNumber", ["0x0", false])];
+      }
+      throw e;
+    });
+    if (!genesis || !isHash(genesis.hash)) throw new ChainError("malformed", "no_genesis");
+    if ("eip155:" + num(chainIdHex) !== expected.networkId) { state = "wrong-network"; throw new ChainError("wrong_network", "wrong_network_id"); }
+    if (lower(genesis.hash) !== lower(expected.genesisHash)) { state = "wrong-network"; throw new ChainError("wrong_network", "wrong_genesis"); }
+    verifiedAt = clock();
+    if (state !== "capability-missing") state = "verified";
+  }
+
+  /** Identity gate in front of every data read. A wrong-network endpoint stays refused. */
+  async function gate() {
+    if (state === "revoked") throw new ChainError("unavailable", "revoked");
+    if (state === "wrong-network") throw new ChainError("wrong_network", "quarantined");
+    if (verifiedAt == null || clock() - verifiedAt >= reverifyMs) await verifyIdentity();
+    if (state === "rate-limited" || state === "unavailable") state = "verified";
+  }
+
+  const blockOf = (b) => {
+    if (!b || !isHash(b.hash) || !isHash(b.parentHash)) throw new ChainError("malformed", "block");
+    return { number: num(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: num(b.timestamp) };
+  };
+  const pin = (b) => ({ number: b.number, hash: b.hash });
+
+  async function headOf(tag) {
+    const b = await call("eth_getBlockByNumber", [tag, false]);
+    if (!b) throw new ChainError("unavailable", "no_block");
+    const blk = blockOf(b);
+    if (tag === "latest") knownHead = Math.max(knownHead ?? 0, blk.number);
+    if (tag === "finalized") knownFinal = Math.max(knownFinal ?? 0, blk.number);
+    return blk;
+  }
+
+  /** Resolve { block } | { blockHash } to a canonical block, then apply read-class pinning. */
+  async function resolve(req, { state: isState = false } = {}) {
+    let b;
+    if (req.blockHash) {
+      const r = await call("eth_getBlockByHash", [req.blockHash, false]);
+      if (!r) throw new ChainError("unavailable", "unknown_hash");
+      b = blockOf(r);
+    } else {
+      const r = await call("eth_getBlockByNumber", [hexN(req.block), false]);
+      if (!r) throw new ChainError("unavailable", "beyond_head");
+      b = blockOf(r);
+    }
+    if (readClass === "published") {
+      if (knownFinal == null || b.number > knownFinal) await headOf("finalized").catch((e) => { if (e.code !== "unsupported") throw e; });
+      if (knownFinal == null || b.number > knownFinal) throw new ChainError("unavailable", "beyond_finalized");
+    }
+    if (isState && caps.archive === false) {
+      if (knownHead == null) await headOf("latest");
+      if (b.number < knownHead - recentWindow) throw new ChainError("unavailable", "no_archive");
+    }
+    return b;
+  }
+
+  const operations = {
+    async identifyNetwork() {
+      await gate();
+      return { value: { networkId: expected.networkId, genesisHash: expected.genesisHash } };
+    },
+    async getHead({ tag }) {
+      await gate();
+      const b = await headOf(tag);
+      return { value: pin(b), block: pin(b), finality: tag };
+    },
+    async getBlock(req) {
+      await gate();
+      const b = await resolve(req);
+      return { value: { number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp }, block: pin(b), finality: "at_block" };
+    },
+    async getBalanceAt(req) {
+      await gate();
+      if (!isAddr(req.address)) throw new ChainError("malformed", "address");
+      const b = await resolve(req, { state: true });
+      return { value: dec(await call("eth_getBalance", [lower(req.address), hexN(b.number)])), block: pin(b), finality: "at_block" };
+    },
+    async getNonceAt(req) {
+      await gate();
+      if (!isAddr(req.address)) throw new ChainError("malformed", "address");
+      const b = await resolve(req, { state: true });
+      return { value: num(await call("eth_getTransactionCount", [lower(req.address), hexN(b.number)])), block: pin(b), finality: "at_block" };
+    },
+    async callAt(req) {
+      await gate();
+      if (!isAddr(req.to) || !/^0x([0-9a-f]{2})*$/i.test(req.data)) throw new ChainError("malformed", "call");
+      const b = await resolve(req, { state: true });
+      const v = await call("eth_call", [{ to: lower(req.to), data: req.data }, hexN(b.number)]);
+      if (typeof v !== "string" || !/^0x[0-9a-f]*$/i.test(v)) throw new ChainError("malformed", "call_result");
+      return { value: v, block: pin(b), finality: "at_block" };
+    },
+    async getLogs(req) {
+      await gate();
+      if (req.address != null && !isAddr(req.address)) throw new ChainError("malformed", "address");
+      if (caps.max_log_range != null && req.toBlock - req.fromBlock + 1 > caps.max_log_range) throw new ChainError("range_too_large", "max_log_range=" + caps.max_log_range);
+      const to = await resolve({ block: req.toBlock });
+      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}) }]);
+      if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
+      const value = raw.map((l) => {
+        if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");
+        const out = { blockNumber: num(l.blockNumber), blockHash: l.blockHash, logIndex: num(l.logIndex), address: lower(l.address) };
+        if (l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3) {
+          Object.assign(out, { event: "Transfer", from: "0x" + lower(l.topics[1]).slice(-40), to: "0x" + lower(l.topics[2]).slice(-40), amount: dec(l.data) });
+        } else {
+          Object.assign(out, { topics: l.topics.map(lower), data: l.data });
+        }
+        return out;
+      });
+      return { value, block: pin(to), finality: "at_block" };
+    },
+  };
+
+  const adapter = defineAdapter({ id: endpointId, operations, clock });
+
+  /**
+   * Capability probes. Each sets the matching flag from an observed answer,
+   * never from a declaration. `required` names capabilities the registry row
+   * needs; a missing one moves the endpoint to capability-missing.
+   */
+  async function probeCapabilities({ archiveBlock = 1, required = [] } = {}) {
+    await gate();
+    const head = await headOf("latest");
+    caps.latest_block = true;
+    try { await headOf("finalized"); caps.finalized_block = true; }
+    catch (e) { if (e.code !== "unsupported") throw e; caps.finalized_block = false; }
+    // state at a recent block, then at an old block for archival depth
+    const probeAddr = "0x" + "00".repeat(20);
+    try { await call("eth_getBalance", [probeAddr, hexN(head.number)]); caps.state_at_block = true; }
+    catch (e) { if (e.code !== "unavailable") throw e; caps.state_at_block = false; }
+    if (caps.state_at_block) {
+      try { await call("eth_getBalance", [probeAddr, hexN(Math.min(archiveBlock, head.number))]); caps.archive = true; caps.earliest_block = Math.min(archiveBlock, head.number); }
+      catch (e) { if (e.code !== "unavailable") throw e; caps.archive = false; caps.earliest_block = null; }
+    } else caps.archive = false;
+    // log range: the widest range on the ladder the node accepts
+    caps.logs = false; caps.max_log_range = null;
+    // A span wider than the chain is tested as the whole chain and recorded as
+    // that (verified up to), never as a wider limit than was observed.
+    const spans = [...new Set(LOG_RANGE_LADDER.map((s) => Math.min(s, head.number + 1)))];
+    for (const span of spans) {
+      const from = head.number - span + 1;
+      try { await call("eth_getLogs", [{ fromBlock: hexN(from), toBlock: hexN(head.number) }]); caps.logs = true; caps.max_log_range = span; break; }
+      catch (e) { if (e.code !== "range_too_large") { if (e.code === "unsupported") break; throw e; } }
+    }
+    // batch: two calls in one body, answered by id
+    caps.batch = false;
+    if (transport.batch !== false && (budget.batchMax == null || budget.batchMax >= 2)) {
+      try { await send([{ method: "eth_chainId", params: [] }, { method: "eth_blockNumber", params: [] }]); caps.batch = true; }
+      catch (e) { if (!["malformed", "unsupported", "range_too_large"].includes(e.code)) throw e; }
+    }
+    caps.verified_at = clock();
+    const missing = required.filter((c) => !caps[c]);
+    state = missing.length ? "capability-missing" : "verified";
+    return { capabilities: { ...caps }, missing };
+  }
+
+  /** Verified capabilities as #204 registry capability rows. */
+  function capabilityRows() {
+    const rows = [];
+    for (const c of ["latest_block", "finalized_block", "state_at_block", "archive", "logs"]) {
+      const v = caps[c];
+      rows.push({
+        endpoint_id: endpointId, capability: c,
+        state: v === true ? "verified" : v === false ? "not_offered" : "declared",
+        earliest_block: c === "archive" && v ? caps.earliest_block : null,
+        max_log_range: c === "logs" && v ? caps.max_log_range : null,
+        verified_at: v === true ? caps.verified_at : null,
+      });
+    }
+    return rows;
+  }
+
+  const control = {
+    verify: async () => { await verifyIdentity(); return state; },
+    probeCapabilities,
+    capabilityRows,
+    revoke() { state = "revoked"; verifiedAt = null; return state; },
+    get state() { return state; },
+    get capabilities() { return { ...caps }; },
+    get usage() { return { day: usage.day, count: usage.count, refused: usage.refused, byMethod: { ...usage.byMethod } }; },
+    readClass,
+  };
+  return { adapter, control };
+}

@@ -1,0 +1,2 @@
+# A blank context line in a unified diff is one space. That is the diff format, not a mistake.
+docs/handoffs/**/*.patch whitespace=-blank-at-eol

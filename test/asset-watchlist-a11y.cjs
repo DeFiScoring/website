@@ -87,11 +87,20 @@ async function pageStates(browser, base, vp) {
   // Signed-out: explains, sign-in link, nothing created, legacy list untouched.
   let st = stub(null, { status: 401 });
   let { ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true);
-  ok(`${vp.name} signed-out: sign-in refusal with link, public index offered`, (await page.getAttribute('#aw-body [data-access-reason="sign_in_required"] a', "href")) === "/account/" &&
+  ok(`${vp.name} signed-out: sign-in refusal with link, public index offered`, (await page.getAttribute('#aw-body [data-access-reason="sign_in_required"] a', "href")) === "/account/?next=%2Fresearch%2Fwatchlists%2F" &&
     !!(await page.$('#aw-body a[href="/research/"]')));
   ok(`${vp.name} signed-out: legacy banner says to sign in to import; browser list unchanged; no write`, /Sign in to import/.test(await page.$eval('[data-banner="legacy"]', (b) => b.innerText)) &&
     (await page.evaluate((k) => localStorage.getItem(k), F.legacyLocal.key)) === JSON.stringify(F.legacyLocal.items) && !writes(st).length);
   ok(`${vp.name} signed-out: announced`, /Sign in/.test(await live(page, "asset-watchlists")));
+  await ctx.close();
+
+  // N38: signed in but refused (403): says so, no outage wording, nothing that changes a list.
+  st = stub(null, { status: 403, body: { success: false, error: "forbidden" } });
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", st, true));
+  await page.waitForSelector('#aw-body [data-access-reason]', { timeout: 10000 }).catch(() => {});
+  ok(`${vp.name} denied: "Not permitted", not "did not answer", no list controls, no write`,
+    (await page.getAttribute("#aw-body [data-access-reason]", "data-access-reason")) === "not_permitted" && !/did not answer|Try again/.test(await page.textContent("#aw-body")) &&
+    (await page.$$("#aw-body form, #aw-body button, #aw-body input, #aw-body select")).length === 0 && !writes(st).length, await page.textContent("#aw-body"));
   await ctx.close();
 
   // Unavailable (endpoint absent): no local fallback.
@@ -224,7 +233,7 @@ async function watchAction(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, so));
   await page.click(sum);
   await page.waitForSelector(`.defi-watch [data-access-reason="sign_in_required"]`);
-  ok(`${vp.name} Watch signed-out: explains and links to sign-in, nothing written`, !writes(so).length && (await page.getAttribute('.defi-watch [data-access-reason] a', "href")) === "/account/");
+  ok(`${vp.name} Watch signed-out: explains and links to sign-in, nothing written`, !writes(so).length && (await page.getAttribute('.defi-watch [data-access-reason] a', "href")) === "/account/?next=" + encodeURIComponent("/research/asset/?id=" + F.ids.AUR));
   await ctx.close();
 
   // Index rows and compare columns carry Watch.
