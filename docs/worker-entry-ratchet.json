@@ -1,0 +1,8 @@
+{
+  "file": "worker/index.js",
+  "issue": 532,
+  "note": "Size ratchet for the Worker entry file. The last history entry is the limit: the file may not have more lines or more top-level functions. Lower the figures when an extraction lands. Raising them needs a new entry with a reason and an issue or PR number; the suite rejects an unexplained rise.",
+  "history": [
+    { "lines": 3343, "functions": 78, "date": "2026-12-15", "reason": "baseline recorded by session 03 (sprint 10) at c7ea61f5", "ref": "#532" }
+  ]
+}
