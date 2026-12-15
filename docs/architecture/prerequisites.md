@@ -45,6 +45,30 @@ Relations:
 
 The designated owner makes the final activation decision. The details live in the cited issues and are not restated here.
 
+## What is proven offline, and what only the owner can do
+
+Proven offline means a named check in a named suite passes on the fixture chain with no real node, credential or network. It is evidence for the platform side only: nothing here is a real node, and no row or gate is approved by it. Owner-only steps need the designated owner (or the role named at the gate) and cannot be done by a contributor or by CI.
+
+| Gate | Proven offline (suite: check) | Owner-only |
+| --- | --- | --- |
+| simulator | Acceptance outcomes 1 to 5 pass on production checks: the #208 checkpointer over the #205 interface and the #212 HTTPS adapter, and #209 freshness (`node-acceptance`: "#208 lineage: no gap, overlap or unattributed row"); A wrong-network node is refused by the production adapters and the checkpointer stores nothing (`node-acceptance`: "production handshake refuses the wrong network"); The reference connector runs as its own process over loopback; a revoked identity is refused before serving (`connector`: "10 process: a new process with the revoked identity is refused before serving and exits"); Wrong genesis is rejected by the #209 probe and halts the #208 checkpointer (`node-journey`: "1c #208 checkpointer: anchoring on the wrong genesis halts with genesis_mismatch and stores nothing"); The HA controller never reuses a fencing epoch across a restart (`ha-controller`: "restart over the same store keeps the fencing epoch (never reused)"); The HA controller's state survives a restart from D1 over the proposed tables (`ha-store-d1`: "restart from D1 keeps the fencing epoch (never reused)"; not in SUITES yet: line requested from S03); Reviewed node manifests pass the CI preflight (`control-plane-observe`: "CI preflight: the reviewed manifests pass") | Sign-off of the simulator gate by the release/infra owner |
+| shadow | A verified endpoint in shadow is not routable and gets no allocation (`node-journey`: "2b verified but in shadow: still not routable") | A real node exists and is enrolled (row owner-operated-nodes or hosted-rpc-contract); Production credentials issued through enrollment with step-up (row production-credentials); The shadow period on real traffic and its approval |
+| canary | A canary allocation serves a small share and every answer equals the chain's value at the checkpoint (`node-journey`: "4d every canary answer equals the chain's own value at the checkpoint"); Failback happens only after consecutive eligible rounds at a matching checkpoint hash (`node-journey`: "6a failback to OWN only after 3 consecutive eligible rounds"); A routing rollback needs a second person (`routing-revisions`: "rollback still needs a second person") | Operations cover in place (row operations-cover); Canary traffic on a real node and its approval |
+| primary | Nothing yet | Canary objectives met over the agreed window on a real node; A rollback rehearsed on the real node; The final activation decision (designated owner) |
+
+| Row | Status | Proven offline (suite: check) | Owner-only |
+| --- | --- | --- | --- |
+| `owner-operated-nodes` | undecided | The platform side accepts a node through the connector and the production adapters on the fixture chain (`node-acceptance`: "#208 checkpointer: canonical rows are byte-identical across the two adapter kinds") | Acquiring, hosting and operating the node; the decision on this row |
+| `connector-network-path` | undecided | The connector protocol runs between separate processes over loopback TCP (`connector`: "10 process: a separate connector process completes the handshake over loopback TCP") | Choosing and provisioning the network path, and reading current Cloudflare documentation for it; the decision on this row |
+| `hosted-rpc-contract` | undecided | The scoped HTTPS adapter passes the #205 conformance kit against the loopback shim (`https-rpc-adapter`: "kit ground truth is non-trivial") | Choosing and contracting a provider; the decision on this row |
+| `production-credentials` | undecided | Nothing yet | Issuing real connector identities and RPC credentials; the private owner identity record. The credential module (#210) is not on this base yet (#359), so nothing is proven offline here |
+| `indexer-capacity` | undecided | Nothing yet | Sizing from #203 results; the decision on this row |
+| `non-evm-node` | undecided | Nothing yet | The #211 network and the decision on this row |
+| `staff-step-up-authenticator` | undecided | Nothing yet | Choosing an authenticator; the step-up freshness value stays an owner decision |
+| `operations-cover` | undecided | A failover rehearsal on simulated nodes traces the fallback read to the managed provider, with both attempts (`failover-rehearsal`: "R2d lineage: the fallback read is traced to INC") | On-call, backup and restore arrangements; the decision on this row |
+
+`test/prerequisites.mjs` checks that every cited check exists in its suite, and that every cited suite is in `test/run.mjs` SUITES unless the entry says it is not yet.
+
 ## Reviews at milestone gates
 
 | Gate | Status | Date | By |

@@ -50,6 +50,42 @@ check("the activation path names evidence and an approver at every gate, and the
   reg.activation_path.map((g) => g.gate).join(">") === "simulator>shadow>canary>primary" && /designated owner/.test(reg.activation_path.at(-1).approver));
 check("a review is planned at the M1, M2 and M3 gates", ["M1", "M2", "M3"].every((m) => reg.reviews.some((v) => v.gate === m)));
 
+// Real-node activation reconciled with what is proven (#202, #115, #117): every
+// claim cites a check that exists in a suite, the suite runs in CI unless the
+// entry says otherwise, and owner-only steps are listed for every gate and row.
+{
+  const suites = fs.readFileSync(new URL("./run.mjs", import.meta.url), "utf8");
+  const inSuites = (name) => new RegExp(`\\[\\s*"${name.replace(/[-]/g, "\\-")}"\\s*,`).test(suites);
+  const proofs = [...reg.activation_path.flatMap((g) => (g.proven_offline || []).map((e) => ({ where: g.gate, ...e }))),
+    ...reg.rows.filter((r) => r.readiness).flatMap((r) => r.readiness.proven_offline.map((e) => ({ where: r.id, ...e })))];
+  const missing = proofs.filter((e) => { try { return !fs.readFileSync(new URL(`./${e.suite}.mjs`, import.meta.url), "utf8").includes(e.check); } catch { return true; } });
+  check("every proven-offline claim cites a check that exists in its suite file", proofs.length > 0 && missing.length === 0, missing.map((e) => [e.where, e.suite, e.check]));
+  const ciWrong = proofs.filter((e) => inSuites(e.suite) === !!e.ci);
+  check("every cited suite runs in CI (SUITES), and a suite not yet in SUITES says so", ciWrong.length === 0, ciWrong.map((e) => [e.suite, e.ci || "no note"]));
+  check("every activation gate lists its owner-only steps; the primary gate ends with the owner's final activation decision",
+    reg.activation_path.every((g) => g.owner_only.length > 0) && /final activation decision/.test(reg.activation_path.at(-1).owner_only.at(-1)), reg.activation_path.map((g) => g.owner_only));
+  check("no gate after the simulator is proven offline beyond the platform side: shadow, canary and primary all keep owner-only steps",
+    ["shadow", "canary", "primary"].every((g) => reg.activation_path.find((x) => x.gate === g).owner_only.length >= 2), null);
+  const REAL_NODE_ROWS = ["owner-operated-nodes", "connector-network-path", "hosted-rpc-contract", "production-credentials", "indexer-capacity", "non-evm-node", "operations-cover", "staff-step-up-authenticator"];
+  check("each #115 item 1–7 row and each #117 later prerequisite row states what is proven offline and what is owner-only",
+    REAL_NODE_ROWS.every((id) => { const r = reg.rows.find((x) => x.id === id); return r && r.readiness && r.readiness.owner_only; }), REAL_NODE_ROWS.filter((id) => !reg.rows.find((x) => x.id === id)?.readiness));
+  check("offline evidence decides nothing: every row with readiness is still undecided (decisions stay the owner's)",
+    reg.rows.filter((r) => r.readiness).every((r) => r.status === "undecided" && r.decision === null), null);
+  check("the proposed outside-compute-model-research row is not added without the owner decision", !reg.rows.some((r) => r.id === "outside-compute-model-research"), null);
+  {
+    const r = clone(); r.activation_path[1].owner_only = [];
+    check("fixture: a gate without owner-only steps fails", validate(r).includes("activation_path:shadow:owner_only_missing"), validate(r));
+  }
+  {
+    const r = clone(); r.activation_path[0].proven_offline[0] = { claim: "x", suite: "node-acceptance" };
+    check("fixture: a proven-offline claim without a check fails", validate(r).includes("activation_path:simulator:proven_offline_incomplete"), validate(r));
+  }
+  {
+    const r = clone(); delete r.rows.find((x) => x.id === "non-evm-node").readiness.owner_only;
+    check("fixture: a row's readiness without its owner-only step fails", validate(r).includes("non-evm-node:readiness_owner_only_missing"), validate(r));
+  }
+}
+
 // The issue's fixtures.
 {
   const r = clone(); delete r.rows[0].owner;
