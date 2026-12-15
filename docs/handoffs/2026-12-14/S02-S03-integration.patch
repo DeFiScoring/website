@@ -188,7 +188,7 @@ index cf0593fd..fa7d52bc 100644
 +          node scripts/release-evidence.mjs schedule --repo "$GITHUB_REPOSITORY" --workflow attest.yml
 +          --fail-on overdue,unknown --out schedule.json
 diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
-index 8271455c..776d3563 100644
+index 128c3627..316c28d8 100644
 --- a/.github/workflows/deploy.yml
 +++ b/.github/workflows/deploy.yml
 @@ -52,7 +52,7 @@ on:
@@ -200,7 +200,7 @@ index 8271455c..776d3563 100644
          type: string
          required: false
  
-@@ -240,6 +240,7 @@ jobs:
+@@ -249,6 +249,7 @@ jobs:
            GH_TOKEN: ${{ github.token }}
          run: |
            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
@@ -208,7 +208,7 @@ index 8271455c..776d3563 100644
            if [ "$head" != "$GITHUB_SHA" ]; then
              echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not enter production"
              echo "superseded=$head" >> "$GITHUB_OUTPUT"
-@@ -336,6 +337,7 @@ jobs:
+@@ -345,6 +346,7 @@ jobs:
            GH_TOKEN: ${{ github.token }}
          run: |
            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
@@ -216,7 +216,7 @@ index 8271455c..776d3563 100644
            if [ "$head" != "$GITHUB_SHA" ]; then
              echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not be uploaded"
              echo "superseded=$head" >> "$GITHUB_OUTPUT"
-@@ -380,6 +382,8 @@ jobs:
+@@ -389,6 +391,8 @@ jobs:
            --outcome "${{ steps.upload.outcome }}" --attempt "$GITHUB_RUN_ATTEMPT"
            --run-id "$GITHUB_RUN_ID"
            --artifact-id "${{ needs.build.outputs.artifact_id }}" --artifact-digest "${{ needs.build.outputs.artifact_digest }}"
@@ -225,7 +225,7 @@ index 8271455c..776d3563 100644
            --superseded "${{ steps.current.outputs.superseded }}"
            --wrangler-output "$RUNNER_TEMP/wrangler-output.ndjson" --log "$RUNNER_TEMP/upload.log"
            --out "upload-$GITHUB_RUN_ATTEMPT.json"
-@@ -429,7 +433,7 @@ jobs:
+@@ -438,7 +442,7 @@ jobs:
      timeout-minutes: 5
      permissions:
        contents: read
@@ -234,7 +234,7 @@ index 8271455c..776d3563 100644
      steps:
        # Full history: the record lists migration files changed since the
        # last verified release (#84).
-@@ -448,32 +452,23 @@ jobs:
+@@ -457,32 +461,23 @@ jobs:
            pattern: release-*
            path: ${{ runner.temp }}/release
            merge-multiple: true
@@ -717,22 +717,22 @@ index 01342175..70f47d64 100644
 +          NEEDS: ${{ toJSON(needs) }}
 +        run: node scripts/pages-outcome.mjs --event "$GITHUB_EVENT_NAME" --summary
 diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
-index 8ec87d80..a07464c8 100644
+index 684ad17b..f4014270 100644
 --- a/.github/workflows/tests.yml
 +++ b/.github/workflows/tests.yml
-@@ -112,7 +112,7 @@ jobs:
-     steps:
-       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+@@ -138,7 +138,7 @@ jobs:
+       - name: Browser failure directory
+         run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
  
 -      - uses: ruby/setup-ruby@v1
 +      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
          with:
            ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
            bundler-cache: true
-@@ -210,3 +210,20 @@ jobs:
- 
-       - name: Admin Health tab job queues (browser, #148)
-         run: node test/admin-health-ui.mjs
+@@ -275,3 +275,20 @@ jobs:
+           path: ${{ runner.temp }}/browser-failures
+           if-no-files-found: ignore
+           retention-days: 14
 +
 +  # The one stable check to require on main (#78): green only when every job
 +  # above succeeded. Skipped or cancelled jobs count as failures here.
@@ -786,10 +786,10 @@ index b40650a3..dc524bae 100644
  ## 1. Pages preview states
  
 diff --git a/test/manifest.json b/test/manifest.json
-index c107a554..24ba9352 100644
+index d4af2b6a..e2c02fdd 100644
 --- a/test/manifest.json
 +++ b/test/manifest.json
-@@ -272,6 +272,7 @@
+@@ -287,6 +287,7 @@
    {"id":"wallet-factor","file":"test/wallet-factor.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"suite-result"},"budget_s":60},
    {"id":"wallet-score-inputs","file":"test/wallet-score-inputs.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#392","exit":{"code":0,"total":"count"},"budget_s":60},
    {"id":"watchlist","file":"test/watchlist.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
@@ -910,7 +910,7 @@ index 9d9ba398..757b7536 100644
  
  // ---- deployment record (scripts/pages-deploy-meta.mjs)
 diff --git a/test/release-record.mjs b/test/release-record.mjs
-index 3c536348..4cce265b 100644
+index 8487501c..145ba315 100644
 --- a/test/release-record.mjs
 +++ b/test/release-record.mjs
 @@ -661,8 +661,12 @@ check("deploy.yml: the stale-run guard sits right before the deploy step, which
@@ -928,7 +928,7 @@ index 3c536348..4cce265b 100644
  const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
  check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
  const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
-@@ -695,8 +699,12 @@ check("deploy.yml: only the browser INSTALL is retried, never the browser check"
+@@ -697,8 +701,12 @@ check("deploy.yml: only the browser INSTALL is retried, never the browser check"
  check("deploy.yml: the record carries candidate, schema and artifact evidence",
    /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
  check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
