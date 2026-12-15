@@ -667,6 +667,14 @@ ledger row, so the next `migrate:remote` runs the file a second time.
 A green check only ever means "not refused". Every row marked **yes** is an
 owner action, and this pipeline never performs it.
 
+`test/toolchain.mjs` (a `deploy.yml` test step) pins the D1 half of that: no
+workflow step, no package script other than `migrate:remote`, and no script
+under `scripts/` or `test/` runs `d1 migrations apply` or `d1 execute`
+without `--local`, uses `--remote` with D1, runs `migrate:remote`, or calls a
+D1 HTTP write endpoint; `deploy.yml` contains no migration command at all; and
+`package.json` has no `pre`/`post` lifecycle hook that could chain one. A
+deploy therefore cannot apply a migration or a repair as a side effect (#82).
+
 ## 8. Hand-off to Cloudflare Pages (#86 and #467, Session 03)
 
 #86 moves the static site to Cloudflare Pages. Session 03's repair of its
