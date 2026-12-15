@@ -1,6 +1,6 @@
 # Data contract: external loss events and the exploit taxonomy
 
-Version: 1.0.0
+Version: 1.1.0
 Taxonomy version: 1
 Status: proposed (issue #507, parent #112). Not independently reviewed. No dataset is published with this contract.
 Library: `worker/lib/loss-events.js` (`LOSS_EVENTS_VERSION`, `TAXONOMY_VERSION`)
@@ -131,6 +131,18 @@ No answer states or implies that a subject without a recorded event is safe. Not
 
 `coverage(reviews, cohortSubjects, { as_of })` reports, for a published cohort (membership is #150/#175, S07): cohort size, subjects with a current review, subjects whose review is stale, subjects not reviewed, and `coverage` as `{ numerator, denominator }` (`unknown` for an empty cohort). `target` is `null` with `target_state: unset until baseline measurement`; it is never defaulted.
 
+### Reviewed dataset
+
+The reviewed dataset is `docs/data-contracts/loss-events.dataset.json`: the contract and taxonomy versions, an as-of date, the cohorts it covers, the entries and the subject reviews. `datasetProblems` rejects any entry or review that fails validation or names a subject outside a published cohort; an unpublished cohort is listed with its reason and no subjects. `test/loss-events.mjs` validates the file and regenerates the table below from it (`datasetCoverage`, `renderDatasetCoverage`).
+
+No cohort is published yet, so the dataset holds no entry and no review, and coverage is `unknown`, not zero. Curation is analyst work from primary evidence (section 5); it is not done in this repository change.
+
+<!-- generated:dataset-coverage -->
+| Cohort | State | Subjects | Reviewed (current) | Reviewed (stale) | Not reviewed | Coverage | Target | Note |
+|---|---|---|---|---|---|---|---|---|
+| `fungible` | not_published | unknown | n/a | n/a | n/a | unknown | unset | first-25 manifest is synthetic and not approved (#169); docs/validation/risk-cohort-first25-packet.json |
+<!-- /generated:dataset-coverage -->
+
 ## 10. Relation to the #249 outcome ledger
 
 One ledger, not two. The #249 event ledger (`docs/models/outcomes.md`) holds outcome types; this record supplies the cause, loss and affected-subject detail an outcome entry can cite as source evidence by `event_id` and revision. Whether a loss event becomes a further outcome type is a versioned change under #249 and is not decided here. This contract does not change `outcomes.md`.
@@ -145,4 +157,5 @@ One ledger, not two. The #249 event ledger (`docs/models/outcomes.md`) holds out
 
 ## History
 
+- 1.1.0 (2026-12-15): reviewed dataset file, limited to subjects in published cohorts, with generated coverage (`datasetProblems`, `datasetCoverage`). Records and schema unchanged.
 - 1.0.0 (2026-12-14): first version (#507). Record, taxonomy 1, loss figures and source confidence, #195 source rule, review and validation, as-of ledger, subject answers, coverage, proposed schema.
