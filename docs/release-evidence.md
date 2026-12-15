@@ -146,8 +146,8 @@ credential: store it only as that secret, never in issue comments or logs.
 The helper sends one bounded GET, refuses redirects and prints no URL or
 remote error text. With no secret, it prints a setup-pending warning.
 
-Configure an hourly monitor with a three-hour grace period and a notification
-recipient outside GitHub. The scheduled job pings after it writes and uploads
+Configure the monitor to alert after three hours without an hourly ping, with
+a notification recipient outside GitHub. The scheduled job pings after it writes and uploads
 both `attestation.json` and `evidence.json`. A definite production mismatch
 still pings: this monitor tracks completed observations, while the attestation
 and evidence steps report mismatches, repeated outages and gaps separately.
