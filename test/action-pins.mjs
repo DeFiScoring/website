@@ -46,23 +46,14 @@ check("remote: a comment that names a tag at that SHA passes; one that does not 
 // workflow patch session 03 applies (#200, #574). Anything else fails. A
 // listed problem that is already fixed is reported, so it can be removed from
 // PENDING, without failing: the workflow patch and this file land separately.
-const PENDING = new Set([
-  ".github/workflows/pages.yml:72 imprecise-version",
-  ".github/workflows/pages.yml:109 imprecise-version",
-  ".github/workflows/pages.yml:127 imprecise-version",
-  ".github/workflows/pages.yml:185 imprecise-version",
-  ".github/workflows/pages.yml:260 imprecise-version",
-  ".github/workflows/pages.yml:301 imprecise-version",
-  ".github/workflows/pages.yml:378 imprecise-version",
-  ".github/workflows/tests.yml:115 unpinned",
-]);
+const PENDING = new Set([]); // emptied when session 03 applied the exact-version fixes (#574)
 const uses = readUses(root);
 const real = checkPins(uses);
 const seen = real.problems.map((p) => `${p.file}:${p.line} ${p.code}`);
 const fresh = seen.filter((k) => !PENDING.has(k));
 const fixed = [...PENDING].filter((k) => !seen.includes(k));
 check(`the workflows hold ${uses.length} action references`, uses.length > 20, uses.length);
-check("no action reference is unpinned or imprecise beyond the pending session 03 patch", fresh.length === 0, real.problems.filter((p) => !PENDING.has(`${p.file}:${p.line} ${p.code}`)));
+check("no action reference is unpinned or imprecise", fresh.length === 0, real.problems.filter((p) => !PENDING.has(`${p.file}:${p.line} ${p.code}`)));
 if (fixed.length) console.log(`note: ${fixed.length} PENDING entr${fixed.length === 1 ? "y is" : "ies are"} fixed; remove from PENDING: ${fixed.join(", ")}`);
 check("PENDING only lists problems in workflow files", [...PENDING].every((k) => k.startsWith(".github/workflows/")));
 for (const n of real.notes) console.log(`note: ${n.message}`);

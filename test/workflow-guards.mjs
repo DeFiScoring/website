@@ -32,24 +32,9 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
 }
 
-// Listed 2026-12-14 against main df2de95d. id → owning issue.
-const KNOWN_GAPS = {
-  "pin:tests.yml:ruby/setup-ruby@v1": "#78",          // floating tag in tests.yml jekyll-build
-  "aggregate:tests.yml": "#78",                      // no "Tests result" job to require
-  "aggregate:pages.yml": "#78",                      // no "Pages result" job to require
-  "deploy:candidate/head:null": "#582",              // gh printing `null` records superseded=null
-  "deploy:upload/current:null": "#582",
-  "pages:current-job": "#582",                       // no early current-main job before pages-production
-  "pages:production/current:newer": "#582",          // a superseded push fails the job instead of ending green
-  "pages:late-superseded": "#582",
-  "pages:verify-production-if": "#582",              // verify-production has no superseded condition
-  "pages:triggers": "#569",                          // no unlabeled/closed runs, no withdrawn mode
-  "pages:consent": "#569",                           // no consent re-check before the token steps
-  "pages:verify-preview-base": "#569",               // verify-preview runs the PR's verifier
-  "pages:not-configured": "#134",                    // a missing preview token is a red job
-  "pages:merged-onto": "#569",                       // the build does not export the commit it merged onto
-  "pages:record-superseded": "#582",                 // the Pages release record is not told a push was superseded
-};
+// Listed 2026-12-14 against main df2de95d; every entry closed by the S03
+// workflow patch. id → owning issue.
+const KNOWN_GAPS = {};
 const gaps = { xfail: 0, xpass: 0 };
 async function knownGap(id, name, fn) {
   let cond, detail;

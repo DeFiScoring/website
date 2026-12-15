@@ -185,8 +185,9 @@ check("the token never reaches a log or summary", Object.values(ok.ran).every((r
 
 // ---- 5. must stop
 let r = previewJob({ token: "" });
-check("missing credential: stops at the preflight, names pages-preview, Wrangler never runs",
-  r.failedAt === "credential" && /'pages-preview' environment/.test(r.ran.credential.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });
+check("missing credential: not-configured (#134) — the preflight names pages-preview, the upload is skipped, Wrangler never runs",
+  r.failedAt === null && r.uploaded === false && r.ran.credential.outputs.configured === "false" && /'pages-preview' environment/.test(r.ran.credential.log) &&
+    r.ran.upload.skipped && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length, configured: r.ran.credential?.outputs });
 r = previewJob({ mutate: (d) => fs.appendFileSync(path.join(d, "index.html"), "<!-- changed after the build -->") });
 check("wrong artifact (bytes changed after the build): stops pre-upload, Wrangler never runs",
   r.failedAt === "artifact" && /artifact digest/.test(r.ran.artifact.log) && r.calls.length === 0, { at: r.failedAt, calls: r.calls.length });

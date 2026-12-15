@@ -115,6 +115,7 @@ import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
+import { isInternalPath } from "./lib/internal-paths.js";
 
 // ---------------------------------------------------------------------------
 // CORS — origin allowlist driven by env.ALLOWED_ORIGINS (comma-separated).
@@ -3315,6 +3316,16 @@ async function dispatch(request, env, peekedAddr) {
     // Anything not handled above is a static asset request – delegate to the
     // attached Pages-style assets binding so the Jekyll site is served from
     // the same Worker.
+    //
+    // Internal paths (worker/lib/internal-paths.js, the runtime side of
+    // scripts/publish-manifest.json; #555) are a real 404, never the assets
+    // binding's single-page fallback (the home page with 200), so /SECRETS.md
+    // or /docs/… cannot look served. Ordinary unknown pages keep that fallback.
+    if (isInternalPath(url.pathname)) {
+      return applySecurityHeaders(new Response(request.method === "HEAD" ? null : "Not found", {
+        status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      }));
+    }
     if (env.ASSETS) {
       try {
         const r = await env.ASSETS.fetch(request);

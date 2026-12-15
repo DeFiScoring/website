@@ -1760,8 +1760,8 @@
       "entry": "attest",
       "test": "test/attest.mjs",
       "pr": 291,
-      "status": "requested",
-      "note": "session 03 (integrator); lands with its PR"
+      "status": "main",
+      "note": "session 03 (integrator); lands with its PR; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
@@ -2682,8 +2682,8 @@
       "entry": "release-ledger",
       "test": "test/release-ledger.mjs",
       "pr": 297,
-      "status": "requested",
-      "note": "session 03 (integrator); lands with its PR"
+      "status": "main",
+      "note": "session 03 (integrator); lands with its PR; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
@@ -3356,98 +3356,98 @@
       "entry": "preview-consent",
       "test": "test/preview-consent.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
       "entry": "pages-outcome",
       "test": "test/pages-outcome.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
       "entry": "workflow-guards",
       "test": "test/workflow-guards.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
       "entry": "internal-paths",
       "test": "test/internal-paths.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
       "entry": "publishers",
       "test": "test/publishers.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
       "entry": "ci-baseline",
       "test": "test/ci-baseline.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard"
+      "status": "main",
+      "note": "S02 (#107); runner line requested from session 03 (#200), passes standalone under the net guard; registered by session 03 (sprint 10)"
     },
     {
       "file": "test/run.mjs",
       "entry": "worker-internal-paths",
       "test": "test/worker-internal-paths.mjs",
       "pr": 671,
-      "status": "requested",
-      "note": "the test file arrives with docs/handoffs/2026-12-14/S02-S03-integration.patch (it exercises the worker/index.js guard)"
+      "status": "main",
+      "note": "the test file arrives with docs/handoffs/2026-12-14/S02-S03-integration.patch (it exercises the worker/index.js guard); registered by session 03 (sprint 10)"
     },
     {
       "file": ".github/workflows/attest.yml",
       "entry": "settle checks +5/+30 min after Deploy on main, schedule-watch, --second-publisher (#548, #573)",
       "pr": 671,
-      "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "status": "main",
+      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch; applied by session 03 (sprint 10), patch sha256 415aa811"
     },
     {
       "file": ".github/workflows/deploy.yml",
       "entry": "Last verified release via rollback-target; upload digest flags; head steps fail closed; verify_only commit input (#553, #81, #582)",
       "pr": 671,
-      "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "status": "main",
+      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch; applied by session 03 (sprint 10), patch sha256 415aa811"
     },
     {
       "file": ".github/workflows/pages.yml",
       "entry": "merged_onto consent baseline, consent, current/late superseded, Pages release record with --superseded, Pages result, file list (#569, #582, #132, #78, #555)",
       "pr": 671,
-      "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "status": "main",
+      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch; applied by session 03 (sprint 10), patch sha256 415aa811"
     },
     {
       "file": ".github/workflows/tests.yml",
       "entry": "ruby/setup-ruby pinned; Tests result (#78)",
       "pr": 671,
-      "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "status": "main",
+      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch; applied by session 03 (sprint 10), patch sha256 415aa811"
     },
     {
       "file": "worker/index.js",
       "entry": "reserved paths answer 404 before ASSETS.fetch (#555)",
       "pr": 671,
-      "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "status": "main",
+      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch; applied by session 03 (sprint 10), patch sha256 415aa811"
     },
     {
       "file": "wrangler.jsonc",
       "entry": "build command runs release-assets check-publish (#555)",
       "pr": 671,
-      "status": "requested",
-      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch"
+      "status": "main",
+      "note": "in docs/handoffs/2026-12-14/S02-S03-integration.patch; applied by session 03 (sprint 10), patch sha256 415aa811"
     },
     {
       "file": "test/run.mjs",
@@ -3605,6 +3605,86 @@
       "pr": 664,
       "status": "main",
       "note": "requested by session 09 on #200 (7715571349); registered by session 03 (#644)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "access-refusals-worker",
+      "test": "test/access-refusals-worker.mjs",
+      "pr": 677,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "dependency-graph",
+      "test": "test/dependency-graph.mjs",
+      "pr": 675,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "non-evm-coverage",
+      "test": "test/non-evm-coverage.mjs",
+      "pr": 679,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "portfolio-sources",
+      "test": "test/portfolio-sources.mjs",
+      "pr": 674,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "test-manifest",
+      "test": "test/test-manifest.mjs",
+      "pr": 654,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "known-failures",
+      "test": "test/known-failures.mjs",
+      "pr": 662,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "crypto-known-answers",
+      "test": "test/crypto-known-answers.mjs",
+      "pr": 655,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "action-pins",
+      "test": "test/action-pins.mjs",
+      "pr": 656,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "ci-verdict",
+      "test": "test/ci-verdict.mjs",
+      "pr": 668,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "legacy-model-cards",
+      "test": "test/legacy-model-cards.mjs",
+      "pr": 667,
+      "status": "main",
+      "note": "registered by session 03 (sprint 10)"
     }
   ]
 }

@@ -81,20 +81,22 @@ function runWith(suite, mutate) {
 }
 const find = (es, s, c) => es.find((e) => e.suite === s && e.case === c);
 
-// A second persisted row for the faulted wallet changes (d)'s signature: the
-// register says 0 rows, so a run that persists one no longer matches.
-const rows = runWith("job-matrix", (es) => { find(es, "job-matrix", "rescore:timeout:d").signature.faultedRows = 1; });
-check("mutation: job-matrix fails when an allowed case fails differently (persisted-row count), naming both signatures",
-  rows.code === 1 && /rescore × timeout \(d\)[^\n]*signature-changed/.test(rows.out) && /registered \{"faultedTicks":2,"faultedRows":1\}, observed \{"faultedTicks":2,"faultedRows":0\}/.test(rows.out), rows.out.slice(-1500));
+// A changed observation (the page is now marked partial) changes the
+// signature: an allowance never absorbs a different failure. The job-matrix
+// allowances were retired with #143 (#683), so this runs on provider-scenarios.
+const sig = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").signature.marked = true; });
+check("mutation: provider-scenarios fails when an allowed case fails differently, naming both signatures",
+  sig.code === 1 && /"id":"nft-moralis-cursor","allowance":"signature-changed"/.test(sig.out) && /registered \{"kind":"value","marked":true,"dated":false,"sourced":true\}/.test(sig.out), sig.out.slice(-1500));
 const cls = runWith("provider-matrix", (es) => { find(es, "provider-matrix", "getNativeBalance:error-envelope").signature.result = "null"; });
 check("mutation: provider-matrix fails when an allowed defect returns a different result class",
   cls.code === 1 && /FAIL  known defect still present \(#119, provider-error-body-read-as-data\) — getNativeBalance:error-envelope/.test(cls.out) && /"allowance":"signature-changed"/.test(cls.out), cls.out.slice(-1500));
 const exp = runWith("provider-scenarios", (es) => { find(es, "provider-scenarios", "nft-moralis-cursor").expires = "2026-12-01"; });
 check("expiry: provider-scenarios fails on an expired entry, naming it",
   exp.code === 1 && /provider-scenarios:nft-moralis-cursor allowance expired on 2026-12-01 \(#119\)/.test(exp.out), exp.out.slice(-1500));
-const gone = runWith("job-matrix", (es) => { es.splice(es.indexOf(find(es, "job-matrix", "rescore:http5xx:f")), 1); });
-check("retirement: removing an entry whose case still fails turns it into an ordinary failing check (the fixed behaviour is asserted)",
-  gone.code === 1 && /FAIL  rescore × http5xx \(f\) a tick stays within its configured subrequest budget/.test(gone.out), gone.out.slice(-1500));
+const gone = runWith("provider-scenarios", (es) => { es.splice(es.indexOf(find(es, "provider-scenarios", "nft-moralis-cursor")), 1); });
+check("retirement: removing an entry whose case still fails turns it into an ordinary failure (not-registered)",
+  gone.code === 1 && /"id":"nft-moralis-cursor","allowance":"not-registered"/.test(gone.out), gone.out.slice(-1500));
+check("register: job-matrix holds no allowances since #143 was fixed (#683)", !reg.entries.some((e) => e.suite === "job-matrix"));
 rmSync(tmp, { recursive: true, force: true });
 
 console.log(`\n${passed}/${passed + failed} passed`);
