@@ -39,8 +39,9 @@ export function rcBranch(revision) {
 }
 
 // The identity of one verified candidate: problems, or the outputs verify-rc
-// hands to production. `evidence` is what production records as the
-// validation evidence of its upload (release-record --validation-evidence).
+// hands to production. `evidence` (<rc branch>/<deployment id>) is what the
+// production upload names in its Pages commit message, so the dashboard links
+// each production deployment to the candidate that was verified.
 export function candidate({ revision, branch, digest, deploymentId }) {
   const problems = [];
   const rev = String(revision ?? ""), br = String(branch ?? ""), dg = String(digest ?? ""), id = String(deploymentId ?? "");
