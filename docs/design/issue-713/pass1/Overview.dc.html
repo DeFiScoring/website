@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overview · what needs review</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+  <header style="padding: 8px 20px 10px 20px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 6px">
+    <div style="display: flex; justify-content: space-between; align-items: center; min-height: 44px">
+      <h1 style="margin: 0; font-size: 22px; font-weight: 700">Overview</h1>
+      <button type="button" aria-label="Active book: Book North, client C-017. Switch book" style="min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 0 10px; cursor: pointer">Book North · C-017 ▾</button>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #A3A3A3">
+      <span>Research prototype · simulated data</span>
+      <span>Ethereum · Aave V3 Core</span>
+    </div>
+  </header>
+  <div style="flex: 1; overflow-y: auto; padding: 14px 20px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+    <div role="group" aria-label="Simulated clock" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #A3A3A3">
+      <span style="flex: none">Simulated clock</span>
+      <sc-for list="{{ clocks }}" as="c" hint-placeholder-count="2">
+        <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+      </sc-for>
+    </div>
+    <sc-if value="{{ stale }}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; font-size: 14px; color: #FDE68A; display: flex; gap: 8px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7 V12 L15 14"></path></svg>
+        <span>No observation newer than 12:00:00 UTC. Current results are hidden until a new block is read. Historical values stay dated.</span>
+      </div>
+    </sc-if>
+    <section aria-labelledby="cov" style="display: flex; flex-direction: column; gap: 6px">
+      <h2 id="cov" style="margin: 0; font-size: 16px; font-weight: 600; color: #FACC15">1 assessed · 1 missing price · 1 unsupported</h2>
+      <sc-if value="{{ changeFirst }}" hint-placeholder-val="{{ true }}">
+        <ul style="margin: 0; padding-left: 18px; font-size: 14px; color: #C4C4C4; display: flex; flex-direction: column; gap: 2px">
+          <li>P-02 oracle price unavailable since 11:58:00 UTC</li>
+          <li>P-01 read at block 24,000,000 · 12:00:00 UTC</li>
+          <li>P-03 on Base remains unsupported</li>
+        </ul>
+      </sc-if>
+      <sc-if value="{{ exposureFirst }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+          <div style="background: #141414; border-radius: 6px; padding: 10px"><div style="font-size: 12px; color: #A3A3A3">Known debt</div><div style="font-size: 20px; font-weight: 600">$8,000</div><div style="font-size: 12px; color: #A3A3A3">1 of 3 positions assessed</div></div>
+          <div style="background: #141414; border-radius: 6px; padding: 10px"><div style="font-size: 12px; color: #A3A3A3">Eligible collateral</div><div style="font-size: 20px; font-weight: 600">$12,500</div><div style="font-size: 12px; color: #A3A3A3">1 of 3 positions assessed</div></div>
+        </div>
+        <p style="margin: 0; font-size: 13px; color: #A3A3A3">P-02 value unknown, not zero. P-03 not assessed, still listed below.</p>
+      </sc-if>
+    </section>
+    <div role="tablist" aria-label="View" style="display: flex; background: #141414; border-radius: 6px; padding: 3px">
+      <sc-for list="{{ views }}" as="v" hint-placeholder-count="2">
+        <button type="button" role="tab" aria-selected="{{ v.on }}" onClick="{{ v.pick }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 4px; cursor: pointer; color: {{ v.fg }}; background: {{ v.bg }}">{{ v.label }}</button>
+      </sc-for>
+    </div>
+    <sc-if value="{{ riskView }}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+        <label for="sort" style="font-size: 14px; color: #A3A3A3">Sort</label>
+        <select id="sort" onChange="{{ onSort }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #333; border-radius: 4px; padding: 0 8px">
+          <option value="buffer">Smallest buffer</option>
+          <option value="debt">Largest known debt</option>
+          <option value="change">Last change</option>
+          <option value="owner">Owner</option>
+        </select>
+      </div>
+      <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+          <li>
+            <a href="{{ r.href }}" style="display: flex; flex-direction: column; gap: 4px; padding: 12px; background: #141414; border: 1px solid {{ r.border }}; border-radius: 6px; text-decoration: none">
+              <div style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline">
+                <span style="font-weight: 600">{{ r.id }} <span style="font-weight: 400; color: #A3A3A3; font-size: 14px">{{ r.where }}</span></span>
+                <span style="font-size: 12px; color: {{ r.badgeFg }}; border: 1px solid {{ r.badgeFg }}; border-radius: 4px; padding: 1px 6px; white-space: nowrap">{{ r.badge }}</span>
+              </div>
+              <div style="font-size: 15px; color: {{ r.mainFg }}">{{ r.main }}</div>
+              <div style="font-size: 13px; color: #A3A3A3">{{ r.sub }}</div>
+            </a>
+          </li>
+        </sc-for>
+      </ul>
+      <p style="margin: 0; font-size: 13px; color: #A3A3A3">{{ sortNote }}</p>
+    </sc-if>
+    <sc-if value="{{ coverageView }}" hint-placeholder-val="{{ false }}">
+      <h2 style="margin: 0; font-size: 16px">Data-quality queue · 2</h2>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="padding: 12px; background: #141414; border: 1px solid #6B5A0A; border-radius: 6px; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; justify-content: space-between"><strong>P-02 · missing oracle price</strong><span style="font-size: 12px; color: #FACC15">Unavailable</span></div>
+          <div style="font-size: 14px; color: #C4C4C4">Health factor not computed. It could be worse than P-01. Value shown as unknown, never as zero.</div>
+          <div style="font-size: 13px; color: #A3A3A3">Since 11:58:00 UTC · owner Reviewer 1</div>
+        </div>
+        <div style="padding: 12px; background: #141414; border: 1px solid #333; border-radius: 6px; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; justify-content: space-between"><strong>P-03 · Base</strong><span style="font-size: 12px; color: #C4C4C4">Unsupported</span></div>
+          <div style="font-size: 14px; color: #C4C4C4">Base is outside this research mode. The position stays listed and is excluded from computed subtotals.</div>
+          <div style="font-size: 13px; color: #A3A3A3">Unassigned</div>
+        </div>
+      </div>
+    </sc-if>
+    <a href="Report.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none; font-weight: 500">Draft exceptions report</a>
+  </div>
+  <dc-import name="PhoneNav" active="overview" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"summary":{"editor":"enum","options":["change-first","exposure-first"],"default":"change-first"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { clock: 'a', view: 'risk', sort: 'buffer' }; }
+  renderVals() {
+    const s = this.state, stale = s.clock === 'b', summary = this.props.summary ?? 'change-first';
+    const seg = (on) => ({ fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', on: on ? 'true' : 'false' });
+    const clocks = [['a', '12:00:30 UTC'], ['b', '12:02:00 UTC']].map(([k, label]) => ({ label, ...seg(s.clock === k), pick: () => this.setState({ clock: k }) }));
+    const views = [['risk', 'Risk'], ['coverage', 'Coverage · 2']].map(([k, label]) => { const on = s.view === k; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', pick: () => this.setState({ view: k }) }; });
+    let rows = [
+      { id: 'P-01', where: 'Aave V3 Core', buffer: 20, debt: 8000, change: 3, owner: 'Analyst 2', href: 'Stress.dc.html',
+        badge: stale ? 'Stale' : 'Observed · provisional', badgeFg: stale ? '#FACC15' : '#C4C4C4', border: '#333',
+        main: stale ? 'No current result · last 1.25 at 12:00:00 UTC' : 'HF 1.25 now · 1.0625 at −15%', mainFg: stale ? '#FACC15' : '#F5F5F5',
+        sub: stale ? 'Stress results hidden until a newer observation' : '20% price drop to threshold · debt $8,000' },
+      { id: 'P-02', where: 'Aave V3 Core', buffer: null, debt: null, change: 2, owner: 'Reviewer 1', href: 'Evidence.dc.html',
+        badge: 'Unavailable', badgeFg: '#FACC15', border: '#6B5A0A', main: 'Not computed · oracle price missing', mainFg: '#FACC15', sub: 'Could be worse than P-01 · debt value unknown' },
+      { id: 'P-03', where: 'Base', buffer: null, debt: null, change: 1, owner: 'Unassigned', href: 'Overview.dc.html',
+        badge: 'Unsupported', badgeFg: '#C4C4C4', border: '#333', main: 'Not assessed in this research mode', mainFg: '#C4C4C4', sub: 'Listed, excluded from computed subtotals' }
+    ];
+    const known = (v) => v !== null;
+    if (s.sort === 'buffer') rows = rows.filter(r => known(r.buffer)).sort((a, b) => a.buffer - b.buffer).concat(rows.filter(r => !known(r.buffer)));
+    if (s.sort === 'debt') rows = rows.filter(r => known(r.debt)).sort((a, b) => b.debt - a.debt).concat(rows.filter(r => !known(r.debt)));
+    if (s.sort === 'change') rows = rows.slice().sort((a, b) => b.change - a.change);
+    if (s.sort === 'owner') rows = rows.slice().sort((a, b) => a.owner.localeCompare(b.owner));
+    const notes = { buffer: 'Unknown buffers follow computed ones. They are not treated as zero or as safe.', debt: 'Unknown debt follows known debt. It is not treated as zero.', change: 'Newest change first.', owner: 'Sorted by owner name.' };
+    return { clocks, views, stale, rows, sortNote: notes[s.sort], riskView: s.view === 'risk', coverageView: s.view === 'coverage',
+      changeFirst: summary === 'change-first', exposureFirst: summary === 'exposure-first',
+      onSort: (e) => this.setState({ sort: e.target.value }) };
+  }
+}
+</script>
+</body>
+</html>

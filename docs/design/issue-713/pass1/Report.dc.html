@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Report composer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+input[type=checkbox]{accent-color:#E5E5E5;width:20px;height:20px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+  <header style="padding: 8px 20px 10px 20px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; justify-content: space-between; align-items: center; min-height: 44px; gap: 8px">
+      <h1 style="margin: 0; font-size: 20px; font-weight: 700">Report · Book North</h1>
+      <span style="font-size: 12px; color: {{ badgeFg }}; border: 1px solid {{ badgeFg }}; border-radius: 4px; padding: 2px 8px">{{ badge }}</span>
+    </div>
+    <div style="font-size: 12px; color: #A3A3A3">C-017 · period to 15 Dec 2026 · Research prototype · simulated data</div>
+    <button type="button" onClick="{{ togglePreview }}" aria-pressed="{{ previewPressed }}" style="min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; cursor: pointer">{{ previewLabel }}</button>
+  </header>
+  <div style="flex: 1; overflow-y: auto; padding: 14px 20px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+    <sc-if value="{{ hasBanner }}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="background: {{ banBg }}; border: 1px solid {{ banBd }}; border-radius: 6px; padding: 12px; font-size: 14px; color: {{ banFg }}">{{ banner }}</div>
+    </sc-if>
+    <div style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 12px; font-size: 14px; color: #FDE68A">1 of 3 positions assessed. This draft can be issued as exceptions-only. It cannot be issued as a complete assessment.</div>
+    <sc-if value="{{ preview }}" hint-placeholder-val="{{ false }}">
+      <article aria-label="Mobile summary" style="background: #F5F5F5; color: #141414; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px; font-size: 15px">
+        <div style="font-size: 12px; color: #525252">Draft · not issued · Research prototype · simulated data</div>
+        <h2 style="margin: 0; font-size: 18px">Book North · exceptions</h2>
+        <sc-for list="{{ previewSections }}" as="p" hint-placeholder-count="4">
+          <div><strong>{{ p.name }}</strong><div style="color: #404040; font-size: 14px">{{ p.text }}</div></div>
+        </sc-for>
+        <div style="font-size: 12px; color: #525252">Evidence EX-104 · block 24,000,000 · 12:00:00 UTC · hf-demo.1</div>
+      </article>
+    </sc-if>
+    <sc-if value="{{ editing }}" hint-placeholder-val="{{ true }}">
+      <section aria-labelledby="sec" style="display: flex; flex-direction: column; gap: 6px">
+        <h2 id="sec" style="margin: 0; font-size: 15px">Sections</h2>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+          <sc-for list="{{ sections }}" as="s" hint-placeholder-count="8">
+            <li style="display: flex; align-items: center; gap: 8px; background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 4px 4px 4px 10px">
+              <input type="checkbox" id="{{ s.cid }}" checked="{{ s.on }}" onChange="{{ s.toggle }}">
+              <label for="{{ s.cid }}" style="flex: 1; min-width: 0; font-size: 15px; min-height: 44px; display: flex; flex-direction: column; justify-content: center">{{ s.name }}<span style="font-size: 12px; color: #A3A3A3">{{ s.note }}</span></label>
+              <button type="button" onClick="{{ s.up }}" aria-label="Move {{ s.name }} up" style="width: 44px; height: 44px; font: inherit; color: #E5E5E5; background: transparent; border: 1px solid #2E2E2E; border-radius: 4px; cursor: pointer">↑</button>
+              <button type="button" onClick="{{ s.down }}" aria-label="Move {{ s.name }} down" style="width: 44px; height: 44px; font: inherit; color: #E5E5E5; background: transparent; border: 1px solid #2E2E2E; border-radius: 4px; cursor: pointer">↓</button>
+            </li>
+          </sc-for>
+        </ul>
+      </section>
+      <section aria-labelledby="opt" style="display: flex; flex-direction: column; gap: 8px">
+        <h2 id="opt" style="margin: 0; font-size: 15px">Options</h2>
+        <div style="display: flex; gap: 6px" role="group" aria-label="Paper size">
+          <sc-for list="{{ papers }}" as="p" hint-placeholder-count="2">
+            <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
+          </sc-for>
+        </div>
+        <label style="display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px"><input type="checkbox" checked="{{ redact }}" onChange="{{ toggleRedact }}">Redact addresses and client alias</label>
+        <div style="font-size: 13px; color: #A3A3A3">Currency USD · no conversion. Logo placeholder: none uploaded.</div>
+        <div style="display: flex; gap: 8px; align-items: center">
+          <label for="rv" style="font-size: 14px; color: #A3A3A3">Reviewer</label>
+          <select id="rv" style="flex: 1; min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #333; border-radius: 4px; padding: 0 8px"><option>Reviewer 1</option><option>Reviewer 3</option></select>
+          <button type="button" onClick="{{ route }}" style="min-height: 44px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 12px; cursor: pointer">{{ routeLabel }}</button>
+        </div>
+      </section>
+    </sc-if>
+    <section aria-labelledby="exp" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="exp" style="margin: 0; font-size: 15px">Export</h2>
+      <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+        <strong style="font-size: 14px">Local export · not archived</strong>
+        <span style="font-size: 13px; color: #A3A3A3">Made on this device from simulated data. Nothing is uploaded.</span>
+        <div style="display: flex; gap: 8px">
+          <a href="{{ csvHref }}" download="book-north-draft.csv" style="flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none; font-size: 14px">CSV</a>
+          <a href="{{ jsonHref }}" download="book-north-draft.json" style="flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 4px; text-decoration: none; font-size: 14px">JSON</a>
+          <button type="button" onClick="{{ print }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">Print / PDF</button>
+        </div>
+      </div>
+      <div style="background: #141414; border: 1px dashed #3A3A3A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+        <strong style="font-size: 14px">Signed server export · Proposed</strong>
+        <span style="font-size: 13px; color: #A3A3A3">A separate action that needs the client's recorded consent and uploads the report for signing and archive. Not available in this prototype.</span>
+        <button type="button" disabled style="min-height: 44px; font: inherit; font-size: 14px; color: #8A8A8A; background: transparent; border: 1px solid #2E2E2E; border-radius: 4px">Request signed export</button>
+      </div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <button type="button" onClick="{{ issue }}" style="min-height: 48px; font: inherit; font-weight: 500; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">Issue as exceptions-only</button>
+      <button type="button" disabled aria-describedby="why" style="min-height: 48px; font: inherit; color: #8A8A8A; background: transparent; border: 1px solid #262626; border-radius: 6px">Issue as complete assessment</button>
+      <span id="why" style="font-size: 13px; color: #A3A3A3">Blocked: P-02 price missing, P-03 unsupported.</span>
+    </div>
+  </div>
+  <dc-import name="PhoneNav" active="reports" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["draft","routed","failed-render","expired-link","approved","correction"],"default":"draft"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { preview: false, paper: 'A4', redact: true, routed: false, issued: false,
+      order: ['Executive summary', 'Exposure', 'Stress', 'Alerts', 'Coverage exceptions', 'Analyst note', 'Methodology', 'Evidence appendix'],
+      off: { 'Methodology': true } };
+  }
+  blob(text, type) { if (!this._b) this._b = {}; if (!this._b[type]) { try { this._b[type] = URL.createObjectURL(new Blob([text], { type })); } catch (e) { this._b[type] = '#'; } } return this._b[type]; }
+  renderVals() {
+    const s = this.state, st = s.issued ? 'issued' : (s.routed && (this.props.state ?? 'draft') === 'draft' ? 'routed' : (this.props.state ?? 'draft'));
+    const notes = { 'Exposure': 'Subtotal · 1 of 3 positions assessed', 'Stress': 'Subtotal · 1 of 3 positions assessed · −15%', 'Coverage exceptions': 'P-02 missing price · P-03 unsupported', 'Evidence appendix': 'EX-104 pinned', 'Analyst note': 'Private until issued' };
+    const move = (i, d) => { const o = s.order.slice(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; this.setState({ order: o }); };
+    const sections = s.order.map((name, i) => ({ name, cid: 'sec' + i, on: !s.off[name], note: notes[name] || '', toggle: () => this.setState({ off: { ...s.off, [name]: !s.off[name] } }), up: () => move(i, -1), down: () => move(i, 1) }));
+    const texts = { 'Executive summary': 'P-01 is above threshold now (HF 1.25) and under the 1.10 review line at −15% (1.0625). P-02 could not be assessed.', 'Exposure': 'Known debt $8,000 and eligible collateral $12,500 · 1 of 3 positions assessed.', 'Stress': '−15%: HF 1.0625, $500 above debt. −20%: at threshold. −25%: 0.9375.', 'Alerts': 'INC-7 review open. INC-8 monitoring interrupted.', 'Coverage exceptions': 'P-02 oracle price missing. P-03 on Base unsupported.', 'Analyst note': 'No note yet.', 'Methodology': 'hf-demo.1 specimen model.', 'Evidence appendix': 'EX-104.' };
+    const previewSections = s.order.filter(n => !s.off[n]).map(name => ({ name, text: texts[name] }));
+    const B = {
+      draft: ['Draft', '#C4C4C4', null], routed: ['In review', '#C4C4C4', ['Routed to Reviewer 1 as version d1. Edits make a new version.', '#141414', '#333', '#E5E5E5']],
+      'failed-render': ['Draft', '#C4C4C4', ['Print layout failed to render. Your draft is saved. Retry, or export CSV or JSON.', '#1C1A0C', '#6B5A0A', '#FDE68A']],
+      'expired-link': ['Issued', '#C4C4C4', ['The recipient link expired on 14 Dec 2026. Issue a new link; the report itself is unchanged.', '#1C1A0C', '#6B5A0A', '#FDE68A']],
+      approved: ['Approved · v3', '#C4C4C4', ['Approved by Reviewer 1. This version is immutable. Changes need a correction.', '#141414', '#333', '#E5E5E5']],
+      correction: ['Correction · v4', '#C4C4C4', ['Replaces approved v3. v3 stays available and marked superseded.', '#141414', '#333', '#E5E5E5']],
+      issued: ['Issued · exceptions-only', '#C4C4C4', ['Issued locally as exceptions-only, marked incomplete: 1 of 3 positions assessed.', '#141414', '#333', '#E5E5E5']]
+    }[st];
+    const rows = [['position', 'status', 'health_factor', 'debt_usd', 'reason'], ['P-01', 'observed_provisional', '1.25', '8000', ''], ['P-02', 'unavailable', '', '', 'oracle price missing'], ['P-03', 'unsupported', '', '', 'Base not supported']];
+    const csv = 'Research prototype - simulated data\n' + rows.map(r => r.join(',')).join('\n');
+    const json = JSON.stringify({ label: 'Research prototype - simulated data', book: 'Book North', evidence: 'EX-104', assessed: '1 of 3', positions: rows.slice(1).map(r => ({ id: r[0], status: r[1], health_factor: r[2] ? Number(r[2]) : null, debt_usd: r[3] ? Number(r[3]) : null, reason: r[4] || null })) }, null, 2);
+    const paper = (p) => { const on = s.paper === p; return { label: p, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ paper: p }) }; };
+    return {
+      badge: B[0], badgeFg: B[1], hasBanner: !!B[2], banner: B[2] ? B[2][0] : '', banBg: B[2] ? B[2][1] : '', banBd: B[2] ? B[2][2] : '', banFg: B[2] ? B[2][3] : '',
+      preview: s.preview, editing: !s.preview, previewLabel: s.preview ? 'Back to editing' : 'Preview report', previewPressed: s.preview ? 'true' : 'false',
+      togglePreview: () => this.setState({ preview: !s.preview }), sections, previewSections, papers: [paper('A4'), paper('Letter')],
+      redact: s.redact, toggleRedact: () => this.setState({ redact: !s.redact }),
+      route: () => this.setState({ routed: true }), routeLabel: s.routed ? 'Routed' : 'Route',
+      issue: () => this.setState({ issued: true }), print: () => { try { window.print(); } catch (e) {} },
+      csvHref: this.blob(csv, 'text/csv'), jsonHref: this.blob(json, 'application/json')
+    };
+  }
+}
+</script>
+</body>
+</html>
