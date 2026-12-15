@@ -14,7 +14,9 @@ import {
   createHealthRecorder, instrument, probeEndpoint, adminHealthView, freshness, sourceTrace, p95, HEALTH_STATES,
   staleEnvelope, responseFreshness, withFreshness, FRESHNESS_STATES,
 } from "../worker/lib/chain/health.js";
-
+import { createD1HealthStore, dayOf, HealthStoreError } from "../worker/lib/chain/health-store-d1.js";
+import { D1 } from "./d1.mjs";
+import { readFileSync } from "node:fs";
 
 const results = [];
 // Capture every console stream production modules could log to, for the leak scan below.
@@ -320,6 +322,59 @@ check("drill-down: unknown observation → null", sourceTrace(cp.store, 999999, 
     uRec.metrics("u-b").finalized_lag_blocks === 2 && uRec.metrics("u-a").finalized_lag_blocks === 0, [uRec.metrics("u-a").finalized_lag_blocks, uRec.metrics("u-b").finalized_lag_blocks]);
   check("non-EVM: a lagging source's finalized pointer trails by its lag", pb.ok && pb.finalized != null && pb.finalized?.number === pa.finalized?.number - 2, [pa.finalized, pb.finalized]);
 }
+
+// ---- D1 storage (proposed schema, on the shim over the real migrations) -------------------------
+const hdb = new D1("./migrations");
+hdb.db.exec(readFileSync(new URL("./fixtures/endpoint-health/proposed-endpoint-health.sql", import.meta.url), "utf8"));
+const hstore = createD1HealthStore(hdb);
+const T0 = Date.UTC(2026, 11, 15, 10, 0, 0);
+await hstore.recordSnapshot(view, T0);
+const SEVEN = ["last_verified", "head_lag_blocks", "finalized_lag_blocks", "reorg_depth", "latency", "errors", "divergence", "fallback", "probed_at", "probe_ok"];
+const pick = (m) => JSON.stringify(Object.fromEntries(SEVEN.map((k) => [k, m[k]])));
+const stored = {};
+for (const v of view.filter((x) => x.metrics)) stored[v.endpoint_id] = await hstore.latest(v.endpoint_id);
+const mismatch = Object.keys(stored).filter((id) => pick(stored[id].metrics) !== pick(by[id].metrics) || stored[id].health !== by[id].health);
+check(`D1 store: every fixture's seven metric groups and health round-trip exactly (${Object.keys(stored).length} endpoints)`, Object.keys(stored).length === 7 && mismatch.length === 0, mismatch);
+const unprobedRow = await hstore.latest("unprobed");
+check("D1 store: a never-probed endpoint is stored as unknown with no metrics, never healthy", unprobedRow.health === "unknown" && unprobedRow.metrics.last_verified === null && unprobedRow.metrics.head_lag_blocks === null, unprobedRow);
+// Bounded growth: 500 snapshots in one day stay one row per endpoint; three days → three rows.
+for (let i = 1; i <= 500; i++) await hstore.recordSnapshot(view.filter((v) => v.endpoint_id === "lagging"), T0 + i * 60_000 % 3_600_000 + 1);
+check("D1 store: 500 more snapshots in one day keep one row per endpoint per day (snapshots counted, not rows)",
+  (await hstore.footprint("lagging")) === 1 && (await hstore.latest("lagging")).snapshots === 501, await hstore.footprint("lagging"));
+for (const d of [1, 2]) for (let i = 0; i < 50; i++) await hstore.recordSnapshot(view, T0 + d * 86_400_000 + i * 1000);
+const days = await hstore.history("lagging");
+const rowsPerEp = await hdb.prepare("SELECT endpoint_id, COUNT(*) AS n FROM endpoint_health_daily GROUP BY endpoint_id").all();
+check("D1 store: growth is one row per endpoint per day whatever the snapshot rate (3 days → 3 rows each)",
+  days.map((d) => d.day).join() === [0, 1, 2].map((d) => dayOf(T0 + d * 86_400_000)).join() && rowsPerEp.results.every((r) => r.n === 3), rowsPerEp.results);
+// Order: a late snapshot cannot move latest values back, but folds into the day's maxima and worst health.
+const D2 = T0 + 2 * 86_400_000;
+const lateSnap = { ...by.lagging, health: "unhealthy", reasons: ["head_lag"], metrics: { ...by.lagging.metrics, head_lag_blocks: 40, finalized_lag_blocks: 30, latency: { state: { p95_ms: 9000, samples: 1 } } } };
+await hstore.recordSnapshot([lateSnap], D2 + 10);   // earlier than the snapshots already folded into day 2
+const afterLate = (await hstore.history("lagging", { fromDay: dayOf(D2) }))[0];
+check("D1 store: a late snapshot leaves the latest values alone and folds into the day's maxima and worst health",
+  afterLate.metrics.head_lag_blocks === 12 && afterLate.health === "degraded" && afterLate.day_max.head_lag_blocks === 40 &&
+  afterLate.day_max.finalized_lag_blocks === 30 && afterLate.day_max.p95_ms.state === 9000 && afterLate.worst_health === "unhealthy", afterLate);
+await hstore.recordSnapshot([by.lagging], D2 + 200_000);
+const afterNewer = (await hstore.history("lagging", { fromDay: dayOf(D2) }))[0];
+check("D1 store: a newer snapshot with a smaller lag updates the latest values but not the day's maxima or worst health",
+  afterNewer.metrics.head_lag_blocks === 12 && afterNewer.observed_at === D2 + 200_000 && afterNewer.day_max.head_lag_blocks === 40 &&
+  afterNewer.day_max.p95_ms.state === 9000 && afterNewer.worst_health === "unhealthy" && afterNewer.health === "degraded", afterNewer);
+await Promise.all([hstore.recordSnapshot([by.slow], D2 + 100_000), hstore.recordSnapshot([by.slow], D2 + 100_001)]);
+check("D1 store: concurrent snapshots both fold (atomic upsert, no lost count)", (await hstore.latest("slow")).snapshots === 52, (await hstore.latest("slow")).snapshots);
+// Retention: the duration is an owner decision (#193), so the caller must pass one.
+let noRet = null;
+try { await hstore.prune({ now: D2 }); } catch (e) { noRet = e.code; }
+const pr = await hstore.prune({ retentionDays: 2, now: D2 });
+check("D1 store: prune requires an explicit retention (no default) and keeps exactly the window",
+  noRet === "retention_days_required" && pr.deleted === 8 && (await hstore.history("lagging")).length === 2 && pr.kept_from === dayOf(T0 + 86_400_000), { noRet, pr });
+// No location ever reaches storage.
+let refused = null;
+try { await hstore.recordSnapshot([{ ...by["in-sync"], endpoint_id: "https://node.example.invalid/rpc" }], D2); } catch (e) { refused = e instanceof HealthStoreError ? e.code : String(e); }
+let schemaRefused = false;
+try { await hdb.prepare("INSERT INTO endpoint_health_daily (endpoint_id, day, snapshots, health, worst_health, observed_at) VALUES (?, ?, 1, 'healthy', 'healthy', 0)").bind("https://node.example.invalid", "2026-12-15").run(); } catch { schemaRefused = true; }
+check("D1 store: a URL-shaped endpoint id is refused by the store and again by the proposed schema", refused === "location_shaped_id" && schemaRefused, { refused, schemaRefused });
+const allRows = JSON.stringify((await hdb.prepare("SELECT * FROM endpoint_health_daily").all()).results);
+check("D1 store: stored rows carry registry ids only: no locator, URL or hostname", !/SECRET_URL|bind:|https?:\/\/|127\.0\.0\.1|localhost/.test(allRows), null);
 
 // ---- no URL, credential or hostname --------------------------------------------------------
 const dump = JSON.stringify({ view, sent, tr, fresh, stale, pubSync, pubLag, two, three });

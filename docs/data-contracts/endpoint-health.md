@@ -1,10 +1,11 @@
 # Node and provider health telemetry (#209)
 
-Owner: #209. Version: 1.1.0 (see History)
+Owner: #209. Version: 1.2.0 (see History)
 
 | Part | Location |
 |---|---|
 | Health engine | `worker/lib/chain/health.js` |
+| D1 store | `worker/lib/chain/health-store-d1.js`, on the **proposed** schema `test/fixtures/endpoint-health/proposed-endpoint-health.sql` (no migration slot yet) |
 | Tests | `test/endpoint-health.mjs` (offline). They drive the #206 simulator through the #205 adapter and the #208 checkpointer. |
 
 ## Metrics per endpoint (registry id only)
@@ -86,6 +87,32 @@ status is the worst of them: `unavailable` over `stale` over `current`. It also
 returns `stale_fields`, `unavailable_fields` and `oldest_block_time`, so one
 stale field is never hidden behind a current one.
 
+## Storage (D1, proposed)
+
+`createD1HealthStore(db)` persists the admin-view rows. The table is
+`endpoint_health_daily`, proposed in
+`test/fixtures/endpoint-health/proposed-endpoint-health.sql`. The suite applies
+it on top of the real migrations on the D1 shim. Production has no such table
+until S03 grants a migration slot.
+
+- **Bounded:** one row per endpoint per UTC day. `recordSnapshot(rows, now)`
+  folds a snapshot into it in one batch of upserts, and `snapshots` counts the
+  folds. Rows grow with endpoints × days, never with requests or probes.
+- **Latest values** (health, reasons and the seven metric groups) are
+  overwritten only by a snapshot at least as new as the stored one. A late or
+  replayed snapshot cannot move them back.
+- **Day maxima** accumulate in any order: head lag, finalized lag, reorg depth,
+  p95 per class, and the worst health of the day.
+- **Retention:** `prune({ retentionDays, now })` keeps the last
+  `retentionDays` days. There is no default, because the duration is an open
+  owner decision (#193 `retention-durations`).
+- **Redaction:** ids that look like a URL, path or host are refused by the store
+  (`location_shaped_id`) and again by the schema.
+
+`latest(endpointId)` and `history(endpointId, { fromDay, toDay })` return rows
+in the recorder's metrics shape. The probe error text is not stored; its code
+is in `reasons`.
+
 ## Drill-down
 
 `sourceTrace(store, number, index)` takes a #208 checkpoint store and returns, for a published observation:
@@ -99,7 +126,9 @@ stale field is never hidden behind a current one.
 
 ## Not yet covered
 
-- **D1 storage** of the aggregates: a migration slot via #200, with retention per #193.
+- **Migration slot** for `endpoint_health_daily` (requested from S03 via #200),
+  and a scheduled probe that calls `recordSnapshot` (S07 scan loop).
+- **Retention duration** for the daily rows: an owner decision (#193).
 - **The admin "Nodes and providers" section:** `admin/index.html`, a shared layout (#244 UI).
 - **Public responses:** calling `staleEnvelope` / `responseFreshness` from the
   public and signed-in handlers (S07 read API, S03 routes) and showing the
@@ -110,6 +139,9 @@ stale field is never hidden behind a current one.
 
 ## History
 
+- 1.2.0 (S09, #209): D1 store on a proposed schema, one row per endpoint per
+  UTC day; latest values only move forward, day maxima fold in any order;
+  retention passed by the caller (no default).
 - 1.1.0 (S09, #209): `staleEnvelope` (age, head lag and finalized lag against
   the chain budget; unknown lag is stale), `responseFreshness` (per-field
   staleness), `withFreshness`; per-fixture value assertions for all seven
