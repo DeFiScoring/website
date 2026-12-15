@@ -10,7 +10,8 @@
 // Requires Node >= 22.5 for node:sqlite.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runSuite, report } from "./lib/run-summary.mjs";
+import fs from "node:fs";
+import { runSuite, report, summaryRecord } from "./lib/run-summary.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -278,6 +279,10 @@ const SUITES = [
   ["identity-hygiene", "identity hygiene: pattern-only, added lines only, values never printed (#237)"],
   ["dependabot-config", "Dependabot config against the repository: ecosystems, limits, cooldowns, no major groups"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
+  ["ci-verdict", "CI verdict: rule table, failed/cancelled/skipped/missing prerequisites, merge_group review evidence, workflow shape (#572)"],
+  ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
+  ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
+  ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
@@ -299,5 +304,7 @@ for (const [name, desc] of SUITES) {
 }
 
 const failed = report(results);
+// Totals for the validation evidence record (#571); written only when asked.
+if (process.env.RUN_SUMMARY_JSON) fs.writeFileSync(process.env.RUN_SUMMARY_JSON, JSON.stringify(summaryRecord(results), null, 2) + "\n");
 console.log(failed ? `\n\x1b[31m${failed} suite(s) failed\x1b[0m` : "\n\x1b[32mall suites passed\x1b[0m");
 process.exit(failed ? 1 : 0);
