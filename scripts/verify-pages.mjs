@@ -222,6 +222,7 @@ const CHECKS = [
     // not the configured API origin, which a pages.dev host is not.
     const methods = json(m.body), absent = ["wallet", "email", "google"].filter((k) => typeof methods?.[k] !== "boolean");
     expect(!absent.length, `/api/auth/methods has no boolean ${absent.join(", ")}: not the API Worker's answer`);
+    expect(methods.wallet === true, "/api/auth/methods wallet must be true: not the API Worker's answer");
     expect(noStore(m.res), `/api/auth/methods is not no-store (cache-control: ${m.res.headers.get("cache-control") || "none"})`);
     // The other Worker routes, each on the Worker's own answer. Every one is
     // read; a wrong one is named with what answered.
