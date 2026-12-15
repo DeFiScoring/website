@@ -2,12 +2,13 @@
 // matrix that runs the workflow's own step scripts against throwaway git
 // repositories. Standalone, no network: node test/security-quality.mjs
 // Set ACTIONLINT=/path/to/actionlint to also lint the scenario workflows.
+import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const WF = readFileSync(join(ROOT, ".github/workflows/security-quality.yml"), "utf8");
 let pass = 0, fail = 0;
 function check(name, ok, detail) {
