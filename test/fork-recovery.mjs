@@ -103,29 +103,29 @@ function source({ maxSpan = 128, gapAt = null, bigBlock = null, historyFrom = 0,
 {
   const got = [];
   const s = source();
-  const r = await runRange({ from: 0, to: 999, fetch: s.fetch, sink: (bs) => got.push(...bs) });
+  const r = await runRange({ from: 0, to: 999, fetchRange: s.fetch, sink: (bs) => got.push(...bs) });
   check("a clean backfill starts at 128 and completes in ceil(1000/128) = 8 calls", r.status === "complete" && r.calls === 8 && r.pages[0].size === RUNNER.start, r);
   check("the backfilled projection equals the source", JSON.stringify(project(got)) === JSON.stringify(project(chain)));
   check("calls per recovered block are measured", r.calls_per_block === 8 / 1000);
 
   const s2 = source({ maxSpan: 50 });
-  const r2 = await runRange({ from: 0, to: 199, fetch: s2.fetch });
+  const r2 = await runRange({ from: 0, to: 199, fetchRange: s2.fetch });
   check("errors halve the range (128 → 64 → 32) and the runner completes", r2.status === "complete" && r2.pages.every((p) => p.size === 32), r2.pages.slice(0, 3));
 
   const got3 = [];
   const s3 = source({ maxSpan: 1, bigBlock: 5 });
-  const r3 = await runRange({ from: 0, to: 9, fetch: s3.fetch, filters: ["acct-a", "acct-b"], sink: (bs) => got3.push(...bs) });
+  const r3 = await runRange({ from: 0, to: 9, fetchRange: s3.fetch, filters: ["acct-a", "acct-b"], sink: (bs) => got3.push(...bs) });
   check("one block too large splits the filters and still reconstructs it", r3.status === "complete" && JSON.stringify(project(got3)) === JSON.stringify(project(chain.slice(0, 10))), r3);
 
-  const r4 = await runRange({ from: 0, to: 999, fetch: source({ gapAt: 300 }).fetch });
+  const r4 = await runRange({ from: 0, to: 999, fetchRange: source({ gapAt: 300 }).fetch });
   check("an unresolved gap stops the runner (no skip), checkpoint before the gap", r4.status === "stopped" && r4.reason === "unresolved_gap" && r4.checkpoint.next <= 300, r4);
 
-  const r5 = await runRange({ from: 0, to: 999, fetch: source({ historyFrom: 500 }).fetch });
+  const r5 = await runRange({ from: 0, to: 999, fetchRange: source({ historyFrom: 500 }).fetch });
   check("history the source cannot serve → recorded no-go", r5.status === "no_go" && r5.reason === "history_not_reconstructable", r5);
 
   let lag = 0;
   const s6 = source({ slow: () => { lag += 20; } });
-  const r6 = await runRange({ from: 0, to: 999, fetch: s6.fetch, headLag: () => lag });
+  const r6 = await runRange({ from: 0, to: 999, fetchRange: s6.fetch, headLag: () => lag });
   check("head pressure suspends the backfill with its own checkpoint", r6.status === "suspended" && r6.reason === "head_pressure" && r6.checkpoint.next > 0 && r6.checkpoint.next < 1000, r6);
 
   // Interrupt halfway, resume from the runner's own checkpoint: same result as a clean run.
@@ -133,9 +133,9 @@ function source({ maxSpan = 128, gapAt = null, bigBlock = null, historyFrom = 0,
   const cp = { next: 0 };
   let n = 0;
   const halfway = { async fetch(a, b, f) { if (++n > 4) return { ok: false, error: "unavailable" }; return source().fetch(a, b, f); } };
-  const first = await runRange({ from: 0, to: 999, fetch: halfway.fetch, checkpoint: cp, sink: (bs) => part.push(...bs), settings: { ...RUNNER, min: 128 } });
+  const first = await runRange({ from: 0, to: 999, fetchRange: halfway.fetch, checkpoint: cp, sink: (bs) => part.push(...bs), settings: { ...RUNNER, min: 128 } });
   check("an interrupted replay stops with its checkpoint at a page boundary", first.status === "stopped" && cp.next === 512, { first, cp });
-  const resumed = await runRange({ from: 0, to: 999, fetch: source().fetch, checkpoint: cp, sink: (bs) => part.push(...bs) });
+  const resumed = await runRange({ from: 0, to: 999, fetchRange: source().fetch, checkpoint: cp, sink: (bs) => part.push(...bs) });
   const cleanProj = project(chain);
   check("resumption gives the same canonical balances and alert history as a clean run",
     resumed.status === "complete" && JSON.stringify(project(part)) === JSON.stringify(cleanProj) && cleanProj.alerts.length > 0, project(part).alerts.length);

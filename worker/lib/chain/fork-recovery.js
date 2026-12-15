@@ -126,12 +126,12 @@ export function admitJob(state, job) {
 }
 
 /**
- * Backfill range runner. fetch(from, to, filter) → {ok, blocks} or
+ * Backfill range runner. fetchRange(from, to, filter) → {ok, blocks} or
  * {ok:false, error: "range_too_large" | "block_too_large" | "gap" | "incomplete_history" | "unavailable"}.
  * headLag() → blocks forward ingestion is behind the head. checkpoint is
  * this runner's own ({next}), never the forward one. Resumes from it.
  */
-export async function runRange({ from, to, fetch, filters = ["all"], checkpoint = { next: from }, headLag = () => 0, maxCalls = 10_000, clock = () => 0, settings = RUNNER, sink = () => {} }) {
+export async function runRange({ from, to, fetchRange, filters = ["all"], checkpoint = { next: from }, headLag = () => 0, maxCalls = 10_000, clock = () => 0, settings = RUNNER, sink = () => {} }) {
   const t0 = clock();
   let size = settings.start, calls = 0, recovered = 0;
   const pages = [];
@@ -144,7 +144,7 @@ export async function runRange({ from, to, fetch, filters = ["all"], checkpoint 
     let failed = null;
     for (const f of (size === 1 && splitAt === a ? filters : ["all"])) {
       calls += 1;
-      const r = await fetch(a, b, f);
+      const r = await fetchRange(a, b, f);
       if (!r.ok) { failed = r.error; break; }
       got.push(...r.blocks);
     }
