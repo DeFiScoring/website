@@ -137,6 +137,7 @@
   {"id":"lineage","file":"test/lineage.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#331","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"loadtest","file":"test/loadtest.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#356","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"lookthrough","file":"test/lookthrough.mjs","lane":"runner","prerequisites":[],"owner":"#310","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"lookthrough-read","file":"test/lookthrough-read.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#230","exit":{"code":0,"total":"count"},"budget_s":60,"deferred":{"reason":"look-through read shapes and stored runs on proposed tables (passes standalone, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"matrix-evidence","file":"test/matrix-evidence.mjs","lane":"runner","prerequisites":["chromium"],"owner":"#564","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"migration-d1-limits","file":"test/migration-d1-limits.mjs","lane":"runner","prerequisites":["node-sqlite","workerd"],"owner":"#472","exit":{"code":0,"total":"suite-result"},"budget_s":60},
   {"id":"migration-ledger","file":"test/migration-ledger.mjs","lane":"runner","prerequisites":["node-sqlite","workerd"],"owner":"#595","exit":{"code":0,"total":"count"},"budget_s":120},

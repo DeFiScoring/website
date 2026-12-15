@@ -22,6 +22,9 @@
  * - Every scenario number has a low–high range and its basis, or "Range not
  *   available: {reason}". The engine's disclaimer is shown as given, first.
  * - A status outside the vocabulary is an error, not a warning colour.
+ * - #230 states are named, never implied: all held directly, relationships
+ *   unavailable or stale, each cycle (shown, cut, flagged), the depth limit,
+ *   issuer or bridge unknown, and a historical as-of.
  * Decimal strings are formatted as strings: no float arithmetic on money.
  * No browser storage is written.
  */
@@ -87,7 +90,9 @@
     if (!s) return { tone: "error", text: "Unrecognised status “" + st + "”", error: true };
     return { tone: s[0], text: s[1] };
   }
-  var DIMENSION = { underlying: "By underlying asset", issuer: "By issuer", bridge: "By bridge", chain: "By chain" };
+  var DIMENSION = { underlying: "By underlying asset", issuer: "By issuer", bridge: "By bridge", chain: "By chain", custodian: "By custodian", "class": "By asset class" };
+  // A row whose attribute is not recorded (#230 "issuer unknown", "bridge unknown").
+  var UNKNOWN_ROW = { underlying: "Unknown", issuer: "Issuer unknown", bridge: "Bridge unknown", chain: "Chain unknown", custodian: "Custodian unknown", "class": "Class unknown" };
   var METRIC = {
     affected_exposure: "Affected exposure",
     value_change: "Scenario value change",
@@ -199,14 +204,39 @@
         '<td><span class="pf-st" data-status="' + esc(s.tone) + '"' + (s.error ? ' data-status-error="' + esc(l.status) + '"' : "") + ">" + esc(s.text) + "</span></td></tr>";
     });
     t += "</tbody></table>";
-    var g = (a.lookthrough && a.lookthrough.guards) || {};
-    var notes = "";
-    if (g.max_depth_hit) notes += "<li>The look-through stopped at its depth limit (" + esc((a.inputs || {}).max_depth) + ").</li>";
-    if (g.cycles && g.cycles.length) notes += "<li>" + esc(plural(g.cycles.length, "wrapping cycle was", "wrapping cycles were")) + " found and cut.</li>";
+    var notes = lookthroughNotes(a, L);
     ((a.lookthrough && a.lookthrough.duplicates) || []).forEach(function (d) {
       notes += "<li>" + esc(positionName(a, d.position_id)) + " from " + esc(d.source_id) + " duplicates " + esc(positionName(a, d.duplicate_of)) + "; counted once.</li>";
     });
-    return h + scroll("Positions table", t) + (notes ? '<ul class="pf-unc">' + notes + "</ul>" : "") + "</section>";
+    return h + scroll("Positions table", t) + (notes ? '<ul class="pf-unc" data-lookthrough-notes>' + notes + "</ul>" : "") + "</section>";
+  }
+
+  // The #230 look-through states, each as one plain sentence with a data-note hook.
+  function lookthroughNotes(a, L) {
+    var lt = a.lookthrough || {}, g = lt.guards || {}, edges = lt.edges || [], legs = lt.legs || [];
+    var n = "";
+    var li = function (key, text) { n += '<li data-note="' + key + '">' + esc(text) + "</li>"; };
+    if (legs.length && !edges.length && legs.every(function (l) { return l.direct; }) && !Number((a.totals || {}).opaque || 0)) {
+      li("all-direct", "Every holding is held directly; nothing needed looking through.");
+    }
+    var unavail = edges.filter(function (e) { return e.status !== "observed" && e.status !== "stale"; });
+    if (unavail.length) li("relationships-unavailable", "Partial: " + plural(unavail.length, "relationship is", "relationships are") + " unavailable (" +
+      unavail.map(function (e) { return name(L, e.from) + " → " + name(L, e.to); }).join("; ") + "); that value is shown as cannot look through.");
+    var stale = edges.filter(function (e) { return e.status === "stale"; });
+    if (stale.length) li("stale-relationships", plural(stale.length, "relationship is", "relationships are") + " stale (" +
+      stale.map(function (e) { return name(L, e.from) + " → " + name(L, e.to) + ", recorded " + day(e.as_of); }).join("; ") + "); not followed, so that value is shown as cannot look through.");
+    if (g.max_depth_hit) li("depth", "The look-through stopped at its depth limit (" + (a.inputs || {}).max_depth + "); the value below it is shown as cannot look through.");
+    (g.cycles || []).forEach(function (c) {
+      li("cycle", "Wrapping cycle found and cut: " + c.map(function (x) { return name(L, x); }).join(" → ") + ". Its value is shown as cannot look through.");
+    });
+    var unknownBridge = legs.filter(function (l) {
+      return (l.lineage || []).filter(function (e) { return e.relation === "bridged_from"; }).length > (l.bridges || []).length;
+    });
+    if (unknownBridge.length) li("bridge-unknown", "Bridge unknown for " + plural(unknownBridge.length, "bridged holding", "bridged holdings") +
+      ": " + unknownBridge.map(function (l) { return positionName(a, l.position_id); }).join(", ") + ". The bridge table does not show them as not bridged.");
+    var iss = (a.concentration || {}).issuer;
+    if (iss && (iss.rows || []).some(function (r) { return r.key === "unknown"; })) li("issuer-unknown", "Issuer unknown for part of the priced value; it has its own row and is left out of the concentration index.");
+    return n;
   }
 
   function concentration(a, L) {
@@ -221,8 +251,8 @@
       var t = '<table class="pf-table" aria-labelledby="' + id + '"><thead><tr><th scope="col">' + esc((DIMENSION[k] || k).replace(/^By /, "").replace(/^./, function (x) { return x.toUpperCase(); })) +
         '</th><th scope="col" class="pf-num">Value</th><th scope="col" class="pf-num">Share of priced</th><th scope="col" class="pf-num">Positions</th></tr></thead><tbody>';
       (d.rows || []).forEach(function (r) {
-        var lab = r.key === "not_bridged" ? "Not bridged" : (r.label || r.key);
-        t += '<tr data-row="' + esc(r.key) + '" data-value="' + esc(r.value) + '"><th scope="row">' + esc(lab) +
+        var lab = r.key === "not_bridged" ? "Not bridged" : r.key === "unknown" ? (UNKNOWN_ROW[k] || "Unknown") : (r.label || r.key);
+        t += '<tr data-row="' + esc(r.key) + '" data-value="' + esc(r.value) + '"' + (r.metric_id ? ' data-metric-id="' + esc(r.metric_id) + '"' : "") + '><th scope="row">' + esc(lab) +
           '<details class="pf-paths"><summary>Routes<span class="defi-sr-only"> for ' + esc(lab) + "</span></summary><ul>" +
           (r.paths || []).map(function (p) {
             var i = p.indexOf(":"), pid = p.slice(0, i), route = p.slice(i + 1).split(">");
@@ -293,6 +323,14 @@
     return h + "</section>";
   }
 
+  // #230 "historical as-of": a requested past as-of is said first, in words.
+  function historical(a, requested) {
+    if (!requested) return "";
+    var at = (a.inputs || {}).as_of;
+    return '<p class="pf-historical" data-historical="' + esc(at) + '">Historical view: figures as of ' + esc(day(at)) +
+      ", with the prices and relationships recorded then. They are not today's figures.</p>";
+  }
+
   function render(a) {
     if (!a || a.kind !== "portfolio_analysis") return null;
     var L = labelsOf(a);
@@ -311,7 +349,7 @@
   }
 
   root.DefiPortfolio = { round: round, money: money, pct: pct, shift: shift, statusView: statusView, routeText: routeText,
-    render: render, isEmpty: isEmpty, missingText: missingText, labelsOf: labelsOf, STATUS: STATUS };
+    render: render, historical: historical, lookthroughNotes: lookthroughNotes, isEmpty: isEmpty, missingText: missingText, labelsOf: labelsOf, STATUS: STATUS };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -361,7 +399,7 @@
     }
     S.render(body, "loading", { title: "Portfolio analysis", view: view });
     var pass = new URLSearchParams();
-    ["scenario", "asset_id", "discount"].forEach(function (k) { if (q.get(k)) pass.set(k, q.get(k)); });
+    ["scenario", "asset_id", "discount", "as_of", "depth"].forEach(function (k) { if (q.get(k)) pass.set(k, q.get(k)); });
     var r = await get("/api/v1/portfolios/" + encodeURIComponent(id) + "/analysis" + (pass.toString() ? "?" + pass : ""));
     body.removeAttribute("aria-busy");
     if (r.status === 401 || r.status === 402 || r.status === 403) {
@@ -393,7 +431,7 @@
       say("This portfolio has no positions.");
       return;
     }
-    body.innerHTML = render(a);
+    body.innerHTML = historical(a, q.get("as_of")) + render(a);
     var bad = body.querySelectorAll("[data-status-error]").length;
     var t = a.totals || {};
     say("Portfolio analysis loaded. " + (t.valued == null ? "No subtotal: " + (t.valued_reason || "nothing was read") : "Priced subtotal " + money(t.valued, (a.inputs || {}).base_currency)) + "; " +
