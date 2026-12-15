@@ -131,30 +131,27 @@ The list loads names, labels, published deployments and inclusion decisions for 
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 
-## Router registration (proposal for #200)
+## Router registration and exposure policy
 
-`worker/handlers/v1/index.js` exports `handleV1(request, env, opts)` and `V1_ROUTES`, the 14 method/path/handler rows. `test/v1-dispatch.mjs` proves that:
-- every route is owned by exactly one handler, and the dispatcher reaches it;
-- reads issue no writes and set no cookies;
-- an unknown `/api/v1` path is a typed 404;
-- a non-`/api/v1` path falls through;
-- `POST /api/v1/corrections` fails closed (503) without a limiter or without `DEFI_CACHE`, and gives 429 over the limit.
+All 14 method/path rows in `V1_ROUTES` are enabled by default, preserving
+the routes already served by the Worker. The Worker binding
+`V1_API_ENABLED=false` disables them together. A disabled request responds
+with the typed v1 `not_found` envelope and HTTP 404. This setting is read
+by the dispatcher for both direct Worker requests and requests forwarded by
+a bound Pages router. Pages without an API binding returns 503
+`api_not_bound`.
 
-The only change `worker/index.js` needs, applied by Session 03:
+The Worker dispatches `/api/v1` and `/api/v1/*` to `handleV1`, the single
+v1 dispatcher. Unknown v1 paths receive the same typed 404 envelope with a
+route-specific message. The rest of the API namespace returns JSON 404s
+on unmatched paths. GET and HEAD `/api/` serve the documentation page.
 
-```js
-import { handleV1 } from "./handlers/v1/index.js";
-// before the existing /api/* routes:
-if (url.pathname.startsWith("/api/v1/")) {
-  const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
-  if (res) return res;
-}
-```
+The 13 GET operations issue no writes. POST corrections remains limited to
+five submissions per minute per IP and returns 503 if the rate limiter or its
+KV store is unavailable. Successful, refused and unbound requests are
+covered by the dispatcher and front-door tests.
 
-No other file registers `/api/v1`. I scanned every open PR's `worker/index.js` patch at the time of the proposal.
-
-## Follow-ups (not in this module)
-- **Router entries in `worker/index.js`**, plus `api.md` examples replayed by the `api-contract` suite. Both go through #200.
+## Follow-ups
 - **KV hot reads and a stale state.** `status: stale` needs a freshness budget for the directory, set after a baseline is measured.
 - **The corrections marker** (#158) and its change-feed events.
 
