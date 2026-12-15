@@ -788,10 +788,10 @@ index bceb13e4..279af804 100644
  ## 4. Owner actions
  
 diff --git a/test/manifest.json b/test/manifest.json
-index 2769991f..26e8218d 100644
+index 0e2b87b7..dec14a89 100644
 --- a/test/manifest.json
 +++ b/test/manifest.json
-@@ -288,6 +288,7 @@
+@@ -291,6 +291,7 @@
    {"id":"wallet-factor","file":"test/wallet-factor.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"suite-result"},"budget_s":60},
    {"id":"wallet-score-inputs","file":"test/wallet-score-inputs.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#392","exit":{"code":0,"total":"count"},"budget_s":60},
    {"id":"watchlist","file":"test/watchlist.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
