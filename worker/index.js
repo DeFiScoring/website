@@ -2759,7 +2759,7 @@ async function dispatch(request, env, peekedAddr) {
     // /api/v1 path and answers an unowned one with a typed 404; new v1 routes
     // join its V1_ROUTES, never a second branch here (#200). The only write,
     // POST /api/v1/corrections, is limited to 5/min/IP and fails closed.
-    if (url.pathname.startsWith("/api/v1/")) {
+    if (url.pathname === "/api/v1" || url.pathname.startsWith("/api/v1/")) {
       const res = await handleV1(request, env, { rateLimit: (r) => rateLimit(r, env, "/api/v1/corrections", 5, 60) });
       if (res) return res;
     }
@@ -3305,6 +3305,11 @@ async function dispatch(request, env, peekedAddr) {
       }
       const summary = await runRetentionPrune(env);
       return json({ success: !!summary.ok, summary });
+    }
+
+    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&
+        (url.pathname !== "/api/" || !["GET", "HEAD"].includes(request.method)))) {
+      return json({ success: false, error: "not_found" }, 404);
     }
 
     // Anything not handled above is a static asset request – delegate to the
