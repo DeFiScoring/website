@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alerts and incident timeline</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
+  <header style="padding: 8px 20px 10px 20px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; justify-content: space-between; align-items: center; min-height: 44px">
+      <h1 style="margin: 0; font-size: 22px; font-weight: 700">Alerts</h1>
+      <span style="font-size: 12px; color: #A3A3A3">Book North · C-017</span>
+    </div>
+    <div role="tablist" aria-label="Alerts view" style="display: flex; background: #141414; border-radius: 6px; padding: 3px">
+      <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="2">
+        <button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="flex: 1; min-height: 44px; font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 4px; cursor: pointer; color: {{ t.fg }}; background: {{ t.bg }}">{{ t.label }}</button>
+      </sc-for>
+    </div>
+  </header>
+  <div style="flex: 1; overflow-y: auto; padding: 14px 20px 12px 20px; display: flex; flex-direction: column; gap: 12px">
+    <p style="margin: 0; font-size: 12px; color: #A3A3A3">Research prototype · simulated data · evaluated every 5 minutes on a simulated clock. Liquidation can happen between checks. No notifications are sent.</p>
+    <sc-if value="{{ inbox }}" hint-placeholder-val="{{ true }}">
+      <sc-for list="{{ incidents }}" as="i" hint-placeholder-count="2">
+        <article style="background: #141414; border: 1px solid {{ i.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline">
+            <h2 style="margin: 0; font-size: 16px">{{ i.title }}</h2>
+            <span style="font-size: 12px; color: {{ i.fg }}; border: 1px solid {{ i.fg }}; border-radius: 4px; padding: 1px 6px; white-space: nowrap">{{ i.sev }}</span>
+          </div>
+          <div style="font-size: 14px; color: #C4C4C4">{{ i.body }}</div>
+          <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; font-size: 13px">
+            <div><dt style="color: #A3A3A3">Observed</dt><dd style="margin: 0">{{ i.obs }}</dd></div>
+            <div><dt style="color: #A3A3A3">Evaluated</dt><dd style="margin: 0">{{ i.ev }}</dd></div>
+            <div><dt style="color: #A3A3A3">Notified (simulated)</dt><dd style="margin: 0">{{ i.notif }}</dd></div>
+            <div><dt style="color: #A3A3A3">Acknowledged</dt><dd style="margin: 0">{{ i.ack }}</dd></div>
+          </dl>
+          <div style="font-size: 13px; color: #A3A3A3">Owner {{ i.owner }} · {{ i.deliveries }} · recovers when {{ i.recovery }}</div>
+        </article>
+      </sc-for>
+      <section aria-labelledby="tl" style="display: flex; flex-direction: column; gap: 6px">
+        <h2 id="tl" style="margin: 0; font-size: 15px">Timeline</h2>
+        <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0">
+          <sc-for list="{{ timeline }}" as="e" hint-placeholder-count="4">
+            <li style="display: flex; gap: 10px; padding: 6px 0; border-left: 2px solid #2E2E2E; padding-left: 10px; font-size: 14px">
+              <span style="flex: none; width: 64px; color: #A3A3A3">{{ e.t }}</span>
+              <span style="color: {{ e.fg }}; text-decoration: {{ e.dec }}">{{ e.text }}</span>
+            </li>
+          </sc-for>
+        </ol>
+      </section>
+    </sc-if>
+    <sc-if value="{{ rules }}" hint-placeholder-val="{{ false }}">
+      <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{ ruleList }}" as="r" hint-placeholder-count="5">
+          <li style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
+            <div style="display: flex; justify-content: space-between; gap: 8px"><strong style="font-size: 15px">{{ r.name }}</strong><span style="font-size: 12px; color: {{ r.previewFg }}">{{ r.preview }}</span></div>
+            <div style="font-size: 14px; color: #C4C4C4">{{ r.cond }}</div>
+            <div style="font-size: 13px; color: #A3A3A3">{{ r.meta }}</div>
+          </li>
+        </sc-for>
+      </ul>
+      <p style="margin: 0; font-size: 13px; color: #A3A3A3">Test preview runs each rule against the fixture at 12:05:00 UTC. Quiet hours delay delivery, never evaluation.</p>
+    </sc-if>
+  </div>
+  <div style="padding: 10px 20px; border-top: 1px solid #1F1F1F; display: flex; gap: 8px; background: #0A0A0A">
+    <button type="button" onClick="{{ next }}" disabled="{{ atEnd }}" style="flex: 1; min-height: 48px; font: inherit; font-size: 15px; font-weight: 500; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">{{ nextLabel }}</button>
+    <button type="button" onClick="{{ acknowledge }}" disabled="{{ cantAck }}" style="flex: 1; min-height: 48px; font: inherit; font-size: 15px; font-weight: 600; color: {{ ackFg }}; background: {{ ackBg }}; border: 0; border-radius: 6px; cursor: pointer">{{ ackLabel }}</button>
+  </div>
+  <dc-import name="PhoneNav" active="alerts" hint-size="390px,84px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { step: 2, view: 'inbox', acked: false }; }
+  renderVals() {
+    const s = this.state, k = s.step;
+    const events = [
+      { t: '12:00:18', text: 'EX-103 read at block 24,000,000 · provisional' },
+      { t: '12:00:40', text: 'Block replaced · EX-103 retracted, replaced by EX-104' },
+      { t: '12:05:00', text: 'Evaluation · P-01 stressed HF 1.0625 at −15% is under 1.10 · review opened' },
+      { t: '12:05:09', text: 'Duplicate delivery · INC-7 updated, no new incident' },
+      { t: '12:10:00', text: 'Price feed silent for 10 minutes · Monitoring interrupted' }
+    ];
+    const timeline = events.slice(0, k + 1).map((e, i) => ({ ...e, fg: i === 0 && k >= 1 ? '#A3A3A3' : '#E5E5E5', dec: i === 0 && k >= 1 ? 'line-through' : 'none' })).reverse();
+    if (s.acked) timeline.unshift({ t: '12:11:30', text: 'INC-7 acknowledged by Analyst 2', fg: '#E5E5E5', dec: 'none' });
+    const incidents = [];
+    if (k >= 4) incidents.push({ title: 'INC-8 · Monitoring interrupted', sev: 'Interrupted', fg: '#FACC15', bd: '#6B5A0A', body: 'No new price for P-01 since 12:00:00 UTC. The last value was healthy, but current risk is unknown.', obs: '12:00:00 (last)', ev: '12:10:00', notif: '12:10:02', ack: 'Not yet', owner: 'Analyst 2', deliveries: '1 delivery', recovery: 'a new block is read' });
+    if (k >= 2) incidents.push({ title: 'INC-7 · P-01 review', sev: 'Review', fg: '#FACC15', bd: '#333', body: 'Stressed health factor 1.0625 at −15% is under the 1.10 review line. Observed 1.25.', obs: '12:00:00', ev: '12:05:00', notif: '12:05:02', ack: s.acked ? '12:11:30 · Analyst 2' : 'Not yet', owner: 'Analyst 2', deliveries: k >= 3 ? '2 deliveries, 1 incident' : '1 delivery', recovery: 'stressed HF is 1.10 or more for 2 evaluations' });
+    if (!incidents.length) incidents.push({ title: 'No open incidents', sev: 'Clear', fg: '#C4C4C4', bd: '#262626', body: 'No rule has fired yet on the simulated clock. This is not a statement that positions are safe.', obs: '12:00:00', ev: 'Next at 12:05:00', notif: '—', ack: '—', owner: '—', deliveries: '0 deliveries', recovery: '—' });
+    const tab = (id, label) => { const on = s.view === id; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', pick: () => this.setState({ view: id }) }; };
+    const ruleList = [
+      { name: 'Stressed health factor', cond: 'HF at −15% collateral is under 1.10', meta: 'Review · owner Analyst 2 · quiet 22:00–07:00 · recovers at 1.10+ for 2 evaluations', preview: 'Would fire · P-01', previewFg: '#FACC15' },
+      { name: 'Observed health factor', cond: 'Observed HF is under 1.05', meta: 'Urgent · owner Analyst 2 · no quiet hours', preview: 'Would not fire', previewFg: '#C4C4C4' },
+      { name: 'Oracle age', cond: 'Price older than 5 minutes', meta: 'Review · owner Reviewer 1', preview: 'Would fire · P-02', previewFg: '#FACC15' },
+      { name: 'Liquidity decline', cond: 'Pool available liquidity falls 30% in 1 hour', meta: 'Info · owner Reviewer 1', preview: 'No data · not evaluated', previewFg: '#C4C4C4' },
+      { name: 'Missing coverage', cond: 'Any position cannot be computed', meta: 'Review · owner Reviewer 1', preview: 'Would fire · P-02, P-03', previewFg: '#FACC15' }
+    ];
+    const canAck = k >= 2 && !s.acked;
+    return { tabs: [tab('inbox', 'Inbox'), tab('rules', 'Rules')], inbox: s.view === 'inbox', rules: s.view === 'rules', incidents, timeline, ruleList,
+      atEnd: k >= events.length - 1, nextLabel: k >= events.length - 1 ? 'End of simulation' : 'Next simulated event',
+      cantAck: !canAck, ackLabel: s.acked ? 'Acknowledged' : 'Acknowledge INC-7', ackBg: canAck ? '#00F5FF' : '#262626', ackFg: canAck ? '#0A0A0A' : '#C4C4C4',
+      next: () => this.setState({ step: Math.min(events.length - 1, k + 1) }),
+      acknowledge: () => { if (canAck) this.setState({ acked: true }); } };
+  }
+}
+</script>
+</body>
+</html>

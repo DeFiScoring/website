@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Pass 3 hub · every surface · #713 prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+</style>
+<style>
+.p713-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 16px;background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;font:14px/1.4 Inter,system-ui,sans-serif}
+.p713-bar a{color:#FDE68A;min-height:32px;display:inline-flex;align-items:center}
+.p713-stage{padding:16px 0}
+.p713-fixed{margin:0 auto;width:max-content}
+</style>
+</head>
+<body>
+<div class="p713-bar" role="note"><strong>Research prototype</strong><span>Simulated data · not the DeFi Scoring product · issue #713</span><a href="../screens.html">All prototype screens</a><a href="Main.html">Pass 3 hub</a></div>
+<main class="p713-stage" aria-label="Hub · every pass 3 surface from one phone screen"><div id="dc-root" class="p713-fixed" style="width: 390px"></div></main>
+<script src="../dc-lite.js"></script>
+<script>DC.links({"51GYGgS6yphZkZp9eHcY5d":"pass1","Pf2TDCdGSNkda7Y4UmWFnP":"pass2","KjGZjDsSMXfovPv2PaD3bc":"pass3"}, "pass3");</script>
+
+<script>DC.define("Main", (function () {
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { role: 'All' }; }
+  renderVals() {
+    const S = [
+      ['Research index', 'P13', 'Analyst', 'cohort, filters, peers', 'R13Phone.dc.html'],
+      ['Wallet history', 'P14', 'Member', 'timeline, pillars, allowances', 'W14Phone.dc.html'],
+      ['Protocol research', 'P15', 'Analyst', 'lending, DEX, staking, contracts', 'P15Phone.dc.html'],
+      ['Collateral and bridges', 'P16', 'Analyst', 'liquidity, peg, shocks', 'C16Phone.dc.html'],
+      ['RWA and NFT dossiers', 'P17', 'Analyst', 'evidence register, redemption', 'S17Phone.dc.html'],
+      ['Portfolio and limits', 'P18', 'Manager', 'exposure, limits, scenarios', 'F18Phone.dc.html'],
+      ['Shared report link', 'P19', 'Recipient', 'expiring, read-only', 'V19Phone.dc.html'],
+      ['Sign-in and account', 'P20', 'Member', 'recovery, session return', 'I20Phone.dc.html'],
+      ['Plan and invoices', 'P21', 'Buyer', 'status, renewal, issues', 'B21Phone.dc.html'],
+      ['Integrations', 'P22', 'Partner', 'keys, usage, deliveries', 'G22Phone.dc.html'],
+      ['Research assistant', 'P23', 'Advisor', 'questionnaire, evidence, handoff', 'A23Phone.dc.html'],
+      ['Source operations', 'P24', 'Operator', 'triage and acknowledge', 'O24Phone.dc.html'],
+      ['Administration', 'P25', 'Staff', 'restricted views, denials', 'M25Phone.dc.html'],
+      ['Trust and recovery', 'P26', 'Visitor', '404, offline, 403, quota', 'T26Phone.dc.html'],
+      ['Review findings at 390', 'P12', 'Designer', 'report export, after fix', 'Q12Report390.dc.html']
+    ];
+    const R = ['All', 'Analyst', 'Member', 'Advisor', 'Operator', 'Staff'];
+    const role = this.state.role;
+    const roles = R.map(label => { const on = role === label; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ role: label }) }; });
+    const items = S.filter(s => role === 'All' || s[2] === role).map(([name, prompt, r, note, href]) => ({ name, prompt, role: r, note, href }));
+    return { roles, items };
+  }
+}
+return Component;
+})(), [["div",{"style":"width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden"},[" ",["header",{"style":"padding: 10px 16px; border-bottom: 1px solid #1F1F1F; display: flex; flex-direction: column; gap: 2px"},[" ",["h1",{"style":"margin: 0; font-size: 21px"},["DeFi Scoring · journey hub"]]," ",["div",{"style":"font-size: 12px; color: #A3A3A3"},["Research prototype · simulated data · clock 12:00:18 UTC"]]," "]]," ",["div",{"style":"flex: 1; overflow-y: auto; padding: 12px 16px 20px 16px; display: flex; flex-direction: column; gap: 14px"},[" ",["section",{"aria-labelledby":"fx","style":"background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 14px"},[" ",["h2",{"id":"fx","style":"margin: 0; font-size: 15px"},["Fixture used everywhere"]]," ",["div",{},["Book North · C-017 · Ethereum / Aave V3 Core (proposed coverage)"]]," ",["div",{"style":"color: #C4C4C4"},["P-01 assessed · HF 1.25 · P-02 missing oracle price · P-03 on Base, excluded. 1 of 3 positions computable."]]," ",["div",{"style":"color: #A3A3A3"},["Evidence EX-104 · block 24,000,000 · 12:00:00 UTC · model hf-demo.1"]]," "]]," ",["fieldset",{"style":"margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px"},[" ",["legend",{"style":"font-size: 14px; color: #C4C4C4; padding: 0 0 6px 0"},["Show surfaces for"]]," ",["div",{"style":"display: flex; flex-wrap: wrap; gap: 6px"},[" ",["sc-for",{"list":"{{ roles }}","as":"r","hint-placeholder-count":"5"},[" ",["button",{"type":"button","onClick":"{{ r.pick }}","aria-pressed":"{{ r.on }}","style":"min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ r.fg }}; background: {{ r.bg }}; border: 1px solid {{ r.bd }}"},["{{ r.label }}"]]," "]]," "]]," "]]," ",["nav",{"aria-label":"Surfaces","style":"display: flex; flex-direction: column; gap: 8px"},[" ",["sc-for",{"list":"{{ items }}","as":"s","hint-placeholder-count":"8"},[" ",["a",{"href":"{{ s.href }}","style":"min-height: 56px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 12px; background: #141414; border: 1px solid #262626; border-radius: 6px; text-decoration: none; color: #F5F5F5"},[" ",["span",{"style":"display: flex; justify-content: space-between; gap: 8px"},[["strong",{"style":"font-size: 15px"},["{{ s.name }}"]],["span",{"style":"font-size: 12px; color: #A3A3A3; flex: none"},["{{ s.prompt }}"]]]]," ",["span",{"style":"font-size: 13px; color: #A3A3A3"},["{{ s.role }} · {{ s.note }}"]]," "]]," "]]," "]]," ",["p",{"style":"margin: 0; font-size: 13px; color: #A3A3A3"},["Desktop variants sit beside each phone screen on the same canvas page. Nothing here is implemented or tested."]]," "]]," "]]], {});
+DC.mount("Main", document.getElementById("dc-root"));</script>
+</body>
+</html>

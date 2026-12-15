@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#713 research prototype · all screens</title>
+<style>
+body{margin:0;background:#0A0A0A;color:#F5F5F5;font:16px/1.5 Inter,system-ui,sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:24px 16px 64px}
+a{color:#00F5FF}
+h1{font-size:28px;margin:8px 0}
+h2{font-size:22px;margin:32px 0 4px;border-top:1px solid #262626;padding-top:24px}
+h3{font-size:16px;margin:16px 0 4px;color:#C4C4C4}
+ul{margin:0;padding-left:20px}
+li{margin:4px 0}
+.k{color:#A3A3A3;font-size:14px}
+.note{background:#1C1A0C;border:1px solid #6B5A0A;color:#FDE68A;border-radius:8px;padding:12px 16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>#713 research prototype</h1>
+<p class="note">Every screen here is a design prototype with simulated data (Book North, client C-017). It is not the DeFi Scoring product, it is not wired to any backend, and nothing has been tested with people or devices. Values the owner has not decided appear as placeholders such as [NOT SET].</p>
+<p>Each screen is built from its design board in <code>docs/design/issue-713/</code>. Buttons, tabs and scenario switches work; data never leaves the page. Add <code>?scenario=…</code> to a phone screen to open it in another declared state.</p>
+<section aria-labelledby="h-pass1">
+<h2 id="h-pass1">Pass 1 · prompts 00–06 and 08</h2>
+<p><a href="pass1/Main.html">Start at the pass 1 hub</a> · <a href="https://claude.ai/artifact/51GYGgS6yphZkZp9eHcY5d">Design canvas</a></p>
+<h3>Phone flow · 390</h3>
+<ul><li><a href="pass1/Main.html">01A · Home · positions need attention</a> <span class="k">Phone 390</span></li><li><a href="pass1/HomeB.html">01B · Home · distance to liquidation</a> <span class="k">Phone 390</span></li><li><a href="pass1/Home320.html">01A at 320×568 · first action check</a> <span class="k">Phone 320</span></li><li><a href="pass1/Overview.html">03 · Overview · what needs review</a> <span class="k">Phone 390</span></li><li><a href="pass1/Stress.html">04 · P-01 stress laboratory</a> <span class="k">Phone 390</span></li><li><a href="pass1/Evidence.html">06 · Evidence EX-104</a> <span class="k">Phone 390</span></li><li><a href="pass1/Alerts.html">05 · Alerts and incident timeline</a> <span class="k">Phone 390</span></li><li><a href="pass1/Report.html">08 · Report composer</a> <span class="k">Phone 390</span></li><li><a href="pass1/More.html">02 · More · proposed vs available</a> <span class="k">Phone 390</span></li></ul>
+<h3>Desktop · 1440</h3>
+<ul><li><a href="pass1/DeskOverview.html">03 desktop · linked list, detail and evidence</a> <span class="k">Desktop page</span></li></ul>
+<h3>Shared system</h3>
+<ul><li><a href="pass1/System.html">00 · Tokens, states and components</a> <span class="k">Desktop page</span></li></ul>
+<h3>States and coverage</h3>
+<ul><li><a href="pass1/Coverage.html">State table, traceability and gaps</a> <span class="k">Desktop page</span></li></ul>
+</section>
+<section aria-labelledby="h-pass2">
+<h2 id="h-pass2">Pass 2 · prompts 07, 09–11 and tablet</h2>
+<p><a href="pass2/Main.html">Start at the pass 2 hub</a> · <a href="https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP">Design canvas</a></p>
+<h3>07 · Advisor workspace</h3>
+<ul><li><a href="pass2/Main.html">07 phone · active book, switch, denied</a> <span class="k">Phone 390</span></li><li><a href="pass2/AdvisorDesk.html">07 desktop · books, bulk select, approvals</a> <span class="k">Desktop page</span></li></ul>
+<h3>09 · Plans</h3>
+<ul><li><a href="pass2/PlansPhone.html">09 at 320 · pick two plans, stacked</a> <span class="k">Phone 320</span></li><li><a href="pass2/PlansDesk.html">09 desktop · by job vs full matrix</a> <span class="k">Desktop page</span></li></ul>
+<h3>10 · Developer and embeds</h3>
+<ul><li><a href="pass2/DevDesk.html">10 desktop · sandbox, keys, responses</a> <span class="k">Desktop page</span></li><li><a href="pass2/Embed.html">10 · partner embed at 280, 390, desktop</a> <span class="k">Desktop page</span></li></ul>
+<h3>11 · AI connections</h3>
+<ul><li><a href="pass2/Connections.html">11 phone · connect and grant</a> <span class="k">Phone 390</span></li><li><a href="pass2/ConnectionsChat.html">11 phone · conversation, activity, revoke</a> <span class="k">Phone 390</span></li></ul>
+<h3>768 · Tablet</h3>
+<ul><li><a href="pass2/Tablet.html">03 at 768×1024 · overview</a> <span class="k">Tablet</span></li></ul>
+<h3>Coverage · pass 2</h3>
+<ul><li><a href="pass2/Coverage2.html">Pass 2 · traceability and gaps</a> <span class="k">Desktop page</span></li></ul>
+</section>
+<section aria-labelledby="h-pass3">
+<h2 id="h-pass3">Pass 3 · prompts 12–26 and traceability</h2>
+<p><a href="pass3/Main.html">Start at the pass 3 hub</a> · <a href="https://claude.ai/artifact/KjGZjDsSMXfovPv2PaD3bc">Design canvas</a></p>
+<h3>Start · journey hub</h3>
+<ul><li><a href="pass3/Main.html">Hub · every pass 3 surface from one phone screen</a> <span class="k">Phone 390</span></li></ul>
+<h3>13 · Research index</h3>
+<ul><li><a href="pass3/R13Phone.html">13 phone · search, filter, pairwise compare</a> <span class="k">Phone 390</span></li><li><a href="pass3/R13Desk.html">13 desktop · cohort index and synchronized comparison</a> <span class="k">Desktop page</span></li></ul>
+<h3>14 · Wallet history</h3>
+<ul><li><a href="pass3/W14Phone.html">14 phone · timeline, pillars, allowances</a> <span class="k">Phone 390</span></li><li><a href="pass3/W14Desk.html">14 desktop · timeline, scanner, allowance review</a> <span class="k">Desktop page</span></li></ul>
+<h3>15 · Protocol research</h3>
+<ul><li><a href="pass3/P15Phone.html">15 phone · protocol tabs and contract triage</a> <span class="k">Phone 390</span></li><li><a href="pass3/P15Desk.html">15 desktop · lending, DEX, liquid staking</a> <span class="k">Desktop page</span></li><li><a href="pass3/P15Contract.html">15 desktop · contract detail and parameter impact</a> <span class="k">Desktop page</span></li></ul>
+<h3>16 · Collateral and bridges</h3>
+<ul><li><a href="pass3/C16Phone.html">16 phone · asset risk and combined shocks</a> <span class="k">Phone 390</span></li><li><a href="pass3/C16Desk.html">16 desktop · asset page and shock tester</a> <span class="k">Desktop page</span></li><li><a href="pass3/C16Depeg.html">16 desktop · depeg incident and look-through</a> <span class="k">Desktop page</span></li></ul>
+<h3>17 · RWA and NFT</h3>
+<ul><li><a href="pass3/S17Phone.html">17 phone · dossier and deep links</a> <span class="k">Phone 390</span></li><li><a href="pass3/S17Dossier.html">17 desktop · shared RWA dossier, ten destinations</a> <span class="k">Desktop page</span></li><li><a href="pass3/S17Nft.html">17 desktop · NFT collection and item</a> <span class="k">Desktop page</span></li></ul>
+<h3>18 · Portfolio and limits</h3>
+<ul><li><a href="pass3/F18Phone.html">18 phone · exposure list and limits</a> <span class="k">Phone 390</span></li><li><a href="pass3/F18Import.html">18 desktop · manual entry and local CSV import</a> <span class="k">Desktop page</span></li><li><a href="pass3/F18Desk.html">18 desktop · look-through, limits, scenario book</a> <span class="k">Desktop page</span></li></ul>
+<h3>19 · Review room</h3>
+<ul><li><a href="pass3/V19Phone.html">19 phone · secure recipient view</a> <span class="k">Phone 390</span></li><li><a href="pass3/V19Desk.html">19 desktop · review queue and disposition</a> <span class="k">Desktop page</span></li><li><a href="pass3/V19Library.html">19 desktop · export library and reconstruction</a> <span class="k">Desktop page</span></li></ul>
+<h3>20 · Identity and privacy</h3>
+<ul><li><a href="pass3/I20Phone.html">20 phone · sign-in, recovery, session return</a> <span class="k">Phone 390</span></li><li><a href="pass3/I20Desk.html">20 desktop · account, team, consent, deletion</a> <span class="k">Desktop page</span></li></ul>
+<h3>21 · Subscription operations</h3>
+<ul><li><a href="pass3/B21Phone.html">21 phone · plan status and invoice</a> <span class="k">Phone 390</span></li><li><a href="pass3/B21Desk.html">21 desktop · entitlement lifecycle, quote, restrictions</a> <span class="k">Desktop page</span></li></ul>
+<h3>22 · Integration lifecycle</h3>
+<ul><li><a href="pass3/G22Phone.html">22 phone · keys, usage, failed deliveries</a> <span class="k">Phone 390</span></li><li><a href="pass3/G22Desk.html">22 desktop · catalog, keys, events, batch jobs</a> <span class="k">Desktop page</span></li><li><a href="pass3/G22Embed.html">22 · embeds, light and dark, retracted after success</a> <span class="k">Desktop page</span></li></ul>
+<h3>23 · AI research assistant</h3>
+<ul><li><a href="pass3/A23Phone.html">23 phone · questionnaire and evidence answer</a> <span class="k">Phone 390</span></li><li><a href="pass3/A23Desk.html">23 desktop · assistant, evidence, challenge, handoff</a> <span class="k">Desktop page</span></li></ul>
+<h3>24 · Source operations</h3>
+<ul><li><a href="pass3/O24Phone.html">24 phone · triage and acknowledge</a> <span class="k">Phone 390</span></li><li><a href="pass3/O24Desk.html">24 desktop · 25 network candidates and source health</a> <span class="k">Desktop page</span></li><li><a href="pass3/O24Incident.html">24 desktop · reviewed incident and recovery flow</a> <span class="k">Desktop page</span></li></ul>
+<h3>25 · Governance and admin</h3>
+<ul><li><a href="pass3/M25Phone.html">25 phone · restricted admin, denial states</a> <span class="k">Phone 390</span></li><li><a href="pass3/M25Admin.html">25 desktop · users, cases, leads, retention, audit log</a> <span class="k">Desktop page</span></li><li><a href="pass3/M25Registry.html">25 desktop · model registry and two-person promotion</a> <span class="k">Desktop page</span></li><li><a href="pass3/M25Usage.html">25 desktop · usage and cost console</a> <span class="k">Desktop page</span></li></ul>
+<h3>26 · Trust center</h3>
+<ul><li><a href="pass3/T26Phone.html">26 phone · 404, offline, 403, quota, degraded</a> <span class="k">Phone 390</span></li><li><a href="pass3/T26Status.html">26 desktop · public status and corrections</a> <span class="k">Desktop page</span></li><li><a href="pass3/T26Help.html">26 desktop · help, policies, report an issue</a> <span class="k">Desktop page</span></li></ul>
+<h3>12 · Review and handoff</h3>
+<ul><li><a href="pass3/Q12Pricing320.html">12 at 320×568 · pricing, after fix</a> <span class="k">Phone 320</span></li><li><a href="pass3/Q12Report390.html">12 at 390×844 · export in first view, after fix</a> <span class="k">Phone 390</span></li><li><a href="pass3/Q12Oracle430.html">12 at 430×932 · oracle fails while a report is open</a> <span class="k">Phone 430</span></li><li><a href="pass3/Q12Defects.html">12 · ranked defects with before and after</a> <span class="k">Desktop page</span></li><li><a href="pass3/Q12Handoff.html">12 · engineering handoff</a> <span class="k">Desktop page</span></li></ul>
+<h3>Traceability</h3>
+<ul><li><a href="pass3/Coverage3.html">Traceability · 203 entries across three canvases</a> <span class="k">Desktop page</span></li></ul>
+</section>
+</div>
+</body>
+</html>

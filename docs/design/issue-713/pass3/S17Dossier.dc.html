@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RWA-TB1 · shared dossier · ten destinations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.t th,.t td{border-bottom:1px solid #222;vertical-align:top;text-align:left;padding:8px}
+.t thead th{font-weight:500;color:#A3A3A3;padding:6px 8px}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; padding: 32px 4%">
+<div style="max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+  <header style="display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: #A3A3A3"><span>Research prototype · simulated data · clock {{ clock }} UTC · {{ roleLine }}</span><span>Proposed coverage: Ethereum / Aave V3 Core · other chains unsupported in research mode</span></div>
+    <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">{{ subj }} · synthetic tokenised short-term bill note · shared dossier</h1>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
+      <span style="color: #C084FC; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed: one dossier layout behind ten routes</span>
+      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Ten existing routes · behaviour not verified</span>
+      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Issuer RWA-Issuer 7 · custodian CU-2 · NAV feed OF-R1 · Ethereum</span>
+    </div>
+    <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 8px">
+      <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
+      <a href="S17Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone triage</a>
+      <a href="S17Nft.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">NFT collection and item</a>
+      <a href="F18Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Book exposure and limits · prompt 18</a>
+    </nav>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 12px 14px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <label for="cl" style="font-size: 13px; color: #A3A3A3">Client</label>
+        <select id="cl" onChange="{{ onClient }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
+          <option value="C-017" selected="{{ c17 }}">Book North · C-017</option>
+          <option value="C-022" selected="{{ c22 }}">Book South · C-022 (synthetic)</option>
+        </select>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <label for="pe" style="font-size: 13px; color: #A3A3A3">Period</label>
+        <select id="pe" onChange="{{ onPeriod }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
+          <option value="dec" selected="{{ pDec }}">1–15 Dec 2026</option>
+          <option value="nov" selected="{{ pNov }}">1–30 Nov 2026 (historical)</option>
+        </select>
+      </div>
+      <p style="margin: 0; flex: 1 1 320px; min-width: 0; font-size: 14px; color: #C4C4C4">Client and period travel in every deep link, so opening any destination and pressing Back returns to {{ ctx }}.</p>
+    </div>
+    <div role="group" aria-label="Scenario" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
+      <span style="font-size: 13px; color: #A3A3A3; margin-right: 4px">Scenario</span>
+      <sc-for list="{{ scs }}" as="s" hint-placeholder-count="8">
+        <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
+      </sc-for>
+    </div>
+    <div role="status" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none"><path d="{{ bnIcon }}"></path></svg>
+      <span style="flex: 1 1 400px; min-width: 0">{{ banner }}</span>
+      <sc-if value="{{ canRetry }}" hint-placeholder-val="{{ false }}">
+        <button type="button" onClick="{{ retry }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #6B5A0A; border-radius: 4px; padding: 0 14px; cursor: pointer">Retry the CU-2 read</button>
+      </sc-if>
+      <sc-if value="{{ isDenied }}" hint-placeholder-val="{{ false }}">
+        <button type="button" onClick="{{ askAccess }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">{{ askLabel }}</button>
+      </sc-if>
+    </div>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <nav aria-label="Destinations" style="flex: 1 1 300px; min-width: 0; max-width: 380px; display: flex; flex-direction: column; gap: 6px">
+      <h2 style="margin: 0 0 4px 0; font-size: 17px">Ten destinations</h2>
+      <sc-for list="{{ dests }}" as="d" hint-placeholder-count="10">
+        <button type="button" onClick="{{ d.pick }}" aria-pressed="{{ d.on }}" style="min-height: 56px; font: inherit; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: {{ d.bg }}; border: 1px solid {{ d.bd }}">
+          <span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><strong style="font-size: 15px">{{ d.name }}</strong><span style="font-size: 12px; color: {{ d.flagFg }}; flex: none">{{ d.flag }}</span></span>
+          <span style="font-size: 12px; color: #A3A3A3; font-family: ui-monospace, Menlo, monospace">/dashboard/{{ d.route }}/</span>
+        </button>
+      </sc-for>
+    </nav>
+
+    <section aria-labelledby="detH" style="flex: 3 1 560px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline">
+        <h2 id="detH" style="margin: 0; font-size: 20px">{{ dName }}</h2>
+        <span style="font-size: 13px; color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">Existing route · behaviour not verified</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+        <code style="flex: 1 1 420px; min-width: 0; font-size: 13px; color: #C4C4C4; background: #0A0A0A; border: 1px solid #262626; border-radius: 4px; padding: 8px 10px; overflow-wrap: anywhere">{{ link }}</code>
+        <button type="button" onClick="{{ copy }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 14px; cursor: pointer">{{ copyLabel }}</button>
+      </div>
+      <div style="font-size: 13px; color: #A3A3A3">Back from here returns to {{ ctx }} · selection {{ dName }}</div>
+      <sc-if value="{{ showDetail }}" hint-placeholder-val="{{ true }}">
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px">
+          <sc-for list="{{ dLines }}" as="l" hint-placeholder-count="3"><li style="color: {{ l.fg }}">{{ l.t }}</li></sc-for>
+        </ul>
+      </sc-if>
+      <sc-if value="{{ hideDetail }}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px">{{ hideText }}</p>
+      </sc-if>
+      <sc-if value="{{ isAssistant }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+          <div style="font-size: 13px; color: #A3A3A3">Analyst 2 asked</div>
+          <div>Are the reserves enough to cover the supply?</div>
+          <div style="font-size: 13px; color: #A3A3A3">Assistant · cites documents by ID</div>
+          <div>Two sources disagree. The issuer attestation PoR-11 claims USD 1,002,000; the custodian statement CS-14 shows USD 998,500 against 1,000,000 tokens verified onchain. I cannot settle the dispute or give a legal or investment view; Reviewer 1 owns it.</div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ isExport }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+          <button type="button" onClick="{{ doExport }}" style="min-height: 48px; font: inherit; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 0; border-radius: 6px; padding: 0 18px; cursor: pointer">Build local export</button>
+          <span style="font-size: 14px; color: #C4C4C4">{{ exportMsg }}</span>
+        </div>
+      </sc-if>
+    </section>
+  </div>
+
+  <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px">RWA-TB2 has no issuer claims, no onchain read, no disputes and no redemption terms yet. Those sections stay blank, not zero, until evidence is registered.</p>
+  </sc-if>
+  <sc-if value="{{ hasEv }}" hint-placeholder-val="{{ true }}">
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <section aria-labelledby="cH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="cH" style="margin: 0; font-size: 18px">Issuer claims · not verified</h2>
+      <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Issuer claims for {{ subj }}, with value and dated source</caption>
+        <thead><tr><th scope="col" style="width: 40%">Claim</th><th scope="col" style="width: 30%">Value</th><th scope="col" style="width: 30%">Source · dated</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" style="font-weight: 500">Reserves held</th><td>USD 1,002,000</td><td style="color: #C4C4C4">PoR-11 · 30 Nov 2026</td></tr>
+          <tr><th scope="row" style="font-weight: 500">NAV per token</th><td>1.0000</td><td style="color: #C4C4C4">OF-R1 · 15 Dec 00:00 UTC</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Settlement</th><td>T+2 business days</td><td style="color: #C4C4C4">TS-3 · 1 Sep 2026</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Stated yield</th><td>4.80% a year</td><td style="color: #C4C4C4">TS-3 · 1 Sep 2026</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section aria-labelledby="oH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="oH" style="margin: 0; font-size: 18px">Verified onchain facts · Ethereum</h2>
+      <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Onchain facts for {{ subj }} on Ethereum, with value and observation time</caption>
+        <thead><tr><th scope="col" style="width: 40%">Fact</th><th scope="col" style="width: 30%">Value</th><th scope="col" style="width: 30%">Observed</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" style="font-weight: 500">Token supply</th><td style="color: {{ supFg }}">{{ supply }}</td><td style="color: #C4C4C4">{{ supWhen }}</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Mints · burns in period</th><td>{{ mints }}</td><td style="color: #C4C4C4">{{ ctxPeriod }}</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Distributions, 30 days</th><td>4.62% a year, annualised</td><td style="color: #C4C4C4">to block 24,000,000</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Redemption burns, last 3</th><td>3 burns, dated onchain</td><td style="color: #C4C4C4">burn time only; the cash payment is offchain and is not a verified fact</td></tr>
+        </tbody>
+      </table>
+      <p style="margin: 0; font-size: 13px; color: #A3A3A3; overflow-wrap: anywhere">Contract <span style="font-family: ui-monospace, Menlo, monospace">0x000000000000000000000000000000000000a7b1</span> (synthetic, full value shown).</p>
+    </section>
+  </div>
+  </sc-if>
+
+  <section aria-labelledby="rgH" style="background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
+      <h2 id="rgH" style="margin: 0; font-size: 18px">Document register · dated · {{ docCount }}</h2>
+      <div role="group" aria-label="Filter register" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{ filters }}" as="f" hint-placeholder-count="3">
+          <button type="button" onClick="{{ f.pick }}" aria-pressed="{{ f.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ f.fg }}; background: {{ f.bg }}; border: 1px solid {{ f.bd }}">{{ f.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+    <sc-if value="{{ noDocs }}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; color: #C4C4C4; background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px">{{ noDocsText }}</p>
+    </sc-if>
+    <sc-if value="{{ hasDocs }}" hint-placeholder-val="{{ true }}">
+      <div style="overflow-x: auto">
+        <table class="t" style="width: 100%; min-width: 980px; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Document register: id, type, source, jurisdiction, scope, dates, status and last human review</caption>
+          <thead><tr><th scope="col" style="width: 8%">ID</th><th scope="col" style="width: 14%">Document</th><th scope="col" style="width: 14%">Source</th><th scope="col" style="width: 7%">Jurisdiction</th><th scope="col" style="width: 17%">Scope</th><th scope="col" style="width: 10%">Dated</th><th scope="col" style="width: 10%">Expiry</th><th scope="col" style="width: 9%">Status</th><th scope="col" style="width: 11%">Last human review</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ docs }}" as="d" hint-placeholder-count="5">
+              <tr><th scope="row" style="font-weight: 600">{{ d.id }}</th><td>{{ d.type }}</td><td style="color: #C4C4C4">{{ d.src }}</td><td>{{ d.jur }}</td><td style="color: #C4C4C4">{{ d.scope }}</td><td>{{ d.dated }}</td><td>{{ d.exp }}</td><td style="color: {{ d.stFg }}">{{ d.st }}</td><td style="color: #C4C4C4">{{ d.rev }}</td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+    </sc-if>
+    <p style="margin: 0; font-size: 13px; color: #A3A3A3">Jurisdictions J-A and J-B are synthetic labels. A document is evidence of what a source said on its date; it is never shown as a verdict.</p>
+  </section>
+
+  <sc-if value="{{ hasEv }}" hint-placeholder-val="{{ true }}">
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <section aria-labelledby="dsH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="dsH" style="margin: 0; font-size: 18px">Expiry and disputed values</h2>
+      <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Expired and disputed values with owner</caption>
+        <thead><tr><th scope="col" style="width: 26%">Item</th><th scope="col" style="width: 44%">Sources disagree or lapse</th><th scope="col" style="width: 30%">Owner · since</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" style="font-weight: 500; color: #FACC15">Reserves · disputed</th><td>PoR-11 claims USD 1,002,000 (100.20% of supply); CS-14 shows {{ csVal }}. Difference {{ csDiff }}.</td><td style="color: #C4C4C4">Reviewer 1 · open since 10 Dec 2026</td></tr>
+          <tr><th scope="row" style="font-weight: 500; color: {{ loFg }}">{{ loLabel }}</th><td>{{ loText }}</td><td style="color: #C4C4C4">Reviewer 2 · renewal [NOT SET]</td></tr>
+          <tr><th scope="row" style="font-weight: 500">PoR-11 · expires 31 Dec 2026</th><td>16 days left on 15 Dec. After expiry the reserve line shows Unavailable, not the last value.</td><td style="color: #C4C4C4">Analyst 2</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section aria-labelledby="calH" style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="calH" style="margin: 0; font-size: 18px">Redemption calendar · weekend cash deadline</h2>
+      <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Redemption calendar around the weekend cash deadline</caption>
+        <thead><tr><th scope="col" style="width: 26%">Request filed</th><th scope="col" style="width: 26%">Counted as</th><th scope="col" style="width: 24%">Stated cash date</th><th scope="col" style="width: 24%">If the observed delay repeats</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" style="font-weight: 500">Fri 18 Dec before 15:00 UTC</th><td>Fri 18 Dec</td><td>Tue 22 Dec</td><td style="color: #FACC15">Wed 23 Dec</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Fri 18 Dec after 15:00 UTC</th><td>Mon 21 Dec</td><td>Wed 23 Dec</td><td style="color: #FACC15">Thu 24 Dec</td></tr>
+          <tr><th scope="row" style="font-weight: 500">Sat 19 or Sun 20 Dec</th><td>Mon 21 Dec</td><td>Wed 23 Dec</td><td style="color: #FACC15">Thu 24 Dec</td></tr>
+        </tbody>
+      </table>
+      <p style="margin: 0; font-size: 14px; color: #FDE68A; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px">Cash for a weekend need must be requested before Fri 18 Dec 15:00 UTC. Observed delay: the last 3 redemptions settled 1 business day after the stated date. Holiday calendar for J-A: [NOT SET]. The delay comes from cash settlement records kept by Analyst 2, not from the chain.</p>
+    </section>
+  </div>
+  </sc-if>
+
+  <section aria-labelledby="stH" style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+    <div style="flex: 2 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="stH" style="margin: 0; font-size: 18px">State table</h2>
+      <div style="overflow-x: auto">
+        <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">Dossier states, triggers, display and recovery</caption>
+          <thead><tr><th scope="col" style="width: 18%">State</th><th scope="col" style="width: 30%">Trigger</th><th scope="col" style="width: 30%">What is shown</th><th scope="col" style="width: 22%">Recovery</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" style="font-weight: 600">Current</th><td>All documents in date</td><td>Claims and facts side by side; dispute listed</td><td>None needed</td></tr>
+            <tr><th scope="row" style="font-weight: 600">Expired</th><td>Expiry date passed</td><td>Status Expired; no conclusion from it</td><td>Register a new dated document</td></tr>
+            <tr><th scope="row" style="font-weight: 600">Disputed</th><td>Two sources differ beyond [TOLERANCE]</td><td>Both values, difference, owner</td><td>Human review closes it</td></tr>
+            <tr><th scope="row" style="font-weight: 600">Stale</th><td>12:02:00, no read after block 24,000,000</td><td>Current supply withheld; dated history kept</td><td>Next block read</td></tr>
+            <tr><th scope="row" style="font-weight: 600">Unavailable</th><td>CU-2 statement unreadable</td><td>Unavailable with reason, never 0</td><td>Retry; recovered state</td></tr>
+            <tr><th scope="row" style="font-weight: 600">Denied</th><td>Member role opens legal evidence</td><td>IDs and dates only</td><td>Ask the book owner</td></tr>
+            <tr><th scope="row" style="font-weight: 600">Empty</th><td>New subject, no documents</td><td>No figure, no score</td><td>Add evidence</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div style="flex: 1 1 380px; min-width: 0; background: #111111; border: 1px solid #262626; border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0; font-size: 18px">Notes for engineering</h2>
+      <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #C4C4C4">
+        <li>One dossier component; each legacy route passes a destination key. Keep all ten URLs.</li>
+        <li>Deep link query: subject, client, period, dest. Back restores client, period, filter and focus on the chosen destination.</li>
+        <li>Register fields: id, type, source, source_kind (claim | statement | onchain), jurisdiction, scope, dated, expires, status, reviewed_by, reviewed_at.</li>
+        <li>Proposed GET /v2/rwa/{subject}/dossier and /v2/rwa/{subject}/documents. Value null plus reason when unreadable.</li>
+        <li>Acceptance: an expired document never feeds a figure; a dispute shows both values; no legal verdict field exists.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":"current","$preview":{"width":1440,"height":2700}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sc: this.props.scenario ?? 'current', dest: 'custody', client: 'C-017', period: 'dec', fixed: false, asked: false, copied: false, filt: 'all', exported: false }; }
+  renderVals() {
+    const st = this.state;
+    const SC = [['current', 'Current'], ['expired', 'Expired document'], ['disputed', 'Disputed value'], ['stale', 'Stale read 12:02'], ['unavail', 'Source unavailable'], ['denied', 'Access denied'], ['empty', 'Empty register']];
+    const sc0 = SC.find(s => s[0] === st.sc) ? st.sc : 'current';
+    const unav = sc0 === 'unavail' && !st.fixed;
+    const rec = sc0 === 'unavail' && st.fixed;
+    const sc = sc0, empty = sc === 'empty', denied = sc === 'denied', stale = sc === 'stale';
+    const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
+    const warn = ['#1C1A0C', '#6B5A0A', '#FDE68A', 'M12 3 L22 20 L2 20 Z M12 10 L12 14 M12 17 L12 17.5'];
+    const neu = ['#141414', '#333333', '#E5E5E5', 'M12 3 A9 9 0 1 0 12.01 3 M12 11 L12 16 M12 8 L12 8.5'];
+    const B = {
+      current: ['No register document has expired. One value is disputed: reserves, owned by Reviewer 1.', neu],
+      expired: ['Legal opinion LO-1 expired 1 Dec 2026. Legal and regulatory evidence shows no conclusion until a current document is registered.', warn],
+      disputed: ['Reserves are disputed: USD 1,002,000 claimed by the issuer, USD 998,500 on the custodian statement. Both are shown; neither is chosen.', warn],
+      stale: ['12:02:00 · no read newer than block 24,000,000 (12:00:00 UTC). The current onchain supply is withheld; the 12:00:00 value stays as dated history.', warn],
+      unavail: ['Custodian CU-2 statement could not be read since 11:40:00 UTC. The custodian figure is Unavailable, not 0, and reserve coverage is not computed.', warn],
+      rec: ['Recovered at 12:03:10: CS-14 read again (dated 14 Dec 2026). The reserve dispute is still open.', neu],
+      denied: ['Viewing as Member 3. Legal and regulatory document contents need the Analyst role; IDs and dates remain listed and nothing is dropped from totals.', neu],
+      empty: ['New subject RWA-TB2 has no documents and no onchain read yet. Nothing is scored; no placeholder figure is shown.', neu]
+    };
+    const bk = rec ? 'rec' : sc;
+    const b = B[bk];
+    const clients = { 'C-017': 'Book North · C-017', 'C-022': 'Book South · C-022' };
+    const periods = { dec: ['1–15 Dec 2026', '2026-12-01..2026-12-15'], nov: ['1–30 Nov 2026', '2026-11-01..2026-11-30'] };
+    const cl = clients[st.client] ? st.client : 'C-017', pk = periods[st.period] ? st.period : 'dec';
+    const ctx = clients[cl] + ' · ' + periods[pk][0];
+    const subj = empty ? 'RWA-TB2' : 'RWA-TB1';
+    const nov = pk === 'nov';
+    const D = [
+      ['asset', 'RWA asset risk', 'rwa-asset-score', '2 inputs open', [['No overall score: 2 of 7 inputs are disputed or expired. Each factor is listed with its source.', '#C4C4C4'], ['Legacy score field: Unavailable · method not verified for this subject. No new composite is made.', '#FACC15'], ['Factors: reserves (disputed), custody (in date), legal (in date), redemption (delay observed), oracle (issuer-published), supply (onchain), yield (claim).', '#C4C4C4']]],
+      ['assistant', 'RWA assistant', 'rwa-chatbot', 'Explains only', [['Answers cite register IDs. It never gives a legal view, a buy or sell view, or a credit decision.', '#C4C4C4']]],
+      ['exposure', 'Portfolio RWA exposure', 'portfolio-rwa-exposure', cl === 'C-017' ? '12.5% of known' : 'No holding', cl === 'C-017' ? [['Book North holds H-1: 2,000 RWA-TB1 = USD 2,000 at the issuer NAV claim of 1.0000, as of 15 Dec 2026.', '#F5F5F5'], ['12.5% of known gross exposure (USD 16,000). P-02 (Unavailable), P-03 (excluded, Base) and one unmatched row are listed apart, not in this denominator.', '#C4C4C4'], ['Opens prompt 18 look-through with the same client and period.', '#C4C4C4']] : [['Book South holds no RWA-TB1. Exposure is none recorded, which is different from a zero value read from a source.', '#C4C4C4']]],
+      ['issuer', 'Issuer diligence', 'issuer-due-diligence', 'Claims apart', [['RWA-Issuer 7 · synthetic · jurisdiction J-A.', '#F5F5F5'], ['Management statements (reserves, NAV, terms) are claims with a source and date; supply and burns are read onchain.', '#C4C4C4'], ['Issuer review: last human review 10 Dec 2026 by Reviewer 1 · next review [NOT SET].', '#C4C4C4']]],
+      ['custody', 'Custody and proof of reserves', 'custody-por', 'Disputed', [['Onchain supply 1,000,000 RWA-TB1 at block 24,000,000.', '#F5F5F5'], ['Issuer claim USD 1,002,000 (100.20%) · custodian statement USD 998,500 (99.85%). Disputed; no single coverage figure.', '#FACC15']]],
+      ['legal', 'Legal and regulatory evidence', 'legal-compliance', sc === 'expired' ? 'Expired' : 'In date', [['LO-1 legal opinion by law firm LF-4 (synthetic) · scope: redemption enforceability in J-A · dated 2 Jun 2026.', '#F5F5F5'], ['No legal verdict is shown. A qualifying, in-date, reviewed document is required before any conclusion field could exist.', '#C4C4C4']]],
+      ['liquidity', 'Liquidity and redemption', 'liquidity-redemption', 'Delay observed', [['Stated T+2 business days, cut-off Fri 15:00 UTC.', '#F5F5F5'], ['Observed: +1 business day on the last 3 redemptions. See the calendar below.', '#FACC15']]],
+      ['oracle', 'Oracle integrity', 'oracle-integrity', 'Self-published', [['NAV feed OF-R1 is published by the issuer, daily at 00:00 UTC, freshness limit 26 h.', '#F5F5F5'], ['Pool DX-3 last traded 0.9940 on 6 trades in 30 days: too thin to replace the NAV; shown as a dated comparison only.', '#C4C4C4']]],
+      ['yield', 'Risk-adjusted yield', 'yield-risk-adjusted', 'Not computed', [['Stated 4.80% a year (claim). Distributions observed onchain over 30 days annualise to 4.62%.', '#F5F5F5'], ['Risk adjustment: not computed · method [NOT SET]. The two yields are not combined into one figure.', '#FACC15']]],
+      ['export', 'Audit toolkit and export', 'audit-toolkit', 'Local only', [['Builds PDF, CSV and JSON of this dossier on this device. Nothing is uploaded. An archive service would be a separate, authorised action.', '#C4C4C4'], ['The export records what was shown and when. It is not an audit.', '#C4C4C4']]]
+    ];
+    const cur = D.find(d => d[0] === st.dest) || D[4];
+    const legalBlocked = denied && cur[0] === 'legal';
+    let lines = cur[4].map(([t, fg]) => ({ t, fg }));
+    if (cur[0] === 'custody' && unav) lines = [{ t: 'Onchain supply 1,000,000 RWA-TB1 at block 24,000,000.', fg: '#F5F5F5' }, { t: 'Custodian figure Unavailable since 11:40:00 UTC; coverage not computed. The issuer claim stays labelled as a claim.', fg: '#FACC15' }];
+    if (cur[0] === 'custody' && stale) lines = [{ t: 'Current supply withheld at 12:02:00; 1,000,000 at 12:00:00 UTC is dated history.', fg: '#FACC15' }, { t: 'Reserve documents are unchanged and still disputed.', fg: '#C4C4C4' }];
+    if (cur[0] === 'legal' && sc === 'expired') lines = [{ t: 'LO-1 expired 1 Dec 2026. No current legal document for J-A.', fg: '#FACC15' }, { t: 'No conclusion is shown. Renewal owner Reviewer 2 · date [NOT SET].', fg: '#C4C4C4' }];
+    if (nov) lines = [{ t: 'Historical period selected. The November snapshot is not in this prototype fixture, so each line below keeps its own date; nothing is restated as of 30 Nov.', fg: '#FACC15' }].concat(lines);
+    const dests = D.map(d => { const on = d[0] === cur[0]; const flagWarn = /Disputed|Expired|Delay|open|Not computed/.test(d[3]); return { name: d[1], route: d[2], flag: empty ? 'No evidence' : d[3], flagFg: flagWarn && !empty ? '#FACC15' : '#A3A3A3', on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#111111', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ dest: d[0], copied: false, exported: false }) }; });
+    const link = '/dashboard/' + cur[2] + '/?subject=' + subj + '&client=' + cl + '&period=' + periods[pk][1] + '&dest=' + cur[0];
+    let docs = [
+      { id: 'PoR-11', type: 'Reserve attestation', src: 'RWA-Issuer 7 · claim', jur: 'J-A', scope: 'Reserves at 30 Nov', dated: '30 Nov 2026', exp: '31 Dec 2026', st: 'Disputed', rev: 'Reviewer 1 · 10 Dec' },
+      { id: 'CS-14', type: 'Custody statement', src: 'Custodian CU-2', jur: 'J-B', scope: 'Cash and bills held', dated: unav ? 'Unavailable' : '14 Dec 2026', exp: '14 Jan 2027', st: unav ? 'Unavailable' : 'In date', rev: 'Reviewer 1 · 14 Dec' },
+      { id: 'LO-1', type: 'Legal opinion', src: 'Law firm LF-4', jur: 'J-A', scope: 'Redemption enforceability', dated: '2 Jun 2026', exp: sc === 'expired' ? '1 Dec 2026' : '1 Mar 2027', st: sc === 'expired' ? 'Expired' : 'In date', rev: 'Reviewer 2 · 3 Jun' },
+      { id: 'TS-3', type: 'Redemption terms', src: 'RWA-Issuer 7 · claim', jur: 'J-A', scope: 'Cut-off, settlement, yield', dated: '1 Sep 2026', exp: 'None stated', st: 'In date', rev: 'Analyst 2 · 2 Sep' },
+      { id: 'OC-1', type: 'Onchain read', src: 'Token contract', jur: 'Ethereum', scope: 'Supply, mints, burns', dated: stale ? 'Block 24,000,000 · stale' : 'Block 24,000,000', exp: 'Each block', st: stale ? 'Stale' : 'Observed', rev: 'Automatic · 12:00:18' }
+    ];
+    if (denied) docs = docs.map(d => d.id === 'LO-1' ? Object.assign({}, d, { type: 'Legal document', src: 'Restricted', scope: 'Restricted for Member role' }) : d);
+    docs.forEach(d => { d.stFg = (d.st === 'In date' || d.st === 'Observed') ? '#C4C4C4' : '#FACC15'; });
+    const F = [['all', 'All'], ['lapse', 'Expired or expiring'], ['disp', 'Disputed or unavailable']];
+    let shown = docs;
+    if (st.filt === 'lapse') shown = docs.filter(d => d.st === 'Expired' || d.id === 'PoR-11');
+    if (st.filt === 'disp') shown = docs.filter(d => d.st === 'Disputed' || d.st === 'Unavailable' || d.st === 'Stale');
+    if (empty) shown = [];
+    return {
+      empty, hasEv: !empty, clock: stale ? '12:02:00' : rec ? '12:03:10' : '12:00:18', roleLine: denied ? 'Member view' : 'Analyst view · read-only', subj, ctx, ctxPeriod: periods[pk][0],
+      c17: cl === 'C-017', c22: cl === 'C-022', pDec: !nov, pNov: nov,
+      onClient: e => this.setState({ client: e.target.value, copied: false, exported: false }), onPeriod: e => this.setState({ period: e.target.value, copied: false, exported: false }),
+      scs: SC.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ sc: k, fixed: false, asked: false, filt: 'all' }) }, chip(k === sc))),
+      banner: b[0], bnBg: b[1][0], bnBd: b[1][1], bnFg: b[1][2], bnIcon: b[1][3],
+      canRetry: unav, retry: () => this.setState({ fixed: true }), isDenied: denied, askAccess: () => this.setState({ asked: true }), askLabel: st.asked ? 'Request R-207 sent to the book owner' : 'Ask the book owner for access',
+      dests, dName: cur[1], link, copy: () => this.setState({ copied: true }), copyLabel: st.copied ? 'Link ready to paste' : 'Copy deep link',
+      showDetail: !empty && !legalBlocked, dLines: lines, hideDetail: empty || legalBlocked,
+      hideText: empty ? 'No evidence for RWA-TB2 yet. Add a dated document or wait for the first onchain read; nothing is scored meanwhile.' : 'Restricted: legal document contents need the Analyst role. IDs, dates and expiry stay visible in the register.',
+      isAssistant: cur[0] === 'assistant' && !empty, isExport: cur[0] === 'export' && !empty, doExport: () => this.setState({ exported: true }),
+      exportMsg: st.exported ? 'Built locally: RWA-TB1-' + cl + '-' + periods[pk][1] + '.pdf, .csv, .json · marked research prototype' : 'Includes register, claims, facts, disputes and the clock time.',
+      supply: empty ? 'Unavailable · not yet read' : stale ? 'Withheld · stale' : '1,000,000 RWA-TB1', supFg: (empty || stale) ? '#FACC15' : '#F5F5F5',
+      supWhen: stale ? '1,000,000 at 12:00:00 UTC (history)' : 'block 24,000,000 · 12:00:18 UTC', mints: nov ? '6 mints · 3 burns' : '4 mints · 2 burns',
+      filters: F.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ filt: k }) }, chip(st.filt === k))),
+      docs: shown, hasDocs: shown.length > 0, noDocs: shown.length === 0, docCount: empty ? '0 documents' : shown.length + ' of ' + docs.length + ' shown',
+      noDocsText: empty ? 'No documents registered for RWA-TB2.' : 'No document matches this filter.',
+      csVal: unav ? 'Unavailable (unreadable since 11:40:00 UTC)' : 'USD 998,500 (99.85%)', csDiff: unav ? 'not computed' : 'USD 3,500',
+      loLabel: sc === 'expired' ? 'LO-1 · expired' : 'LO-1 · in date', loFg: sc === 'expired' ? '#FACC15' : '#F5F5F5',
+      loText: sc === 'expired' ? 'Expired 1 Dec 2026. Legal evidence shows no conclusion; the expired file stays in the register, dated.' : 'Expires 1 Mar 2027. Shown as a document, never as a legal verdict.'
+    };
+  }
+}
+</script>
+</body>
+</html>

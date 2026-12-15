@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop overview · list, detail and evidence</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0A0A0A}
+a{color:#E5E5E5}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+.pt th,.pt td{border-bottom:1px solid #222}
+.pt tbody tr:last-child th,.pt tbody tr:last-child td{border-bottom:0}
+.kv th,.kv td{border-bottom:1px solid #1F1F1F;vertical-align:top}
+</style>
+</helmet>
+<div style="min-height: 900px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 232px; box-sizing: border-box; border-right: 1px solid #1F1F1F; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px">
+    <div style="font-weight: 700; font-size: 17px; padding: 0 10px 16px 10px">DeFi Scoring</div>
+    <a href="DeskOverview.dc.html" aria-current="page" style="min-height: 44px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; background: #1A1A1A; font-weight: 600; text-decoration: none">Overview</a>
+    <a href="Stress.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; color: #C4C4C4; text-decoration: none">Positions</a>
+    <a href="Alerts.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; color: #C4C4C4; text-decoration: none">Alerts</a>
+    <a href="Report.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; color: #C4C4C4; text-decoration: none">Reports</a>
+    <a href="More.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; color: #C4C4C4; text-decoration: none">More</a>
+    <div style="margin-top: 16px; padding: 0 10px; font-size: 12px; color: #A3A3A3">Research prototype · simulated data</div>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 28px 32px 28px; display: flex; flex-direction: column; gap: 16px">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
+      <div>
+        <h1 style="margin: 0; font-size: 24px">What needs review · Book North</h1>
+        <div style="font-size: 13px; color: #A3A3A3">Client C-017 · Ethereum · Aave V3 Core · other chains unsupported in this research mode</div>
+      </div>
+      <div role="group" aria-label="Simulated clock" style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #A3A3A3">
+        Simulated clock
+        <sc-for list="{{ clocks }}" as="c" hint-placeholder-count="2">
+          <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 40px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: baseline; border: 1px solid #262626; border-radius: 6px; padding: 12px 16px; background: #111">
+      <strong style="color: #FACC15">1 assessed · 1 missing price · 1 unsupported</strong>
+      <span style="color: #C4C4C4">Known debt $8,000 · eligible collateral $12,500 · 1 of 3 positions assessed</span>
+      <span style="color: #A3A3A3; font-size: 13px">P-02 value unknown, not zero · P-03 listed, excluded from computed subtotals</span>
+    </div>
+    <sc-if value="{{ stale }}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 14px; color: #FDE68A">No observation newer than 12:00:00 UTC at 12:02:00. Current results, badges and the chart cursor are hidden. Dated history stays in the evidence panel.</div>
+    </sc-if>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <section aria-labelledby="pos" style="flex: 1 1 340px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 14px">
+        <h2 id="pos" style="margin: 0 0 8px 0; font-size: 15px">Positions</h2>
+        <div style="overflow-x: auto">
+          <table class="pt" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px">
+            <thead><tr>
+              <th scope="col" style="width: 22%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 6px">Position</th>
+              <th scope="col" style="width: 30%; text-align: left; font-weight: 500; color: #A3A3A3; padding: 8px 6px">Status</th>
+              <th scope="col" style="width: 22%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 8px 6px">HF now</th>
+              <th scope="col" style="width: 26%; text-align: right; font-weight: 500; color: #A3A3A3; padding: 8px 6px">Known debt</th>
+            </tr></thead>
+            <tbody>
+              <sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+                <tr style="background: {{ r.bg }}">
+                  <th scope="row" style="text-align: left; padding: 4px 6px"><button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 40px; font: inherit; font-weight: 600; color: #F5F5F5; background: transparent; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px">{{ r.id }}</button></th>
+                  <td style="padding: 4px 6px; color: {{ r.fg }}">{{ r.status }}</td>
+                  <td style="padding: 4px 6px; text-align: right">{{ r.hf }}</td>
+                  <td style="padding: 4px 6px; text-align: right">{{ r.debt }}</td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="det" style="flex: 2 1 400px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+        <h2 id="det" style="margin: 0; font-size: 15px">{{ sel.id }} · detail</h2>
+        <sc-if value="{{ showStress }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-wrap: wrap; gap: 6px" role="group" aria-label="Scenario">
+            <sc-for list="{{ presets }}" as="p" hint-placeholder-count="4">
+              <button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="min-height: 40px; min-width: 64px; font: inherit; font-size: 14px; border-radius: 4px; cursor: pointer; color: {{ p.fg }}; background: {{ p.bg }}; border: 1px solid {{ p.bd }}">{{ p.label }}</button>
+            </sc-for>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: baseline">
+            <div><div style="font-size: 12px; color: #A3A3A3">Observed</div><div style="font-size: 28px; font-weight: 700">1.25</div></div>
+            <div><div style="font-size: 12px; color: #A3A3A3">At {{ dropLabel }}</div><div style="font-size: 28px; font-weight: 700; color: {{ hfFg }}">{{ hfText }}</div></div>
+            <div style="color: {{ hfFg }}">{{ status }} · {{ margin }} above debt</div>
+          </div>
+          <svg width="520" height="190" viewBox="0 0 520 190" style="width: 100%; height: auto; max-width: 680px" role="img" aria-label="Health factor falls from 1.25 to 1.00 at a 20 percent drop. Cursor at {{ dropLabel }}: {{ hfText }}.">
+            <line x1="40" y1="10" x2="40" y2="160" stroke="#333"></line>
+            <line x1="40" y1="160" x2="510" y2="160" stroke="#333"></line>
+            <line x1="40" y1="85" x2="510" y2="85" stroke="#737373" stroke-dasharray="4 4"></line>
+            <text x="4" y="89" fill="#A3A3A3" font-size="12">1.00</text>
+            <text x="4" y="14" fill="#A3A3A3" font-size="12">1.50</text>
+            <text x="40" y="180" fill="#A3A3A3" font-size="12">0%</text>
+            <text x="470" y="180" fill="#A3A3A3" font-size="12">−40%</text>
+            <line x1="40" y1="47.5" x2="510" y2="122.5" stroke="#E5E5E5" stroke-width="2"></line>
+            <line x1="275" y1="10" x2="275" y2="160" stroke="#FACC15" stroke-width="1.5"></line>
+            <text x="281" y="24" fill="#FACC15" font-size="12">Threshold at −20%</text>
+            <line x1="{{ cx }}" y1="10" x2="{{ cx }}" y2="160" stroke="#00F5FF" stroke-width="1" stroke-dasharray="2 3"></line>
+            <circle cx="{{ cx }}" cy="{{ cy }}" r="5" fill="#0A0A0A" stroke="#00F5FF" stroke-width="2"></circle>
+          </svg>
+          <p style="margin: 0; font-size: 13px; color: #A3A3A3">Illustrative · debt and threshold fixed · no fees or interest · not a trade suggestion. <a href="Stress.dc.html">Open stress laboratory</a></p>
+        </sc-if>
+        <sc-if value="{{ noStress }}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0; color: {{ sel.fg }}">{{ sel.detail }}</p>
+          <p style="margin: 0; font-size: 13px; color: #A3A3A3">No stress result is drawn. A missing input is never shown as zero or as safe.</p>
+        </sc-if>
+      </section>
+      <aside aria-labelledby="evh" style="flex: 1 1 260px; min-width: 0; background: #111; border: 1px solid #262626; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+        <h2 id="evh" style="margin: 0; font-size: 15px">Evidence · {{ sel.ev }}</h2>
+        <table class="kv" style="width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px">
+          <tbody>
+            <tr><th scope="row" style="width: 42%; text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 6px 6px 0">Status</th><td style="padding: 6px 0; color: {{ sel.fg }}">{{ sel.evStatus }}</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 6px 6px 0">Block</th><td style="padding: 6px 0">{{ sel.block }}</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 6px 6px 0">Block time</th><td style="padding: 6px 0">{{ sel.time }}</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 6px 6px 0">Read time</th><td style="padding: 6px 0">{{ sel.read }}</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 6px 6px 0">Model</th><td style="padding: 6px 0">{{ sel.model }}</td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 400; color: #A3A3A3; padding: 6px 6px 6px 0">Scenario cursor</th><td style="padding: 6px 0">{{ cursorText }}</td></tr>
+          </tbody>
+        </table>
+        <a href="Evidence.dc.html" style="font-size: 14px; min-height: 40px; display: inline-flex; align-items: center">Open full record</a>
+        <a href="Report.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #00F5FF; color: #0A0A0A; font-weight: 600; text-decoration: none">Add to report draft</a>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sel: 'P-01', drop: 15, clock: 'a' }; }
+  fmt(x) { const s = x.toFixed(4).replace(/0+$/, ''); return s.endsWith('.') ? s + '00' : (s.split('.')[1].length < 2 ? s + '0' : s); }
+  renderVals() {
+    const s = this.state, stale = s.clock === 'b', d = s.drop;
+    const P = {
+      'P-01': { id: 'P-01', status: stale ? 'Stale · hidden' : 'Observed · provisional', fg: stale ? '#FACC15' : '#E5E5E5', hf: stale ? '—' : '1.25', debt: '$8,000', ev: 'EX-104', evStatus: stale ? 'Stale since 12:02:00' : 'Observed · provisional', block: '24,000,000', time: '12:00:00 UTC', read: '12:00:18 UTC', model: 'hf-demo.1', detail: '' },
+      'P-02': { id: 'P-02', status: 'Unavailable · missing price', fg: '#FACC15', hf: 'Not computed', debt: 'Unknown', ev: 'none', evStatus: 'Unavailable', block: '24,000,000', time: '12:00:00 UTC', read: '12:00:18 UTC', model: 'hf-demo.1', detail: 'Oracle price missing since 11:58:00 UTC. P-02 could be at greater risk than P-01.' },
+      'P-03': { id: 'P-03', status: 'Unsupported · Base', fg: '#C4C4C4', hf: 'Not assessed', debt: 'Not assessed', ev: 'none', evStatus: 'Unsupported', block: '—', time: '—', read: '—', model: '—', detail: 'Base is outside this research mode. The position stays listed and is excluded from computed subtotals.' }
+    };
+    const rows = ['P-01', 'P-02', 'P-03'].map(id => ({ ...P[id], on: s.sel === id ? 'true' : 'false', bg: s.sel === id ? '#1C1C1C' : 'transparent', pick: () => this.setState({ sel: id }) }));
+    const sel = P[s.sel], hf = 12500 * (1 - d / 100) * 0.8 / 8000, m = 12500 * (1 - d / 100) * 0.8 - 8000;
+    let status = 'Above threshold', hfFg = '#F5F5F5';
+    if (Math.abs(hf - 1) < 1e-12) { status = 'At threshold'; hfFg = '#FACC15'; } else if (hf < 1) { status = 'Below threshold in this scenario'; hfFg = '#FACC15'; } else if (hf < 1.1) { status = 'Under the 1.10 review line'; hfFg = '#FACC15'; }
+    const presets = [0, 15, 20, 25].map(v => { const on = d === v; return { label: v === 0 ? '0%' : '−' + v + '%', on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ drop: v }) }; });
+    const seg = (k, label) => { const on = s.clock === k; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ clock: k }) }; };
+    const showStress = s.sel === 'P-01' && !stale;
+    return { rows, sel: { ...sel, detail: s.sel === 'P-01' ? 'No current result at 12:02:00: no observation newer than 12:00:00 UTC.' : sel.detail, fg: sel.fg },
+      presets, clocks: [seg('a', '12:00:30 UTC'), seg('b', '12:02:00 UTC')], stale, showStress, noStress: !showStress,
+      hfText: this.fmt(hf), hfFg, status, margin: (m < 0 ? '−$' : '$') + Math.abs(m).toLocaleString('en-US'), dropLabel: d === 0 ? '0%' : '−' + d + '%',
+      cx: 40 + d / 40 * 470, cy: 10 + (1.5 - hf) * 150, cursorText: showStress ? (d === 0 ? '0%' : '−' + d + '%') + ' · HF ' + this.fmt(hf) : 'None' };
+  }
+}
+</script>
+</body>
+</html>
