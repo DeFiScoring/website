@@ -72,7 +72,15 @@ function check(name, cond, detail) {
 // --- cards, class parameters and registry against the table ---------------------
 {
   const docs = [];
-  for (const f of fs.readdirSync(path.join(root, "docs/models/cards"))) docs.push({ path: `docs/models/cards/${f}`, text: read(`docs/models/cards/${f}`) });
+  const walk = (dir, rel) => {
+    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+      const child = path.join(dir, f.name);
+      const name = `${rel}/${f.name}`;
+      if (f.isDirectory()) walk(child, name);
+      else docs.push({ path: name, text: read(name) });
+    }
+  };
+  walk(path.join(root, "docs/models/cards"), "docs/models/cards");
   for (const d of fs.readdirSync(path.join(root, "docs/models/classes"))) {
     for (const f of fs.readdirSync(path.join(root, "docs/models/classes", d))) docs.push({ path: `docs/models/classes/${d}/${f}`, text: read(`docs/models/classes/${d}/${f}`) });
   }

@@ -206,7 +206,7 @@ if (fs.existsSync(abPath)) {
 // ── migration notes ────────────────────────────────────────────────────────
 const notes = fs.readFileSync(path.join(root, "docs/api-migration.md"), "utf8");
 const apiMd = fs.readFileSync(path.join(root, "api.md"), "utf8");
-check("api.md links the migration notes", /\]\(\/docs\/api-migration(\.md)?\)/.test(apiMd));
+check("api.md links the published migration notes (/api/migration/; docs/ is never published, #555)", /\]\(\/api\/migration\/\)/.test(apiMd));
 check("the changelog records the freeze", /legacy score endpoints are frozen/i.test(fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8")));
 for (const field of ["score", "score_band", "model", "coverage", "scored", "reason", "band"]) {
   check(`migration notes describe legacy field \`${field}\``, new RegExp("`" + field + "`").test(notes));

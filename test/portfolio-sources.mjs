@@ -19,7 +19,9 @@ function check(name, cond, detail) {
 }
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
-const PROPOSAL = readFileSync(new URL("./fixtures/portfolio-d1/proposed-portfolios.sql", import.meta.url), "utf8");
+// The schema is migration 0041. The proposal file moved there when the slot
+// was allocated; statements are unchanged and CREATE is idempotent.
+const PROPOSAL = readFileSync(new URL("../migrations/0041_portfolios.sql", import.meta.url), "utf8");
 const REC = JSON.parse(readFileSync(new URL("./fixtures/portfolio-sources/recorded-reads.json", import.meta.url), "utf8"));
 
 // The recorded adapter replays one answer per (address, chain): a read, a

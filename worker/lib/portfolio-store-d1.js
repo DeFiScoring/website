@@ -5,9 +5,8 @@
  * Address and wallet-reference sources are read through
  * worker/lib/portfolio-sources.js (refreshSource below).
  *
- * Not wired: no route uses it. The tables are a proposal
- * (test/fixtures/portfolio-d1/proposed-portfolios.sql) until session 03
- * allocates a migration slot on #200.
+ * Not wired: no route uses it. Its tables are migration
+ * 0041_portfolios.sql (slot allocated by session 03 on #200).
  *
  * Rules (each pinned by test/portfolio-store-d1.mjs):
  *   - Owner-scoped. Every call takes the signed-in user id. Another user's

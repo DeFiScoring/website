@@ -144,7 +144,7 @@ check("sign_in_required: says a free account is enough and public content stays 
 check("tier_required: names the required and current plan", /Pro plan/.test(out.tier_required) && /Your plan: Free/.test(out.tier_required), out.tier_required);
 const qe = ref.envelopes.filter((e) => e.reason === "quota_exhausted").map((e) => A.html(e));
 check("quota_exhausted: used/limit, reset time when there is one, none invented when there is not",
-  /5 of 5 assets on watchlists/.test(qe[0]) && /does not reset by itself/.test(qe[0]) && /resets at 2026-12-11 09:30 UTC/.test(qe[1]) && /data-reset-at="2026-12-11T09:30:00Z"/.test(qe[1]), qe);
+  /5 of 5 watched wallets/.test(qe[0]) && /does not reset by itself/.test(qe[0]) && /resets at 2026-12-11 09:30 UTC/.test(qe[1]) && /data-reset-at="2026-12-11T09:30:00Z"/.test(qe[1]), qe);
 check("rate_limited: seconds to wait from Retry-After", /Try again in 30 seconds/.test(A.html({ http: 429, headers: { "retry-after": "30" }, body: { error: "rate_limited" } })), null);
 check("subscription_lapsed: data kept, feature paused", /saved data is kept/.test(out.subscription_lapsed) && /paused/.test(out.subscription_lapsed), out.subscription_lapsed);
 check("billing_unavailable: paid paused, public not affected", /paused rather than guessed/.test(out.billing_unavailable) && /Public research/.test(out.billing_unavailable), null);

@@ -7,7 +7,10 @@
 //       built from an outage)
 //   (c) other subjects are still processed
 //   (d) retry/backoff state is updated for the failed subject
-//   (e) subrequests per tick stay within the budget
+//   (e) subrequests per tick stay within the platform limit
+//   (f) re-score only: the tick stays within its own configured budget
+//       (RESCORE_SUBREQUEST_BUDGET); a separate check confirms the tick's
+//       reported subrequests equal the requests that left it
 //
 // A case that fails today is registered in test/known-failures.json with its
 // observed failure signature and the issue that tracks the fix. The register
@@ -20,6 +23,7 @@
 // All data is synthetic. It does not describe a customer wallet or a verified
 // production incident. No request leaves the process: the provider harness is
 // fail-closed and every other host is answered below.
+import { readFileSync } from "node:fs";
 import { D1, KV } from "./d1.mjs";
 import { installProviderHarness, FAULT_KINDS } from "./lib/provider-faults.mjs";
 import * as rescoreModule from "../worker/handlers/rescore.js";
@@ -35,9 +39,22 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
-// The free-plan ceiling quoted in worker/lib/providers.js and cron.js. The
-// #193 limits table carries the confirmed value once it is read.
-const SUBREQUEST_BUDGET = 50;
+// The platform ceiling comes from the #193 limits table
+// (docs/architecture/data-plane.json, cell workers.subrequests) when that
+// cell is confirmed for the account's plan; otherwise the Free-plan figure
+// (50) applies, which is the strictest. This is the platform's limit; each
+// job's own configured budget is checked separately in (f).
+function platformSubrequestLimit() {
+  try {
+    const doc = JSON.parse(readFileSync(new URL("../docs/architecture/data-plane.json", import.meta.url), "utf8"));
+    const cell = (doc.limits || []).find((c) => c.id === "workers.subrequests");
+    if (cell && cell.status === "confirmed" && Number.isFinite(cell.value)) return { value: cell.value, source: `data-plane.json (${cell.plan}, read ${cell.read_on})` };
+  } catch { /* fall through to the strictest figure */ }
+  return { value: 50, source: "Free-plan fallback: workers.subrequests not confirmed" };
+}
+const PLATFORM = platformSubrequestLimit();
+const SUBREQUEST_BUDGET = PLATFORM.value;
+console.log(`subrequest limit per invocation: ${SUBREQUEST_BUDGET} (${PLATFORM.source})`);
 
 const KINDS = [...FAULT_KINDS, "empty"];
 
@@ -91,7 +108,10 @@ function withExtraHosts(extra) {
   return () => { globalThis.fetch = inner; };
 }
 
-const snapshotHost = (u) => (u.hostname === "hub.snapshot.org" ? Response.json({ data: { votes: [] } }) : null);
+// Requests answered here never reach the provider harness, so they are
+// counted separately: they still leave the worker and use its budget.
+let extraHostCalls = 0;
+const snapshotHost = (u) => (u.hostname === "hub.snapshot.org" ? (extraHostCalls++, Response.json({ data: { votes: [] } })) : null);
 
 function harnessFor(kind, subjectMatch) {
   const isFault = kind !== "healthy" && kind !== "empty";
@@ -115,8 +135,9 @@ async function rescoreCase(kind) {
   try {
     for (let t = 0; t < 3; t++) {
       h.reset();
+      extraHostCalls = 0;
       const r = await runScheduledRescore(env, { waitUntil() {} });
-      ticks.push({ r, calls: h.calls.length, unmatched: [...h.unmatched] });
+      ticks.push({ r, calls: h.calls.length + extraHostCalls, unmatched: [...h.unmatched] });
     }
   } finally { undo(); h.restore(); }
   const rows = (await env.HEALTH_DB.prepare("SELECT wallet, score FROM health_scores").all()).results;
@@ -149,6 +170,15 @@ async function rescoreCase(kind) {
   }
   const maxCalls = Math.max(...ticks.map((t) => t.calls));
   assertCase("rescore", kind, "e", `subrequests per tick ≤ ${SUBREQUEST_BUDGET}`, maxCalls <= SUBREQUEST_BUDGET, { maxCalls }, { maxCalls });
+  // The tick's own count is what its budget loop relies on, so it must equal
+  // what actually left the worker.
+  const attempted = ticks.filter((t) => !t.r.skipped);
+  check(`rescore × ${kind}: the tick's reported subrequests equal the requests that left it`,
+    attempted.every((t) => t.r.subrequests === t.calls), attempted.map((t) => ({ reported: t.r.subrequests, counted: t.calls })));
+  const budget = attempted[0]?.r.budget ?? null;
+  const overBudget = attempted.filter((t) => !(Number.isFinite(t.r.budget) && t.calls <= t.r.budget)).length;
+  assertCase("rescore", kind, "f", "a tick stays within its configured subrequest budget",
+    overBudget === 0, attempted.map((t) => ({ calls: t.calls, budget: t.r.budget })), { maxCalls, budget, overBudgetTicks: overBudget });
   check(`rescore × ${kind}: no request left the harness`, ticks.every((t) => t.unmatched.length === 0), ticks.map((t) => t.unmatched));
 }
 

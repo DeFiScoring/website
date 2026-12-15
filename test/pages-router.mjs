@@ -24,6 +24,8 @@ import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { build } from "../scripts/build-site.mjs";
 import { MATRIX } from "../scripts/pages-smoke-matrix.mjs";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 const ORIGIN = "https://defiscoring.com";
 const DIST = path.resolve("test-dist-pages");
@@ -98,7 +100,7 @@ async function answer(res, method) {
 
   const cases = [];
   for (const p of [...staticPages, ...dynamic, ...files, ...odd]) cases.push(["GET", p]);
-  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/"])
+  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/", "/api/auth/methods"])
     cases.push(["HEAD", p]);
   for (const p of ["/", "/pricing/", "/api/wallet-score", "/health"]) cases.push(["OPTIONS", p]);
   for (const p of ["/", "/profile", "/api/auth/nonce", "/pricing/"]) cases.push(["POST", p]);
@@ -233,17 +235,71 @@ async function answer(res, method) {
     const buf = Buffer.from(await req.arrayBuffer());
     seen = { method: req.method, sha: crypto.createHash("sha256").update(buf).digest("hex"),
       sig: req.headers.get("stripe-signature"), cookie: req.headers.get("cookie"), origin: req.headers.get("origin"),
-      url: req.url };
-    return new Response("ok");
+      url: req.url, ip: req.headers.get("cf-connecting-ip"), ua: req.headers.get("user-agent"),
+      length: req.headers.get("content-length"), bytes: buf.length };
+    const h = new Headers({ "content-type": "application/json" });
+    h.append("set-cookie", "dfs_session=s2; Path=/; HttpOnly; Secure; SameSite=Lax");
+    h.append("set-cookie", "dfs_csrf=c2; Path=/; Secure; SameSite=Strict");
+    return new Response("ok", { headers: h });
   } };
   const raw = Buffer.from('{"id":"evt_1","type":"customer.subscription.updated","data":{"object":{"x":"é\\n  "}}}');
-  await router.fetch(new Request(`${ORIGIN}/api/webhooks/stripe?x=1`, { method: "POST", body: raw,
-    headers: { "stripe-signature": "t=1,v1=abc", cookie: "dfs_session=s1", origin: ORIGIN, "content-type": "application/json" } }),
+  const echoed = await router.fetch(new Request(`${ORIGIN}/api/webhooks/stripe?x=1`, { method: "POST", body: raw,
+    headers: { "stripe-signature": "t=1,v1=abc", cookie: "dfs_session=s1", origin: ORIGIN, "content-type": "application/json",
+      "cf-connecting-ip": "203.0.113.7", "user-agent": "Stripe/1.0 (+https://stripe.com/docs/webhooks)", "content-length": String(raw.length) } }),
     { ASSETS: pagesAssets, API: echo }, ctx);
   check("webhook body reaches the API byte-for-byte",
     seen && seen.sha === crypto.createHash("sha256").update(raw).digest("hex"), seen);
   check("…with its signature header, cookie, origin and query intact",
     seen && seen.sig === "t=1,v1=abc" && seen.cookie === "dfs_session=s1" && seen.origin === ORIGIN && seen.url.endsWith("?x=1"), seen);
+  // The Worker's rate limits key on cf-connecting-ip and its body limits read
+  // the length: the router must not drop or rewrite either (#80 "limits").
+  check("…and the client IP (rate-limit key), user agent and content length intact",
+    seen && seen.ip === "203.0.113.7" && /^Stripe\/1\.0/.test(seen.ua) && (seen.length === null || seen.length === String(raw.length)) && seen.bytes === raw.length, seen);
+  check("several Set-Cookie headers from the API reach the client separately, unmerged",
+    JSON.stringify(echoed.headers.getSetCookie()) === JSON.stringify(["dfs_session=s2; Path=/; HttpOnly; Secure; SameSite=Lax", "dfs_csrf=c2; Path=/; Secure; SameSite=Strict"]),
+    echoed.headers.getSetCookie());
+  const headEcho = await router.fetch(new Request(`${ORIGIN}/share/${W}`, { method: "HEAD" }), { ASSETS: pagesAssets, API: echo }, ctx);
+  check("…also on a HEAD answered from GET (/share/*)", headEcho.headers.getSetCookie().length === 2 && (await headEcho.text()) === "", headEcho.headers.getSetCookie());
+
+  // ---- a real Stripe signature, verified by the real Worker on both paths
+  // (#80): the router hands over the exact bytes, so a good signature is
+  // accepted and a one-byte change is refused, identically.
+  const SECRET = "whsec_pages_router_test";
+  const stripeEnv = { ...apiEnv, HEALTH_DB: new D1("./migrations"), STRIPE_WEBHOOK_SECRET: SECRET, STRIPE_SECRET_KEY: "sk_test_x", STRIPE_PRICE_ID_PRO: "price_x" };
+  const stripePagesEnv = { ASSETS: pagesAssets, API: { fetch: (req) => worker.fetch(req, stripeEnv, ctx) } };
+  const signed = (body, t = Math.floor(Date.now() / 1000)) =>
+    `t=${t},v1=${Buffer.from(hmac(sha256, new TextEncoder().encode(SECRET), new TextEncoder().encode(`${t}.${body}`))).toString("hex")}`;
+  const hook = (body, sig) => new Request(`${ORIGIN}/api/webhooks/stripe`, { method: "POST", body: Buffer.from(body),
+    headers: { "content-type": "application/json", "stripe-signature": sig } });
+  const sigResults = {};
+  for (const [label, fetcher] of [["production", (q) => worker.fetch(q, stripeEnv, ctx)], ["pages", (q) => router.fetch(q, stripePagesEnv, ctx)]]) {
+    const body = `{"id":"evt_router_${label}","type":"ping.unknown","data":{"object":{"x":"é\\n  \u00a0"}}}`;
+    const sig = signed(body);
+    const good = await fetcher(hook(body, sig));
+    const bad = await fetcher(hook(body.replace("ping", "pinG"), sig));
+    sigResults[label] = { good: [good.status, (await good.json().catch(() => ({}))).success], bad: [bad.status, (await bad.json().catch(() => ({}))).error] };
+  }
+  for (const label of ["production", "pages"]) {
+    check(`Stripe webhook via ${label}: a correctly signed body is accepted (200)`, sigResults[label].good[0] === 200 && sigResults[label].good[1] === true, sigResults[label]);
+    check(`Stripe webhook via ${label}: the same signature over a body one byte different is 400 invalid_signature`,
+      sigResults[label].bad[0] === 400 && sigResults[label].bad[1] === "invalid_signature", sigResults[label]);
+  }
+
+  // ---- what a Pages deployment can run (#80): requests only. No scheduled
+  // (cron), queue or email handler, so a preview cannot run the Worker's
+  // crons, consume its queues or send its alerts.
+  check("the bundled router exports only fetch", JSON.stringify(Object.keys(router)) === '["fetch"]', Object.keys(router));
+  const routerSrc = (await import("../functions-src/pages-router.js")).default;
+  check("…and so does its source", JSON.stringify(Object.keys(routerSrc)) === '["fetch"]', Object.keys(routerSrc));
+
+  // ---- HEAD on a JSON GET endpoint (documented in functions-src/pages-router.js):
+  // the Worker routes only GET for /api/auth/methods, so HEAD falls to its
+  // static fallback on both paths: the home page's headers, 200 text/html.
+  const headMethods = [await prod(new Request(ORIGIN + "/api/auth/methods", { method: "HEAD" })),
+    await pages(new Request(ORIGIN + "/api/auth/methods", { method: "HEAD" }))];
+  check("HEAD /api/auth/methods: the same on both paths, 200 text/html with no body (the documented fallback)",
+    headMethods.every((x) => x.status === 200 && x.type === "text/html" && x.len === 0), headMethods.map((x) => [x.status, x.type, x.len]));
+  check("HEAD /api/auth/methods is routed to the API on Pages", routeFor("HEAD", "/api/auth/methods") === "api");
 
   fs.rmSync(DIST, { recursive: true, force: true });
   globalThis.fetch = realFetch;
