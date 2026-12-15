@@ -1,6 +1,8 @@
 // #257 runtime slice: observe the effective control-plane configuration from a
 // Worker `env` and feed it to session 13's validator (#337,
-// scripts/node-manifest-check.mjs) unchanged. Offline, fixture envs only.
+// scripts/node-manifest-check.mjs) unchanged. Also runs the CI preflight
+// script (scripts/node-manifest-preflight.mjs) over the reviewed manifests.
+// Offline, fixture envs only.
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import { D1, KV } from "./d1.mjs";
@@ -185,6 +187,68 @@ const observeStaging = (env, o = {}) => observeEffective(env, { desired: desired
     Object.values(all).every((o) => !canDispatchRealWork(desiredStaging, o.manifest).ok), Object.fromEntries(Object.entries(all).map(([k, o]) => [k, canDispatchRealWork(desiredStaging, o.manifest)])));
   check("S08-062: an environment name the observer does not recognise is recorded as unknown, never as staging",
     Object.values(all).every((o) => o.manifest.environment !== "staging"), Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.manifest.environment])));
+}
+
+// ------------------------------------------------------------------ CI preflight over every reviewed manifest (#257)
+// scripts/node-manifest-preflight.mjs is the script a CI step would run (the
+// tests.yml step is requested from S03). Run it as CI would, as its own process,
+// and through its function over scratch copies with one defect each.
+{
+  const { execFileSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { preflightDirs } = await import("../scripts/node-manifest-preflight.mjs");
+  const root = new URL("..", import.meta.url).pathname;
+  const fixtures = path.join(root, "test/fixtures/node-manifests");
+  const cli = (...args) => {
+    try { return { code: 0, out: JSON.parse(execFileSync(process.execPath, ["--import", path.join(root, "test/lib/net-guard.mjs"), path.join(root, "scripts/node-manifest-preflight.mjs"), ...args], { encoding: "utf8", cwd: root })) }; }
+    catch (e) { let out = null; try { out = JSON.parse(e.stdout); } catch { out = e.stdout; } return { code: e.status, out }; }
+  };
+  const before = fs.readdirSync(fixtures).map((f) => f + ":" + fs.statSync(path.join(fixtures, f)).mtimeMs).join();
+  const ok = cli();
+  check("CI preflight: the reviewed manifests pass (exit 0); staging reconciles ready, unbound environments await binding",
+    ok.code === 0 && ok.out.ok && ok.out.manifests.length === 4 && ok.out.manifests.find((m) => m.environment === "staging").status === "ready"
+      && ok.out.manifests.filter((m) => m.status === "awaiting_binding").length === 3, ok);
+  check("CI preflight: --strict fails on unbound environments with exit 2 and names each", (() => { const r = cli("--strict"); return r.code === 2 && r.out.failures.length === 3 && r.out.failures.every((f) => f.code === "strict_awaiting_binding"); })(), null);
+  check("CI preflight is read-only: the manifest directory is unchanged", fs.readdirSync(fixtures).map((f) => f + ":" + fs.statSync(path.join(fixtures, f)).mtimeMs).join() === before, null);
+  check("CI preflight reports repository-relative paths only", JSON.stringify(ok.out).indexOf(root) === -1, null);
+
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "cp-preflight-"));
+  const variant = (name, mutate) => {
+    const d = path.join(scratch, name); fs.mkdirSync(d);
+    for (const f of fs.readdirSync(fixtures)) fs.copyFileSync(path.join(fixtures, f), path.join(d, f));
+    mutate(d);
+    return preflightDirs([d], { migrationsDir: path.join(root, "migrations") });
+  };
+  const edit = (d, f, fn) => { const m = JSON.parse(fs.readFileSync(path.join(d, f), "utf8")); fn(m); fs.writeFileSync(path.join(d, f), JSON.stringify(m)); };
+  const codesOf = (r) => r.failures.map((f) => f.code);
+  const cases = {
+    missing_binding: (d) => edit(d, "staging.desired.json", (m) => { m.required_bindings = [...(m.required_bindings || []), "NOT_DECLARED"]; }),
+    cross_environment_reference: (d) => edit(d, "production.desired.json", (m) => { m.bindings[0].ref = m.bindings[0].ref.replace("production/", "staging/"); }),
+    excessive_scope: (d) => edit(d, "staging.desired.json", (m) => { m.bindings[0].scope = [...(m.bindings[0].scope || []), "write:everything"]; }),
+    unexpected_trigger: (d) => edit(d, "staging.desired.json", (m) => { m.triggers = [...(m.triggers || []), { cron: "* * * * *", job: "unreviewed" }]; }),
+    url_value: (d) => edit(d, "preview.desired.json", (m) => { m.service_identity = "https://fake-host.test/x"; }),
+    duplicate_environment: (d) => fs.copyFileSync(path.join(d, "staging.desired.json"), path.join(d, "staging-copy.desired.json")),
+    effective_without_desired: (d) => { fs.unlinkSync(path.join(d, "staging.desired.json")); fs.copyFileSync(path.join(fixtures, "preview.desired.json"), path.join(d, "preview.desired.json")); },
+    migration_level_not_in_repository: (d) => { for (const f of ["staging.desired.json", "staging.effective.json"]) edit(d, f, (m) => { m.migrations.latest = "9998"; }); },
+    "reconcile_blocked:retired_credential_active": (d) => {
+      edit(d, "staging.desired.json", (m) => { m.credential_refs[0].state = "retired"; });
+      edit(d, "staging.effective.json", (m) => { m.credential_refs[0].state = "active"; });
+    },
+    invalid_json: (d) => fs.writeFileSync(path.join(d, "staging.desired.json"), "{not json"),
+    unrecognized_manifest_file: (d) => fs.writeFileSync(path.join(d, "notes.json"), "{}"),
+  };
+  for (const [code, mutate] of Object.entries(cases)) {
+    const r = variant(code.replace(/[^a-z_]/g, "_"), mutate);
+    check(`CI preflight fails on ${code} and names it`, !r.ok && codesOf(r).includes(code), r.failures);
+  }
+  const secret = variant("secret_value", (d) => edit(d, "staging.desired.json", (m) => { m.service_identity = "https://fake-secret-host.test/fake-token"; }));
+  check("CI preflight never echoes the offending value", !secret.ok && !JSON.stringify(secret).includes("fake-secret-host"), secret.failures);
+  const badCli = cli(path.join(scratch, "missing_binding"));
+  check("CI preflight as a process exits 1 on a defect", badCli.code === 1 && badCli.out.failures.some((f) => f.code === "missing_binding"), badCli);
+  fs.rmSync(scratch, { recursive: true, force: true });
+  const psrc = fs.readFileSync(path.join(root, "scripts/node-manifest-preflight.mjs"), "utf8");
+  check("the CI preflight script has no write call, no network call and reuses #337's validator", !/writeFile|appendFile|unlink|rmSync|mkdir|fetch\(/.test(psrc) && /from "\.\/node-manifest-check\.mjs"/.test(psrc), null);
 }
 
 const src = fs.readFileSync(new URL("../worker/lib/chain/control-plane.js", import.meta.url), "utf8");
