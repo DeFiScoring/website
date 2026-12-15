@@ -148,6 +148,13 @@ evidence is:
 
   No other job names an environment. In each of the three, every guard
   step precedes every step whose env holds the token.
+
+  One non-publisher secret: `ATTEST_HEARTBEAT_URL` (#573), read only by the
+  "External attestation heartbeat" step of the `attest` job in attest.yml,
+  which runs on the schedule after the evidence files and their upload
+  succeeded. It is a ping URL, not a deploy credential; it names no
+  environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
+  that one step and refuse any other secret in attest.yml.
 - Every third-party action is pinned to a 40-hex SHA with its version in a
   comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
   pinned by the S03 patch.

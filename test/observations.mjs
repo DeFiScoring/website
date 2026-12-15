@@ -264,16 +264,15 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   const byDefault = await computeCap(db, { subject: D, effective_at: T, price_obs_id: lateP.obs_id, supply_obs_id: lateS.obs_id });
   check("recorded_at defaults to now: late-arriving inputs for a past effective time compute", byDefault.status === "computed" && byDefault.value === "3600.000000", byDefault);
 
-  // Open decision (#588): an input already restated when the row is recorded is
-  // still accepted when passed by id. This pins the present behaviour so that
-  // deciding otherwise is a visible change here and in the contract.
+  // Owner decision (#588): an explicitly cited superseded input remains allowed;
+  // latest readers still return its restatement.
   const F = { subject_type: "asset", subject_id: "ast_" + "8".repeat(26) };
   const p0 = await px({ subject: F, price: "3", observed_at: T - H, ingested_at: T - H });
   const p1 = await px({ subject: F, price: "4", observed_at: T - H, ingested_at: T - H / 2, supersedes: p0.obs_id });
   const sf = await sup({ subject: F, amount_base: "100", ...whole });
   check("reader: the restatement, not the superseded price, is latest as of T", (await latestPrice(db, F, { asOf: T })).obs_id === p1.obs_id);
   const fromOld = await computeCap(db, { subject: F, effective_at: T, recorded_at: T, price_obs_id: p0.obs_id, supply_obs_id: sf.obs_id });
-  check("undecided (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
+  check("owner policy (#588): a price superseded before recorded_at, passed by id, is still accepted", fromOld.status === "computed" && fromOld.value === "300.000000", fromOld);
 }
 
 // ---- 8c. recorded_at is the writer's clock, not the caller's claim (#587) ------------------------
@@ -353,7 +352,7 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("contract: same-subject rule names both subject columns (#588)", ["`subject_type`", "`subject_id`", "`computeCap`", "`computeFdv`"].every((w) => rule("Same subject\\.").includes(w)));
   check("contract: availability rule compares ingested_at with recorded_at, not effective_at (#588)", /`ingested_at` no later than the derived row's `recorded_at`/.test(rule("Inputs known when recorded\\.")) && /not `effective_at`/.test(rule("Inputs known when recorded\\.")));
   check("contract: refusal form is a TypeError with nothing stored (#588)", /`TypeError` and stores nothing/.test(rule("Refusal form\\.")) && /No `withheld` row/.test(rule("Refusal form\\.")));
-  check("contract: superseded inputs are recorded as an open decision (#588)", /open decision \(#588\)/.test(rule("Superseded inputs: undecided\\.")));
+  check("contract: owner allows explicit superseded inputs with identity and availability guards (#588)", /Owner decision[^\n]*explicitly cite[^\n]*Subject identity and availability checks/.test(rule("Superseded inputs: allowed by ID\\.")));
 }
 
 const failed = results.filter((r) => !r.ok);

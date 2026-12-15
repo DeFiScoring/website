@@ -19,6 +19,7 @@
 // HTML fallback answering for a route that should be dynamic, must fail.
 // Exported so test/smoke.mjs can run the same code against the real router.
 import fs from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const BADGE_ADDR = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 // What www-redirect asks the www host for.
@@ -287,7 +288,7 @@ export function smokeRecord({ ok, results }, { base, sha, at = new Date().toISOS
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : ""; };
   const base = arg("--base"), sha = arg("--sha");
   // The identity checks are the point of the canary (#77): without the

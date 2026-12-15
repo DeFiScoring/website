@@ -1,24 +1,5 @@
-// #124 / #590: can missing data manufacture an alert threshold crossing?
-//
-// Drives the live alert scan (worker/handlers/cron.js scanAlertRules, read
-// only here) on the D1 shim with a score_change rule whose last reading was a
-// real 700, and asks whether it fires.
-//
-//   - Outage after the #173/#551 fix: the wallet routes write no row, so
-//     the scan still sees the 700 row. No fire.
-//   - A wallet with no row at all: the rule waits, and its last reading is
-//     kept, not overwritten with null. No fire.
-//   - A legacy outage row carried from before the fix (575, no model, every
-//     source unobserved) as the wallet's newest row: the scan reads it as a
-//     -125 change and fires. This is a known gap. Which rows the alert scan
-//     may read is open decision 7 (docs/data-status.md), and the rule
-//     belongs to S14's alert modules. It is listed as a strict expected
-//     failure: once the scan stops firing on that row, this suite fails
-//     until the entry is removed.
-//
-// The exact observations offered to S14 for the new state machine are in
-// test/fixtures/alert-missing-data.json; this suite also checks them against
-// worker/lib/alert-state.js.
+// #124 / #590: missing data and carried outage rows cannot create an alert.
+// Compare real scans and preserve the last real reference through gaps.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,14 +14,6 @@ function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 600)));
 }
-const KNOWN_GAPS = { carried_outage_row_fires: "#590 decision 7 / #124 (alert scan reads the newest row)" };
-function knownGap(id, name, cond, detail) {
-  const issue = KNOWN_GAPS[id];
-  if (!issue) return check(name, cond, detail);
-  if (cond) check(name + ` — listed as expected failure (${issue}) but now passes; remove it from KNOWN_GAPS`, false, detail);
-  else console.log(`XFAIL ${name}  [${issue}]  →  ${String(JSON.stringify(detail)).slice(0, 200)}`);
-}
-
 const outage = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/legacy-outage-row.json"), "utf8"));
 const WALLET = "0x00000000000000000000000000000000000a1e47";
 const NOW = Date.now();
@@ -81,8 +54,9 @@ const versioned700 = { score: 700, source_json: JSON.stringify({ model: "2026.12
   const carried = { score: outage.row.score, source_json: outage.row.source_json, computed_at: NOW - 3600000 };
   check("the carried row is the outage shape: legacy_unobserved, 575", classifyRow(carried).class === "legacy_unobserved" && carried.score === 575);
   const { scan, rule } = await scenario([versioned700, carried]);
-  knownGap("carried_outage_row_fires", "a carried outage row (nothing observed) does not fire a score_change alert", scan.fired === 0 && rule.last_fired_at === null,
+  check("a carried outage row (nothing observed) does not fire a score_change alert", scan.fired === 0 && rule.last_fired_at === null,
     { fired: scan.fired, last_value: rule.last_value });
+  check("held outage row does not replace the alert's last real reference", JSON.parse(rule.last_value).score === 700, rule.last_value);
 }
 
 // 4. the state machine (alert-state.js, S14) on the shared fixture

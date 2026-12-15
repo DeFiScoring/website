@@ -2,6 +2,7 @@
 // in-memory store and the D1 store, and every observable result must match.
 // The D1 tables come from CONTROL_EVENTS_SCHEMA, applied on top of the real
 // migrations so a name collision would fail here. Offline and synthetic.
+import { fileURLToPath } from "node:url";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1 } from "./d1.mjs";
 import { collectControlEvents, createMemoryControlEventStore, protocolEventsForAlerts, protocolCoverage, topicOf } from "../worker/lib/control-events.js";
@@ -57,7 +58,7 @@ const OPTS = { source_id: "node:fixture", licence_id: "lic:fixture" };
 
 
 async function d1Store() {
-  const db = new D1(new URL("../migrations", import.meta.url).pathname);
+  const db = new D1(fileURLToPath(new URL("../migrations", import.meta.url)));
   await db.exec(CONTROL_EVENTS_SCHEMA);
   return { db, store: d1ControlEventStore(db, { now: () => "2026-12-14T00:00:00.000Z" }) };
 }

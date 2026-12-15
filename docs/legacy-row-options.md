@@ -1,19 +1,24 @@
 # Stored score rows: classes and options for decision 7 (#590)
 
-Status: diagnostic only. Nothing here changes what a page or endpoint shows.
+Status: owner decision recorded 15 December 2026 (#590). Current-score readers
+withhold an unversioned row only when all four legacy source flags explicitly
+say `real: false`. They show the unscored state and do not fall back to an
+older versioned row. Missing flags alone, corrupt blobs and legacy rows with
+observed signals retain their existing behavior. Classification runs on read;
+no migration, row rewrite, deletion or retention exception is introduced.
 
-`docs/data-status.md` open decision 7 asks:
-- which stored rows the public readers hold back;
-- what they show instead.
+`worker/lib/legacy-row-class.js` supplies the shared `holdBackCurrentScore`
+rule. Badge, card, share page, explanations, watched-wallet list and alert
+scan all apply it before presenting a number, replaying an explanation or
+advancing an alert reference. History and account exports remain evidence
+of the original scans. Re-score scheduling uses timestamps only to select
+work; it does not present an old score as current. Retention stays unchanged.
 
-This page gives the owner three things to decide with:
-- a classifier;
-- a count query to run on production (read-only);
-- the effect of each option on a fixed fixture set.
-
-**Implementation:** `worker/lib/legacy-row-class.js`. It is pure and wired into no reader.
-**Fixtures:** `test/fixtures/legacy-rows.json` (synthetic).
-**Test:** `test/legacy-row-class.mjs`. It runs the SQL below on the fixtures and requires it to agree, row by row, with the JS classifier.
+The count query below is diagnostic: `legacy_unobserved` includes missing
+flags as well as explicit false flags, so that class is an upper bound on
+held rows. Production aggregate counts were collected read-only on 15 December 2026 and recorded on #590; no stored row matched the selected holdback rule.
+Fixtures are synthetic (`test/fixtures/legacy-rows.json`); their counts are
+checked by `test/legacy-row-class.mjs`.
 
 ## Row classes (`ROW_CLASS_VERSION` 1)
 
@@ -43,7 +48,7 @@ Which classes each choice would hold back from the badge, share card and share p
 
 The test pins these fixture counts. They say nothing about production.
 
-**Sub-questions each option still leaves open.** Decision 7 lists these, and none is answered here:
+**Earlier alternatives.** The selected policy above resolves display, fallback, storage and retention; these were the original choices:
 1. **What a held-back row shows:** the unscored state, or its number with an explicit "unverified" label.
 2. **Older versioned row:** whether one is shown in its place.
 3. **Where the class lives:** computed on read with this module, or stored in a new column, which needs a migration slot through #200.
@@ -54,7 +59,7 @@ The test pins these fixture counts. They say nothing about production.
 
 ## Counting production rows (owner, read-only)
 
-How many rows each class holds on production is an owner evidence item. This session has no production access. The query only reads `health_scores`. It returns one line per class:
+Production row-class counts were recorded on #590 on 15 December 2026 using a read-only aggregate query; no rows were written. The query below only reads `health_scores`. It returns one line per class:
 - `rows`: every stored row;
 - `newest_rows`: the row each wallet's badge shows today;
 - `newest_out_of_scale`: newest rows whose score is not an integer from 300 to 850.

@@ -1,10 +1,18 @@
 # Changelog
 
+## Unreleased — stored score continuity (#590, #591)
+
+- Current-score readers withhold unversioned legacy rows whose four source flags are explicitly `real:false`; history remains intact and a later versioned scan restores display. Explanations, watched wallets and alerts follow the same rule.
+- Invalid stored scores now use HTTP 200 unavailable images/pages with `no-store`, as failed reads already do. Successful empty reads keep the unscored state.
+- Owner confirmed #587 default latest FDV with addressed publication cutoff, and #588 acceptance of explicitly cited superseded inputs; existing tests pin both choices.
+
 ## Unreleased — S02 release evidence, Pages cutover and publication integrity (#107)
 
 Release scripts, tests and documents only; every workflow, `wrangler.jsonc`
 and `worker/index.js` change is in
-`docs/handoffs/2026-12-14/S02-S03-integration.patch`, for session 03 (#200).
+`docs/handoffs/2026-12-15/S02-S03-integration.patch` (rebuilt on #681 with the
+scheduled-attestation heartbeat; it replaces the 2026-12-14 copy), for session
+03 (#200).
 
 - **Served-release evidence (#584, #585, #586, #573, #548):**
   `scripts/release-evidence.mjs`

@@ -15,6 +15,7 @@
  * never an explanation of a score that doesn't exist.
  */
 
+import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import { requireSession } from "../lib/auth.js";
 
 const AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -82,10 +83,11 @@ export async function handleScoreExplanation(request, env) {
             source_json, computed_at
      FROM health_scores WHERE wallet = ? ORDER BY computed_at DESC LIMIT 1`
   ).bind(wallet).first();
-  if (!row || !Number.isFinite(row.score)) {
+  if (!row || holdBackCurrentScore(row)) {
     return json({ success: false, error: "no_score_yet" }, 404);
   }
 
+  if (!scoreInScale(row.score)) return json({ success: false, error: "score_unavailable" }, 503);
   const src = safeJson(row.source_json) || {};
   const cacheKey = `explain:v1:${wallet}:${row.computed_at}:${src.model || "unversioned"}`;
   if (env.DEFI_CACHE) {
