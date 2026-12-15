@@ -150,7 +150,9 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
   return {
     id: newId(),
     actor_id: String(actor.id),
-    actor_wallet: actor.primary_wallet || "",
+    // Walletless and system actors have no wallet: null, never "" (#236).
+    // actorWalletStatus() says why; see storedActorWallet() for the column.
+    actor_wallet: actor.primary_wallet || null,
     actor_role: actor.role || null,
     action,
     criticality: spec.criticality,
@@ -172,6 +174,51 @@ export function buildAuditRow(env, { actor, action, targetId, before, after, rea
 const COLS = ["id", "actor_id", "actor_wallet", "actor_role", "action", "criticality", "target_type", "target_id",
   "scope_env", "before_json", "after_json", "reason", "request_id", "outcome", "completes_id", "ip_hash",
   "created_at", "chain_seq", "prev_hash", "row_hash", "step_up_json"];
+
+/**
+ * Why a row has (or lacks) an actor wallet (#236): "present"; "system" for a
+ * system actor (actor_id "system:…"); "none" for a walletless account.
+ * Accepts an audit row or an actor ({ id, primary_wallet }).
+ */
+export function actorWalletStatus(rowOrActor) {
+  const wallet = rowOrActor && (rowOrActor.actor_wallet ?? rowOrActor.primary_wallet);
+  if (wallet) return "present";
+  const id = String((rowOrActor && (rowOrActor.actor_id ?? rowOrActor.id)) || "");
+  return id.startsWith("system:") ? "system" : "none";
+}
+
+/**
+ * An audit row as a reader should see it: a missing actor wallet is null with
+ * actor_wallet_status, whether it was stored as NULL or, before the column
+ * accepted NULL, as "". The stored row (and its hash) is not changed.
+ */
+export function presentAuditRow(row) {
+  return { ...row, actor_wallet: row.actor_wallet || null, actor_wallet_status: actorWalletStatus(row) };
+}
+
+// admin_audit_log.actor_wallet is NOT NULL in migration 0009. Until the
+// proposed migration (test/fixtures/admin-audit/proposed-actor-wallet-nullable.sql)
+// is applied, a missing wallet is stored as "" and hashed as stored, exactly
+// as before; once the column accepts NULL, it is stored and hashed as NULL.
+// The column's nullability is read once per database binding.
+const walletNullable = new WeakMap();
+async function actorWalletNullable(db) {
+  if (walletNullable.has(db)) return walletNullable.get(db);
+  let nullable = false;
+  try {
+    const cols = (await db.prepare("PRAGMA table_info(admin_audit_log)").all()).results || [];
+    const c = cols.find((x) => x.name === "actor_wallet");
+    nullable = !!c && Number(c.notnull) === 0;
+  } catch { nullable = false; }
+  walletNullable.set(db, nullable);
+  return nullable;
+}
+/** Forget the cached nullability (tests that apply a migration to a live binding). */
+export function forgetAuditSchema(db) { walletNullable.delete(db); }
+export async function storedActorWallet(db, wallet) {
+  if (wallet) return wallet;
+  return (await actorWalletNullable(db)) ? null : "";
+}
 
 async function chainHead(db) {
   return db.prepare("SELECT chain_seq, row_hash FROM admin_audit_log WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1").first();
@@ -222,7 +269,8 @@ export async function commitAudited(env, row, mutations = []) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const head = await chainHead(db);
-      const chained = { ...row, chain_seq: head ? head.chain_seq + 1 : 1, prev_hash: head ? head.row_hash : null };
+      const chained = { ...row, actor_wallet: await storedActorWallet(db, row.actor_wallet),
+        chain_seq: head ? head.chain_seq + 1 : 1, prev_hash: head ? head.row_hash : null };
       chained.row_hash = rowHash(chained);
       await db.batch([insertStmt(db, chained), ...mutations]);
       return chained;

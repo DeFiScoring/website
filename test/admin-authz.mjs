@@ -11,15 +11,29 @@
 //
 // Principals (all synthetic keys generated here; no output describes a real
 // account): signed out · signed in without a role · one per role · expired
-// assignment · revoked assignment · expired session. Cells that need step-up
-// (#242) or a verified identity link (#238) are listed as PENDING until
-// those exist; they are counted, not silently skipped.
+// assignment · revoked assignment · expired session · suspended account.
+//
+// Library-level cells (S09) cover the four classes the route matrix cannot
+// reach yet, through the handler modules and libraries directly:
+//   step-up (#242): every role × action that the step-up policy requires is
+//     refused with 403 step_up_required without a grant; a grant for the exact
+//     change lets the role-grant handler through;
+//   identity (#238, decision-free part): the email field never changes a
+//     decision, and two principals sharing an email are decided apart;
+//   last owner (#243): revoking the last durable owner is refused with 409,
+//     leaves the assignment active and records the refusal;
+//   console parity (#244): consoleView(permissions) shows each role only the
+//     sections and actions it holds, and the node console has no action.
+// The route-level versions wait for S03 routing and are printed as pending.
 import fs from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
-import { ROLES, MATRIX, PERMISSIONS } from "../worker/lib/permissions.js";
+import { ROLES, MATRIX, PERMISSIONS, CONSOLE_SECTIONS, consoleView, authorize, RETIRE_PERMISSION } from "../worker/lib/permissions.js";
+import { STEP_UP_POLICY, policyFor, checkStepUp, issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
+import { revokeAllRoles } from "../worker/lib/roles.js";
+import { handleAdminRoleGrant, handleAdminRoleRevoke, handleAdminRolesMe } from "../worker/handlers/admin/roles.js";
 import { planBackfill } from "../worker/lib/backfill.js";
 import worker from "../worker/index.js";
 
@@ -134,8 +148,10 @@ const assign = (p, role, extra = {}) => db.prepare(
   const noRole = await signIn(0xc1);
   principals.push({ name: "signed in, no role", cookie: noRole.cookie, roles: [] });
   let n = 0xd0;
+  const byRole = {};
   for (const role of Object.keys(ROLES)) {
-    const p = await signIn(n++);
+    const p = await signIn(n);
+    byRole[role] = { ...p, n: n++ };
     await assign(p, role);
     principals.push({ name: role, cookie: p.cookie, roles: [role] });
   }
@@ -146,6 +162,11 @@ const assign = (p, role, extra = {}) => db.prepare(
   const lapsed = await signIn(n++); await assign(lapsed, "support");
   await db.prepare("UPDATE sessions SET expires_at = ? WHERE user_id = ?").bind(Date.now() - 1, lapsed.id).run();
   principals.push({ name: "expired session (support)", cookie: lapsed.cookie, roles: [], expect: "401" });
+  // #127 (public part only): a suspended account holding a role is denied on every route, as is a
+  // revoked assignment and an expired session above. Review details stay in private triage.
+  const suspended = await signIn(n++); await assign(suspended, "support");
+  await db.prepare("UPDATE users SET suspended_at = ? WHERE id = ?").bind(Date.now(), suspended.id).run();
+  principals.push({ name: "suspended account (support)", cookie: suspended.cookie, roles: [], expect: "401" });
   const legacy = await signIn(n++); await db.prepare("UPDATE users SET is_admin = 1 WHERE id = ?").bind(legacy.id).run();
   principals.push({ name: "legacy is_admin, no role", cookie: legacy.cookie, roles: [] });
 
@@ -184,16 +205,142 @@ const assign = (p, role, extra = {}) => db.prepare(
   check("coverage: every existing routed action is exercised", existing.every((a) => coveredActions.has(a)), existing.filter((a) => !coveredActions.has(a)));
   check(`coverage: ${principals.length} principals × ${ROUTES.length} routes = ${principals.length * ROUTES.length} cells`, counts.cells === principals.length * ROUTES.length, counts);
 
-  // Cells that cannot exist yet, counted so they are not forgotten.
+  // ---- library-level cells for the four classes the route matrix cannot reach yet ----------------
+  const lib = { stepUp: 0, identity: 0, lastOwner: 0, console: 0 };
+  const direct = async (fn, path, { cookie, method = "GET", body, headers = {} } = {}, ...args) => {
+    const r = await fn(new Request(ORIGIN + path, {
+      method, headers: { origin: ORIGIN, ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    }), env, ...args);
+    const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch {}
+    return { status: r.status, json, text };
+  };
+  const auditRows = async () => (await db.prepare("SELECT COUNT(*) AS c FROM admin_audit_log").first()).c;
+
+  // Step-up (#242): every (role, action) the matrix allows and the policy marks required.
+  const enforcedEnv = { ...env, STEP_UP_ENFORCE: "all" };
+  const waitingPolicy = [];
+  for (const [role, p] of Object.entries(byRole)) {
+    const who = { id: p.id, primary_wallet: p.address };
+    for (const action of MATRIX[role]) {
+      if (!STEP_UP_POLICY[action]) {
+        // No policy row yet: the step-up library refuses to answer (fails closed) rather than skip.
+        let code = null; try { policyFor(action); } catch (e) { code = e.code; }
+        check(`step-up · ${role} × ${action}: no policy row yet, so the library fails closed (unknown_action)`, code === "unknown_action", code);
+        waitingPolicy.push(action);
+        lib.stepUp++;
+        continue;
+      }
+      if (!STEP_UP_POLICY[action].required) continue;
+      const allowedByRole = authorize({ id: p.id, assignments: [{ role_id: role, status: "active", expires_at: null }] }, action, {}, { mode: "roles" }).allow;
+      const su = await checkStepUp(enforcedEnv, { principal: who, action, resource: {}, payload: {} });
+      check(`step-up · ${role} × ${action}: permitted by role, refused 403 step_up_required without a completed step-up`,
+        allowedByRole && su.required && !su.ok && su.status === 403 && su.body.error === "step_up_required", { allowedByRole, su: su.body });
+      lib.stepUp++;
+    }
+  }
+  {
+    // End to end through the role-grant handler: refused without a grant, through with one for this exact change.
+    const o = byRole.owner, target = await signIn(n++);
+    env.STEP_UP_ENFORCE = "all";
+    const before = await auditRows();
+    const body = { principal_id: target.id, role_id: "analyst", reason: "authz fixture: step-up cell" };
+    const refused = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: o.cookie, method: "POST", body });
+    check("step-up · owner × roles.grant (handler): 403 step_up_required, no assignment, no audit row",
+      refused.status === 403 && refused.json.error === "step_up_required" && (await auditRows()) === before
+        && !(await db.prepare("SELECT 1 FROM role_assignments WHERE principal_id = ? AND status = 'active'").bind(target.id).first()), refused.json);
+    const ch = await issueChallenge(enforcedEnv, { principal: { id: o.id, primary_wallet: o.address }, action: "roles.grant",
+      resource: { principal_id: target.id }, payload: { role_id: "analyst", scope: null, expires_at: null }, summary: "authz fixture" });
+    const g = await verifyChallenge(enforcedEnv, { principal: { id: o.id }, challengeId: ch.challengeId, signature: sign(ch.statement, o.n) });
+    const ok = await direct(handleAdminRoleGrant, "/api/admin/roles/assignments", { cookie: o.cookie, method: "POST", body: { ...body, step_up_grant: g.grantId } });
+    const row = await db.prepare("SELECT step_up_json FROM admin_audit_log WHERE action = 'role.grant' ORDER BY chain_seq DESC LIMIT 1").first();
+    check("step-up · owner × roles.grant (handler): with a grant for this change → 201 and the audit row records the step-up",
+      ok.status === 201 && row && row.step_up_json && JSON.parse(row.step_up_json).method_class === "wallet_signature", [ok.status, ok.json]);
+    const replay = await direct(handleAdminRoleRevoke, `/api/admin/roles/assignments/${ok.json && ok.json.assignment && ok.json.assignment.id}/revoke`,
+      { cookie: o.cookie, method: "POST", body: { reason: "authz fixture", step_up_grant: g.grantId } }, ok.json && ok.json.assignment && ok.json.assignment.id);
+    check("step-up · the same grant does not serve another action (revoke) → 403", replay.status === 403, replay.json);
+    lib.stepUp += 3;
+    delete env.STEP_UP_ENFORCE;
+  }
+
+  // Identity (#238), the part that needs no owner decision: email is never an authorization source.
+  {
+    const asMe = async (p) => (await direct(handleAdminRolesMe, "/api/admin/roles/me", { cookie: p.cookie })).json.permissions.join();
+    const meBefore = Object.fromEntries(await Promise.all(Object.entries(byRole).map(async ([r, p]) => [r, await asMe(p)])));
+    await db.prepare("UPDATE users SET email = 'shared-fake@example.test' WHERE id IN (?, ?, ?)").bind(byRole.owner.id, customer.id, noRole.id).run();
+    const meAfter = Object.fromEntries(await Promise.all(Object.entries(byRole).map(async ([r, p]) => [r, await asMe(p)])));
+    for (const r of Object.keys(byRole)) {
+      check(`identity · ${r}: setting the email field changes no effective permission`, meBefore[r] === meAfter[r], [meBefore[r], meAfter[r]]);
+      lib.identity++;
+    }
+    const twin = await call("/api/admin/users", { cookie: noRole.cookie });
+    check("identity · a principal sharing the owner's email is decided on its own (403 not permitted)", twin.status === 403, twin.status);
+    const ownerReads = await call("/api/admin/audit", { cookie: byRole.owner.cookie });
+    check("identity · the owner sharing that email is unaffected (audit.read → 200)", ownerReads.status === 200, ownerReads.status);
+    lib.identity += 2;
+    await db.prepare("UPDATE users SET email = NULL WHERE id IN (?, ?, ?)").bind(byRole.owner.id, customer.id, noRole.id).run();
+  }
+
+  // Last owner (#243): a revocation that would leave no durable owner is refused with 409.
+  {
+    const o1 = byRole.owner;
+    const o2 = await signIn(n++);
+    await assign(o2, "owner", { expires: Date.now() + 3_600_000 });     // an owner with an expiry is not durable
+    const o1a = (await db.prepare("SELECT id FROM role_assignments WHERE principal_id = ? AND role_id = 'owner'").bind(o1.id).first()).id;
+    const before = await auditRows();
+    const r = await direct(handleAdminRoleRevoke, `/api/admin/roles/assignments/${o1a}/revoke`, { cookie: o2.cookie, method: "POST", body: { reason: "authz fixture: last owner" } }, o1a);
+    const still = await db.prepare("SELECT status FROM role_assignments WHERE id = ?").bind(o1a).first();
+    const refusal = await db.prepare("SELECT outcome, after_json FROM admin_audit_log ORDER BY chain_seq DESC LIMIT 1").first();
+    check("last owner · revoking the only durable owner → 409 last_owner, assignment still active",
+      r.status === 409 && r.json.error === "last_owner" && still.status === "active", [r.status, r.json, still]);
+    check("last owner · the refusal is recorded (one failed row, no succeeded row)",
+      (await auditRows()) === before + 1 && refusal.outcome === "failed" && /last_owner/.test(refusal.after_json), refusal);
+    let code = null;
+    try {
+      await revokeAllRoles(env, { actor: { id: o2.id, primary_wallet: o2.address, role: "owner" },
+        actorPrincipal: { id: o2.id, assignments: [{ role_id: "owner", status: "active", expires_at: Date.now() + 3_600_000 }] },
+        principalId: o1.id, reason: "authz fixture: last owner", mode: "roles" });
+    } catch (e) { code = e.code; }
+    check("last owner · revoking every role of the only durable owner → last_owner", code === "last_owner", code);
+    const o3 = await signIn(n++); await assign(o3, "owner");
+    const ok = await direct(handleAdminRoleRevoke, `/api/admin/roles/assignments/${o1a}/revoke`, { cookie: o2.cookie, method: "POST", body: { reason: "authz fixture: second durable owner" } }, o1a);
+    check("last owner · with a second durable owner the same revocation → 200", ok.status === 200, [ok.status, ok.json]);
+    lib.lastOwner += 4;
+  }
+
+  // Console parity (#244): only permitted sections, only held actions, the node console read-only.
+  {
+    const tabs = [...fs.readFileSync("admin/index.html", "utf8").matchAll(/data-tab="([a-z_]+)"/g)].map((m) => m[1]).sort();
+    check("console · every tab in admin/index.html has a CONSOLE_SECTIONS row (nodes is admin/nodes.html)",
+      tabs.join() === Object.keys(CONSOLE_SECTIONS).filter((s) => s !== "nodes").sort().join() && fs.existsSync("admin/nodes.html"), tabs);
+    check("console · every section names declared permissions", Object.values(CONSOLE_SECTIONS).every((s) => PERMISSIONS[s.read] && s.actions.every((a) => PERMISSIONS[a])), null);
+    lib.console += 2;
+    for (const role of Object.keys(ROLES)) {
+      const perms = MATRIX[role];
+      const view = consoleView(perms);
+      const wantSections = Object.entries(CONSOLE_SECTIONS).filter(([, s]) => perms.includes(s.read)).map(([k]) => k);
+      check(`console · ${role}: sees exactly the sections it may read, and only actions it holds`,
+        view.map((v) => v.section).join() === wantSections.join() && view.every((v) => v.actions.every((a) => perms.includes(a))), view);
+      check(`console · ${role}: the node console offers no action`, view.every((v) => v.section !== "nodes" || v.actions.length === 0), view);
+      lib.console += 2;
+    }
+    check("console · the auditor sees no action in any section", consoleView(MATRIX.auditor).every((v) => v.actions.length === 0), consoleView(MATRIX.auditor));
+    check("console · a principal with no role sees no section", consoleView([]).length === 0, null);
+    lib.console += 2;
+  }
+
+  // Route-level cells that wait for S03 to route the handlers (worker/index.js), counted so they are not forgotten.
   const PENDING = [
-    ["principal without a completed step-up, for actions #242 marks step-up", "#242"],
-    ["principal without an active identity link, where #238 requires one", "#238"],
-    ["last-owner guard (409) on role revocation", "#243"],
-    ["console renders only permitted sections (UI parity, DOM shim from #125)", "#244 console permission rendering"],
+    ["route-level 403 step_up_required for every #242 action (routes /api/admin/step-up/*, /api/admin/roles*, nodes, credentials)", "#242, S03 routing"],
+    ["403 identity_link_required for a privileged action without an active link", "#238 owner decision + identity-link module"],
+    ["route-level 409 last_owner on POST /api/admin/roles/assignments/{id}/revoke", "#243, S03 routing"],
+    ["console renders from consoleView(GET /api/admin/roles/me) in a browser", "#244 console adoption"],
   ];
+  if (waitingPolicy.length) PENDING.push([`step-up policy row for ${[...new Set(waitingPolicy)].join(", ")}`, "#242 STEP_UP_POLICY"]);
   const failed = results.filter((x) => !x.ok);
   console.log(`\nmatrix: ${counts.cells} cells (${counts.allowed} allowed, ${counts.denied} denied 403, ${counts.unauth} unauthenticated 401) across ${routedActions.size} actions and ${ROUTES.length} routes`);
-  console.log(`pending (${PENDING.length}): ` + PENDING.map(([d, i]) => `${d} [${i}]`).join("; "));
+  console.log(`library-level cells: ${lib.stepUp} step-up, ${lib.identity} identity, ${lib.lastOwner} last owner, ${lib.console} console`);
+  console.log(`pending route-level (${PENDING.length}): ` + PENDING.map(([d, i]) => `${d} [${i}]`).join("; "));
   console.log(`runtime: ${Date.now() - t0} ms`);
   console.log(`${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

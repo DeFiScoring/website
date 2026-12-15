@@ -11,7 +11,7 @@ import { ROLES, authorize } from "./permissions.js";
 import { buildAuditRow, commitAudited, requireReason, AuditError, verifyAuditChain } from "./audit.js";
 import { checkStepUp } from "./step-up.js";
 
-export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: "", role: "system" });
+export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: null, role: "system" });
 
 /**
  * The role in force for an audit row (admin_audit_log.actor_role, #236):

@@ -16,8 +16,10 @@
 // ----------------------------------------------------------------------------
 
 export const ROLES = Object.freeze({
-  owner:          "Role grants and revocations, recovery and policy. Not needed for day-to-day operation.",
-  infra_operator: "Node/provider registry, credentials by reference, source routing, traffic allocation, quarantine.",
+  // Super Admin (#214 design map, owner decisions 2026-12-10 and 2026-12-13):
+  // governance plus every node action, each node action behind step-up.
+  owner:          "Super Admin: role grants and revocations, recovery and policy, and every node action (register, verify, canary, allocation, drain, routing publish, rollback, quarantine, credential rotation, retire), each behind step-up.",
+  infra_operator: "Node/provider registry: register a node, verify and start shadow. No canary, allocation, routing publish, rollback, quarantine, credential rotation or retire.",
   model_publisher:"Propose, promote and roll back model versions (never approves own promotion).",
   data_steward:   "Universe configuration, inclusion/exclusion, corrections, source licences, evidence overrides.",
   analyst:        "Reads console data and records dispositions. No configuration changes.",
@@ -56,6 +58,9 @@ export const PERMISSIONS = Object.freeze({
   // Nodes and sources (#204, #210, #214, #258, #259)
   "registry.read":             { resource: "registry",      mutates: false, status: "existing" },
   "registry.endpoint.update":  { resource: "registry",      mutates: true,  status: "planned" },
+  // Retire is its own permission (owner decision 2026-12-10): the operator
+  // may register but not retire. Referenced as RETIRE_PERMISSION.
+  "registry.endpoint.retire":  { resource: "registry",      mutates: true,  status: "planned" },
   "credentials.rotate":        { resource: "credentials",   mutates: true,  status: "planned" },
   "routing.publish":           { resource: "routing",       mutates: true,  status: "planned" },
   "traffic.allocate":          { resource: "routing",       mutates: true,  status: "planned" },
@@ -83,11 +88,40 @@ export const PERMISSIONS = Object.freeze({
 const READS = ["users.read", "subscriptions.read", "alerts.read", "leads.read", "health.read",
   "audit.read", "registry.read", "model.read", "universe.read", "roles.read"];
 
+/**
+ * The permission a node retire checks. Retire is separate from register
+ * (`registry.endpoint.update`): the owner decision of 2026-12-10 on #214 says
+ * "Retire needs its own permission. Today it shares registry.endpoint.update
+ * with register, and the operator may register but not retire."
+ * Consumers (worker/lib/chain/enrollment.js TRANSITIONS.retire) import this
+ * constant rather than spelling the string.
+ */
+export const RETIRE_PERMISSION = "registry.endpoint.retire";
+
+// Node actions by permission, as decided on #214 (owner decisions 2026-12-10,
+// answer 1a, and 2026-12-13). Super Admin (`owner`) holds all of them; the
+// infrastructure operator holds register/verify/start shadow only.
+export const NODE_PERMISSIONS = Object.freeze({
+  read: "registry.read",
+  register: "registry.endpoint.update",      // register, pairing code, verify, start shadow
+  retire: RETIRE_PERMISSION,
+  allocate: "traffic.allocate",              // approve canary, change allocation, drain
+  routing: "routing.publish",
+  quarantine: "endpoint.quarantine",         // roll back, quarantine
+  credentials: "credentials.rotate",         // rotate a reference, revoke one connector instance
+});
+
 // role → actions. Kept literal so a reviewer reads the policy, not code.
 export const MATRIX = Object.freeze({
-  owner: ["roles.read", "roles.grant", "roles.revoke", "users.admin_flag", "recovery.execute", "policy.update", "audit.read", "health.read"],
-  infra_operator: ["registry.read", "registry.endpoint.update", "credentials.rotate", "routing.publish",
-    "traffic.allocate", "endpoint.quarantine", "health.read", "retention.run", "backfill.read", "backfill.run", "audit.read"],
+  owner: ["roles.read", "roles.grant", "roles.revoke", "users.admin_flag", "recovery.execute", "policy.update", "audit.read", "health.read",
+    // Owner decision 2026-12-10 (#214, answer 1a): "`owner` gains `registry.read`, `registry.endpoint.update`,
+    // `traffic.allocate`, `endpoint.quarantine` and `credentials.rotate`, all behind step-up", and retire.
+    // Owner decision 2026-12-13 (#214): "`owner` gains `routing.publish`".
+    "registry.read", "registry.endpoint.update", "registry.endpoint.retire", "traffic.allocate", "routing.publish",
+    "endpoint.quarantine", "credentials.rotate"],
+  // Owner decision 2026-12-10: "`infra_operator` loses `traffic.allocate`, `endpoint.quarantine` and
+  // `credentials.rotate`"; 2026-12-13: "`infra_operator` loses `routing.publish`".
+  infra_operator: ["registry.read", "registry.endpoint.update", "health.read", "retention.run", "backfill.read", "backfill.run", "audit.read"],
   model_publisher: ["model.read", "model.propose", "model.promote", "model.rollback", "registry.read", "universe.read"],
   data_steward: ["universe.read", "universe.configure", "corrections.apply", "licences.manage", "evidence.override",
     "registry.read", "model.read"],
@@ -203,4 +237,31 @@ export function authorize(principal, action, resource = {}, { mode = "legacy", n
 /** Effective permissions for UI rendering only; the server never trusts them back. */
 export function effectivePermissions(principal, { mode = "legacy", now } = {}) {
   return Object.keys(PERMISSIONS).filter((a) => authorize(principal, a, {}, { mode, now }).allow);
+}
+
+/**
+ * Console sections and the permissions behind them (#240 UI parity, #244).
+ * A section is shown only when the caller holds its `read` permission, and
+ * offers only the `actions` the caller holds. `nodes` (admin/nodes.html) is
+ * read-only for every role (owner decision on #244), so it has no actions.
+ * The console renders from GET /api/admin/roles/me through consoleView(); the
+ * server still decides every request.
+ */
+export const CONSOLE_SECTIONS = Object.freeze({
+  users:         { read: "users.read",         actions: ["users.suspend", "users.note", "users.admin_flag"] },
+  subscriptions: { read: "subscriptions.read", actions: ["subscriptions.cancel", "subscriptions.refund", "subscriptions.tier_override"] },
+  alerts:        { read: "alerts.read",        actions: ["alerts.replay"] },
+  leads:         { read: "leads.read",         actions: ["leads.opt_out", "leads.delete"] },
+  retention:     { read: "retention.run",      actions: ["retention.run"] },
+  health:        { read: "health.read",        actions: [] },
+  audit:         { read: "audit.read",         actions: [] },
+  nodes:         { read: "registry.read",      actions: [] },
+});
+
+/** The sections (and actions within them) a permission list may see. Unknown permissions are ignored. */
+export function consoleView(permissions = []) {
+  const held = new Set(permissions);
+  return Object.entries(CONSOLE_SECTIONS)
+    .filter(([, s]) => held.has(s.read))
+    .map(([section, s]) => ({ section, actions: s.actions.filter((a) => held.has(a)) }));
 }

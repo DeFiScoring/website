@@ -20,7 +20,7 @@ import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
 import {
   ROLES, PERMISSIONS, MATRIX, CONSTRAINTS, LEGACY_ADMIN_ACTIONS,
-  authorize, authorizeRoles, effectivePermissions,
+  authorize, authorizeRoles, effectivePermissions, RETIRE_PERMISSION, NODE_PERMISSIONS,
 } from "../worker/lib/permissions.js";
 import { verifyAuditChain } from "../worker/lib/audit.js";
 import worker from "../worker/index.js";
@@ -91,9 +91,36 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
   check("model publisher: cannot change source routing or traffic",
     !may(fx.model_publisher, "routing.publish").allow && !may(fx.model_publisher, "traffic.allocate").allow, null);
   check("data steward: cannot grant roles", !may(fx.data_steward, "roles.grant").allow, null);
-  check("owner: grants roles but is not a day-to-day operator",
-    may(fx.owner, "roles.grant", { principal_id: "x" }).allow && !may(fx.owner, "routing.publish").allow &&
-    !may(fx.owner, "subscriptions.refund").allow && !may(fx.owner, "model.promote").allow, null);
+  // Owner decisions on #214 (2026-12-10, answer 1a; 2026-12-13): Super Admin is #292's owner and holds
+  // every node action; it is still not a billing, support or model operator.
+  check("owner (Super Admin): grants roles and holds every node action, but no billing or model action",
+    may(fx.owner, "roles.grant", { principal_id: "x" }).allow &&
+    Object.values(NODE_PERMISSIONS).every((a) => may(fx.owner, a).allow) &&
+    !may(fx.owner, "subscriptions.refund").allow && !may(fx.owner, "model.promote").allow,
+    Object.values(NODE_PERMISSIONS).filter((a) => !may(fx.owner, a).allow));
+  {
+    // The 14 owner-decided changes, one cell each (node-ops-payloads compares them with the design map).
+    const decided = [
+      ["owner", "registry.read", true], ["owner", "registry.endpoint.update", true], ["owner", "traffic.allocate", true],
+      ["owner", "routing.publish", true], ["owner", "endpoint.quarantine", true], ["owner", "credentials.rotate", true],
+      ["owner", RETIRE_PERMISSION, true],
+      ["infra_operator", "traffic.allocate", false], ["infra_operator", "routing.publish", false],
+      ["infra_operator", "endpoint.quarantine", false], ["infra_operator", "credentials.rotate", false],
+      ["infra_operator", RETIRE_PERMISSION, false],
+      ["infra_operator", "registry.endpoint.update", true], ["infra_operator", "registry.read", true],
+    ];
+    for (const [role, action, want] of decided) {
+      check(`owner decision (#214): ${role} ${want ? "holds" : "does not hold"} ${action}`, may(fx[role], action).allow === want, may(fx[role], action));
+    }
+    check("infrastructure operator: of the node permissions, only read and register (register, verify, start shadow)",
+      Object.values(NODE_PERMISSIONS).filter((a) => may(fx.infra_operator, a).allow).sort().join() === "registry.endpoint.update,registry.read",
+      Object.values(NODE_PERMISSIONS).filter((a) => may(fx.infra_operator, a).allow));
+    check("retire: its own declared, mutating permission, separate from register",
+      RETIRE_PERMISSION === "registry.endpoint.retire" && PERMISSIONS[RETIRE_PERMISSION] && PERMISSIONS[RETIRE_PERMISSION].mutates
+        && NODE_PERMISSIONS.retire === RETIRE_PERMISSION && NODE_PERMISSIONS.register !== RETIRE_PERMISSION, null);
+    check("node mutations: only the owner and the infrastructure operator hold any; auditor, analyst, support, publisher and steward hold none",
+      roleIds.filter((r) => Object.values(NODE_PERMISSIONS).some((a) => PERMISSIONS[a].mutates && MATRIX[r].includes(a))).sort().join() === "infra_operator,owner", null);
+  }
   check("support: billing actions, no control-plane access",
     may(fx.support, "subscriptions.refund").allow && !may(fx.support, "registry.read").allow && !may(fx.support, "audit.read").allow, null);
   const unk = may(fx.owner, "nodes.reboot");
@@ -108,10 +135,10 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
   check("two roles: union of permissions",
     may(two, "users.read").allow && may(two, "universe.configure").allow && !may(two, "roles.grant").allow, null);
   const scoped = P("sc", A("infra_operator", { scope_json: JSON.stringify({ env: "staging", chain: ["ethereum", "base"] }) }));
-  check("scope: in-scope request allowed", may(scoped, "traffic.allocate", { env: "staging", chain: "base" }).allow, null);
-  const sm = may(scoped, "traffic.allocate", { env: "production", chain: "base" });
+  check("scope: in-scope request allowed", may(scoped, "registry.endpoint.update", { env: "staging", chain: "base" }).allow, null);
+  const sm = may(scoped, "registry.endpoint.update", { env: "production", chain: "base" });
   check("scope: out-of-scope request denied with scope_mismatch", !sm.allow && sm.reason === "scope_mismatch", sm);
-  check("scope: a scoped grant cannot serve an unscoped request", !may(scoped, "traffic.allocate", {}).allow, null);
+  check("scope: a scoped grant cannot serve an unscoped request", !may(scoped, "registry.endpoint.update", {}).allow, null);
   const sod = may(P("pub", A("model_publisher")), "model.promote", { proposer_id: "pub" });
   check("separation of duties: a publisher cannot promote their own proposal",
     !sod.allow && sod.reason === "separation_of_duties:own_proposal", sod);
