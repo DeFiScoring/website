@@ -83,7 +83,10 @@ const probe = async () => ({ ok: true, networkId: NET });
 
 const OWNER = await signIn(0xd1), OPERATOR = await signIn(0xd2), CUSTOMER = await signIn(0xd3), RECOVERED = await signIn(0xd4);
 await assign(OWNER, "owner");
-await assign(OPERATOR, "infra_operator");
+// The node operator who publishes routing and rotates credentials is a Super Admin (`owner`): owner
+// decisions on #214 (2026-12-10: "`infra_operator` loses ... `credentials.rotate`"; 2026-12-13:
+// "publishing a routing revision and draining are Super Admin only, behind step-up").
+await assign(OPERATOR, "owner");
 
 // ===== S08-013 ==========================================================================
 for (const role of ["owner", "infra_operator", "auditor"]) {
@@ -133,7 +136,7 @@ await activateCredential(env, auth0, "cred:s08.v2", { reason: "activate v2", req
 await retireCredential(env, auth0, "cred:s08.v1", { reason: "end overlap", request: req("/x") });
 // Recovery: the operator's role ends; a new operator takes over.
 await run("UPDATE role_assignments SET status = 'revoked', revoked_by = 'fixture', revoked_at = ? WHERE principal_id = ?", Date.now(), OPERATOR.id);
-await assign(RECOVERED, "infra_operator");
+await assign(RECOVERED, "owner");
 const authR = await authOf(RECOVERED, envSU);
 // Each request re-resolves the principal: a context captured before the role ended is not reused.
 const reAuth0 = await authOf(OPERATOR);
