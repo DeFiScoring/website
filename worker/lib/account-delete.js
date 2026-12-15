@@ -1,0 +1,116 @@
+// Account erasure (#255). The explicit delete list for POST /api/account/delete.
+//
+// handleAccountDelete (worker/index.js) states that "the outcome does not
+// depend on whether foreign-key enforcement is on". With foreign keys off, its
+// own list leaves rows behind: watched wallets, API keys and their usage,
+// portfolios with their sources, positions and import runs, staff notes, and
+// the per-rule alert state (events, observations, rule state). Production D1
+// enforces foreign keys, so ON DELETE CASCADE removes them there today; this
+// module makes the list complete so the handler no longer relies on it.
+//
+// Rules:
+// - Children before parents, so the order is valid with foreign keys on.
+// - Each statement is independent: a failure on one table is reported in
+//   `errors` and the rest still run. The users row is last, so a partial
+//   failure leaves an account the caller can sign back into and retry.
+// - Every table with a user_id column, and every foreign-key child of one,
+//   is in USER_SCOPED or in RETAINED with a reason; test/account-matrix.mjs
+//   fails when a new table is in neither.
+//
+// The handler keeps authentication, the response shape and the cookie; it
+// calls accountWallets() and eraseAccount(). That wiring is a worker/index.js
+// change requested from session 03 (#200).
+
+const inUserRules = "rule_id IN (SELECT id FROM alert_rules WHERE user_id = ?)";
+const inUserPortfolios = "portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)";
+
+// [label (table), statement]. Every statement binds the user id once.
+export const USER_SCOPED = [
+  ["alert_deliveries", "DELETE FROM alert_deliveries WHERE user_id = ?"],
+  ["alert_events", `DELETE FROM alert_events WHERE ${inUserRules}`],
+  ["alert_observations", `DELETE FROM alert_observations WHERE ${inUserRules}`],
+  ["alert_rule_state", `DELETE FROM alert_rule_state WHERE ${inUserRules}`],
+  ["alert_rules", "DELETE FROM alert_rules WHERE user_id = ?"],
+  ["alert_channels", "DELETE FROM alert_channels WHERE user_id = ?"],
+  ["tier_quotas", "DELETE FROM tier_quotas WHERE user_id = ?"],
+  ["watched_wallets", "DELETE FROM watched_wallets WHERE user_id = ?"],
+  ["api_key_usage", "DELETE FROM api_key_usage WHERE key_id IN (SELECT id FROM api_keys WHERE user_id = ?)"],
+  ["api_keys", "DELETE FROM api_keys WHERE user_id = ?"],
+  ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
+  ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
+  ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],
+  ["portfolios", "DELETE FROM portfolios WHERE user_id = ?"],
+  ["admin_notes", "DELETE FROM admin_notes WHERE user_id = ?"],
+  ["subscriptions", "DELETE FROM subscriptions WHERE user_id = ?"],
+  ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
+  ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
+  ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
+];
+
+// Tables that predate the user model and key on the address itself; erased
+// per wallet the account has proved it owns.
+export const WALLET_SCOPED = [
+  ["health_scores", "DELETE FROM health_scores WHERE wallet = ?"],
+  ["watchlists", "DELETE FROM watchlists WHERE wallet = ?"],
+  ["community_votes", "DELETE FROM community_votes WHERE wallet = ?"],
+];
+
+// Tables that reference a user but are deliberately not erased here.
+export const RETAINED = {
+  users: "deleted last, by eraseAccount itself",
+};
+
+/** Every wallet the account has proved it owns: linked wallets and the primary. */
+export async function accountWallets(db, user) {
+  const { results } = await db
+    .prepare("SELECT wallet_address FROM wallet_connections WHERE user_id = ?")
+    .bind(user.id).all().catch(() => ({ results: [] }));
+  const wallets = (results || []).map((r) => r.wallet_address).filter(Boolean);
+  if (user.primary_wallet && !wallets.includes(user.primary_wallet)) wallets.push(user.primary_wallet);
+  return wallets;
+}
+
+const hex = (buf) => Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** intel_events key: HMAC-SHA256(sha256hex(wallet), INTEL_SALT), as the export derives it. */
+export async function hashedWallet(wallet, salt) {
+  const inner = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(wallet)));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(salt), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(inner)));
+}
+
+/**
+ * Erase one account. Returns { deleted, errors, skipped }: rows removed per
+ * table, tables whose statement failed, and notes for steps not applicable.
+ */
+export async function eraseAccount(db, { userId, wallets = [], intelSalt = null }) {
+  const deleted = {};
+  const errors = {};
+  const skipped = [];
+  const run = async (label, sql, binds) => {
+    try {
+      const r = await db.prepare(sql).bind(...binds).run();
+      deleted[label] = (deleted[label] || 0) + ((r && r.meta && r.meta.changes) || 0);
+    } catch {
+      errors[label] = "delete_query_failed";
+    }
+  };
+
+  for (const [label, sql] of USER_SCOPED) await run(label, sql, [userId]);
+  for (const w of wallets) for (const [label, sql] of WALLET_SCOPED) await run(label, sql, [w]);
+
+  if (intelSalt) {
+    for (const w of wallets) {
+      let hashed;
+      try { hashed = await hashedWallet(w, intelSalt); } catch { errors.intel_events = "delete_query_failed"; continue; }
+      await run("intel_events", "DELETE FROM intel_events WHERE hashed_wallet = ?", [hashed]);
+    }
+  } else {
+    // No salt means no intel_events were written under a resolvable key, so
+    // there is nothing to erase. A deployment note, not a failed erasure.
+    skipped.push("intel_events: INTEL_SALT unset, no hashed rows to resolve");
+  }
+
+  await run("users", "DELETE FROM users WHERE id = ?", [userId]);
+  return { deleted, errors, skipped };
+}
