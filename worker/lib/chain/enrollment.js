@@ -128,7 +128,7 @@ async function stepUpFor(env, auth, action, endpointId, payload, grantId, now) {
  * Commit one transition: registry patch (versioned), transition row, extra
  * evidence statements, step-up consumption and audit row, in one batch.
  */
-async function commitTransition(env, { auth, actor, ctx, kind, toState, toBps, reason, evidenceRef = null, extra = [], stepUp = null, request, now }) {
+async function commitTransition(env, { auth, actor, ctx, kind, toState, toBps, reason, evidenceRef = null, extra = [], stepUp = null, request, now, auditAfter = {} }) {
   const db = env.HEALTH_DB;
   const { ep } = ctx;
   const fromState = workflowState(ep);
@@ -146,7 +146,7 @@ async function commitTransition(env, { auth, actor, ctx, kind, toState, toBps, r
   const row = buildAuditRow(env, {
     actor: who, action: "node.transition", targetId: ep.id,
     before: { from_state: fromState, from_bps: ep.traffic_bps, version: ep.version },
-    after: { to_state: shownTo, to_bps: toBps, version, evidence_ref: evidenceRef, kind },
+    after: { to_state: shownTo, to_bps: toBps, version, evidence_ref: evidenceRef, kind, ...auditAfter },
     reason: why, request, now, stepUp: stepUp ? stepUp.audit : null,
   });
   const res = await commitAudited(env, row, [
@@ -466,17 +466,38 @@ export async function guard(env, endpointId, signal, evidence = {}, { now = Date
   });
 }
 
-/** Permanently unroutable; the locator reference is cleared; history kept. */
+/**
+ * Permanently unroutable; the locator reference is cleared; history kept.
+ * Every live credential reference of the endpoint (#210) is revoked in the same
+ * batch, each by compare-and-set on its version, so a concurrent credential change
+ * aborts the whole retire. The audit row lists the revoked references; the #210
+ * restore guard re-applies them after a restore (credentials.js).
+ */
 export async function retire(env, auth, endpointId, { reason, request, now = Date.now(), stepUpGrant } = {}) {
   const db = env.HEALTH_DB;
   const ctx = await load(db, endpointId);
   authorizeOp(auth, "retire", endpointId);
   requireFrom(ctx, "retire");
+  const live = (await db.prepare(
+    "SELECT ref, version FROM chain_credentials WHERE endpoint_id = ? AND state IN ('pending_verification','active','retiring') ORDER BY ref"
+  ).bind(endpointId).all()).results || [];
+  if (live.length) {
+    const d = authorize(auth.principal, "credentials.rotate", { endpoint_id: endpointId }, { mode: auth.mode });
+    if (!d.allow) throw new EnrollmentError("forbidden", 403, d.reason);
+  }
   const su = await stepUpFor(env, auth, "registry.endpoint.update", endpointId, { kind: "retire" }, stepUpGrant, now);
   ctx.patch = ctx.ep.locator_ref != null ? { locator_ref: null } : {};
-  const extra = [db.prepare("INSERT INTO endpoint_events (id, endpoint_id, kind, signal, detail_json, created_at) VALUES (?, ?, 'retired', NULL, ?, ?)")
-    .bind(newId(), endpointId, JSON.stringify({ locator_ref_cleared: ctx.ep.locator_ref != null }), now)];
-  return commitTransition(env, { auth, ctx, kind: "retire", toState: "retired", toBps: 0, reason, extra, stepUp: su, request, now });
+  const revoked = live.map((c) => c.ref);
+  const extra = [
+    db.prepare("INSERT INTO endpoint_events (id, endpoint_id, kind, signal, detail_json, created_at) VALUES (?, ?, 'retired', NULL, ?, ?)")
+      .bind(newId(), endpointId, JSON.stringify({ locator_ref_cleared: ctx.ep.locator_ref != null, credentials_revoked: revoked }), now),
+    ...live.flatMap((c) => [
+      db.prepare("UPDATE chain_credentials SET state = 'revoked', revoked_at = ?, version = version + 1 WHERE ref = ? AND version = ?").bind(now, c.ref, c.version),
+      db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1"),
+    ]),
+  ];
+  return commitTransition(env, { auth, ctx, kind: "retire", toState: "retired", toBps: 0, reason, extra, stepUp: su, request, now,
+    auditAfter: revoked.length ? { revoked_refs: revoked } : {} });
 }
 
 /** For the console (#244): state, allocation, last verified block and hash. */

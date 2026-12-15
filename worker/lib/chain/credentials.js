@@ -330,6 +330,18 @@ export async function reapplyCredentialEndsAfterRestore(env, { now = Date.now(),
     let a = null; try { a = JSON.parse(r.after_json); } catch { a = null; }
     if (a && (a.to_state === "revoked" || a.to_state === "retired")) ends.push({ ...r, to: a.to_state });
   }
+  // #214: retiring an endpoint revokes its live references inside the node.transition
+  // batch; that audit row lists them, and they are re-applied like any revocation.
+  const retires = (await db.prepare(
+    "SELECT chain_seq, target_id, actor_id, created_at, after_json FROM admin_audit_log WHERE action = 'node.transition' AND outcome = 'succeeded' AND chain_seq IS NOT NULL ORDER BY chain_seq"
+  ).all()).results || [];
+  for (const r of retires) {
+    let a = null; try { a = JSON.parse(r.after_json); } catch { a = null; }
+    if (a && a.kind === "retire" && Array.isArray(a.revoked_refs)) {
+      for (const ref of a.revoked_refs) ends.push({ ...r, target_id: ref, to: "revoked" });
+    }
+  }
+  ends.sort((x, y) => x.chain_seq - y.chain_seq);
   const lowered = [];
   for (const end of ends) {
     const cur = await db.prepare("SELECT * FROM chain_credentials WHERE ref = ?").bind(end.target_id).first();

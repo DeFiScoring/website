@@ -57,7 +57,7 @@ export const ACTIONS = Object.freeze({
   // assignment row was active although the audit log records it revoked.
   "credential.restore_guard": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "from_state", "to_state", "by_audit_seq", "version"] },
   "role.restore_guard": { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "status", "revoked_by_audit", "revoked_at"] },
-  "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind"] },
+  "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind", "revoked_refs"] },
   // Credential references (#210): never a value; fingerprint at most.
   "credential.change": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "kind", "from_state", "to_state", "fingerprint", "env_class", "expires_at", "replaces_ref", "version"] },
   "registry.endpoint.update": { criticality: "critical", resource: "provider_endpoint", fields: ["enrollment_state", "traffic_bps", "priority", "version"] },

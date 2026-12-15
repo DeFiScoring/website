@@ -15,8 +15,9 @@ import { verifyAuditChain } from "../worker/lib/audit.js";
 import { issueChallenge, verifyChallenge } from "../worker/lib/step-up.js";
 import {
   register, startVerification, recordVerification, runShadow, approveCanary, increase, rollBack, quarantine, guard, retire,
-  workflowState, history, endpointSummary, applyNodeOperation, TRANSITIONS, EnrollmentError,
+  workflowState, history, endpointSummary, applyNodeOperation, TRANSITIONS, EnrollmentError, WORKFLOW_STATES,
 } from "../worker/lib/chain/enrollment.js";
+import { reapplyCredentialEndsAfterRestore, resolveCredential } from "../worker/lib/chain/credentials.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -291,6 +292,104 @@ check("roll back (narrowing) needs no step-up", r.state === "shadow");
 r = await quarantine(env, O, "RACE", { reason: "narrowing" });
 check("quarantine (narrowing) needs no step-up", r.state === "quarantined");
 delete env.STEP_UP_ENFORCE;
+
+// ---- #214: every invalid transition in the state table is refused with a typed error ------
+{
+  // One endpoint seeded in each workflow state; every operator action whose `from` excludes
+  // that state must fail with invalid_transition and leave state, allocation and version as they were.
+  const seed = { registered: ["registered", null, 0], verifying: ["verifying", null, 0], verification_failed: ["verifying", "fail", 0],
+    shadow: ["shadow", "pass", 0], canary: ["canary", "pass", 100], serving: ["serving", "pass", 1000], quarantined: ["quarantined", "pass", 0], retired: ["retired", "pass", 0] };
+  check("matrix: the seed covers every workflow state", WORKFLOW_STATES.every((st) => seed[st]), WORKFLOW_STATES.filter((st) => !seed[st]));
+  const ops = {
+    start_verification: (id) => startVerification(env, O, id, { reason: "matrix" }),
+    verification_passed: (id) => recordVerification(env, O, id, sim(), { reason: "matrix" }),
+    approve_canary: (id) => approveCanary(env, P, id, { reason: "matrix" }),
+    increase: (id) => increase(env, P, id, { reason: "matrix" }),
+    roll_back: (id) => rollBack(env, O, id, { reason: "matrix" }),
+    quarantine: (id) => quarantine(env, O, id, { reason: "matrix" }),
+    retire: (id) => retire(env, O, id, { reason: "matrix" }),
+  };
+  const wrong = [];
+  let pairs = 0;
+  for (const st of WORKFLOW_STATES) {
+    for (const [kind, op] of Object.entries(ops)) {
+      if (TRANSITIONS[kind].from.includes(st)) continue;
+      const id = `MX_${st}_${kind}`.toUpperCase();
+      const [es, lv, b] = seed[st];
+      await run(`INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES (?, ?, 'https_rpc', 'designated_owner', 0, 0)`, "p-" + id, "p-" + id);
+      await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+                 VALUES (?, ?, 'fixture-evm', 50, ?, ?, ?, ?, ?, 0, 0)`, id, "p-" + id, es, b, NET, G, lv);
+      await run(`INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state) VALUES (?, 'state_at_block', 'verified')`, id);
+      const before = await db.prepare("SELECT enrollment_state, traffic_bps, version, last_verification FROM provider_endpoints WHERE id = ?").bind(id).first();
+      const c = await code(() => op(id));
+      const after = await db.prepare("SELECT enrollment_state, traffic_bps, version, last_verification FROM provider_endpoints WHERE id = ?").bind(id).first();
+      pairs++;
+      if (c !== "invalid_transition" || JSON.stringify(before) !== JSON.stringify(after) || (await history(db, id)).length) wrong.push({ st, kind, c, before, after });
+    }
+  }
+  check(`matrix: all ${pairs} (state × action) pairs outside the transition table are refused with invalid_transition and change nothing`,
+    pairs >= 25 && wrong.length === 0, wrong.slice(0, 5));
+  const gs = [];
+  for (const st of WORKFLOW_STATES.filter((x) => !TRANSITIONS.guard_quarantine.from.includes(x))) {
+    const r2 = await guard(env, `MX_${st}_${Object.keys(ops).find((k) => !TRANSITIONS[k].from.includes(st))}`.toUpperCase(), "unhealthy", {});
+    gs.push(r2.unchanged === true && r2.state === st);
+  }
+  check("matrix: the automatic guard leaves every state outside its table unchanged (registered, verifying, verification_failed, quarantined, retired)",
+    gs.length === 5 && gs.every(Boolean), gs);
+}
+
+// ---- #214: a guard quarantine notifies once -------------------------------------------------
+{
+  const n0 = (await db.prepare("SELECT COUNT(*) n FROM endpoint_events WHERE endpoint_id = 'CDIV' AND kind = 'guard_quarantine'").first()).n;
+  const again = await guard(env, "CDIV", "finalized_divergence", { shadow: "repeat" });
+  const shadowAgain = await code(() => runShadow(env, O, "CDIV", { candidate: sim({ divergeFrom: 905 }), reference, referenceEndpointId: "REF", samples: samples() }));
+  const n1 = (await db.prepare("SELECT COUNT(*) n FROM endpoint_events WHERE endpoint_id = 'CDIV' AND kind = 'guard_quarantine'").first()).n;
+  const t1 = (await history(db, "CDIV")).filter((t) => t.kind === "guard_quarantine").length;
+  check("guard: one divergence incident gives exactly one operator event and one guard transition, however often the signal repeats",
+    n0 === 1 && n1 === 1 && t1 === 1 && again.unchanged === true && shadowAgain === "invalid_transition", { n0, n1, t1, again, shadowAgain });
+}
+
+// ---- #214 + #210: retiring an endpoint revokes its credential references ----------------------
+{
+  await run(`INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fixture-evm-2','evm','eip155:999999002',?,'FX2',0,0)`, G);
+  await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+             VALUES ('OTHER2', 'fx-ref', 'fixture-evm-2', 1, 'serving', 10000, 'eip155:999999002', ?, 'pass', 0, 0)`, G);
+  const cred = (ref, ep, st, secret) => run(`INSERT INTO chain_credentials (ref, endpoint_id, secret_name, env_class, fingerprint, state, created_by, created_at, verified_at, activated_at)
+             VALUES (?, ?, ?, 'fixture', 'fp:0123abcd', ?, 'u_operator', 1, 1, ?)`, ref, ep, secret, st, st === "active" ? 1 : null);
+  await run(`INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES ('fx-ret', 'fx-ret', 'https_rpc', 'designated_owner', 0, 0)`);
+  await register(env, O, spec("RET", "fx-ret"), { reason: "fixture for retire" });
+  await cred("cred:ret-active", "RET", "active", "FIXTURE_RET_A");
+  await cred("cred:ret-next", "RET", "pending_verification", "FIXTURE_RET_B");
+  await cred("cred:other-active", "OTHER2", "active", "FIXTURE_OTHER");
+  const credState = async (ref) => (await db.prepare("SELECT state FROM chain_credentials WHERE ref = ?").bind(ref).first()).state;
+  const others = async () => JSON.stringify([JSON.parse(await otherChains()),
+    (await db.prepare("SELECT * FROM chain_credentials WHERE endpoint_id <> 'RET' ORDER BY ref").all()).results]);
+  const othersBeforeRetire = await others();
+
+  check("retire with live references needs credentials.rotate too: an analyst is refused and nothing changes",
+    (await code(() => retire(env, N, "RET", { reason: "x" }))) === "forbidden" && (await credState("cred:ret-active")) === "active" && (await state("RET")) === "registered");
+  r = await retire(env, O, "RET", { reason: "decommissioned with its credentials" });
+  const ra = (await audits("RET")).at(-1);
+  check("retire revokes every live credential reference of the endpoint in the same audited batch",
+    r.state === "retired" && (await credState("cred:ret-active")) === "revoked" && (await credState("cred:ret-next")) === "revoked"
+    && JSON.parse(ra.after_json).revoked_refs?.join() === "cred:ret-active,cred:ret-next", { state: r.state, after: ra.after_json });
+  const resolved = await code(() => resolveCredential(env, "RET"));
+  check("…a read through the retired endpoint's reference now fails closed", resolved !== null, resolved);
+  check("retire leaves every other chain's endpoints, capabilities and credential references byte-identical", othersBeforeRetire === await others());
+
+  // A restore from a backup taken before the retire brings the references back as live; the
+  // #210 restore guard re-applies the revocations from the retire's audit row.
+  const trig = (await db.prepare("SELECT sql FROM sqlite_master WHERE name = 'trg_chain_credentials_transition'").first()).sql;
+  db.db.exec("DROP TRIGGER trg_chain_credentials_transition");
+  db.db.exec("UPDATE chain_credentials SET state = 'active', revoked_at = NULL WHERE ref = 'cred:ret-active'");
+  db.db.exec("UPDATE chain_credentials SET state = 'pending_verification', revoked_at = NULL WHERE ref = 'cred:ret-next'");
+  db.db.exec(trig);
+  const g = await reapplyCredentialEndsAfterRestore(env, { now: Date.now() });
+  check("restore: references revoked by retire are revoked again by the restore guard, citing the retire's audit row",
+    (await credState("cred:ret-active")) === "revoked" && (await credState("cred:ret-next")) === "revoked"
+    && g.lowered.filter((x) => x.ref.startsWith("cred:ret-")).every((x) => x.to === "revoked" && x.by_audit_seq === ra.chain_seq)
+    && g.lowered.filter((x) => x.ref.startsWith("cred:ret-")).length === 2 && (await credState("cred:other-active")) === "active", g);
+}
 
 // ---- summary for the console, policy table, audit chain ------------------------------------
 const sum = await endpointSummary(db, "CDIV");
