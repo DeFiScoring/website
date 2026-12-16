@@ -77,6 +77,7 @@ export class PayerLedger {
     const job = { key, job_id: 'run_' + hashOf({ payer: this.payer_id, key }).slice(7, 27), fingerprint: fp, member_id: scope.member_id, book_id: scope.book_id,
       tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version, max_nano: max,
       allocations: null, state: 'reserved', pending_dispatch: true, captured_nano: 0n, refunded_nano: 0n, attempts: [] };
+    job.reserved_at = now;
     this.jobs.set(key, job);
     this.post('hold', job, max, now);
     return { ok: true, job };
@@ -103,6 +104,38 @@ export class PayerLedger {
     return { ok: true, job_id: j.job_id };
   }
 
+  /** Cancel before dispatch: the hold is released with no charge. After dispatch, settle decides. */
+  cancel(key, now) {
+    const j = this.jobs.get(key);
+    if (!j) return { ok: false, code: 'no_reservation' };
+    if (j.state !== 'reserved') return { ok: false, code: `cannot_cancel_${j.state}` };
+    j.state = 'released'; j.no_charge_reason = 'canceled before dispatch'; j.pending_dispatch = false;
+    this.post('usage', j, 0n, now, { reason: j.no_charge_reason });
+    this.post('release', j, -j.max_nano, now);
+    return { ok: true, charged_nano: 0n, released_nano: j.max_nano };
+  }
+
+  /**
+   * Holds past their deadline. Never-dispatched holds expire and release.
+   * Dispatched or uncertain work past the reconciliation deadline is NOT
+   * released (its cost may be real); it is listed for review and keeps
+   * blocking re-execution.
+   */
+  expireHolds(now, { hold_ttl_ms, reconcile_deadline_ms }) {
+    const expired = [], overdue = [];
+    for (const j of this.jobs.values()) {
+      if (j.state === 'reserved' && now - j.reserved_at > hold_ttl_ms) {
+        j.state = 'expired'; j.pending_dispatch = false;
+        this.post('usage', j, 0n, now, { reason: 'hold expired' });
+        this.post('release', j, -j.max_nano, now);
+        expired.push(j.job_id);
+      } else if (['dispatched', 'uncertain'].includes(j.state) && now - j.reserved_at > reconcile_deadline_ms) {
+        overdue.push(j.job_id);
+      }
+    }
+    return { expired, overdue_for_review: overdue };
+  }
+
   /** Crash between delivery and posting: the outcome is unknown until reconciled. */
   markUncertain(key) { const j = this.jobs.get(key); if (j && j.state === 'dispatched') j.state = 'uncertain'; return j?.state; }
 
@@ -121,14 +154,15 @@ export class PayerLedger {
     else if (charge > j.max_nano) reason = 'calculation above the cap';
     else if (!priced.accepted_digest) reason = 'no accepted output';
     else if (priced.permission_ok === false) reason = 'permission lost';
+    else if (priced.rate_revision !== undefined && priced.rate_revision !== j.rate_revision) reason = 'rate revision changed';
     if (reason) {
       j.state = 'released'; j.no_charge_reason = reason;
-      this.post('usage', j, 0n, now, { vendor_nano: priced.nano ?? null, reason });
+      this.post('usage', j, 0n, now, { vendor_nano: priced.nano ?? null, reason, callback_id: priced.callback_id ?? null });
       this.post('release', j, -j.max_nano, now);
       return { ok: true, charged_nano: 0n, released_nano: j.max_nano, reason };
     }
     j.state = 'settled'; j.captured_nano = charge; j.accepted_digest = priced.accepted_digest;
-    this.post('usage', j, 0n, now, { vendor_nano: priced.nano });
+    this.post('usage', j, 0n, now, { vendor_nano: priced.nano, callback_id: priced.callback_id ?? null });
     this.post('capture', j, charge, now);
     this.post('release', j, -(j.max_nano - charge), now);
     return { ok: true, charged_nano: charge, released_nano: j.max_nano - charge };
@@ -171,6 +205,55 @@ export class PayerLedger {
     }
     if (diffs.length) this.frozen = 'reconciliation difference';
     return { ok: diffs.length === 0, diffs };
+  }
+
+  // ── persistence (one Durable Object's SQLite row) and restore ─────────────
+  snapshot() {
+    const big = (_, v) => (typeof v === 'bigint' ? { $n: v.toString() } : v);
+    return JSON.parse(JSON.stringify({
+      payer_id: this.payer_id, period: this.period, caps: this.caps, policy_version: this.policy_version,
+      tariff_multiplier: this.tariff_multiplier, invoice_capacity: this.invoice_capacity, frozen: this.frozen,
+      jobs: [...this.jobs.entries()], journal: this.journal, refunds: [...this.refunds], callbacks: [...this.callbacks],
+    }, big));
+  }
+
+  /**
+   * Rebuild from a snapshot. If the reporting projection (D1) holds journal
+   * entries newer than the snapshot (a backup restored behind reality), they
+   * are replayed so settled work, callbacks and refunds are not forgotten and
+   * cannot be charged again. A projection that disagrees with the snapshot on
+   * an overlapping entry freezes the scope.
+   */
+  static restore(snap, { projection = null } = {}) {
+    const unbig = (v) => (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && '$n' in v ? BigInt(v.$n)
+      : Array.isArray(v) ? v.map(unbig) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unbig(x)])) : v);
+    const s = unbig(snap);
+    const L = new PayerLedger({ payer_id: s.payer_id, period: s.period, caps: s.caps, policy_version: s.policy_version,
+      tariff_multiplier: s.tariff_multiplier, invoice_capacity_nano: s.invoice_capacity });
+    L.caps = s.caps; L.frozen = s.frozen;
+    L.jobs = new Map(s.jobs); L.journal = s.journal; L.refunds = new Set(s.refunds); L.callbacks = new Set(s.callbacks);
+    if (projection) {
+      const p = unbig(projection);
+      for (const e of p) {
+        const mine = L.journal[e.seq - 1];
+        if (mine) {
+          if (mine.kind !== e.kind || mine.job_id !== e.job_id || mine.nano !== e.nano) { L.frozen = 'restore disagrees with projection'; return L; }
+          continue;
+        }
+        L.replayEntry(e);
+      }
+    }
+    return L;
+  }
+
+  replayEntry(e) {
+    const j = [...this.jobs.values()].find((x) => x.job_id === e.job_id);
+    if (!j) { this.frozen = 'projection names an unknown job'; return; }
+    this.journal.push(e);
+    if (e.callback_id) this.callbacks.add(e.callback_id);
+    if (e.kind === 'capture') { j.captured_nano = e.nano; j.state = 'settled'; j.pending_dispatch = false; }
+    if (e.kind === 'usage' && e.reason) { j.state = 'released'; j.no_charge_reason = e.reason; j.pending_dispatch = false; }
+    if (e.kind === 'reversal') { j.refunded_nano += -e.nano; j.state = 'refunded'; if (e.refund_id) this.refunds.add(e.refund_id); }
   }
 
   /** Monthly statement. Rounding happens here only, half-up to `dp` USD places. */
