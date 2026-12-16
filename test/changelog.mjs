@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import {
   NOTES_DIR, START, END, readNotes, parseNote, validate, assemble, release, outside, region, sections,
-  checkChangelog, lostEntries, directSections, expectNotes, parseArgs,
+  checkChangelog, lostEntries, directSections, expectNotes, parseArgs, mergeOrder, landedOrder, isShallow, block,
 } from "../scripts/changelog.mjs";
 import { MANIFEST, checkPublishManifest } from "../scripts/publish-manifest.mjs";
 import { isInternalPath } from "../worker/lib/internal-paths.js";
@@ -114,10 +114,27 @@ const realLog = read(path.join(root, "CHANGELOG.md"));
 const realNotes = validate(readNotes(path.join(root, NOTES_DIR)));
 check(`${NOTES_DIR}/ on this checkout validates`, realNotes.problems.length === 0, realNotes.problems);
 const realAssembled = assemble(realNotes.notes, realLog);
-check("real CHANGELOG.md: every existing section is byte for byte the same after assembly", outside(realAssembled) === realLog);
+check("real CHANGELOG.md: every existing section is byte for byte the same after assembly", outside(realAssembled) === outside(realLog));
 check("real CHANGELOG.md: sentence read by test/api-legacy-shapes.mjs survives assembly", /legacy score endpoints are frozen/i.test(realAssembled));
 check("real CHANGELOG.md: no conflict markers, markers well formed", checkChangelog(realNotes.notes, realLog).length === 0, checkChangelog(realNotes.notes, realLog));
-check("real CHANGELOG.md is not rewritten by this trial (no marker region committed)", region(realLog) === null);
+// Owner decision on #598 (2026-12-16): merge order, assembled file committed.
+// PRs add note files only and never rewrite the region (that would bring the
+// conflict back); the region is refreshed on main. So on any checkout the
+// committed region may lag behind new notes, but it may not hold a section
+// that is no longer a note, and the sections it holds must be in merge order
+// (checked with the full history; a shallow checkout cannot see landing order).
+{
+  const r = region(realLog);
+  check("real CHANGELOG.md carries the assembled marker region (committed, owner decision)", r && !r.error, r);
+  const have = sections(realLog.slice(r.start, r.end)).map((x) => x.heading);
+  const noteHeads = new Set(realNotes.notes.map((n) => n.heading));
+  check("real CHANGELOG.md region holds no section that is not a current note (a released or deleted note was not left behind)",
+    have.every((h) => noteHeads.has(h)), have.filter((h) => !noteHeads.has(h)));
+  if (!isShallow(root)) {
+    const ordered = sections(block(realNotes.notes, landedOrder(root))).map((x) => x.heading).filter((h) => have.includes(h));
+    check("real CHANGELOG.md region lists its sections in merge order (notes newer than the last refresh may be missing)", JSON.stringify(have) === JSON.stringify(ordered), { have, ordered });
+  }
+}
 
 // ---------------------------------------------------------------- CLI args
 
@@ -211,6 +228,62 @@ check(`test/site-build.mjs lists ${NOTES_DIR} as never published`, new RegExp(`N
 for (const out of ["_site", "dist"]) {
   const p = path.join(root, out);
   if (fs.existsSync(p)) check(`${out}/ in this checkout holds no ${NOTES_DIR}`, !fs.existsSync(path.join(p, NOTES_DIR)) && !fs.existsSync(path.join(p, name)));
+}
+
+// ------------------------------------------- merge order (#598 decision)
+
+{
+  const N = (id, slug) => ({ id, slug, file: `${id}-${slug}.md`, section: `## Unreleased — ${slug} (#${id})\n\n- x`, heading: `## Unreleased — ${slug} (#${id})` });
+  const ns = [N(90, "ninety"), N(80, "eighty"), N(70, "seventy"), N(85, "pending")];
+  const landed = new Map([["80-eighty.md", 0], ["90-ninety.md", 1], ["70-seventy.md", 2]]);
+  const got = [...ns].sort(mergeOrder(landed)).map((n) => n.id);
+  check("mergeOrder: not-yet-landed notes first, then most recently landed", JSON.stringify(got) === "[85,80,90,70]", got);
+  check("mergeOrder without history is the number order", JSON.stringify([...ns].sort(mergeOrder(null)).map((n) => n.id)) === "[90,85,80,70]");
+  check("mergeOrder: same landing commit falls back to number order",
+    JSON.stringify([N(5, "a"), N(9, "b")].sort(mergeOrder(new Map([["5-a.md", 0], ["9-b.md", 0]]))).map((n) => n.id)) === "[9,5]");
+  check("block output does not depend on input order with a landed map", block(ns, landed) === block([...ns].reverse(), landed));
+  check("args: --order takes merge or number", parseArgs(["--write", "--order", "number"]).order === "number"
+    && parseArgs(["--write"]).order === "merge" && /merge or number/.test(argErr(["--write", "--order", "date"])));
+
+  const repo2 = path.join(tmpRoot, "repo2");
+  fs.mkdirSync(repo2);
+  git(repo2, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo2, "CHANGELOG.md"), baseLog);
+  fs.mkdirSync(path.join(repo2, NOTES_DIR));
+  fs.writeFileSync(path.join(repo2, NOTES_DIR, "70-seventy.md"), "## Unreleased — Seventy (#70)\n\n- a\n");
+  git(repo2, "add", "-A"); git(repo2, "commit", "-q", "-m", "base");
+  const land = (branch, file, text) => {
+    git(repo2, "checkout", "-q", "-b", branch, "main");
+    fs.writeFileSync(path.join(repo2, NOTES_DIR, file), text);
+    git(repo2, "add", "-A"); git(repo2, "commit", "-q", "-m", branch);
+    git(repo2, "checkout", "-q", "main"); git(repo2, "merge", "-q", "--no-ff", "--no-edit", branch);
+  };
+  land("pr-90", "90-ninety.md", "## Unreleased — Ninety (#90)\n\n- landed first\n");
+  land("pr-80", "80-eighty.md", "## Unreleased — Eighty (#80)\n\n- landed second\n");
+  const lo = landedOrder(repo2);
+  check("landedOrder reads first-parent merges: 80 landed last, then 90, then 70",
+    lo && lo.get("80-eighty.md") === 0 && lo.get("90-ninety.md") === 1 && lo.get("70-seventy.md") === 2, lo && [...lo]);
+  const cli2 = (...a) => spawnSync(process.execPath, [SCRIPT, "--root", repo2, ...a], { encoding: "utf8" });
+  const heads = (out) => sections(out).map((s) => Number(/\(#(\d+)/.exec(s.heading)?.[1])).filter((n) => n >= 70);
+  let p = cli2("--print");
+  check("CLI --print: merge order (80 above 90 though 90 is the higher number)", p.status === 0 && JSON.stringify(heads(p.stdout)) === "[80,90,70]", p.stdout + p.stderr);
+  p = cli2("--print", "--order", "number");
+  check("CLI --print --order number: highest number first", p.status === 0 && JSON.stringify(heads(p.stdout)) === "[90,80,70]", p.stdout);
+  fs.writeFileSync(path.join(repo2, NOTES_DIR, "75-pending.md"), "## Unreleased — Pending (#75)\n\n- on a branch\n");
+  p = cli2("--print");
+  check("CLI --print: a note not yet landed goes above every landed note", JSON.stringify(heads(p.stdout)) === "[75,80,90,70]", p.stdout);
+  fs.rmSync(path.join(repo2, NOTES_DIR, "75-pending.md"));
+  p = cli2("--write"); const w = cli2("--check", "--require-current");
+  check("CLI --write then --check --require-current passes on the full history", p.status === 0 && w.status === 0, w.stdout + w.stderr);
+  const shallow = path.join(tmpRoot, "shallow");
+  execFileSync("git", ["clone", "-q", "--depth", "1", `file://${repo2}`, shallow], { stdio: "ignore" });
+  const cs = (...a) => spawnSync(process.execPath, [SCRIPT, "--root", shallow, ...a], { encoding: "utf8" });
+  p = cs("--write");
+  check("CLI --write on a shallow clone is refused (exit 1, shallow-history), never a silent number order", p.status === 1 && /shallow-history/.test(p.stderr + p.stdout), p.stdout + p.stderr);
+  p = cs("--check", "--require-current");
+  check("CLI --check --require-current on a shallow clone fails on shallow-history", p.status === 1 && /shallow-history/.test(p.stdout), p.stdout);
+  p = cs("--check");
+  check("CLI --check without --require-current on a shallow clone only warns (exit 0)", p.status === 0 && /WARN\s+shallow-history/.test(p.stdout), p.stdout);
 }
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

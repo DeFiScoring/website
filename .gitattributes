@@ -1,5 +1,6 @@
 # A blank context line in a unified diff is one space. That is the diff format, not a mistake.
 docs/handoffs/**/*.patch whitespace=-blank-at-eol
+docs/validation/residual/patches/*.patch whitespace=-blank-at-eol,-blank-at-eof
 # Changelog-checker fixtures (#598) hold a leftover conflict marker and a whitespace-only body on purpose:
 # they are the inputs the checker must reject. Only these three files are exempt.
 test/fixtures/changelog/conflict-changelog/CHANGELOG.md -whitespace conflict-marker-size=64
