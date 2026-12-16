@@ -3991,6 +3991,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "operational-verification",
+   "test": "test/operational-verification.mjs",
+   "status": "main",
+   "note": "session 03 operational verification of #148, #201, #235, #241, #531 and #753-#759 (2026-12-16); frozen fixtures only, lands with PR 956",
+   "pr": 956
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "licence-register",
    "test": "test/licence-register.mjs",
    "status": "main",

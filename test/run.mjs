@@ -324,6 +324,7 @@ const SUITES = [
   ["release-ledger", "release ledger: publication order, rollback target, verify-only runs (#297, #553)"],
   ["licence-register", "source licence register and publish-time check: display/export/API channels, expiry, shared upstream (#195)"],
   ["residual-verification", "frozen-fixture checks for #222 snapshot identity, #234 hash coverage and incomplete inputs, #746 restatement, #750 version-bound approval, #752 correction links"],
+  ["operational-verification", "frozen-fixture checks: divergence records compared sources and times (#201), review-due rule and override expiry before publication (#235), correction retention, freshness age with budget (#241), delayed vs failed work with owner and recovery action (#148)"],
   ["reliability-coverage", "reconcile scheduled coverage vs real service outcomes when telemetry is incomplete; error-budget replay; missing telemetry never improves the level (#753)"],
   ["reliability-authority", "current publication authority before cached/conditional/historical reads; revoked packages never endorsed; tenant-isolated private variants (#754)"],
   ["reliability-restore", "fence restored D1 timelines and revalidate duplicate evidence before publishing; stale writers fenced by generation (#755)"],

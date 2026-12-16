@@ -49,6 +49,23 @@ const n = (v) => Number(v || 0);
 // A job whose queue is not work_items (ingestion keeps per-partition state in
 // job_checkpoints) passes `queue`: async (env, now) → { depth, oldest_due_at,
 // in_progress, parked, total, detail? } | null. null falls back to work_items.
+// What the owner does when a job enters each alerting state (#148). Every
+// state that raises a warning has an entry; healthy and idle raise none.
+// The owner is the job's owner_issue in JOB_CATALOG.
+export const JOB_RECOVERY = Object.freeze({
+  unknown: "Confirm the job_runs table is readable and the job's cron trigger is deployed; no verdict is possible until a run is recorded.",
+  not_firing: "Check the cron trigger in the deployed Worker config against JOB_CATALOG and the last deploy; once fixed, confirm a new row appears in job_runs.",
+  stalled: "Find the run that started and did not finish (job_runs, then Worker logs by run id); let its lease expire rather than clearing it by hand, then confirm the next run finishes.",
+  failing: "Read error_class on the failed runs and the Worker logs; fix the cause or roll back the last release. Do not raise the retry count to hide it.",
+  capped: "Work is carried to the next tick. If it stays capped for several ticks, raise the per-run budget or split the batch through the owner issue.",
+  lagging: "Runs succeed but the backlog is older than its budget: check per-item failures and throughput, then add capacity or defer work under the documented contention limits.",
+});
+
+function alertFields(job, state) {
+  const action = JOB_RECOVERY[state] ?? null;
+  return { owner_issue: JOB_CATALOG[job]?.owner_issue ?? null, recovery_action: action };
+}
+
 export async function jobLag(env, job, { now = Date.now(), thresholds = {}, intervalMs, queue: queueOf } = {}) {
   const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const interval = intervalMs ?? JOB_CATALOG[job]?.interval_ms ?? DAY;
@@ -80,7 +97,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
       ).bind(job, now - t.window_ms).first(),
     ]);
   } catch (e) {
-    if (/no such table/i.test(String(e && e.message))) return { job, state: "unknown", available: false, reason: "tables_missing" };
+    if (/no such table/i.test(String(e && e.message))) return { job, state: "unknown", available: false, reason: "tables_missing", ...alertFields(job, "unknown") };
     throw e;
   }
 
@@ -134,6 +151,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     available: true,
     state,
     warning,
+    ...(warning ? alertFields(job, state) : { owner_issue: JOB_CATALOG[job]?.owner_issue ?? null, recovery_action: null }),
     schedule_interval_ms: interval,
     depth,
     oldest_due_age_ms: oldestDueAge,
