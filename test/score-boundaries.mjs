@@ -141,13 +141,23 @@ try {
     for (const c of cases || []) {
       const w = { ...base, ...c.input };
       votes = w.votes;
-      const r = await computeWalletScore(envAged(w.age_days), WALLET, {
+      const inputs = () => ({
         portfolio: portfolio(w.portfolio_usd, split(w.portfolio_usd, w.portfolio_usd * w.top_share), w.chains),
         defiByChain: [
           lending(w.health_factor),
           ...Array.from({ length: w.lp_chains }, () => liquidity(1, { lpValuedCount: 1, lpValueUsd: w.lp_value_usd })),
         ],
       });
+      const r = await computeWalletScore(envAged(w.age_days), WALLET, inputs());
+      // The same inputs in reverse order (holdings and per-chain DeFi results):
+      // the result must not depend on the order providers answered in.
+      const rev = inputs();
+      rev.portfolio.chains.forEach((ch) => ch.tokens.reverse());
+      rev.defiByChain.reverse();
+      const rr = await computeWalletScore(envAged(w.age_days), WALLET, rev);
+      const sig = (x) => JSON.stringify([x.score, x.score_band, x.raw_h_s, x.coverage, x.adjustments,
+        Object.fromEntries(Object.entries(x.pillars || {}).map(([k, p]) => [k, p.value]))]);
+      check(`Composite: ${c.case}: reordered inputs give an identical score, adjustments and coverage`, sig(rr) === sig(r), { order: sig(r), reversed: sig(rr) });
       const pillars = r.pillars || {};
       const adjustments = (r.adjustments || []).map((a) => [a.name, a.delta]);
       const weighted = Object.entries(PILLAR_WEIGHTS).reduce((s, [k, weight]) => s + weight * (pillars[k]?.value ?? NaN), 0);
