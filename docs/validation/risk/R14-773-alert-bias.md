@@ -32,3 +32,14 @@ PASS  …and is deterministic
 
 ## Unresolved counterfactuals
 - Events prevented by intervention are unobservable. Unobserved outcomes stay unresolved. Both are listed in every net-value conclusion.
+
+## Limitations and unverified claims (2026-12-16 update)
+
+Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verification/2026-12-16-validation.md`). Everything below is fixture evidence only.
+
+- **Limitations.**
+  - Follow-up bias, the value of a second observation and the masks are measured on synthetic records only.
+  - A prevented event is `prevented_unobservable`. It is never a true negative, so the net value carries unresolved counterfactuals by construction.
+- **Unverified.**
+  - No real alert history has been studied; that study needs separate approval.
+  - The decision threshold is reproducible (hashed), but it is not calibrated to observed costs.

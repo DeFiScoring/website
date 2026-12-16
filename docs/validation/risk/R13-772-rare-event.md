@@ -39,3 +39,17 @@ PASS  an uncalibrated wallet probability is never promoted
 - On fixtures the decision is **collect more evidence**. The signature is `blocked_for_owner`.
 - No challenger is compared on real data until the cohort review (#745/#506 prerequisites) is done. No uncalibrated wallet probability is promoted.
 - The tail-dependence challenger for paired market stress is registered but not fitted: it is blocked on the frozen cohort.
+
+## Limitations and unverified claims (2026-12-16 update)
+
+Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verification/2026-12-16-validation.md`). Everything below is fixture evidence only.
+
+- **Since the first record.** The registration now freezes the cohort digest and the calibration rule (equal-width bins). Results from a trimmed cohort, or calibrated under another rule, are refused. Survivorship without a decision-time universe is reported as unchecked, a feature known after prediction time is flagged, rates use fixed denominators, and a post-event score is a miss with no lead time. The suite passes 38/38.
+- **Limitations.**
+  - The fixture has 2 independent events against a support rule of at least 5.
+  - No calibration, lead-time or false-alarm figure here describes a real population.
+  - Survivorship is checked only when the caller supplies the decision-time universe.
+- **Unverified.**
+  - No challenger has been fitted or compared on observed episodes.
+  - The tail-dependence challenger is registered but not fitted.
+  - The decision signature is `blocked_for_owner`.

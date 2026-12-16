@@ -26,3 +26,13 @@ PASS  recreation refuses on mismatch
 
 ## Blocked
 - Replaying real historical cases needs admitted (licensed) source material. Until then, historical inference stays blocked and the synthetic analogues stand in. An independent human reviewer recreating each decision is an owner-arranged step; the code-level recreation (`recreate`) passes.
+
+## Limitations and unverified claims (2026-12-16 update)
+
+Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verification/2026-12-16-validation.md`). Everything below is fixture evidence only.
+
+- **Limitations.**
+  - The Curve-overlap and reserve-news cases are synthetic reconstructions. An unavailable record leaves an unresolved interval.
+  - A source that cannot be admitted blocks historical inference.
+- **Unverified.**
+  - No independent reviewer has recreated a dated decision. The recreation check in the suite runs from the manifest alone, but it was written by this session.

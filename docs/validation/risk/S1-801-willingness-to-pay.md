@@ -30,3 +30,11 @@ Branch `claude/gallant-clarke-365o9k-risk`, revision `wtp-study 0.1.0`. Syntheti
 ## Blocked for the owner
 - **Contact authorization** and **spending authorization** are separate, dated owner decisions bound to the protocol hash. Until they exist, the study stays `deferred` and no evidence is collected.
 - The proceed, narrow or stop decision follows the observed gate. The live price list and product ladder are unchanged.
+
+## Limitations and unverified claims (2026-12-16 update)
+
+Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verification/2026-12-16-validation.md`). Everything below is fixture evidence only.
+
+- **Since the first record.** Payment and renewal count only with a dated record. Each capability reports intent (stated willingness, accepted scope) apart from completed behaviour (payment, renewal), and a `proceed` reached on intent alone says `stated_intent_only`. The suite passes 27/27.
+- **Limitations.** No interview has been run. The study stays `deferred` until the owner gives contact and spending authorization.
+- **Unverified.** There is no willingness-to-pay figure and no completed payment. No pricing claim follows from this record.

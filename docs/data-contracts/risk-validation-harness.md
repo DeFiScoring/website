@@ -10,7 +10,7 @@
   - `budgetMetrics` gives alerts at a fixed review budget, with lead time, false alarms, misses, abstentions and coverage. The miss rate is over every event (an abstained event is a miss); the false-alarm rate is over alerts. A score made at or after its event is not a warning: it is a miss and has no lead time.
 - `zeroEventStatement` gives the rule-of-three bound and never a zero-risk claim. `gate` withholds on too few independent episodes or immature labels.
 - `robustRanking(a, b)` gives a robust ranking only when the order holds in every matched scenario.
-- `preRegister` freezes the plan and the validation cohort (`cohort_ids` → `cohort_digest`); `decisionRecord` refuses results computed on any other cohort. `decisionRecord` records retain, reject or collect more evidence; its signature is blocked for the owner, and forward-looking language is refused. `promotionAllowed` needs calibration.
+- `preRegister` freezes the plan and the validation cohort (`cohort_ids` → `cohort_digest`); `decisionRecord` refuses results computed on any other cohort. `decisionRecord` records retain, reject or collect more evidence; its signature is blocked for the owner, and forward-looking language is refused. `promotionAllowed` needs calibration. The registration also freezes `calibration_rule` (`equal_width_bins`, integer `bins` from 2 to 100) in its hashed body. `registeredCalibration` calibrates only under that rule and returns its `rule_hash`. `decisionRecord` refuses results whose `calibration.rule_hash` differs (`calibration_rule_changed_after_registration`), so the rule cannot be chosen after challengers are compared.
 
 ## `scripts/validation/alert-bias.mjs`
 - `researchRecord` validates allow-listed fields and refuses addresses and raw content.

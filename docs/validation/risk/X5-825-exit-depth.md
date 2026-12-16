@@ -35,3 +35,12 @@ PASS  assumptions grid fields published
 
 ## Limitations
 - No market evidence is admitted, so every depth here is a fixture. The DS-18 bucket definitions are reconstructed (see the contract) and await owner confirmation. L2 timing has no production enrollment.
+
+## Limitations and unverified claims (2026-12-16 update)
+
+Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verification/2026-12-16-validation.md`). Everything below is fixture evidence only.
+
+- **Unverified.**
+  - The DS-18 bucket definitions (42 / 52 / 6) are reconstructed and need the owner's confirmation, because the DS-18 source is not in the repository.
+  - The operational-delay scenarios (keeper outage, liveness delay, disputed quote, missed cash deadline) are scripted. They are not measured from a live venue.
+  - L2 timing has no documented source, so it stays unavailable.

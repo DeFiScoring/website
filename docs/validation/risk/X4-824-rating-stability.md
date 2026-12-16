@@ -34,3 +34,15 @@ PASS  accept / revise / withhold is left to an independent decision
 ## Blocked for owner or independent reviewer
 - Accept, revise or withhold a correction: the evidence is produced (`correctionComparison`); the decision is an independent reviewer's.
 - Running on the real class and wallet models with frozen point-in-time evidence needs the registered cohort (#745, #506 prerequisites still open).
+
+## Limitations and unverified claims (2026-12-16 update)
+
+Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verification/2026-12-16-validation.md`). Everything below is fixture evidence only.
+
+- **Since the first record.** The registration states its data cutoff and a sensitivity range `{ low, high, step }` per threshold, with a positive epsilon. Each sweep reports the cutoff and the score range across the registered range. The suite passes 24/24.
+- **Limitations.**
+  - The sensitivity ranges and tolerances are fixture values.
+  - Hard contractual thresholds are documented discontinuities; inferred bands are not.
+- **Unverified.**
+  - No sweep has been run on a rated cohort.
+  - Accept, revise or withhold is left to an independent decision.
