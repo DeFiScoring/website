@@ -74,12 +74,12 @@ flip("Alarm HF", "worker/lib/alert-state.js", "v < cfg.trigger");
 flip("Clear HF", "worker/lib/alert-state.js", "v >= cfg.clear");
 
 // C01..C06: the composite changes listed in #592. C07..C11: the clamp
-// ceiling and the other four weights.
+// ceiling and the other four weights. C12: the 2026.12 candidate's rule.
 for (const [before, after] of [
   ["Lr.lowestHealthFactor > 2.0)", "Lr.lowestHealthFactor >= 2.0)"],
   ["if (Ph.activeChains >= 3) {", "if (Ph.activeChains > 3) {"],
   ["Lr.lowestHealthFactor < 1.0)", "Lr.lowestHealthFactor <= 1.0)"],
-  ["Ph.topPositionShare > 0.80)", "Ph.topPositionShare >= 0.80)"],
+  ["ph.topPositionShare > 0.80,", "ph.topPositionShare >= 0.80,"],
   ["Math.max(300, Math.min(850, baseScore))", "Math.max(301, Math.min(850, baseScore))"],
   ["(0.35 * Lr.value)", "(0.34 * Lr.value)"],
   ["Math.max(300, Math.min(850, baseScore))", "Math.max(300, Math.min(849, baseScore))"],
@@ -87,6 +87,8 @@ for (const [before, after] of [
   ["(0.15 * Lp.value)", "(0.14 * Lp.value)"],
   ["(0.10 * Gv.value)", "(0.09 * Gv.value)"],
   ["(0.15 * Ag.value)", "(0.14 * Ag.value)"],
+  // C12: the candidate's exact-share comparison (#760).
+  ["ph[EXACT_TOP_BP] > 8000,", "ph[EXACT_TOP_BP] >= 8000,"],
 ]) add("C", "Composite", SCORE, before, after);
 
 // R01..R13: found when the suite was reviewed. How the account age is rounded

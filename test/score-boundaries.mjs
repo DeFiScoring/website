@@ -26,7 +26,7 @@
  */
 import fs from "node:fs";
 import {
-  SCORE_MODEL_VERSION, PILLAR_WEIGHTS, bandForScore, computeWalletScore,
+  SCORE_MODEL_VERSION, EVALUABLE_MODEL_VERSIONS, PILLAR_WEIGHTS, bandForScore, computeWalletScore,
   pillarLoanReliability, pillarPortfolioHealth, pillarLiquidityProvision,
   pillarGovernance, pillarAccountAge,
 } from "../worker/lib/score.js";
@@ -120,62 +120,105 @@ try {
   /* ---------- wallet score: pillar ladders and bands ---------- */
   const model = tableFor("score_model", "SCORE_MODEL_VERSION", SCORE_MODEL_VERSION);
 
-  await ladder("Loan HF", model, "loan_health_factor", (hf) => pillarLoanReliability([lending(hf)]).value);
-  await ladder("Portfolio USD", model, "portfolio_usd", (usd) => pillarPortfolioHealth(portfolio(usd, [usd])).value);
-  await ladder("Largest position", model, "top_position_usd_of_1000",
-    (top) => pillarPortfolioHealth(portfolio(1000, split(1000, top))).value);
-  await ladder("Chains", model, "active_chains", (n) => pillarPortfolioHealth(portfolio(1000, [1000], n)).value);
-  await ladder("LP USD", model, "lp_value_usd",
-    (usd) => pillarLiquidityProvision([liquidity(1, { lpValuedCount: 1, lpValueUsd: usd })]).value);
-  await ladder("LP count", model, "lp_count", (n) => pillarLiquidityProvision([liquidity(n)]).value);
-  await ladder("Age days", model, "account_age_days", async (days) => (await pillarAccountAge(envAged(days), WALLET)).value);
-  await ladder("Votes", model, "governance_votes", async (n) => { votes = n; return (await pillarGovernance({}, WALLET)).value; });
-  await ladder("Wallet band", model, "wallet_band", (score) => bandForScore(score));
+  // The pillar ladders are the same functions in every evaluable version; a
+  // candidate's table repeats them, and they are checked against it as well.
+  async function ladders(model, tag = "") {
+    await ladder(tag + "Loan HF", model, "loan_health_factor", (hf) => pillarLoanReliability([lending(hf)]).value);
+    await ladder(tag + "Portfolio USD", model, "portfolio_usd", (usd) => pillarPortfolioHealth(portfolio(usd, [usd])).value);
+    await ladder(tag + "Largest position", model, "top_position_usd_of_1000",
+      (top) => pillarPortfolioHealth(portfolio(1000, split(1000, top))).value);
+    await ladder(tag + "Chains", model, "active_chains", (n) => pillarPortfolioHealth(portfolio(1000, [1000], n)).value);
+    await ladder(tag + "LP USD", model, "lp_value_usd",
+      (usd) => pillarLiquidityProvision([liquidity(1, { lpValuedCount: 1, lpValueUsd: usd })]).value);
+    await ladder(tag + "LP count", model, "lp_count", (n) => pillarLiquidityProvision([liquidity(n)]).value);
+    await ladder(tag + "Age days", model, "account_age_days", async (days) => (await pillarAccountAge(envAged(days), WALLET)).value);
+    await ladder(tag + "Votes", model, "governance_votes", async (n) => { votes = n; return (await pillarGovernance({}, WALLET)).value; });
+    await ladder(tag + "Wallet band", model, "wallet_band", (score) => bandForScore(score));
+  }
+  await ladders(model);
 
   /* ---------- wallet score: the composite ---------- */
-  if (model) {
-    check("Composite: PILLAR_WEIGHTS are the table's weights", same(PILLAR_WEIGHTS, model.pillar_weights),
+  // Every evaluable version with a table: the served one, and the candidate
+  // (#760), which differs only in the concentration rule.
+  async function composite(model, version, tag) {
+    if (!model) return;
+    check(`${tag}: PILLAR_WEIGHTS are the table's weights`, same(PILLAR_WEIGHTS, model.pillar_weights),
       { expected: model.pillar_weights, actual: PILLAR_WEIGHTS });
     const { base, cases } = model.composite || {};
-    check("Composite: the table has cases", base && Array.isArray(cases) && cases.length > 0, model.composite ?? null);
-    rowCount("Composite", model, "composite.cases", (cases || []).length);
+    check(`${tag}: the table has cases`, base && Array.isArray(cases) && cases.length > 0, model.composite ?? null);
+    rowCount(tag, model, "composite.cases", (cases || []).length);
     for (const c of cases || []) {
       const w = { ...base, ...c.input };
       votes = w.votes;
-      const r = await computeWalletScore(envAged(w.age_days), WALLET, {
+      const inputs = () => ({
         portfolio: portfolio(w.portfolio_usd, split(w.portfolio_usd, w.portfolio_usd * w.top_share), w.chains),
         defiByChain: [
           lending(w.health_factor),
           ...Array.from({ length: w.lp_chains }, () => liquidity(1, { lpValuedCount: 1, lpValueUsd: w.lp_value_usd })),
         ],
       });
+      const r = await computeWalletScore(envAged(w.age_days), WALLET, inputs(), { model: version });
+      // The same inputs in reverse order (holdings and per-chain DeFi results):
+      // the result must not depend on the order providers answered in.
+      const rev = inputs();
+      rev.portfolio.chains.forEach((ch) => ch.tokens.reverse());
+      rev.defiByChain.reverse();
+      const rr = await computeWalletScore(envAged(w.age_days), WALLET, rev, { model: version });
+      const sig = (x) => JSON.stringify([x.score, x.score_band, x.raw_h_s, x.coverage, x.adjustments,
+        Object.fromEntries(Object.entries(x.pillars || {}).map(([k, p]) => [k, p.value]))]);
+      check(`${tag}: ${c.case}: reordered inputs give an identical score, adjustments and coverage`, sig(rr) === sig(r), { order: sig(r), reversed: sig(rr) });
       const pillars = r.pillars || {};
       const adjustments = (r.adjustments || []).map((a) => [a.name, a.delta]);
       const weighted = Object.entries(PILLAR_WEIGHTS).reduce((s, [k, weight]) => s + weight * (pillars[k]?.value ?? NaN), 0);
 
-      check(`Composite: ${c.case} → ${c.score} ${c.band}`,
-        r.scored === true && r.score === c.score && r.score_band === c.band && r.model === SCORE_MODEL_VERSION,
+      check(`${tag}: ${c.case} → ${c.score} ${c.band}`,
+        r.scored === true && r.score === c.score && r.score_band === c.band && r.model === version,
         { expected: [c.score, c.band], actual: [r.score, r.score_band], model: r.model });
-      check(`Composite: ${c.case}: adjustments ${JSON.stringify(c.adjustments)}`, same(adjustments, c.adjustments), adjustments);
+      check(`${tag}: ${c.case}: adjustments ${JSON.stringify(c.adjustments)}`, same(adjustments, c.adjustments), adjustments);
       // The composite's own literals against the published weights: a weight
       // changed in one place and not the other shows here.
-      check(`Composite: ${c.case}: raw_h_s ${c.raw_h_s} is the PILLAR_WEIGHTS-weighted sum of the pillar values`,
+      check(`${tag}: ${c.case}: raw_h_s ${c.raw_h_s} is the PILLAR_WEIGHTS-weighted sum of the pillar values`,
         r.raw_h_s === c.raw_h_s && Math.abs(weighted - r.raw_h_s) < 0.006 &&
           Object.entries(PILLAR_WEIGHTS).every(([k, weight]) => pillars[k]?.weight === weight),
         { expected: c.raw_h_s, raw_h_s: r.raw_h_s, weighted, weights: Object.fromEntries(Object.entries(pillars).map(([k, p]) => [k, p.weight])) });
       for (const [k, value] of Object.entries(c.pillars || {})) {
-        check(`Composite: ${c.case}: ${k} ${value}`, pillars[k]?.value === value, pillars[k]?.value);
+        check(`${tag}: ${c.case}: ${k} ${value}`, pillars[k]?.value === value, pillars[k]?.value);
       }
       if ("top_position_share" in c) {
-        check(`Composite: ${c.case}: reported top position share ${c.top_position_share}`,
+        check(`${tag}: ${c.case}: reported top position share ${c.top_position_share}`,
           pillars.portfolio_health?.topPositionShare === c.top_position_share, pillars.portfolio_health?.topPositionShare);
       }
       if ("unclamped" in c) {
         const unclamped = Math.round(300 + (weighted / 100) * 550) + adjustments.reduce((s, [, delta]) => s + delta, 0);
-        check(`Composite: ${c.case}: ${c.unclamped} before the clamp, ${c.score} after`,
+        check(`${tag}: ${c.case}: ${c.unclamped} before the clamp, ${c.score} after`,
           unclamped === c.unclamped && r.score === c.score, { unclamped, score: r.score });
       }
     }
+    }
+  await composite(model, SCORE_MODEL_VERSION, "Composite");
+  {
+    // The candidate is evaluated only on request; nothing served changes (#760).
+    votes = 5;
+    const w = () => ({ portfolio: portfolio(1000, split(1000, 800.4), 1), defiByChain: [lending(1.6)] });
+    const served = await computeWalletScore(envAged(400), WALLET, w());
+    const cand = await computeWalletScore(envAged(400), WALLET, w(), { model: EVALUABLE_MODEL_VERSIONS[1] });
+    check("Candidate: with no model asked for, the served version scores (80.04%: no penalty, as 2026.11)",
+      served.model === SCORE_MODEL_VERSION && !served.adjustments.some((a) => a.name === "over_concentrated"), { model: served.model, adj: served.adjustments });
+    check("Candidate: asked for by version, it applies its own rule and says so",
+      cand.model === EVALUABLE_MODEL_VERSIONS[1] && cand.adjustments.some((a) => a.name === "over_concentrated"), { model: cand.model, adj: cand.adjustments });
+    check("Candidate: the exact share is not serialised: payload keys are the same under both versions",
+      JSON.stringify(Object.keys(served.pillars.portfolio_health)) === JSON.stringify(Object.keys(cand.pillars.portfolio_health)) &&
+      !/Bp|bp"/.test(JSON.stringify(cand)), Object.keys(cand.pillars.portfolio_health));
+    let refused = false;
+    try { await computeWalletScore(envAged(400), WALLET, w(), { model: "2099.01" }); } catch (e) { refused = e instanceof TypeError; }
+    check("Candidate: an unknown model version is refused, never scored", refused);
+  }
+  for (const v of EVALUABLE_MODEL_VERSIONS.filter((v) => v !== SCORE_MODEL_VERSION)) {
+    const t = TABLES.score_model?.[v];
+    check(`Candidate ${v}: ${FIXTURE} has its score_model table`, !!t, { tables: Object.keys(TABLES.score_model || {}) });
+    await ladders(t, `${v} `);
+    await composite(t, v, `Composite: ${v}`);
+    if (t) allRead("score_model", t, ["pillar_weights", "composite"]);
   }
   allRead("score_model", model, ["pillar_weights", "composite"]);
 
@@ -216,6 +259,13 @@ try {
 }
 
 /* ---------- frozen tables (#592, owner decision 2026-12-16) ---------- */
+// Versions compare as dotted numbers (2026.11 < 2026.12, 1 < 2). A candidate
+// newer than the served version is not published and needs no hash yet.
+const newerOrSame = (v, code) => {
+  const a = String(v).split(".").map(Number), b = String(code).split(".").map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return true;
+};
 // A published version's table never changes. Every table with a recorded hash
 // must still match it, and every version older than the one the code declares
 // must have one: an old version cannot be edited, and a table cannot be
@@ -231,7 +281,7 @@ try {
         check(`Frozen table: ${section} ${v} matches its recorded sha256`, got === recorded[v],
           { recorded: recorded[v], now: got, fix: "a changed table is a new version: restore this one and add the next" });
       } else {
-        check(`Frozen table: ${section} ${v} is not older than the code's version without a recorded sha256`, String(v) === String(code),
+        check(`Frozen table: ${section} ${v} is not older than the code's version without a recorded sha256`, newerOrSame(v, code),
           { version: v, code, now: got, fix: "record this hash in BOUNDARY_TABLE_SHA256 (worker/lib/model-registry.js)" });
       }
     }

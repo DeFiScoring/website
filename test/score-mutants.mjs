@@ -68,7 +68,7 @@ try {
     MUTANTS.filter((m) => m.id.startsWith("M")).map((m) => [m.before, m.after]));
   check("the six composite changes listed in #592 are in the list",
     ["Lr.lowestHealthFactor > 2.0)", "if (Ph.activeChains >= 3) {", "Lr.lowestHealthFactor < 1.0)",
-      "Ph.topPositionShare > 0.80)", "Math.max(300, Math.min(850, baseScore))", "(0.35 * Lr.value)"]
+      "ph.topPositionShare > 0.80,", "Math.max(300, Math.min(850, baseScore))", "(0.35 * Lr.value)"]
       .every((before) => MUTANTS.some((m) => m.area === "Composite" && m.before === before)));
   check("the changes found in review are in the list: age rounding, the above direction, the score-change delta, the pinned budgets",
     [["Age days", /^Math\.ceil\(/], ["Age days", /^Math\.round\(/], ["Alarm above", /v >= cfg\.trigger/], ["Clear above", /v < cfg\.clear/],

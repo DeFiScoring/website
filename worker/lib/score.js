@@ -65,6 +65,29 @@ import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamp } from '.
 // Format is YYYY.MM of the release that introduced the model.
 export const SCORE_MODEL_VERSION = '2026.11';
 
+// The candidate next version (#760, owner decision 2026-12-16). It differs
+// from 2026.11 in one rule: the -50 `over_concentrated` adjustment compares the
+// exact largest-holding share, the same comparison the portfolio pillar bands
+// on, instead of the share rounded to three decimals. Under 2026.11 a holding
+// of 80.04% takes the lower pillar value but escapes the penalty.
+//
+// It is not served. Production scores stay on SCORE_MODEL_VERSION until the
+// candidate passes change control (#185: registration, approved review, shadow
+// run, canary plan, promotion); promotion then sets SCORE_MODEL_VERSION to it.
+// Until then it is evaluated only when asked for: computeWalletScore(..., { model }).
+export const CANDIDATE_MODEL_VERSION = '2026.12';
+export const EVALUABLE_MODEL_VERSIONS = Object.freeze([SCORE_MODEL_VERSION, CANDIDATE_MODEL_VERSION]);
+
+// Whether the concentration penalty applies, per version.
+const OVER_CONCENTRATED = Object.freeze({
+  // 2026.11: the reported share, rounded to three decimals (80.04% -> 0.8: no penalty).
+  '2026.11': (ph) => ph.topPositionShare != null && ph.topPositionShare > 0.80,
+  // 2026.12: the exact share in basis points (1e-6 bp resolution, so float
+  // noise cannot decide a boundary): above 8000 bp (80.00%) applies, exactly
+  // 8000 bp does not. 80.004% is 8000.4 bp and applies, like the pillar band.
+  '2026.12': (ph) => Number.isFinite(ph[EXACT_TOP_BP]) && ph[EXACT_TOP_BP] > 8000,
+});
+
 export const BANDS = [
   { key: 'excellent', label: 'Excellent', floor: 720 },
   { key: 'good',      label: 'Good',      floor: 660 },
@@ -250,6 +273,8 @@ export function pillarLoanReliability(defiByChain) {
 // Pillar 2: Portfolio health — diversification + size.
 // =============================================================================
 
+const EXACT_TOP_BP = Symbol('topPositionShareBp');
+
 export function pillarPortfolioHealth(portfolio) {
   if (!portfolio || !portfolio.success || (portfolio.portfolioFiat || 0) === 0) {
     return { real: false, value: 50, totalUsd: 0, activeChains: 0,
@@ -291,11 +316,16 @@ export function pillarPortfolioHealth(portfolio) {
   const chainBonus = activeChains >= 3 ? 10 : activeChains >= 2 ? 5 : 0;
 
   const value = Math.min(100, Math.round(diversityScore * 0.5 + sizeScore * 0.5 + chainBonus));
-  return {
+  const out = {
     real: true, value, totalUsd: total, activeChains,
     topPositionShare: Number(topShare.toFixed(3)), top3Share: Number(top3Share.toFixed(3)),
     rationale: `$${Math.round(total).toLocaleString()} across ${activeChains} chain(s); top position ${Math.round(topShare*100)}% of portfolio.`,
   };
+  // The exact share in basis points, for the 2026.12 concentration rule. Not
+  // enumerable, so payloads and stored rows keep their shape. Rounded to the
+  // nearest 1e-6 bp, so a share computed as 0.8000000000000002 is 8000.
+  Object.defineProperty(out, EXACT_TOP_BP, { value: Math.round(topShare * 1e10) / 1e6, enumerable: false });
+  return out;
 }
 
 // =============================================================================
@@ -572,7 +602,8 @@ export async function pillarAccountAge(env, wallet) {
 // Main entry: compute everything in parallel, fold into one score payload.
 // =============================================================================
 
-export async function computeWalletScore(env, wallet, { portfolio, defiByChain } = {}) {
+export async function computeWalletScore(env, wallet, { portfolio, defiByChain } = {}, { model = SCORE_MODEL_VERSION } = {}) {
+  if (!EVALUABLE_MODEL_VERSIONS.includes(model)) throw new TypeError(`unknown wallet model version ${model}`);
   // Pillars 1, 2, 3 work off T3/T4 outputs that the caller passed in.
   // Pillars 4, 5 fan out their own HTTP calls (Snapshot + Etherscan).
   const [Lr, Ph, Lp, Gv, Ag] = await Promise.all([
@@ -628,7 +659,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
       scored: false,
       score: null,
       score_band: "unscored",
-      model: SCORE_MODEL_VERSION,
+      model,
       reason,
       explanation: reason === "no_onchain_history"
         ? "This wallet has no on-chain footprint yet — no transactions, balances, " +
@@ -673,7 +704,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     baseScore -= 150;
     adjustments.push({ name: 'liquidation_risk', delta: -150, reason: `HF < 1.0 (${Lr.lowestHealthFactor.toFixed(2)})` });
   }
-  if (Ph.topPositionShare != null && Ph.topPositionShare > 0.80) {
+  if (OVER_CONCENTRATED[model](Ph)) {
     baseScore -= 50;
     adjustments.push({ name: 'over_concentrated', delta: -50, reason: `${Math.round(Ph.topPositionShare*100)}% in single position` });
   }
@@ -695,7 +726,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     scored: true,
     score,
     score_band,
-    model: SCORE_MODEL_VERSION,
+    model,
     coverage,
     raw_h_s: Number(Hs.toFixed(2)),
     pillars: {
