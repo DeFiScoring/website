@@ -34,6 +34,7 @@ Others were merging while this was prepared (six PRs merged between 23:43Z and 2
 | 7 | [Independent model review, permitted use, regulatory](07-model-review-permitted-use-regulatory.md) | owner, risk |
 | 8 | [Positioning, customer discovery, score naming](08-positioning-discovery-naming.md) | owner, product |
 | 9 | [Go / narrow / stop decision packets](09-decision-packets.md) | owner, reviewers |
+| 12 | [Public claims, trust page and permitted use (#539–#545, #820, #823)](12-claims-trust-verification.md) · [lint findings](12-claims-lint-2026-12-16.json) | owner, maintainers |
 | 11 | [Capacity, cost and paid-usage verification (#193, #203, #254, #528, #786, #793, #856–#861)](11-capacity-cost-usage-verification.md) | owner, maintainers |
 | 10 | [Owner decision register: every owner-only item, with evidence, safe options and next action](10-owner-decision-register.md) | owner |
 

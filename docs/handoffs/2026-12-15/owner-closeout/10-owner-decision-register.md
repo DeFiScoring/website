@@ -77,6 +77,10 @@ State as of 2026-12-16 00:45Z, `main` `580e24b`. Since the owner's instruction a
 
 R35–R39 are in [packet 11](11-capacity-cost-usage-verification.md#owner-decisions-surfaced-none-taken): Pro's AI explanation allowance (#856), calendar vs rolling monthly ceiling (#861), Gateway upstream evidence (#786), the isolated environment (#80, #203) and retention durations (#193, #793).
 
+## Added from packet 12 (claims, trust page, permitted use)
+
+R40–R43 are in [packet 12](12-claims-trust-verification.md#owner-actions-surfaced-none-taken): processor attestation, the incident contact destination, production retention values, and whether to withdraw the compliance-grade labels before their exceptions expire.
+
 ## Owner decisions not prepared in this pack
 
 #193 (Cloudflare architecture and cost ceiling), #202 (later-infrastructure register), #223 (access classes and paid-tier fixtures), #528 (compute outside Cloudflare), #530 (offline model toolchain). Their issue bodies hold the options.
