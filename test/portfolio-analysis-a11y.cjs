@@ -13,8 +13,8 @@
 // styled as breached, keyboard reach of scroll regions and route details, the
 // load announcement, no horizontal overflow, no browser storage written.
 //
-// Not part of `npm test` (needs _site/ and a browser). CI runs it in the
-// "Jekyll site build" job. Locally: npm run build && node test/portfolio-analysis-a11y.cjs
+// Not part of `npm test` (needs a built site and a browser). CI runs it in the
+// tests.yml site build job. Locally: npm run build && node test/portfolio-analysis-a11y.cjs
 "use strict";
 
 const fs = require("node:fs");
