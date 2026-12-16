@@ -292,23 +292,33 @@
 
   /* ---------------- headline ---------------- */
 
+  // #524: the two status sentences every legacy card states (see
+  // test/legacy-model-cards.mjs STATUS_SENTENCES).
+  var VALIDATION_STATUS = "Not yet validated against outcomes. It does not state a probability of default, loss or exploit.";
+
   function drawSummary(data, meta) {
     var head = el("score-headline");
     var stamp = el("score-stamp");
     if (head) {
       if (!data.scored || data.score == null) {
         head.textContent = "No score yet — nothing has been read on-chain for this wallet.";
-      } else if (meta.key === "excellent") {
-        head.textContent = (data.score - meta.floor) + " points clear of the Excellent threshold.";
       } else {
-        head.textContent = (720 - data.score) + " points from Excellent (720).";
+        // #523: the Excellent floor comes from the shared band table
+        // (score-bands.js), never a typed 720.
+        var top = B.BANDS[0];
+        head.textContent = meta.key === top.key
+          ? (data.score - top.floor) + " points clear of the " + top.label + " threshold."
+          : (top.floor - data.score) + " points from " + top.label + " (" + top.floor + ").";
       }
     }
     if (stamp) {
       var bits = [];
       if (data.updated_at) bits.push("Computed " + new Date(data.updated_at).toLocaleString());
       if (data.model) bits.push("model " + data.model);
-      stamp.textContent = bits.join(" · ");
+      // #524: the validation status travels with the number (model card:
+      // docs/models/cards/legacy/wallet-credit.md).
+      var status = data.scored !== false && data.score != null ? VALIDATION_STATUS : "";
+      stamp.textContent = bits.join(" · ") + (bits.length && status ? " · " : "") + status;
     }
   }
 

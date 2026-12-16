@@ -142,21 +142,9 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
-  function gradeFor(score) {
-    return score >= 800 ? "A+" : score >= 750 ? "A" : score >= 700 ? "A-"
-         : score >= 650 ? "B"  : score >= 600 ? "B-" : score >= 550 ? "C"
-         : score >= 500 ? "C-" : "D";
-  }
-  function tierFor(score) {
-    return score >= 750 ? "Low Risk" : score >= 650 ? "Moderate Risk"
-         : score >= 550 ? "Elevated Risk" : "High Risk";
-  }
-  function color(score) {
-    if (score >= 750) return "#2bd4a4";
-    if (score >= 650) return "#8a5cff";
-    if (score >= 550) return "#f5b042";
-    return "#fc6464";
-  }
+  function gradeFor(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
+  function tierFor(score) { return globalThis.DefiRwaGrades.tierOf(score); }
+  function color(score) { return globalThis.DefiRwaGrades.colorOf(score, ["#2bd4a4", "#8a5cff", "#f5b042", "#fc6464"]); }
   function riskBadge(level) {
     if (level === "Low")    return { bg: "rgba(43,212,164,.15)", fg: "#2bd4a4" };
     if (level === "Medium") return { bg: "rgba(245,176,66,.15)", fg: "#f5b042" };

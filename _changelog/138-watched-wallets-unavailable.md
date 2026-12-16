@@ -1,4 +1,3 @@
-## Unreleased — Watched wallets: a failed list read says "unavailable", not "no wallets" (#138, #226, #581)
+## Unreleased — Watched wallets: a failed list read says "unavailable", not "no wallets" (#138, #226)
 - `/dashboard/watchlist/` showed "No watched wallets yet" when `GET /api/watched-wallets` failed (500, 503, a body without `entries`, or a network error). It now shows an "Unavailable" alert that says the list is not empty, with a keyboard-reachable "Try again". A real empty list, a never-scanned wallet ("no scan yet") and the signed-out prompt are unchanged. `test/states-a11y.cjs` covers each case at 390px, 1280px and 200% zoom; 30 of its new checks fail on the previous page.
 - `/research/watchlists/` linked the unbuilt `/dashboard/watchlist.html`; it now links `/dashboard/watchlist/`, and `test/site-build.mjs` no longer allows any dead internal link.
-- `test/claims.mjs` (simulator check) and `test/canvas-inventory.mjs` failed whenever `dist/` existed, because their source walks also read the Pages build. Both walks now skip `_site/` and `dist/`; a claims check holds the admin-only walk to that.

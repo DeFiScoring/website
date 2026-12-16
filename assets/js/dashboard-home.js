@@ -193,6 +193,17 @@
   // renderBreakdown are gone — the first was a second copy of the arc, and the
   // second plotted f.weight, which is 35/25/15/10/15 for every wallet on the
   // platform and therefore told a reader nothing about their own score.
+  // #523: the Excellent floor comes from the shared band table
+  // (assets/js/score-bands.js, pinned to worker/lib/score.js BANDS by
+  // test/facts.mjs), never a typed 720.
+  function headline(value) {
+    var top = B.BANDS[0];
+    var gap = value - top.floor;
+    return gap >= 0
+      ? gap + " points clear of the " + top.label + " threshold."
+      : (-gap) + " points from " + top.label + " (" + top.floor + ").";
+  }
+
   function renderCredential(score) {
     var unscored = score.scored === false || score.score == null;
     var gauge = document.getElementById("score-mini-circle");
@@ -212,9 +223,7 @@
     if (head) {
       head.textContent = unscored
         ? "No score yet — nothing has been read on-chain for this wallet."
-        : score.score >= 720
-          ? (score.score - 720) + " points clear of the Excellent threshold."
-          : (720 - score.score) + " points from Excellent (720).";
+        : headline(score.score);
     }
 
     var stamp = document.getElementById("score-mini-meta");

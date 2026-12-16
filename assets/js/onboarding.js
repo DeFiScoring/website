@@ -378,11 +378,16 @@
           '<div class="defi-ob__score-num">' + score + '</div>' +
           '<div class="defi-ob__score-band">' +
             '<strong>' + band + '</strong>' +
-            (score >= 670 ? "Looking great — you're ahead of most wallets we score." : "We'll show you how to improve in a moment.") +
+            // #523: no comparative claim; nothing measures how other wallets score.
+            "We'll show you what moves it in a moment." +
           '</div>' +
         '</div>';
       document.getElementById("ob-next2").disabled = false;
-      if (score >= 670) confetti();
+      // #523: celebrate the top two bands of the shared table (score-bands.js),
+      // not a typed 670 that is no band floor.
+      var bands = window.DefiBands;
+      var key = bands ? bands.keyFor(score) : null;
+      if (key === "excellent" || key === "good") confetti();
     } catch (e) {
       document.getElementById("ob-score-area").innerHTML =
         '<div style="color:var(--defi-warn);text-align:center">' +

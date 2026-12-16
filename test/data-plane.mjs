@@ -71,6 +71,21 @@ check("every binding type listed for any phase belongs to a component",
   PHASES.every((p) => (rec.binding_types_by_phase[p] || []).every((b) => owned.has(b))));
 check("phases only add binding types", PHASES.slice(1).every((p, i) => rec.binding_types_by_phase[PHASES[i]].every((b) => rec.binding_types_by_phase[p].includes(b))));
 
+// --- cron count (#82): the M0 schedule cell names every configured cron ------
+// The record said "Three crons" after #144 added the */30 ingest trigger.
+{
+  const crons = wrangler.triggers?.crons || [];
+  const WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  const cell = String(rec.components.scheduled_triggers?.by_phase?.M0 || "");
+  const m = cell.match(/^(\w+) crons?\b/i);
+  const stated = m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : WORDS.indexOf(m[1].toLowerCase())) : null;
+  check(`scheduled_triggers M0 states the number of crons in wrangler.jsonc (${crons.length})`, stated === crons.length, { stated: m?.[1], crons });
+  const cadence = { "17 3 * * *": /daily/i, "*/5 * * * *": /5-minute/, "*/15 * * * *": /15-minute/, "*/30 * * * *": /30-minute/ };
+  const unnamed = crons.filter((c) => !(cadence[c] && cadence[c].test(cell)));
+  check("scheduled_triggers M0 names each configured cron's cadence", unnamed.length === 0, unnamed);
+  check("the prose renders the same M0 schedule cell", md.includes(cell));
+}
+
 // --- M1 availability ---------------------------------------------------------
 const m1 = COMPONENTS.filter((c) => rec.components[c].introduced === "M1");
 check("every component introduced in M1 states plan availability and, unless available, an interim path on existing bindings",

@@ -113,11 +113,11 @@ repository's browser suites were run in.
 
 ## Fixed on this branch
 
-F1, F2 and F3 are fixed on `claude/dreamy-sagan-udye7x` (see `_changelog/138-watched-wallets-unavailable.md`).
-`test/canvas-inventory.mjs` had the same `dist/` leak as F1 and is fixed with it.
-With `dist/` present, `npm test` gives 251/251 suites and 14,139/14,139 checks.
+F2 and F3 are fixed on `claude/dreamy-sagan-udye7x` (see `_changelog/138-watched-wallets-unavailable.md`).
 `test/states-a11y.cjs` gives 105/105 on the fix, and 75/105 on the previous
-watchlist page.
+watchlist page. F1, and the same `dist/` leak in `test/canvas-inventory.mjs`,
+were fixed on main by `4c14696b` (#581): repository scans read tracked source
+only.
 
 ## Where each failure was filed
 

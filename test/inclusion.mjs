@@ -187,6 +187,15 @@ const subj = (n, t = "asset") => ({ subject_type: t, subject_id: a(n) });
     .run("ast_" + "7".repeat(26), now, ...prov);
   const c = await inclusionCounts(db);
   check("counts: a catalogued asset with no decision row is pending, and the identity still holds", c.undecided === 1 && c.pending === 2 && c.included + c.unranked + c.excluded + c.pending === c.catalogued, c);
+  // #153: catalogued is a sum of its parts, so also count it independently, as
+  // the distinct union of registry assets and subjects with a current decision.
+  // A subject double-counted or dropped by the bucket queries fails here.
+  const independent = db.db.prepare(`SELECT COUNT(*) AS n FROM (
+      SELECT CASE asset_kind WHEN 'fungible' THEN 'asset' ELSE 'nft_collection' END AS t, id AS s FROM registry_assets
+      UNION SELECT subject_type, subject_id FROM inclusion_decisions WHERE superseded_at IS NULL)`).get().n;
+  check("counts: catalogued equals an independent distinct count of registry assets ∪ decided subjects", c.catalogued === independent, { c, independent });
+  const dupes = db.db.prepare("SELECT subject_type, subject_id, COUNT(*) AS n FROM inclusion_decisions WHERE superseded_at IS NULL GROUP BY 1, 2 HAVING n > 1").all();
+  check("counts: no subject has two current decisions (each is counted once)", dupes.length === 0, dupes);
 }
 
 const failed = results.filter((r) => !r.ok);

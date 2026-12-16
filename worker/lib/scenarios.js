@@ -236,7 +236,7 @@ function resolveParameters(t, request) {
 
 function legKey(l) { return `${l.position_id}|${(l.path || []).join(">")}`; }
 
-function checkLegs(legs) {
+export function checkLegs(legs) {
   if (!Array.isArray(legs)) return fail("invalid_request", 400, { field: "inputs.legs" });
   // Shape first, over every leg, so the error named does not depend on input
   // order: the first bad leg in canonical-JSON order is reported.
