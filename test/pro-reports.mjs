@@ -9,6 +9,7 @@ import { resolveCapabilities, can, PERSONAL_ACTIONS, RESTRICTED_ACTIONS, EVALUAT
 import { buildRevision, verifyRevision, SECTION_SCHEMAS } from "../assets/js/pro/revision.js";
 import { createLibrary, memoryStorage, draftFromView, switchBook, TEMPLATES } from "../assets/js/pro/library.js";
 import { defaultLayout, moveSection, setNotes, previewModel, computedFacts, currencySwitch, MANDATORY_DISCLOSURES } from "../assets/js/pro/composer.js";
+import { portfolioHandoff, numberToDecimal, writeHandoff, HANDOFF_KEY } from "../assets/js/pro/handoff.js";
 import { toJSON, toCSV, parseCSV, toPrintHTML, filenameFor, deliver, printReport, csvCell } from "../assets/js/pro/export.js";
 
 const results = [];
@@ -241,6 +242,55 @@ if (py) {
   console.log("NOT RUN  #778 outside-the-app re-import: python3 unavailable on this runner");
 }
 fs.rmSync(outDir, { recursive: true, force: true });
+
+// ---------------- #743 portfolio → report hand-off ----------------
+{
+  const W = "0xD8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+  const PORT = {
+    address: W, fiat: "USD", updatedAt: "2026-12-16T10:00:00Z",
+    positions: [
+      { name: "Native ETH", chain: "Ethereum", chainId: "eth", amount: 1.5, symbol: "ETH", value_usd: 3000.1, price_status: "priced", contract: "native" },
+      { name: "USDC", chain: "Base", chainId: "base", amount: 250, symbol: "USDC", value_usd: 250, price_status: "priced", contract: "0xa" },
+      { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" },
+    ],
+    chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }, { chain: "eth", chainName: "Ethereum", error: null }],
+  };
+  const h = portfolioHandoff(PORT);
+  check("#743 hand-off: a portfolio response becomes a report-handoff/1", h.ok && h.handoff.schema === "report-handoff/1", h);
+  const text = JSON.stringify(h.handoff);
+  check("#743 hand-off: the wallet address appears in no id or label", !text.toLowerCase().includes(W.toLowerCase()), null);
+  const r = buildRevision(h.handoff.input);
+  check("#743 hand-off: the input freezes into a revision", r.ok, r.error);
+  check("#743 hand-off: an unpriced holding is missing/no_price and counted, never valued at 0",
+    r.ok && r.revision.coverage.label === "2 of 4 assessed" && r.revision.positions.some((p) => p.status === "missing" && p.reason === "no_price" && p.value === null), r.revision?.coverage);
+  check("#743 hand-off: the subtotal is the exact sum of the priced rows (3250.1)", r.ok && r.revision.subtotals[0].value_assessed === "3250.1", r.revision?.subtotals);
+  check("#743 hand-off: an unpriced row makes it exceptions-only, not withheld", r.ok && r.revision.state === "exceptions_only", r.revision?.state);
+  check("#743 hand-off: a chain whose scan failed is one excluded row (scan_failed) in the report's exceptions; the healthy chain is not",
+    r.ok && r.revision.exclusions.filter((x) => x.reason === "scan_failed").length === 1 && h.handoff.view.selected.some((s) => s.label === "Arbitrum: not scanned") && !h.handoff.view.selected.some((s) => /Ethereum: not scanned/.test(s.label)), r.revision?.exclusions);
+  check("#743 hand-off: view and input name the same opaque book", h.handoff.view.book_id === h.handoff.input.book_id && /^bk_w_[0-9a-f]{16}$/.test(h.handoff.input.book_id), h.handoff.view.book_id);
+  const h2 = portfolioHandoff({ ...PORT, positions: [...PORT.positions].reverse(), address: W.toLowerCase() });
+  check("#743 hand-off: row order and address case do not change the revision digest", buildRevision(h2.handoff.input).revision?.digest === r.revision?.digest, null);
+  const draft = draftFromView(h.handoff.view, { template: "personal_risk_review", now: "2026-12-16T10:00:00Z" });
+  check("#743 hand-off: the draft carries every holding and the unscanned chain as subjects", draft.scope.subjects.length === 4 && draft.book_id === h.handoff.input.book_id, draft.scope);
+
+  const eurOk = portfolioHandoff({ ...PORT, fiat: "EUR", fx: { status: "observed", rate: 0.92, as_of: "2026-12-16T09:00:00Z", source: "fixture" } });
+  const eurR = buildRevision(eurOk.handoff.input);
+  check("#743 hand-off: a non-USD response records the dated rate the API priced with, with evidence",
+    eurR.ok && eurR.revision.state !== "withheld" && eurOk.handoff.input.fx.EUR?.rate === "0.92" && eurOk.handoff.input.evidence.some((e) => e.id === eurOk.handoff.input.fx.EUR.evidence_id), eurOk.handoff.input.fx);
+  const eurNo = portfolioHandoff({ ...PORT, fiat: "EUR", fx: { status: "unavailable", rate: null } });
+  check("#743 hand-off: non-USD figures with no observed rate are withheld as fx_unknown, not relabelled",
+    buildRevision(eurNo.handoff.input).revision?.state === "withheld" && buildRevision(eurNo.handoff.input).revision.qualifications.some((q) => q.code === "fx_unknown"), null);
+
+  check("#743 hand-off: no wallet → no_wallet; nothing at all → no_positions",
+    portfolioHandoff({ positions: [] }).reason === "no_wallet" && portfolioHandoff({ address: W, positions: [] }).reason === "no_positions", null);
+  check("#743 hand-off: an empty wallet with a failed chain still hands off (the failure is the content)",
+    portfolioHandoff({ address: W, positions: [], chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "x" }] }).ok, null);
+  check("#743 hand-off: numbers become plain decimals; NaN, negative and huge become null",
+    numberToDecimal(1e-7) === "0.0000001" && numberToDecimal(3000.1) === "3000.1" && numberToDecimal(0) === "0" && numberToDecimal(NaN) === null && numberToDecimal(-1) === null && numberToDecimal(1e22) === null, null);
+  const ss = memoryStorage({}); const denied = memoryStorage({ deny: true });
+  check("#743 hand-off: written under the shared key; a denied store reports false",
+    writeHandoff(ss, h.handoff) && JSON.parse(ss.getItem(HANDOFF_KEY)).schema === "report-handoff/1" && writeHandoff(denied, h.handoff) === false, null);
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-reports: ${results.length - failed}/${results.length} passed`);

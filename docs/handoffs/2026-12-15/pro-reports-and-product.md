@@ -26,15 +26,26 @@ All data is synthetic. No production setting, secret, binding, billing record, D
 | #817 | `assets/js/pro/plans.js`, `pricing/index.html` (flagged section and row), `assets/css/pricing.css` (fixes 29px overflow at 320px, present before this change) |
 | #820 | `assets/js/pro/trust.js`, `trust/index.html`, `scripts/publish-manifest.json` (`trust` added to top-level; reviewed allowlist change) |
 
+## Portfolio to report (#743)
+
+With `pro_reports` on, the portfolio page shows "Create a report from this portfolio" once holdings load. `assets/js/pro/handoff.js` turns the loaded response into a `report-handoff/1`, which the page writes to this tab's `sessionStorage`. The Reports page reads it once, drops `?from=`, and starts a draft over those holdings.
+
+- An unpriced holding is `missing` / `no_price`: counted in coverage and never valued at 0.
+- A chain whose scan failed is one `excluded` row with reason `scan_failed`, so the report's exceptions table names it.
+- Figures stay in the currency the API priced them in. A non-USD report records the dated rate the API used; without an observed rate it is withheld as `fx_unknown`.
+- The wallet address appears in no id, label or page text. The book id and row ids are digests.
+- A late response for a wallet that is no longer selected does not show the link.
+- A reload or stale `?from=` link says the data is gone instead of starting on sample data.
+
 ## Test record
 
 | Suite | Kind | Result |
 |---|---|---|
-| `test/pro-reports.mjs` | node, no network | 97/97 |
+| `test/pro-reports.mjs` | node, no network | 113/113 |
 | `test/pro-review.mjs` | node, D1 shim with every migration plus the proposed SQL | 56/56 |
 | `test/pro-product.mjs` | node | 107/107 |
 | `test/pro-ui.cjs` | Chromium, `_site/` | 30/30 |
-| `test/pro-shell.cjs` | Chromium, flag-on build plus `_site/` | 24/24 |
+| `test/pro-shell.cjs` | Chromium, flag-on build plus `_site/` | 32/32 |
 | `npm test` (whole suite) | node | 251/251 suites, 14141/14141 checks |
 
 `test/site-build.mjs` and `test/pages-router.mjs` list every built page. They now include `/dashboard/reports/` and `/trust/`, and the dashboard count is 25 instead of 24. Both pages are built while their flags are off: Reports is noindex and not linked from navigation, and Trust is not linked.
@@ -81,7 +92,7 @@ Failure cases exercised:
 
 | Item | Blocker |
 |---|---|
-| Real wallet and portfolio data into a report | Pages that write the `defiscoring.pro.handoff` session key: portfolio, watchlist, research and loan detail (#810 screen). The Reports page accepts the hand-off; no existing page writes it yet. |
+| Watchlist, research and loan-detail data into a report | The portfolio page now writes the hand-off (see below). The watchlist, research and loan-detail pages do not yet; their screens belong to #810 and the upstream issues. |
 | #810–#816, #818 and #819 screens | Contracts and tests are done. Screens inside the existing inbox, alerts, protocol, research, settings and admin pages depend on #719/#720/#791, #721/#757/#792, #729/#760, #730/#763, #728/#731/#732, #768–#771, #735 and #739/#740. |
 | #818 admission | The real admission file comes from #785. The fixture marks every production candidate pending or denied, and `CONTROLS_LIVE = false`. |
 | #744 field permissions | `restricted_fields` and source `permits` are inputs here. The policy that fills them is #744's. |

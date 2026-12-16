@@ -91,3 +91,15 @@ Failures are recorded as recoverable job states: render failure, missing object,
 - `status()` reports the last successful cutoff and missed periods, with a note that nothing is monitored between runs.
 
 Comparisons (`assets/js/pro/compare.js`) pin two digests and attribute changes to `market`, `holdings`, `coverage_changed`, `new_unsupported_holding` and `model_revision`. A trend percentage is suppressed whenever the two periods differ in denominator, model, currency, coverage completeness or unresolved rows, and the reasons are listed.
+
+## Page hand-off (`report-handoff/1`)
+
+Another page starts a report by writing `sessionStorage["defiscoring.pro.handoff"]` and linking to `/dashboard/reports/?from=<source>`. Nothing is sent to the server.
+
+```
+{ "schema": "report-handoff/1",
+  "view":  { "source", "route", "book_id", "cutoff", "selected": [{ "id", "kind", "label" }], "excluded": [] },
+  "input": <a buildRevision input; input.book_id === view.book_id> }
+```
+
+The Reports page reads the key once and removes it, then drops `?from=` from the address. A missing or malformed hand-off shows a notice; it never falls back to sample data. `assets/js/pro/handoff.js` (`portfolioHandoff`) builds one from the `/api/portfolio` response. Its rules are in the handoff record of 2026-12-15.

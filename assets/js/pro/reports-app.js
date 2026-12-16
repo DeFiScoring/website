@@ -7,7 +7,8 @@
 // keeps local work usable.
 //
 // Hand-off contract for deep links: another page writes a revision input to
-// sessionStorage["defiscoring.pro.handoff"] = { view, input } and links to
+// sessionStorage["defiscoring.pro.handoff"] = { schema: "report-handoff/1", view, input }
+// (assets/js/pro/handoff.js builds it for the portfolio page) and links to
 // /dashboard/reports/?from=<source>. The page reads it once and clears it.
 // ----------------------------------------------------------------------------
 
@@ -242,6 +243,13 @@ function saveDraft() {
   else out.textContent = `Not saved (${r.reason === "storage_full" ? "storage is full" : r.reason === "storage_denied" ? "this browser blocks storage" : "storage error"}). Export JSON to keep a copy, or retry.`;
 }
 
+// A hand-off must name its schema and carry a view and an input for the same
+// book. Anything else is ignored rather than silently replaced by sample data.
+function validHandoff(h) {
+  return !!(h && typeof h === "object" && h.schema === "report-handoff/1" && h.view && h.input
+    && Array.isArray(h.view.selected) && Array.isArray(h.input.positions) && h.view.book_id === h.input.book_id);
+}
+
 function startDraft(template, handoff) {
   const view = handoff?.view || { source: "sample", cutoff: SAMPLE_INPUT.cutoff, selected: SAMPLE_INPUT.positions.map((p) => ({ id: p.id, kind: "position", label: `${p.asset} (${p.kind})` })), excluded: [] };
   const d = draftFromView(view, { template });
@@ -285,7 +293,16 @@ async function boot() {
   let handoff = null;
   try { handoff = JSON.parse(sessionStorage.getItem("defiscoring.pro.handoff") || "null"); sessionStorage.removeItem("defiscoring.pro.handoff"); } catch { handoff = null; }
   const params = new URLSearchParams(location.search);
-  if (params.get("from") && allowed("create")) startDraft(params.get("template") || "personal_risk_review", handoff);
-  else if (params.get("draft")) openDraft(params.get("draft"));
+  if (params.get("from") && allowed("create")) {
+    // Drop ?from= so a reload does not start a second draft.
+    try { history.replaceState(null, "", location.pathname); } catch { /* ignore */ }
+    if (validHandoff(handoff)) startDraft(params.get("template") || "personal_risk_review", handoff);
+    else {
+      const msg = "The data from the previous page was not found (it is read once). Open that page again, or start from a template.";
+      const p = document.createElement("p"); p.className = "pr-warn"; p.id = "pr-handoff-missing"; p.textContent = msg;
+      root.prepend(p);
+      say(msg);
+    }
+  } else if (params.get("draft")) openDraft(params.get("draft"));
 }
 boot();

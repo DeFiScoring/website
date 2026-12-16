@@ -39,10 +39,10 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.page.goto(base + url);
       return r;
     };
-    try { await fn({ H, open }); } finally { server.close(); }
+    try { await fn({ H, open, base }); } finally { server.close(); }
   }
 
-  await withSite(ON, async ({ H, open }) => {
+  await withSite(ON, async ({ H, open, base }) => {
     const { ctx, page } = await open("/dashboard/", 390, 844);
     const link = page.locator(".pro-shell a", { hasText: "Reports" });
     ok("390×844: Reports is a visible primary navigation item", await link.isVisible());
@@ -102,6 +102,44 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("trust: keyboard reaches the retry control", await (async () => { for (let i = 0; i < 40; i++) { await r.page.keyboard.press("Tab"); if (await r.page.evaluate(() => document.activeElement?.id === "tc-retry")) return true; } return false; })());
       await r.ctx.close();
     }
+    // #743: portfolio → "Create a report" → a draft over those holdings.
+    {
+      const W = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
+      const PORT = { success: true, address: W, wallet: W, fiat: "USD", updatedAt: "2026-12-16T10:00:00Z",
+        positions: [
+          { name: "Native ETH", chain: "Ethereum", chainId: "eth", amount: 1.5, symbol: "ETH", value_usd: 3000.1, price_status: "priced", contract: "native" },
+          { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" }],
+        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }] };
+      const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" } })
+          : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }
+          : u.pathname === "/api/wallets" ? { success: true, wallets: [{ wallet_address: W, is_primary: true }] } : {}) }) });
+      await r.ctx.addInitScript((w) => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); localStorage.setItem("defi.wallet", w); } catch (_) {} }, W);
+      await r.page.goto(base + "/dashboard/portfolio/");
+      const btn = r.page.locator("#port-report-link");
+      await btn.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+      ok("portfolio: 'Create a report' appears once holdings load", await btn.isVisible());
+      ok("portfolio: it says what the report will list as not assessed or excluded",
+        /1 unpriced holding.*not assessed/.test(await r.page.locator("#port-report-note").innerText()) && /1 chain.*excluded/.test(await r.page.locator("#port-report-note").innerText()));
+      await btn.click();
+      await r.page.waitForURL(/\/dashboard\/reports\/$/);
+      await r.page.waitForSelector("#pr-comp-h", { timeout: 10000 }).catch(() => {});
+      const comp = await r.page.locator("#pro-reports").innerText().catch(() => "");
+      ok("reports: the draft starts from the portfolio, not the sample, and ?from= is dropped",
+        !/sample/i.test(comp.split("\n").find((l) => /Cutoff/.test(l)) || "sample") && /2026-12-16/.test(comp) && !/from=/.test(r.page.url()), comp.slice(0, 300));
+      ok("reports: the hand-off is read once", await r.page.evaluate(() => sessionStorage.getItem("defiscoring.pro.handoff")) === null);
+      ok("reports: the wallet address is not on the page", !comp.toLowerCase().includes(W));
+      // A late response for a wallet that is no longer selected is not offered.
+      await r.page.goto(base + "/dashboard/portfolio/");
+      await btn.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+      await r.page.evaluate(() => document.dispatchEvent(new CustomEvent("defi:portfolio-loaded", { detail: { address: "0x0000000000000000000000000000000000000001", positions: [{ chainId: "eth", symbol: "X", amount: 1, value_usd: 1 }] } })));
+      ok("portfolio: a stale response for another wallet hides the report link", await btn.isHidden());
+      await r.page.goto(base + "/dashboard/reports/?from=portfolio");
+      await r.page.waitForSelector("#pr-handoff-missing", { timeout: 10000 }).catch(() => {});
+      ok("reports: a stale ?from= link says the data is gone instead of starting on sample data",
+        await r.page.locator("#pr-handoff-missing").isVisible() && (await r.page.locator("#pr-comp-h").count()) === 0);
+      await r.ctx.close();
+    }
     const s = await open("/dashboard/", 320, 568);
     const first = await s.page.evaluate(() => {
       const el = [...document.querySelectorAll("#defi-main a, #defi-main button")].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== "hidden"; });
@@ -115,6 +153,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
   await withSite(DEF, async ({ open }) => {
     const { ctx, page } = await open("/dashboard/", 390, 844);
     ok("flag off: no shell bar, legacy layout unchanged", (await page.locator(".pro-shell").count()) === 0);
+    ok("flag off: no report link on the portfolio page", await (async () => { const p = await open("/dashboard/portfolio/", 390, 844); const n = await p.page.locator("#port-report").count(); await p.ctx.close(); return n === 0; })());
     ok("flag off: no Reports item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/reports/"]').count()) === 0);
     const pr = await open("/pricing/", 390, 844);
     ok("flag off: pricing page keeps today's rows, no reports comparison", (await pr.page.locator("#pr-reports-table").count()) === 0 && /PDF report export/.test(await pr.page.locator(".pr-compare__table").innerText()));

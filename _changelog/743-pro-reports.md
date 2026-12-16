@@ -20,4 +20,7 @@ unset. Turning either on is the owner's decision.
   ledger, dossiers, multi-asset sections, exposure, scope, plans, admin and
   trust center; a flag-gated bottom navigation, a "Reports by plan" pricing
   section and a `/trust/` page (#809–#820).
+- Portfolio → report: with the flag on, the portfolio page offers "Create a
+  report from this portfolio". Unpriced holdings stay unvalued, failed chain
+  scans are listed as exceptions, and the wallet address is in no id (#743).
 - Pricing: the feature grid no longer overflows at 320px.
