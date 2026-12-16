@@ -407,8 +407,13 @@ export function buildRecord({ commit, runId, runAttempt, event, test, build = nu
       schema_readiness: schema || null,
       // #550: which D1 evidence manifest the gate evaluated (its sha256 and
       // capture time), not only the state it reached.
+      // Also the schema revision the candidate expects and the commit the
+      // evidence was judged for; commit_matches is false when that commit is
+      // not this record's (the artifact's) commit.
       schema_evidence: schemaEvidence?.sha256 ? { sha256: schemaEvidence.sha256, taken_at: schemaEvidence.taken_at ?? null,
-        database_id: schemaEvidence.database_id ?? null, state: schemaEvidence.state ?? null } : null,
+        database_id: schemaEvidence.database_id ?? null, state: schemaEvidence.state ?? null,
+        expected_revision: schemaEvidence.expected_revision ?? null, candidate_commit: schemaEvidence.candidate_commit ?? null,
+        commit_matches: schemaEvidence.candidate_commit ? schemaEvidence.candidate_commit === commit : null } : null,
     },
     // `receipt`: whether an upload-<n>.json about the upload job's latest run
     // was read. Without one, nothing below says what the upload job did.
@@ -538,7 +543,9 @@ export function summaryMarkdown(rec) {
     `| Jobs (test / build / candidate / upload / verify) | ${rec.jobs.test} / ${rec.jobs.build ?? "—"} / ${rec.jobs.candidate ?? "—"} / ${rec.jobs.upload} / ${rec.jobs.verify} |`,
     `| Candidate artifact | ${rec.candidate?.artifact_id ? `id \`${rec.candidate.artifact_id}\` · \`${String(rec.candidate.artifact_digest ?? "").slice(0, 23)}…\`` : "—"} |`,
     `| D1 schema readiness | ${rec.candidate?.schema_readiness ?? "—"} |`,
-    ...(rec.candidate?.schema_evidence ? [`| D1 evidence | \`sha256:${rec.candidate.schema_evidence.sha256.slice(0, 16)}…\` · taken ${rec.candidate.schema_evidence.taken_at ?? "—"} |`] : []),
+    ...(rec.candidate?.schema_evidence ? [`| D1 evidence | \`sha256:${rec.candidate.schema_evidence.sha256.slice(0, 16)}…\` · taken ${rec.candidate.schema_evidence.taken_at ?? "—"}` +
+      (rec.candidate.schema_evidence.expected_revision ? ` · expects \`${rec.candidate.schema_evidence.expected_revision.latest}\`` : "") +
+      (rec.candidate.schema_evidence.commit_matches === false ? ` · ⛔ judged for \`${rec.candidate.schema_evidence.candidate_commit.slice(0, 12)}\`, not this commit` : "") + " |"] : []),
     `| Worker version id | ${rec.upload?.version_id ? `\`${rec.upload.version_id}\`` : "—"} |`,
     ...(rec.rollback ? [`| Rollback (owner-only) | ${rec.rollback.target_commit ? `${short(rec.rollback.target_commit)}${rec.rollback.target_version_id ? ` · version \`${rec.rollback.target_version_id}\`` : " · version id not on record"}` : "no verified release on record"} |`] : []),
     `| wrangler / Node | ${rec.upload?.cli ?? "—"} / ${rec.upload?.node ?? "—"} |`,
