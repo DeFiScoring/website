@@ -12,9 +12,9 @@
 //     PUT/PATCH/DELETE and binary bodies included (16, 17, 18);
 //   - docs never describe the workers.dev alias as staging (33).
 //
-// Strict expected failures (KNOWN_GAPS), owned by S03 because the fix is in
-// worker/index.js: each fails this suite, asking for its entry to be
-// removed, once it starts passing.
+// GET/HEAD-only paths, /health methods and private caching are enforced by
+// worker/lib/route-guards.js (#80). KNOWN_GAPS is empty; a future entry is a
+// strict expected failure that fails this suite once it starts passing.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,11 +28,7 @@ function check(name, ok, detail) {
   results.push(!!ok);
   console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 400)));
 }
-const KNOWN_GAPS = {
-  "non-get-fallthrough": "S03: worker/index.js answers non-GET on /onchain, /badge, /card, /share and /profile/ with the site HTML; it should be a JSON 405 (Allow: GET, HEAD) before the assets fallback (#80 items 3, 11-14)",
-  "health-any-method": "S03: /health answers every method; GET/HEAD only, 405 otherwise, is the proposed contract (#80 item 10)",
-  "private-cache-control": "S03: authenticated /api responses carry no Cache-Control; finalizeResponse should add `private, no-store` when the request has a cookie or Authorization (#80 item 25)",
-};
+const KNOWN_GAPS = {};
 function knownGap(id, name, ok, detail) {
   const owner = KNOWN_GAPS[id];
   if (!owner) return check(name, ok, detail);
@@ -107,6 +103,8 @@ async function call(env, p, init = {}) {
     r.status === 200 && JSON.stringify(Object.keys(r.body).sort()) === JSON.stringify(["bindings", "ok", "release"]) && r.body.release === "abc123" && touched.length === 0,
     { status: r.status, keys: r.body && Object.keys(r.body), touched });
   const post = await call(baseEnv(), "/health", { method: "POST", headers: { Origin: HOST } });
+  const head = await call(baseEnv(), "/health", { method: "HEAD" });
+  check("/health: HEAD is still answered (200)", head.status === 200, head.status);
   knownGap("health-any-method", "/health: a POST is refused (405), not answered as liveness", post.status === 405, post.status);
 }
 
@@ -144,6 +142,13 @@ async function call(env, p, init = {}) {
     const cc = r.headers.get("cache-control") || "";
     if (!/no-store/.test(cc) || /public/.test(cc)) noCache.push(`${p} → ${r.status} cache-control: ${cc || "(none)"}`);
   }
+  const pub = await call(env, "/api/wallet-score?wallet=not-an-address", { headers: { Authorization: "Bearer test", "CF-Connecting-IP": "198.51.100.9" } });
+  check("a credentialed answer that a handler marked public becomes private (no shared cache), and varies on Cookie",
+    !/public/i.test(pub.headers.get("cache-control") || "") && /private/.test(pub.headers.get("cache-control") || "") && /cookie/i.test(pub.headers.get("vary") || ""), [pub.headers.get("cache-control"), pub.headers.get("vary")]);
+  const anon = await call(baseEnv(), "/api/wallet-score?wallet=not-an-address", { headers: { "CF-Connecting-IP": "198.51.100.10" } });
+  check("an anonymous answer keeps the handler's own Cache-Control (public reads stay cacheable)", /public, max-age=120/.test(anon.headers.get("cache-control") || ""), anon.headers.get("cache-control"));
+  const v1 = await call(baseEnv(), "/api/v1/assets");
+  check("an anonymous /api/v1 read keeps its own Cache-Control (not forced private)", !/private/.test(v1.headers.get("cache-control") || ""), v1.headers.get("cache-control"));
   knownGap("private-cache-control", "every authenticated /api response is `private, no-store`, never public or unmarked", noCache.length === 0, noCache);
 }
 

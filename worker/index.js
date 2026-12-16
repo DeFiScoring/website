@@ -51,6 +51,7 @@ import { handlePortfolio }       from "./handlers/portfolio.js";
 import { handleDeFi }            from "./handlers/defi.js";
 import { handleNfts }            from "./handlers/nfts.js";
 import { handleWalletScore, scoreAndPersistWallet } from "./handlers/wallet-score.js";
+import { methodGuard, privateCache } from "./lib/route-guards.js";
 import { handleRecommendations } from "./handlers/recommendations.js";
 import { handleProtocols }       from "./handlers/protocols.js";
 
@@ -179,6 +180,7 @@ function finalizeResponse(response, request, env) {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
     if (!h.has(k)) h.set(k, v);
   }
+  privateCache(h, request);   // #80 item 25: credentialed answers stay out of shared caches
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -2734,6 +2736,8 @@ async function dispatch(request, env, peekedAddr) {
 
     const blockedCsrf = csrfBlocked(request, env, url);
     if (blockedCsrf) return blockedCsrf;
+    const wrongMethod = methodGuard(request, url);   // #80 items 3, 10-14: GET/HEAD-only paths
+    if (wrongMethod) return wrongMethod;
 
     if (url.pathname === "/health") {
       return json({

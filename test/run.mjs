@@ -160,6 +160,7 @@ const SUITES = [
   ["validation-ops-adapter", "validation adapter and calibration worksheet on reproducible local samples (#247, #254)"],
   ["validation-ops-metrics", "validation operating metrics from synthetic fixtures with hand-computed values (#247)"],
   ["v1-router", "production router hands every /api/v1 path to the one v1 dispatcher: typed JSON, never the text 404 (#455, #200)"],
+  ["routing-acceptance", "routing, forwarding and security acceptance: CSRF, rate-limit groups, /health liveness, GET/HEAD-only paths, private cache, HSTS/CSP, Pages forwarding (#80)"],
   // Integrator batch (session 03, #200): suites whose test files were on main
   // but not in this list. Each passed standalone under the net guard first.
   // Chain runtime, nodes and connectors.
