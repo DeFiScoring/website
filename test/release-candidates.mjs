@@ -428,7 +428,7 @@ export async function runCandidates({ roots, owner393, claimed = null } = {}) {
   const cases = where.filter((w) => !/export_reproducible|data_status|freshness/.test(w.section))
     .map((w) => ({ section: w.section, label: w.label, pr: w.meta.pr, route: w.meta.route, snapshot_id: w.meta.snapshot_id ?? null, output: w.item.output }));
   if (owner393) producers.push({ key: "causal-outage (owned by #393)", pr: 393, head: owner393.head, status: owner393.status, reason: owner393.reason, tail: owner393.tail });
-  return { report, producers, findings, cases };
+  return { report, producers, findings, cases, bundle };
 }
 function quotes(msg, o = {}) {
   return ["status", "value", "score", "coverage"].some((k) => o[k] !== undefined && msg.includes(String(o[k])));

@@ -1,0 +1,57 @@
+// #850 isolated loan breaches. Synthetic positions only.
+import * as L from "../worker/lib/loan-health.js";
+
+let pass = 0, fail = 0;
+const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
+const pos = (claim_id, account_id, side, value_usd, extra = {}) => ({ claim_id, account_id, protocol: "lend-x", scope: "account", side, asset_id: side === "debt" ? "ast_usdc" : "ast_eth", value_usd, threshold: side === "debt" ? undefined : "0.80", issuer: "iss_1", oracle: "orc_1", ...extra });
+const AB = [pos("a-c", "acct_A", "collateral", "12500"), pos("a-d", "acct_A", "debt", "8000"), pos("b-c", "acct_B", "collateral", "2000"), pos("b-d", "acct_B", "debt", "2000")];
+
+console.log("A at 1.25, B at 0.80 with a 400 deficit; no pooled HF");
+const v = L.portfolioLoans(AB);
+const sa = v.scopes.find((s) => s.account_id === "acct_A"), sb = v.scopes.find((s) => s.account_id === "acct_B");
+check("A health 1.2500", sa.health_factor === "1.2500" && sa.state === "healthy", sa);
+check("B health 0.8000, breached", sb.health_factor === "0.8000" && sb.state === "breached", sb);
+check("B deficit 400.00", sb.deficit_usd === "400.00", sb);
+check("B is ranked first and listed as breached", v.scopes[0].account_id === "acct_B" && v.breached.length === 1, v.breached);
+check("no portfolio HF is produced (cross-scope suppressed)", v.cross_scope_health_factor === "suppressed" && !JSON.stringify(v).includes("1.16"), null);
+// Independent recomputation of the misleading pooled figure, to show what is suppressed.
+check("(the pooled figure would be 1.16: (12500+2000)×0.8/10000)", (14500 * 0.8) / 10000 === 1.16, null);
+
+console.log("−15% on A alone; B price missing");
+const shocked = L.scopeHealth(AB.map((p) => (p.account_id === "acct_A" ? { ...p, asset_id: p.side === "debt" ? "ast_usdc" : "ast_eth_a" } : p)), { shock: { ast_eth_a: "-0.15" } }).scopes;
+const sha = shocked.find((s) => s.account_id === "acct_A");
+check("A under −15%: 1.0625 with a 500 buffer", sha.health_factor === "1.0625" && sha.buffer_usd === "500.00", sha);
+const noPrice = L.portfolioLoans(AB.map((p) => (p.claim_id === "b-c" ? { ...p, value_usd: null } : p)));
+const nb = noPrice.scopes.find((s) => s.account_id === "acct_B");
+check("B with a missing collateral price: state unknown, no HF", nb.state === "unknown" && nb.health_factor === null, nb);
+check("B's known debt is preserved", nb.known_debt_usd === "2000.00" && noPrice.known_debt_usd === "10000.00", noPrice.known_debt_usd);
+check("portfolio coverage is incomplete", noPrice.coverage === "incomplete", noPrice.coverage);
+
+console.log("scopes, zero debt, exact threshold, wrappers");
+const iso = [
+  pos("m1-c", "acct_C", "collateral", "1000", { protocol: "iso-y", scope: "market", market: "m1" }), pos("m1-d", "acct_C", "debt", "900", { protocol: "iso-y", scope: "market", market: "m1" }),
+  pos("m2-c", "acct_C", "collateral", "5000", { protocol: "iso-y", scope: "market", market: "m2" }), pos("m2-d", "acct_C", "debt", "100", { protocol: "iso-y", scope: "market", market: "m2" }),
+];
+const isoV = L.portfolioLoans(iso);
+check("isolated markets in one account are separate scopes; m1 is breached (0.8889)", isoV.scopes.length === 2 && isoV.scopes[0].market === "m1" && isoV.scopes[0].health_factor === "0.8889", isoV.scopes);
+const shared = L.portfolioLoans(iso.map((p) => ({ ...p, scope: "account" })));
+check("the same positions under shared collateral net into one scope (4.8000)", shared.scopes.length === 1 && shared.scopes[0].health_factor === "4.8000", shared.scopes);
+const two = L.portfolioLoans([pos("x1", "acct_D", "collateral", "100"), pos("x2", "acct_D", "debt", "50"), pos("y1", "acct_E", "collateral", "100"), pos("y2", "acct_E", "debt", "50")]);
+check("two accounts in one protocol stay separate", two.scopes.length === 2, two.scopes.length);
+check("zero debt: no_debt, no HF", L.scopeHealth([pos("z", "acct_F", "collateral", "10")]).scopes[0].state === "no_debt", null);
+const exact = L.scopeHealth([pos("e1", "acct_G", "collateral", "1000"), pos("e2", "acct_G", "debt", "800")]).scopes[0];
+check("exactly at threshold: 1.0000, at_threshold (not breached)", exact.health_factor === "1.0000" && exact.state === "at_threshold", exact);
+const wrap = L.portfolioLoans([pos("claim-1", "acct_H", "collateral", "1000"), pos("claim-1", "acct_H", "collateral", "1000", { asset_id: "ast_aeth" }), pos("h-d", "acct_H", "debt", "400")]);
+check("a wrapper and its underlying claim are counted once", wrap.scopes[0].known_collateral_usd === "1000.00" && wrap.duplicate_claims.join() === "claim-1", wrap.scopes[0]);
+check("exposure keeps asset, protocol, issuer and oracle categories", wrap.exposure.gross_usd.issuer.iss_1 === "1000.00" && wrap.exposure.gross_usd.oracle.orc_1 === "1000.00", wrap.exposure);
+
+console.log("projections agree at one revision");
+const api = L.project(v, "api"), mob = L.project(v, "mobile"), csv = L.project(v, "export").split("\n");
+const indep = { acct_A: (12500 * 0.8 / 8000).toFixed(4), acct_B: (2000 * 0.8 / 2000).toFixed(4) };
+check("API rows match the independent recomputation", api.rows.every((r) => r.hf === indep[r.scope.split("|")[1]]), api.rows);
+check("mobile cards carry the same HF values", mob.cards.map((c) => c.value).join() === api.rows.map((r) => r.hf).join(), mob.cards);
+check("export carries the same HF values", csv.slice(1).map((l) => l.split(",")[2]).join() === api.rows.map((r) => r.hf).join(), csv);
+check("no projection has a portfolio HF field", !/portfolio_h(ealth|f)/i.test(JSON.stringify([api, mob]) + csv.join()), null);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
