@@ -273,6 +273,7 @@
   {"id":"research-journey-a11y","file":"test/research-journey-a11y.cjs","lane":"workflow-step","prerequisites":["chromium"],"owner":"#136","exit":{"code":0,"total":"none"},"budget_s":120,"workflows":[".github/workflows/tests.yml"]},
   {"id":"research-rating-a11y","file":"test/research-rating-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#220","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"reserve-ladder","file":"test/reserve-ladder.mjs","lane":"runner","prerequisites":[],"owner":"#515","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"residual-validation","file":"test/residual-validation.mjs","lane":"deferred","prerequisites":[],"owner":"#507","exit":{"code":0,"total":"suite-result"},"budget_s":60,"deferred":{"reason":"residual validation #507/#748/#772/#801-#808/#824; SUITES line requested from S03 on #200","issue":"#200"}},
   {"id":"restore-rehearsal","file":"test/restore-rehearsal.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#531","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"return-series","file":"test/return-series.mjs","lane":"runner","prerequisites":[],"owner":"#512","exit":{"code":0,"total":"count"},"budget_s":30},
   {"id":"review-queue","file":"test/review-queue.mjs","lane":"runner","prerequisites":[],"owner":"#361","exit":{"code":0,"total":"count"},"budget_s":60},
