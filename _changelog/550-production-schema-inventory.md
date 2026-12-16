@@ -1,4 +1,4 @@
-## Unreleased — Read-only production schema inventory (#82, #550)
+## Unreleased — Read-only production schema inventory (#550, #82)
 
 - `docs/production-schema-inventory-2026-12-16.md` and
   `test/fixtures/migrations/production-schema-2026-12-16.json`: production D1
