@@ -53,13 +53,16 @@ For each event and each verified channel:
 
 With no verified channel, the event gets one `suppressed:
 no_verified_channel` row. Deferred rows whose `until` has passed go out as
-**one digest per channel**, each item keeping its original `occurred_at`.
-Optional cap: with `policy.digest_max_items` set (default `null`, no cap), the
-digest lists the oldest `digest_max_items` items in full and adds
+**digests per channel**, each item keeping its original `occurred_at`. A digest
+holds at most `digest_max_items` (default 50, provisional); a longer backlog is
+split into several digests in `occurred_at` order, each marked
+`digest_part: { index, of }`, each with its own message id and its own claim.
+`digest_max_items: null` is one digest with every item. With
+`digest_overflow: true` and a numeric cap, the channel still gets one message:
+the oldest `digest_max_items` items in full and
 `overflow: { count, first_at, last_at, by_subject, event_ids }` for the rest.
-Every row, the overflow ones included, is in the message's `delivery_ids`, so
-all are claimed, sent and recorded together; rows past the cap carry
-`reason: digest_overflow`.
+Those overflow rows are in the same message's `delivery_ids` and are recorded
+with `reason: digest_overflow`.
 Queued rows with the same subject and channel inside `group_window_ms`
 (default 10 minutes, provisional) are **one message**.
 

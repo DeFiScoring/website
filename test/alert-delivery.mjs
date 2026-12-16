@@ -253,10 +253,10 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: NY, channels: [CHANNELS[0]], policy });
     return { ledger, sender };
   };
-  const none = await run(DEFAULT_POLICY);
-  check("no cap by default: the digest lists all 12 items and has no overflow", DEFAULT_POLICY.digest_max_items === null &&
+  const none = await run({ ...DEFAULT_POLICY, digest_max_items: null });
+  check("an explicit null cap: the digest lists all 12 items and has no overflow",
     none.sender.sent.length === 1 && none.sender.sent[0].items.length === 12 && !("overflow" in none.sender.sent[0]));
-  const capped = await run({ ...DEFAULT_POLICY, digest_max_items: 5 });
+  const capped = await run({ ...DEFAULT_POLICY, digest_max_items: 5, digest_overflow: true });
   const m = capped.sender.sent[0];
   check("with digest_max_items 5: one message, the 5 oldest items in full", capped.sender.sent.length === 1 && m.digest &&
     eq(m.items.map((i) => i.occurred_at), evs.slice(0, 5).map((e) => e.occurred_at)), m.items.length);
@@ -383,6 +383,30 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     !text.includes("someone@example.invalid") && !text.includes("hooks.example.invalid") && !text.includes("whsec_fixture_secret"));
   const again = plan({ events: [0, 1].map((i) => ev(`r_${i}`, "breached", T0 + i)).reverse(), channels: CHANNELS, rows: [], now: T0 + 2 });
   check("plan is deterministic regardless of event order", eq(p, again));
+}
+
+/* ---------- bounded digests (#228) ---------- */
+{
+  // 120 deferred events across one quiet night → 3 digests of ≤ 50, oldest
+  // first, every event once, each with its original time; each digest is its
+  // own claim, so one failing send does not hold back or resend the others.
+  const ledger = new Ledger(), sender = new Sender();
+  const at = Z("2026-03-08T05:00:00Z");
+  const evs = Array.from({ length: 120 }, (_, i) => ev("r_big", "breached", at + i * MIN, { subject: `wallet:w_${i}` }));
+  await tick(ledger, sender, { events: evs, now: at + 120 * MIN, prefs: NY });
+  check("bounded digest: nothing sent during the window", sender.sent.length === 0, sender.sent.length);
+  const r = plan({ events: [], channels: CHANNELS, prefs: NY, rows: ledger.all(), now: Z("2026-03-08T11:00:00Z") });
+  const mail = r.messages.filter((m) => m.channel_id === "ch_mail");
+  check("bounded digest: 120 items become 3 digests of at most 50",
+    eq(mail.map((m) => m.items.length), [50, 50, 20]) && mail.every((m) => m.digest), mail.map((m) => m.items.length));
+  const ordered = mail.slice().sort((a, b) => a.digest_part.index - b.digest_part.index);
+  const times = ordered.flatMap((m) => m.items.map((i) => i.occurred_at));
+  check("bounded digest: parts are numbered and in occurred_at order, every event once with its original time",
+    eq(times, evs.map((e) => e.occurred_at)) && eq(ordered.map((m) => m.digest_part), [1, 2, 3].map((index) => ({ index, of: 3 }))), ordered.map((m) => m.digest_part));
+  check("bounded digest: message ids differ per part", new Set(mail.map((m) => m.id)).size === 3);
+  const small = plan({ events: [], channels: CHANNELS, prefs: NY, rows: ledger.all(), now: Z("2026-03-08T11:00:00Z"), policy: { ...DEFAULT_POLICY, digest_max_items: 1000 } });
+  check("bounded digest: under the cap there is one digest and no part marker",
+    small.messages.filter((m) => m.channel_id === "ch_mail").length === 1 && small.messages.every((m) => !m.digest_part));
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -21,9 +21,12 @@ function check(name, cond, detail) {
 }
 
 const LIB_SRC = read("assets/js/rwa-report-snapshot.js");
+const GRADES_SRC = read("assets/js/rwa-grade-bands.js");   // #523: shared grade/tier table
 function loadLib() {
   const m = { exports: {} };
-  vm.runInNewContext(LIB_SRC, { module: m });
+  const ctx = { module: m };
+  vm.runInNewContext(GRADES_SRC, ctx);
+  vm.runInNewContext(LIB_SRC, ctx);
   return m.exports;
 }
 const R = loadLib();
@@ -381,6 +384,7 @@ async function runToolkit({ wallet, publish, proseInContainers, format = "json" 
     DefiWallet: wallet ? { address: wallet } : undefined,
     logged: [], logMarketEvent(...a) { window.logged.push(a); },
   });
+  vm.runInNewContext(GRADES_SRC, window);
   vm.runInNewContext(LIB_SRC, window);
   if (publish) publish(window.DefiRwaReport);
   vm.runInNewContext(TOOLKIT_SRC, window);

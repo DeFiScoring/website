@@ -59,10 +59,11 @@ export const DEFAULT_POLICY = Object.freeze({
   sending_lease_ms: 10 * 60_000,   // a claim older than this has an unknown outcome
   group_window_ms: 10 * 60_000,    // provisional until baseline measurement
   rate_ceiling_per_hour: 20,       // per channel
-  // Optional cap on the items a digest lists in full; null = no cap. Past it,
-  // the digest carries an overflow summary (count, time span, per subject)
-  // and the overflow rows are still claimed and recorded with the message.
-  digest_max_items: null,
+  // Largest digest message. A longer backlog is split into several digests,
+  // in occurred_at order, each claimed on its own (#228). Provisional.
+  // null means one digest with every item. digest_overflow: true keeps one
+  // message and summarises the rows past the cap instead of splitting.
+  digest_max_items: 50,
 });
 
 /* ---------- ids ---------- */
@@ -235,24 +236,35 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
     }
   }
 
-  // Deferred rows whose window has ended go out as one digest per channel.
+  // Deferred rows whose window has ended go out as digests per channel, at
+  // most digest_max_items each, oldest first.
   const due = [...byId.values()].filter((r) => r.status === STATUS.DEFERRED && r.until <= now);
   const messages = [];
+  const rawCap = policy.digest_max_items;
+  const summary = policy.digest_overflow === true && Number.isInteger(rawCap) && rawCap > 0;
   for (const [chId, list] of groupBy(due, (r) => r.channel_id)) {
     const items = list.sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id));
-    const cap = Number.isInteger(policy.digest_max_items) && policy.digest_max_items > 0 ? policy.digest_max_items : Infinity;
-    items.forEach((r, i) => put({ ...r, status: STATUS.QUEUED, reason: i < cap ? REASON.DIGEST : REASON.DIGEST_OVERFLOW }));
-    const m = message(chId, items[0].channel_kind, items, true);
-    if (items.length > cap) {
-      const rest = items.slice(cap);
-      m.items = m.items.slice(0, cap);
+    if (summary && items.length > rawCap) {
+      items.forEach((r, i) => put({ ...r, status: STATUS.QUEUED, reason: i < rawCap ? REASON.DIGEST : REASON.DIGEST_OVERFLOW }));
+      const m = message(chId, items[0].channel_kind, items, true);
+      const rest = items.slice(rawCap);
+      m.items = m.items.slice(0, rawCap);
       m.overflow = {
         count: rest.length, first_at: rest[0].occurred_at, last_at: rest.at(-1).occurred_at,
         by_subject: Object.fromEntries(groupBy(rest, (r) => r.subject ?? "unknown").map(([k, v]) => [k, v.length])),
         event_ids: rest.map((r) => r.event_id),
       };
+      messages.push(m);
+      continue;
     }
-    messages.push(m);
+    const cap = rawCap == null ? items.length : Math.max(1, Math.floor(rawCap));
+    for (const r of items) put({ ...r, status: STATUS.QUEUED, reason: REASON.DIGEST });
+    const parts = Math.ceil(items.length / cap);
+    for (let k = 0; k < parts; k++) {
+      const m = message(chId, items[0].channel_kind, items.slice(k * cap, (k + 1) * cap), true);
+      if (parts > 1) m.digest_part = { index: k + 1, of: parts };
+      messages.push(m);
+    }
   }
 
   // Grouping: same subject and channel within the window → one message.

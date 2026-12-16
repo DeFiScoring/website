@@ -328,6 +328,11 @@ step = "O-observation";
 // ================================================================================================
 step = "report";
 check("no network request was attempted", fetched === 0, fetched);
+{
+  const rehearsal = fs.readFileSync(new URL("../docs/ops/enrollment-rehearsal.md", import.meta.url), "utf8");
+  check("the enrollment rehearsal is recorded in docs/ops and names register, shadow, canary and retire",
+    /register/i.test(rehearsal) && /shadow/i.test(rehearsal) && /canary/i.test(rehearsal) && /retire/i.test(rehearsal) && /simulated/i.test(rehearsal));
+}
 check("records and ledger hold no URL, credential or locator", !/https?:|bind:|cred:|token=/.test(JSON.stringify([ledger, recOwn, recFb])));
 const notRun = ledger.filter((g) => !g.ran);
 const observations = ledger.filter((g) => g.observation);
