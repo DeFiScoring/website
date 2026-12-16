@@ -33,20 +33,25 @@
     document.head.appendChild(s);
   }
 
+  // #524: wherever a number is shown, its validation status goes with it, in
+  // the tooltip and after the score in the accessible name (model card:
+  // docs/models/cards/legacy/protocol-safety.md).
+  const VALIDATION_STATUS = "Not yet validated against outcomes. It does not state a probability of default, loss or exploit.";
+
   // #124: every state also sets an aria-label and data-status, so the meaning
   // is available to assistive technology and tests, not only via colour.
   function setBadge(el, cls, label, score, title, state) {
     el.className = "defi-risk-badge defi-risk-badge--" + cls;
     if (el.setAttribute) {
       el.setAttribute("role", "img");
-      el.setAttribute("aria-label", (title || label) + (score != null ? " · score " + score : ""));
+      el.setAttribute("aria-label", (title || label) + (score != null ? " · score " + score + ". " + VALIDATION_STATUS : ""));
       if (state) el.setAttribute("data-status", state);
     }
     el.innerHTML =
       '<span class="defi-risk-badge__dot"></span>' +
       '<span class="defi-risk-badge__label">' + label + '</span>' +
       (score != null ? '<span class="defi-risk-badge__score">' + score + '</span>' : "");
-    if (title) el.title = title;
+    if (title) el.title = title + (score != null ? ". " + VALIDATION_STATUS : "");
   }
 
   async function loadOne(el) {

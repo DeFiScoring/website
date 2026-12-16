@@ -167,6 +167,24 @@
       "review_by": "2027-06-14"
     },
     {
+      "id": "not-a-probability-negation",
+      "class": "probability",
+      "phrase": "probability of default",
+      "surfaces": [
+        "assets/js/*.js"
+      ],
+      "contexts": [
+        "script"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "assets/js/dashboard-score.js and assets/js/risk-badge.js: 'It does not state a probability of default, loss or exploit.'"
+      },
+      "reason": "Negating disclosure on the validation-status line (#524). The sentence says the score does not state a probability. It is not a probability claim.",
+      "review_by": "2027-06-14"
+    },
+    {
       "id": "realtime-tvl-dashboard",
       "class": "immediacy",
       "phrase": "real-time",

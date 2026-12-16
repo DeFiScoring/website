@@ -28,3 +28,15 @@ INSERT INTO observation_attempts (attempt_id, batch_digest, result_json) VALUES
   ('att_fixture_1', 'sha256:fixture', '{"accepted":0,"dead_lettered":1}');
 INSERT INTO observation_dead_letters (run_id, attempt_id, ingested_at, reason, raw_ref, detail, record_json) VALUES
   ('run_fixture_1', 'att_fixture_1', '2026-01-01T00:00:00.000Z', 'schema', NULL, 'missing metric_key', '{"subject_id":"x"}');
+
+-- 0019 model registry (#82): a family, a version registered as draft and moved
+-- to shadow through a model_transitions row, so 0025's recreated edge and
+-- change-control triggers are created over existing transitions.
+INSERT INTO model_families (family_id, quantity, description, outside_gate, created_at) VALUES
+  ('fixturefamily', 'risk_severity', 'populated-upgrade fixture family', 0, '2026-01-01T00:00:00.000Z');
+INSERT INTO model_versions (version_id, family_id, version, class_label, subject_types, quantity, params_json, params_hash, code_revision, card_ref, author_role, reviewer_role, created_at) VALUES
+  ('fixturefamily@1', 'fixturefamily', '1', '_protocol', '["protocol"]', 'risk_severity', '{"w":1}',
+   '0000000000000000000000000000000000000000000000000000000000000002', NULL, NULL, 'model_author', NULL, '2026-01-01T00:00:00.000Z');
+INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES
+  ('fixturefamily@1', 'draft', 'shadow', 'model_steward', 'fixture: start shadow run', '2026-01-02T00:00:00.000Z');
+UPDATE model_versions SET state = 'shadow' WHERE version_id = 'fixturefamily@1';
