@@ -12,5 +12,7 @@
     so the code guard is tested on its own, apart from the schema.
   - A new one-provider-down case: the answer is partial, nothing is persisted,
     and the cached copy replays as partial.
-  - The partial copy's TTL (currently the 1800 s score TTL) is recorded, not
-    decided.
+  - Owner decision (#551): a partial result is to be cached for 120 s, like
+    an abstention, rather than the 1800 s score TTL. The TTL is set in
+    `worker/index.js`, which is shared, so the code change and its test are
+    requested from S03 on #200.
