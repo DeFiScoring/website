@@ -63,7 +63,7 @@ const EXCLUDE = new Set([...(config.exclude || []), ...PUBLIC_EXCLUDE]);
 
 function ignored(rel) {
   const parts = rel.split("/");
-  if (EXCLUDE.has(parts[0]) || EXCLUDE.has(rel)) return true;
+  if (/^test-dist-/.test(parts[0]) || EXCLUDE.has(parts[0]) || EXCLUDE.has(rel)) return true;
   // Jekyll skips anything starting with _ . # or ending in ~ (collections and
   // layouts are read explicitly below).
   return parts.some((p) => /^[_.#]/.test(p) || p.endsWith("~"));
@@ -289,7 +289,7 @@ export async function build({
   out = process.env.SITE_OUT || "dist",
   time = process.env.SITE_TIME,
 } = {}) {
-  const OUT = path.join(ROOT, out);
+  const OUT = path.resolve(ROOT, out);
   const BUILD_TIME = time ? new Date(time) : new Date();
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });

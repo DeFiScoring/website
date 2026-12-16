@@ -107,6 +107,7 @@ const SUITES = [
   ["cap-math", "capitalization arithmetic: exact BigInt fixed point, one half-even rounding, no peg or 1:1 FX (#163)"],
   ["facts",  "Model version and scored-chain list: site copy pinned to the worker constants"],
   ["site-build", "Pages build: route manifest, nothing internal published, dashboard noindex, parity check is strict"],
+  ["build-isolation", "failed builds clean up; generated trees cannot change source scans or later builds (#581)"],
   ["pages-router", "route parity: production Worker vs Pages router + API binding, isolation, headers, webhook bytes"],
   ["pages-workflow", "Pages workflow: credential boundary, preview intent, build revision, artifact digest, deployment record"],
   ["pages-pipeline", "Pages pipeline offline: event SHA = release marker = upload commit, artifact digest = upload subject, stop cases"],

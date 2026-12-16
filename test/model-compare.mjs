@@ -1,0 +1,51 @@
+// #851 deterministic model comparison. Synthetic inputs only.
+import * as C from "../worker/lib/model-compare.js";
+
+let pass = 0, fail = 0;
+const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
+const base = { snapshot_hash: "sha256:s1", membership_version: 4, cutoff: 1_780_000_000_000, price_basis: "close-utc" };
+
+console.log("compatibility before computing");
+check("identical membership, cutoff and price basis: comparable", C.incompatibilities({ ...base, metric: "leverage" }, { ...base, metric: "exposure" }).length === 0, null);
+const inc = C.incompatibilities({ ...base, metric: "drawdown_hist", horizon: "30d" }, { ...base, price_basis: "vwap", metric: "drawdown_hist", horizon: "90d" });
+check("a different price basis and horizon are each named", inc.includes("price_basis differs") && inc.includes("horizon differs for drawdown_hist"), inc);
+const rk = C.compareRankings({ leverage: { A: 3.1, B: 1.2 }, liquidity_by_size: { A: 100, B: 900 } });
+check("a ranking reversal is explained, with no combined vote", rk.reversals.length === 1 && rk.combined_rank === null && /different quantities/.test(rk.reversals[0].explanation), rk);
+
+console.log("linked return ≈ 0.9397% (ledger example)");
+// Ledger example from #849: 1,040 start, external 500, close 1,557.40.
+// ASSUMPTION (not stated in the issue): the book is valued at 1,034.00
+// immediately before the 500 arrives; that is the value at which the linked
+// return equals the issue's ≈0.9397%. The fixture states it explicitly.
+const lr = C.linkedReturn([{ start: "1040", end: "1034", flow_after: "500" }, { start: "1534", end: "1557.40" }]);
+check("linked return 0.9397%", lr.ok && lr.return_pct === "0.9397", lr);
+check("investor P&L (17.40) and performance (0.9397%) are different quantities", lr.return_fraction !== "17.40", null);
+check("an invalid capital base is refused", C.linkedReturn([{ start: "0", end: "5" }]).ok === false, null);
+check("a start that ignores the flow is refused", C.linkedReturn([{ start: "1040", end: "1034", flow_after: "500" }, { start: "1034", end: "1557.40" }]).ok === false, null);
+check("missing FX is refused", /missing FX EUR/.test(C.linkedReturn([{ start: "100", end: "101", currency: "EUR" }]).reason), null);
+check("insufficient tail samples are refused", C.tailMeasure(Array.from({ length: 40 }, (_, i) => i - 20)).ok === false, null);
+check("enough samples compute", C.tailMeasure(Array.from({ length: 300 }, (_, i) => i - 150)).ok === true, null);
+
+console.log("joint shock without reusing finite liquidity");
+const js = C.jointShock([
+  { id: "p1", asset_id: "ast_eth", collateral_units: "1", price: "1000", debt_usd: "700", threshold: "0.80" },
+  { id: "p2", asset_id: "ast_eth", collateral_units: "1", price: "1000", debt_usd: "700", threshold: "0.80" },
+], { price_shock: { ast_eth: "-0.20" }, depth: { ast_eth: "1000" } });
+check("both breach after −20% (800×0.8 = 640 < 700)", js.rows.every((r) => r.driver !== "none"), js.rows);
+check("first liquidation uses 700 of the 1,000 depth", js.rows[0].liquidated_usd === "700.00" && js.rows[0].shortfall_usd === "0.00", js.rows[0]);
+check("second gets only the remaining 300: shortfall 400", js.rows[1].liquidated_usd === "300.00" && js.rows[1].shortfall_usd === "400.00", js.rows[1]);
+check("depth is exhausted, never reused", js.depth_remaining.ast_eth === "0.00", js.depth_remaining);
+check("each row states driver and denominator", js.rows.every((r) => r.driver && r.denominator === "debt_usd"), null);
+
+console.log("no inference; pinned comparisons");
+const run = C.runModel("leverage", () => ({ value: "1.85" }), { ...base, baseline: "rev-3" });
+check("a deterministic run records zero inference usage", run.ok && run.inference_usage.calls === 0 && run.inference_usage.input_tokens === 0, run.inference_usage);
+check("result carries version and baseline", run.model_version === "1" && run.baseline === "rev-3", run);
+const r1 = C.pinComparison(null, { runs: [run.run_hash] });
+const r2 = C.pinComparison(r1, { runs: [run.run_hash, "sha256:other"] });
+check("saving again creates version 2 linked to version 1", r2.versions.length === 2 && r2.versions[1].prev === r1.versions[0].hash, null);
+check("version 1 is unchanged and frozen", Object.isFrozen(r2.versions[0]) && r2.versions[0].hash === r1.versions[0].hash, null);
+check("unknown model refused", C.runModel("vibes", () => 1, base).ok === false, null);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

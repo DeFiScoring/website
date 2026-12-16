@@ -5,6 +5,7 @@
  * from worker/lib/quantity.js, then checks as usual.
  */
 import fs from "node:fs";
+import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -73,10 +74,12 @@ check("horizon_required agrees with horizon_rule",
 // Legacy words outside the five quantities: the Protocol Safety Score bands
 // (registered in the model registry) and the browser RWA number's grades and tiers.
 const PROTOCOL_BANDS = LEGACY_MODELS.find((m) => m.family.family_id === "protocol-safety").params.bands.map((b) => b.key);
-const rwaSrc = read("assets/js/rwa-asset-score.js");
-const fnBody = (name) => (rwaSrc.match(new RegExp(`function ${name}\\(score\\) \\{([\\s\\S]*?)\\n  \\}`)) || [])[1] || "";
-const RWA_GRADES = [...fnBody("gradeOf").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-const RWA_TIERS = [...fnBody("tierOf").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+// #523: the browser grade and tier words live in one shared table
+// (assets/js/rwa-grade-bands.js) that every RWA module calls; read it by
+// running it, not by matching source text.
+const rwaGrades = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-bands.js"), ctx); return ctx.DefiRwaGrades; })();
+const RWA_GRADES = rwaGrades.GRADES.map((g) => g.grade);
+const RWA_TIERS = rwaGrades.TIERS.map((t) => t.label);
 check("legacy word lists were found (protocol bands, RWA grades, RWA tiers)",
   PROTOCOL_BANDS.join() === "green,yellow,red" && RWA_GRADES.length >= 4 && RWA_TIERS.length >= 3, { PROTOCOL_BANDS, RWA_GRADES, RWA_TIERS });
 // The browser RWA tiers reuse four severity words on a higher-is-safer 300–850
