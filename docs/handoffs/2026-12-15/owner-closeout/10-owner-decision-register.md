@@ -81,6 +81,10 @@ R35–R39 are in [packet 11](11-capacity-cost-usage-verification.md#owner-decisi
 
 R40–R43 are in [packet 12](12-claims-trust-verification.md#owner-actions-surfaced-none-taken): processor attestation, the incident contact destination, production retention values, and whether to withdraw the compliance-grade labels before their exceptions expire.
 
+## Added from packet 13 (protocol evidence, chain sources)
+
+R44–R54 are in [packet 13](13-protocol-evidence-chain-sources-verification.md#50-gates-that-still-need-an-owner-none-acted-on): source admission, expected genesis per chain, finality policy approval, D1 batch atomicity, activation gates, the credential store, protocol-track thresholds, bridge and oracle gate outcomes, #510, the connector and evidence security review, and signer-independence reviewers. Live source access stays disabled.
+
 ## Owner decisions not prepared in this pack
 
 #193 (Cloudflare architecture and cost ceiling), #202 (later-infrastructure register), #223 (access classes and paid-tier fixtures), #528 (compute outside Cloudflare), #530 (offline model toolchain). Their issue bodies hold the options.
