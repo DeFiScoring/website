@@ -56,7 +56,7 @@ Full `npm test` on the commit: see section 7.
 ## 5. Evidence gates (task 7)
 
 `scripts/release-schema-gate.mjs` refuses (exit 1) a malformed value, a reversed or duplicate range, slots past the tree, and any pending file. An **empty** `D1_SCHEMA_READY_THROUGH` is `unattested`, exit 0. That is documented owner policy (release-publisher.md §7), not a defect, but it is a fail-open.
-The last recorded production value `0001-0028,0032,0034,0036-0039` is refused today (0040–0042 pending), so **production D1 may lack 0040–0042**.
+**Production D1, read on 2026-12-16 (read-only `SELECT`s through the Cloudflare API, database `defi_health`, id as in `wrangler.jsonc`):** `d1_migrations` records 14 files, `0001`–`0013` and `0015` (last applied 2026-12-10 23:49Z). `sqlite_master` agrees: 25 tables, all from those files plus `stripe_events` (0014, created by hand, as the 12-13 export found). **No table from `0016`–`0042` exists.** Production is 27 migrations behind `main`, and because the variable is empty the deploy gate lets `main`'s code publish against that schema. The 12-14 record's `0001-0028,0032,0034,0036-0039` was the value to set *after* migrating, not the applied state.
 
 Release candidates (#554): 6/6 producers ran, 153 cases; 5 findings, all under dated exceptions expiring **2027-01-12**; 0 unresolved. The withheld-status mapping review is still owed.
 
@@ -64,7 +64,7 @@ Release candidates (#554): 6/6 producers ran, 153 cases; 5 findings, all under d
 
 | Item | Owner |
 |---|---|
-| Apply 0040–0042 to production D1 (if absent), then set `D1_SCHEMA_READY_THROUGH`; decide `--require` | Owner |
+| Apply `0014` (ledger only: table exists) and `0016`–`0042` to production D1 (`npm run migrate:remote`, after a backup), then set `D1_SCHEMA_READY_THROUGH`; decide `--require` | Owner |
 | Approve landing #359 (migrations 0029–0035 to apply to production afterwards) | Owner; S03 lands it |
 | Write or release slots 0043/0044 | #508 (S06), #529 (S09) |
 | OWNER-78-1: one CI verdict (#698) vs per-workflow results (now on main via this branch); merge_group for tests/pages (#572); one test run per SHA (#571) | Owner, then S01 |
@@ -77,5 +77,9 @@ Release candidates (#554): 6/6 producers ran, 153 cases; 5 findings, all under d
 | Close #687 as superseded | S03 |
 
 ## 7. Tests
+
+After merging `main` @ `722ed632` (#705, #682, #876, #877, #879, #880): full `npm test` with `CONTRACT_INDEX_BASE=origin/main`: **289/289 suites, 16,023/16,023 checks**. #876's two alert suites were registered from `docs/handoffs/2026-12-14/S14.md`; `build-isolation` (#682) classified. S14's `/api/v1/alerts/*`, watchlist, views, review and reports routes (same handoff, request 3) are not wired: they need handlers on `main` first.
+
+Before that merge:
 
 Full `npm test`, Node 22, offline, net guard on, at the branch commit: **285/286 suites, 15,857/15,858 checks** (main had 251 suites). The one failure, `integration-evidence` "the temporary worktree is removed", came from concurrent `git worktree` operations in the same repository during that run; the suite passes 12/12 rerun in this checkout and on clean main. Main at `cabd152a` was 251/251 when rerun without concurrent edits.
