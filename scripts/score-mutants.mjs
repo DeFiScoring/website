@@ -147,6 +147,10 @@ export function runMutants({ root, mutants = MUTANTS } = {}) {
   try {
     if (!path.relative(base, tmp).startsWith("..")) throw new Error(`temporary directory ${tmp} is inside the checkout`);
     for (const f of COPIED) fs.cpSync(path.join(base, f), path.join(tmp, f), { recursive: true });
+    // The suite imports the model registry (frozen table hashes, #592), which
+    // needs the installed packages: linked, not copied, and never mutated.
+    const modules = path.join(base, "node_modules");
+    if (fs.existsSync(modules)) fs.symlinkSync(fs.realpathSync(modules), path.join(tmp, "node_modules"), "dir");
 
     const clean = runSuite(tmp);
     if (clean.code !== 0 || clean.fails.length) {

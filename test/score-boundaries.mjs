@@ -33,6 +33,7 @@ import {
 import { REFERENCE_BANDS, bandFor } from "../worker/lib/asset-bands.js";
 import { FRESHNESS_REGISTRY_VERSION, freshness } from "../worker/lib/freshness.js";
 import { ALERT_STATE_VERSION, EVENT, replay } from "../worker/lib/alert-state.js";
+import { BOUNDARY_TABLE_SHA256, boundaryTableHash } from "../worker/lib/model-registry.js";
 
 const FIXTURE = "test/fixtures/score-boundaries.json";
 const TABLES = JSON.parse(fs.readFileSync(new URL("./fixtures/score-boundaries.json", import.meta.url), "utf8"));
@@ -212,6 +213,34 @@ try {
 } finally {
   globalThis.fetch = realFetch;
   Date.now = realNow;
+}
+
+/* ---------- frozen tables (#592, owner decision 2026-12-16) ---------- */
+// A published version's table never changes. Every table with a recorded hash
+// must still match it, and every version older than the one the code declares
+// must have one: an old version cannot be edited, and a table cannot be
+// replaced under the current version's number once its successor exists.
+{
+  const current = { score_model: SCORE_MODEL_VERSION, freshness_registry: FRESHNESS_REGISTRY_VERSION, alert_state: ALERT_STATE_VERSION };
+  for (const [section, code] of Object.entries(current)) {
+    const recorded = BOUNDARY_TABLE_SHA256[section] || {};
+    const versions = Object.keys(TABLES[section] || {}).filter((v) => !v.startsWith("$"));
+    for (const v of versions) {
+      const got = boundaryTableHash(TABLES[section][v]);
+      if (recorded[v]) {
+        check(`Frozen table: ${section} ${v} matches its recorded sha256`, got === recorded[v],
+          { recorded: recorded[v], now: got, fix: "a changed table is a new version: restore this one and add the next" });
+      } else {
+        check(`Frozen table: ${section} ${v} is not older than the code's version without a recorded sha256`, String(v) === String(code),
+          { version: v, code, now: got, fix: "record this hash in BOUNDARY_TABLE_SHA256 (worker/lib/model-registry.js)" });
+      }
+    }
+    check(`Frozen table: every recorded ${section} version still has its table`, Object.keys(recorded).every((v) => versions.includes(v)),
+      { recorded: Object.keys(recorded), tables: versions });
+  }
+  check("Frozen table: comment keys do not count toward the hash",
+    boundaryTableHash({ $comment: "a", rows: [[1, "x"]] }) === boundaryTableHash({ $comment: "b", rows: [[1, "x"]] }) &&
+    boundaryTableHash({ rows: [[1, "x"]] }) !== boundaryTableHash({ rows: [[1, "y"]] }));
 }
 
 const failed = results.filter((r) => !r.ok);
