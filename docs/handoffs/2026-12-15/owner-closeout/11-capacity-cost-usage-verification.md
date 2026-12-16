@@ -22,7 +22,7 @@ Verdicts: **Met**, **Partial** (part of the requirement is shown), **Gap** (not 
 | 10 | #528 outside-compute questions | Met on PR #704 (not merged) | PR #704 `outside-compute.md` |
 | 11 | No outside compute treated as approved | Met on `main` and PR #704 | grep and register |
 | 12 | #786 terms reconciled with the strict source policy | Partial: three open points | PR #884; Cloudflare docs |
-| 13 | #793 36-month projection states retention and growth | **Defect** (storage pricing; fix prepared, not yet on PR #884) and **Gap** (retention) | PR #884 `cost-model.js` |
+| 13 | #793 36-month projection states retention and growth | **Defect** (storage pricing; fix pushed to PR #884 as `45642aa`) and **Gap** (retention) | PR #884 `cost-model.js` |
 | 14 | Storage / replay / inference / API / report drivers separated | Partial | PR #884 `METERED_UNITS` |
 | 15 | #856 membership vs metered AI | **Absent**, plus a contradiction in `tiers.js` | `worker/lib/tiers.js` |
 | 16 | #857 price-book version on each receipt | Partial, **Defect** at settlement | `usage-pricebook.js`, `usage-ledger.js` |
@@ -113,7 +113,7 @@ Public documentation read 2026-12-16 (developers.cloudflare.com/web3):
 |---|---|
 | Growth | Stated per profile: `monthly_growth` compounding from `ramp_start_month`, four profiles (development, initial, medium, high) |
 | Retention | **Gap.** No retention input. Stored volumes (`d1_storage_gb`, `r2_storage_gb`) are modelled with the same compounding as traffic, not as accumulated writes minus deletions under a retention rule. Example: 100 GB at 10% monthly growth becomes 2,810 GB by month 36 whatever the retention policy |
-| **Defect: storage price units** | `monthCost` divides every price by 1,000,000 (`usd_per_million`), including storage, although the comment says "(or per unit for storage)". Reproduction: 100 GB at a synthetic 0.015 USD per GB-month gives **0.000002 USD, expected 1.5**. Tests price only `worker_requests`. Fix: a `per_unit` price kind for storage, plus a storage test. **Update 2026-12-16:** fix prepared and tested against PR #884 head `534c3e9`: `PER_UNIT_METERS` (`d1_storage_gb`, `r2_storage_gb`, `bandwidth_gb`) are priced with `usd_per_unit`, and a `usd_per_million` on them leaves the meter unpriced. 4 new checks; 35/35 `cost-model` and 252/252 suites pass. It waits on the owner's permission to push to that PR's branch |
+| **Defect: storage price units** | `monthCost` divides every price by 1,000,000 (`usd_per_million`), including storage, although the comment says "(or per unit for storage)". Reproduction: 100 GB at a synthetic 0.015 USD per GB-month gives **0.000002 USD, expected 1.5**. Tests price only `worker_requests`. Fix: a `per_unit` price kind for storage, plus a storage test. **Update 2026-12-16:** fix prepared and tested against PR #884 head `534c3e9`: `PER_UNIT_METERS` (`d1_storage_gb`, `r2_storage_gb`, `bandwidth_gb`) are priced with `usd_per_unit`, and a `usd_per_million` on them leaves the meter unpriced. 4 new checks; 35/35 `cost-model` and 252/252 suites pass. Pushed to PR #884 as `45642aa` with the owner's permission |
 | 14 Drivers | Units cover storage (`d1_storage_gb`, `r2_storage_gb`, R2 class A/B), inference (`ai_neurons`), API (`worker_requests`, `bandwidth_gb`), compute (`worker_cpu_ms`, `batch_compute_s`), and report rendering (`browser_seconds`). Unit costs exist for 1,000 wallet scores, a protocol assessment, a monitored wallet-month and a completed Pro report. **Missing:** a **replay** driver (replay is costed only as `storageWorkload` operation counts, not in the 36-month totals) and output grouped by driver (lines are per meter, not per driver) |
 
 ## 15–20. Paid usage (#856–#861)
@@ -141,7 +141,7 @@ Run on `main`: `node test/usage-ledger.mjs` gives 45 passed, 0 failed (#857–#8
 
 ## Repository follow-ups (maintainer, no owner decision)
 
-1. `cost-model.js`: per-unit storage pricing (fix prepared, see item 13); add retention-driven storage stock; add a replay driver.
+1. `cost-model.js`: per-unit storage pricing (fixed on PR #884, see item 13); add retention-driven storage stock; add a replay driver.
 2. `usage-ledger.js`: ~~validate state before recording `callback_id`~~ (fixed); require and compare `priced.rate_revision` with `job.rate_revision`; journal callback ids.
 3. `usage-pricebook.js`: include `revision` on every `priceRun` line.
 4. `scripts/loadtest`: retries block, per-job cost, dataset size, environment-differences section.
