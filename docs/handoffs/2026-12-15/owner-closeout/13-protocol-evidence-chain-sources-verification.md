@@ -222,6 +222,7 @@ Fixtures give exactly one observation per family. Severity is marked provisional
 **32. Not met.**
 - **No transition rules.** The #214 enrollment workflow is not built as code: `provider-registry.js` lists `ENDPOINT_STATES`, but nothing enforces the order of transitions.
 - **Database trigger checks identity only.** `migrations/0017_provider_registry.sql` (`trg_provider_endpoints_identity_gate_upd`/`_ins`) blocks `canary` or `serving` only when genesis or network id does not match. An endpoint with verified identity can be updated from `registered` or `verifying` straight to `canary`, skipping `shadow`.
+- **Reproduced 2026-12-16** in an in-memory SQLite database with `migrations/0017_provider_registry.sql` applied: a seeded `registered` endpoint, once its observed network id and genesis matched the chain's, accepted `UPDATE … SET enrollment_state='canary'` with no shadow stage. Synthetic values; no deployed database was touched.
 - **Where the shadow gate lives.** It is documented as an activation gate (`docs/architecture/prerequisites.json`, gate `shadow`, approver "data steward"), and tests check only that the gate is listed.
 - **Maintainer:** a transition table (and trigger) requiring `shadow` with a recorded shadow report before `canary`.
 
