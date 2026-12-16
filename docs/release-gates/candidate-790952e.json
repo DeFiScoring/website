@@ -1,0 +1,150 @@
+{
+  "schema": "release-gate-artifact/1",
+  "candidate_commit": "790952e2434be939d15487f4209e5abad50f09cc",
+  "evaluated_at": "2026-12-14T21:49:36.696Z",
+  "fixture_clock": "2026-12-10T12:00:00.000Z",
+  "flags_source": "test/release-candidates.mjs runCandidates (features in test/fixtures/release-candidates/required.json); risk_snapshots, top25_ranking and research_views are off on main",
+  "gates": {
+    "provenance": {
+      "status": "not_applicable",
+      "reason": "feature flag risk_snapshots is off",
+      "source": "#112",
+      "stage": "pre-merge",
+      "calibration": "exact (100%)",
+      "cost": {
+        "median_s": null,
+        "runs": 0,
+        "note": "no snapshot producer on main yet"
+      },
+      "max_evidence_age_h": 24
+    },
+    "no_fabrication": {
+      "status": "pass",
+      "source": "#250",
+      "stage": "pre-merge",
+      "calibration": "exact (zero)",
+      "cost": {
+        "median_s": 0.58,
+        "runs": 3,
+        "note": "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14"
+      },
+      "max_evidence_age_h": 24
+    },
+    "top25_reconciliation": {
+      "status": "not_applicable",
+      "reason": "feature flag top25_ranking is off",
+      "source": "#111",
+      "stage": "pre-merge",
+      "calibration": "exact (100%)",
+      "cost": {
+        "median_s": null,
+        "runs": 0,
+        "note": "no top-25 producer feeds the gate yet (first-cohort suite is synthetic)"
+      },
+      "max_evidence_age_h": 24
+    },
+    "control_plane": {
+      "status": "error",
+      "failures": [
+        "no evidence supplied"
+      ],
+      "source": "#236",
+      "stage": "pre-deploy",
+      "calibration": "exact (zero)",
+      "cost": {
+        "median_s": null,
+        "runs": 0,
+        "note": "route inventory from S12 not yet emitted as gate evidence"
+      },
+      "max_evidence_age_h": 24
+    },
+    "workflows": {
+      "status": "not_applicable",
+      "reason": "feature flag research_views is off",
+      "source": "#108",
+      "stage": "pre-deploy",
+      "calibration": "tolerance unset until baseline",
+      "cost": {
+        "median_s": null,
+        "runs": 0,
+        "note": "browser journey evidence (S05/S11/S14) not yet emitted as gate evidence"
+      },
+      "max_evidence_age_h": 72
+    },
+    "restore_rehearsal": {
+      "status": "not_applicable",
+      "reason": "feature flag risk_snapshots is off",
+      "source": "#244",
+      "stage": "periodic",
+      "calibration": "frequency unset until baseline",
+      "cost": {
+        "median_s": null,
+        "runs": 0,
+        "note": "fixture rank-snapshot replay exists (scripts/replay-rank-snapshot.mjs); no model+snapshot restore yet"
+      },
+      "max_evidence_age_h": 2160
+    }
+  },
+  "contracts": {
+    "data_status": {
+      "status": "pass"
+    },
+    "genuine_zero": {
+      "status": "pass"
+    },
+    "freshness": {
+      "status": "pass"
+    },
+    "withheld": {
+      "status": "fail",
+      "failures": [
+        "#387 TBL26 ds-demo-2026-11-24 withheld rating: withheld with status partially_assessed",
+        "#387 TBL26 ds-demo-2026-12-01 withheld rating: withheld with status partially_assessed",
+        "#387 MIN ds-demo-2026-11-24 withheld rating: withheld with status withheld",
+        "#387 MIN ds-demo-2026-12-01 withheld rating: withheld with status withheld",
+        "#387 FLX ds-demo-2026-12-01 withheld rating: withheld with status withheld"
+      ]
+    },
+    "export_reproducible": {
+      "status": "pass"
+    }
+  },
+  "notes": [],
+  "blocking": [
+    "control_plane",
+    "contract:withheld"
+  ],
+  "result": "fail",
+  "producers": [
+    {
+      "key": "data-status-vocabulary",
+      "status": "ran",
+      "cases": 9
+    },
+    {
+      "key": "freshness-boundaries",
+      "status": "ran",
+      "cases": 64
+    },
+    {
+      "key": "wallet-score-outage",
+      "status": "ran",
+      "cases": 3
+    },
+    {
+      "key": "nft-outage-and-replay",
+      "status": "ran",
+      "cases": 4
+    },
+    {
+      "key": "rwa-report-partial-scan",
+      "status": "ran",
+      "cases": 8
+    },
+    {
+      "key": "research-export",
+      "status": "ran",
+      "cases": 65
+    }
+  ]
+}
