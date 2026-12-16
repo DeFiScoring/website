@@ -15,6 +15,8 @@
 | `main` at snapshot | `722ed63` (23:44:46Z), **not yet released**; its deploy had not started at 23:46Z | `GET /commits/722ed63/check-runs` |
 | Served after 22:25:54Z | **unobserved**. Workers Builds finished at 22:17:02Z, before the Actions upload, so the verified version should still be active, but no read after `verify` exists | packet 02, 2.0 |
 
+**Update 2026-12-16 00:20Z (Cloudflare API, read-only):** the verified version `f99a8a89…` was displaced at 23:47:01Z. Since 00:14:25Z, production has served `1ac8afdb…`, a Workers Builds deployment of `9efbc17`, the commit whose Actions `test` job **failed**. Full timeline: packet 02 §2.0b. The rows below describe the state at 22:25Z.
+
 ## 3.2 Deployment
 
 | Lane | Commit | Result | Evidence |

@@ -4,6 +4,8 @@
 
 Others were merging while this was prepared (six PRs merged between 23:43Z and 23:45Z). Re-read time-sensitive facts before acting.
 
+> **Update 2026-12-16 00:20Z (Cloudflare API, read-only).** Since 00:14:25Z, production has served a Workers Builds deployment of `9efbc17` (version `1ac8afdb…`, no release stamp). GitHub Actions refused to release that commit because its `test` job failed: the `claims` lint flags disclaimer text added by #887. The Workers Builds configuration is now recorded (checklist step A1), and the owner decision on what production should serve (A0) is in packet 02 §2.0b and §2.A. A read-only query of the production D1 migration ledger was attempted but **not run**: auto mode blocked it pending explicit approval.
+
 | # | Packet | For |
 |---|---|---|
 | 1 | [Reconciliation: issues, epics, PRs, blockers, uncovered acceptance](01-reconciliation.md) | everyone |

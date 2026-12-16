@@ -18,8 +18,41 @@ Full background: `docs/release-publisher.md` §3 and §9, `docs/publishers.json`
 | Only `security-quality.yml` has `merge_group` | `grep merge_group .github/workflows/*.yml` |
 | No always-running verdict job on `main` | `ci.yml` exists only on PR #698 (dirty) |
 
+## 2.0b Update 2026-12-16 00:20Z: Cloudflare API read (read-only)
+
+Read through the Cloudflare API with the owner's connection. Only GET requests were made. Account, token and trigger identifiers are left out on purpose.
+
+**Workers Builds configuration as it stands (this is the A1 record):**
+
+| Trigger | Branches | Build command | Deploy command | Created / modified |
+|---|---|---|---|---|
+| "Deploy default branch" | include `main` | `bundle exec jekyll build` | `npx wrangler deploy` (activates the version at 100%) | 2026-04-20, never modified |
+| "Deploy non-production branches" | include `*`, exclude `main` | `bundle exec jekyll build` | `npx wrangler versions upload` (uploads without activating) | 2026-04-20, never modified |
+
+Build variable names were not read.
+
+**Production is serving a commit that failed the release gate.**
+
+| Time (UTC) | Event | Source |
+|---|---|---|
+| 2026-12-15 22:25:31 | Actions deploys `cabd152`, version `f99a8a89…`, message `deploy.yml cabd152… run 49660245281/1` | Workers deployments API |
+| 23:47:01, 23:51:42, 00:10:06 | three more 100% deployments with no `deploy.yml` message (Workers Builds for later `main` merges; 00:10 matches the Workers Builds build of `4f34d3c`) | deployments API; Builds API |
+| 2026-12-16 00:14:25 | **active**: version `1ac8afdb…` at 100%, no message. It comes from the Workers Builds build of `9efbc17` (merge of #892), which ran 00:07:01–00:14:28 | deployments API; Builds API |
+| 00:14:25 | Actions deploy run 49680317166 for `9efbc17`: `test` **failed**, so `candidate`, `upload` and `verify` were skipped. The gate worked; Workers Builds published anyway | GitHub check runs |
+
+The `test` failures on `9efbc17` (250/252 suites):
+- `claims`: "probability of default" in `assets/js/dashboard-score.js:297` and `assets/js/risk-badge.js:39` has no register row. The text is a **disclaimer** added by #887 (#524): "Not yet validated against outcomes. It does not state a probability of default, loss or exploit." So the live wording is not a harmful claim. The lint needs a negated-context register row or a rewording.
+- `build-isolation`: "clean archive" check, a consequence of the `claims` failure above.
+
+What this shows is the #548 risk actually happening: a commit that the repository's gate refused is serving 100% of production, with no release stamp. The scheduled attestation should report `unknown-release`.
+
 ## 2.A Single production publisher (#548 CI01)
 
+- [x] **A1 (prepared 2026-12-16, see 2.0b; the owner still pastes it on #548).**
+- [ ] **A0 (owner decision, now). What production should serve until A3 is done.** Choose one:
+  - (a) Leave `1ac8afdb` (`9efbc17`, unstamped, failed `claims`) in place. The only known failure is a lint on disclaimer text.
+  - (b) Roll back to the last verified version, `f99a8a89…` (`cabd152`, `published-verified`), with Deployments → that version → Deploy, or `wrangler rollback f99a8a89-0fd1-486f-bdfd-2ca215a45480`. **The next Workers Builds run on `main` will displace it again** unless A3 is done first. The owner must also check that no migration applied after `cabd152` is required by the older code.
+  - (c) Do A3 first, then fix the `claims` failure on `main` so that Actions releases a verified version. This ends the gap for good.
 - [ ] **A1. Record (read-only), then paste on #548.** Cloudflare → Workers & Pages → `defiscoring` → Settings → Builds: connected repository, production branch, build command, deploy command, non-production branch builds (on/off and command), build variable **names** only. Deployments: active version id and its traffic percentage.
 - [ ] **A2. Note the rollback target**: the latest `published-verified` record. On 2026-12-15 that is `cabd152`, run 49660245281, version `f99a8a89…` (re-check: `main` has moved to `722ed63`).
 - [ ] **A3. Remove Workers Builds as a production publisher.** Choose one and record which on #548:
