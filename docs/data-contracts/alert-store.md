@@ -95,7 +95,16 @@ A commit that loses the version check therefore writes nothing. The per-statemen
 `changes` count tells new event ids apart from duplicates.
 
 **Claim** is one statement with a count guard, so either every id moves to
-`sending` or none does.
+`sending` or none does. Duplicate ids in a claim are counted once, as in the
+in-memory store.
+
+**Cross-runtime check.** `test/alert-store-d1-limits.mjs` runs claims of 47,
+48 and 150 ids (plus an unclaimable and an unknown id, which leave every row
+untouched), finish of 150, reads of 101 ids, an insert of 101 rows, and a
+120-event quiet-night digest through `runTick` and `sweep`, on the shim and,
+with `--workerd`, on local workerd D1, and requires identical results. Against
+the adapter before the fix below, both runtimes refused `claim(48 ids)` and
+every 101-item read, and the insert wrote 101 rows and then threw.
 
 **Bounded parameters (2026-12-15).** D1 refuses a statement with more than 100
 bound parameters. Every variable-length id list (claim, finish, refresh,
