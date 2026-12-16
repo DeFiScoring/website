@@ -50,6 +50,8 @@ sitemap: false
   </form>
 
   <p class="rs-count" id="rs-count" hidden></p>
+  <p class="rc-picker rs-export" id="rs-export" hidden><button type="button" class="rs-btn rs-btn--ghost" data-cohort-export="csv">Download CSV<span class="defi-sr-only"> of this ranking snapshot</span></button>
+    <button type="button" class="rs-btn rs-btn--ghost" data-cohort-export="json">Download JSON<span class="defi-sr-only"> of this ranking snapshot</span></button></p>
   <div id="rs-results"></div>
   <nav class="rs-pager" id="rs-pager" aria-label="Pages" hidden></nav>
   <section class="rs-tray" id="rs-tray" aria-label="Assets selected for comparison" hidden><p id="rs-tray-note" hidden></p></section>
@@ -64,4 +66,5 @@ sitemap: false
 <script src="{{ '/assets/js/watch-action.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/view-state.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/views-menu.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/research-export.js' | relative_url }}" defer></script>
 <script src="{{ '/assets/js/research-index.js' | relative_url }}" defer></script>

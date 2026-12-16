@@ -283,6 +283,7 @@
   {"id":"unavailable-inputs","file":"test/unavailable-inputs.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#551","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"univ3","file":"test/univ3.mjs","lane":"runner","prerequisites":[],"owner":"unassigned","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"v1-dispatch","file":"test/v1-dispatch.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#455","exit":{"code":0,"total":"count"},"budget_s":60},
+  {"id":"v1-evidence","file":"test/v1-evidence.mjs","lane":"deferred","prerequisites":["node-sqlite"],"owner":"#222","exit":{"code":0,"total":"suite-result"},"budget_s":60,"deferred":{"reason":"GET /api/v1/assets/{id}/evidence and its JSON/CSV export parity over a synthetic published snapshot (85 checks, exit 0, offline); runner line requested from session 03","issue":"#200"}},
   {"id":"v1-payloads","file":"test/v1-payloads.mjs","lane":"runner","prerequisites":["node-sqlite"],"owner":"#458","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"v1-router","file":"test/v1-router.mjs","lane":"runner","prerequisites":[],"owner":"#266","exit":{"code":0,"total":"count"},"budget_s":60},
   {"id":"validation-advanced-entry","file":"test/validation-advanced-entry.mjs","lane":"runner","prerequisites":[],"owner":"#516","exit":{"code":0,"total":"count"},"budget_s":30},

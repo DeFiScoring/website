@@ -291,6 +291,7 @@
     results.setAttribute("aria-busy", "true");
     results.innerHTML = S.block("loading", { title: "Asset index" });
     $("rs-count").hidden = true;
+    if ($("rs-export")) $("rs-export").hidden = true;
     var ans = await SRC.rankings({ cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: q.page });
     if (my !== seq) return; // a newer request owns the page
     results.removeAttribute("aria-busy");
@@ -341,6 +342,7 @@
     count.textContent = (ans.total === ans.unfiltered ? ans.total + " assets" : ans.total + " of " + ans.unfiltered + " assets match") +
       (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + ".";
     count.hidden = false;
+    if ($("rs-export")) $("rs-export").hidden = !window.DefiResearchExport;
     S.announce(view, count.textContent);
     if (push === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }
   }
@@ -396,6 +398,32 @@
     var sel = picked().filter(function (x) { return x !== id; });
     // Focus the row's checkbox if it is on this page, else the tray.
     setPicked(sel, view.querySelector('input[data-compare="' + id + '"]') ? 'input[data-compare="' + id + '"]' : sel.length ? "#rs-tray [data-unpick]" : "#rs-q", (names[id] || id) + " removed.");
+  });
+  // ---- Cohort export (#222 scope 3) -------------------------------------------
+  // Every row the index shows for this snapshot and these filters (all pages,
+  // in the source's order), with the snapshot id and as-of on each row. Built
+  // by research-export.js, so CSV cells are formula-safe there as on the asset page.
+  var exportBox = $("rs-export");
+  if (exportBox) exportBox.addEventListener("click", async function (e) {
+    var b = e.target.closest && e.target.closest("[data-cohort-export]");
+    if (!b) return;
+    var X = window.DefiResearchExport, fmt = b.getAttribute("data-cohort-export");
+    var q = readQuery();
+    var base = { cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: 1 };
+    var first = await SRC.rankings(base);
+    if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export module did not load" : first.message) + "."); return; }
+    var sid = function (a) { return a.snapshot.id || a.snapshot.snapshot_id; };
+    var rows = first.rows.slice();
+    for (var pg = 2; pg <= first.pages; pg++) {
+      var a = await SRC.rankings(Object.assign({}, base, { page: pg }));
+      // Every page must come from the same snapshot, or nothing is exported.
+      if (!a.ok || sid(a) !== sid(first)) { S.announce(view, "Export failed: page " + pg + " " + (a.ok ? "came from another snapshot" : "could not be loaded") + "; nothing was exported."); return; }
+      rows = rows.concat(a.rows);
+    }
+    var filters = { class: q.class || null, band: q.band || null, status: q.status || null, q: q.q || null, sort: base.sort };
+    if (fmt === "csv") X.download(X.cohortFileName(first, "csv"), "text/csv;charset=utf-8", X.cohortCSV(first, rows));
+    else X.download(X.cohortFileName(first, "json"), "application/json", X.cohortJSON(first, rows, filters));
+    S.announce(view, "Exported " + rows.length + " rows of snapshot " + day(first.snapshot.as_of) + " as " + fmt.toUpperCase() + ".");
   });
   window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);

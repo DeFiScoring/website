@@ -1,0 +1,336 @@
+/* GET /api/v1/assets/{id}/evidence (#222, #184 extension): the signed-out evidence of one
+ * published risk snapshot, and its JSON and CSV export.
+ *
+ * Over a synthetic first-cohort snapshot (test/fixtures/risk-cohort), a revision of it and a
+ * later snapshot, this checks that:
+ *  - the endpoint body, the JSON export and the CSV export (server ?format= and the browser
+ *    builder assets/js/research-export.js) describe the same snapshot with the same values;
+ *  - withheld, unavailable, stale and licence-restricted rows are labelled the same in all three;
+ *  - a past as_of answers the snapshot then current (marked superseded) or a typed no-snapshot;
+ *  - an unknown asset answers not_found with a resolver hint;
+ *  - responses are cached per snapshot and made without writes or outbound requests;
+ *  - #184 evidence items keep their stance (counterevidence labelled as such), and an expired
+ *    override is never shown as applied.
+ * Synthetic and offline. Standalone: `node test/v1-evidence.mjs`.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { suiteResult } from "./lib/suite-result.mjs";
+import { computeAndRecord, SYNTHETIC_FIXTURE_REGISTER } from "../worker/lib/risk-features.js";
+import { protocolTokenFeatureEvaluator, coverageContext } from "../worker/lib/risk-cohort.js";
+import { runPublicationJob } from "../worker/lib/snapshot.js";
+import { createOverride } from "../worker/lib/overrides.js";
+import { recordEvidenceItem, reviewEvidenceItem } from "../worker/lib/evidence.js";
+import { DATA_STATUS } from "../worker/lib/read-envelope.js";
+import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
+import { setupRegistry, FAMILY, SYNTHETIC_RUN, T0 } from "./fixtures/risk-cohort/setup.mjs";
+import { collectCohort } from "./fixtures/risk-evidence/pages.mjs";
+import { MEMBERS, FRESH, FRESH_2, AS_OF, AS_OF_2 } from "./fixtures/risk-cohort/cohort.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+let failed = 0, checked = 0;
+function check(name, cond, detail) {
+  checked++;
+  if (!cond) failed++;
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
+}
+const HOUR = 3600000;
+const at = (base, h) => new Date(Date.parse(base) + h * HOUR).toISOString();
+
+// ── the browser export, loaded as the page loads it ──────────────────────────
+const sandbox = { window: {}, URLSearchParams };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(root, "assets/js/research-export.js"), "utf8"), sandbox);
+const X = sandbox.window.DefiResearchExport;
+
+// ── a published cohort over collected evidence ───────────────────────────────
+const db = new D1(path.join(root, "migrations"));
+db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/evidence-items/proposed-evidence-items.sql"), "utf8"));
+await setupRegistry(db, root);
+const M = JSON.parse(fs.readFileSync(path.join(root, "docs/models/evidence-manifest.json"), "utf8"));
+const pt = MEMBERS.filter((m) => m.class === "protocol_token");
+const classOf = Object.fromEntries(MEMBERS.map((m) => [m.subject_id, m.class]));
+const fopts = { manifest: M, register: SYNTHETIC_FIXTURE_REGISTER, budgets: Object.fromEntries(M.entries.map((e) => [e.id, SYNTHETIC_RUN.budget_seconds])), chain_family: "evm", published_reads: ["evm"] };
+const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
+const COHORT = "first-25-synthetic";
+async function publish(fresh, asOf, { published_at = asOf, history_days = SYNTHETIC_RUN.history_days, revision_of = null, collect = true, drop = false } = {}) {
+  if (collect) await collectCohort(db, pt.map((m) => ({ subject_id: m.subject_id, features: m.features(fresh) })), { ingested_at: fresh, review_by: "2027-06-01T00:00:00.000Z" });
+  const cov = {};
+  for (const m of pt) cov[m.subject_id] = (await computeAndRecord(db, { subject_type: "asset", subject_id: m.subject_id }, asOf, fopts)).coverage;
+  return runPublicationJob(db, { cohort_id: COHORT, familyFor: (c) => FAMILY[c], subjects: MEMBERS.filter((m) => !(drop && m.dropped_in_second)).map((m) => ({ subject_type: "asset", subject_id: m.subject_id })), as_of: asOf, published_at,
+    evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days }),
+    ...(revision_of ? { revision_of, revision_reason: "history_days corrected (synthetic)" } : {}) });
+}
+
+// Overrides on tok_full, recorded before the first as-of: one that expired before it, one in force
+// at it that expires before the second as-of.
+const OV = (over) => ({ subject_type: "asset", subject_id: "tok_full", kind: "cap_dimension", dimension_key: "treasury", min_severity: 50, reason_code: "source_dispute",
+  reason_text: "Synthetic dispute over the treasury figure.", evidence_refs: ["sha256:" + "c3".repeat(32)], actor_role: "risk_reviewer", approval_ref: "review-log#synthetic-222", ...over });
+const ovOpts = (atT) => ({ max_seconds: 60 * 86400, at: atT, evidence: async () => [] });
+const expiredOv = await createOverride(db, OV({ starts_at: T0, expires_at: at(T0, 24), review_by: at(T0, 12), min_severity: 90 }), ovOpts(T0));
+const liveOv = await createOverride(db, OV({ starts_at: at(AS_OF, -2), expires_at: at(AS_OF, 6), review_by: at(AS_OF, 3) }), ovOpts(at(AS_OF, -2)));
+
+// #184 evidence items on tok_full: one supporting, one counterevidence (accepted before the as-of),
+// and one recorded only after the first snapshot.
+const hexOf = (n) => n.toString(16).padStart(2, "0").repeat(32);
+const obj = (n, source_id) => {
+  db.db.prepare(`INSERT INTO evidence_objects (ref, key, cls, size, request_identity, evidence_type, source_id, licence_class, observed_at, ingested_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .run(`sha256:${hexOf(n)}`, `evidence/sha256/${hexOf(n).slice(0, 2)}/${hexOf(n)}`, "evidence", 10, null, "issuer_disclosure", source_id, "synthetic", "2026-11-30", "2026-11-30T00:00:00Z");
+  return hexOf(n);
+};
+const EI = (h, extra) => ({ subject_type: "asset", subject_id: "tok_full", dimension: "treasury", evidence_type: "issuer_disclosure", document_kind: "filing", source_id: "synthetic_curated",
+  published_at: "2026-11-29", retrieved_at: "2026-11-30T00:00:00Z", content_hash: h, storage_ref: `sha256:${h}`, reviewer_role: "risk_research", summary: "Synthetic treasury filing.",
+  doc_url: "https://example.test/doc/" + h.slice(0, 8), ...extra });
+const accept = (item_id, atT) => reviewEvidenceItem(db, { item_id, decision: "accepted", reviewer_role: "model_reviewer", reason: "document read", at: atT });
+const supId = (await recordEvidenceItem(db, EI(obj(1, "synthetic_curated"), { stance: "supports" }), { at: "2026-11-30T01:00:00Z" })).item_id;
+await accept(supId, "2026-11-30T02:00:00Z");
+const conId = (await recordEvidenceItem(db, EI(obj(2, "synthetic_curated"), { stance: "contradicts", material: false, contradicts_item_id: supId, document_kind: "incident_report",
+  summary: "Synthetic report questioning the treasury figure." }), { at: "2026-11-30T03:00:00Z" })).item_id;
+await accept(conId, "2026-11-30T04:00:00Z");
+const lateId = (await recordEvidenceItem(db, EI(obj(3, "synthetic_curated"), { stance: "context", summary: "Recorded after the first snapshot." }), { at: at(AS_OF, 3) })).item_id;
+await accept(lateId, at(AS_OF, 4));
+
+const S1 = await publish(FRESH, AS_OF);
+const R1 = await publish(FRESH, AS_OF, { published_at: at(AS_OF, 1), history_days: 61, revision_of: S1.snapshot_id, collect: false });
+const S2 = await publish(FRESH_2, AS_OF_2, { drop: true });
+check("fixture: a snapshot, its revision and a later snapshot are published",
+  [S1, R1, S2].every((p) => p.state === "published") && new Set([S1, R1, S2].map((p) => p.snapshot_id)).size === 3, [S1, R1, S2]);
+
+// Register in the browser export's shape: the market source is display-only.
+const REG = { register_version: "test-222", sources: {
+  synthetic_indexer_a: { redistribution: "allowed", licence: "Synthetic open terms" }, synthetic_indexer_b: { redistribution: "allowed", licence: "Synthetic open terms" },
+  synthetic_curated: { redistribution: "allowed", licence: "Synthetic research" }, synthetic_market: { redistribution: "forbidden", licence: "Synthetic vendor terms (display only)" } } };
+const OPEN = JSON.parse(JSON.stringify(REG)); OPEN.sources.synthetic_market.redistribution = "allowed";
+
+// ── guards: no writes, no outbound requests ──────────────────────────────────
+let writes = 0;
+const guarded = { prepare(sql) { if (/^\s*(INSERT|UPDATE|DELETE|CREATE|DROP)/i.test(sql)) writes++; return db.prepare(sql); }, batch: (s) => { writes++; return db.batch(s); } };
+const calls = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input) => { calls.push(String(input?.url ?? input)); throw new Error("v1-evidence: outbound fetch on a public read"); };
+
+const NOW = Date.parse(at(AS_OF_2, 1));
+const env = { HEALTH_DB: guarded };
+const get = async (p, { register = REG, headers = {}, method = "GET", e = env } = {}) => {
+  const res = await handleV1Evidence(new Request("https://x.test" + p, { method, headers }), e, { now: () => NOW, register });
+  const text = res.status === 304 ? "" : await res.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch { /* csv */ }
+  return { res, text, body };
+};
+const path_ = (id, q = "") => `/api/v1/assets/${id}/evidence${q}`;
+
+// ── 1. signed-out read of the current snapshot ───────────────────────────────
+const cur = await get(path_("tok_full"));
+const d = cur.body?.data;
+check("signed out (no cookie, no key): 200 with the v1 envelope, no cookie set",
+  cur.res.status === 200 && cur.body.meta && cur.body.links && !cur.res.headers.get("set-cookie") && /application\/json/.test(cur.res.headers.get("content-type")), cur.res.status);
+check("no as_of: the cohort's current snapshot (the later one)", d.snapshot.snapshot_id === S2.snapshot_id && d.snapshot.as_of === AS_OF_2 && cur.body.meta.as_of === AS_OF_2, d.snapshot);
+check("the body names snapshot id, as-of, publication, model version, content hash and the model card",
+  d.snapshot.published_at === AS_OF_2 && d.snapshot.model_version === "protocol-token-risk@0.1.0-draft" && /^[0-9a-f]{64}$/.test(d.snapshot.content_hash) &&
+  d.snapshot.model_card_url === "/docs/models/cards/protocol-token/" && cur.body.meta.methodology_url === d.snapshot.model_card_url, d.snapshot);
+const feats = (body) => body.data.snapshot.dimensions.flatMap((x) => x.features);
+check("every driver lists the features behind it (16 protocol-token features over 5 drivers)",
+  d.snapshot.dimensions.length === 5 && feats(cur.body).length === 16 && d.snapshot.unattributed_features.length === 0, d.snapshot.dimensions.map((x) => [x.key, x.features.length]));
+const valued = feats(cur.body).filter((f) => f.value != null);
+check("every feature value carries unit, #119 status, observed-at, age and source", valued.length > 0 &&
+  valued.every((f) => f.unit && DATA_STATUS.includes(f.status) && f.observed_at && Number.isInteger(f.age_seconds) && f.source.length), valued.filter((f) => !(f.unit && f.source.length)));
+const obs = feats(cur.body).flatMap((f) => f.observations);
+check("every observation carries value or a licence marker, unit, status, source, source class, observed-at, ingested-at and age",
+  obs.length > 0 && obs.every((o) => (o.value != null || o.withheld_under_licence) && o.unit && o.status && o.source && o.source_class && o.observed_at && o.ingested_at && Number.isInteger(o.age_seconds)), obs.slice(0, 2));
+check("a measured zero is exported as 0 with status observed_zero, not as missing",
+  feats(cur.body).some((f) => f.key === "pt.incidents_in_lookback" && f.value === "0" && f.status === "observed_zero"));
+check("worst-of aggregation: no weight is invented (null), drivers carry severity and band", d.snapshot.aggregation === "worst_of" &&
+  d.snapshot.dimensions.every((x) => x.weight === null && x.severity != null && x.band), d.snapshot.dimensions);
+check("the capitalization the risk snapshot does not hold is labelled unavailable and linked, not filled",
+  d.snapshot.cap_usd === null && d.snapshot.cap_status === "unavailable" && d.snapshot.rank_reason === "not_in_risk_snapshot" && /capitalization$/.test(d.snapshot.links.capitalization));
+
+// ── 2. withheld, unavailable, stale and licence states ───────────────────────
+const miss = (await get(path_("tok_missing"))).body.data;
+const tr = miss.snapshot.dimensions.find((x) => x.key === "treasury");
+check("tok_missing: rating has no value and names its reason; the missing input is null with its reason",
+  miss.snapshot.rating.value === null && miss.snapshot.rating.status === "partially_assessed" && miss.snapshot.rating.withheld_reason === "required_dimension_insufficient" &&
+  tr.status === "insufficient" && tr.severity === null && tr.features[0].value === null && tr.features[0].status === "insufficient" && tr.features[0].reason === "input_missing", tr);
+const stb = await get(path_("stb_1"));
+check("stb_1 (withheld before evaluation): 200, status withheld with class_model_not_ready, no value, no driver",
+  stb.res.status === 200 && stb.body.data.snapshot.rating.status === "withheld" && stb.body.data.snapshot.rating.reasons[0] === "class_model_not_ready" &&
+  stb.body.data.snapshot.rating.value === null && stb.body.data.snapshot.dimensions.length === 0, stb.body.data.snapshot.rating);
+const staleBody = (await get(path_("tok_stale"), { register: OPEN })).body;
+const liq = staleBody.data.snapshot.dimensions.find((x) => x.key === "realizable_liquidity");
+check("tok_stale: the driver is stale and every 20-day-old input is flagged stale per row, with its age",
+  liq.status === "stale" && liq.features.length === 4 && liq.features.every((f) => f.status === "stale" && f.reason === "older_than_max_input_age" && f.age_seconds >= 20 * 86400), liq.features.map((f) => [f.key, f.status, f.age_seconds]));
+const fullLiq = d.snapshot.dimensions.find((x) => x.key === "realizable_liquidity").features;
+const mkt = fullLiq.filter((f) => f.sources.includes("synthetic_market"));
+check("licence: inputs from the display-only source carry no value, an explicit marker and the licence name",
+  mkt.length === 3 && mkt.every((f) => f.value === null && f.withheld_under_licence === true && f.source === "synthetic_market" && f.licence === "Synthetic vendor terms (display only)" &&
+  f.observations.every((o) => o.value === null && o.withheld_under_licence)), mkt);
+check("licence: no observation evidence summary from that source is published", d.snapshot.evidence.filter((e) => e.source === "synthetic_market").every((e) => e.summary === null && e.withheld_under_licence));
+const openFull = (await get(path_("tok_full"), { register: OPEN })).body.data;
+check("licence: allowing the source in the register puts its values back (the register decides, not code)",
+  openFull.snapshot.dimensions.find((x) => x.key === "realizable_liquidity").features.some((f) => f.key === "pt.liq_ref_cost_bps" && f.value === "20"));
+const noReg = (await get(path_("tok_full"), { register: null })).body.data;
+check("licence: without a register nothing is cleared (fail closed): every value withheld and named",
+  feats({ data: noReg }).filter((f) => f.feature_status !== "insufficient").every((f) => f.value === null && f.withheld_under_licence) && noReg.licence_register === null);
+
+// ── 3. endpoint, JSON export and CSV export describe the same snapshot ──────
+function parseCSV(text) {
+  const out = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\r") { /* CRLF */ }
+    else if (c === "\n") { row.push(cell); out.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  return out;
+}
+const neutral = (v) => (/^[=+\-@\t\r]/.test(v) && !/^-\d+(\.\d+)?$/.test(v) ? "'" + v : v);
+async function parity(id, q, register, tag) {
+  const ep = (await get(path_(id, q), { register })).body;
+  const j = await get(path_(id, (q ? q + "&" : "?") + "format=json"), { register });
+  const c = await get(path_(id, (q ? q + "&" : "?") + "format=csv"), { register });
+  const client = X.build(JSON.parse(JSON.stringify(ep.data)), register);
+  const jx = JSON.parse(j.text);
+  const rows = parseCSV(c.text);
+  const col = (n) => X.COLUMNS.indexOf(n);
+  const sid = ep.data.snapshot.snapshot_id;
+  check(`${tag}: server JSON export is byte-identical to the browser builder over the endpoint body`, j.text === X.toJSON(client));
+  check(`${tag}: server CSV export is byte-identical to the browser builder over the endpoint body`, c.text === X.toCSV(client));
+  check(`${tag}: download headers name the file by asset and snapshot`,
+    c.res.headers.get("content-disposition").startsWith(`attachment; filename="`) && c.res.headers.get("content-disposition").includes(id) && c.res.headers.get("content-disposition").includes(sid) && /text\/csv/.test(c.res.headers.get("content-type")));
+  check(`${tag}: endpoint, JSON and CSV carry the same snapshot id, as-of and model version`,
+    jx.snapshot.snapshot_id === sid && jx.snapshot.as_of === ep.data.snapshot.as_of && jx.snapshot.model_version === ep.data.snapshot.model_version &&
+    rows.slice(1).every((r) => r[col("snapshot_id")] === sid && r[col("model_version")] === ep.data.snapshot.model_version) &&
+    rows.some((r) => r[0] === "snapshot" && r[2] === "as_of" && r[3] === ep.data.snapshot.as_of) && ep.meta.as_of === ep.data.snapshot.as_of, { sid, j: jx.snapshot });
+  // Every feature: same value, status and reason (or the same licence marker) in all three.
+  const bad = [];
+  for (const dim of ep.data.snapshot.dimensions) for (const f of dim.features) {
+    const ji = jx.dimensions.find((x) => x.key === dim.key).inputs.find((x) => x.key === f.key);
+    const cr = rows.find((r) => r[0] === "input" && r[1] === `${dim.key}/${f.key}`);
+    if (f.withheld_under_licence) {
+      if (!(ji.withheld_under_licence && ji.licence === f.licence && ji.value === undefined && cr[col("value")] === "" && cr[col("reason")] === "withheld_under_licence: " + f.licence && cr[col("source")] === f.source)) bad.push(["licence", f.key]);
+    } else if (!(ji.value === f.value && ji.status === f.status && (ji.reason || null) === (f.reason || null) && ji.observed_at === f.observed_at &&
+      cr[col("value")] === neutral(f.value ?? "") && cr[col("status")] === f.status && cr[col("reason")] === (f.reason || "") && cr[col("observed_at")] === (f.observed_at || "") &&
+      cr[col("unit")] === (f.unit || "") && ji.source === f.source.join(" + "))) bad.push(["value", f.key, f, ji, cr]);
+  }
+  check(`${tag}: every input has the same value, unit, status, reason and observed-at (or the same licence marker) in endpoint, JSON and CSV`, bad.length === 0, bad.slice(0, 2));
+  const dimBad = ep.data.snapshot.dimensions.filter((dim) => {
+    const jd = jx.dimensions.find((x) => x.key === dim.key);
+    const sev = rows.find((r) => r[0] === "dimension" && r[1] === dim.key && r[2] === "severity");
+    return !(jd.status === dim.status && String(jd.severity.value ?? "") === String(dim.severity ?? "") && sev[col("value")] === String(dim.severity ?? "") && sev[col("status")] === dim.status);
+  });
+  check(`${tag}: every driver has the same severity and status in endpoint, JSON and CSV`, dimBad.length === 0, dimBad);
+  const r = ep.data.snapshot.rating;
+  check(`${tag}: rating value, lifecycle and reason codes agree in all three`,
+    (r.value == null ? !("value" in jx.rating) && !rows.some((x) => x[0] === "rating" && x[2] === "value") : jx.rating.value.value === String(r.value) && rows.some((x) => x[0] === "rating" && x[2] === "value" && x[3] === String(r.value))) &&
+    jx.rating.lifecycle === r.status && rows.some((x) => x[0] === "rating" && x[2] === "lifecycle" && x[3] === r.status) &&
+    JSON.stringify(jx.rating.reason_codes) === JSON.stringify(r.withheld_reason ? [r.withheld_reason] : []), { r, j: jx.rating });
+  return { ep, jx, rows, c, j };
+}
+const pFull = await parity("tok_full", "", REG, "tok_full current");
+const pMiss = await parity("tok_missing", "", REG, "tok_missing (partially assessed)");
+check("tok_missing: the missing input is listed in the export with its reason, no placeholder number",
+  pMiss.jx.rating.missing_inputs.some((m) => m.input === "pt.treasury_own_share" && m.reason === "input_missing") && !pMiss.rows.some((r) => r[0] === "rating" && r[2] === "value"));
+const pStale = await parity("tok_stale", "", OPEN, "tok_stale (register open)");
+check("tok_stale: stale survives into both formats per row", pStale.rows.filter((r) => r[0] === "input" && r[1].startsWith("realizable_liquidity/")).every((r) => r[5] === "stale") &&
+  pStale.jx.dimensions.find((x) => x.key === "realizable_liquidity").inputs.every((f) => f.status === "stale"));
+await parity("stb_1", "", REG, "stb_1 (withheld before evaluation)");
+check("licence: the withheld market values appear in no format (cost 20 bps, 3 venues)",
+  !pFull.rows.some((r) => r[0] === "input" && /liq_(ref_cost_bps|venue_coverage)$/.test(r[1]) && r[3] !== "") &&
+  !/"pt\.liq_ref_cost_bps: 20/.test(pFull.j.text) && !/pt\.liq_venue_coverage: 3/.test(pFull.c.text) && !/liq_ref_cost_bps: 20/.test(JSON.stringify(pFull.ep)));
+
+// ── 4. past as_of, explicit snapshot, superseded, no snapshot ────────────────
+const past = await get(path_("tok_full", "?as_of=" + encodeURIComponent(at(AS_OF, 0.5))));
+check("past as_of before the revision was published: the original snapshot, marked superseded by the revision",
+  past.body.data.snapshot.snapshot_id === S1.snapshot_id && past.body.data.superseded_by?.snapshot_id === R1.snapshot_id && past.body.data.snapshot.as_of === AS_OF, past.body.data.superseded_by);
+const afterRev = await get(path_("tok_full", "?as_of=" + encodeURIComponent(at(AS_OF, 2))));
+check("past as_of after the revision: the revision (what was current then), not the later snapshot",
+  afterRev.body.data.snapshot.snapshot_id === R1.snapshot_id && afterRev.body.data.superseded_by === null && afterRev.body.data.snapshot.revision_of === S1.snapshot_id);
+const bySnap = await parity("tok_full", "?snapshot=" + S1.snapshot_id, REG, "tok_full ?snapshot=S1");
+check("?snapshot= serves that snapshot as published, superseded in endpoint, JSON and CSV",
+  bySnap.ep.data.snapshot.snapshot_id === S1.snapshot_id && bySnap.jx.snapshot.superseded_by.snapshot_id === R1.snapshot_id &&
+  bySnap.rows.some((r) => r[0] === "snapshot" && r[2] === "superseded_by" && r[3] === R1.snapshot_id));
+check("a past read never shows current data under an old date: the observations are those of the first collection",
+  feats(past.body).filter((f) => f.value != null).every((f) => f.observed_at === FRESH) && feats(cur.body).filter((f) => f.value != null).every((f) => f.observed_at === FRESH_2));
+const early = await get(path_("tok_full", "?as_of=2026-11-01"));
+check("as_of before any snapshot: typed 404 not_found, reason no_snapshot, listing the snapshots that exist",
+  early.res.status === 404 && early.body.data.error.code === "not_found" && early.body.data.error.reason === "no_snapshot" && early.body.data.error.snapshots.length === 3 && early.body.status === "error", early.body);
+const dropped = await get(path_("tok_dropped"));
+check("a subject not in the current snapshot (dropped from the cohort): typed 404 no_current_snapshot, past snapshots listed",
+  dropped.res.status === 404 && dropped.body.data.error?.reason === "no_current_snapshot" && dropped.body.data.error.snapshots.length === 2, [dropped.res.status, dropped.body.data.error ?? dropped.body.data.snapshot?.snapshot_id]);
+check("…and that subject's past snapshot is still served by as_of", (await get(path_("tok_dropped", "?as_of=" + encodeURIComponent(AS_OF)))).body.data.snapshot.snapshot_id === S1.snapshot_id);
+const wrongSnap = await get(path_("tok_full", "?snapshot=" + "0".repeat(64)));
+check("?snapshot= naming a snapshot without this asset: 404 no_snapshot", wrongSnap.res.status === 404 && wrongSnap.body.data.error.reason === "no_snapshot");
+
+// ── 5. unknown asset, bad input, unavailable store ───────────────────────────
+const unk = await get(path_("tok_fulll"));
+check("unknown asset: 404 not_found with the resolver hint and the nearest published identifiers",
+  unk.res.status === 404 && unk.body.data.error.reason === "unknown_subject" && unk.body.data.error.hint.resolver === "/api/v1/resolve?ticker=tok_fulll" &&
+  unk.body.data.error.hint.candidates.includes("tok_full"), unk.body.data.error);
+const bads = await Promise.all([path_("%3Dcmd"), path_("tok_full", "?format=xml"), path_("tok_full", "?snapshot=nope"), path_("tok_full", "?as_of=yesterday"),
+  path_("tok_full", `?snapshot=${S1.snapshot_id}&as_of=2026-12-01`)].map((p) => get(p)));
+check("bad identifier, format, snapshot, as_of, or both selectors: typed 400s", bads.map((b) => b.res.status).join() === "400,400,400,400,400" &&
+  bads.map((b) => b.body.data.error.code).join() === "invalid_id,invalid_parameter,invalid_parameter,invalid_as_of,invalid_parameter", bads.map((b) => b.body?.data?.error));
+check("non-GET: 405", (await get(path_("tok_full"), { method: "POST" })).res.status === 405);
+const down = await get(path_("tok_full"), { e: {} });
+check("no database: 503 unavailable, not an empty export, not cached", down.res.status === 503 && down.body.status === "unavailable" && down.res.headers.get("cache-control") === "no-store");
+check("other paths are not this handler's", (await handleV1Evidence(new Request("https://x.test/api/v1/assets/tok_full"), env, {})) === null &&
+  (await handleV1Evidence(new Request("https://x.test/api/v1/assets/tok_full/evidence/x"), env, {})) === null);
+
+// ── 6. cache per snapshot ─────────────────────────────────────────────────────
+const etag = cur.res.headers.get("etag");
+check("cache: ETag starts with the snapshot id; public, five minutes", etag.startsWith(`"${S2.snapshot_id}.`) && cur.res.headers.get("cache-control") === "public, max-age=300", [etag, cur.res.headers.get("cache-control")]);
+check("cache: two reads of one snapshot carry the same ETag", (await get(path_("tok_full"))).res.headers.get("etag") === etag);
+check("cache: If-None-Match answers 304", (await get(path_("tok_full"), { headers: { "if-none-match": etag } })).res.status === 304);
+check("cache: a past snapshot has its own ETag", past.res.headers.get("etag").startsWith(`"${S1.snapshot_id}.`));
+check("cache: each export format has its own ETag on the snapshot", pFull.c.res.headers.get("etag").startsWith(`"${S2.snapshot_id}.csv.`) && pFull.j.res.headers.get("etag").startsWith(`"${S2.snapshot_id}.json.`));
+
+// ── 7. CSV injection through the endpoint's export path ─────────────────────
+{
+  const body = JSON.parse(JSON.stringify(cur.body.data));
+  body.asset.name = '=HYPERLINK("http://x","y")'; body.asset.symbol = "+SUM(A1)";
+  const f0 = body.snapshot.dimensions[0].features[0];
+  f0.value = "@cmd"; f0.unit = "-2+3"; f0.source = ["=evil"];
+  const reg = { ...REG, sources: { ...REG.sources, "=evil": { redistribution: "allowed", licence: "x" } } };
+  const csvText = globalThis.DefiResearchExport.toCSV(globalThis.DefiResearchExport.build(body, reg));
+  const cells = parseCSV(csvText).flat();
+  check("CSV built from an endpoint body: formula-leading cells are neutralised (the server uses the page's own builder)",
+    cells.includes(`'=HYPERLINK("http://x","y")`) && cells.includes("'+SUM(A1)") && cells.includes("'@cmd") && cells.includes("'=evil") && !cells.some((c) => /^[=+@]/.test(c)) && csvText === X.toCSV(X.build(body, reg)));
+}
+
+// ── 8. #184 extension: evidence items with stance, override markers ─────────
+const items1 = past.body.data.evidence_items;
+const con = items1.evidence.find((e) => e.id === conId);
+check("#184: evidence items are served beside the driver observations, recorded by the snapshot's as-of",
+  items1.status === "recorded" && items1.evidence.length === 2 && items1.evidence.some((e) => e.id === supId && e.stance === "supports" && e.role === "supporting"), items1.evidence);
+check("#184: a counterevidence item comes back labelled as such, with its source document link and target",
+  con && con.stance === "contradicts" && con.role === "counterevidence" && con.contradicts === supId && con.doc_url === "https://example.test/doc/" + hexOf(2).slice(0, 8), con);
+check("#184: the counterevidence rule is reported for its driver (immaterial → confidence lowered one level)",
+  items1.counterevidence.treasury?.effect === "confidence_lowered" && items1.counts.contradicts === 1);
+check("#184: an item recorded after the snapshot's as-of is absent from that snapshot's view and present in the later one",
+  !items1.evidence.some((e) => e.id === lateId) && d.evidence_items.evidence.some((e) => e.id === lateId));
+const ov1 = past.body.data.evidence_items.overrides;
+check("overrides: the override in force at publication is shown applied, with reason code and expiry, and is expired now",
+  ov1.applied.length === 1 && ov1.applied[0].override_id === liveOv.override_id && ov1.applied[0].reason_code === "source_dispute" && ov1.applied[0].expires_at === at(AS_OF, 6) &&
+  ov1.applied[0].applied_in_snapshot === true && ov1.applied[0].state_now === "expired", ov1);
+check("overrides: an override that expired before the as-of is listed as not applied (state expired), never as applied",
+  ov1.not_applied.some((o) => o.override_id === expiredOv.override_id && o.applied_in_snapshot === false && o.state_at_snapshot === "expired") &&
+  !ov1.applied.some((o) => o.override_id === expiredOv.override_id) &&
+  past.body.data.snapshot.dimensions.find((x) => x.key === "treasury").severity === 50, ov1);
+const ov2 = d.evidence_items.overrides;
+check("overrides: in the later snapshot the expired override is not applied (no marker, state expired at its as-of)",
+  ov2.applied.length === 0 && ov2.not_applied.filter((o) => o.state_at_snapshot === "expired").length === 2 && d.snapshot.dimensions.find((x) => x.key === "treasury").severity !== 50, ov2);
+
+// ── 9. no writes, no outbound requests; routed through the dispatcher ───────
+check("no read wrote to the database", writes === 0, writes);
+check("no read made an outbound request", calls.length === 0, calls);
+globalThis.fetch = realFetch;
+
+console.log(failed ? `\n${failed} check(s) failed` : "\nall v1 evidence checks passed");
+suiteResult(checked - failed, failed);
+process.exit(failed ? 1 : 0);

@@ -180,5 +180,65 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
   check("rule 2: no CSV input row under conflicting carries a value", rows.filter((r) => r[0] === "input" && r.includes("conflicting")).every((r) => r[3] === ""), rows.filter((r) => r[0] === "input" && r.includes("conflicting")));
 }
 
+// Stale inputs are flagged per row in both formats (#222 states: `stale` evidence).
+{
+  const id = "ast_a1yh55k12dnxyswj5d35xx6wkr";
+  const ans = await SRC.asset(id);
+  const x = X.build(ans, register);
+  const staleIn = x.dimensions.flatMap((d) => d.inputs.map((f) => ({ d: d.key, f }))).filter(({ f }) => f.status === "stale");
+  const rows = parseCSV(X.toCSV(x));
+  check("stale: the fixture's stale input is exported with status stale in JSON", staleIn.length > 0, x.dimensions.map((d) => d.inputs.map((f) => f.status)));
+  check("stale: the same rows carry status stale in the CSV, with the same value", staleIn.every(({ d, f }) => rows.some((r) => r[0] === "input" && r[1] === `${d}/${f.key}` && r[5] === "stale" && r[3] === neutral(f.value ?? ""))));
+}
+
+// Unknown asset: not found, with the resolver hint.
+{
+  const byTicker = await SRC.asset("AUR");
+  check("unknown asset (a ticker typed as an identifier): not-found, the matching assets listed with their identifiers, and where to search",
+    !byTicker.ok && byTicker.reason === "not-found" && byTicker.candidates.some((c) => c.asset_id === symId("AUR")) && /Assets with the ticker AUR: .*ast_/.test(byTicker.message) && byTicker.resolver === "/research/?q=AUR", byTicker);
+  const missing = await SRC.asset("ast_0000000000000000000000000z");
+  check("unknown asset identifier: not-found with the search hint, nothing to export", !missing.ok && missing.reason === "not-found" && /Search by name or ticker/.test(missing.message) && missing.candidates.length === 0, missing);
+}
+
+// Cohort export (#222 scope 3): the rows the index shows for one ranking snapshot.
+{
+  const all = [];
+  let a = await SRC.rankings({ cohort: "fungible", sort: "rank", page: 1 });
+  all.push(...a.rows);
+  for (let pg = 2; pg <= a.pages; pg++) all.push(...(await SRC.rankings({ cohort: "fungible", sort: "rank", page: pg })).rows);
+  const fx = read("rankings-fungible-2026-12-01.json");
+  const csv = parseCSV(X.cohortCSV(a, all));
+  const json = JSON.parse(X.cohortJSON(a, all, { sort: "rank" }));
+  const col = (n) => X.COHORT_COLUMNS.indexOf(n);
+  check("cohort export: one row per ranked row the index shows, in the index's order, in both formats",
+    all.length === fx.rows.length && csv.length - 1 === all.length && json.rows.length === all.length &&
+    all.every((r, i) => csv[i + 1][col("asset_id")] === r.asset_id && json.rows[i].asset_id === r.asset_id), [all.length, csv.length]);
+  check("cohort export: every row carries the snapshot id and as-of; the JSON names the snapshot once more",
+    csv.slice(1).every((r) => r[col("snapshot_id")] === "ds-demo-2026-12-01" && r[col("as_of")] === fx.snapshot.as_of) &&
+    json.snapshot.snapshot_id === "ds-demo-2026-12-01" && json.snapshot.as_of === fx.snapshot.as_of && json.rows.every((r) => r.snapshot_id === json.snapshot.snapshot_id));
+  check("cohort export: CSV and JSON carry the same cells (format parity)",
+    json.rows.every((r, i) => X.COHORT_COLUMNS.every((c, j) => csv[i + 1][j] === neutral(r[c]))));
+  check("cohort export: values equal the index rows (rank, cap, rating, band, model version per row)",
+    all.every((r, i) => json.rows[i].rank === (r.rank == null ? "" : String(r.rank)) && json.rows[i].cap_usd === (r.cap_usd ?? "") &&
+      json.rows[i].rating_value === (r.rating.value == null ? "" : String(r.rating.value)) && json.rows[i].model_version === r.rating.model_version));
+  const min = json.rows.find((r) => r.symbol === "MIN"), flx = json.rows.find((r) => r.symbol === "FLX"), tbl = json.rows.find((r) => r.symbol === "TBL26");
+  check("cohort export: an unranked row exports its rank status and reason, no rank and no capitalization number",
+    min.rank === "" && min.rank_status === "unranked" && min.rank_reason === "missing_circulating_supply" && min.cap_usd === "" && min.cap_unit === "" && min.cap_status === "unavailable", min);
+  check("cohort export: withheld and partial ratings export status and reason, no value, no band",
+    flx.rating_value === "" && flx.band === "" && flx.rating_status === "unavailable" && flx.rating_lifecycle === "withheld" && flx.reason === "override_withholding" &&
+    tbl.rating_value === "" && tbl.rating_status === "partial" && tbl.reason === "required_dimension_insufficient", { flx, tbl });
+  check("cohort export: every numeric cell carries its unit", json.rows.every((r) => (r.cap_usd === "" || r.cap_unit === "USD") && (r.rating_value === "" || r.rating_unit)));
+  const evilAns = { ...a, snapshot: { ...a.snapshot, cohort: "=cmd" } };
+  const evilRows = [{ ...all[0], name: '=HYPERLINK("http://x","y")', symbol: "+SUM(A1)", classes: ["@x", "-1+2"] }];
+  const ec = parseCSV(X.cohortCSV(evilAns, evilRows)).flat();
+  check("cohort export: formula-leading cells are neutralised", ec.includes(`'=HYPERLINK("http://x","y")`) && ec.includes("'+SUM(A1)") && ec.includes("'@x -1+2") && ec.includes("'=cmd") && !ec.some((c) => /^[=+@]/.test(c)), ec);
+  check("cohort export: every fixture name round-trips through the CSV", fx.rows.every((r, i) => csv[i + 1][col("name")] === r.name));
+  check("cohort export: file name names cohort and snapshot", X.cohortFileName(a, "csv") === "ranking_fungible_ds-demo-2026-12-01.csv");
+  const past = await SRC.rankings({ cohort: "fungible", as_of: "2026-11-30", sort: "rank", page: 1 });
+  check("cohort export of a past snapshot carries that snapshot's id and date", JSON.parse(X.cohortJSON(past, past.rows)).snapshot.snapshot_id === "ds-demo-2026-11-24" &&
+    parseCSV(X.cohortCSV(past, past.rows)).slice(1).every((r) => r[col("snapshot_id")] === "ds-demo-2026-11-24"));
+  check("cohort export: the demo flag and notice travel with the JSON", json.demo === true && /Demo data/.test(json.notice));
+}
+
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);
