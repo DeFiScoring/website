@@ -8,6 +8,7 @@
 import { scoringFetch } from "./scoring-fetch.js";
 import { cacheGet, cacheSet } from './cache.js';
 import { getUsdFxRate } from './fx.js';
+import { freshness } from './freshness.js';
 
 const CG_FREE = 'https://api.coingecko.com/api/v3';
 const CG_PRO  = 'https://pro-api.coingecko.com/api/v3';
@@ -20,6 +21,26 @@ function cgHeaders(env) { return env && env.COINGECKO_KEY ? { 'x-cg-pro-api-key'
 // sorted-contract cache key below, so a refresh on the same wallet is a
 // guaranteed cache hit.
 const PRICE_TTL = 60;
+
+// Price cache entries (#73/#146, owner decision 2026-12-16). Each entry records
+// when its prices were observed, and is served only while the
+// price_observation budget calls it fresh; anything older, undated or
+// future-dated is a miss and is fetched again, so a stale entry never reads
+// as current. Keys carry `v2:` so entries written before this change, which
+// have no date, are never read.
+export const PRICE_CACHE_PREFIX = 'px:v2:';
+
+async function readPriceCache(env, key, now = Date.now()) {
+  const entry = await cacheGet(env, PRICE_CACHE_PREFIX + key);
+  if (!entry || typeof entry !== 'object' || !entry.prices || typeof entry.prices !== 'object') return null;
+  const f = freshness('price_observation', entry.as_of, now);
+  if (f.freshness !== 'fresh') return null;
+  return entry.prices;
+}
+
+async function writePriceCache(env, key, prices, now = Date.now()) {
+  await cacheSet(env, PRICE_CACHE_PREFIX + key, { as_of: new Date(now).toISOString(), status: 'observed', prices }, PRICE_TTL);
+}
 
 // Hash a sorted contract list into a short cache key suffix. Avoids blowing
 // past KV's 512-byte key limit when wallets hold dozens of tokens. Uses
@@ -44,8 +65,8 @@ export async function priceTokens(chain, env, contracts, fiat) {
   if (!contracts || !contracts.length) return {};
   if (!chain.coingecko) return {};
   const fiatLow = String(fiat || 'USD').toLowerCase();
-  const cacheKey = `px:tok:${chain.id}:${fiatLow}:${await hashContracts(contracts)}`;
-  const cached = await cacheGet(env, cacheKey);
+  const cacheKey = `tok:${chain.id}:${fiatLow}:${await hashContracts(contracts)}`;
+  const cached = await readPriceCache(env, cacheKey);
   // Empty objects ARE truthy in JS — never serve a cached empty as a hit.
   // A real "no tokens are priced" response is rare and cheap to recompute,
   // and caching empties traps the wallet at $0 for 60s.
@@ -62,7 +83,7 @@ export async function priceTokens(chain, env, contracts, fiat) {
     for (const k of Object.keys(j || {})) {
       out[k.toLowerCase()] = j[k];
     }
-    await cacheSet(env, cacheKey, out, PRICE_TTL);
+    if (Object.keys(out).length > 0) await writePriceCache(env, cacheKey, out);
     return out;
   } catch {
     return {};
@@ -71,9 +92,9 @@ export async function priceTokens(chain, env, contracts, fiat) {
 
 export async function priceNative(chain, env, fiat) {
   const fiatLow = String(fiat || 'USD').toLowerCase();
-  const cacheKey = `px:native:${chain.nativeCoingeckoId}:${fiatLow}`;
-  const cached = await cacheGet(env, cacheKey);
-  if (cached !== null && cached !== undefined) return cached;
+  const cacheKey = `native:${chain.nativeCoingeckoId}:${fiatLow}`;
+  const cached = await readPriceCache(env, cacheKey);
+  if (cached && Number(cached.price) > 0) return cached.price;
 
   const url = `${cgBase(env)}/simple/price?ids=${chain.nativeCoingeckoId}&vs_currencies=${fiatLow}`;
   try {
@@ -81,7 +102,8 @@ export async function priceNative(chain, env, fiat) {
     if (!r.ok) return 0;
     const j = await r.json();
     const price = j[chain.nativeCoingeckoId]?.[fiatLow] ?? 0;
-    await cacheSet(env, cacheKey, price, PRICE_TTL);
+    // A missing price is not cached: only an observed positive price is.
+    if (Number(price) > 0) await writePriceCache(env, cacheKey, { price });
     return price;
   } catch {
     return 0;
@@ -192,8 +214,8 @@ export async function priceMultipleNatives(env, fiat, ids) {
   const fiatLow = String(fiat || 'USD').toLowerCase();
   const idList = Array.from(new Set(ids)).sort();
   if (!idList.length) return {};
-  const cacheKey = `px:natives:${fiatLow}:${idList.join(',')}`;
-  const cached = await cacheGet(env, cacheKey);
+  const cacheKey = `natives:${fiatLow}:${idList.join(',')}`;
+  const cached = await readPriceCache(env, cacheKey);
   // Same empty-cache guard as priceTokens. A native-price miss costs us
   // showing $0 for the chain header — strictly worse than refetching.
   if (cached && Object.keys(cached).length > 0) return cached;
@@ -220,7 +242,7 @@ export async function priceMultipleNatives(env, fiat, ids) {
   }
 
   if (Object.keys(out).length > 0) {
-    await cacheSet(env, cacheKey, out, PRICE_TTL);
+    await writePriceCache(env, cacheKey, out);
   }
   return out;
 }

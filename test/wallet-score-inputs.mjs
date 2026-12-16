@@ -43,6 +43,17 @@ function check(name, cond, detail) {
     abst.status === "unavailable" && abst.scored === false && abst.reason === "data_unavailable" && hasFailedInputs(abst), abst);
   const empty = markFailedInputs({ scored: false, reason: "no_onchain_history" }, []);
   check("no_onchain_history → insufficient, with no inputs_failed", empty.status === "insufficient" && !("inputs_failed" in empty), empty);
+  // #73 (owner decision 2026-12-16): a full pricing outage is a failed input.
+  const pf = (tokens) => failedInputs({ portfolio: { success: true, chains: [{ chain: "ethereum", errors: null, tokens }] } });
+  const nat = (st) => ({ contract: "native", priceStatus: st }), tok = (st) => ({ contract: "0x" + "a".repeat(40), priceStatus: st });
+  check("pricing: every holding unpriced → pricing failed (all_unpriced)",
+    JSON.stringify(pf([nat("unpriced"), tok("unpriced")])) === JSON.stringify([{ input: "pricing", chain: null, source: "all_unpriced" }]), pf([nat("unpriced"), tok("unpriced")]));
+  check("pricing: every native unpriced, a token priced → pricing failed (native_prices)",
+    JSON.stringify(pf([nat("unpriced"), tok("priced")])) === JSON.stringify([{ input: "pricing", chain: null, source: "native_prices" }]), pf([nat("unpriced"), tok("priced")]));
+  check("pricing: one unpriced token among priced holdings is not a failure", pf([nat("priced"), tok("unpriced")]).length === 0, pf([nat("priced"), tok("unpriced")]));
+  check("pricing: one chain's native unpriced while another's is priced is not a failure",
+    failedInputs({ portfolio: { chains: [{ chain: "ethereum", tokens: [nat("priced")] }, { chain: "polygon", tokens: [nat("unpriced")] }] } }).length === 0);
+  check("pricing: no holdings is not a pricing failure", pf([]).length === 0);
   check("an empty governance pillar is not a failure", failedInputs({ pillars: { governance: { real: false, rationale: "No Snapshot votes" } } }).length === 0);
 }
 
@@ -114,6 +125,16 @@ check("outage: status partial, inputs_failed names the failed scans (classes onl
 check("outage: no row persisted (was: a 593 row written over 543)", (await rows()).length === 1, await rows());
 check("outage: score_change does not fire; the last observed score is kept", !a1.fire && a1.snapshot.score === s0.score, a1);
 check("outage payload uses only vocabulary words", findVocabularyViolations(s1).length === 0, findVocabularyViolations(s1));
+
+clock += 60e3;
+down.clear();
+// Prices only: balances and history read fine, every price source fails.
+down.add("api.coingecko.com"); down.add("coins.llama.fi");
+const sp = await score();
+const ap = await tick();
+check("pricing outage: status partial, inputs_failed names pricing", sp.status === "partial" &&
+  (sp.inputs_failed || []).some((x) => x.input === "pricing"), { status: sp.status, scored: sp.scored, f: sp.inputs_failed });
+check("pricing outage: no row persisted, score_change silent", (await rows()).length === 1 && !ap.fire, { rows: await rows(), fire: ap.fire });
 
 clock += 60e3;
 down.clear();
