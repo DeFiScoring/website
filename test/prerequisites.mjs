@@ -127,6 +127,20 @@ check("a review is planned at the M1, M2 and M3 gates", ["M1", "M2", "M3"].every
     !pf({ ...good, vars: { ENVIRONMENT: "production" } }).ready && pf({ ...good, vars: {} }).reasons.includes("environment_var_missing"));
   check("preflight: a route on the production zone is refused",
     pf({ ...good, routes: [{ pattern: "staging.defiscoring.com/*" }] }).reasons.some((r) => r.startsWith("production_route:")));
+  {
+    // #196: preview and test must not write to the production evidence bucket.
+    // Production declares no R2 bucket today, so the case is built on a
+    // synthetic production config that does.
+    const wr2 = { ...w, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence" }] };
+    const pr2 = (e) => preflight({ ...wr2, env: { loadtest: e } }, "loadtest");
+    check("preflight: reusing the production R2 bucket name is refused (#196)",
+      pr2({ ...good, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence" }] }).reasons.includes("shares_production_binding:r2:EVIDENCE"),
+      pr2({ ...good, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence" }] }));
+    check("preflight: the same production bucket under another binding name is refused too",
+      pr2({ ...good, r2_buckets: [{ binding: "TEST_EVIDENCE", bucket_name: "defi-evidence" }] }).reasons.some((r) => r.startsWith("shares_production_binding:r2")));
+    check("preflight: an isolated R2 bucket is accepted",
+      !pr2({ ...good, r2_buckets: [{ binding: "EVIDENCE", bucket_name: "defi-evidence-loadtest" }] }).reasons.some((r) => r.startsWith("shares_production_binding:r2")));
+  }
   check("preflight: ingestion enabled without INGEST_ALLOW_NON_PRODUCTION is refused",
     pf({ ...good, vars: { ENVIRONMENT: "loadtest", INGEST_ENABLED: "1" } }).reasons.includes("ingest_enabled_without_non_production_allowance") &&
     pf({ ...good, vars: { ENVIRONMENT: "loadtest", INGEST_ENABLED: "1", INGEST_ALLOW_NON_PRODUCTION: "1" } }).ready);

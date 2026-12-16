@@ -1,0 +1,421 @@
+{
+ "$comment": "Synthetic frozen portfolio for #749 (evidence G6). Invented identities and amounts; not market data, not a review. 'synthetic-a' and 'synthetic-b' are fixture labels, not people: review.status stays not_reviewed. Expected answers were computed by hand (see test/lookthrough-graph.mjs).",
+ "revisions": [
+  {
+   "revision_id": "rev_001",
+   "known_at": "2026-12-01T10:00:00Z",
+   "effective_at": "2026-12-01T00:00:00Z",
+   "supersedes": null,
+   "unit_values": {
+    "ast_eth": "2000",
+    "ast_usdc": "1",
+    "ast_vshare": "1.0512345",
+    "ast_weth_b": "2000",
+    "ast_wrapeth": "2000",
+    "ast_xrep": "1"
+   },
+   "holdings": [
+    {
+     "id": "pos_direct_eth",
+     "holder": "hld_a",
+     "asset_id": "ast_eth",
+     "quantity": "2",
+     "unit_value": "2000"
+    },
+    {
+     "id": "pos_wrap",
+     "holder": "hld_a",
+     "asset_id": "ast_wrapeth",
+     "quantity": "1",
+     "unit_value": "2000"
+    },
+    {
+     "id": "pos_vault",
+     "holder": "hld_a",
+     "asset_id": "ast_vshare",
+     "quantity": "1000",
+     "unit_value": "1.0512345"
+    },
+    {
+     "id": "pos_collateral",
+     "holder": "hld_a",
+     "asset_id": "ast_eth",
+     "quantity": "1",
+     "unit_value": "2000",
+     "collateral": true
+    },
+    {
+     "id": "pos_debt",
+     "holder": "hld_a",
+     "asset_id": "ast_usdc",
+     "quantity": "800",
+     "unit_value": "1",
+     "kind": "debt"
+    },
+    {
+     "id": "pos_bridged",
+     "holder": "hld_a",
+     "asset_id": "ast_weth_b",
+     "quantity": "0.5",
+     "unit_value": "2000"
+    },
+    {
+     "id": "pos_stable",
+     "holder": "hld_a",
+     "asset_id": "ast_usdc",
+     "quantity": "300",
+     "unit_value": "1"
+    },
+    {
+     "id": "pos_xrep",
+     "holder": "hld_a",
+     "asset_id": "ast_xrep",
+     "quantity": "120",
+     "unit_value": "1"
+    }
+   ],
+   "claims": [
+    {
+     "id": "clm_wrap",
+     "from": "ast_wrapeth",
+     "to": "ast_eth",
+     "kind": "backing",
+     "state": "verified",
+     "rate": "1",
+     "evidence": "synthetic: wrapper contract holds 1 ast_eth per unit at effective_at"
+    },
+    {
+     "id": "clm_vault",
+     "from": "ast_vshare",
+     "to": "ast_usdc",
+     "kind": "conversion",
+     "state": "verified",
+     "rate": "1.0512345",
+     "fee_rate": "0.001",
+     "decimals": 2,
+     "evidence": "synthetic: ERC-4626 convertToAssets at effective_at, 0.1% exit fee, 2-decimal asset"
+    },
+    {
+     "id": "clm_bridge",
+     "from": "ast_weth_b",
+     "to": "ast_eth",
+     "kind": "bridge",
+     "state": "verified",
+     "rate": "1",
+     "evidence": "synthetic: lockbox balance covers bridged supply at effective_at"
+    },
+    {
+     "id": "clm_custody",
+     "from": "ast_usdc",
+     "to": "dep_custodian",
+     "kind": "custody",
+     "state": "verified",
+     "evidence": "synthetic: issuer attestation names the custodian"
+    },
+    {
+     "id": "clm_xrep",
+     "from": "ast_xrep",
+     "to": "ast_usdc",
+     "kind": "backing",
+     "state": "disputed",
+     "rate": "1",
+     "evidence": "synthetic: reviewers disagree on the backing ratio",
+     "uncertainty": "reviewer b maps 0.5 with the rest unresolved"
+    },
+    {
+     "id": "clm_xrep_hyp",
+     "from": "ast_xrep",
+     "to": "ast_usdc",
+     "kind": "backing",
+     "state": "scenario",
+     "scenario": "assume_backed",
+     "rate": "1",
+     "evidence": "hypothetical: full backing assumed for the scenario view only"
+    }
+   ],
+   "facilities": [
+    {
+     "id": "fac_redeem",
+     "capacity": "100",
+     "requests": [
+      {
+       "holding": "pos_stable",
+       "quantity": "80"
+      },
+      {
+       "holding": "pos_other_claimant",
+       "quantity": "80"
+      }
+     ]
+    }
+   ],
+   "dependencies": [
+    {
+     "id": "dep_oracle",
+     "kind": "oracle",
+     "of": [
+      "ast_eth",
+      "ast_usdc"
+     ]
+    },
+    {
+     "id": "dep_bridge_op",
+     "kind": "bridge_operator",
+     "of": [
+      "ast_weth_b"
+     ]
+    },
+    {
+     "id": "dep_vault_admin",
+     "kind": "administrator",
+     "of": [
+      "ast_vshare"
+     ]
+    }
+   ],
+   "review": {
+    "status": "not_reviewed",
+    "reviewers": [
+     "synthetic-a",
+     "synthetic-b"
+    ]
+   }
+  },
+  {
+   "revision_id": "rev_002",
+   "known_at": "2026-12-03T09:00:00Z",
+   "effective_at": "2026-12-01T00:00:00Z",
+   "supersedes": "rev_001",
+   "unit_values": {
+    "ast_eth": "2000",
+    "ast_usdc": "1",
+    "ast_vshare": "1.0512345",
+    "ast_weth_b": "2000",
+    "ast_wrapeth": "2000",
+    "ast_xrep": "1"
+   },
+   "holdings": [
+    {
+     "id": "pos_direct_eth",
+     "holder": "hld_a",
+     "asset_id": "ast_eth",
+     "quantity": "2",
+     "unit_value": "2000"
+    },
+    {
+     "id": "pos_wrap",
+     "holder": "hld_a",
+     "asset_id": "ast_wrapeth",
+     "quantity": "1",
+     "unit_value": "2000"
+    },
+    {
+     "id": "pos_vault",
+     "holder": "hld_a",
+     "asset_id": "ast_vshare",
+     "quantity": "1000",
+     "unit_value": "1.0512345"
+    },
+    {
+     "id": "pos_collateral",
+     "holder": "hld_a",
+     "asset_id": "ast_eth",
+     "quantity": "1",
+     "unit_value": "2000",
+     "collateral": true
+    },
+    {
+     "id": "pos_debt",
+     "holder": "hld_a",
+     "asset_id": "ast_usdc",
+     "quantity": "800",
+     "unit_value": "1",
+     "kind": "debt"
+    },
+    {
+     "id": "pos_bridged",
+     "holder": "hld_a",
+     "asset_id": "ast_weth_b",
+     "quantity": "0.5",
+     "unit_value": "2000"
+    },
+    {
+     "id": "pos_stable",
+     "holder": "hld_a",
+     "asset_id": "ast_usdc",
+     "quantity": "300",
+     "unit_value": "1"
+    },
+    {
+     "id": "pos_xrep",
+     "holder": "hld_a",
+     "asset_id": "ast_xrep",
+     "quantity": "120",
+     "unit_value": "1"
+    }
+   ],
+   "claims": [
+    {
+     "id": "clm_wrap",
+     "from": "ast_wrapeth",
+     "to": "ast_eth",
+     "kind": "backing",
+     "state": "verified",
+     "rate": "1",
+     "evidence": "synthetic: wrapper contract holds 1 ast_eth per unit at effective_at"
+    },
+    {
+     "id": "clm_vault",
+     "from": "ast_vshare",
+     "to": "ast_usdc",
+     "kind": "conversion",
+     "state": "verified",
+     "rate": "1.0512345",
+     "fee_rate": "0.001",
+     "decimals": 2,
+     "evidence": "synthetic: ERC-4626 convertToAssets at effective_at, 0.1% exit fee, 2-decimal asset"
+    },
+    {
+     "id": "clm_bridge",
+     "from": "ast_weth_b",
+     "to": "ast_eth",
+     "kind": "bridge",
+     "state": "verified",
+     "rate": "1",
+     "evidence": "synthetic: lockbox balance covers bridged supply at effective_at"
+    },
+    {
+     "id": "clm_custody",
+     "from": "ast_usdc",
+     "to": "dep_custodian",
+     "kind": "custody",
+     "state": "verified",
+     "evidence": "synthetic: issuer attestation names the custodian"
+    },
+    {
+     "id": "clm_xrep",
+     "from": "ast_xrep",
+     "to": "ast_usdc",
+     "kind": "backing",
+     "state": "verified",
+     "rate": "1",
+     "evidence": "synthetic: corrected mapping, reserve report reconciles 1:1 at effective_at"
+    }
+   ],
+   "facilities": [
+    {
+     "id": "fac_redeem",
+     "capacity": "100",
+     "requests": [
+      {
+       "holding": "pos_stable",
+       "quantity": "80"
+      },
+      {
+       "holding": "pos_other_claimant",
+       "quantity": "80"
+      }
+     ]
+    }
+   ],
+   "dependencies": [
+    {
+     "id": "dep_oracle",
+     "kind": "oracle",
+     "of": [
+      "ast_eth",
+      "ast_usdc"
+     ]
+    },
+    {
+     "id": "dep_bridge_op",
+     "kind": "bridge_operator",
+     "of": [
+      "ast_weth_b"
+     ]
+    },
+    {
+     "id": "dep_vault_admin",
+     "kind": "administrator",
+     "of": [
+      "ast_vshare"
+     ]
+    }
+   ],
+   "review": {
+    "status": "not_reviewed",
+    "reviewers": [
+     "synthetic-a",
+     "synthetic-b"
+    ]
+   }
+  }
+ ],
+ "mappings": {
+  "a": {
+   "reviewer": "synthetic-a",
+   "claims": [
+    {
+     "from": "ast_xrep",
+     "to": "ast_usdc",
+     "kind": "backing",
+     "rate": "1",
+     "state": "verified"
+    },
+    {
+     "from": "ast_vshare",
+     "to": "ast_usdc",
+     "kind": "conversion",
+     "rate": "1.0512345",
+     "fee_rate": "0.001",
+     "state": "verified"
+    }
+   ],
+   "unresolved": []
+  },
+  "b": {
+   "reviewer": "synthetic-b",
+   "claims": [
+    {
+     "from": "ast_xrep",
+     "to": "ast_usdc",
+     "kind": "backing",
+     "rate": "1",
+     "share": "0.5",
+     "state": "disputed"
+    },
+    {
+     "from": "ast_vshare",
+     "to": "ast_usdc",
+     "kind": "conversion",
+     "rate": "1.0512345",
+     "fee_rate": "0.001",
+     "state": "verified"
+    }
+   ],
+   "unresolved": [
+    {
+     "at": "ast_xrep",
+     "value": "60"
+    }
+   ]
+  }
+ },
+ "expected": {
+  "by_asset": {
+   "ast_eth": "9000",
+   "ast_usdc": "671.2345"
+  },
+  "net_assets": "9671.2345",
+  "dependencies": [
+   "dep_oracle",
+   "dep_bridge_op",
+   "dep_vault_admin",
+   "clm_custody"
+  ],
+  "alert": {
+   "asset_id": "ast_usdc",
+   "threshold_share": "0.065"
+  }
+ }
+}
