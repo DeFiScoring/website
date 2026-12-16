@@ -83,6 +83,20 @@ Each fixture produces its named check:
 
 The test is `test/restore-rehearsal.mjs`. Dated records are kept under `docs/rehearsals/`.
 
+## Revocation ledger in R2
+
+Decision by the owner, 2026-12-16 (#531, #751): production keeps the record of revocations made after a restore point in **R2, append-only**. It lives outside D1 so a D1 restore (Time Travel in place, or an imported dump) cannot roll it back. After a restore it is read and every revocation at or after the restore point is applied to D1 again.
+
+- **Module.** `worker/lib/revocation-ledger.js`: `appendRevocation(bucket, entry, { now })`, `listRevocationsSince(bucket, restorePointMs)`, `reapplyAfterRestore(db, entries)`.
+- **Layout.** One object per revocation, at `revocations/<15-digit revoked_at ms>-<sha256>.json`. The hash is the SHA-256 of the entry's canonical JSON, which is the stored body. Keys sort by revocation time, then hash.
+- **Entry.** Exactly `kind` (`session`, `api_key`, `wallet_link`, `identity_link`), `id`, `user_id`, `revoked_at` (ISO UTC), `reason_code` and `actor_role`. Session ids and identity `provider:subject` pairs are stored only as `sha256:<hex>` digests (`revocationId()`). Any other field, anything shaped like an email, a credential or a raw API key, and a revocation time in the future are refused, and nothing is written.
+- **Create-only.** A key that exists is never overwritten. The module checks with `head`, then writes with `onlyIf: { etagDoesNotMatch: "*" }`. A second write returns `exists`, with `same_content` so that a retry can tell its entry was recorded. The module has no update or delete function.
+- **Failures.** A bucket failure returns `write_failed`. The caller must surface it; it is never dropped silently.
+- **Read on restore.** `listRevocationsSince` re-hashes every object against its key. A missing, unreadable, altered or invalid object, a malformed key, or a key whose time is not the entry's is reported as a problem (key and reason only) and is not returned as an entry.
+- **Re-apply.** `reapplyAfterRestore` is idempotent and returns counts (`revoked`, `already_revoked`, `absent`, per kind). With the production tables (migrations 0006, 0013 and 0015), sessions, wallet connections and identities are deleted, and API keys get `revoked_at` in ms.
+- **Binding.** The R2 bucket is **owner-provisioned**. This change makes no wrangler change and registers no binding. Writing entries from the revocation handlers waits for that binding.
+- **Rehearsal.** `node scripts/restore-rehearsal.mjs --revocations r2` runs the R2 form offline. The fixture's revocations are appended to an in-memory R2 fake (`test/lib/replay.mjs`), then read back, verified and re-applied. Deletions and billing still come from the fixture's corrective ledger. The checks hold the database to the fixture's full ledger, so a missing, partial or tampered R2 ledger fails them. The R2 form adds the check `revocation_ledger_verified`. Test: `test/revocation-ledger.mjs`.
+
 ## Migration versus data rollback
 
 | Kind of change | Recovery |
@@ -96,4 +110,4 @@ The test is `test/restore-rehearsal.mjs`. Dated records are kept under `docs/reh
 
 - Approve objectives per class after a baseline: database size, export time and restore time on the isolated environment.
 - Approve the `isolated-environment` row (#80, #202) so that the rehearsal can run against a real D1 copy.
-- Decide where the corrective ledger lives in production (the audit outbox #236 is the candidate), so that a restore can be followed by re-deletion and re-revocation.
+- Provision the R2 bucket for the revocation ledger (decided 2026-12-16: R2, append-only; see above), and decide where the rest of the corrective ledger lives (account deletions and processed billing ids; the audit outbox #236 is the candidate).

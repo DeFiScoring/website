@@ -1,4 +1,4 @@
-## Unreleased — Restore exports are versioned and checksummed; identity links survive a rehearsed restore (#751, #531)
+## Unreleased — Restore exports are versioned and checksummed; identity links survive a rehearsed restore; revocations kept in R2 (#751, #531)
 
 - `scripts/restore-rehearsal.mjs`: a dump used for restore carries an export
   manifest (`restore-export/1`): schema version, migration ledger head read
@@ -16,3 +16,15 @@
   the restore point, identities unlinked after it) and
   `audit_actor_unattributable`. A naive restore without the corrective ledger
   now fails four named checks. Fixture-only; no deployed database is read.
+- Revocation ledger in R2 (owner decision 2026-12-16): new
+  `worker/lib/revocation-ledger.js`. Revocations of sessions, API keys,
+  wallet links and identity links are appended as create-only,
+  content-addressed objects under `revocations/`. Each key holds the
+  revocation time and the SHA-256 of the canonical entry. Entries carry no
+  secrets and no personal data: session ids and identity subjects are stored
+  as digests, and emails, credentials and raw keys are refused. A write
+  failure is returned, not dropped. After a restore, every object is
+  re-hashed, tampered ones are reported, and the verified revocations are
+  re-applied to D1 idempotently. `scripts/restore-rehearsal.mjs
+  --revocations r2` rehearses it against an in-memory R2 fake. The R2 binding
+  is provisioned by the owner; there is no wrangler change.

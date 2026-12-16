@@ -4,6 +4,7 @@
 //   node scripts/restore-rehearsal.mjs --target production  refused
 //   node scripts/restore-rehearsal.mjs --fixture f.json --export-manifest m.json --record docs/rehearsals/x.json
 //   node scripts/restore-rehearsal.mjs --write-export-manifest      rewrite the committed export manifest
+//   node scripts/restore-rehearsal.mjs --revocations r2     re-revoke from the R2 revocation ledger (in-memory fake)
 //
 // Offline: verifies the dump against its versioned, checksummed export
 // manifest (refused on any mismatch, before anything is restored), restores
@@ -17,6 +18,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { appendRevocation, listRevocationsSince, reapplyAfterRestore, revocationId, ENTRY_FIELDS } from "../worker/lib/revocation-ledger.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const TARGETS = Object.freeze(["local", "isolated", "production"]);
@@ -133,22 +135,22 @@ function isolatedApproved() {
  * anything is loaded. `skipLedger` is a naive restore without the corrective
  * ledger; tests use it to show the checks are not vacuous.
  */
-export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, target = "local", skipLedger = false, clock = () => performance.now() }) {
+function preflight({ fixture, exportManifest: exp, expect, target }) {
   if (!TARGETS.includes(target)) return { status: "refused", reason: "unknown_target", target };
   if (target === "production") return { status: "refused", reason: "production_target", target };
   if (target === "isolated" && !isolatedApproved()) return { status: "refused", reason: "isolated_environment_not_approved", target };
   if (!exp) return { status: "refused", reason: "export_manifest_missing", target };
   const v = verifyExport(fixture, exp, expect);
   if (!v.ok) return { status: "refused", reason: "export_manifest_mismatch", mismatches: v.mismatches, target };
-  const t0 = clock();
-  const db = load(fixture);
-  const before = load(fixture); // the dump as restored, before the corrective ledger
-  const checks = [];
-  const add = (name, ok, detail) => checks.push({ name, ok, ...(detail ? { detail } : {}) });
+  return null;
+}
 
-  // Corrective ledger: what happened after the restore point, re-applied.
-  const ledger = skipLedger ? [] : (fixture.ledger_after_restore_point ?? []);
-  const fullLedger = fixture.ledger_after_restore_point ?? [];
+// Kinds of the fixture's corrective ledger that are revocations. In the R2
+// form (rehearseWithRevocationLedger) these come from the R2 revocation
+// ledger instead of the fixture; deletions and billing stay D1-side.
+export const REVOCATION_LEDGER_KINDS = Object.freeze(["session_revoked", "api_key_revoked", "wallet_link_revoked", "identity_unlinked"]);
+
+function applyCorrective(db, ledger) {
   for (const e of ledger) {
     if (e.kind === "account_deleted") {
       db.prepare("DELETE FROM sessions WHERE account_id = ?").run(e.id);
@@ -160,6 +162,14 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
     else if (e.kind === "wallet_link_revoked") db.prepare("UPDATE wallet_links SET revoked_at = ? WHERE account_id = ? AND wallet = ? AND revoked_at IS NULL").run(e.at, e.account_id, e.wallet);
     else if (e.kind === "identity_unlinked") db.prepare("DELETE FROM account_identities WHERE provider = ? AND subject = ?").run(e.provider, e.subject);
   }
+}
+
+// The post-restore checks. `fullLedger` is what happened after the restore
+// point (the truth the checks hold the restored database to), whatever was
+// actually re-applied.
+function postRestoreChecks({ db, before, fixture, manifest, fullLedger }) {
+  const checks = [];
+  const add = (name, ok, detail) => checks.push({ name, ok, ...(detail ? { detail } : {}) });
 
   // Immutable tables against the trusted manifest.
   const bad = fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
@@ -213,8 +223,108 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
     .filter((r) => !db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(r.a) && !deleted.includes(r.a)).map((r) => r.seq);
   add("audit_actor_unattributable", unattributable.length === 0, unattributable.length ? { seqs: unattributable } : null);
 
+  return checks;
+}
+
+function outcome(checks, target, fixture, t0, clock, extra = {}) {
   const failed = checks.filter((c) => !c.ok).map((c) => c.name);
-  return { status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks, duration_ms: Math.round((clock() - t0) * 1000) / 1000 };
+  return { status: failed.length ? "failed" : "passed", failed, target, restore_point: fixture.restore_point, checks, ...extra, duration_ms: Math.round((clock() - t0) * 1000) / 1000 };
+}
+
+/**
+ * rehearse({ fixture, manifest, exportManifest, expect, target, clock }) → { status, target, checks, duration_ms, ... }
+ * `manifest` is the trusted hash list of the immutable tables (from before
+ * any tampering); the dump in `fixture` is what is restored, and
+ * `exportManifest` is the versioned, checksummed manifest written with it.
+ * A missing or mismatching export manifest refuses the restore before
+ * anything is loaded. `skipLedger` is a naive restore without the corrective
+ * ledger; tests use it to show the checks are not vacuous.
+ */
+export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, target = "local", skipLedger = false, clock = () => performance.now() }) {
+  const refused = preflight({ fixture, exportManifest: exp, expect, target });
+  if (refused) return refused;
+  const t0 = clock();
+  const db = load(fixture);
+  const before = load(fixture); // the dump as restored, before the corrective ledger
+  const fullLedger = fixture.ledger_after_restore_point ?? [];
+  // Corrective ledger: what happened after the restore point, re-applied.
+  applyCorrective(db, skipLedger ? [] : fullLedger);
+  return outcome(postRestoreChecks({ db, before, fixture, manifest, fullLedger }), target, fixture, t0, clock);
+}
+
+// ---- the R2 revocation ledger (#531, #751; owner decision 2026-12-16) ----
+
+/** Where each revocation kind lives in the rehearsal fixture's schema. */
+export const FIXTURE_TABLES = Object.freeze({
+  session: { table: "sessions", user: "account_id", key: ["id"], mode: "mark", column: "revoked_at", time: "iso" },
+  api_key: { table: "api_keys", user: "account_id", key: ["id"], mode: "mark", column: "revoked_at", time: "iso" },
+  wallet_link: { table: "wallet_links", user: "account_id", key: ["wallet"], mode: "mark", column: "revoked_at", time: "iso" },
+  identity_link: { table: "account_identities", user: "account_id", key: ["provider", "subject"], mode: "delete" },
+});
+
+/**
+ * The fixture's revocations as R2 ledger entries: session ids and identity
+ * subjects as digests, user ids looked up in the dump.
+ */
+export async function revocationEntriesFromFixture(fixture) {
+  const owner = (table, match) => fixture.rows[table].find(match)?.[table === "account_identities" ? 2 : 1] ?? null;
+  const out = [];
+  for (const e of fixture.ledger_after_restore_point ?? []) {
+    const base = { revoked_at: e.at, actor_role: "user" };
+    if (e.kind === "session_revoked") out.push({ kind: "session", id: await revocationId("session", e.id), user_id: owner("sessions", (r) => r[0] === e.id), ...base, reason_code: "session_revoked" });
+    else if (e.kind === "api_key_revoked") out.push({ kind: "api_key", id: e.id, user_id: owner("api_keys", (r) => r[0] === e.id), ...base, reason_code: "api_key_revoked" });
+    else if (e.kind === "wallet_link_revoked") out.push({ kind: "wallet_link", id: e.wallet, user_id: e.account_id, ...base, reason_code: "wallet_unlinked" });
+    else if (e.kind === "identity_unlinked") out.push({ kind: "identity_link", id: await revocationId("identity_link", `${e.provider}:${e.subject}`), user_id: owner("account_identities", (r) => r[0] === e.provider && r[1] === e.subject), ...base, reason_code: "identity_unlinked" });
+  }
+  // Canonical field order, as appendRevocation stores it.
+  return out.map((x) => Object.fromEntries(ENTRY_FIELDS.map((f) => [f, x[f]])));
+}
+
+/** Append the fixture's revocations to a bucket; returns each append result. */
+export async function seedRevocationBucket(bucket, fixture, { now = Date.parse(fixture.restore_point) + 30 * 86400000 } = {}) {
+  const res = [];
+  for (const e of await revocationEntriesFromFixture(fixture)) res.push(await appendRevocation(bucket, e, { now }));
+  return res;
+}
+
+// node:sqlite behind the D1 binding API that reapplyAfterRestore uses.
+function d1Of(db) {
+  return {
+    prepare(sql) {
+      const st = db.prepare(sql);
+      const bound = (args) => ({
+        async all() { return { results: st.all(...args) }; },
+        async run() { return { meta: { changes: Number(st.run(...args).changes) } }; },
+      });
+      return { bind: (...args) => bound(args), ...bound([]) };
+    },
+  };
+}
+
+/**
+ * The R2 form: as rehearse(), but sessions, API keys, wallet links and
+ * identities are re-revoked from the R2 revocation ledger in `bucket`
+ * (worker/lib/revocation-ledger.js: listRevocationsSince, then
+ * reapplyAfterRestore), not from the fixture. Deletions and billing are
+ * still re-applied from the fixture's ledger. The checks hold the database
+ * to the fixture's full ledger, so a missing, partial or tampered R2 ledger
+ * fails them. Adds the check revocation_ledger_verified (no object missing,
+ * unreadable, altered or invalid). Async.
+ */
+export async function rehearseWithRevocationLedger({ fixture, manifest, exportManifest: exp, expect = {}, target = "local", bucket, clock = () => performance.now() }) {
+  const refused = preflight({ fixture, exportManifest: exp, expect, target });
+  if (refused) return refused;
+  if (!bucket) return { status: "refused", reason: "revocation_ledger_missing", target };
+  const t0 = clock();
+  const db = load(fixture);
+  const before = load(fixture);
+  const fullLedger = fixture.ledger_after_restore_point ?? [];
+  applyCorrective(db, fullLedger.filter((e) => !REVOCATION_LEDGER_KINDS.includes(e.kind)));
+  const read = await listRevocationsSince(bucket, Date.parse(fixture.restore_point));
+  const counts = await reapplyAfterRestore(d1Of(db), read.entries, { tables: FIXTURE_TABLES });
+  const checks = postRestoreChecks({ db, before, fixture, manifest, fullLedger });
+  checks.push({ name: "revocation_ledger_verified", ok: read.ok, ...(read.ok ? {} : { detail: { problems: read.problems } }) });
+  return outcome(checks, target, fixture, t0, clock, { revocations: { entries: read.entries.length, problems: read.problems.length, ...counts } });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -231,7 +341,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // The trusted immutable-table hashes come from the committed export
   // manifest, not from the dump being restored.
   const manifest = exp ? Object.fromEntries(fixture.immutable_tables.map((t) => [t, exp.tables?.[t]?.sha256])) : {};
-  const out = rehearse({ fixture, manifest, exportManifest: exp, target: opt("--target", "local") });
+  const target = opt("--target", "local");
+  let out;
+  if (opt("--revocations", null) === "r2") {
+    // The R2 form, offline: the fixture's revocations are appended to an
+    // in-memory R2 fake (the replay suite's bucket, which honours the
+    // create-only condition), then read back, verified and re-applied.
+    const { R2Bucket } = await import("../test/lib/replay.mjs");
+    const bucket = new R2Bucket();
+    const seeded = await seedRevocationBucket(bucket, fixture);
+    const bad = seeded.filter((r) => r.state !== "stored");
+    if (bad.length) { console.log(JSON.stringify({ status: "refused", reason: "revocation_ledger_seed_failed", results: bad }, null, 2)); process.exit(1); }
+    out = await rehearseWithRevocationLedger({ fixture, manifest, exportManifest: exp, target, bucket });
+  } else out = rehearse({ fixture, manifest, exportManifest: exp, target });
   const record = opt("--record", null);
   if (record) fs.writeFileSync(record, JSON.stringify({ rehearsed_on: new Date().toISOString().slice(0, 10), fixture: path.relative(root, fxPath), ...out }, null, 2) + "\n");
   console.log(JSON.stringify(out, null, 2));
