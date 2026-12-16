@@ -3,7 +3,7 @@
  "schema": 1,
  "entries": [
   {"id":"acceptance/account-pages","file":"test/acceptance/account-pages.mjs","lane":"deferred","prerequisites":["site-build"],"owner":"#256","exit":{"code":0,"total":"none"},"budget_s":120,"deferred":{"reason":"acceptance check for the account pages against a built site; no workflow runs it","issue":"#256"}},
-  {"id":"acceptance/browser-matrix","file":"test/acceptance/browser-matrix.cjs","lane":"deferred","prerequisites":["chromium","site-build"],"owner":"#139","exit":{"code":0,"total":"none"},"budget_s":120,"deferred":{"reason":"cross-browser acceptance matrix (chromium); no workflow runs it","issue":"#267"}},
+  {"id":"acceptance/browser-matrix","file":"test/acceptance/browser-matrix.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#139","exit":{"code":0,"total":"none"},"budget_s":240},
   {"id":"access-classes","file":"test/access-classes.mjs","lane":"runner","prerequisites":[],"owner":"#418","exit":{"code":0,"total":"suite-result"},"budget_s":60},
   {"id":"access-state-a11y","file":"test/access-state-a11y.cjs","lane":"workflow-step","workflows":[".github/workflows/tests.yml"],"prerequisites":["chromium","site-build"],"owner":"#223","exit":{"code":0,"total":"none"},"budget_s":120},
   {"id":"account-login-ui","file":"test/account-login-ui.cjs","lane":"helper","prerequisites":[],"owner":"unassigned","role":"browser login helper required by the account UI tests"},
