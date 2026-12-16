@@ -8,13 +8,13 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"e32544a16f83e82c9266e35707866f74\""
+    "etag": "\"67a7c0d3e3676ecc7d9a874de72fbd51\""
   },
   "body": {
     "data": {
       "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
       "marker": "none",
-      "policy_url": "/docs/methodology/corrections/",
+      "policy_url": "/methodology/corrections/",
       "entries": [
         {
           "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
@@ -43,7 +43,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": null,
-      "methodology_url": "/docs/methodology/corrections/",
+      "methodology_url": "/methodology/corrections/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": null
     },

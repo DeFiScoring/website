@@ -28,7 +28,7 @@ const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custod
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
   "scanner", "score", "settings", "states-gallery", "watchlist", "yield-risk-adjusted"];
-const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer",
+const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "api", "api/migration", "audits", "badge", "disclaimer", "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "pricing", "privacy", "terms",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
