@@ -2,6 +2,72 @@
 
 <!-- changelog-notes:start (assembled by scripts/changelog.mjs from _changelog/; edit the note files, not this block) -->
 
+## Unreleased — Reliability reconciliation for incomplete telemetry (#753, #754, #755, #756, #757, #758, #759)
+
+Offline modules and suites. Missing telemetry does not raise the reported
+service level. Cached and historical reads follow the current publication
+authority. A restored timeline is fenced by generation. Mixed-version jobs
+apply once or are held. The alert scanner claims a row before it sends.
+Live reads keep a frozen envelope while replay is saturated. A seeded
+ranking journey fails release evidence on its own hold reason.
+
+Also recorded: the simulated enrollment walk in
+`docs/ops/enrollment-rehearsal.md` (#214), and the Cloudflare limits read
+into the connector design (#207). The independent security review is still
+open. No production setting, secret, or route changed.
+
+## Unreleased — Dependency and price-shock templates, stress propagation prototype, oracle and bridge profiles (#519, #520, #521)
+
+All three are fixture-only. There is no route, table or migration, and nothing is shown to users.
+
+- **#519.** `worker/lib/scenario-shocks.js` adds four versioned templates to the stress-lab engine: `bridge_failure@1`, `issuer_unavailability@1`, `network_halt@1` and `price_shock@1`.
+  - Affected holdings are read from recorded #517 edges. A subject with no edge of the required kind gets a typed `template_not_available` naming the missing kind, and no numbers.
+  - Every template carries `mechanics` and `behaviour` assumptions and a stated recovery or "none assumed". No shock size is set: sizes are request-only until #113.
+  - `runComposite()` applies an ordered list of shocks, including `peg_loss@1` as the depeg leg. A shared leg is affected once, and conservation is reported.
+  - `breachSearch()` finds the smallest parameter value that breaches a threshold, by deterministic bisection with a tested evaluation bound.
+  - The generated assumptions page is `docs/data-contracts/scenario-assumptions.md`. The contract is 2.1.0 in `docs/data-contracts/scenarios.md`.
+  - The three #231 templates and their tests are unchanged. `scenarios.js` only exports `checkLegs`.
+  - `test/scenarios.mjs` grows from 73 to 122 checks.
+- **#520.** `docs/models/research/stress-propagation.md` is the spec, with a rule and an availability tag per edge kind, the replay design, the compute measurement and the entry conditions.
+  - The prototype is `scripts/validation/stress-propagation.mjs`: attenuation, threshold, delay, feedback, a cycle-termination rule and depth and step bounds. It returns a vector result, compares against the single-step and look-through baselines, and evaluates entry conditions from artefacts.
+  - Replay is blocked on #507 and #245.
+  - New suite `test/stress-propagation.mjs`, 28 checks.
+- **#521.** Research cards `docs/models/cards/research/bridge-profile.md` and `oracle-profile.md`. The reference functions are in `worker/lib/dependency-profiles.js`:
+  - dated fact states;
+  - bridge exposure from `depends_on:bridge` edges, each representation once, with the unpriced share shown;
+  - escrow against minted (`unreconciled`);
+  - feed age against the feed's own rule;
+  - divergence against a corroborated price;
+  - CUSUM change detection, for review only;
+  - critical findings that qualify dependents' status.
+
+  No score and no probability of compromise is given. New suite `test/dependency-profiles.mjs`, 44 checks.
+
+## Unreleased — Integration sweep: S02 release patch, account export, every test classified (#200)
+
+Session 03 applied the shared-file requests recorded on #200 for work already on main.
+
+- The rebuilt S02 workflow patch (#671): settle checks and schedule watch
+  after a deploy, Pages consent and superseded handling, Tests result and
+  Pages result jobs, and reserved paths answering 404 before the assets
+  binding (#548, #555, #569, #573, #582, #78).
+- Account export includes personal-feature data (#255).
+- `worker/index.js` may not grow in lines or top-level functions (#532).
+- 37 more suites run in `npm test`, plus two browser steps (#535, #537).
+  Every `test/` script is classified in `test/manifest.json`, and an
+  unclassified one now fails the suite (#556).
+
+## Unreleased — Research views: focus on the heading after navigation, not-found under the SPA fallback (#136, #139)
+
+- After a deep link, a reload or back/forward, keyboard and screen-reader focus
+  lands on the research view's heading. Sorting, filtering and the as-of select
+  still keep focus on their own control.
+- An unknown asset identifier says "Asset not found" when the Pages fallback
+  answers the missing record with the home page, instead of reporting an outage.
+- The display-currency select on the audit and dashboard pages shows a focus
+  ring again, and the methodology score table scrolls inside its box on narrow
+  screens instead of widening the page.
+
 ## Unreleased — Recovery classes, offline restore rehearsal and data-plane test gaps (#531, #144, #146, #196, #199)
 
 - #531: `docs/architecture/recovery.md` lists ten data classes. For each it gives:
@@ -138,6 +204,18 @@ Option A of #598. Owner decision (2026-12-16): adopt it, list notes in merge ord
 - Existing `CHANGELOG.md` sections are unchanged.
 
 <!-- changelog-notes:end -->
+## Unreleased — NFT indicative value under its own key (#172)
+
+Owner decision (15 Dec 2026): the NFT cohort is never served as a capitalization.
+
+- `worker/handlers/v1/rankings.js` serves the `nft` cohort's value as `indicative_value`, with `measure: "indicative"` and the label "Indicative (floor × eligible supply), not market cap". This applies to every ranked row, collection capitalization detail, history point and the snapshot meta.
+- Licence withholding by name covers `indicative_value`.
+- The fungible and RWA cohorts are unchanged.
+- `test/cap-scenarios-api.mjs`: two #172 gaps become checks, and five more checks are added (detail, history, meta, withholding, and fungible unchanged). Result: 34/34.
+- Docs: `docs/data-contracts/read-api-v1.md`.
+- The closed `rankingRow` schema in #691 must add `indicative_value` for the `nft` cohort when it merges.
+
+No migration, no change to `test/run.mjs` or `worker/index.js`, and no pinned payload change.
 
 ## Unreleased — S07 registry acceptance gaps (#159, #153, #149)
 
