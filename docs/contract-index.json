@@ -3874,6 +3874,21 @@
       "pr": 682,
       "status": "main",
       "note": "runner line added by #682 itself rather than requested on #200; recorded by session 03 in the 2026-12-15 integration sweep"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "restore-rehearsal",
+      "test": "test/restore-rehearsal.mjs",
+      "status": "main",
+      "note": "requested on #200 (2026-12-16 comment, anchor after node-restore-credentials); registered by session 03 in the 2026-12-15 integration sweep"
+    },
+    {
+      "file": "test/run.mjs",
+      "entry": "licence-register",
+      "test": "test/licence-register.mjs",
+      "status": "main",
+      "note": "requested in docs/handoffs/2026-12-14/S15.md (Hand-offs, S03); registered by session 03 in the 2026-12-15 integration sweep",
+      "pr": 874
     }
   ]
 }

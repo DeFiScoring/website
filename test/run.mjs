@@ -180,6 +180,7 @@ const SUITES = [
   ["node-manifest", "node control-plane manifest preflight and drift on sanitized fixtures (#257)"],
   ["control-plane-observe", "effective control-plane configuration observed from a Worker env and fed to the #337 validator (#257)"],
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],
+  ["restore-rehearsal", "offline restore rehearsal: corrective ledger, immutable hashes, triggers, snapshot evidence, refusals; recovery table (#531)"],
   ["node-ops-fixtures", "node operations fixtures current and consistent with the registry and permission matrix (#209, #214, #244)"],
   ["node-ops-payloads", "operator acceptance for the node screens on payloads built by the real modules (#209, #214, #244)"],
   ["admin-nodes-view", "read-only blockchain nodes view renders the #427 payloads and #359 read responses (#244)"],
@@ -321,6 +322,7 @@ const SUITES = [
   ["ci-baseline", "CI baseline: release ledger by publication, verified releases, production step names (#576)"],
   ["attest", "production attestation: release record vs main, offline fixtures (#291)"],
   ["release-ledger", "release ledger: publication order, rollback target, verify-only runs (#297, #553)"],
+  ["licence-register", "source licence register and publish-time check: display/export/API channels, expiry, shared upstream (#195)"],
 ];
 
 const [maj, min] = process.versions.node.split(".").map(Number);
