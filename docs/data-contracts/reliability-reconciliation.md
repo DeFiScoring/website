@@ -116,8 +116,25 @@ within one scheduler cycle of the budget signal. Concurrent jobs across
 tenants make fair progress with one job per idempotency key and no
 cross-tenant output; a deferred job keeps a durable id, reason, age and next
 eligible action, and cancelling or resuming cannot charge the quota twice.
-Like-for-like resource use is compared across runs and a synthetic increase
-above 10% is flagged for review.
+Version 1.1.0 (2026-12-16) replaces the fixed flags of 1.0.0 with working parts:
+
+- **Deferral ledger** (`makeDeferralLedger`). One record per job id, with history (deferred, permission_denied, resumed, cancelled).
+  - Age comes from the clock. A second deferral keeps the first `deferred_at`, so age keeps growing.
+  - `charge(job_id)` is idempotent: cancel, resume or finish never charge twice.
+  - `meter(job, resource, value)` stores `null` for an unknown reading. `usage()` then reports `total: null`, never a sum that treats unknown as 0.
+  - Frozen inputs are a deep-frozen copy taken at the first deferral. `resume` returns that copy and asks the permission callback on every resume; a denial blocks delivery.
+  - Nothing in the ledger writes observation timestamps.
+- **Delivery.** `deliver(job, output)` refuses output whose tenant is not the job's.
+- **Resource comparison** (`compareResourceUse`). Each of D1 calls, statements, rows read, rows written, CPU ms, object operations and retries is compared on its own, and any one above the recorded tolerance (default 10%, exactly +10% passes) is flagged. A metric missing on either side is skipped with `metric_unmeasured`. A different successful-output count is `unsupported_comparison`.
+- **Lanes and driver** (`LANES`, `DEFAULT_POLICY`, `applyPolicy`, `simulate`).
+  - The four lanes are current_read, urgent_monitoring, pro_report and replay. Each has a maximum concurrency, a reserved completion capacity and a per-tenant cap. Live reads are never shed.
+  - Replay is shed one cycle after the (possibly delayed) meter shows the budget spent, and stays shed for `cooldown_cycles` after it clears. Retries are capped per lane per cycle, so recovery never surges.
+  - The driver runs normal, burst, partial_outage, exhausted_budget and delayed_meter scenarios.
+  - It returns per-lane traces, the oldest wait per lane, the first limiting resource (the first measured limit reached) and `unmeasured_billing_components` (limits declared `null`).
+  - `applyPolicy` returns the patched policy and a `revert()` that restores the original exactly.
+  - The policy limits and costs are synthetic fixture numbers, not measurements.
+
+Not covered: real Worker lanes and routes (`worker/index.js`), measured limits from the isolated environment (#80, #203), and the Design frames.
 
 ## E7 · Release gate on a seeded ranking journey (#759)
 
