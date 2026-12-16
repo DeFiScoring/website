@@ -1,5 +1,7 @@
-// Builds prototype/risk-pro/{treasury,performance}.html: the research prototypes
-// for #783 (treasury payment calendar) and #784 (performance attribution).
+// Builds prototype/risk-pro/*.html: the research prototypes for #783 (treasury
+// payment calendar), #784 (performance attribution), #827 (mandate), #829
+// (two-currency calendar), #805 (mobile review and handoff), #806 (research
+// assistant), #807 (surface parity QA) and #808 (diligence annex).
 // All figures are computed here by the real risk modules from synthetic
 // fixtures and embedded as JSON. The pages fetch nothing, initiate no
 // payment, withdrawal, transfer or trade, and are noindex. robots.txt already
@@ -15,6 +17,7 @@ import { returns, pathFromReturns } from "../worker/lib/risk/performance-ledger.
 import { treasurySection, performanceSection, freePreview } from "../worker/lib/risk/pro-report-sections.js";
 import { validatePolicy, evaluatePolicy, withExceptions, dryRun } from "../worker/lib/risk/mandate.js";
 import { obligationView } from "../worker/lib/risk/fx-treasury.js";
+import { mobileReviewData, assistantData, parityData, annexData } from "./prototype-risk-distribution.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "prototype/risk-pro");
@@ -297,8 +300,133 @@ reportControls("fx_annex");
   return page({ title: "#829 two-currency treasury calendar · research prototype", body, data, script });
 }
 
+const denyBlock = `if (role === "denied") { document.getElementById("main").innerHTML = '<h1>No access</h1><p class="s-bad">You do not have access to this workspace. No private content is shown.</p><p><a href="?">Return</a></p><div role="status" aria-live="polite" id="live"></div>'; }`;
+
+function mobileReviewPage() {
+  const d = mobileReviewData();
+  const body = `
+<h1>Watchlist review · ${d.book}</h1>
+<p class="k">As of <time datetime="2026-12-10T12:00:00Z">10 Dec 2026 12:00 UTC</time> · method 2026.11</p>
+<p class="card"><strong>${d.coverage.priced} of ${d.coverage.total} positions priced</strong> · <strong>Monetary coverage unknown</strong></p>
+<div role="status" aria-live="polite" id="live"></div>
+<p id="statebox" class="card s-warn" hidden></p>
+<section aria-labelledby="h-pos"><h2 id="h-pos">Positions (5 of 10 shown)</h2><ul id="pos"></ul></section>
+<section aria-labelledby="h-dup"><h2 id="h-dup">Duplicate receipt</h2><p>${d.duplicate.a} and ${d.duplicate.b} may be the same claim.</p><button type="button" id="merge">Reconcile duplicate</button></section>
+<section aria-labelledby="h-disp"><h2 id="h-disp">Disposition</h2><label for="disp">Disposition</label> <select id="disp"><option value="">Choose…</option><option>No change, evidence attached</option><option>Escalate to reviewer</option><option>Reduce limit at next review</option></select></section>
+<section aria-labelledby="h-red"><h2 id="h-red">What leaves the workspace</h2><p>Leaves: ${d.leaves.join("; ")}.</p><p>Stays private: ${d.stays.join("; ")}.</p></section>
+<div class="toolbar"><button type="button" id="save">Save exceptions-only report</button><a href="?view=handoff">Open reviewer handoff</a></div>`;
+  const script = commonScript + `
+${denyBlock}
+if (role !== "denied") {
+const st = P.get("state"), view = P.get("view");
+const label = { current: "Current", stale: "Stale price", debt_unread: "Debt not read (not zero)", unpriced: "No price (value unknown)" };
+document.getElementById("pos").innerHTML = DATA.positions.map((p) => '<li><strong>' + esc(p.label) + '</strong> (' + esc(p.kind) + '): ' + (p.value ? esc(p.value) : "value unknown") + ' · <span class="' + (p.state === "current" ? "s-ok" : "s-warn") + '">' + esc(label[p.state]) + '</span> · observed ' + esc(p.observed) + (p.method ? ' · ' + esc(p.method) : '') + '</li>').join("");
+if (st && DATA.states[st]) { const b = document.getElementById("statebox"); b.hidden = false; b.innerHTML = esc(DATA.states[st]) + ' <a href="?">Retry from the latest snapshot</a>'; }
+document.getElementById("merge").onclick = () => say("Duplicate reconciled. " + DATA.duplicate.merged + ".");
+document.getElementById("disp").onchange = (e) => say("Disposition set: " + e.target.value + ".");
+document.getElementById("save").onclick = () => {
+  if (st === "missing_evidence" || st === "blocked_sharing" || st === "changed_book") { say("Not saved. " + DATA.states[st]); return; }
+  if (!document.getElementById("disp").value) { say("Not saved. Choose a disposition first."); document.getElementById("disp").focus(); return; }
+  say("Saved exceptions-only report RPT-0042 r1 (simulated). 9 of 10 priced; monetary coverage unknown.");
+};
+if (view === "handoff") {
+  document.getElementById("main").innerHTML = '<h1>Reviewer handoff (read-only)</h1><div role="status" aria-live="polite" id="live"></div><p>Original snapshot: ' + esc(DATA.handoff.snapshot) + '</p><p>Later correction: ' + esc(DATA.handoff.correction) + '</p><p class="s-warn">Restriction: ' + esc(DATA.handoff.restriction) + '</p><p><a href="?">Return to the watchlist</a></p>';
+}
+}
+`;
+  return page({ title: "#805 mobile review and handoff · research prototype", body, data: d, script });
+}
+
+function assistantPage() {
+  const d = assistantData();
+  const body = `
+<h1>Research assistant</h1>
+<p class="k">Question: ${d.question} · evidence revision ${d.evidence_revision} · model ${d.model_revision}</p>
+<div role="status" aria-live="polite" id="live"></div>
+<p id="statebox" class="card s-warn" hidden></p>
+<section aria-labelledby="h-facts"><h2 id="h-facts">Approved facts</h2><ul id="facts"></ul><p>Restrictions: <span id="restr"></span></p></section>
+<section aria-labelledby="h-draft" id="draftsec"><h2 id="h-draft">Draft narrative (not approved)</h2><p id="draft"></p><p class="k" id="checks"></p></section>
+<div class="toolbar"><button type="button" id="skip">Skip the assistant</button><button type="button" id="revoke">Revoke consent</button><button type="button" id="handoff">Ask a qualified person</button></div>
+<section aria-labelledby="h-rej"><h2 id="h-rej">Rejected example</h2><p class="s-bad" id="rej"></p></section>`;
+  const script = commonScript + `
+${denyBlock}
+if (role !== "denied") {
+const st = P.get("state");
+document.getElementById("facts").innerHTML = DATA.facts.map((f) => '<li>' + esc(f.text) + ' <span class="k">[' + f.cites.map(esc).join(", ") + ']</span>' + (f.caveats.length ? ' · <span class="s-warn">' + f.caveats.map((c) => esc(c.replace(/_/g, " "))).join(", ") + '</span>' : '') + '</li>').join("");
+document.getElementById("restr").textContent = DATA.restrictions.map((r) => r.replace(/_/g, " ")).join(", ");
+const showDraft = () => { document.getElementById("draft").textContent = DATA.draft_text; document.getElementById("checks").textContent = "Every claim checked against cited evidence: " + (DATA.draft_check.critical === 0 ? "no critical finding" : DATA.draft_check.critical + " critical"); };
+if (st && DATA.states[st]) { const b = document.getElementById("statebox"); b.hidden = false; b.innerHTML = esc(DATA.states[st]) + ' <a href="?">Return</a>'; }
+if (st === "unavailable" || st === "revoked") document.getElementById("draftsec").hidden = true; else showDraft();
+document.getElementById("rej").textContent = "A draft stating 10 of 10 priced contradicts the evidence (" + DATA.rejected_check.checks[0].field + " mismatch) and falls back to the approved facts.";
+document.getElementById("skip").onclick = () => { document.getElementById("draftsec").hidden = true; say("Assistant skipped. The approved facts are complete without it."); };
+document.getElementById("revoke").onclick = () => { document.getElementById("draftsec").hidden = true; say("Consent withdrawn. No model provider will be called. Approved facts remain."); };
+document.getElementById("handoff").onclick = () => say("Handoff note prepared for a qualified reviewer (simulated). No recommendation is included.");
+}
+`;
+  return page({ title: "#806 research assistant · research prototype", body, data: d, script });
+}
+
+function parityPage() {
+  const d = parityData();
+  const body = `
+<h1>Surface parity QA</h1>
+<p class="k">Pro file, ratings API v2 and connected assistant (MCP) from one store · wallet w1</p>
+<div role="status" aria-live="polite" id="live"></div>
+<div class="toolbar" role="group" aria-label="State">${["fresh", "shocked", "delayed", "historical", "corrected", "revoked"].map((s) => `<button type="button" data-s="${s}" aria-pressed="false">${s === "shocked" ? "−15% scenario" : s[0].toUpperCase() + s.slice(1)}</button>`).join("")}</div>
+<p id="summary" class="card"></p>
+<div class="tablewrap"><table id="cmp"><caption class="k">Value / missing reason per surface</caption><thead><tr><th scope="col">Field</th><th scope="col">Pro file</th><th scope="col">API v2</th><th scope="col">MCP</th></tr></thead><tbody></tbody></table></div>
+<section aria-labelledby="h-chain"><h2 id="h-chain">Correction chain</h2><ul id="chain"></ul></section>`;
+  const script = commonScript + `
+${denyBlock}
+if (role !== "denied") {
+function show(s) {
+  const v = DATA.states[s];
+  document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === s)));
+  const tb = document.querySelector("#cmp tbody");
+  if (v.rows[0].denied) { tb.innerHTML = '<tr><td colspan="4" class="s-bad">Access revoked on every surface. No content is shown.</td></tr>'; document.getElementById("summary").textContent = "Revoked client: denied on Pro file, API v2 and MCP, including after restore."; say("Showing revoked state."); return; }
+  const keys = Object.keys(v.rows[0].fields);
+  tb.innerHTML = keys.map((k) => '<tr><th scope="row">' + esc(k) + '</th>' + v.rows.map((r) => { const f = r.fields[k]; return '<td>' + (f.value == null ? '<span class="s-warn">missing: ' + esc(f.missing) + '</span>' : esc(f.value)) + '</td>'; }).join("") + '</tr>').join("");
+  document.getElementById("summary").textContent = "Version " + v.rows[0].version + " · as of " + v.rows[0].as_of + (v.rows[0].label ? " · " + v.rows[0].label : "") + " · discrepancies: " + v.discrepancies;
+  document.getElementById("chain").innerHTML = (v.chain || DATA.states.corrected.chain).map((c) => '<li>' + esc(c.retired) + ' → <a href="#cmp">' + esc(c.successor) + '</a> (' + esc(c.reason.replace(/_/g, " ")) + ', ' + esc(c.at) + ')</li>').join("");
+  say("Showing " + s + " state. " + v.discrepancies + " discrepancies.");
+}
+document.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => show(b.dataset.s));
+show(P.get("state") || "fresh");
+}
+`;
+  return page({ title: "#807 surface parity QA · research prototype", body, data: d, script });
+}
+
+function annexPage() {
+  const d = annexData();
+  const body = `
+<h1>Report builder · RPT-0042</h1>
+<p class="k">Core Pro report: 3 positions, as of 15 Dec 2026. The appendix below is optional and separately entitled.</p>
+<div role="status" aria-live="polite" id="live"></div>
+<p><label><input type="checkbox" id="toggle"> Include “Institutional diligence” appendix</label></p>
+<p class="card s-warn">External use disabled: ${d.external.missing.map((m) => m.replace(/_/g, " ")).join(", ")} pending. Classification remains with the reviewer.</p>
+<section id="annex" hidden aria-labelledby="h-annex"><h2 id="h-annex">Institutional diligence · revision ${d.annex.revision} (supersedes ${d.annex.supersedes})</h2><div id="subjects"></div>
+<h3>Model inventory</h3><div class="tablewrap"><table id="inv"><thead><tr><th scope="col">Id</th><th scope="col">Kind</th><th scope="col">Version</th><th scope="col">Validation</th><th scope="col">Approved use</th><th scope="col">Owner</th></tr></thead><tbody></tbody></table></div>
+<p class="k" id="parity"></p></section>`;
+  const script = commonScript + `
+${denyBlock}
+if (role !== "denied") {
+const st = P.get("state");
+const stateText = { verified: "verified", unverified: "unverified", missing: "missing", conflicting: "conflicting records", suppressed: "suppressed" };
+document.getElementById("subjects").innerHTML = DATA.annex.sections.map((s) => '<details><summary>' + esc(s.subject) + ' (' + esc(s.kind.replace(/_/g, " ")) + ')</summary><ul>' + s.rows.map((r) => '<li><strong>' + esc(r.attribute.replace(/_/g, " ")) + '</strong>: <span class="' + (r.state === "verified" ? "s-ok" : "s-warn") + '">' + esc(stateText[r.state] || r.state) + '</span>' + (r.value ? ' · ' + esc(r.value) : '') + (r.limitation ? ' · ' + esc(r.limitation) : '') + (r.reason ? ' · ' + esc(r.reason.replace(/_/g, " ")) : '') + (r.source ? ' · source ' + esc(r.source) + ', effective ' + esc(r.effective_at) + ', reviewer ' + esc(r.reviewer) : '') + '</li>').join("") + '</ul></details>').join("");
+document.querySelector("#inv tbody").innerHTML = DATA.annex.inventory.map((m) => '<tr>' + [m.id, m.kind.replace(/_/g, " "), m.version, m.validation_state, m.approved_use, m.owner].map((x) => '<td>' + esc(x) + '</td>').join("") + '</tr>').join("");
+document.getElementById("parity").textContent = "PDF and machine-readable package: " + (DATA.parity.equal ? "identical permitted content" : "differ");
+const t = document.getElementById("toggle");
+if (st === "unavailable") { t.disabled = true; say("The appendix is unavailable. The core report is complete without it."); }
+t.onchange = () => { document.getElementById("annex").hidden = !t.checked; say(t.checked ? "Appendix included." : "Appendix removed. Core report unchanged."); };
+}
+`;
+  return page({ title: "#808 institutional diligence annex · research prototype", body, data: d, script });
+}
+
 export function buildAll() {
-  return new Map([["treasury.html", treasuryPage()], ["performance.html", performancePage()], ["mandate.html", mandatePage()], ["fx-calendar.html", fxPage()]]);
+  return new Map([["treasury.html", treasuryPage()], ["performance.html", performancePage()], ["mandate.html", mandatePage()], ["fx-calendar.html", fxPage()],
+    ["mobile-review.html", mobileReviewPage()], ["assistant.html", assistantPage()], ["parity.html", parityPage()], ["annex.html", annexPage()]]);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

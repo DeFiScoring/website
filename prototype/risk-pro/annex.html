@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>#808 institutional diligence annex · research prototype</title>
+<style>
+:root{--bg:#0A0A0A;--fg:#F5F5F5;--mut:#A3A3A3;--line:#2A2A2A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--acc:#00F5FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,sans-serif}
+.bar{background:#1C1A0C;border-bottom:1px solid #6B5A0A;color:#FDE68A;padding:8px 16px;font-size:14px}
+main{max-width:1400px;margin:0 auto;padding:16px}
+h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+.k{color:var(--mut);font-size:14px}
+button,select{min-height:44px;min-width:44px;padding:8px 14px;border-radius:8px;border:1px solid #3A3A3A;background:#171717;color:var(--fg);font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.grid{display:grid;gap:16px}
+@media(min-width:1024px){.grid{grid-template-columns:1fr 1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#111}
+details{border:1px solid var(--line);border-radius:12px;margin:8px 0;background:#111}
+summary{min-height:44px;padding:12px 16px;cursor:pointer;list-style-position:inside}
+details>div{padding:0 16px 12px}
+.s-ok::before{content:"✓ ";color:var(--ok)}.s-bad::before{content:"✕ ";color:var(--bad)}.s-warn::before{content:"! ";color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+[role=status]{min-height:24px}
+@media print{.toolbar,.bar button{display:none}body{background:#fff;color:#000}.card,details{border-color:#999;background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" role="note"><strong>Research prototype</strong> · Simulated data · not the DeFi Scoring product. Nothing here moves money or places a trade. Add <code>?role=free</code>, <code>?role=denied</code> or <code>?state=…</code> to see other states.</div>
+<main id="main">
+
+<h1>Report builder · RPT-0042</h1>
+<p class="k">Core Pro report: 3 positions, as of 15 Dec 2026. The appendix below is optional and separately entitled.</p>
+<div role="status" aria-live="polite" id="live"></div>
+<p><label><input type="checkbox" id="toggle"> Include “Institutional diligence” appendix</label></p>
+<p class="card s-warn">External use disabled: source rights, intended use review, independent signoff pending. Classification remains with the reviewer.</p>
+<section id="annex" hidden aria-labelledby="h-annex"><h2 id="h-annex">Institutional diligence · revision 2 (supersedes 1)</h2><div id="subjects"></div>
+<h3>Model inventory</h3><div class="tablewrap"><table id="inv"><thead><tr><th scope="col">Id</th><th scope="col">Kind</th><th scope="col">Version</th><th scope="col">Validation</th><th scope="col">Approved use</th><th scope="col">Owner</th></tr></thead><tbody></tbody></table></div>
+<p class="k" id="parity"></p></section>
+</main>
+<script type="application/json" id="data">{"annex":{"version":"diligence-annex/1","revision":2,"supersedes":1,"as_of":"2026-12-15","sections":[{"subject":"USDX","kind":"stablecoin","rows":[{"attribute":"issuer","state":"verified","value":"Issuer X (fictional)","limitation":null,"source":"src:attestation-1","observed_at":"2026-11-20","effective_at":"2026-11-01","reviewer":"rev:R1","recheck_at":"2027-02-01"},{"attribute":"reserve_composition","state":"verified","value":null,"limitation":"source permits citation only; raw extract withheld","source":"src:attestation-1","observed_at":"2026-11-20","effective_at":"2026-11-01","reviewer":"rev:R1","recheck_at":"2027-02-01"},{"attribute":"redemption_access","state":"unverified","value":"members only; non-member route unconfirmed","limitation":null,"source":"src:attestation-1","observed_at":"2026-11-20","effective_at":"2026-11-01","reviewer":"rev:R1","recheck_at":"2027-02-01"},{"attribute":"transfer_restrictions","state":"missing","value":null,"note":"no admissible record"},{"attribute":"governance_role","state":"missing","value":null,"note":"no admissible record"}],"classification_note":"Classification remains with the reviewer."},{"subject":"rUSDX","kind":"lending_receipt","rows":[{"attribute":"underlying","state":"verified","value":"USDX","limitation":null,"source":"src:attestation-1","observed_at":"2026-11-20","effective_at":"2026-11-01","reviewer":"rev:R1","recheck_at":"2027-02-01"},{"attribute":"market","state":"verified","value":"Market M1","limitation":null,"source":"src:attestation-1","observed_at":"2026-11-20","effective_at":"2026-11-01","reviewer":"rev:R1","recheck_at":"2027-02-01"},{"attribute":"redemption_access","state":"missing","value":null,"note":"no admissible record"},{"attribute":"transfer_restrictions","state":"missing","value":null,"note":"no admissible record"}],"classification_note":"Classification remains with the reviewer."},{"subject":"GOV","kind":"governance_token","rows":[{"attribute":"issuer","state":"verified","value":"Foundation G (fictional)","limitation":null,"source":"src:attestation-1","observed_at":"2026-11-20","effective_at":"2026-11-01","reviewer":"rev:R1","recheck_at":"2027-02-01"},{"attribute":"legal_wrapper","state":"missing","value":null,"note":"no admissible record"},{"attribute":"governance_role","state":"suppressed","reason":"stale_rule_mapping","recheck_at":"2026-11-30"},{"attribute":"transfer_restrictions","state":"missing","value":null,"note":"no admissible record"}],"classification_note":"Classification remains with the reviewer."}],"inventory":[{"id":"recon-1","kind":"deterministic_reconciliation","version":"2026.11","validation_state":"validated","approved_use":"position reconciliation","owner":"owner:ops"},{"id":"stat-1","kind":"statistical_model","version":"tail/0.3","validation_state":"under validation","approved_use":"internal review only","owner":"owner:risk"},{"id":"ai-1","kind":"ai_explanation","version":"research-assistant/1","validation_state":"unrun","approved_use":"draft for human review","owner":"owner:research"}],"inventory_errors":[],"rejected":[]},"parity":{"equal":true,"diffs":[]},"external":{"enabled":false,"missing":["source_rights","intended_use_review","independent_signoff"]}}</script>
+<script>
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const P = new URLSearchParams(location.search);
+const role = P.get("role") || "pro";
+const fmt = (s) => s == null ? "—" : (/^-?\d+$/.test(s) ? Number(s).toLocaleString("en-US") : s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+function say(msg){ document.getElementById("live").textContent = msg; }
+function reportControls(kind){
+  const box = document.getElementById("report");
+  if (role === "denied") { box.innerHTML = '<p class="s-bad">You do not have access to this portfolio’s reports. <a href="#main">Return to the calendar</a>.</p>'; return; }
+  if (role === "free") { box.innerHTML = '<p class="s-warn">Pro feature. ' + esc(DATA.preview.value) + '</p><button type="button" disabled aria-disabled="true">Export locked</button> <a href="/pricing/">See plans</a>'; return; }
+  box.innerHTML = '<div class="toolbar"><button type="button" id="add">Add to Pro report</button><button type="button" id="pdf">Export PDF</button><button type="button" id="rows">Export rows (CSV)</button></div>';
+  let tries = 0;
+  document.getElementById("add").onclick = () => say("Section added to report RPT-0042 as a frozen copy. Section hash " + currentSection().section_hash.slice(0, 19) + "…");
+  document.getElementById("pdf").onclick = () => { tries++; say(tries === 1 ? "Export failed: renderer unavailable. Nothing was charged or sent. Press Export PDF to retry." : "PDF ready (simulated). Retrying returns the same file."); };
+  document.getElementById("rows").onclick = () => say("CSV with " + currentSection().rows.length + " rows ready (simulated). Columns include UTC and local cutoffs, policy version and scenario.");
+}
+
+if (role === "denied") { document.getElementById("main").innerHTML = '<h1>No access</h1><p class="s-bad">You do not have access to this workspace. No private content is shown.</p><p><a href="?">Return</a></p><div role="status" aria-live="polite" id="live"></div>'; }
+if (role !== "denied") {
+const st = P.get("state");
+const stateText = { verified: "verified", unverified: "unverified", missing: "missing", conflicting: "conflicting records", suppressed: "suppressed" };
+document.getElementById("subjects").innerHTML = DATA.annex.sections.map((s) => '<details><summary>' + esc(s.subject) + ' (' + esc(s.kind.replace(/_/g, " ")) + ')</summary><ul>' + s.rows.map((r) => '<li><strong>' + esc(r.attribute.replace(/_/g, " ")) + '</strong>: <span class="' + (r.state === "verified" ? "s-ok" : "s-warn") + '">' + esc(stateText[r.state] || r.state) + '</span>' + (r.value ? ' · ' + esc(r.value) : '') + (r.limitation ? ' · ' + esc(r.limitation) : '') + (r.reason ? ' · ' + esc(r.reason.replace(/_/g, " ")) : '') + (r.source ? ' · source ' + esc(r.source) + ', effective ' + esc(r.effective_at) + ', reviewer ' + esc(r.reviewer) : '') + '</li>').join("") + '</ul></details>').join("");
+document.querySelector("#inv tbody").innerHTML = DATA.annex.inventory.map((m) => '<tr>' + [m.id, m.kind.replace(/_/g, " "), m.version, m.validation_state, m.approved_use, m.owner].map((x) => '<td>' + esc(x) + '</td>').join("") + '</tr>').join("");
+document.getElementById("parity").textContent = "PDF and machine-readable package: " + (DATA.parity.equal ? "identical permitted content" : "differ");
+const t = document.getElementById("toggle");
+if (st === "unavailable") { t.disabled = true; say("The appendix is unavailable. The core report is complete without it."); }
+t.onchange = () => { document.getElementById("annex").hidden = !t.checked; say(t.checked ? "Appendix included." : "Appendix removed. Core report unchanged."); };
+}
+
+</script>
+</body>
+</html>

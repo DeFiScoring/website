@@ -1,0 +1,66 @@
+// Validation S8 (#808): optional institutional diligence annex (fictional assets only).
+import * as D from '../worker/lib/risk/diligence-annex.js';
+
+const results = [];
+function check(name, cond, detail) {
+  results.push(!!cond);
+  console.log((cond ? 'PASS  ' : 'FAIL  ') + name + (cond ? '' : '  →  ' + JSON.stringify(detail)?.slice(0, 400)));
+}
+const base = { source: 'src:attestation-1', observed_at: '2026-11-20', effective_at: '2026-11-01', restriction: 'none', reviewer: 'rev:R1', verification: 'verified', recheck_at: '2027-02-01' };
+const subjects = [
+  { id: 'NAT', kind: 'native_asset' }, { id: 'rNAT', kind: 'lending_receipt' },
+  { id: 'USDX', kind: 'stablecoin' }, { id: 'GOV', kind: 'governance_token' }, { id: 'TBILL', kind: 'tokenized_rwa' },
+];
+const facts = [
+  { ...base, subject: 'NAT', attribute: 'chain', value: 'L1-A' },
+  { ...base, subject: 'NAT', attribute: 'issuance_policy', value: 'fixed schedule' },
+  { ...base, subject: 'rNAT', attribute: 'underlying', value: 'NAT' },
+  { ...base, subject: 'rNAT', attribute: 'market', value: 'M1' },
+  { ...base, subject: 'USDX', attribute: 'issuer', value: 'Issuer X (fictional)' },
+  { ...base, subject: 'USDX', attribute: 'reserve_composition', value: 'bills and cash', restriction: 'restricted_raw' },
+  { ...base, subject: 'USDX', attribute: 'redemption_access', value: 'unknown for non-members', verification: 'unverified' },
+  { ...base, subject: 'USDX', attribute: 'transfer_restrictions', value: 'freeze function present' },
+  { ...base, subject: 'USDX', attribute: 'transfer_restrictions', value: 'none', source: 'src:site' },
+  { ...base, subject: 'GOV', attribute: 'issuer', value: 'Foundation G (fictional)' },
+  { ...base, subject: 'GOV', attribute: 'legal_wrapper', value: 'Foundation G Ltd — enforceable, bankruptcy-remote', verification: 'unverified' },
+  { ...base, subject: 'GOV', attribute: 'governance_role', value: 'votes on parameters', recheck_at: '2026-11-30' },
+  { ...base, subject: 'TBILL', attribute: 'jurisdictional_interpretation', value: 'treated as a security in J1', verification: 'unverified' },
+  { ...base, subject: 'TBILL', attribute: 'fx_rate', value: 'n/a' },
+];
+const inventory = [
+  { id: 'recon-1', kind: 'deterministic_reconciliation', version: '2026.11', validation_state: 'validated', approved_use: 'position reconciliation', owner: 'owner:ops' },
+  { id: 'stat-1', kind: 'statistical_model', version: 'tail/0.3', validation_state: 'under_validation', approved_use: 'internal review only', owner: 'owner:risk' },
+  { id: 'ai-1', kind: 'ai_explanation', version: 'research-assistant/1', validation_state: 'unrun', approved_use: 'draft for human review', owner: 'owner:research' },
+];
+const annex = D.buildAnnex({ subjects, facts, inventory, as_of: '2026-12-15', revision: 1 });
+const row = (s, a) => annex.sections.find((x) => x.subject === s).rows.find((r) => r.attribute === a);
+
+check('typed attributes exist for the six asset kinds', Object.keys(D.ASSET_KINDS).length === 6);
+check('a fact missing a required field is rejected', D.validateFact('stablecoin', { subject: 'USDX', attribute: 'issuer', value: 'x' }).includes('missing_reviewer'));
+check('an attribute not typed for the kind is rejected', annex.rejected.some((r) => r.subject === 'TBILL' && r.errors.includes('attribute_not_typed_for_kind')));
+check('native asset and its receipt: verified rows with source, dates and reviewer', row('NAT', 'chain').state === 'verified' && row('rNAT', 'underlying').value === 'NAT' && row('rNAT', 'underlying').reviewer === 'rev:R1' && row('rNAT', 'underlying').recheck_at === '2027-02-01');
+check('missing records stay explicit', row('NAT', 'governance_role').state === 'missing' && row('rNAT', 'redemption_access').state === 'missing');
+check('stablecoin unresolved redemption access stays unverified, not resolved', row('USDX', 'redemption_access').state === 'unverified');
+check('conflicting records stay explicit', row('USDX', 'transfer_restrictions').state === 'conflicting' && row('USDX', 'transfer_restrictions').sources.length === 2);
+check('a wrapper name cannot imply enforceability or bankruptcy remoteness', row('GOV', 'legal_wrapper').state === 'missing' && annex.rejected.some((r) => r.errors.includes('legal_implication_from_name')));
+check('an unreviewed jurisdictional interpretation is suppressed', row('TBILL', 'jurisdictional_interpretation').reason === 'unreviewed_jurisdictional_interpretation');
+check('a stale rule mapping (recheck date passed) is suppressed', row('GOV', 'governance_role').reason === 'stale_rule_mapping');
+check('restricted raw material is omitted with an explicit limitation', row('USDX', 'reserve_composition').value === null && /citation only/.test(row('USDX', 'reserve_composition').limitation));
+check('inventory distinguishes deterministic, statistical and AI with version, state, use and owner', annex.inventory_errors.length === 0 && new Set(annex.inventory.map((m) => m.kind)).size === 3);
+check('an inventory entry without an owner is flagged', D.validateInventory([{ id: 'x', kind: 'ai_explanation', version: '1', validation_state: 'unrun', approved_use: 'draft' }])[0].error === 'missing_owner');
+const pdf = D.renderPdfModel(annex), pkg = D.renderPackage(annex);
+check('PDF and machine-readable package carry the same permitted annex', D.exportParity(pdf, pkg).equal);
+check('neither export contains the restricted raw value', !JSON.stringify(pdf).includes('bills and cash') && !pkg.includes('bills and cash'));
+const pdf2 = JSON.parse(JSON.stringify(pdf)); pdf2.pages[2].lines[0][2] = 'Issuer Y';
+check('an export divergence is detected', !D.exportParity(pdf2, pkg).equal);
+check('no approval badge or compliance conclusion appears', !/approved for|compliant|capital treatment|tax/i.test(pkg));
+const corrected = D.buildAnnex({ subjects, facts: facts.map((f) => f.subject === 'NAT' && f.attribute === 'issuance_policy' ? { ...f, value: 'capped schedule' } : f), inventory, as_of: '2026-12-16', revision: 2, supersedes: 1 });
+check('a correction is a linked version', corrected.supersedes === 1 && corrected.revision === 2);
+check('a historical annex presented as current is rejected', D.present(annex, { chain: [annex, corrected], as_current: true }).reason === 'historical_annex_presented_as_current');
+check('a historical annex may be shown labelled historical', D.present(annex, { chain: [annex, corrected], as_current: false }).label.startsWith('historical'));
+check('external use is disabled until scope, rights, intended use and independent sign-off pass', !D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed' }).enabled && D.externalUse({ scope_review: 'passed', source_rights: 'passed', intended_use_review: 'passed', independent_signoff: 'passed' }).enabled);
+check('core Pro report is usable without the module', D.buildReport({ id: 'rep1', positions: 3 }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: false }).appendix === null && D.buildReport({ id: 'rep1' }, { annex, entitled: true }).appendix.title.startsWith('Institutional'));
+
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
