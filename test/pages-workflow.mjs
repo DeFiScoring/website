@@ -210,6 +210,24 @@ v = validateRecord(rec({ environment: "production", alias: null }), { ...P, envi
 check("record: a production record for main passes", !v.problems.length && v.url, v);
 check("record: production to a branch other than the project's production branch is rejected",
   validateRecord(rec({ environment: "production" }), { ...P, environment: "production", branch: "release" }).problems.length > 0);
+// The release candidate of a push to main (#81): a preview deployment on
+// branch rc-<first 12 hex of the build revision>, nothing else.
+{
+  const RC = `rc-${REV.slice(0, 12)}`, R = { ...P, branch: RC };
+  const rcRec = (o = {}) => rec({ alias: `https://${RC}.defiscoring-web.pages.dev`, ...o });
+  v = validateRecord(rcRec(), R);
+  check("record: a release-candidate preview on rc-<sha12> of the build revision passes, with its alias",
+    !v.problems.length && v.url === "https://3f2a9c1b.defiscoring-web.pages.dev" && v.alias === `https://${RC}.defiscoring-web.pages.dev`, v);
+  for (const [what, branch] of [["another revision's rc branch", `rc-${"b".repeat(12)}`], ["an rc branch with 11 hex", RC.slice(0, -1)],
+    ["an rc branch with uppercase hex", RC.toUpperCase().replace("RC-", "rc-")], ["an rc branch with a suffix", `${RC}-x`], ["a bare rc- prefix", "rc-"]])
+    check(`record: ${what} is rejected`, validateRecord(rcRec({ alias: null }), { ...P, branch }).problems.some((p) => /release-candidate branch/.test(p)), branch);
+  check("record: a release candidate recorded as a production deployment is rejected",
+    validateRecord(rcRec({ environment: "production" }), R).problems.length > 0);
+  check("record: a release candidate whose alias names another branch is rejected",
+    validateRecord(rcRec({ alias: "https://pr-86.defiscoring-web.pages.dev" }), R).problems.some((p) => /preview alias/.test(p)));
+  check("record: a branch that is neither pr-<n> nor rc-<12 hex> is rejected, naming both forms",
+    validateRecord(rec(), { ...P, branch: "release" }).problems.some((p) => /pr-<number> or rc-<12 hex>/.test(p)));
+}
 const cli = spawnSync(process.execPath, ["scripts/pages-deploy-meta.mjs", "--project", "defiscoring-web", "--environment", "preview", "--branch", "pr-86", "--revision", REV],
   { env: { ...process.env, DEPLOY_RECORD: rec() }, encoding: "utf8" });
 check("record CLI prints GITHUB_OUTPUT lines", cli.status === 0 && /^url=https:\/\/3f2a9c1b\./m.test(cli.stdout) && /^alias=/m.test(cli.stdout), cli);

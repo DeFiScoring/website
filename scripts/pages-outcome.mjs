@@ -21,6 +21,9 @@
 //   uploaded-unverified  the preview uploaded, verification did not run
 //   not-published    push: nothing was sent (checks failed, main's head
 //                    unreadable, a pre-upload check failed)
+//   candidate-failed push, verify-then-promote lane (#81): the release
+//                    candidate rc-<sha12> was not uploaded or did not verify,
+//                    so nothing was promoted; production is unchanged
 //   outcome-uncertain  push: the upload step failed or was interrupted
 //   published-unverified  push: uploaded, verification failed or did not run
 // Malformed input (exit 2): $NEEDS missing or not the toJSON(needs) shape.
@@ -34,7 +37,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const NEUTRAL = ["disabled", "skipped-fork", "withdrawn", "not-configured", "superseded", "verified", "published-verified"];
-export const FAILING = ["failed-checks", "failed-upload", "failed-verify", "uploaded-unverified", "not-published", "outcome-uncertain", "published-unverified", "record-failed"];
+export const FAILING = ["failed-checks", "failed-upload", "failed-verify", "uploaded-unverified", "not-published", "candidate-failed", "outcome-uncertain", "published-unverified", "record-failed"];
 const RESULTS = new Set(["success", "failure", "cancelled", "skipped"]);
 const JOBS = {
   pull_request: ["build", "intent", "preview", "verify-preview"],
@@ -46,6 +49,9 @@ const JOBS = {
 // runs the BASE branch's copy of this script on a pull request, accepts the
 // pull request that removes the job (docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch).
 const OPTIONAL = ["parity"];
+// The verify-then-promote lane (#81): a push run whose needs name either
+// candidate job must name both.
+const PROMOTE = ["rc", "verify-rc"];
 
 export class MalformedNeeds extends Error {}
 
@@ -63,9 +69,10 @@ export function pagesEndState(event, needs) {
   return r;
 }
 function pagesEndStateOfJobs(event, needs) {
-  const want = JOBS[event];
-  if (!want) throw new MalformedNeeds(`unknown event ${JSON.stringify(event)}`);
+  if (!JOBS[event]) throw new MalformedNeeds(`unknown event ${JSON.stringify(event)}`);
   if (!needs || typeof needs !== "object" || Array.isArray(needs)) throw new MalformedNeeds("needs is not an object");
+  const promote = event === "push" && PROMOTE.some((j) => j in needs);
+  const want = promote ? [...JOBS[event], ...PROMOTE] : JOBS[event];
   for (const j of [...want, ...OPTIONAL.filter((o) => needs[o] !== undefined)]) {
     const n = needs[j];
     if (!n || typeof n !== "object" || !RESULTS.has(n.result)) throw new MalformedNeeds(`needs.${j}.result is missing or not a job result`);
@@ -101,6 +108,12 @@ function pagesEndStateOfJobs(event, needs) {
   const sup = out("current", "superseded") || out("production", "superseded");
   if (sup) return end("superseded", "a newer commit is main's head: nothing was uploaded or verified");
   if (res("current") !== "success") return end("not-published", `the current-main check ended ${res("current")}: nothing was uploaded`);
+  if (promote) {
+    const rc = res("rc"), vr = res("verify-rc");
+    if (rc === "skipped") return end("not-published", "the release-candidate job did not run: nothing was uploaded");
+    if (rc !== "success") return end("candidate-failed", `the release-candidate upload ended ${rc} (upload step ${out("rc", "upload") || "not run"}): nothing was promoted, production is unchanged`);
+    if (vr !== "success") return end("candidate-failed", `the release candidate ${out("rc", "branch") || "rc-?"} did not pass verification (verify-rc ended ${vr}): nothing was promoted, production is unchanged`);
+  }
   const p = res("production"), upload = out("production", "upload");
   if (p === "skipped") return end("not-published", "the production job did not run: nothing was uploaded");
   if (p !== "success") {
