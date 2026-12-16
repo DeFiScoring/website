@@ -433,7 +433,10 @@ export async function pillarGovernance(env, wallet) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables: { voter: wallet } }),
     });
-    if (!res.ok) return { real: false, value: 50, rationale: 'Snapshot API unavailable — neutral score.' };
+    // A non-2xx answer is a failed read: it carries `error`, so failedInputs
+    // marks the result partial and it is not persisted (#124). Without it an
+    // HTTP 503 scored and stored as `observed`.
+    if (!res.ok) return { real: false, value: 50, error: `http_${res.status}`, rationale: 'Snapshot API unavailable — neutral score.' };
     const j = await res.json();
     // Only a clean answer with an actual vote list is an observation. This
     // used to be `j?.data?.votes || []`, and Snapshot answers a failed query

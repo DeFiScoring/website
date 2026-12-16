@@ -410,7 +410,7 @@ td.is-soon-cell { color: var(--ds-gold, #facc15); font-weight: 700; }
   /* 300px, not 240: at 240 the longest label ("OFAC / sanctions screening")
      pushed its Planned badge onto a second line, so that one cell sat a row
      out of step with the other seven. */
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); /* min(): no overflow at 320px (#817) */
   gap: 0 26px;
 }
 @media (max-width: 720px) {

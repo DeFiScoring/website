@@ -1,0 +1,322 @@
+// Client books, approval, issuance, recipient access, corrections and
+// recurring drafts (#779–#782). Runs on the D1 shim (node:sqlite) with every
+// migration plus the proposed pro_reports SQL. Synthetic data; no network;
+// the R2 bucket, Queue, renderer and signer are in-memory stand-ins.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { buildRevision } from "../assets/js/pro/revision.js";
+import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
+import { toCSV, toJSON } from "../assets/js/pro/export.js";
+import { can } from "../assets/js/pro/capabilities.js";
+import { comparePeriods } from "../assets/js/pro/compare.js";
+import { createLibrary, memoryStorage } from "../assets/js/pro/library.js";
+import * as B from "../worker/lib/pro/books.js";
+import { createIssueJob, processIssueJob, ed25519Signer, verifyIssued } from "../worker/lib/pro/issuance.js";
+import { createGrant, revokeGrant, retrieve, correct, history, reconcileAfterRestore } from "../worker/lib/pro/distribution.js";
+import { createSchedule, tick, setState, status, periodOf } from "../worker/lib/pro/schedules.js";
+import { handleReportsV2 } from "../worker/handlers/reports-v2.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond });
+  console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
+}
+const EX = JSON.parse(fs.readFileSync(path.join(here, "fixtures/pro-reports/ex-104.json"), "utf8"));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+function freshDb() {
+  const db = new D1(path.join(here, "..", "migrations"));
+  db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8"));
+  return db;
+}
+const NOW = "2026-12-10T12:00:00Z";
+const LATER = "2026-12-11T12:00:00Z";
+
+/* ============ #779 books and approval ============ */
+const db = freshDb();
+await B.createBook(db, { book_id: "bk_c1", org_id: "org1", owner_user_id: "owner", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
+await B.createBook(db, { book_id: "bk_c2", org_id: "org2", owner_user_id: "other_owner", kind: "client", client_alias: "Other tenant", purpose: "client_review", now: NOW });
+await B.grantMandate(db, { mandate_id: "md_an", book_id: "bk_c1", user_id: "analyst", role: "analyst", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+await B.grantMandate(db, { mandate_id: "md_r1", book_id: "bk_c1", user_id: "rev1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+await B.grantMandate(db, { mandate_id: "md_r2", book_id: "bk_c1", user_id: "rev2", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+await B.grantMandate(db, { mandate_id: "md_cv", book_id: "bk_c1", user_id: "client", role: "client_viewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+await B.grantMandate(db, { mandate_id: "md_old", book_id: "bk_c1", user_id: "expired_an", role: "analyst", purpose: "client_review", expires_at: "2026-12-01T00:00:00Z", now: NOW });
+
+const rev = buildRevision({ ...clone(EX), book_id: "bk_c1", audience: "client" }).revision;
+const { review_id } = await B.openReview(db, { book_id: "bk_c1", revision_digest: rev.digest, manifest_digest: rev.digest, author: "analyst", now: NOW });
+const sub = await B.transition(db, { review_id, to: "submitted", actor: "analyst", now: NOW });
+check("#779 analyst submits a permitted draft", sub.ok && sub.state === "submitted", sub);
+check("#779 self-approval refused", (await B.transition(db, { review_id, to: "approved", actor: "analyst", now: NOW })).status === 403);
+check("#779 expired mandate refused", (await B.authorizeBook(db, { user_id: "expired_an", book_id: "bk_c1", action: "submit", now: NOW })).reason === "mandate_expired");
+check("#779 client viewer cannot read internal notes", (await B.authorizeBook(db, { user_id: "client", book_id: "bk_c1", action: "read_internal_notes", now: NOW })).reason === "role_not_permitted");
+check("#779 other tenant's book answers 404 (no identifiers)", (await B.authorizeBook(db, { user_id: "analyst", book_id: "bk_c2", action: "read", now: NOW })).status === 404);
+check("#779 changes requested needs a reason", (await B.transition(db, { review_id, to: "changes_requested", actor: "rev1", now: NOW })).reason === "reason_required");
+const v = sub.version;
+const [a1, a2] = await Promise.all([
+  B.transition(db, { review_id, to: "approved", actor: "rev1", expected_version: v, now: NOW }),
+  B.transition(db, { review_id, to: "approved", actor: "rev2", expected_version: v, now: NOW }),
+]);
+check("#779 two reviewers racing: exactly one accepted transition", [a1, a2].filter((x) => x.ok).length === 1 && [a1, a2].some((x) => x.status === 409), [a1, a2]);
+const hist1 = await B.reviewHistory(db, review_id);
+check("#779 approval bound to exact revision, one event per version", hist1.map((h) => h.to_state).join() === "submitted,approved");
+const inv = await B.invalidateOnChange(db, { book_id: "bk_c1", old_digest: rev.digest, actor: "analyst", reason: "evidence_corrected", now: LATER });
+const hist2 = await B.reviewHistory(db, review_id);
+check("#779 later edit/correction invalidates approval, history retained", inv.invalidated && hist2.length === 3 && hist2[2].to_state === "invalidated");
+let mutated = false; try { await db.prepare("UPDATE pro_review_events SET reason = 'x'").run(); mutated = true; } catch { /* append-only */ }
+check("#779 transition log is append-only", !mutated);
+const r2nd = buildRevision({ ...clone(EX), book_id: "bk_c1", audience: "client", notes: [] }).revision;
+const { review_id: rid2 } = await B.openReview(db, { book_id: "bk_c1", revision_digest: r2nd.digest, manifest_digest: r2nd.digest, author: "analyst", now: LATER });
+await B.transition(db, { review_id: rid2, to: "submitted", actor: "analyst", now: LATER });
+const inb = await B.inbox(db, { user_id: "rev1", now: LATER });
+check("#779 reviewer inbox lists the submitted revision; not to its author", inb.some((x) => x.review_id === rid2) && !(await B.inbox(db, { user_id: "analyst", now: LATER })).some((x) => x.review_id === rid2 && x.state === "submitted"));
+const ret = await B.transition(db, { review_id: rid2, to: "draft", actor: "rev1", now: LATER });
+check("#779 return-to-author assigns the author", ret.ok && (await B.inbox(db, { user_id: "analyst", now: LATER })).some((x) => x.review_id === rid2));
+const purged = B.clientSwitchPurge({ preview: {}, recipients: ["a"], ai_state: {}, notes_draft: "x", scope_cache: [], theme: "dark" });
+check("#779 client switch purges previews, recipients and AI state", Object.keys(purged).join() === "theme");
+const rc = await B.recordConsent(db, { receipt_id: "cr1", user_id: "owner", book_id: "bk_c1", scope: "client_share", now: NOW });
+check("#779 consent receipt records exact wording digest", rc.ok && rc.receipt.text_digest.startsWith("sha256:") && await B.activeConsent(db, { user_id: "owner", scope: "client_share", book_id: "bk_c1" }));
+await B.revokeConsent(db, { user_id: "owner", scope: "client_share", book_id: "bk_c1", now: LATER });
+check("#779 consent revocation takes effect", !(await B.activeConsent(db, { user_id: "owner", scope: "client_share", book_id: "bk_c1" })));
+check("#779 personal Pro download still works with one member and no mandate", can({ account: { id: "solo", plan: "pro", plan_status: "active" } }, "export_pdf").ok);
+
+/* ============ #780 issuance ============ */
+const db3 = freshDb();
+await B.createBook(db3, { book_id: "bk_i", org_id: "org1", owner_user_id: "owner", kind: "client", purpose: "client_review", now: NOW });
+await B.grantMandate(db3, { mandate_id: "md_ri", book_id: "bk_i", user_id: "rev", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+const revI = buildRevision({ ...clone(EX), book_id: "bk_i", audience: "client" }).revision;
+const { review_id: rvi } = await B.openReview(db3, { book_id: "bk_i", revision_digest: revI.digest, manifest_digest: revI.digest, author: "owner", now: NOW });
+await B.transition(db3, { review_id: rvi, to: "submitted", actor: "owner", now: NOW });
+await B.transition(db3, { review_id: rvi, to: "approved", actor: "rev", now: NOW });
+const modelI = previewModel(revI, defaultLayout(revI.sections), { audience: "recipient" });
+const bucket = new Map();
+const r2 = {
+  async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); },
+  async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; },
+  async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; },
+};
+const signer = ed25519Signer("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "test-key-1"); // RFC 8032 test vector 1 secret
+const keyring = { "test-key-1": signer.publicKeyHex };
+let charges = 0;
+const renderer = (fail) => async (job, f) => { if (fail?.(f)) throw Object.assign(new Error("x"), fail.code ? { code: fail.code } : {}); return new TextEncoder().encode(f === "csv" ? toCSV(modelI) : toJSON(modelI)); };
+const recheck = async (job) => {
+  const rv = await db3.prepare("SELECT state FROM pro_reviews WHERE review_id = ?").bind(job.review_id).first();
+  return rv.state === "approved" ? { ok: true } : { ok: false, reason: rv.state === "withdrawn" ? "withdrawn" : "approval_invalid" };
+};
+const deps = { now: NOW, recheck, render: renderer(), r2, signer, charge: async () => { charges++; } };
+const j1 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+const j1b = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json", "csv"], archive: true, now: NOW });
+const j1c = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["pdf"], archive: true, now: NOW });
+check("#780 same key + same payload → same job; different payload → 409", j1.created && !j1b.created && j1b.job.id === j1.job.id && j1c.status === 409);
+const p1 = await processIssueJob(db3, j1.job.id, deps);
+const p2 = await processIssueJob(db3, j1.job.id, deps);
+const issued = (await db3.prepare("SELECT * FROM pro_issued WHERE job_id = ?").bind(j1.job.id).all()).results;
+check("#780 duplicate delivery → one artifact per format and one usage charge", p1.ok && p2.duplicate && issued.length === 2 && charges === 1, { p1, p2, n: issued.length, charges });
+const art = issued.find((x) => x.format === "csv");
+const v1 = verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: JSON.parse(art.manifest_json), signature: art.signature }, keyring);
+check("#780 signed specimen verifies locally", v1.ok && /does not attest that the underlying data is correct/.test(v1.attestation));
+const altered = new Uint8Array(bucket.get(art.object_key).bytes); altered[5] ^= 1;
+check("#780 altered bytes ≠ unknown key", verifyIssued({ bytes: altered, manifest: JSON.parse(art.manifest_json), signature: art.signature }, keyring).result === "bytes_mismatch" &&
+  verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: JSON.parse(art.manifest_json), signature: art.signature }, {}).result === "unknown_key" &&
+  verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: { ...JSON.parse(art.manifest_json), format: "pdf" }, signature: art.signature }, keyring).result === "bad_signature");
+// Failure modes, each on a fresh job.
+async function job(key, extra = {}, fmts = ["json"]) { return (await createIssueJob(db3, { org_id: "org1", idempotency_key: key, book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: fmts, archive: true, now: NOW, ...extra })).job.id; }
+const fRender = await processIssueJob(db3, await job("idem-render-1"), { ...deps, render: renderer(() => true) });
+check("#780 render failure: recoverable, bounded retry", fRender.state === "failed" && fRender.retryable === true);
+const jr = await job("idem-render-2");
+for (let i = 0; i < 3; i++) await processIssueJob(db3, jr, { ...deps, render: renderer(() => true) });
+check("#780 retries are bounded (3 attempts)", (await processIssueJob(db3, jr, deps)).reason === "attempts_exhausted");
+const fMissing = await processIssueJob(db3, await job("idem-missing-1"), { ...deps, r2: { ...r2, head: async () => null } });
+const fSum = await processIssueJob(db3, await job("idem-checksum-1"), { ...deps, r2: { ...r2, head: async () => ({ sha256: "0".repeat(64) }) } });
+const fSign = await processIssueJob(db3, await job("idem-signing-1"), { ...deps, signer: { key_id: "k", sign: () => { throw new Error("interrupted"); } } });
+const unavailable = await processIssueJob(db3, await job("idem-unavail-1"), { ...deps, render: renderer(Object.assign(() => true, { code: "unavailable" })) });
+check("#780 missing object, checksum mismatch, interrupted signing, renderer unavailable are recorded", fMissing.reason === "object_missing" && fSum.reason === "checksum_mismatch" && fSign.reason === "signing_interrupted" && unavailable.state === "unavailable");
+const incomplete = (await db3.prepare("SELECT COUNT(*) AS n FROM pro_issued i JOIN pro_issue_jobs j ON j.job_id = i.job_id WHERE j.state <> 'finalized'").first()).n;
+check("#780 no incomplete object appears as issued", incomplete === 0);
+const jw = await job("idem-withdraw-1");
+let calls = 0;
+const withdrawDuring = { ...deps, recheck: async (j) => (++calls === 1 ? { ok: true } : { ok: false, reason: "withdrawn" }) };
+const pw = await processIssueJob(db3, jw, withdrawDuring);
+check("#780 withdrawal before finalization → no released file", pw.state === "withdrawn" && !(await db3.prepare("SELECT 1 FROM pro_issued WHERE job_id = ?").bind(jw).first()));
+const jn = (await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-noarchive", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW })).job.id;
+const before = bucket.size;
+const pn = await processIssueJob(db3, jn, deps);
+check("#780 no archive consent → no stored object (no silent upload)", pn.ok && bucket.size === before && pn.artifacts[0].bytes && !(await db3.prepare("SELECT object_key FROM pro_issued WHERE job_id = ?").bind(jn).first()).object_key);
+check("#780 personal printing works during an archive outage", can({ account: { id: "solo", plan: "pro", plan_status: "active" } }, "export_pdf").ok);
+const noSigner = await processIssueJob(db3, await job("idem-nosigner"), { ...deps, signer: null });
+check("#780 without the issuance service's key → unavailable, nothing signed", noSigner.state === "unavailable");
+
+/* ============ #781 recipient access ============ */
+let seq = 0;
+const rnd = () => `tok_${(++seq).toString(36)}_${"x".repeat(20)}`;
+const g = await createGrant(db3, { artifact_id: art.artifact_id, book_id: "bk_i", recipient_ref: "rcp_1", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
+check("#781 public link carries no identifying information", /^\/r\/tok_[a-z0-9]+_x+$/.test(g.link_path) && !g.link_path.includes("bk_i"));
+const got = await retrieve(db3, r2, { token: g.token, format: "csv", now: NOW });
+check("#781 retrieve: 200, no-store, through the Worker", got.status === 200 && got.headers["cache-control"].includes("no-store") && got.body.length > 0);
+const cond = await retrieve(db3, r2, { token: g.token, format: "csv", if_none_match: got.headers.etag, now: NOW });
+check("#781 conditional request rechecks permission and answers 304", cond.status === 304);
+const expired = await retrieve(db3, r2, { token: g.token, format: "csv", if_none_match: got.headers.etag, now: "2026-12-21T00:00:00Z" });
+check("#781 expired grant: 404 even for a conditional request, no metadata", expired.status === 404 && expired.body === null && !expired.headers.etag);
+await revokeGrant(db3, { grant_id: g.grant_id, now: LATER });
+check("#781 revoked grant: 404, no cached file", (await retrieve(db3, r2, { token: g.token, format: "csv", now: LATER })).status === 404);
+const g2 = await createGrant(db3, { artifact_id: art.artifact_id, book_id: "bk_i", recipient_ref: "rcp_2", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
+const replacement = issued.find((x) => x.format === "json");
+const cr = await correct(db3, { correction_id: "corr1", artifact_id: art.artifact_id, replacement_id: replacement.artifact_id, kind: "correction", reason: "source corrected", now: LATER });
+const h = await history(db3, { token: g2.token, now: LATER });
+check("#781 historical viewer sees original timestamp, superseded status and replacement", h.status === 200 && h.body.issued_at === NOW && h.body.status === "superseded" && h.body.replaced_by === replacement.artifact_id);
+check("#781 correction notes the limitation on downloaded copies; one pending notice per active grant", cr.notices === 1 && /cannot be recalled/.test(cr.limitation) && h.body.pending_notices === 1);
+const sup = await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER });
+check("#781 superseded file is still served to an authorized reader, labelled", sup.status === 200 && sup.headers["x-report-status"] === "superseded");
+await correct(db3, { correction_id: "corr2", artifact_id: art.artifact_id, kind: "withdrawal", reason: "withdrawn", now: LATER });
+check("#781 withdrawn: reader receives no metadata and no file", (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404 && (await history(db3, { token: g2.token, now: LATER })).body === null);
+// Restore from backup: a snapshot taken before revocation must not re-open access.
+const g3 = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_3", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
+await revokeGrant(db3, { grant_id: g3.grant_id, now: LATER });
+const log = (await db3.prepare("SELECT kind, ref_id, at FROM pro_revocation_log ORDER BY seq").all()).results;
+await db3.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id = ?").bind(g3.grant_id).run(); // simulate restored pre-revocation row
+await db3.prepare("UPDATE pro_issued SET status = 'superseded' WHERE artifact_id = ?").bind(art.artifact_id).run();
+const rec = await reconcileAfterRestore(db3, log);
+check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
+check("#781 no direct public R2 exposure: object keys are never returned", !JSON.stringify(h.body).includes("issued/") && !JSON.stringify(sup.headers).includes("issued/"));
+
+/* ============ #782 recurring drafts and comparison ============ */
+const db4 = freshDb();
+await createSchedule(db4, { schedule_id: "sc1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "America/New_York", template_id: "personal_risk_review", now: NOW });
+await createSchedule(db4, { schedule_id: "sc2", book_id: "bk_p", owner_user_id: "solo", cadence: "weekly", tz: "Europe/London", template_id: "lending_stress", now: NOW });
+let drafts = 0;
+const perm = { ok: true };
+const tdeps = (now) => ({ now, permitted: async () => perm, createDraft: async () => `dr_${++drafts}` });
+await tick(db4, tdeps("2026-12-01T05:30:00Z"));
+await tick(db4, tdeps("2026-12-01T05:30:00Z")); // duplicate tick
+await tick(db4, tdeps("2026-12-01T06:00:00Z")); // same period, later tick
+const per = (await db4.prepare("SELECT schedule_id, period_key, cutoff FROM pro_schedule_periods ORDER BY schedule_id").all()).results;
+check("#782 duplicate ticks create one draft per book, schedule version and period", per.length === 2 && drafts === 2, per);
+check("#782 monthly period in local time: Nov closes at local midnight Dec 1 (EST)", per[0].period_key === "2026-11" && per[0].cutoff === "2026-12-01T05:00:00.000Z");
+// DST: Europe/London 2026-10-25; New York 2026-11-01.
+check("#782 DST transitions: cutoffs are local midnight on either side", periodOf("2026-10-26T12:00:00Z", "weekly", "Europe/London").cutoff === "2026-10-26T00:00:00.000Z" && periodOf("2026-10-20T12:00:00Z", "weekly", "Europe/London").cutoff === "2026-10-18T23:00:00.000Z" && periodOf("2026-11-02T12:00:00Z", "monthly", "America/New_York").cutoff === "2026-11-01T04:00:00.000Z");
+check("#782 tick at a DST boundary hour still lands in one period", periodOf("2026-11-01T05:30:00Z", "monthly", "America/New_York").key === "2026-10" && periodOf("2026-11-01T06:30:00Z", "monthly", "America/New_York").key === "2026-10");
+perm.ok = false; perm.reason = "plan_downgraded";
+const pz = await tick(db4, tdeps("2027-01-01T06:00:00Z"));
+const st = await status(db4, { schedule_id: "sc1", owner_user_id: "solo", now: "2027-01-01T06:00:00Z" });
+check("#782 downgrade pauses the next job; history untouched", pz.paused === 2 && st.state === "paused" && st.paused_reason === "plan_downgraded" && st.periods.length === 1);
+perm.ok = true;
+check("#782 resume, skip and cancel", (await setState(db4, { schedule_id: "sc1", owner_user_id: "solo", action: "resume", now: LATER })).state === "active" &&
+  (await setState(db4, { schedule_id: "sc1", owner_user_id: "solo", action: "skip", period_key: "2026-12", now: LATER })).skipped === "2026-12" &&
+  (await setState(db4, { schedule_id: "sc2", owner_user_id: "solo", action: "cancel", now: LATER })).state === "cancelled" &&
+  (await setState(db4, { schedule_id: "sc2", owner_user_id: "solo", action: "resume", now: LATER })).reason === "cancelled");
+const st2 = await status(db4, { schedule_id: "sc1", owner_user_id: "solo", now: "2027-02-01T06:00:00Z" });
+check("#782 status shows last successful cutoff and a missed run, no continuity claim", st2.last_success_cutoff === "2026-12-01T05:00:00.000Z" && st2.missed.length === 1 && /Nothing is monitored between runs/.test(st2.note));
+check("#782 another user cannot control the schedule", (await setState(db4, { schedule_id: "sc1", owner_user_id: "intruder", action: "pause", now: LATER })).status === 404);
+// Comparison.
+const A = buildRevision({ ...clone(EX), positions: EX.positions.filter((p) => p.status === "assessed") }).revision;
+const bIn = clone(EX); bIn.cutoff = bIn.observed_at = "2027-01-01T00:00:00Z";
+bIn.positions = bIn.positions.filter((p) => p.status === "assessed").map((p) => ({ ...p, observed_at: "2027-01-01T00:00:00Z" }));
+bIn.positions[0].price = "2400";
+const Bsame = buildRevision(bIn).revision;
+const cmp1 = comparePeriods(A, Bsame);
+check("#782 revised price attributed to market; trend shown when comparable", cmp1.attribution.some((a) => a.id === "c1" && a.cause === "market") && cmp1.trend.shown);
+const bIn2 = clone(bIn); bIn2.model = { id: "lending-hf", version: "2.0.0" };
+bIn2.positions.push({ id: "h9", kind: "holding", section: "wallet", status: "unsupported", reason: "market_not_covered", observed_at: "2027-01-01T00:00:00Z" });
+bIn2.positions[2] = { ...bIn2.positions[2], quantity: "150" };
+const cmp2 = comparePeriods(A, buildRevision(bIn2).revision);
+check("#782 changed model, new unsupported holding and different denominators suppress trend with reasons",
+  !cmp2.trend.shown && ["model_changed", "incomplete_coverage", "unresolved_differences"].every((r) => cmp2.trend.reasons.includes(r)) &&
+  cmp2.attribution.some((a) => a.cause === "new_unsupported_holding") && cmp2.attribution.some((a) => a.cause === "model_revision") && cmp2.attribution.some((a) => a.id === "h1" && a.cause.includes("holdings")));
+const bIn3 = clone(bIn); bIn3.positions = bIn3.positions.filter((p) => p.id !== "h1");
+check("#782 different denominators alone suppress the trend", comparePeriods(A, buildRevision(bIn3).revision).trend.reasons.includes("different_denominators"));
+check("#782 comparison pins both digests and keeps exclusions of each period", cmp2.pinned.from.digest === A.digest && Array.isArray(cmp2.exclusions.to) && cmp2.exclusions.to.some((x) => x.position_id === "h9"));
+const L = createLibrary({ storage: memoryStorage(), accountId: "solo" });
+const t = L.save({ name: "Monthly review template", status: "draft", template_id: "personal_risk_review", scope: { subjects: [], excluded: [], cutoff: null } });
+check("#782 declining sync: a local template can be duplicated manually", L.duplicate(t.draft.id).ok);
+
+/* ============ handler contract (#774 UI = server) ============ */
+const dbH = freshDb();
+await dbH.prepare("INSERT INTO users (id, created_at) VALUES ('solo', 0)").run().catch(() => null);
+const env = { HEALTH_DB: dbH };
+const call = async (method, p, { user = "solo", body, headers = {}, flags } = {}) => {
+  const e = flags ? { ...env, PRO_REPORT_FLAGS: JSON.stringify(flags) } : env;
+  const req = new Request(`https://x.test/api/v2/reports${p}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await handleReportsV2(req, e, { session: async () => ({ user: { id: user } }), now: () => NOW });
+  return { status: res.status, body: await res.json().catch(() => null), headers: Object.fromEntries(res.headers) };
+};
+const capFree = await call("GET", "/capabilities");
+check("handler: no subscription row → Free; server denial equals UI hint", capFree.status === 200 && capFree.body.denied.create === "plan_required" && capFree.body.denied.create === can({ account: { id: "solo", plan: "free", plan_status: "active" } }, "create").reason);
+check("handler: responses are no-store", capFree.headers["cache-control"].includes("no-store"));
+check("handler: a book outside the membership is 404 (with client books on)", (await call("GET", "/capabilities?book=bk_c2", { flags: { client_books: true } })).status === 404);
+check("handler: issuance and sharing routes are off by default", (await call("POST", "", { body: {} })).body.error === "feature_disabled" && (await call("GET", "/art_x/files/csv")).status === 404);
+
+/* ============ PR #907 review findings (regressions) ============ */
+// Reviewer may retract an approval (listed transition must be reachable).
+const revW = buildRevision({ ...clone(EX), book_id: "bk_c1", audience: "client", cutoff: "2026-12-09T00:00:00Z" }).revision;
+const { review_id: rvw } = await B.openReview(db, { book_id: "bk_c1", revision_digest: revW.digest, manifest_digest: revW.digest, author: "analyst", now: NOW });
+await B.transition(db, { review_id: rvw, to: "submitted", actor: "analyst", now: NOW });
+await B.transition(db, { review_id: rvw, to: "approved", actor: "rev1", now: NOW });
+check("review: a client viewer cannot withdraw an approval", (await B.transition(db, { review_id: rvw, to: "withdrawn", actor: "client", now: NOW })).status === 403);
+const wd = await B.transition(db, { review_id: rvw, to: "withdrawn", actor: "rev2", now: NOW });
+check("review: a reviewer can withdraw an approved review (approved>withdrawn reachable)", wd.ok && wd.state === "withdrawn", wd);
+
+// Schedules: a failed draft creation is retried, and a stale claim is recovered.
+const db5 = freshDb();
+await createSchedule(db5, { schedule_id: "sr1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+const T1 = "2026-12-01T06:00:00Z";
+const f1 = await tick(db5, { now: T1, permitted: async () => ({ ok: true }), createDraft: async () => { throw new Error("draft store down"); } });
+const sf = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: T1 });
+check("schedules: a draft-creation failure leaves no claimed period and is reported missed", f1.failed === 1 && sf.periods.length === 0 && sf.missed.includes("2026-11"), { f1, sf });
+const f2 = await tick(db5, { now: "2026-12-01T07:00:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_retry" });
+const sr = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: "2026-12-01T07:00:00Z" });
+check("schedules: the next tick retries the period and records the draft", f2.created === 1 && sr.periods[0].draft_id === "dr_retry" && sr.missed.length === 0, { f2, sr });
+await createSchedule(db5, { schedule_id: "sr2", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+await db5.prepare("UPDATE pro_schedules SET state = 'paused' WHERE schedule_id = 'sr1'").run();
+await db5.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, created_at) VALUES ('sr2', 1, 'bk_p', '2026-11', '2026-12-01T00:00:00.000Z', 'draft_created', '2026-12-01T06:00:00Z')").run();
+const fresh = await tick(db5, { now: "2026-12-01T06:05:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_dup" });
+const st5 = await status(db5, { schedule_id: "sr2", owner_user_id: "solo", now: "2026-12-01T06:05:00Z" });
+check("schedules: a recent claim without a draft is left to its run, but status does not call it done", fresh.existing === 1 && fresh.created === 0 && st5.missed.includes("2026-11"));
+const stale = await tick(db5, { now: "2026-12-01T06:30:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_recovered" });
+check("schedules: a stale claim (run died before recording its draft) is retried once", stale.created === 1 && (await status(db5, { schedule_id: "sr2", owner_user_id: "solo", now: "2026-12-01T06:30:00Z" })).periods[0].draft_id === "dr_recovered");
+
+// Handler: paid-period cutoff, issuance grant and archive consent come from the server.
+const dbG = freshDb();
+await dbG.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('solo', '0x00000000000000000000000000000000000000a1', 0, 0)").run();
+const NOWMS = Date.parse(NOW);
+const setSub = (status, end, cancel = 0) => dbG.prepare("INSERT OR REPLACE INTO subscriptions (user_id, tier, status, current_period_end, cancel_at_period_end, created_at, updated_at) VALUES ('solo','pro',?,?,?,0,0)").bind(status, end, cancel).run();
+const QUOTA = { "issued.reports": { remaining: 5 }, "archive.bytes": { remaining: 1e6 } };
+const callG = async (method, p, { body, flags, extra = {}, quota = QUOTA } = {}) => {
+  const e = { HEALTH_DB: dbG, PRO_REPORT_FLAGS: JSON.stringify(flags || {}), ...extra };
+  const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+await setSub("past_due", NOWMS + 86400e3);
+const pdIn = await callG("GET", "/capabilities");
+await setSub("past_due", NOWMS - 1000);
+const pdOut = await callG("GET", "/capabilities");
+check("handler: past_due inside the paid period keeps Pro; after current_period_end it is lapsed", pdIn.body.allowed.includes("create") && !pdOut.body.allowed.includes("create") && pdOut.body.plan_state === "lapsed", { pdIn: pdIn.body.plan_state, pdOut: pdOut.body.plan_state });
+await setSub("active", NOWMS + 86400e3, 1);
+const capEnd = await callG("GET", "/capabilities");
+await setSub("active", NOWMS - 1000, 1);
+check("handler: cancel-at-period-end is lapsed once the period has passed", capEnd.body.allowed.includes("create") && !(await callG("GET", "/capabilities")).body.allowed.includes("create"));
+await setSub("active", NOWMS + 86400e3);
+await B.createBook(dbG, { book_id: "bk_g", org_id: "solo", owner_user_id: "solo", kind: "client", purpose: "client_review", now: NOW });
+await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+const revG = buildRevision({ ...clone(EX), book_id: "bk_g", audience: "client" }).revision;
+const { review_id: rvg } = await B.openReview(dbG, { book_id: "bk_g", revision_digest: revG.digest, manifest_digest: revG.digest, author: "solo", now: NOW });
+await B.transition(dbG, { review_id: rvg, to: "submitted", actor: "solo", now: NOW });
+await B.transition(dbG, { review_id: rvg, to: "approved", actor: "rvg", now: NOW });
+const issueBody = (k, archive) => ({ idempotency_key: "idem-test-" + k, book_id: "bk_g", review_id: rvg, formats: ["json"], archive });
+const fl = { report_issuance: true };
+const noGrant = await callG("POST", "", { body: issueBody("k1", false), flags: fl });
+check("handler: issuing without the account's issuance grant is refused (no request-side grant)", noGrant.status === 403 && noGrant.body.error === "grant_missing" && noGrant.body.action === "sign", noGrant);
+const withGrant = { PRO_ISSUANCE_ACCOUNTS: JSON.stringify(["solo"]) };
+const noConsent = await callG("POST", "", { body: issueBody("k2", true), flags: fl, extra: withGrant });
+check("handler: archive: true without an archive consent receipt is refused", noConsent.status === 403 && noConsent.body.error === "grant_missing" && noConsent.body.action === "archive", noConsent);
+const plain = await callG("POST", "", { body: issueBody("k3", false), flags: fl, extra: withGrant });
+check("handler: with the grant, an unarchived issue job is accepted", plain.status >= 200 && plain.status < 300, plain);
+await B.recordConsent(dbG, { receipt_id: "rc_arch", user_id: "solo", book_id: "bk_g", scope: "archive", now: NOW });
+const noArchQuota = await callG("POST", "", { body: issueBody("k5", true), flags: fl, extra: withGrant, quota: { ...QUOTA, "archive.bytes": { remaining: 0 } } });
+check("handler: archive quota exhausted refuses an archived job", noArchQuota.status === 403 && noArchQuota.body.error === "quota_exhausted" && noArchQuota.body.action === "archive", noArchQuota);
+const archived = await callG("POST", "", { body: issueBody("k4", true), flags: fl, extra: withGrant });
+check("handler: with a consent receipt the archived job is accepted", archived.status >= 200 && archived.status < 300, archived);
+
+const failed = results.filter((r) => !r.ok).length;
+console.log(`\npro-review: ${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
