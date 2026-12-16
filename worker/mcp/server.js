@@ -17,6 +17,7 @@
 
 import { getRating, getEvidence, postStress, RATING_KINDS } from '../lib/ratings-v2.js';
 import { grantFor, MCP_SCOPES, TOOL_SCOPE } from '../lib/mcp-grants.js';
+import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
 
 export const SERVER_VERSION = '0.1.0-proposed';
@@ -62,9 +63,13 @@ function checkArgs(tool, args) {
 
 /**
  * deps: { resource, authorizationServers, allowedOrigins, store, grants,
- *         tenants: Map, quota, now: () => ms }
+ *         tenants: Map, quota, now: () => ms,
+ *         portfolio?: { pstore, dataQuota } }   // #867 tools only when given
+ * No AI binding, ledger or payment dependency is accepted.
  */
 export function createMcpServer(deps) {
+  const tools = deps.portfolio ? [...TOOLS, ...PORTFOLIO_TOOLS] : [...TOOLS];
+  const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
   const challenge = (extra = '') => `Bearer resource_metadata="${metaUrl}"${extra}`;
   const log = (e) => deps.grants.log.push({ at: new Date(deps.now()).toISOString(), ...e });
@@ -81,6 +86,9 @@ export function createMcpServer(deps) {
   }
 
   function callTool(grant, name, args) {
+    if (PORTFOLIO_TOOL_NAMES.includes(name)) {
+      return callPortfolioTool(grant, name, args, { pstore: deps.portfolio.pstore, dataQuota: deps.portfolio.dataQuota, cursors, now: deps.now() });
+    }
     const ctx = {
       auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
         scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
@@ -100,7 +108,9 @@ export function createMcpServer(deps) {
     }
     const b = r.body;
     let text;
-    if (name === 'get_rating') {
+    if (PORTFOLIO_TOOL_NAMES.includes(name)) {
+      text = portfolioText(name, b);
+    } else if (name === 'get_rating') {
       text = b.rating.value === null
         ? `No rating value: ${b.rating.value_reason}. As of ${b.timing.as_of}.`
         : `Deterministic DeFi Scoring value: ${b.rating.value} on ${b.rating.scale} (${b.rating.direction}), as of ${b.timing.as_of}, revision ${b.revision.id}, evidence ${b.evidence?.id ?? 'none'}.`;
@@ -152,11 +162,10 @@ export function createMcpServer(deps) {
     if (method === 'ping') return rpcResult(id, {});
     if (method === 'tools/list') {
       // Only tools this grant may call are listed.
-      const tools = TOOLS.filter((t) => grant.scopes.includes(TOOL_SCOPE[t.name]));
-      return rpcResult(id, { tools });
+      return rpcResult(id, { tools: tools.filter((t) => grant.scopes.includes(TOOL_SCOPE[t.name])) });
     }
     if (method === 'tools/call') {
-      const tool = TOOLS.find((t) => t.name === params.name);
+      const tool = tools.find((t) => t.name === params.name);
       if (!tool) { log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: String(params.name).slice(0, 40), outcome: 'unknown_tool' }); return rpcError(id, -32602, 'unknown tool'); }
       const scope = TOOL_SCOPE[tool.name];
       if (!grant.scopes.includes(scope)) {
@@ -167,7 +176,7 @@ export function createMcpServer(deps) {
       const args = params.arguments || {};
       if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
       const r = callTool(grant, tool.name, args);
-      const ref = args.subject || args.position || args.id || args.report_id;
+      const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
       log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: r.ok ? 'ok' : r.code, ref: opaqueRef('ref', ref) });
       return rpcResult(id, toolResult(tool.name, r));
     }
@@ -181,7 +190,7 @@ export function createMcpServer(deps) {
         return json(200, {
           resource: deps.resource,
           authorization_servers: [...deps.authorizationServers],
-          scopes_supported: Object.keys(MCP_SCOPES),
+          scopes_supported: [...new Set(tools.map((t) => TOOL_SCOPE[t.name]))],
           bearer_methods_supported: ['header'],
           resource_name: 'DeFi Scoring ratings (read-only)',
         });
