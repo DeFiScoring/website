@@ -202,6 +202,16 @@ jobs:
       - name: Chart table equivalents (browser, #137)
         run: node test/chart-tables-a11y.cjs
 
+      - name: Shared table module (browser, #535)
+        run: node test/data-table-a11y.cjs
+
+      # Structural checks only (#537): the chart library is requested only on
+      # routes that draw a chart, and every third-party host a route asks for
+      # is listed in test/fixtures/perf-hosts.json. Timings are reported, not
+      # judged: no budget is set before the baseline is reviewed.
+      - name: Route weight and third-party hosts (browser, #537)
+        run: node test/perf-baseline.cjs
+
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
 
@@ -224,6 +234,13 @@ jobs:
       # by keyboard at 1280 and 390 px: discover, inspect, compare, export.
       # Its dates are covered offline by test/workerd-flow-util.mjs (npm test).
       # The name is quoted: unquoted, YAML reads " #565)" as a comment.
+      # Reflow at 390px and 200%, keyboard reach, deep links, data states and
+      # charts over every view in test/acceptance/views.json. Fails on any
+      # failure not listed as a linked known deviation, and when Chromium did
+      # not run (#139, #140). About 140 s.
+      - name: Browser acceptance matrix (browser, #139)
+        run: node test/acceptance/browser-matrix.cjs --engines chromium --require-engines chromium
+
       - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
         run: node test/workerd-flow.cjs
 
@@ -277,6 +294,10 @@ jobs:
 
       - name: Access states on the rehearsal copy (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
+
+      # The research views of the matrix exist only on the rehearsal copy. About 90 s.
+      - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
 
       - name: Upload first browser failure (#579)
         if: failure()
