@@ -1,4 +1,4 @@
-## Unreleased — Report regeneration refuses incomplete inputs; correction notices are bound to one approved version (#234, #750)
+## Unreleased — A correction notice is bound to one approved version; regeneration refuses incomplete inputs (#750, #234)
 
 - Regenerating a stored report whose recorded inputs are incomplete now
   answers `409 inputs_incomplete` and names the missing inputs, instead of
