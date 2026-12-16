@@ -115,7 +115,10 @@ export async function regenerateReport(store, { report_id, session, now, regener
     store.append({ report_id, action: "regenerate", actor: session.user_id, at: now, refused: "regeneration_failed" });
     return err(422, "regeneration_failed", { detail: String(e?.message || e).slice(0, 200) });
   }
-  if (!regenerated || typeof regenerated !== "object") return err(422, "regeneration_failed", { detail: "renderer returned no snapshot" });
+  if (!regenerated || typeof regenerated !== "object") {
+    store.append({ report_id, action: "regenerate", actor: session.user_id, at: now, refused: "regeneration_failed" });
+    return err(422, "regeneration_failed", { detail: "renderer returned no snapshot" });
+  }
   const v = verifyRegeneration(record, regenerated);
   store.append({ report_id, action: "regenerate", actor: session.user_id, at: now,
     matches: v.matches, regenerated_hash: v.regenerated_hash, differences: v.differences.length });

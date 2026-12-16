@@ -151,8 +151,14 @@ const REC = buildReportRecord({ type: "portfolio_exposure", subject: { type: "wa
     r3.status === 409 && r3.body.error === "inputs_not_retained" && /snap_px/.test(r3.body.reason), r3);
   const r4 = await run(REC, S.reviewer, { regenerate: async () => { throw new Error("snapshot snap_b: row missing"); } });
   check("#234 task 4: a renderer failure is a typed 422 regeneration_failed, not a crash", r4.status === 422 && r4.body.error === "regeneration_failed" && /snap_b/.test(r4.body.detail), r4);
-  const r5 = await run(REC, S.reviewer, { regenerate: async () => null });
-  check("#234 task 4: a renderer that returns nothing is refused, not compared", r5.status === 422 && r5.body.error === "regeneration_failed", r5);
+  const failures = [async () => { throw new Error("boom"); }, async () => null, async () => 42];
+  const logged = [];
+  for (const regen of failures) {
+    const st = store(REC);
+    const r = await regenerateReport(st, { report_id: REC.id, session: S.reviewer, now: NOW, regenerate: regen, retained: () => true });
+    logged.push(r.status === 422 && r.body.error === "regeneration_failed" && st.log.length === 1 && st.log[0].refused === "regeneration_failed");
+  }
+  check("#234 task 4: a renderer that throws, returns nothing or returns a primitive is refused 422 and recorded in the history", logged.every(Boolean), logged);
   // Boundary: the incomplete-inputs answer is only for an in-scope reviewer; others learn nothing about the record.
   const b1 = await run(noReg, S.outScope), b2 = await run(noReg, S.owner), b3 = await run(noReg, S.revoked);
   check("#234 boundary: out-of-scope reviewer and owner get 404 and a revoked session 401, before any input check",
