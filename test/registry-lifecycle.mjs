@@ -114,6 +114,28 @@ function projection(db) {
       (await resolveAsset(r.db, S)).status === "resolved" && (await resolveAsset(r.db, S, { asOf: at(fx, 1) })).status === "not-found");
   }
 
+  // ---- 3b. collision vs redenomination (#149) -------------------------------
+  // Two assets sharing a ticker are two identities: neither is tombstoned and
+  // no succession edge is inferred. Only an explicit redenominate event links
+  // an old id to a successor.
+  {
+    const SUCC = "('redenominated_to','migrated_to','merged_into','split_into')";
+    const fc = fixtures["01-ticker-collision"]; const c = await replay(fc);
+    const ca = await resolveAsset(c.db, fc.ids.A), cb = await resolveAsset(c.db, fc.ids.B);
+    const cEdges = c.db.db.prepare(`SELECT COUNT(*) AS n FROM registry_relationships WHERE kind IN ${SUCC}`).get().n;
+    check("03b collision: both ids stay resolved, none tombstoned, no succession edge inferred from the shared ticker",
+      ca.status === "resolved" && cb.status === "resolved" && !ca.tombstone && !cb.tombstone && cEdges === 0, { ca, cb, cEdges });
+    const overlap = await resolveTicker(c.db, "ABC", { asOf: at(fc, 2) });
+    check("03b collision: the shared ticker is ambiguous, never resolved to a successor", overlap.status === "ambiguous" && !overlap.successor, overlap);
+    const fr = fixtures["03-redenomination"]; const r = await replay(fr);
+    const ra = await resolveAsset(r.db, fr.ids.A);
+    const rEdges = r.db.db.prepare(`SELECT from_id, to_id FROM registry_relationships WHERE kind IN ${SUCC}`).all();
+    check("03b redenomination: the old id is tombstoned with the successor, through exactly one explicit edge",
+      ra.status === "tombstoned" && ra.tombstone.successor === fr.ids.S && rEdges.length === 1 && rEdges[0].from_id === fr.ids.A && rEdges[0].to_id === fr.ids.S, { ra, rEdges });
+    check("03b the two cases never share an outcome: collision ids keep their own identity, the redenominated id does not",
+      [ca.status, cb.status].every((x) => x !== ra.status));
+  }
+
   // ---- 4. delisting ---------------------------------------------------------
   {
     const fx = fixtures["04-delisting"]; const { A } = fx.ids;

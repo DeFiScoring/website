@@ -5,6 +5,7 @@
 // on the site before it exists — and, just as important, a feature marked
 // "Planned" gets un-marked when it ships (the reverse checks catch that too).
 import fs from "node:fs";
+import { sourceFiles } from "./lib/source-files.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
@@ -246,17 +247,9 @@ check("API docs state the apex as the base URL",
   const EXCLUDED = new Set(
     [...excludeBlock.matchAll(/-\s*["']?([^"'\n#]+?)["']?\s*$/gm)].map((m) => m[1].replace(/\/$/, "")));
   check("_config.yml excludes are read (README.md is among them)", EXCLUDED.has("README.md"), [...EXCLUDED]);
-  const PUBLIC = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      if (e.name.startsWith(".") || e.name === "_site" || e.name === "node_modules") continue;
-      const rel = path.posix.join(dir, e.name);
-      if (EXCLUDED.has(path.posix.normalize(rel))) continue;
-      if (e.isDirectory()) walk(rel);
-      else if (/\.(md|html)$/.test(e.name)) PUBLIC.push(rel);
-    }
-  };
-  walk(".");
+  const PUBLIC = sourceFiles(root, [".md", ".html"]).filter((rel) =>
+    !rel.split("/").some((p) => p.startsWith(".")) &&
+    ![...EXCLUDED].some((p) => rel === p || rel.startsWith(p + "/")));
   const linking = PUBLIC.filter((f) => /github\.com\/DeFiScoring/i.test(read(f)));
   check("no public page links to the DeFiScoring source repository",
     linking.length === 0, linking);
@@ -306,19 +299,13 @@ check("_config.yml worker_url is empty for same-origin API calls",
  * falsiness of a worker-URL variable, in any assets/js file.
  */
 const JS_DIR = path.join(root, "assets/js");
+const JS_FILES = sourceFiles(root, [".js"]).filter((f) => /^assets\/js\/[^/]+\.js$/.test(f)).map((f) => path.posix.basename(f));
 
 /** assets/js files loaded only from admin/ pages, directly or through imports. */
 function adminOnlyScripts() {
   const SKIP = new Set(["node_modules", "_site", "test", "docs", "worker", "scripts", ".git", "vendor"]);
-  const pages = [];
-  (function walk(dir) {
-    for (const d of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      const rel = dir ? `${dir}/${d.name}` : d.name;
-      if (d.isDirectory()) { if (!SKIP.has(d.name) && !d.name.startsWith(".")) walk(rel); }
-      else if (/\.(html|md)$/.test(d.name)) pages.push(rel);
-    }
-  })("");
-  const scripts = fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`);
+  const pages = sourceFiles(root, [".html", ".md"], [...SKIP]);
+  const scripts = JS_FILES.map((f) => `assets/js/${f}`);
   const loaders = new Map(scripts.map((s) => [s, new Set()]));
   for (const pg of pages) for (const m of read(pg).matchAll(/assets\/js\/([\w.-]+\.js)/g)) loaders.get(`assets/js/${m[1]}`)?.add(pg);
   for (const js of scripts) {
@@ -340,7 +327,7 @@ const WORKER_VAR = /^(base|WORKER|url|workerUrl|root|origin|ORIGIN|b)$/;
 // and a raw substring scan reports the warning as the offence.
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const offenders = [];
-for (const file of fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js"))) {
+for (const file of JS_FILES) {
   const src = stripComments(fs.readFileSync(path.join(JS_DIR, file), "utf8"));
   // Only files that actually derive a base from the worker URL can offend.
   if (!/DEFI_RISK_WORKER_URL/.test(src)) continue;
@@ -414,7 +401,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   const stripped = (src) =>
     src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const offenders = [];
-  for (const file of fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js"))) {
+  for (const file of JS_FILES) {
     // admin.js is a staff-only console behind auth, not a measured user surface.
     if (file === "admin.js") continue;
     const src = stripped(fs.readFileSync(path.join(JS_DIR, file), "utf8"));
@@ -482,16 +469,16 @@ check("no assets/js file bails when the worker URL is the empty same origin",
 {
   const nav = read("_data/nav.yml");
   const simPath = (nav.match(/path:\s*(\/dashboard\/[^,\s}]*simulat[^,\s}]*)/i) || [])[1];
-  const dashFiles = fs.readdirSync(path.join(root, "dashboard")).filter((f) => f.endsWith(".html"));
+  const dashFiles = sourceFiles(root, [".html"]).filter((f) => /^dashboard\/[^/]+\.html$/.test(f)).map((f) => path.posix.basename(f));
   const simShipped = !!simPath &&
     dashFiles.some((f) => read(`dashboard/${f}`).includes(`permalink: ${simPath}`));
 
   const stripCode = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const surfaces = [
     "index.html", "pricing/index.html", "_config.yml",
-    ...fs.readdirSync(path.join(root, "_data")).filter((f) => /\.ya?ml$/.test(f)).map((f) => `_data/${f}`),
+    ...sourceFiles(root, [".yml", ".yaml"]).filter((f) => /^_data\/[^/]+$/.test(f)),
     ...dashFiles.map((f) => `dashboard/${f}`),
-    ...fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`),
+    ...JS_FILES.map((f) => `assets/js/${f}`),
   ];
   // The quota KEY is plumbing, not a claim; quota-widget.js maps it to a label
   // it never features. Anything else naming a simulator is copy.
@@ -697,6 +684,62 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     check(`${f}: no audit, institutional-report or data-resale claim`, !/audit report|institutional|resale/i.test(t), f);
     check(`${f}: no guarantee, eligibility or suitability claim`, !/guarantee|eligib|suitable for|suitability/i.test(t), f);
   }
+}
+
+// --- claims register over the published output (#540) ----------------------
+// Builds the site into a scratch directory and lints every published page,
+// <meta>, JSON-LD block, feed and non-admin script/data file against
+// docs/claims/register.json. Policy: docs/claims/policy.md.
+{
+  const { build } = await import("../scripts/build-site.mjs");
+  const L = await import("../scripts/claims-lint.mjs");
+  const reg = L.loadRegister(root);
+  const today = process.env.CLAIMS_TODAY || new Date().toISOString().slice(0, 10);
+  const out = `.claims-dist-${process.pid}`;
+  try {
+    await build({ out, time: "2026-12-14T00:00:00Z" });
+    const r = L.lintTree(path.join(root, out), reg, today);
+    check("claims register is well-formed (reasons, evidence links, expiries)", r.problems.length === 0, r.problems);
+    check("claims lint walks a derived file list of the built site (>100 files)", r.files > 100, r.files);
+    check(`every claim-class phrase in the published output has a current register row (${r.hits.length} hits)`,
+      r.failures.length === 0, r.failures.slice(0, 10).map((h) => `${h.file}:${h.line} ${h.text}: ${h.why}`));
+    for (const cls of ["meta", "jsonld", "script"]) {
+      check(`claims lint sees ${cls} context in the built site`, r.hits.some((h) => h.context === cls), cls);
+    }
+  } finally {
+    fs.rmSync(path.join(root, out), { recursive: true, force: true });
+  }
+
+  // Fixtures: a clean page; one phrase per class; an expired row; JSON-LD; a script string.
+  const fx = { schema: L.REGISTER_SCHEMA, rows: [
+    { id: "ok", class: "immediacy", phrase: "real-time", surfaces: ["ok.html"], status: "registered",
+      evidence: { kind: "measurement", ref: "fixture" }, reason: "fixture", review_by: "2027-01-01" },
+    { id: "old", class: "uptime", phrase: "uptime", surfaces: ["old.html"], status: "exception",
+      reason: "fixture", review_by: "2027-01-01", expires: "2026-12-01" },
+  ] };
+  const T = "2026-12-14";
+  check("fixture: a clean page has no hits", L.lint([["clean.html", "<p>Scores for protocols and assets.</p>"]], fx, T).hits.length === 0, null);
+  const perClass = {
+    immediacy: "Real-time prices", probability: "a probability of default", credit_rating: "a FICO-style rating",
+    ai_quality: "AI-powered insight", grade_audit: "institutional-grade data", compliance: "a compliance score",
+    coverage: "supports all chains", lending_use: "built for underwriting loans", customer_count: "trusted by 5,000 customers", uptime: "99.99% uptime",
+    certification: "SOC 2 certified",
+  };
+  check("fixture covers every claim class", Object.keys(perClass).sort().join() === Object.keys(L.CLASSES).sort().join(), Object.keys(L.CLASSES));
+  for (const [cls, text] of Object.entries(perClass)) {
+    const r = L.lint([["neg.html", `<p>${text}</p>`]], fx, T);
+    check(`fixture: unregistered ${cls} phrase fails`, r.failures.some((h) => h.class === cls), r.failures);
+  }
+  check("fixture: a registered phrase on its allowed surface passes", L.lint([["ok.html", "Real-time"]], fx, T).failures.length === 0, null);
+  check("fixture: the same phrase on another surface fails", L.lint([["other.html", "real-time"]], fx, T).failures.length === 1, null);
+  const exp = L.lint([["old.html", "uptime"]], fx, T).failures;
+  check("fixture: an expired exception row fails", exp.length === 1 && /expired/.test(exp[0].why), exp);
+  const ld = L.lint([["p.html", '<script type="application/ld+json">{"text":"a FICO-style rating"}</script>']], fx, T).failures;
+  check("fixture: a JSON-LD claim fails and is located as jsonld", ld.length === 1 && ld[0].context === "jsonld", ld);
+  const js = L.lint([["assets/js/x.js", 'const s = "AI-powered scores";']], fx, T).failures;
+  check("fixture: a script-string claim fails and is located as script", js.length === 1 && js[0].context === "script", js);
+  const bad = L.registerProblems({ schema: L.REGISTER_SCHEMA, rows: [{ id: "x", class: "uptime", phrase: "uptime", surfaces: ["a"], status: "exception", reason: "r", review_by: "2027-01-01" }] });
+  check("fixture: an exception without an expiry is a register problem", bad.some((p) => /expiry/.test(p)), bad);
 }
 
 const failed = results.filter((r) => !r.ok).length;
