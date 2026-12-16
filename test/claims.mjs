@@ -5,6 +5,7 @@
 // on the site before it exists — and, just as important, a feature marked
 // "Planned" gets un-marked when it ships (the reverse checks catch that too).
 import fs from "node:fs";
+import { sourceFiles } from "./lib/source-files.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
@@ -246,17 +247,9 @@ check("API docs state the apex as the base URL",
   const EXCLUDED = new Set(
     [...excludeBlock.matchAll(/-\s*["']?([^"'\n#]+?)["']?\s*$/gm)].map((m) => m[1].replace(/\/$/, "")));
   check("_config.yml excludes are read (README.md is among them)", EXCLUDED.has("README.md"), [...EXCLUDED]);
-  const PUBLIC = [];
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      if (e.name.startsWith(".") || e.name === "_site" || e.name === "node_modules") continue;
-      const rel = path.posix.join(dir, e.name);
-      if (EXCLUDED.has(path.posix.normalize(rel))) continue;
-      if (e.isDirectory()) walk(rel);
-      else if (/\.(md|html)$/.test(e.name)) PUBLIC.push(rel);
-    }
-  };
-  walk(".");
+  const PUBLIC = sourceFiles(root, [".md", ".html"]).filter((rel) =>
+    !rel.split("/").some((p) => p.startsWith(".")) &&
+    ![...EXCLUDED].some((p) => rel === p || rel.startsWith(p + "/")));
   const linking = PUBLIC.filter((f) => /github\.com\/DeFiScoring/i.test(read(f)));
   check("no public page links to the DeFiScoring source repository",
     linking.length === 0, linking);
@@ -306,19 +299,13 @@ check("_config.yml worker_url is empty for same-origin API calls",
  * falsiness of a worker-URL variable, in any assets/js file.
  */
 const JS_DIR = path.join(root, "assets/js");
+const JS_FILES = sourceFiles(root, [".js"]).filter((f) => /^assets\/js\/[^/]+\.js$/.test(f)).map((f) => path.posix.basename(f));
 
 /** assets/js files loaded only from admin/ pages, directly or through imports. */
 function adminOnlyScripts() {
   const SKIP = new Set(["node_modules", "_site", "test", "docs", "worker", "scripts", ".git", "vendor"]);
-  const pages = [];
-  (function walk(dir) {
-    for (const d of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      const rel = dir ? `${dir}/${d.name}` : d.name;
-      if (d.isDirectory()) { if (!SKIP.has(d.name) && !d.name.startsWith(".")) walk(rel); }
-      else if (/\.(html|md)$/.test(d.name)) pages.push(rel);
-    }
-  })("");
-  const scripts = fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`);
+  const pages = sourceFiles(root, [".html", ".md"], [...SKIP]);
+  const scripts = JS_FILES.map((f) => `assets/js/${f}`);
   const loaders = new Map(scripts.map((s) => [s, new Set()]));
   for (const pg of pages) for (const m of read(pg).matchAll(/assets\/js\/([\w.-]+\.js)/g)) loaders.get(`assets/js/${m[1]}`)?.add(pg);
   for (const js of scripts) {
@@ -340,7 +327,7 @@ const WORKER_VAR = /^(base|WORKER|url|workerUrl|root|origin|ORIGIN|b)$/;
 // and a raw substring scan reports the warning as the offence.
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const offenders = [];
-for (const file of fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js"))) {
+for (const file of JS_FILES) {
   const src = stripComments(fs.readFileSync(path.join(JS_DIR, file), "utf8"));
   // Only files that actually derive a base from the worker URL can offend.
   if (!/DEFI_RISK_WORKER_URL/.test(src)) continue;
@@ -414,7 +401,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   const stripped = (src) =>
     src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const offenders = [];
-  for (const file of fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js"))) {
+  for (const file of JS_FILES) {
     // admin.js is a staff-only console behind auth, not a measured user surface.
     if (file === "admin.js") continue;
     const src = stripped(fs.readFileSync(path.join(JS_DIR, file), "utf8"));
@@ -482,16 +469,16 @@ check("no assets/js file bails when the worker URL is the empty same origin",
 {
   const nav = read("_data/nav.yml");
   const simPath = (nav.match(/path:\s*(\/dashboard\/[^,\s}]*simulat[^,\s}]*)/i) || [])[1];
-  const dashFiles = fs.readdirSync(path.join(root, "dashboard")).filter((f) => f.endsWith(".html"));
+  const dashFiles = sourceFiles(root, [".html"]).filter((f) => /^dashboard\/[^/]+\.html$/.test(f)).map((f) => path.posix.basename(f));
   const simShipped = !!simPath &&
     dashFiles.some((f) => read(`dashboard/${f}`).includes(`permalink: ${simPath}`));
 
   const stripCode = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const surfaces = [
     "index.html", "pricing/index.html", "_config.yml",
-    ...fs.readdirSync(path.join(root, "_data")).filter((f) => /\.ya?ml$/.test(f)).map((f) => `_data/${f}`),
+    ...sourceFiles(root, [".yml", ".yaml"]).filter((f) => /^_data\/[^/]+$/.test(f)),
     ...dashFiles.map((f) => `dashboard/${f}`),
-    ...fs.readdirSync(JS_DIR).filter((f) => f.endsWith(".js")).map((f) => `assets/js/${f}`),
+    ...JS_FILES.map((f) => `assets/js/${f}`),
   ];
   // The quota KEY is plumbing, not a claim; quota-widget.js maps it to a label
   // it never features. Anything else naming a simulator is copy.

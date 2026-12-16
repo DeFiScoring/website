@@ -12,6 +12,7 @@ import vm from "node:vm";
 const read = (p) => fs.readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const HELPER = read("assets/js/rwa-research-record.js");
 const SNAP = read("assets/js/rwa-report-snapshot.js");
+const GRADES = read("assets/js/rwa-grade-bands.js");   // #523: shared grade/tier table
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -44,6 +45,7 @@ function load(m, { activeIssuer = null } = {}) {
     Date, Promise, Object, Array, Math, JSON, Number, String, RegExp, Error, isNaN, isFinite, parseInt,
   };
   window.window = window;
+  vm.runInNewContext(GRADES, window);
   vm.runInNewContext(SNAP, window);
   vm.runInNewContext(HELPER, window);
   vm.runInNewContext(read(`assets/js/${m.file}.js`), window);

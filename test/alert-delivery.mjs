@@ -287,6 +287,30 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   check("plan is deterministic regardless of event order", eq(p, again));
 }
 
+/* ---------- bounded digests (#228) ---------- */
+{
+  // 120 deferred events across one quiet night → 3 digests of ≤ 50, oldest
+  // first, every event once, each with its original time; each digest is its
+  // own claim, so one failing send does not hold back or resend the others.
+  const ledger = new Ledger(), sender = new Sender();
+  const at = Z("2026-03-08T05:00:00Z");
+  const evs = Array.from({ length: 120 }, (_, i) => ev("r_big", "breached", at + i * MIN, { subject: `wallet:w_${i}` }));
+  await tick(ledger, sender, { events: evs, now: at + 120 * MIN, prefs: NY });
+  check("bounded digest: nothing sent during the window", sender.sent.length === 0, sender.sent.length);
+  const r = plan({ events: [], channels: CHANNELS, prefs: NY, rows: ledger.all(), now: Z("2026-03-08T11:00:00Z") });
+  const mail = r.messages.filter((m) => m.channel_id === "ch_mail");
+  check("bounded digest: 120 items become 3 digests of at most 50",
+    eq(mail.map((m) => m.items.length), [50, 50, 20]) && mail.every((m) => m.digest), mail.map((m) => m.items.length));
+  const ordered = mail.slice().sort((a, b) => a.digest_part.index - b.digest_part.index);
+  const times = ordered.flatMap((m) => m.items.map((i) => i.occurred_at));
+  check("bounded digest: parts are numbered and in occurred_at order, every event once with its original time",
+    eq(times, evs.map((e) => e.occurred_at)) && eq(ordered.map((m) => m.digest_part), [1, 2, 3].map((index) => ({ index, of: 3 }))), ordered.map((m) => m.digest_part));
+  check("bounded digest: message ids differ per part", new Set(mail.map((m) => m.id)).size === 3);
+  const small = plan({ events: [], channels: CHANNELS, prefs: NY, rows: ledger.all(), now: Z("2026-03-08T11:00:00Z"), policy: { ...DEFAULT_POLICY, digest_max_items: 1000 } });
+  check("bounded digest: under the cap there is one digest and no part marker",
+    small.messages.filter((m) => m.channel_id === "ch_mail").length === 1 && small.messages.every((m) => !m.digest_part));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

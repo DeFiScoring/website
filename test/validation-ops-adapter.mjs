@@ -41,19 +41,40 @@ check("adapter: an endpoint with no mapping is reported unmapped, not guessed",
 check("adapter: the budget is an argument; the same sample under a 10-minute budget is stale",
   toRequestRecord(samples[1], { stale_after_s: 599 }).record.data_state === "stale");
 
-// Limitation reported on #247: an upstream answer without `tvl` is stored as tvlUsd 0
-// (worker/lib/protocols.js, `Number(j.tvl ?? 0)`). The adapter cannot tell this from a real zero.
+// #580 (was a recorded limitation on #247): an upstream answer without `tvl` is now
+// unknown — tvlUsd null with `missing: ["tvl"]` — and the adapter reports the catalog as partial.
 {
   const env = { CACHE: { _m: new Map(), get: async function (k) { return this._m.get(k) ?? null; }, put: async function (k, v) { this._m.set(k, v); } } };
   const prev = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ chainTvls: {} }), { status: 200 });
   const { handleProtocols } = await import("../worker/handlers/protocols.js");
   const body = await (await handleProtocols(new Request("https://fixture.invalid/api/protocols"), env)).json();
+  const { getRecommendations } = await import("../worker/lib/recommendations.js");
+  const recs = await getRecommendations(env, {});
   globalThis.fetch = prev;
+  const unknown = body.protocols.filter((p) => p.defillama && p.defillama.tvlUsd === null && JSON.stringify(p.defillama.missing) === '["tvl"]').length;
   const zeroed = body.protocols.filter((p) => p.defillama && p.defillama.tvlUsd === 0).length;
-  check("limitation recorded: upstream answers without tvl are served as tvlUsd 0 (adapter sees 'fresh')",
-    zeroed === 15 && toRequestRecord({ request_id: "z", endpoint: "/api/protocols", http_status: 200, body }, BUDGET).record.data_state === "fresh", { zeroed });
-  console.log("INFO  handler stores a missing upstream tvl as 0 for 15/15 entries; reported on #247, not changed here");
+  check("missing upstream tvl is served as null with the input named, never as 0", unknown === 15 && zeroed === 0, { unknown, zeroed });
+  check("adapter: a catalog with a missing required input is partial, not fresh",
+    toRequestRecord({ request_id: "z", endpoint: "/api/protocols", http_status: 200, body }, BUDGET).record.data_state === "partial");
+  const recRows = recs.recommendations || [];
+  check("recommendations: unknown tvl stays null and no rationale claims a TVL figure",
+    recRows.length > 0 && recRows.every((r) => r.tvlUsd === null && !/TVL/.test(r.rationale)), recRows.slice(0, 2));
+}
+{
+  const { tvlOrNull } = await import("../worker/lib/protocols.js");
+  const cases = [[undefined, null], [null, null], ["", null], [true, null], ["abc", null], [-1, null], [Infinity, null], [0, 0], ["0", 0], [1234.5, 1234.5], ["987", 987]];
+  const bad = cases.filter(([v, want]) => tvlOrNull(v) !== want);
+  check("tvlOrNull: observed 0 stays 0; absent, non-numeric, negative and non-finite are unknown", bad.length === 0, bad);
+  const env = { CACHE: { _m: new Map(), get: async function (k) { return this._m.get(k) ?? null; }, put: async function (k, v) { this._m.set(k, v); } } };
+  const prev = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ tvl: 0, chainTvls: {} }), { status: 200 });
+  const { getCatalogWithMeta } = await import("../worker/lib/protocols.js");
+  const { protocols } = await getCatalogWithMeta(env, { enrich: true });
+  globalThis.fetch = prev;
+  const ok = protocols.every((p) => p.defillama.tvlUsd === 0 && p.defillama.missing.length === 0);
+  check("an observed upstream tvl of 0 is kept as 0 with nothing missing (adapter sees fresh)", ok &&
+    toRequestRecord({ request_id: "z0", endpoint: "/api/protocols", http_status: 200, body: { success: true, enriched: true, protocols, fetched_at: new Date().toISOString(), timestamp: new Date().toISOString() } }, BUDGET).record.data_state === "fresh");
 }
 
 // ── calibration worksheet on the 48 h series ──
