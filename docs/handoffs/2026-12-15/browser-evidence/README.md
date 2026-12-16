@@ -110,3 +110,19 @@ unknown-path status (#80) and focus indicator (#139).
 from this session (`/home/user/website`, the scratch `vendor/` jsPDF tarballs)
 and are kept as a record, not as suites. `run-browser.sh` is the order the
 repository's browser suites were run in.
+
+## Where each failure was filed
+
+| Finding | Issue comment |
+|---|---|
+| F1 claims check fails with `dist/` present | https://github.com/DeFiScoring/website/issues/581#issuecomment-7753985652 (closed issue; this is a regression of its rule) |
+| F2 watched-wallet outage reads as empty | https://github.com/DeFiScoring/website/issues/138#issuecomment-7753986035 |
+| F3 broken `/dashboard/watchlist.html` link | https://github.com/DeFiScoring/website/issues/226#issuecomment-7753986385 |
+| F4 `/audits/*` canonical and social metadata | https://github.com/DeFiScoring/website/issues/79#issuecomment-7753986636 (no narrower owner found) |
+| F5 stale matrix heading | https://github.com/DeFiScoring/website/issues/139#issuecomment-7753986916 |
+| F6 test manifest drift | https://github.com/DeFiScoring/website/issues/556#issuecomment-7753987186 |
+| F7 unregistered claims in published prototype pages | https://github.com/DeFiScoring/website/issues/713#issuecomment-7753987487 |
+
+Blocked or not built, and not filed as failures: portfolio alert-rule creation
+(#227: no portfolio metric), the MCP service (#800), asset embeds (#799), the
+Pro report workflow (#743) and the cross-surface rehearsal (#807).
