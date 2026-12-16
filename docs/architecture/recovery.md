@@ -39,12 +39,21 @@ Re-read these pages before a decision relies on them. Time Travel restores in pl
   - `local` (default): an in-memory SQLite database.
   - `isolated`: refused until the `isolated-environment` row in `docs/architecture/prerequisites.json` is approved.
   - `production`: always refused, because restoring production is an owner action, not a rehearsal.
+- **Export manifest.** A dump used for restore carries a manifest (`test/fixtures/restore-rehearsal/export-manifest.json`, format `restore-export/1`). It records:
+  - the schema version;
+  - the migration ledger head, read from the dump's `d1_migrations` table;
+  - the restore point;
+  - a row count and a SHA-256 for every table, independent of row order;
+  - a SHA-256 of the whole dump.
+
+  The restore is refused before anything is loaded if the manifest is missing (`export_manifest_missing`) or does not match (`export_manifest_mismatch`). The mismatch list names kinds, tables and version strings only, never row values. The restoring code can also state the schema version and ledger head it expects, and a consistent export of another version is refused too. The trusted hashes of the immutable tables come from the committed manifest, not from the dump being restored. Regenerate it with `node scripts/restore-rehearsal.mjs --write-export-manifest` only when the fixture is changed on purpose.
 - **Steps.**
-  1. Restore the dump into the scratch database.
+  1. Verify the dump against its export manifest, then restore it into the scratch database with foreign keys off, as a SQL import does. Foreign keys are switched on afterwards.
   2. Re-apply the corrective ledger, which is the record of what happened after the restore point:
      - accounts deleted after it are deleted again;
      - sessions and API keys revoked after it are revoked again;
-     - billing events processed after it are marked processed, so a replay skips them and does not re-apply them.
+     - billing events processed after it are marked processed, so a replay skips them and does not re-apply them;
+     - wallet links revoked after it are revoked again, and identities unlinked after it are unlinked again (#751). Deleting an account cascades to its sessions, keys, wallet links and identities.
   3. Run the post-restore checks.
 - **Post-restore checks.**
   - The content hash of every immutable table matches the manifest.
@@ -54,6 +63,9 @@ Re-read these pages before a decision relies on them. Time Travel restores in pl
   - No revoked session or key is active.
   - No deleted account is readable.
   - No processed billing event is applied twice.
+  - No session, key, wallet link or identity points at an account that is not there (`relationship_orphaned`, from `PRAGMA foreign_key_check`).
+  - A wallet link revoked before the restore point, or revoked or unlinked after it, is not active (`link_rerevoked`).
+  - Every audit row's actor is a live account or one the ledger deleted. Audit rows outlive the account and are never dropped (`audit_actor_unattributable`).
 - **States.**
   - `passed`.
   - `failed`, naming the check.
